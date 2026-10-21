@@ -534,8 +534,8 @@ public actor GraphStore {
         return result
     }
 
-    @discardableResult
-    public func insertEdge(_ edge: GraphEdge) throws -> Bool {
+    /// Adds the edge with a fresh tag (see `WriteTransaction.insertEdge`).
+    public func insertEdge(_ edge: GraphEdge) throws {
         try write { try $0.insertEdge(edge) }
     }
 
@@ -544,8 +544,8 @@ public actor GraphStore {
         try write { try $0.removeEdge(edge) }
     }
 
-    @discardableResult
-    public func addNode(_ n: String) throws -> Bool {
+    /// Adds the node with a fresh tag (see `WriteTransaction.addNode`).
+    public func addNode(_ n: String) throws {
         try write { try $0.addNode(n) }
     }
 
@@ -673,8 +673,11 @@ public actor GraphStore {
 // MARK: Write transactions
 
 /// The edits of one write transaction. Each edit is applied to the tables at
-/// once (so later edits see earlier ones) and recorded as an action; edits
-/// that would change nothing record nothing. Node fields must be NIDs and
+/// once (so later edits see earlier ones) and recorded as an action. An add
+/// the user asks for (`insertEdge`, `addNode`) always adds, with a fresh tag;
+/// writes that only make sure a fact exists (`ensureEdge`, `ensureNode`) and
+/// the other edits record nothing when they would change nothing
+/// (docs/storage-sync.md, Merge semantics). Node fields must be NIDs and
 /// labels may not contain U+0000.
 ///
 /// A transaction is one operation, except one that writes seed operations
@@ -794,16 +797,24 @@ public final class WriteTransaction {
 
     // Edits. Each returns whether it changed anything.
 
-    /// Adds the edge unless it has a live tag. Endpoints that do not exist
-    /// yet get an add-node action first, so they stay when the edge is
-    /// removed (as with node files).
+    /// Adds the edge with a fresh tag, even if it has a live one: an explicit
+    /// add survives a concurrent removal that did not see it. Endpoints that
+    /// do not exist yet get an add-node action first, so they stay when the
+    /// edge is removed (as with node files).
+    public func insertEdge(_ e: GraphEdge) throws {
+        try Self.check(e)
+        try ensureNode(e.source)
+        try ensureNode(e.sink)
+        try record(.addEdge(e))
+    }
+
+    /// Adds the edge unless it has a live tag, for writes that only make
+    /// sure it exists (such as the system edges). Returns whether it added.
     @discardableResult
-    public func insertEdge(_ e: GraphEdge) throws -> Bool {
+    public func ensureEdge(_ e: GraphEdge) throws -> Bool {
         try Self.check(e)
         guard try tables.edgeTags(e).isEmpty else { return false }
-        try addNode(e.source)
-        try addNode(e.sink)
-        try record(.addEdge(e))
+        try insertEdge(e)
         return true
     }
 
@@ -816,9 +827,17 @@ public final class WriteTransaction {
         return true
     }
 
-    /// Adds (touches) the node unless it exists.
+    /// Adds (touches) the node with a fresh tag, even if it exists.
+    public func addNode(_ n: String) throws {
+        try Self.check(n)
+        try record(.addNode(n))
+    }
+
+    /// Adds the node unless it exists, for writes that only make sure it
+    /// does (the endpoints of an inserted edge, a node whose data is set,
+    /// the system nodes). Returns whether it added.
     @discardableResult
-    public func addNode(_ n: String) throws -> Bool {
+    public func ensureNode(_ n: String) throws -> Bool {
         try Self.check(n)
         guard try !tables.nodeExists(n) else { return false }
         try record(.addNode(n))
@@ -829,7 +848,7 @@ public final class WriteTransaction {
     public func createNode() throws -> String {
         while true {
             let n = NID.random()
-            if try addNode(n) { return n }
+            if try ensureNode(n) { return n }
         }
     }
 
@@ -869,7 +888,7 @@ public final class WriteTransaction {
     public func setData(_ blob: BlobRef?, for n: String) throws -> Bool {
         try Self.check(n)
         guard try tables.data(n) != blob else { return false }
-        if blob != nil { try addNode(n) }
+        if blob != nil { try ensureNode(n) }
         try record(.setData(node: n, blob: blob))
         return true
     }

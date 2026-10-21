@@ -18,10 +18,10 @@ extension GraphStore {
         #expect(try await store.mode() == .local)
         let n = try await store.createNode()
         #expect(n.count == 12)
-        #expect(try await store.insertEdge(edge(NID.origin, "child", n)))
-        #expect(try await !store.insertEdge(edge(NID.origin, "child", n)))  // redundant
+        try await store.insertEdge(edge(NID.origin, "child", n))
         #expect(try await store.nodeExists(n))
-        #expect(try await !store.addNode(n))  // exists
+        #expect(try await !store.write { try $0.ensureEdge(edge(NID.origin, "child", n)) })
+        #expect(try await !store.write { try $0.ensureNode(n) })
         let record = try #require(try await store.node(n))
         #expect(record.incoming == [edge(NID.origin, "child", n)])
         #expect(try await store.count("op") == 0)
@@ -161,7 +161,8 @@ extension GraphStore {
             let n = try tx.createNode()
             let m = try tx.createNode()
             try tx.insertEdge(edge(n, "to", m))
-            try tx.insertEdge(edge(n, "to", m))  // redundant within the transaction
+            // Only making sure: redundant within the transaction.
+            #expect(try !tx.ensureEdge(edge(n, "to", m)))
             return (n, m)
         }
         try await store.write { _ in }  // changes nothing, writes nothing
@@ -184,6 +185,47 @@ extension GraphStore {
         try await store.markUploaded(through: 1)
         #expect(try await store.count("op") == 1)
         #expect(try await store.uploadedSeq() == 1)
+    }
+
+    /// An add the user asks for writes a fresh tag even when the fact is live,
+    /// so that it survives a concurrent removal that did not see it; writes
+    /// that only make sure a fact exists write nothing then.
+    @Test func explicitAddsAlwaysAdd() async throws {
+        let devices = try await makeDevices(2)
+        let (a, b) = (devices[0], devices[1])
+        let e = edge("s", "l", "o")
+        try await a.insertEdge(e)
+        try await a.insertEdge(e)
+        try await a.addNode(nid("n"))
+        try await a.addNode(nid("n"))
+        #expect(try await !a.write { try $0.ensureEdge(e) })
+        #expect(try await !a.write { try $0.ensureNode(nid("n")) })
+        try await a.setData(Data("d".utf8), for: nid("n"))
+        var actions: [[GraphAction]] = []
+        for bytes in try await ownOperations(a) {
+            guard case .v1(let op, true) = try GraphOperation.decode(bytes) else {
+                Issue.record("expected a valid operation")
+                return
+            }
+            actions.append(op.actions)
+        }
+        #expect(actions == [
+            [.addNode(nid("s")), .addNode(nid("o")), .addEdge(e)],
+            [.addEdge(e)],  // endpoints exist: ensured, not added
+            [.addNode(nid("n"))],
+            [.addNode(nid("n"))],
+            [.setData(node: nid("n"), blob: BlobRef(hash: BlobHash(of: Data("d".utf8)), size: 1))],
+        ])
+
+        // B removes the edge having seen only A's first add; A's second add,
+        // concurrent with the removal, survives it.
+        let first = try await ownOperations(a)
+        try await b.applyRemote([first[0]])
+        try await b.removeEdge(e)
+        try await a.applyRemote(try await ownOperations(b))
+        try await b.applyRemote(Array(first.dropFirst()))
+        #expect(try await a.edges() == [e])
+        #expect(try await b.edges() == [e])
     }
 
     @Test func deleteNodeRemovesEdgesTagsAndData() async throws {

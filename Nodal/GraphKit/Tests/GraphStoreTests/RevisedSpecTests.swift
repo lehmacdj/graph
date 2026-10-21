@@ -316,8 +316,8 @@ func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async t
         let nfd = edge("a", "cafe\u{301}", "b")
         #expect(nfc.label == nfd.label)  // Swift's String == says equal...
         #expect(nfc != nfd)  // ...edges do not.
-        #expect(try await store.insertEdge(nfc))
-        #expect(try await store.insertEdge(nfd))
+        try await store.insertEdge(nfc)
+        #expect(try await store.write { try $0.ensureEdge(nfd) })  // not the same edge
         #expect(try await store.edges() == [nfc, nfd])
         #expect(try await store.node(nid("a"))?.outgoing.count == 2)
         try await store.removeEdge(nfd)

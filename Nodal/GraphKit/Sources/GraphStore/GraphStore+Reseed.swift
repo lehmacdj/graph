@@ -106,8 +106,9 @@ extension GraphStore {
     /// seed operations under the new device id: re-adds every edge and node
     /// that the new state lacks, sets data for nodes that had data and have
     /// none now, and then re-issues the operations that were not uploaded to
-    /// the old remote by intent (an add re-adds its fact, a removal removes
-    /// the tags of that fact live now, a set-data sets the same value).
+    /// the old remote by intent (an add re-adds its fact with a fresh tag, as
+    /// an explicit add does, a removal removes the tags of that fact live now,
+    /// a set-data sets the same value).
     /// Call after the new remote has been downloaded; the maintenance stays
     /// set until the engine has uploaded the blobs the remote lacks.
     @discardableResult
@@ -137,10 +138,10 @@ extension GraphStore {
             for item in parts[0].arrayValue ?? [] {
                 let fields = texts(item)
                 guard fields.count == 3 else { continue }
-                try merge { try tx.insertEdge(GraphEdge(source: fields[0], label: fields[1], sink: fields[2])) }
+                try merge { try tx.ensureEdge(GraphEdge(source: fields[0], label: fields[1], sink: fields[2])) }
             }
             for n in texts(parts[1]) {
-                try merge { try tx.addNode(n) }
+                try merge { try tx.ensureNode(n) }
             }
             for (n, ref) in oldData where try tx.data(of: n) == nil {
                 try merge { try tx.setData(ref, for: n) }

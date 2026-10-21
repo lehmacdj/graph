@@ -59,7 +59,8 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         ("0daCJjMrQel8", "file-extensions", "zsBuPkn5mh8F"),
     ].map { GraphEdge(source: $0.0, label: $0.1, sink: $0.2) }
 
-    /// Creates a new local graph at `directory` with the system nodes, in one transaction.
+    /// Creates a new local graph at `directory` with the system nodes, in one transaction. The system
+    /// edges are only made sure of (docs/storage-sync.md, Merge semantics); the user's edges always add.
     static func createGraph(
         at directory: URL,
         options: GraphStore.Options = GraphStore.Options()
@@ -67,7 +68,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         let store = try await GraphStore.create(at: directory, options: options)
         try await store.write { tx in
             for edge in systemEdges {
-                _ = try tx.insertEdge(edge)
+                try tx.ensureEdge(edge)
             }
         }
         return store
