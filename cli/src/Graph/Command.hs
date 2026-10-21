@@ -1152,6 +1152,45 @@ spec_targetsWithoutFile = do
       `shouldBe` damage
     damageRefusedBy (OtherError "another failure") `shouldBe` mempty
 
+-- | Run @fsck@ or @fix@ (named first) on a graph of node files. A SQLite
+-- graph has no node files, and none of the damage between them that they
+-- look for: there it says so (after the second argument, what it means for
+-- the command), and that is all.
+onNodeFiles ::
+  (Members [RawGraph, Echo] effs) => Text -> Text -> Eff effs () -> Eff effs ()
+onNodeFiles command meaning action =
+  getGraphStore >>= \case
+    NodeFiles -> action
+    SQLiteStore _ ->
+      echo . unpack $
+        meaning
+          <> ": the graph is stored in SQLite, where the damage between node"
+          <> " files that "
+          <> command
+          <> " looks for can't occur"
+
+-- | @vi@ on a SQLite graph: the editor edits a copy of the node's data, in
+-- a file of its own, and what it saved there becomes the node's data when
+-- it ends, also when it fails or is interrupted (as it would be in the
+-- node's data file of a graph of node files). Removing the file removes the
+-- data.
+editingCopyOfData ::
+  (Members [ProviderList_ GraphEditing (), Editor, IOE, Error UserError] effs) =>
+  NID ->
+  Eff effs ()
+editingCopyOfData n = do
+  original <- editing (getRawData n)
+  withSystemTempDirectory "ge-vi" \dir -> do
+    let file = dir </> unpack (nidRepresentation n) <> ".data"
+    for_ original (writeFile file)
+    let saveEdit = do
+          edited <-
+            liftIO $
+              (Just <$> readFile file) `catch` \e ->
+                if isDoesNotExistError e then pure Nothing else throwIO e
+          when (edited /= original) $ editing (setRawData n edited)
+    invokeEditor [file] `finally` saveEdit
+
 -- | Whether an error is how @fsck@ or @fix@ says that it found or left
 -- damage. They fail for the exit code, having done all they do.
 isDamageReport :: UserError -> Bool
@@ -1270,8 +1309,12 @@ runCommand' open = \case
     -- looked at (what is there may not be usable as a node, which the command
     -- finds out when it reads it): reading the targets here as well would
     -- read each of them twice.
+    -- (A SQLite graph has every node that a path can reach.)
     graphDir <- getGraphFilePath
-    missing <- filterM (fmap not . doesNodeExist graphDir) (toList locations)
+    missing <-
+      getGraphStore >>= \case
+        NodeFiles -> filterM (fmap not . doesNodeExist graphDir) (toList locations)
+        SQLiteStore _ -> pure []
     for_ (NonEmpty.nonEmpty missing) \missing' -> do
       -- the path is resolved once more for the edges that led to them; this
       -- only happens on a damaged graph
@@ -1364,8 +1407,8 @@ runCommand' open = \case
       >>= echo . unpack . nshowWith (\x -> x {showAugmentation = Nothing})
     echo "history:"
     get @History >>= echo . show
-  Check -> fsck
-  Fix mode scope -> do
+  Check -> onNodeFiles "fsck" "no damage to check for" fsck
+  Fix mode scope -> onNodeFiles "fix" "nothing to repair" do
     result <- tryError @UserError (fix mode scope)
     -- Neither the node files that a command which fix is part of read
     -- before it nor the damage that it read past are as it read them: what
@@ -1411,12 +1454,15 @@ runCommand' open = \case
     editing do
       _ <- subsumeUserError @Missing (getNodeSem @Text n)
       editingDataOutside n
-    path <- getGraphFilePath
-    writes <- getGraphWrites
-    -- counted as a change when the editor has changed the file, which an
-    -- interrupted line then says, as for any other change
-    let file = legacyNodeDataFile path n
-    changingGraphFileOutside writes file (invokeEditor [file])
+    getGraphStore >>= \case
+      NodeFiles -> do
+        path <- getGraphFilePath
+        writes <- getGraphWrites
+        -- counted as a change when the editor has changed the file, which
+        -- an interrupted line then says, as for any other change
+        let file = legacyNodeDataFile path n
+        changingGraphFileOutside writes file (invokeEditor [file])
+      SQLiteStore _ -> editingCopyOfData n
   Back n -> do
     history <- get @History
     let (_, history') = backInTime n history

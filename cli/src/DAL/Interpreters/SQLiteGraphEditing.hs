@@ -2,7 +2,6 @@
 -- graph's database (docs/storage-sync.md), in local mode.
 module DAL.Interpreters.SQLiteGraphEditing
   ( runGraphEditingSQLite,
-    runScopedGraphEditingSQLite,
     readingSQLiteGraph,
   )
 where
@@ -10,11 +9,8 @@ where
 import DAL.RawGraph
 import DAL.SQLite.Database
 import DAL.SQLite.Store qualified as Store
-import Effectful.Provider.List
 import Error.UserError
-import Graph.Dualizeable
 import Graph.GraphDataEditing
-import Graph.GraphEditing
 import Graph.GraphMetadataEditing
 import MyPrelude
 
@@ -57,17 +53,6 @@ runGraphEditingSQLite g action = do
   where
     db :: (Members [IOE, Error UserError] es) => IO a -> Eff es a
     db = catchingDatabaseErrors
-
--- | Every 'provideList_' is its own transaction, viewing the graph dualized
--- while 'Dualizeable' says so.
-runScopedGraphEditingSQLite ::
-  (Members [RawGraph, IOE, Error UserError, Dualizeable] r) =>
-  SQLiteGraph ->
-  Eff (ProviderList_ GraphEditing () : r) a ->
-  Eff r a
-runScopedGraphEditingSQLite g =
-  runProviderList_ \() ->
-    runGraphEditingSQLite g . dualizingGraphMetadataEditing @Text
 
 -- | Read the graph in one transaction, outside of the effects: for what
 -- reads it in bulk (completion, the dump of the tests).

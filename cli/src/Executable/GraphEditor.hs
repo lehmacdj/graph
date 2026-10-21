@@ -1,3 +1,5 @@
+{-# LANGUAGE MultiWayIf #-}
+
 module Executable.GraphEditor where
 
 import Control.Concurrent (forkIO, myThreadId, threadDelay, threadWaitRead)
@@ -12,6 +14,13 @@ import DAL.FileSystemOperations.MetadataWriteDiff
     writeGraphDiff,
   )
 import DAL.RawGraph
+import DAL.SQLite.Database
+  ( closeSQLiteGraph,
+    createSQLiteGraph,
+    isSQLiteGraph,
+    openSQLiteGraph,
+  )
+import DAL.SQLite.Import (describeImported, importNodeFiles)
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
 import Data.Time (getCurrentTime, getCurrentTimeZone)
 import Effect.IOWrapper.DisplayImage
@@ -193,7 +202,8 @@ openGraph ::
 openGraph =
   ( do
       graphDir <- getGraphFilePath
-      unlessM (doesNodeExist graphDir nilNID) . throwString $
+      -- a SQLite graph always has its origin
+      whenM (hasNoOriginFile graphDir) . throwString $
         "the graph is damaged: " <> describeDamage MissingOriginFile
       added <- provideList_ @GraphEditing createSystemNodes
       -- in a dry run nothing was written: say what would be
@@ -216,6 +226,11 @@ openGraph =
           <> intercalate ", " (map (pack . describeEdge) added.edges)
   )
     `catchError` \_ e -> throwError (CannotOpenGraph e)
+  where
+    hasNoOriginFile graphDir =
+      getGraphStore >>= \case
+        NodeFiles -> not <$> doesNodeExist graphDir nilNID
+        SQLiteStore _ -> pure False
 
 -- | 'openGraph' when the commands ask for it, unless it has succeeded since
 -- they last asked for it to be done again; the reference says whether it has.
@@ -282,23 +297,47 @@ repl opened = withInterrupt . mask $ \restore ->
         Just (Left err) -> outputStrLn err $> True
 
 -- | Ensures that the graph directory exists, emitting an error if it doesn't
--- or creates it if the --new option is passed in
+-- or creates it if the --new option is passed in (a SQLite graph with
+-- --sqlite, where nothing is), or imports a graph of node files into it with
+-- --import-node-files
 graphDirInitialization :: FilePath -> Options -> IO ()
 graphDirInitialization graphDir options = do
+  let failWith message = eputStr message >> exitWith (ExitFailure 1)
+  when (options.sqlite && not options.createNew) $
+    failWith "--sqlite only goes with --new, which creates the graph"
+  for_ options.importNodeFiles \source -> do
+    when options.dryRun $
+      failWith "--dry-run doesn't go with --import-node-files, which writes"
+    imported <-
+      importNodeFiles source graphDir `catch` \(e :: UserError) ->
+        failWith (show e)
+    say (describeImported source graphDir imported)
   graphDirExists <- doesDirectoryExist graphDir
-  if options.createNew
-    then
-      if graphDirExists
-        then
-          whenM (not <$> doesNodeExist graphDir nilNID) $
-            initializeGraph graphDir
-        else initializeGraph graphDir
-    else
-      -- whether its origin is there is for 'openGraph' to say, so that fsck
-      -- and fix can run on a graph that has lost it
-      unless graphDirExists do
-        eputStr =<< noGraphDirectory graphDir
-        exitWith (ExitFailure 1)
+  isSQLite <- isSQLiteGraph graphDir
+  if
+    | isSQLite -> pure ()
+    | options.createNew && options.sqlite -> do
+        isEmpty <-
+          if graphDirExists then null <$> listDirectory graphDir else pure True
+        unless isEmpty . failWith $
+          "there is something at "
+            <> graphDir
+            <> " already (target-exists): --new --sqlite creates a SQLite"
+            <> " graph only where nothing is; --import-node-files makes one"
+            <> " from a graph of node files"
+        createSQLiteGraph graphDir
+    | options.createNew ->
+        if graphDirExists
+          then
+            whenM (not <$> doesNodeExist graphDir nilNID) $
+              initializeGraph graphDir
+          else initializeGraph graphDir
+    | otherwise ->
+        -- whether its origin is there is for 'openGraph' to say, so that fsck
+        -- and fix can run on a graph that has lost it
+        unless graphDirExists do
+          eputStr =<< noGraphDirectory graphDir
+          exitWith (ExitFailure 1)
 
 -- | What @ge@ says when the directory of the graph it was given is not
 -- there, or is not a directory.
@@ -433,6 +472,25 @@ geWith options = do
     Signals.installHandler Signals.sigCHLD Signals.Ignore Nothing
   let graphDir = options.graphLocation
   graphDirInitialization graphDir options
+  isSQLite <- isSQLiteGraph graphDir
+  let openStore
+        | isSQLite =
+            SQLiteStore
+              <$> openSQLiteGraph options.dryRun graphDir
+                `catch` \(e :: UserError) -> do
+                  eputStr (show e)
+                  exitWith (ExitFailure 1)
+        | otherwise = pure NodeFiles
+      closeStore = \case
+        SQLiteStore g -> closeSQLiteGraph g
+        NodeFiles -> pure ()
+  exitWith =<< bracket openStore closeStore (geWithStore options)
+
+-- | @ge@ with its options, on the graph that the store has open: the exit
+-- code.
+geWithStore :: Options -> GraphStore -> IO ExitCode
+geWithStore options store = do
+  let graphDir = options.graphLocation
   nidGenerator <-
     maybe
       initStdGen
@@ -441,17 +499,18 @@ geWith options = do
   -- because we need the Env for the repl's completionFunction this is pretty
   -- fancy and uses mfix to tie the knot; it would probably be a better idea to
   -- break the cycle somehow to make this easier to reason about
-  env <- mfix (initEnv graphDir nidGenerator <=< defReplSettings)
+  env <- mfix (initEnv graphDir store nidGenerator <=< defReplSettings)
   let timeBehavior :: (IOE :> effs) => Eff (GetTime : effs) ~> Eff effs
       timeBehavior
         | options.testOnlyMonotonicIncreasingDeterministicTime =
             interpretTimeAsMonotonicIncreasingUnixTime
         | otherwise = interpretTimeAsIO
   let filesystemBehavior :: FilesystemOperationsBehavior
-      filesystemBehavior =
-        if options.dryRun
-          then filesystemBehaviorDryRun
-          else filesystemBehaviorIO
+      filesystemBehavior = case store of
+        SQLiteStore _ -> filesystemBehaviorSQLite options.dryRun
+        NodeFiles
+          | options.dryRun -> filesystemBehaviorDryRun
+          | otherwise -> filesystemBehaviorIO
   let allowance = fromMaybe endingAllowance options.testOnlyEndingAllowance
   exitCode <- endingBySignal allowance env.graphWrites . sayingThatOutputFailed $
     bracket (initializeInput env.replSettings) cancelInput \inputState ->
@@ -476,7 +535,7 @@ geWith options = do
                 (warningOfDamageReadPast (openingOnce opened EnsureOpen))
               repl opened
           pure ExitSuccess
-  exitWith exitCode
+  pure exitCode
 
 -- | When what the program has to say cannot be written, it does not go on
 -- and does not report success:
@@ -913,7 +972,7 @@ spec_repl = do
                         (modifyIORef handlers (subtract 1))
                 E.try (handled (unlift m))
                   >>= either (\H.Interrupt -> unlift handler) pure
-      env <- initEnv dir (mkStdGen 0) H.defaultSettings
+      env <- initEnv dir NodeFiles (mkStdGen 0) H.defaultSettings
       outside <- E.getMaskingState
       runAppEffects
         scripted
@@ -1029,7 +1088,7 @@ spec_interruptedCommand = do
             recording :: ErrorHandlingBehavior ()
             recording = interpret (\_ (Warn e) -> note e) >>> (`handleError` note)
         command <- either fail pure (parseCommand line)
-        env <- initEnv dir (mkStdGen 0) H.defaultSettings
+        env <- initEnv dir NodeFiles (mkStdGen 0) H.defaultSettings
         -- The graph is opened beforehand: that creates its system nodes,
         -- which is a change to its files like any other, and would be the
         -- first thing that every one of these lines had changed.

@@ -97,6 +97,11 @@ exportToDirectory ::
   FilePath ->
   Eff r ()
 exportToDirectory nid outputFp = do
+  getGraphStore >>= \case
+    NodeFiles -> pure ()
+    SQLiteStore _ ->
+      throwText
+        "exporting reads node files, which a SQLite graph doesn't have (no-node-files)"
   let (dir, splitName) = splitFileName outputFp
       originName
         | splitName == "" = "origin"

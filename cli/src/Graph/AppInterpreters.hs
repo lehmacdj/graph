@@ -10,6 +10,7 @@ import DAL.FileSystemOperations.Data
 import DAL.FileSystemOperations.Metadata
 import DAL.FileSystemOperations.MetadataWriteDiff
 import DAL.Interpreters.GraphEditing
+import DAL.Interpreters.SQLiteGraphEditing
 import DAL.RawGraph
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
@@ -37,6 +38,8 @@ import Utils.Effectful
 
 data Env = Env
   { filePath :: IORef FilePath,
+    -- | what stores the graph
+    store :: GraphStore,
     -- | random generator used for creating new node ids
     randomGen :: IORef StdGen,
     history :: IORef History,
@@ -49,12 +52,14 @@ data Env = Env
 
 initEnv ::
   FilePath ->
+  GraphStore ->
   StdGen ->
   H.Settings IO ->
   IO Env
-initEnv graphDir nidGenerator _replSettings =
+initEnv graphDir store nidGenerator _replSettings =
   Env
     <$> newIORef graphDir
+    <*> pure store
     <*> newIORef nidGenerator
     <*> newIORef (History [] nilNID [])
     <*> newIORef (IsDual False)
@@ -82,10 +87,37 @@ runGraphEditorEffects ::
   Eff (Concat GraphEditorEffects r) ~> Eff r
 runGraphEditorEffects =
   runFreshNIDRandom
-    >>> runScopedGraphEditingTransactionally
+    >>> runScopedGraphEditing
     >>> subsume
     >>> runLocableHistoryState
     >>> subsume
+
+-- | Every 'provideList_' is its own transaction of what stores the graph,
+-- viewing the graph dualized while 'Dualizeable' says so.
+runScopedGraphEditing ::
+  ( Members
+      [ GraphMetadataFilesystemOperations,
+        GraphMetadataFilesystemOperationsWriteDiff,
+        GraphDataFilesystemOperations,
+        Warn UserError,
+        State DamageReadPast,
+        Error UserError,
+        Dualizeable,
+        RawGraph,
+        IOE
+      ]
+      r
+  ) =>
+  Eff (ProviderList_ GraphEditing () : r) a ->
+  Eff r a
+runScopedGraphEditing =
+  runProviderList_ \() action ->
+    getGraphStore >>= \case
+      NodeFiles ->
+        runGraphEditingTransactionally
+          (dualizingGraphMetadataEditing @Text action)
+      SQLiteStore g ->
+        runGraphEditingSQLite g (dualizingGraphMetadataEditing @Text action)
 
 type IOWrapperEffects :: [Effect]
 type IOWrapperEffects =
@@ -123,6 +155,24 @@ filesystemBehaviorIO =
   runGraphMetadataFilesystemOperationsIO True
     >>> runGraphMetadataFilesystemOperationsWriteDiffIO
     >>> runGraphDataFilesystemOperationsIO
+
+-- | For a SQLite graph, which has no node files: nothing reads or writes
+-- them, which a command that tried to would be refused. Given whether it is
+-- a dry run.
+filesystemBehaviorSQLite :: Bool -> FilesystemOperationsBehavior
+filesystemBehaviorSQLite dry =
+  interpret
+    ( \_ -> \case
+        OnlyDescribesWrites -> pure dry
+        _ -> noNodeFiles
+    )
+    >>> interpret (\_ (WriteGraphDiff {}) -> noNodeFiles)
+    >>> interpret (\_ _ -> noNodeFiles)
+  where
+    noNodeFiles :: (Error UserError :> es) => Eff es a
+    noNodeFiles =
+      throwText
+        "the graph is stored in SQLite and has no node files (no-node-files)"
 
 runIOWrapperEffects ::
   ( Members PermissiveDependencyEffects r,
@@ -203,6 +253,7 @@ runRawGraphFromEnv ::
   Eff (RawGraph : r) ~> Eff r
 runRawGraphFromEnv = interpret \_ -> \case
   GetGraphFilePath -> liftIO . readIORef . view #filePath =<< input @Env
+  GetGraphStore -> view #store <$> input @Env
   GetGraphWrites -> view #graphWrites <$> input @Env
 
 type FinalEffects =

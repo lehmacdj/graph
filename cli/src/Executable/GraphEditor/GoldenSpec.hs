@@ -4,6 +4,7 @@ import Control.Exception qualified as E
 import DAL.DTO (nodeToDTO)
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.DumpGraph
+import DAL.SQLite.Import (importNodeFiles)
 import DAL.Serialization (serializeNodeEx)
 import Data.Aeson qualified as Aeson
 import Data.Attoparsec.ByteString
@@ -200,52 +201,81 @@ renderGoldenTest GoldenTest {..} =
       maybe "" ((sectionHeader "data" <>) . fromStrict) dataDump
     ]
 
+-- | Where a golden test keeps the graph that @ge@ runs on
+data GoldenStore
+  = -- | node files, as the base graph or the template is written
+    InNodeFiles
+  | -- | a SQLite graph imported from those node files
+    -- (docs/storage-sync.md), which must give the same output and graph
+    InSQLite
+  deriving stock (Eq, Show)
+
 -- | Runs `ge` with the input and produces a new `GoldenTest` containing the
 -- actual output produced by running it.
 --
 -- @ge@ reads and rewrites the history file of the REPL in the user's data
 -- directory on every run, so the run gets a data directory of its own.
 runGraphEditor :: GoldenTest -> IO GoldenTest
-runGraphEditor test@GoldenTest {..} =
-  withTempGraph (pathForTemplate <$> template) $ \tmpGraph ->
-    withSystemTempDirectory "ge-data" $ \dataHome -> do
-      for_ baseGraph (writeBaseGraph tmpGraph)
-      environment <- getEnvironment
-      (exitCode', stdOut', stdErr') <-
-        readGeProcess $
-          proc
-            "ge"
-            ( [ "--test-only-nid-generation-seed",
-                "0",
-                "--test-only-monotonic-increasing-deterministic-time",
-                tmpGraph
-              ]
-                <> ( if oneShot
-                       then ["-e", unpack (T.strip (decodeUtf8 input))]
-                       else []
-                   )
-            )
-            & setStdin
-              (byteStringInput (if oneShot then "" else fromStrict input))
-            & setEnv (geEnvironment dataHome environment)
-      graphDump' <- dumpGraph tmpGraph
-      dataDump' <- for baseGraph \_ -> do
-        files <-
-          sort . filter ((== ".data") . takeExtension)
-            <$> listDirectory tmpGraph
-        fmap concat . for files $ \file -> do
-          bytes <- B.readFile (tmpGraph </> file)
-          pure . encodeUtf8 $ pack file <> ": " <> tshow bytes <> "\n"
-      pure $
-        test
-          { stdOut = toStrict stdOut',
-            stdErr = toStrict stdErr',
-            exitCode = case exitCode' of
-              ExitSuccess -> 0
-              ExitFailure code -> code,
-            graphDump = toStrict $ builderToLazy graphDump',
-            dataDump = dataDump'
-          }
+runGraphEditor = runGraphEditorIn InNodeFiles
+
+-- | 'runGraphEditor' on a graph kept in the store
+runGraphEditorIn :: GoldenStore -> GoldenTest -> IO GoldenTest
+runGraphEditorIn store test@GoldenTest {..} =
+  withTempGraph (pathForTemplate <$> template) $ \nodeFiles ->
+    withSystemTempDirectory "ge-data" $ \dataHome ->
+      withSystemTempDirectory "ge-sqlite" $ \sqliteParent -> do
+        for_ baseGraph (writeBaseGraph nodeFiles)
+        tmpGraph <- case store of
+          InNodeFiles -> pure nodeFiles
+          InSQLite -> do
+            let sqliteGraph = sqliteParent </> "graph"
+            _ <- importNodeFiles nodeFiles sqliteGraph
+            pure sqliteGraph
+        environment <- getEnvironment
+        (exitCode', stdOut', stdErr') <-
+          readGeProcess $
+            proc
+              "ge"
+              ( [ "--test-only-nid-generation-seed",
+                  "0",
+                  "--test-only-monotonic-increasing-deterministic-time",
+                  tmpGraph
+                ]
+                  <> ( if oneShot
+                         then ["-e", unpack (T.strip (decodeUtf8 input))]
+                         else []
+                     )
+              )
+              & setStdin
+                (byteStringInput (if oneShot then "" else fromStrict input))
+              & setEnv (geEnvironment dataHome environment)
+        graphDump' <- case store of
+          InNodeFiles -> dumpGraph tmpGraph
+          InSQLite -> dumpSQLiteGraph tmpGraph
+        dataDump' <- for baseGraph \_ -> do
+          dataOfNodes <- case store of
+            InNodeFiles -> do
+              files <-
+                sort . filter ((== ".data") . takeExtension)
+                  <$> listDirectory tmpGraph
+              for files \file -> (file,) <$> B.readFile (tmpGraph </> file)
+            InSQLite ->
+              map (\(nid, d) -> (unpack (nidRepresentation nid) <> ".data", d))
+                <$> dumpSQLiteData tmpGraph
+          pure . concat $
+            [ encodeUtf8 $ pack file <> ": " <> tshow bytes <> "\n"
+            | (file, bytes) <- dataOfNodes
+            ]
+        pure $
+          test
+            { stdOut = toStrict stdOut',
+              stdErr = toStrict stdErr',
+              exitCode = case exitCode' of
+                ExitSuccess -> 0
+                ExitFailure code -> code,
+              graphDump = toStrict $ builderToLazy graphDump',
+              dataDump = dataDump'
+            }
 
 -- | The environment that a test runs @ge@ in, given the one of the tests: a
 -- data directory of its own, and an editor that does nothing and succeeds
@@ -1190,6 +1220,33 @@ inputFiles = globDir1 (compile "**/*.golden") "test/golden/ge"
 test_integration :: IO [TestTree]
 test_integration = map mkGoldenTest <$> inputFiles
 
+-- | The golden tests of 'test_integration' once more, on a SQLite graph
+-- imported from the graph that they start from: the output and the graph
+-- that they leave are the same. Not those on damaged graphs, whose node
+-- files a SQLite graph can't have.
+test_integrationSQLite :: IO TestTree
+test_integrationSQLite =
+  testGroup "sqlite-integration"
+    . map mkSQLiteGoldenTest
+    . filter (not . ("/damaged/" `isInfixOf`))
+    <$> inputFiles
+
+mkSQLiteGoldenTest :: FilePath -> TestTree
+mkSQLiteGoldenTest path = testCase (takeBaseName path) do
+  golden <-
+    either (assertFailure . ((path <> ": ") <>)) pure . parseGoldenTest
+      =<< B.readFile path
+  ran <- runGraphEditorIn InSQLite golden
+  let rendered = toStrict . renderGoldenTest
+  unless (rendered ran == rendered golden) do
+    withSystemTempDirectory "sqlite-golden" \dir -> do
+      let expected = dir </> "expected"
+          actual = dir </> "actual"
+      B.writeFile expected (rendered golden)
+      B.writeFile actual (rendered ran)
+      (_, diff, _) <- readProcess (proc "diff" ["-u", expected, actual])
+      assertFailure ("on a SQLite graph:\n" <> unpack (decodeUtf8 (toStrict diff) :: Text))
+
 test_parseGoldenTest :: TestTree
 test_parseGoldenTest =
   testGroup
@@ -1329,3 +1386,93 @@ test_parseGoldenTest =
     rejects name golden =
       testCase ("rejects " <> name) $
         isLeft (parseGoldenTest golden) @? "parseGoldenTest didn't fail"
+
+-- | What only a SQLite graph does (docs/storage-sync.md), run through @ge@
+spec_sqliteGraph :: Spec
+spec_sqliteGraph = do
+  let inScratch :: (FilePath -> IO a) -> IO a
+      inScratch = withSystemTempDirectory "ge-sqlite"
+      ge dir arguments = runGe dir arguments ""
+      geNew arguments =
+        withSystemTempDirectory "ge-data" \dataHome -> do
+          environment <- geEnvironment dataHome <$> getEnvironment
+          (code, out, err) <-
+            readGeProcess $
+              proc "ge" arguments
+                & setStdin (byteStringInput "")
+                & setEnv environment
+          pure
+            ( case code of ExitSuccess -> 0; ExitFailure c -> c,
+              toStrict out,
+              toStrict err
+            )
+  it "creates a SQLite graph with --new --sqlite, and opens it as one" $
+    inScratch \scratch -> do
+      let dir = scratch </> "new"
+      (code, _, err) <- geNew ["--new", "--sqlite", dir, "-e", "mk a/b"]
+      (code, err) `shouldBe` (0, "")
+      doesPathExist (dir </> "graph.sqlite3") `shouldReturn` True
+      -- no node files: the graph is in the database
+      filter (".json" `isSuffixOf`) <$> listDirectory dir `shouldReturn` []
+      (_, out, _) <- ge dir ["-e", "ls a/b"]
+      decodeUtf8 out `shouldSatisfy` (("b" :: Text) `isInfixOf`)
+      (_, missing, _) <- ge dir ["-e", "ls a/c"]
+      missing `shouldBe` "no targets\n"
+  it "refuses --new --sqlite where something is" $ inScratch \scratch -> do
+    writeFile (scratch </> "file") ("x" :: ByteString)
+    (code, _, err) <- geNew ["--new", "--sqlite", scratch, "-e", "nid"]
+    code `shouldBe` 1
+    decodeUtf8 err `shouldSatisfy` (("(target-exists)" :: Text) `isInfixOf`)
+  it "imports a graph of node files with --import-node-files" $
+    inScratch \scratch -> do
+      let dir = scratch </> "imported"
+      (code, out, err) <-
+        geNew ["--import-node-files", "../examples/simple.g", dir, "-e", "ls"]
+      (code, err) `shouldBe` (0, "")
+      (_, expected, _) <- runGe "../examples/simple.g" ["--dry-run", "-e", "ls"] ""
+      lines (decodeUtf8 out :: Text)
+        `shouldBe` ( "imported 12 nodes, 11 edges and the data of 1 node from"
+                       <> " ../examples/simple.g into the SQLite graph "
+                       <> pack dir
+                   )
+        : lines (decodeUtf8 expected)
+  it "says that fsck and fix have nothing to do" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+    ge dir ["-e", "fsck; fix"]
+      `shouldReturn` ( 0,
+                       "no damage to check for: the graph is stored in SQLite,"
+                         <> " where the damage between node files that fsck"
+                         <> " looks for can't occur\n"
+                         <> "nothing to repair: the graph is stored in SQLite,"
+                         <> " where the damage between node files that fix"
+                         <> " looks for can't occur\n",
+                       ""
+                     )
+  it "says what a dry run would change, and changes nothing" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      (code, out, _) <- ge dir ["--dry-run", "-e", "mk a"]
+      code `shouldBe` 0
+      decodeUtf8 out
+        `shouldSatisfy` ( ("would add the edge @000000000000 -\"a\"-> @" :: Text)
+                            `isInfixOf`
+                        )
+      ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", "")
+  it "edits a node's data with vi, through a copy" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    let editing editor =
+          runGeWith [("EDITOR", editor)] dir ["-e", "at a vi"] ""
+        dataOfA = do
+          (_, out, _) <- ge dir ["-e", ":d"]
+          [(_, d)] <-
+            filter ((/= nilNID) . fst) <$> dumpSQLiteData dir
+          pure (out, d)
+    editing "sh -c 'echo hi > $0'" `shouldReturn` (0, "", "")
+    snd <$> dataOfA `shouldReturn` "hi\n"
+    -- what it saved before it failed stays
+    (code, _, _) <- editing "sh -c 'echo again > $0; exit 1'"
+    code `shouldBe` 1
+    snd <$> dataOfA `shouldReturn` "again\n"

@@ -18,6 +18,7 @@ module DAL.SQLite.Store
     setNodeData,
     nodesWithPrefix,
     allEdges,
+    nodesWithData,
   )
 where
 
@@ -260,3 +261,10 @@ setNodeData tx nid new = do
           SQLBlob device,
           SQLInteger position
         ]
+
+-- | The nodes that have data, in order (also any that are not there, as a
+-- data file can be there without its node file)
+nodesWithData :: Transaction -> IO [NID]
+nodesWithData tx =
+  query (conn tx) "SELECT n FROM data WHERE hash IS NOT NULL ORDER BY n" []
+    >>= traverse toNIDValue

@@ -2,7 +2,6 @@
 -- and the files of the nodes' data.
 module DAL.Interpreters.GraphEditing
   ( runGraphEditingTransactionally,
-    runScopedGraphEditingTransactionally,
   )
 where
 
@@ -11,11 +10,9 @@ import DAL.FileSystemOperations.Metadata
 import DAL.FileSystemOperations.MetadataWriteDiff
 import DAL.Interpreters.GraphDataEditing
 import DAL.Interpreters.GraphMetadataEditing
-import Effectful.Provider.List
 import Effectful.State.Dynamic (State)
 import Error.UserError
 import Error.Warn
-import Graph.Dualizeable
 import Graph.GraphDataEditing
 import Graph.GraphEditing
 import Graph.GraphMetadataEditing
@@ -45,23 +42,3 @@ runGraphEditingTransactionally =
     . runGraphMetadataEditingTransactionally
       (not . null <$> pendingDataChanges)
     . deletingDataWithNodes
-
--- | Every 'provideList_' is its own transaction, viewing the graph dualized
--- while 'Dualizeable' says so.
-runScopedGraphEditingTransactionally ::
-  ( Members
-      [ GraphMetadataFilesystemOperations,
-        GraphMetadataFilesystemOperationsWriteDiff,
-        GraphDataFilesystemOperations,
-        Warn UserError,
-        State DamageReadPast,
-        Error UserError,
-        Dualizeable
-      ]
-      r
-  ) =>
-  Eff (ProviderList_ GraphEditing () : r) a ->
-  Eff r a
-runScopedGraphEditingTransactionally =
-  runProviderList_ \() ->
-    runGraphEditingTransactionally . dualizingGraphMetadataEditing @Text

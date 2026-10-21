@@ -5,6 +5,9 @@ import Control.Arrow
 import Control.Concurrent (forkIO, forkIOWithUnmask, killThread, threadDelay)
 import Control.Exception qualified as E
 import Control.Lens
+import DAL.Interpreters.SQLiteGraphEditing (readingSQLiteGraph)
+import DAL.RawGraph (GraphStore (..))
+import DAL.SQLite.Store qualified as Store
 import DAL.Serialization (nodesWithPrefix, serializeNodeEx)
 import Data.Text qualified as T
 import Effect.IOWrapper.FileSystem (expandHome)
@@ -120,9 +123,13 @@ spec_completeWith = do
 graphLookups :: ErrorHandlingBehavior [Text] -> Env -> CompletionLookups IO
 graphLookups handling env =
   CompletionLookups
-    { nodesWithPrefix = \prefix -> do
-        base <- readIORef $ env ^. #filePath
-        nodesWithPrefix base (unpack prefix),
+    { nodesWithPrefix = \prefix -> case env.store of
+        NodeFiles -> do
+          base <- readIORef $ env ^. #filePath
+          nodesWithPrefix base (unpack prefix)
+        SQLiteStore g ->
+          readingSQLiteGraph g (`Store.nodesWithPrefix` prefix)
+            `catch` \(_ :: SomeException) -> pure [],
       labelsAfter = \p ->
         runAppEffects
           runReadlineNonInteractive
@@ -221,7 +228,7 @@ spec_graphLookups = do
           & #outgoing .~ setFromList [Connect "a" n1, Connect "b" n2]
       write $ emptyNode n1 & #incoming .~ singletonSet (Connect "a" nilNID)
       write $ emptyNode n2 & #incoming .~ singletonSet (Connect "b" nilNID)
-      env <- initEnv dir (mkStdGen 0) defaultSettings
+      env <- initEnv dir NodeFiles (mkStdGen 0) defaultSettings
       let offered line =
             map replacement . snd
               <$> completeWith
@@ -241,7 +248,7 @@ spec_graphLookups = do
       write $ emptyNode nilNID & #outgoing .~ singletonSet (Connect "b" n1)
       write $ emptyNode n1 & #outgoing .~ singletonSet (Connect "d" n2)
       write $ emptyNode n2 & #incoming .~ singletonSet (Connect "d" n1)
-      env <- initEnv dir (mkStdGen 0) defaultSettings
+      env <- initEnv dir NodeFiles (mkStdGen 0) defaultSettings
       said <- newIORef []
       let note :: (IOE :> r) => UserError -> Eff r ()
           note e = liftIO (modifyIORef said (show e :))
@@ -344,7 +351,7 @@ spec_completionFunction = do
         write $ emptyNode nilNID & #outgoing .~ singletonSet (Connect "b" n1)
         write $ reached & #outgoing .~ singletonSet (Connect "d" n2)
         write $ emptyNode n2 & #incoming .~ singletonSet (Connect "d" n1)
-        test =<< initEnv dir (mkStdGen 0) defaultSettings
+        test =<< initEnv dir NodeFiles (mkStdGen 0) defaultSettings
       -- one union that 3 ^ 7 routes go through: 2 ^ 2187 ways to choose
       -- its sides, which no machine lists
       endless =
