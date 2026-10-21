@@ -148,7 +148,6 @@ public actor SyncEngine {
     private var oldestUncutAt: ContinuousClock.Instant?
     private var hasUncut = false
     private var hasUnuploaded = false
-    private var flushRequested = false
     private var uploadFailures = 0
     private var uploadRetryAt: ContinuousClock.Instant?
     private var uploadError: (any Error)?
@@ -310,12 +309,10 @@ public actor SyncEngine {
     /// going to the background, the service stopping). Throws the upload's
     /// error if it failed.
     public func flush() async throws {
-        flushRequested = true
-        await runDueWork()
+        await flushPass()
         // A pass that found a new identity under it starts again under it.
         for _ in 0..<3 where identityChangedDuringPass {
-            flushRequested = true
-            await runDueWork()
+            await flushPass()
         }
         if let stoppedError { throw stoppedError }
         if !checkedOwnRemote, let ownCheckError { throw ownCheckError }
@@ -362,7 +359,8 @@ public actor SyncEngine {
             invalidOperations: try await store.invalidOperationCount(),
             clockOffsetMilliseconds: offset,
             clockSkewWarning: offset.map { $0.magnitude > store.options.maxDrift / 2 } ?? false,
-            maintenance: try await store.maintenance(),
+            // A value this version does not know is in the last error.
+            maintenance: try? await store.maintenance(),
             upgradeNeeded: upgradeNeeded,
             stopped: stoppedError?.description,
             joinDifferingData: joinDifferingData,
@@ -374,7 +372,14 @@ public actor SyncEngine {
     /// One reconciliation pass at the clock's current time. The run loop
     /// calls it; tests call it directly with a manual clock.
     public func runDueWork() async {
-        try? await serialized { await self.reconcile() }
+        try? await serialized { await self.reconcile(flushing: false) }
+    }
+
+    /// A pass that cuts and uploads everything pending at once, and retries
+    /// a failed own-remote check or maintenance without waiting for their
+    /// backoff (which later passes keep).
+    private func flushPass() async {
+        try? await serialized { await self.reconcile(flushing: true) }
     }
 
     /// Runs `body` after any earlier work, so passes never overlap.
@@ -393,17 +398,17 @@ public actor SyncEngine {
         try await task.value.get()
     }
 
-    private func reconcile() async {
+    /// A flush only adds uploading, and must be quick (the iOS app has
+    /// seconds): it does not look at blob wants.
+    private func reconcile(flushing: Bool) async {
         passHadError = false
         identityChangedDuringPass = false
         let now = clock.now
-        // A flush only uploads, and must be quick (the iOS app has seconds).
-        let flushing = flushRequested
         if let stoppedError {
             await record(stoppedError)
             return
         }
-        switch await maintenanceIfDue(now) {
+        switch await maintenanceIfDue(now, forced: flushing) {
         case .clear:
             do {
                 let current = try await store.refreshedDeviceID()
@@ -416,8 +421,8 @@ public actor SyncEngine {
             } catch {
                 await record(error)
             }
-            if await checkOwnRemoteIfDue(now), !identityChangedDuringPass {
-                await uploadIfDue(now)
+            if await checkOwnRemoteIfDue(now, forced: flushing), !identityChangedDuringPass {
+                await uploadIfDue(now, forced: flushing)
                 if !identityChangedDuringPass { await discoverIfDue(now) }
             }
             if identityChangedDuringPass {
@@ -436,8 +441,10 @@ public actor SyncEngine {
 
     /// Finishes maintenance unless it is backing off after a failure, and
     /// records the phase for `nextDeadline`.
-    private func maintenanceIfDue(_ now: ContinuousClock.Instant) async -> MaintenancePhase {
-        if let retryAt = maintenanceRetryAt, now < retryAt, !flushRequested {
+    private func maintenanceIfDue(
+        _ now: ContinuousClock.Instant, forced: Bool
+    ) async -> MaintenancePhase {
+        if let retryAt = maintenanceRetryAt, now < retryAt, !forced {
             return maintenancePhase
         }
         let phase: MaintenancePhase
@@ -554,9 +561,7 @@ public actor SyncEngine {
         knownLastOwnSeq = lastOwn
     }
 
-    private func uploadIfDue(_ now: ContinuousClock.Instant) async {
-        let forced = flushRequested
-        flushRequested = false
+    private func uploadIfDue(_ now: ContinuousClock.Instant, forced: Bool) async {
         do {
             let lastOwn = try await store.lastOwnSeq()
             let uploaded = try await store.uploadedSeq()
@@ -601,9 +606,9 @@ public actor SyncEngine {
     /// Runs the own-remote check until it has succeeded once (retrying with
     /// backoff, or at once when asked to flush); returns whether it has, which
     /// discovery and upload wait for.
-    private func checkOwnRemoteIfDue(_ now: ContinuousClock.Instant) async -> Bool {
+    private func checkOwnRemoteIfDue(_ now: ContinuousClock.Instant, forced: Bool) async -> Bool {
         if checkedOwnRemote { return true }
-        if let retryAt = ownCheckRetryAt, now < retryAt, !flushRequested { return false }
+        if let retryAt = ownCheckRetryAt, now < retryAt, !forced { return false }
         do {
             try await checkOwnRemote(device)
             checkedOwnRemote = true

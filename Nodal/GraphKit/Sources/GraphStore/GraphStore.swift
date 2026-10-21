@@ -34,7 +34,10 @@ public struct NodeRecord: Sendable, Equatable {
 /// Which process role a write transaction belongs to: clients refuse to
 /// write while `meta.maintenance` is set; the sync engine continues the
 /// rebuild or the new identity it started, and stops only for a migration.
-enum Writer { case client, engine }
+/// The engine recording its last error stops only for a migration too,
+/// even under a maintenance value this version does not know, so that the
+/// other programs can show why it waits.
+enum Writer { case client, engine, engineError }
 
 /// One SQLite graph (a directory with `graph.sqlite3` and `blobs/`), as
 /// specified in docs/storage-sync.md.
@@ -238,9 +241,13 @@ public actor GraphStore {
 
     private func checkWritable(_ writer: Writer) throws {
         try GraphStore.checkVersion(db)
-        if let maintenance = try tables.maintenance(),
-            writer == .client || maintenance == .migrating
-        {
+        let maintenance: Maintenance?
+        do {
+            maintenance = try tables.maintenance()
+        } catch GraphStoreError.unknownMaintenance(_) where writer == .engineError {
+            maintenance = nil
+        }
+        if let maintenance, writer == .client || maintenance == .migrating {
             throw GraphStoreError.inMaintenance(maintenance)
         }
         try refreshIdentity()

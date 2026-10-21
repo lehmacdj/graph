@@ -914,6 +914,35 @@ final class OfflineObjectStore: ObjectStore {
         #expect(try await store.syncText(SyncStateKey.lastError)?.contains("offline") == true)
     }
 
+    /// A failed flush does not leave later passes ignoring the backoff.
+    @Test func aFailedFlushKeepsTheBackoff() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("x"))
+        for _ in 0..<10 { await remote.inject(.init(.list)) }
+        await #expect(throws: ObjectStoreError.self) { try await a.engine.flush() }
+        let lists = await remote.count(.list)
+        // Change notifications wake the engine; its clock has not moved.
+        for _ in 0..<5 { await a.engine.runDueWork() }
+        #expect(await remote.count(.list) == lists)
+    }
+
+    /// A maintenance value this version does not know is recorded as the
+    /// last error, for the other programs to show.
+    @Test func anUnknownMaintenanceIsRecorded() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try runSQL(
+            a.store.directory, "UPDATE meta SET value = 'compacting' WHERE key = 'maintenance'")
+        await a.engine.runDueWork()
+        #expect(try await a.store.syncText(SyncStateKey.lastError)?.contains("compacting") == true)
+        #expect(try await a.engine.status().lastError?.contains("compacting") == true)
+        #expect(await a.engine.nextDeadline() == nil)
+        await #expect(throws: GraphStoreError.unknownMaintenance("compacting")) {
+            try await a.store.addNode(nid("refused"))
+        }
+    }
+
     @Test func anotherProgramsMaintenanceIsWaitedFor() async throws {
         for value in ["migrating", "something-new"] {
             let store = try await GraphStore.create(at: temporaryGraphDirectory(), mode: .synced)

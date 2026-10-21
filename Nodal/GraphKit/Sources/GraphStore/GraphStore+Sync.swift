@@ -427,7 +427,9 @@ extension GraphStore {
     }
 
     func setSyncValue(_ key: String, _ value: SQLValue?) throws {
-        try transaction(.engine) { try tables.setSyncValue(key, value) }
+        try transaction(key == SyncStateKey.lastError ? .engineError : .engine) {
+            try tables.setSyncValue(key, value)
+        }
     }
 
     // MARK: Notices
