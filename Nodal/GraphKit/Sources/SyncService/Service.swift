@@ -173,6 +173,12 @@ struct Commands {
             try restartService()
         case .status:
             return try await status()
+        case .dismiss(let directory):
+            let url = URL(
+                filePath: absolutePath(directory, relativeTo: context.workingDirectory),
+                directoryHint: .isDirectory)
+            try await GraphStore.open(at: url).dismissNotices()
+            context.output("Dismissed the notices of \(url.path)")
         case .printPlist(let bundleProgram):
             let program: LaunchAgent.Program
             if let bundleProgram {
@@ -294,6 +300,7 @@ struct GraphStatus: Equatable {
     /// The maintenance in progress, or why it can't be read.
     var maintenance: String?
     var lastError: String?
+    var notices: [String] = []
 
     /// Reads the graph without writing to it (not even a new identity for a
     /// copy, which the next program that writes takes).
@@ -320,7 +327,8 @@ struct GraphStatus: Equatable {
             invalidOperations: try await store.syncInteger("invalid_ops") ?? 0,
             clockOffset: try await store.syncInteger("clock_offset_ms"),
             maxDrift: store.options.maxDrift, maintenance: maintenance,
-            lastError: try await store.syncText("last_error"))
+            lastError: try await store.syncText("last_error"),
+            notices: try await store.notices())
     }
 
     var lines: [String] {
@@ -356,6 +364,10 @@ struct GraphStatus: Equatable {
             lines.append(line)
         }
         if let lastError { lines.append("last error: \(lastError)") }
+        lines += notices.map { "notice: \($0)" }
+        if !notices.isEmpty {
+            lines.append("(graph-syncd dismiss <dir> dismisses the notices)")
+        }
         return lines
     }
 

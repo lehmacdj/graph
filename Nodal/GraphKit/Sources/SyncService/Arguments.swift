@@ -13,6 +13,8 @@ public struct Invocation: Sendable, Equatable {
         case removeGraph(directory: String)
         case setCredentials(accessKeyID: String)
         case status
+        /// Dismisses the notices of the graph in this directory.
+        case dismiss(directory: String)
         case printPlist(bundleProgram: String?)
         case help
     }
@@ -51,6 +53,7 @@ public struct Invocation: Sendable, Equatable {
                               store object storage credentials in the Keychain; the secret
                               access key is read from standard input
           status              show each graph's sync state
+          dismiss <dir>       dismiss the notices status shows for the graph in <dir>
           print-plist [--bundle-program <path in app bundle>]
                               print the launch agent property list
 
@@ -79,6 +82,7 @@ public struct Invocation: Sendable, Equatable {
         "remove-graph": Spec(positionals: ["<dir>"]),
         "set-credentials": Spec(required: ["--access-key-id"]),
         "status": Spec(),
+        "dismiss": Spec(positionals: ["<dir>"]),
         "print-plist": Spec(optional: ["--bundle-program"]),
         "help": Spec(),
     ]
@@ -159,6 +163,7 @@ public struct Invocation: Sendable, Equatable {
         case "remove-graph": command = .removeGraph(directory: positionals[0])
         case "set-credentials": command = .setCredentials(accessKeyID: options["--access-key-id"]!)
         case "status": command = .status
+        case "dismiss": command = .dismiss(directory: positionals[0])
         case "print-plist": command = .printPlist(bundleProgram: options["--bundle-program"])
         default: command = .help
         }

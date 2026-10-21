@@ -157,9 +157,8 @@ extension GraphStore {
             report.invalid += 1
             let count = try tables.syncInteger(SyncStateKey.invalidOperations) ?? 0
             try tables.setSyncValue(SyncStateKey.invalidOperations, .integer(count + 1))
-            try tables.setSyncValue(
-                SyncStateKey.lastError,
-                .text("\(invalid.description); it was applied as an empty operation"))
+            try tables.addNotice(
+                .invalidOperation, "\(invalid.description); it was applied as an empty operation")
         } else {
             guard case .v1(let valid, let fullyDecoded)? = decoded else { fatalError() }
             guard let clock = try tables.clock().receiving(
@@ -334,6 +333,35 @@ extension GraphStore {
 
     func setSyncValue(_ key: String, _ value: SQLValue?) throws {
         try transaction(.engine) { try tables.setSyncValue(key, value) }
+    }
+
+    // MARK: Notices
+
+    /// The one-off diagnostics (`sync_state.notices`), oldest first, each
+    /// `<kind>: <text>`. They stay until a user dismisses them.
+    public func notices() throws -> [String] { try tables.notices() }
+
+    /// Adds a notice unless it is there already (the engine's).
+    public func addNotice(_ kind: NoticeKind, _ text: String) throws {
+        if try transaction(.engine, { try tables.addNotice(kind, text) }) {
+            DarwinNotification.post()
+        }
+    }
+
+    /// Removes the notices of a kind that is no longer true (the engine's).
+    public func removeNotices(_ kind: NoticeKind) throws {
+        guard try tables.notices().contains(where: { $0.hasPrefix(kind.rawValue + ": ") })
+        else { return }
+        if try transaction(.engine, { try tables.removeNotices(kind) }) {
+            DarwinNotification.post()
+        }
+    }
+
+    /// Dismisses every notice: a user's, and the one write to `sync_state`
+    /// besides taking a new identity that a client makes.
+    public func dismissNotices() throws {
+        try transaction(.client) { try tables.setSyncValue(SyncStateKey.notices, nil) }
+        DarwinNotification.post()
     }
 
     /// Invalid operations received and applied as empty operations.

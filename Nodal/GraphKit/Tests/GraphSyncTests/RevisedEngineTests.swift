@@ -150,12 +150,26 @@ func engine(
 
     @Test func newerFormatsAreReported() async throws {
         let remote = InMemoryObjectStore()
-        let a = try await makeDevices(1, remote: remote)[0]
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote, clock: clock)[0]
         try await remote.put(a.engine.layout.formatsPrefix + "v2/x/1.seg", data: Data())
         await a.engine.runDueWork()
         let status = try await a.engine.status()
         #expect(status.upgradeNeeded?.contains("v2") == true)
-        #expect(status.lastError?.contains("update this program") == true)
+        // The notice survives later clean passes...
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        #expect(try await a.store.syncText(SyncStateKey.lastError) == nil)
+        let notices = try await a.store.notices()
+        #expect(notices.count == 1)
+        #expect(notices.first?.hasPrefix("upgrade needed: ") == true)
+        #expect(notices.first?.contains("update this program") == true)
+        // ...until the format check no longer finds a newer format.
+        try await remote.delete(a.engine.layout.formatsPrefix + "v2/x/1.seg")
+        clock.advance(by: a.engine.policy.formatCheckInterval)
+        await a.engine.runDueWork()
+        #expect(try await a.store.notices().isEmpty)
+        #expect(try await a.engine.status().upgradeNeeded == nil)
     }
 
     @Test func clockOffsetIsRecordedAndWarnedAbout() async throws {
@@ -297,7 +311,11 @@ func engine(
         let copyEngine = try engine(copy, remote)
         try await copyEngine.flush()
         #expect(copy.deviceID != a.store.deviceID)
-        #expect(try await copyEngine.status().lastError?.contains("is a copy") == true)
+        await copyEngine.trigger()
+        await copyEngine.runDueWork()
+        #expect(try await copyEngine.status().notices.contains {
+            $0.hasPrefix("copy detected: ") && $0.contains("is a copy")
+        })
         // Seq 2 matched the remote, so only seq 3 is the copy's own.
         #expect(try await uploadedOperations(remote, copy.deviceID) == 1)
         #expect(try await copy.versionVector()[a.store.deviceID] == 3)
@@ -486,7 +504,11 @@ func engine(
         try await a.engine.flush()
         #expect(await remote.segmentKeys().count == 1)
         #expect(await remote.blobKeys().isEmpty)
-        #expect(try await a.store.syncText(SyncStateKey.lastError)?.contains("lost") == true)
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        let notices = try await a.engine.status().notices
+        #expect(notices.count == 1)
+        #expect(notices.first?.hasPrefix("data lost before upload: ") == true)
         await b.engine.runDueWork()
         #expect(try await b.store.nodeExists(nid("after")))
         try await b.store.want(ref.hash)

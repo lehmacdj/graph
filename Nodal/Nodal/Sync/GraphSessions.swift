@@ -186,6 +186,8 @@ struct GraphSyncStatus: Sendable {
     var clockSkewWarning = false
     var maintenance: Maintenance?
     var lastError: String?
+    /// One-off diagnostics kept until the user dismisses them.
+    var notices: [String] = []
     /// From a running engine in this process only.
     var upgradeNeeded: String?
     var stopped: String?
@@ -201,6 +203,7 @@ struct GraphSyncStatus: Sendable {
             status.mode = mode
             status.maintenance = try await store.maintenance()
             guard mode == .synced else { return status }
+            status.notices = try await store.notices()
             if let engine {
                 let engineStatus = try await engine.status()
                 status.pendingOperations = engineStatus.pendingOperations

@@ -71,6 +71,8 @@ public struct SyncStatus: Sendable, Equatable {
     public var stopped: String?
     /// Nodes whose data differed when joining a re-seeded remote.
     public var joinDifferingData: [String]
+    /// One-off diagnostics kept until dismissed (`sync_state.notices`).
+    public var notices: [String]
 }
 
 public enum SyncEngineError: Error, Equatable, CustomStringConvertible, LocalizedError {
@@ -332,7 +334,8 @@ public actor SyncEngine {
             maintenance: try await store.maintenance(),
             upgradeNeeded: upgradeNeeded,
             stopped: stoppedError?.description,
-            joinDifferingData: joinDifferingData)
+            joinDifferingData: joinDifferingData,
+            notices: try await store.notices())
     }
 
     // MARK: Reconciling
@@ -442,7 +445,7 @@ public actor SyncEngine {
                 let report = try await store.finishJoining()
                 joinDifferingData = report.differingData
                 if !report.differingData.isEmpty {
-                    await record(JoinConflict(nodes: report.differingData))
+                    await notice(.joinConflict, JoinConflict(nodes: report.differingData))
                 }
             }
             for blob in try await store.referencedBlobs()
@@ -583,7 +586,7 @@ public actor SyncEngine {
             try await store.takeNewIdentity()
             knownLastOwnSeq = nil
             remoteBlobs = []
-            await record(CopyDetected(oldDevice: device, newDevice: store.deviceID))
+            await notice(.copyDetected, CopyDetected(oldDevice: device, newDevice: store.deviceID))
         }
     }
 
@@ -656,7 +659,7 @@ public actor SyncEngine {
         let key = layout.blobKey(hash)
         if try await remote.head(key) == nil {
             guard let content = try? store.blobs.read(hash, verify: true) else {
-                await record(SyncEngineError.blobUnavailable(hash))
+                await notice(.dataLost, SyncEngineError.blobUnavailable(hash))
                 return
             }
             try await remote.put(key, data: content)
@@ -698,7 +701,11 @@ public actor SyncEngine {
             .commonPrefixes.compactMap(layout.parseFormatPrefix)
         if let newest = versions.max(), newest > Segment.formatVersion {
             upgradeNeeded = "Other devices write segments in format v\(newest)"
-            await record(SyncEngineError.upgradeNeeded(upgradeNeeded!))
+            await notice(.upgradeNeeded, SyncEngineError.upgradeNeeded(upgradeNeeded!))
+        } else {
+            // Discovery reports a segment of an unknown format again.
+            upgradeNeeded = nil
+            try await store.removeNotices(.upgradeNeeded)
         }
     }
 
@@ -794,17 +801,15 @@ public actor SyncEngine {
         } catch let error as SegmentError {
             if case .unsupportedVersion(let version) = error {
                 upgradeNeeded = "A segment uses format version \(version)"
+                await notice(.upgradeNeeded, SyncEngineError.upgradeNeeded(upgradeNeeded!))
+            } else {
+                await record(error)
             }
-            await record(error)
             return 0
         }
+        // The store adds a notice for each invalid operation.
         let count = min(name.seqEnd, limit) - name.seqStart + 1
-        let report = try await store.applyRemote(Array(segment.operations.prefix(Int(count))))
-        if report.invalid > 0 {
-            // The store recorded which; keep it visible for this pass.
-            passHadError = true
-        }
-        return report.applied
+        return try await store.applyRemote(Array(segment.operations.prefix(Int(count)))).applied
     }
 
     private func retryDeferredIfDue() async {
@@ -948,6 +953,15 @@ public actor SyncEngine {
     }
 
     // MARK: Errors
+
+    /// Keeps a one-off diagnostic until a user dismisses it.
+    private func notice(_ kind: NoticeKind, _ error: any Error) async {
+        do {
+            try await store.addNotice(kind, String(describing: error))
+        } catch {
+            await record(error)
+        }
+    }
 
     private func record(_ error: any Error) async {
         passHadError = true

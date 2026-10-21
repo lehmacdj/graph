@@ -293,6 +293,18 @@ struct SyncSettingsScreen: View {
                         .foregroundStyle(.red)
                 }
             }
+            if !status.notices.isEmpty {
+                Section("Notices") {
+                    ForEach(Array(status.notices.enumerated()), id: \.offset) { _, notice in
+                        Text(notice)
+                            .font(.caption)
+                            .textSelection(.enabled)
+                    }
+                    Button("Dismiss") {
+                        perform { try await session.store.dismissNotices() }
+                    }
+                }
+            }
         }
     }
 }

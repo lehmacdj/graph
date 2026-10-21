@@ -16,6 +16,8 @@ func temporaryDirectory() -> URL {
 @Suite struct ArgumentTests {
     @Test func commands() throws {
         #expect(try Invocation.parse(["run"]) == Invocation(command: .run))
+        #expect(try Invocation.parse(["dismiss", "g"])
+            == Invocation(command: .dismiss(directory: "g")))
         #expect(try Invocation.parse(["--config", "/c.json", "status", "--no-launchctl"])
             == Invocation(command: .status, configPath: "/c.json", skipLaunchctl: true))
         #expect(try Invocation.parse(["install", "--launch-agents-dir=/tmp/la"])
@@ -330,6 +332,14 @@ final class TestContext: Sendable {
         #expect(output.contains("  last error: Could not reach object storage (code 7)"))
         #expect(output.contains("gone is not a SQLite graph"))
         #expect(!output.contains("maintenance:"))
+        #expect(!output.contains("notice:"))
+
+        // Notices stay until dismissed.
+        try await store.addNotice(.dataLost, "The data 00ff was lost")
+        _ = try await t.run(["status"])
+        #expect(t.output.contains("  notice: data lost before upload: The data 00ff was lost"))
+        #expect(try await t.run(["dismiss", "g"]) == 0)
+        #expect(try await store.notices().isEmpty)
 
         // Status never writes: it works while another process holds the write
         // lock, and during maintenance, which it reports.

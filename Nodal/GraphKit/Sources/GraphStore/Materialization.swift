@@ -217,6 +217,43 @@ struct GraphTables {
         }
     }
 
+    // MARK: Notices
+
+    static let maximumNotices = 50
+
+    func notices() throws -> [String] {
+        (try syncValue(SyncStateKey.notices)?.text ?? "")
+            .split(separator: "\n").map(String.init)
+    }
+
+    /// Adds a notice unless it is there already, keeping the latest
+    /// `maximumNotices`. Returns whether it was added.
+    @discardableResult
+    func addNotice(_ kind: NoticeKind, _ text: String) throws -> Bool {
+        let line = "\(kind.rawValue): "
+            + text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        var lines = try notices()
+        guard !lines.contains(where: { $0.utf8.elementsEqual(line.utf8) }) else { return false }
+        lines.append(line)
+        try setNotices(lines.suffix(Self.maximumNotices))
+        return true
+    }
+
+    /// Removes the notices of a kind. Returns whether there were any.
+    @discardableResult
+    func removeNotices(_ kind: NoticeKind) throws -> Bool {
+        let lines = try notices()
+        let kept = lines.filter { !$0.hasPrefix(kind.rawValue + ": ") }
+        guard kept.count < lines.count else { return false }
+        try setNotices(kept)
+        return true
+    }
+
+    private func setNotices(_ lines: some Collection<String>) throws {
+        try setSyncValue(
+            SyncStateKey.notices, lines.isEmpty ? nil : .text(lines.joined(separator: "\n")))
+    }
+
     func uploadedSeq() throws -> UInt64 {
         UInt64(clamping: try syncInteger(SyncStateKey.uploadedSeq) ?? 0)
     }

@@ -80,8 +80,22 @@ public enum SyncStateKey {
     public static let pinAll = "pin_all"
     public static let clockOffset = "clock_offset_ms"
     public static let invalidOperations = "invalid_ops"
+    /// One-off diagnostics, kept until a user dismisses them (see
+    /// `NoticeKind`).
+    public static let notices = "notices"
     /// While joining a re-seeded remote: the state from before joining.
     public static let joinSavedState = "join_saved_state"
+}
+
+/// The kinds of `sync_state.notices`: one-off diagnostics that `last_error`
+/// (cleared after every clean pass) would lose. Each notice is one line,
+/// `<kind>: <text>`.
+public enum NoticeKind: String, Sendable, CaseIterable {
+    case copyDetected = "copy detected"
+    case dataLost = "data lost before upload"
+    case upgradeNeeded = "upgrade needed"
+    case joinConflict = "join conflict"
+    case invalidOperation = "invalid operation"
 }
 
 /// Reasons stored in `deferred.reason`.

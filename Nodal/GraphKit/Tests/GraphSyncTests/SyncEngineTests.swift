@@ -371,6 +371,11 @@ import Testing
         #expect(try await b2.data(of: nid("x"))?.hash
             == BlobHash(of: Data("x from A again".utf8)))
         #expect(try await engineB.status().joinDifferingData == [nid("x")])
+        await engineB.trigger()
+        await engineB.runDueWork()
+        #expect(try await b2.notices().contains {
+            $0.hasPrefix("join conflict: ") && $0.hasSuffix(nid("x"))
+        })
         #expect(await newRemote.object(yBlob) != nil)
         try await engineB.flush()
 

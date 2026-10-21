@@ -255,7 +255,13 @@ func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async t
         #expect(try await b.versionVector()[a.deviceID] == 3)
         #expect(try await b.nodeExists(nid("third")))
         #expect(try await b.invalidOperationCount() == 1)
-        #expect(try await b.syncText(SyncStateKey.lastError)?.contains("applied as an empty") == true)
+        let notices = try await b.notices()
+        #expect(notices.count == 1)
+        #expect(notices.first?.hasPrefix("invalid operation: ") == true)
+        #expect(notices.first?.hasSuffix("it was applied as an empty operation") == true)
+        // Dismissing them is a user's.
+        try await b.dismissNotices()
+        #expect(try await b.notices().isEmpty)
         // Bytes whose device and seq cannot be read are refused.
         await #expect(throws: GraphStoreError.self) {
             try await b.applyRemote([CBOR.array([]).encoded()])
