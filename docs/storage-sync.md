@@ -160,6 +160,8 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- uploaded_seq, per-device listing cursors, last error; owned by the sync engine
 ```
 
+`blob_request` (see Processes on one device) is also part of schema version 1.
+
 The edge and node tables hold live tags; the set of triples is `SELECT DISTINCT s, l, o FROM edge`. Indexes cover the three access orders: outgoing edges of a node, edges with a label to a sink (for example `tags/foo`), and incoming edges of a node.
 
 A binary refuses to open a database whose `user_version` is newer than it knows. Only the binary that creates or migrates a database changes its schema.
@@ -191,7 +193,7 @@ A blob's name is the BLAKE3 hash (32 bytes) of its content. It is written to `bl
 
 In synced mode a blob referenced by an operation must be uploaded before the segment containing that operation, so a device that sees an operation can always fetch its blobs.
 
-A blob the local device does not have is a normal state on a synced device: reading the node's data reports that it is not downloaded (the CLI says so in a human-readable error; the app shows it as available remotely and asks the sync engine to fetch it).
+A blob the local device does not have is a normal state on a synced device: reading the node's data asks the sync engine for it (see Processes on one device). The app shows it as available remotely until it arrives.
 
 Garbage collection of blobs no longer referenced by any `data` row is not part of version 1; a later version will add it together with compaction, since an old operation may still refer to a blob.
 
@@ -222,9 +224,43 @@ Operations commit locally at once; only uploads are batched. The sync engine cut
 
 Compaction will be tiered: a device merges a run of small segments into one larger segment, uploads it, and deletes only the segments whose content it loaded into the merged one. Since a deleted segment's operations are in the new one, devices can compact concurrently without coordination. A device never compacts an operation it could not fully decode. Snapshots (a materialized state plus a version vector, to let a new device start without replaying everything) come with compaction.
 
+## Processes on one device
+
+Each device has one copy of each graph's database, and every program on the device opens that copy: on a Mac the CLI, the sync service and the app (the iPad build running on the Mac) all use the same graph directory.
+
+**One sync engine per database.** The process holding an exclusive `flock` on `<graph>/sync.lock` runs the sync engine (upload, download, blob fetches). Every other process that opens the graph is a client: it reads and writes the database directly, posts the change notification, and asks the engine for blobs. Two engines on one database would share a device id and race over `uploaded_seq`, so the lock is what makes the engine unique. A process that cannot take the lock does not wait for it, except the service, which waits so that it takes over when another engine exits.
+
+| Process | Role |
+|---|---|
+| `graph-syncd` (macOS) | engine; waits for the lock |
+| Nodal on iOS/iPadOS | engine, embedded, while the app runs |
+| Nodal on a Mac (`ProcessInfo.isiOSAppOnMac`) | client only; it never runs an engine, so it needs no credentials, and it reports when the service is not running |
+| CLI | client only; it has no credentials |
+
+The app on a Mac is sandboxed, so it gets access to the graph directory the way it gets a folder today: the user picks it once and the app keeps a security-scoped bookmark. On iOS the graph directory is in the app's own Application Support, never in iCloud Drive.
+
+**Is the engine running?** A client tests the lock without blocking. If it can take the lock, no engine is running: it releases the lock at once, and a CLI in synced mode warns that its changes are not being uploaded and how many are pending (own operations above `uploaded_seq`). This check reads state that exists only while the engine runs, so it needs no heartbeat.
+
+**Fetching a blob from a client.** A client that needs a blob it does not have:
+
+1. inserts the hash into `blob_request` and posts `io.github.lehmacdj.graph.blob-requested`;
+2. the engine downloads the blob, verifies its hash, stores it in `blobs/`, sets the request's `state` to `done` or records the error, and posts `io.github.lehmacdj.graph.blob-ready`;
+3. the client waits for that notification (registered with `notify_register_file_descriptor`, so the CLI can wait in GHC's IO manager) up to 30 seconds, rechecking `blob_request` after each notification.
+
+If no engine is running the client fails at once ("can't download the data: the sync service isn't running"). A timeout or a download error fails with a readable message that keeps the underlying error. Requests that are done are deleted by the engine after the client has had a chance to see them (an hour).
+
+```sql
+CREATE TABLE blob_request (
+  hash BLOB PRIMARY KEY, requested_at INTEGER NOT NULL,
+  state TEXT NOT NULL,              -- 'pending' | 'done' | 'failed'
+  error TEXT) STRICT, WITHOUT ROWID;
+```
+
+**Uploading after the iOS app leaves the foreground.** iOS runs the embedded engine only while the app runs. On going to the background the engine cuts a segment and finishes uploading inside a `beginBackgroundTask` extension of runtime, and a `BGAppRefreshTask` lets it upload anything still pending and look for remote changes later.
+
 ## Sync configuration
 
-The sync service keeps its configuration outside the graph: a list of graph directories, each with an endpoint URL, bucket, region (`auto` for R2) and prefix. Credentials (access key id and secret) are in the Keychain. The CLI needs no credentials: in synced mode it writes the database and blobs and notifies the service.
+The sync service keeps its configuration outside the graph: a list of graph directories, each with an endpoint URL, bucket, region (`auto` for R2) and prefix. Credentials (access key id and secret) are in the Keychain. Only engines need credentials. The CLI and the app on a Mac never run an engine, so they need none: in synced mode they write the database and blobs, notify the service, and request blobs from it.
 
 ## Command-line behavior
 
