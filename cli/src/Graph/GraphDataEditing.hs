@@ -17,6 +17,15 @@ data GraphDataEditing :: Effect where
   GetRawData :: NID -> GraphDataEditing m (Maybe ByteString)
   WriteRawData :: NID -> ByteString -> GraphDataEditing m ()
   DeleteRawData :: NID -> GraphDataEditing m ()
+  -- | The size of the node's data in bytes, if it has data: what
+  -- 'GetRawData' would give the length of, without reading the data where
+  -- the store knows the size (a SQLite graph, where it may not be on this
+  -- device)
+  GetRawDataSize :: NID -> GraphDataEditing m (Maybe Int)
+  -- | Make the data of the second node the first one's (none if it has
+  -- none), without reading it where the store refers to it (by its hash, in
+  -- a SQLite graph)
+  CopyRawData :: NID -> NID -> GraphDataEditing m ()
   -- | The data of the node is about to be changed by something that doesn't
   -- go through this effect: the editor of @vi@, which works on the file.
   -- Nothing is written for it, but it counts among the 'PendingDataChanges',
@@ -46,5 +55,11 @@ runInMemoryGraphDataEditing = interpret \_ -> \case
     modify @(Graph t (Maybe ByteString)) $ at nid . _Just . #augmentation ?~ bs
   DeleteRawData nid ->
     modify @(Graph t (Maybe ByteString)) $ at nid . _Just . #augmentation .~ Nothing
+  GetRawDataSize nid ->
+    gets @(Graph t (Maybe ByteString)) $
+      fmap length . view (at nid . _Just . #augmentation)
+  CopyRawData from to -> do
+    d <- gets @(Graph t (Maybe ByteString)) $ view (at from . _Just . #augmentation)
+    modify @(Graph t (Maybe ByteString)) $ at to . _Just . #augmentation .~ d
   EditingDataOutside _ -> pure ()
   PendingDataChanges -> pure mempty

@@ -10,6 +10,7 @@ import DAL.RawGraph
 import DAL.SQLite.Database (Access (..), SQLiteGraph, inTransaction)
 import DAL.Serialization (doesNodeExist)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Sequence qualified as Seq
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
 import Effect.IOWrapper.Editor
@@ -381,7 +382,7 @@ expandDirectivesAs plus p0 = do
 -- to download ('inOneTransaction'). An action that only reads takes
 -- 'readingGraph' instead.
 editing ::
-  (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, IOE, Error UserError] effs) =>
+  (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, FreshNID, GetTime, IOE, Error UserError] effs) =>
   Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
   Eff effs a
 editing = transaction Writing
@@ -390,13 +391,13 @@ editing = transaction Writing
 -- transaction that waits for no writer, goes on while the graph can't be
 -- written, and in which no change can be made
 readingGraph ::
-  (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, IOE, Error UserError] effs) =>
+  (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, FreshNID, GetTime, IOE, Error UserError] effs) =>
   Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
   Eff effs a
 readingGraph = transaction Reading
 
 transaction ::
-  (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, IOE, Error UserError] effs) =>
+  (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, FreshNID, GetTime, IOE, Error UserError] effs) =>
   Access ->
   Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
   Eff effs a
@@ -405,9 +406,43 @@ transaction access action =
     NodeFiles -> run
     SQLiteStore g ->
       -- one inside another transaction is part of that one
-      liftIO (inTransaction g) >>= bool (inOneTransaction g run) run
+      liftIO (inTransaction g) >>= \case
+        True -> run
+        False -> do
+          sameRun <- sameInEveryRun
+          inOneTransaction g (sameRun run)
   where
     run = provideListWith_ @GraphEditing access action
+
+-- | Make the runs of an action that may run again (a transaction that
+-- runs again for blobs, 'inOneTransaction') draw the same node ids and
+-- read the same times: each run is given what the runs before it were,
+-- and what none was is drawn and read anew. So a run again does what the
+-- first one would have done, given what was stored or downloaded since.
+sameInEveryRun ::
+  (Members [FreshNID, GetTime, IOE] effs) =>
+  Eff effs (Eff effs a -> Eff effs a)
+sameInEveryRun = do
+  nids <- newIORef (Seq.empty :: Seq NID)
+  times <- newIORef (Seq.empty :: Seq UTCTime)
+  pure \action -> do
+    nidsUsed <- newIORef (0 :: Int)
+    timesUsed <- newIORef (0 :: Int)
+    let next :: (IOE :> es) => IORef (Seq x) -> IORef Int -> Eff es x -> Eff es x
+        next drawn used draw = do
+          i <- readIORef used
+          writeIORef used (i + 1)
+          Seq.lookup i <$> readIORef drawn >>= \case
+            Just x -> pure x
+            Nothing -> do
+              x <- draw
+              modifyIORef' drawn (Seq.|> x)
+              pure x
+    action
+      & interpose @FreshNID (\_ FreshNID -> next nids nidsUsed freshNID)
+      & interpose @GetTime \_ -> \case
+        CurrentTime -> next times timesUsed currentTime
+        CurrentTimeZone -> currentTimeZone
 
 -- | Where the path as expanded has a union written @+@, and where it has
 -- what a @%targets(…)@ became, a @+@ of nodes; each with the
@@ -1005,12 +1040,13 @@ mergeTargets targets = do
     "mg needs at least two distinct nodes to merge\n"
       ++ "but its arguments all resolved to "
       ++ intercalate ", " (map tshow nids)
-  datas <-
+  -- the sizes of the nodes' data, which is not read: on a SQLite graph it
+  -- may not be on this device
+  sizes <-
     subsumeUserError @Missing $
-      mapM (fmap (view #augmentation) . getNodeWithDataSem @Text) nids
+      for nids \n -> getNodeSem @Text n >> getRawDataSize n
   -- empty data counts as no data
-  let withData = [n | (n, Just d) <- zip nids datas, not (null d)]
-      dataOf n = join (lookup n (zip nids datas))
+  let withData = [n | (n, Just size) <- zip nids sizes, size > 0]
       -- the arguments again, keeping the first node with data: --keep goes
       -- before its argument if that reaches only it, else names the node
       indexed = zip [0 :: Int ..] targets
@@ -1058,7 +1094,7 @@ mergeTargets targets = do
       case withData of
         [] -> pure ()
         -- the survivor's own data stays as it is
-        [d] -> when (d /= s) $ setRawData s (dataOf d)
+        [d] -> when (d /= s) $ copyRawData d s
         _ ->
           throwError . OtherError $
             "mg would discard data: more than one of the nodes has data\n"
@@ -1249,7 +1285,7 @@ onNodeFiles command meaning action =
 -- that makes sure the node is there.)
 editingCopyOfData ::
   ( Members
-      [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, IOE, Error UserError]
+      [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, FreshNID, GetTime, IOE, Error UserError]
       effs
   ) =>
   SQLiteGraph ->

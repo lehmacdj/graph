@@ -1786,6 +1786,25 @@ spec_syncedGraph = do
       [n | RemoveNode n _ <- actions] `shouldBe` [b]
       -- and nothing else: no data set, no node added
       length actions `shouldBe` length gained + length (incident b before) + 1
+  it "merges nodes whose data isn't on this device, moving it by its hash" $
+    inScratch \scratch -> do
+      dir <- syncedWith scratch [] "mk a; mk b; text c remote data"
+      c <- childOf dir nilNID "c"
+      let digest = blobHash "remote data"
+      -- c's blob is elsewhere, as when another device wrote it, and no
+      -- sync service runs to download it
+      renameFile (blobPath dir digest) (scratch </> "elsewhere")
+      for_ ["mg a b", "mg a c"] \command -> do
+        (code, _, err) <- ge dir ["-e", command]
+        (code, err) `shouldSatisfy` ((== 0) . fst)
+      (_, actions) <- lastOperation dir
+      a <- childOf dir nilNID "a"
+      -- a takes c's data, which goes with c
+      [(n, d) | SetData n d <- actions]
+        `shouldBe` [ (a, Just (digest, fromIntegral (length ("remote data" :: ByteString)))),
+                     (c, Nothing)
+                   ]
+      [n | RemoveNode n _ <- actions] `shouldBe` [c]
   it "writes only what dedup changes: nothing for a label with one target" $
     inScratch \scratch -> do
       dir <- syncedWith scratch [] "mk d; mk f; cl f d; mk e"

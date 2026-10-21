@@ -9,13 +9,14 @@ module DAL.Interpreters.SQLiteGraphEditing
   )
 where
 
+import Control.Exception (fromException)
 import DAL.RawGraph
+import DAL.SQLite.Blobs (blobsDirectory, hashHex, writeBlob)
 import DAL.SQLite.Database
 import DAL.SQLite.Store (BlobNotDownloaded (..), blobNotOnDevice)
 import DAL.SQLite.Store qualified as Store
 import DAL.SQLite.Sync (fetchBlob)
 import Effect.IOWrapper.Echo
-import Effectful.Dispatch.Dynamic (interpose)
 import Error.UserError
 import Error.Warn
 import Graph.GraphDataEditing
@@ -57,6 +58,10 @@ runGraphEditingSQLite g access action = do
               GetRawData nid -> db (Store.nodeData tx nid)
               WriteRawData nid d -> db (Store.setNodeData tx nid (Just d))
               DeleteRawData nid -> db (Store.setNodeData tx nid Nothing)
+              GetRawDataSize nid ->
+                db (fmap (fromIntegral . snd) <$> Store.storedData tx nid)
+              CopyRawData from to ->
+                db (Store.storedData tx from >>= Store.setStoredData tx to)
               -- vi edits a copy of the data, which it then sets
               -- through this effect
               EditingDataOutside _ -> pure ()
@@ -73,8 +78,9 @@ runGraphEditingSQLite g access action = do
 -- command's transaction runs (docs/storage-sync.md, "Local database"):
 -- what it prints ('Echo', 'Warn') is written once the transaction has
 -- ended, since a slow reader of the output would otherwise hold up every
--- writer of the database; and it is run again for a blob that it lacks
--- ('retryingForBlobs'), printing only what the run that ends prints.
+-- writer of the database; and it is run again for a blob that it lacks or
+-- that it is to store ('retryingForBlobs'), printing only what the run
+-- that ends prints.
 inOneTransaction ::
   (Members [Echo, Warn UserError, IOE, Error UserError] r) =>
   SQLiteGraph ->
@@ -82,33 +88,60 @@ inOneTransaction ::
   Eff r a
 inOneTransaction g = retryingForBlobs g . holdingOutput
 
--- | Run an action that is an outermost transaction of the graph. On a
--- synced graph, one that reads data whose blob is not on this device has
--- been rolled back: the sync engine is asked for the blob (which no
--- transaction may wait for), and the action runs again from the start once
--- it is there. On a local graph that is an error.
+-- | Run an action that is an outermost transaction of the graph, which is
+-- rolled back and runs again from the start for blobs, which no
+-- transaction may wait for:
+--
+-- * One that set data whose blobs are not stored ('BlobsNotStored'): they
+--   are stored, each written and flushed to stable storage (which takes
+--   a while, with many), so that they are durable before the transaction
+--   that refers to them commits.
+-- * On a synced graph, one that reads data whose blob is not on this
+--   device: the sync engine is asked for the blob, and the action runs
+--   again once it is there. On a local graph that is an error.
 retryingForBlobs ::
   (Members [IOE, Error UserError] r) =>
   SQLiteGraph ->
   Eff r a ->
   Eff r a
-retryingForBlobs g action = attempt []
+retryingForBlobs g action = attempt [] []
   where
-    attempt fetched =
-      try action >>= \case
+    attempt fetched stored =
+      tryJust runsAgain action >>= \case
         Right result -> pure result
-        Left missing@(BlobNotDownloaded nid digest) -> do
+        Left (Left missing@(BlobNotDownloaded nid digest)) -> do
           mode <- catchingDatabaseErrors (graphMode g.connection)
           -- one that was fetched already and is gone again is not fetched
           -- for good
           when (mode == Local || digest `elem` fetched) $
             throwError (blobNotOnDevice missing)
           catchingDatabaseErrors (fetchBlob g nid digest)
-          attempt (digest : fetched)
+          attempt (digest : fetched) stored
+        Left (Right (BlobsNotStored blobs)) -> do
+          -- one that was stored already and is gone again is not stored
+          -- for good
+          for_ (find (`elem` stored) (keys blobs)) \digest ->
+            throwError . OtherError $
+              "a blob that was stored in "
+                <> pack (blobsDirectory g.directory)
+                <> " is gone again; try again (blob-gone "
+                <> hashHex digest
+                <> ")"
+          for_ blobs storeBlob
+          attempt fetched (keys blobs <> stored)
+    runsAgain e = (Left <$> fromException e) <|> (Right <$> fromException e)
+    storeBlob content =
+      liftIO (void (writeBlob g.directory content)) `catch` \(e :: IOException) ->
+        throwError . OtherError $
+          "the data can't be stored in "
+            <> pack (blobsDirectory g.directory)
+            <> " (blob-write-failed: "
+            <> tshow e
+            <> ")"
 
 -- | What an action prints, kept until it ends, and then printed: also when
--- it fails, but not when it fails for a blob that it lacks, since it then
--- runs again.
+-- it fails, but not when it fails for blobs, since it then runs again
+-- ('retryingForBlobs').
 holdingOutput ::
   (Members [Echo, Warn UserError, IOE] r) => Eff r a -> Eff r a
 holdingOutput action = do
@@ -118,15 +151,23 @@ holdingOutput action = do
       replay =
         readIORef held >>= traverse_ (either echo warn) . reverse
   result <-
-    try
+    tryJust
+      runsAgain
       ( action
           & interpose @Echo (\_ (Echo s) -> keep (Left s))
           & interpose @(Warn UserError) (\_ (Warn e) -> keep (Right e))
       )
       `onException` replay
   case result of
-    Left (missing :: BlobNotDownloaded) -> throwIO missing
+    Left e -> throwIO e
     Right a -> replay $> a
+  where
+    runsAgain :: SomeException -> Maybe SomeException
+    runsAgain e
+      | isJust (fromException @BlobNotDownloaded e)
+          || isJust (fromException @BlobsNotStored e) =
+          Just e
+      | otherwise = Nothing
 
 -- | Read the graph in one transaction, outside of the effects: for what
 -- reads it in bulk (completion, the dump of the tests).

@@ -10,6 +10,7 @@ where
 
 import DAL.DirectoryFormat (legacyNodeDataFile)
 import DAL.RawGraph
+import DAL.SQLite.Blobs (writeBlob)
 import DAL.SQLite.Database
 import DAL.SQLite.Store qualified as Store
 import DAL.Serialization (readGraph)
@@ -96,6 +97,13 @@ importNodeFiles source given = do
   flip onException (removeDirectoryRecursive building) do
     let graphDir = building </> "graph"
     createSQLiteGraph graphDir
+    -- the blobs are stored before the transaction that refers to them, as
+    -- every transaction's are
+    values <-
+      catMaybes <$> for (keys nodes) \nid ->
+        readDataFile (legacyNodeDataFile source nid) >>= traverse \d -> do
+          digest <- writeBlob graphDir d
+          pure (nid, (digest, fromIntegral (length d)))
     imported <- withSQLiteGraph False graphDir \g ->
       withTransaction g Writing id \tx -> do
         for_ (keys nodes) (Store.touchNode tx)
@@ -105,12 +113,8 @@ importNodeFiles source given = do
                 c <- toList node.outgoing
               ]
         for_ edges (Store.insertEdge tx)
-        withData <-
-          length . filter id <$> for (keys nodes) \nid ->
-            readDataFile (legacyNodeDataFile source nid) >>= \case
-              Nothing -> pure False
-              Just d -> Store.setNodeData tx nid (Just d) $> True
-        pure (Imported (length nodes) (length edges) withData)
+        for_ values \(nid, value) -> Store.setStoredData tx nid (Just value)
+        pure (Imported (length nodes) (length edges) (length values))
     renameDirectory graphDir target
     removeDirectoryRecursive building
     pure imported

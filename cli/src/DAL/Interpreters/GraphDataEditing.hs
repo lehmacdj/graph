@@ -24,6 +24,11 @@ runGraphDataEditing = interpret \_ -> \case
   GetRawData nid -> readNodeData nid legacyDataExtension
   WriteRawData nid d -> writeNodeData nid legacyDataExtension d
   DeleteRawData nid -> deleteNodeData nid legacyDataExtension
+  GetRawDataSize nid -> fmap length <$> readNodeData nid legacyDataExtension
+  CopyRawData from to ->
+    readNodeData from legacyDataExtension >>= \case
+      Just d -> writeNodeData to legacyDataExtension d
+      Nothing -> deleteNodeData to legacyDataExtension
   EditingDataOutside _ -> pure ()
   PendingDataChanges -> pure mempty
 
@@ -44,18 +49,23 @@ runGraphDataEditingTransactionally action = do
         ( runStateLocal @(Set NID) mempty
             . runStateLocal @(Map NID (Maybe ByteString)) mempty
         )
-        \_ -> \case
-          GetRawData nid ->
-            gets @(Map NID (Maybe ByteString)) (lookup nid) >>= \case
-              Just d -> pure d
-              Nothing -> readNodeData nid legacyDataExtension
-          WriteRawData nid d ->
-            modify @(Map NID (Maybe ByteString)) $ insertMap nid (Just d)
-          DeleteRawData nid ->
-            modify @(Map NID (Maybe ByteString)) $ insertMap nid Nothing
-          EditingDataOutside nid -> modify @(Set NID) $ insertSet nid
-          PendingDataChanges ->
-            (<>) <$> gets @(Map NID (Maybe ByteString)) keysSet <*> get @(Set NID)
+        \_ ->
+          let current nid =
+                gets @(Map NID (Maybe ByteString)) (lookup nid) >>= \case
+                  Just d -> pure d
+                  Nothing -> readNodeData nid legacyDataExtension
+           in \case
+                GetRawData nid -> current nid
+                GetRawDataSize nid -> fmap length <$> current nid
+                CopyRawData from to ->
+                  current from >>= modify @(Map NID (Maybe ByteString)) . insertMap to
+                WriteRawData nid d ->
+                  modify @(Map NID (Maybe ByteString)) $ insertMap nid (Just d)
+                DeleteRawData nid ->
+                  modify @(Map NID (Maybe ByteString)) $ insertMap nid Nothing
+                EditingDataOutside nid -> modify @(Set NID) $ insertSet nid
+                PendingDataChanges ->
+                  (<>) <$> gets @(Map NID (Maybe ByteString)) keysSet <*> get @(Set NID)
   failed <- fmap catMaybes . for (mapToList pending) $ \(nid, d) ->
     tryError @UserError (runGraphDataEditing (setRawData nid d)) <&> \case
       Left (_, e) -> Just (maybe DeletingFile (const ReplacingFile) d, nid, e)

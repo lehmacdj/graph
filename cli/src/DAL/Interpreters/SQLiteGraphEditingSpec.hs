@@ -3,6 +3,7 @@ module DAL.Interpreters.SQLiteGraphEditingSpec where
 import Control.Concurrent (threadDelay)
 import DAL.Interpreters.SQLiteGraphEditing
 import DAL.RawGraph
+import DAL.SQLite.Blobs (blobHash, blobsDirectory, readBlob)
 import DAL.SQLite.Database
 import DAL.SQLite.Store qualified as Store
 import Data.Map.Strict qualified as Map
@@ -16,6 +17,7 @@ import Models.Graph (Graph, Graph' (..), emptyGraph, insertNode)
 import Models.NID
 import Models.Node
 import MyPrelude
+import System.Posix.Files (setFileMode)
 import Utils.Testing
 import Utils.Testing.TempGraph
 
@@ -247,6 +249,26 @@ spec_runGraphEditingSQLite = do
     -- action (two nodes, an edge, then another edge)
     query g.connection "SELECT seq, idx FROM edge ORDER BY idx" []
       `shouldReturn` [[SQLInteger 1, SQLInteger 2], [SQLInteger 1, SQLInteger 3]]
+  it "stores a blob between two runs of the transaction, holding no database" $
+    withGraph \g -> do
+      -- whether the blob was stored, after the data was set, in each run
+      runs <- newIORef []
+      runOnSQLite g do
+        writeRawData n1 "stored outside"
+        stored <- liftIO (isJust <$> readBlob g.directory (blobHash "stored outside"))
+        modifyIORef runs (stored :)
+      reverse <$> readIORef runs `shouldReturn` [False, True]
+      runOnSQLite g (getRawData n1) `shouldReturn` Just "stored outside"
+  it "changes nothing when the blob can't be stored" $ withGraph \g -> do
+    let blobs = blobsDirectory g.directory
+    setFileMode blobs 0o555
+    result <-
+      runOnSQLiteEither g (writeRawData n1 "unstorable")
+        `finally` setFileMode blobs 0o755
+    left show (void result)
+      `shouldSatisfy` either ("(blob-write-failed: " `isInfixOf`) (const False)
+    runOnSQLite g (listNodes @Text) `shouldReturn` singletonSet nilNID
+    nextSeq g `shouldReturn` [[SQLInteger 1]]
   it "stores the same data once, by its hash" $ withGraph \g -> do
     runOnSQLite g do
       touchNode @Text n1

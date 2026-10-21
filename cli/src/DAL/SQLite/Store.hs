@@ -24,7 +24,9 @@ module DAL.SQLite.Store
     insertEdge,
     deleteEdge,
     nodeData,
+    storedData,
     setNodeData,
+    setStoredData,
     nodesWithPrefix,
     allEdges,
     nodesWithData,
@@ -259,23 +261,36 @@ blobNotOnDevice (BlobNotDownloaded nid digest) =
       <> hashHex digest
       <> ")"
 
--- | Set the node's data, or remove it, unless that is what it has
+-- | Set the node's data, or remove it, unless that is what it has. A blob
+-- that is not stored is kept with the transaction, which then stores it
+-- before it commits ('BlobsNotStored').
 setNodeData :: Transaction -> NID -> Maybe ByteString -> IO ()
-setNodeData tx nid new = do
+setNodeData tx nid = \case
+  Nothing -> setStoredData tx nid Nothing
+  Just content -> do
+    let digest = blobHash content
+    old <- storedData tx nid
+    unless (fmap fst old == Just digest) do
+      stored <-
+        if tx.graph.dryRun
+          then pure False
+          else isJust <$> readBlob tx.graph.directory digest
+      unless stored $ keepPendingBlob tx digest content
+      setStoredData tx nid (Just (digest, fromIntegral (length content)))
+
+-- | Set the node's data to the blob with this hash and size, which is
+-- stored (or kept with the transaction), or remove it, unless that is what
+-- it has
+setStoredData :: Transaction -> NID -> Maybe (BlobHash, Int64) -> IO ()
+setStoredData tx nid new = do
   old <- storedData tx nid
   case new of
-    Nothing -> when (isJust old) (setRow Nothing)
-    Just content -> do
-      let digest = blobHash content
+    Nothing -> when (isJust old) (setDataRow tx nid Nothing)
+    Just (digest, size) ->
       unless (fmap fst old == Just digest) do
         -- a node that has data is there, as one that was added
         touchNode tx nid
-        if tx.graph.dryRun
-          then keepPendingBlob tx digest content
-          else void (writeBlob tx.graph.directory content)
-        setRow (Just (digest, fromIntegral (length content)))
-  where
-    setRow = setDataRow tx nid
+        setDataRow tx nid (Just (digest, size))
 
 -- | Set the node's data to the blob with this hash and size, or to none
 setDataRow :: Transaction -> NID -> Maybe (BlobHash, Int64) -> IO ()

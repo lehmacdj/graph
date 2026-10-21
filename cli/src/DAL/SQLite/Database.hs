@@ -61,6 +61,7 @@ module DAL.SQLite.Database
     pendingActions,
     pendingBlob,
     keepPendingBlob,
+    BlobsNotStored (..),
     withEngineRequest,
 
     -- * Statements
@@ -480,7 +481,9 @@ data Pending = Pending
     -- | the actions of the operations of the transaction that were
     -- finished before this one, the last one first
     finished :: [Action],
-    -- | the blobs that it wrote in a dry run, which are not stored
+    -- | the blobs of the data that it set that are not stored: they are
+    -- stored outside of the transaction, which then runs again
+    -- ('BlobsNotStored'), and a dry run stores none
     blobs :: Map BlobHash ByteString,
     -- | whether the transaction changed what other processes may care
     -- about besides its actions (the database took a new identity)
@@ -515,7 +518,9 @@ noChanges = Pending Nothing [] 0 Nothing [] mempty False
 -- argument (to count it among the changes to the graph). In a dry run, the
 -- outermost transaction rolls back, and then says what it would have
 -- changed: nothing is written to the output while the transaction holds
--- the database.
+-- the database. One that set data whose blobs are not stored rolls back
+-- and fails with 'BlobsNotStored', so that they are stored, which takes a
+-- while, without holding the database, and it runs again.
 withTransaction ::
   (MonadUnliftIO m) =>
   SQLiteGraph ->
@@ -569,6 +574,8 @@ withTransaction g access committing action = do
       if g.dryRun
         then executeScript conn "ROLLBACK" $> reverse changes
         else do
+          -- rolled back, as for any failure
+          unless (null p.blobs) $ throwIO (BlobsNotStored p.blobs)
           for_ p.operation (finishOperation conn (reverse p.actions))
           (if null changes then id else committing) $
             executeScript conn "COMMIT"
@@ -848,14 +855,32 @@ pendingActions :: Transaction -> IO [Action]
 pendingActions tx =
   readIORef tx.pending <&> \p -> reverse (p.actions <> p.finished)
 
--- | A blob that the transaction wrote in a dry run
+-- | A blob of data that the transaction set that is not stored
 pendingBlob :: Transaction -> BlobHash -> IO (Maybe ByteString)
 pendingBlob tx digest = lookup digest . (.blobs) <$> readIORef tx.pending
 
--- | Keep a blob that the transaction wrote in a dry run, which stores none
+-- | Keep a blob of data that the transaction set that is not stored: the
+-- transaction then fails with 'BlobsNotStored' instead of committing
+-- (unless it is a dry run, which stores nothing)
 keepPendingBlob :: Transaction -> BlobHash -> ByteString -> IO ()
 keepPendingBlob tx digest content =
   modifyIORef' tx.pending \p -> p {blobs = insertMap digest content p.blobs}
+
+-- | An outermost transaction set data whose blobs are not stored, and was
+-- rolled back: it is to run again once they are stored. A blob is written
+-- and flushed to stable storage before the transaction that refers to it
+-- commits (docs/storage-sync.md, "Blobs"), and so that no transaction
+-- holds the database while that is done, it is done between two runs of
+-- the transaction ("DAL.Interpreters.SQLiteGraphEditing").
+newtype BlobsNotStored = BlobsNotStored (Map BlobHash ByteString)
+  deriving stock (Show)
+
+instance Exception BlobsNotStored where
+  displayException (BlobsNotStored blobs) =
+    "a transaction set data that is not stored, which must be stored"
+      <> " before it runs again (blobs-not-stored: "
+      <> show (length blobs)
+      <> " blobs)"
 
 -- | Write a request to the sync engine (a wanted blob, say) in a
 -- transaction of its own, which is no operation, and post the change

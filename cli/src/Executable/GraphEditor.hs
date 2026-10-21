@@ -204,7 +204,9 @@ openGraph ::
         Error UserError,
         Warn UserError,
         ProviderList_ GraphEditing Access,
-        GraphMetadataFilesystemOperations
+        GraphMetadataFilesystemOperations,
+        FreshNID,
+        GetTime
       ]
       effs
   ) =>
@@ -282,7 +284,9 @@ openingOnce ::
         Error UserError,
         Warn UserError,
         ProviderList_ GraphEditing Access,
-        GraphMetadataFilesystemOperations
+        GraphMetadataFilesystemOperations,
+        FreshNID,
+        GetTime
       ]
       effs
   ) =>
