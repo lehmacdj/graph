@@ -291,13 +291,23 @@ struct GraphStatus: Equatable {
     /// The engine's clock minus object storage's (ms).
     var clockOffset: Int64?
     var maxDrift: UInt64
+    /// The maintenance in progress, or why it can't be read.
+    var maintenance: String?
     var lastError: String?
 
+    /// Reads the graph without writing to it (not even a new identity for a
+    /// copy, which the next program that writes takes).
     static func read(_ directory: URL) async throws -> GraphStatus {
         guard GraphStore.isGraph(directory) else { throw GraphStoreError.notAGraph(directory) }
         let engineRunning = try EngineLock.isHeld(graph: directory)
-        let store = try await GraphStore.open(at: directory)
+        let store = try await GraphStore.open(at: directory, readOnly: true)
         let mode = try await store.mode()
+        let maintenance: String?
+        do {
+            maintenance = try await store.maintenance()?.rawValue
+        } catch {
+            maintenance = describe(error)
+        }
         var pending: UInt64 = 0
         if mode == .synced {
             let lastOwn = try await store.lastOwnSeq()
@@ -309,7 +319,7 @@ struct GraphStatus: Equatable {
             deferred: try await store.deferredSummary(),
             invalidOperations: try await store.syncInteger("invalid_ops") ?? 0,
             clockOffset: try await store.syncInteger("clock_offset_ms"),
-            maxDrift: store.options.maxDrift,
+            maxDrift: store.options.maxDrift, maintenance: maintenance,
             lastError: try await store.syncText("last_error"))
     }
 
@@ -320,6 +330,7 @@ struct GraphStatus: Equatable {
             return lines
         }
         lines.append("engine: " + (engineRunning ? "running" : "not running"))
+        if let maintenance { lines.append("maintenance: \(maintenance)") }
         lines.append("pending own operations: \(pendingOperations)")
         var deferredLine = "deferred operations: \(deferred.count)"
         if !deferred.reasons.isEmpty {

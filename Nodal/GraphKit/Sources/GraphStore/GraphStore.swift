@@ -105,6 +105,12 @@ public actor GraphStore {
         queue.asUnownedSerialExecutor()
     }
 
+    /// Opened only to read: never writes, not even a new identity.
+    public nonisolated let isReadOnly: Bool
+    /// Whether the copy marker was compared since opening. While maintenance
+    /// is set the check waits, and the first write after it is clear checks.
+    private var copyMarkerChecked = false
+
     private var subscribers: [UUID: AsyncStream<GraphChange>.Continuation] = [:]
     private var externalObserver: Task<Void, Never>?
     private var lastDataVersion: Int64 = 0
@@ -151,10 +157,11 @@ public actor GraphStore {
         return try await open(at: directory, options: options)
     }
 
-    private init(opening directory: URL, options: Options) throws {
+    private init(opening directory: URL, options: Options, readOnly: Bool) throws {
         guard GraphStore.isGraph(directory) else { throw GraphStoreError.notAGraph(directory) }
         self.directory = directory
         self.options = options
+        self.isReadOnly = readOnly
         self.blobs = BlobStore(root: directory.appending(path: "blobs"))
         self.queue = DispatchSerialQueue(label: "GraphStore \(directory.lastPathComponent)")
         let db = try SQLiteConnection(
@@ -162,7 +169,11 @@ public actor GraphStore {
         self.db = db
         try db.execute("PRAGMA foreign_keys = OFF")
         try db.execute("PRAGMA synchronous = NORMAL")
-        try db.execute("PRAGMA journal_mode = WAL")
+        if readOnly {
+            try db.execute("PRAGMA query_only = 1")
+        } else {
+            try db.execute("PRAGMA journal_mode = WAL")
+        }
         try GraphStore.checkVersion(db)
         let tables = GraphTables(db: db)
         identity = Mutex(Identity(graph: try tables.graphID(), device: try tables.deviceID()))
@@ -181,26 +192,17 @@ public actor GraphStore {
 
     /// Opens an existing graph. Refuses databases with a newer schema. A
     /// database that was copied (its copy marker differs) takes a new
-    /// identity before anything else is written. Kept partially decoded
-    /// operations are applied again (this version may know more of them than
-    /// the one that kept them), and deferred operations are retried.
+    /// identity before anything else is written; opening writes nothing
+    /// else (re-applying kept operations and retrying deferred ones are the
+    /// sync engine's, `applyKeptAndDeferredOperations`). With `readOnly`,
+    /// the store never writes at all, so it does not check the copy marker
+    /// either: for status reports.
     public static func open(
-        at directory: URL, options: Options = Options()
+        at directory: URL, options: Options = Options(), readOnly: Bool = false
     ) async throws -> GraphStore {
-        let store = try GraphStore(opening: directory, options: options)
-        try await store.prepare()
+        let store = try GraphStore(opening: directory, options: options, readOnly: readOnly)
+        if !readOnly { try await store.checkCopyMarker() }
         return store
-    }
-
-    private func prepare() throws {
-        try checkCopyMarker()
-        // Re-applying and retrying are writes; while the engine rebuilds or
-        // migrates, they wait for it.
-        guard try tables.mode() == .synced, try tables.maintenance() == nil else { return }
-        try reapplyKeptOperations()
-        if try db.row("SELECT 1 FROM deferred LIMIT 1") != nil {
-            _ = try transaction(.engine) { try retryDeferredInTransaction() }
-        }
     }
 
     // MARK: Transactions
@@ -213,6 +215,7 @@ public actor GraphStore {
     func transaction<T>(
         _ writer: Writer, durable: Bool = false, _ body: () throws -> T
     ) throws -> T {
+        try checkCopyMarker()
         let checked = { () throws -> T in
             try self.checkWritable(writer)
             return try body()
@@ -237,14 +240,27 @@ public actor GraphStore {
         identity.withLock { $0 = current }
     }
 
-    /// Applies every kept partially decoded operation again with this
-    /// version's decoder, without the seq check and without changing the
-    /// version vector (applying is idempotent), and discards those it now
-    /// decodes fully (or finds invalid: they apply as nothing).
-    func reapplyKeptOperations() throws {
-        try transaction(.engine) { try reapplyKeptOperationsInTransaction() }
+    /// The sync engine's, when it starts (docs/storage-sync.md, Re-applying
+    /// kept operations after an upgrade): applies every kept partially
+    /// decoded operation again with this version's decoder, and retries the
+    /// deferred operations (this version may know their format). Writes
+    /// only if there is something to apply.
+    public func applyKeptAndDeferredOperations() throws {
+        guard try db.row("SELECT 1 FROM op WHERE fully_decoded = 0 LIMIT 1") != nil
+            || db.row("SELECT 1 FROM deferred LIMIT 1") != nil
+        else { return }
+        try transaction(.engine) {
+            try reapplyKeptOperationsInTransaction()
+            _ = try retryDeferredInTransaction()
+        }
+        DarwinNotification.post()
+        emit(.external)
     }
 
+    /// Applies every kept partially decoded operation again, without the seq
+    /// check and without changing the version vector (applying is
+    /// idempotent), and discards those it now decodes fully (or finds
+    /// invalid: they apply as nothing).
     func reapplyKeptOperationsInTransaction() throws {
         for row in try db.rows(
             "SELECT device, seq, bytes FROM op WHERE fully_decoded = 0 ORDER BY device, seq")
@@ -280,23 +296,46 @@ public actor GraphStore {
         try MachineIdentity.copyMarker(machine: try options.machineID(), databasePath: databasePath)
     }
 
-    /// Compares the copy marker with this machine and file; a database that
-    /// was copied, restored or moved takes a new identity before it writes.
+    /// Compares the copy marker with this machine and file, once per store:
+    /// a database that was copied, restored or moved takes a new identity
+    /// before it writes. While maintenance is set the check waits (a copy
+    /// taken during a rebuild or join must not get a version vector entry
+    /// that skips operations still to be downloaded), and the first write
+    /// after it is clear checks.
     private func checkCopyMarker() throws {
+        guard !copyMarkerChecked, !isReadOnly else { return }
         let current = try currentCopyMarker()
-        if try tables.meta("copy_marker")?.blob == current { return }
-        try transaction(.engine) {
+        func waits() -> Bool {
+            do {
+                return try tables.maintenance() != nil
+            } catch {
+                return true  // an unknown maintenance value waits too
+            }
+        }
+        if waits() { return }
+        if try tables.meta("copy_marker")?.blob == current {
+            copyMarkerChecked = true
+            return
+        }
+        let tookNewIdentity: Bool? = try db.immediateTransaction {
+            try GraphStore.checkVersion(db)
+            if waits() { return nil }
             switch try tables.meta("copy_marker")?.blob {
             case current?:
-                return
+                return false
             case nil:
                 // Created by a version that did not record one.
                 try tables.setMeta("copy_marker", current)
+                return false
             default:
                 try takeNewIdentityInTransaction(marker: current)
+                return true
             }
         }
+        guard let tookNewIdentity else { return }
+        copyMarkerChecked = true
         DarwinNotification.post()
+        if tookNewIdentity { emit(.external) }
     }
 
     /// Takes a new identity (docs/storage-sync.md, Copies of a database):
@@ -305,6 +344,7 @@ public actor GraphStore {
     public func takeNewIdentity() throws {
         let marker = try currentCopyMarker()
         try transaction(.engine) { try takeNewIdentityInTransaction(marker: marker) }
+        copyMarkerChecked = true
         DarwinNotification.post()
         emit(.external)
     }

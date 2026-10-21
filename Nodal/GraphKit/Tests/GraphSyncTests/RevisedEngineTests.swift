@@ -2,6 +2,7 @@ import Foundation
 import GraphStore
 @testable import GraphSync
 import SQLite3
+import Synchronization
 import Testing
 
 /// Runs SQL on a graph's database through a separate connection, as another
@@ -571,6 +572,98 @@ func engine(
         await restarted.runDueWork()
         #expect(try await b.store.maintenance() == nil)
         #expect(try await b.store.materializedSnapshot() == before)
+    }
+}
+
+/// An object store that is offline: every request fails at once.
+final class OfflineObjectStore: ObjectStore {
+    let requests = Mutex(0)
+
+    private func fail() throws -> Never {
+        requests.withLock { $0 += 1 }
+        throw ObjectStoreError.transport(
+            code: URLError.notConnectedToInternet.rawValue,
+            description: "The Internet connection appears to be offline.", request: "test")
+    }
+
+    func put(_ key: String, data: Data) async throws { try fail() }
+    func get(_ key: String) async throws -> Data { try fail() }
+    func head(_ key: String) async throws -> ObjectInfo? { try fail() }
+    func delete(_ key: String) async throws { try fail() }
+    func list(
+        prefix: String, delimiter: String?, startAfter: String?,
+        continuationToken: String?, maxKeys: Int?
+    ) async throws -> ListPage { try fail() }
+}
+
+/// The engine's real run loop (not `runDueWork`) while maintenance cannot
+/// finish.
+@Suite struct EngineLoopTests {
+    @Test func failingMaintenanceBacksOff() async throws {
+        let store = try await GraphStore.create(at: temporaryGraphDirectory(), mode: .synced)
+        try await store.addNode(nid("a"))
+        // A rebuild was started and the process ended; now it is offline.
+        try runSQL(store.directory, "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
+        let remote = OfflineObjectStore()
+        let engine = try #require(
+            try await SyncEngine.startIfLockAvailable(store: store, remote: remote, prefix: "p"))
+        // Change notifications (other tests post them too) wake the loop, but
+        // the next attempt waits for the 2 s backoff.
+        try await Task.sleep(for: .seconds(1))
+        DarwinNotification.post()
+        try await Task.sleep(for: .milliseconds(100))
+        let requests = remote.requests.withLock { $0 }
+        let deadline = await engine.nextDeadline()
+        await engine.simulateExit()
+        #expect(requests == 1)
+        #expect(deadline.map { $0 > ContinuousClock.now + .milliseconds(500) } == true)
+        #expect(try await store.syncText(SyncStateKey.lastError)?.contains("offline") == true)
+    }
+
+    @Test func anotherProgramsMaintenanceIsWaitedFor() async throws {
+        for value in ["migrating", "something-new"] {
+            let store = try await GraphStore.create(at: temporaryGraphDirectory(), mode: .synced)
+            try runSQL(
+                store.directory, "UPDATE meta SET value = '\(value)' WHERE key = 'maintenance'")
+            let remote = InMemoryObjectStore()
+            let engine = try #require(
+                try await SyncEngine.startIfLockAvailable(store: store, remote: remote, prefix: "p"))
+            try await Task.sleep(for: .milliseconds(200))
+            // Nothing to do until the notification.
+            #expect(await engine.nextDeadline() == nil, "\(value)")
+            #expect(await remote.count(.list) == 0, "\(value)")
+            // The program that set it clears it and posts the notification.
+            try runSQL(store.directory, "UPDATE meta SET value = NULL WHERE key = 'maintenance'")
+            DarwinNotification.post()
+            for _ in 0..<100 where await remote.count(.list) == 0 {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(await remote.count(.list) > 0, "\(value)")
+            await engine.simulateExit()
+        }
+    }
+
+    @Test func theEngineAppliesKeptOperationsWhenItStarts() async throws {
+        let remote = InMemoryObjectStore()
+        let time = ManualTime()
+        let graph = GraphID.random()
+        let writer = try await makeDevices(1, remote: remote, time: time, graph: graph)[0]
+        try await writer.store.setData(Data("x".utf8), for: nid("n"))
+        try await writer.engine.flush()
+        // An "old" reader that does not know set-data keeps the operation.
+        let dir = temporaryGraphDirectory()
+        let old = try await GraphStore.create(
+            at: dir, mode: .synced, graphID: graph,
+            options: .init(now: { time.now }, knownActionKinds: [1, 2, 3, 4]))
+        let oldEngine = try engine(old, remote)
+        await oldEngine.runDueWork()
+        #expect(try await old.data(of: nid("n")) == nil)
+        await oldEngine.simulateExit()
+        // After the upgrade, opening alone changes nothing; the engine does.
+        let upgraded = try await GraphStore.open(at: dir, options: .init(now: { time.now }))
+        #expect(try await upgraded.data(of: nid("n")) == nil)
+        await try engine(upgraded, remote).runDueWork()
+        #expect(try await upgraded.data(of: nid("n")) == writer.store.data(of: nid("n")))
     }
 }
 

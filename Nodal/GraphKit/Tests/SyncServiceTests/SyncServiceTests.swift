@@ -1,5 +1,6 @@
 import Foundation
 import GraphStore
+import SQLite3
 import GraphSync
 @testable import SyncService
 import Synchronization
@@ -328,6 +329,22 @@ final class TestContext: Sendable {
             + "half the allowed drift of 60 s"))
         #expect(output.contains("  last error: Could not reach object storage (code 7)"))
         #expect(output.contains("gone is not a SQLite graph"))
+        #expect(!output.contains("maintenance:"))
+
+        // Status never writes: it works while another process holds the write
+        // lock, and during maintenance, which it reports.
+        var db: OpaquePointer?
+        #expect(sqlite3_open(store.directory.appending(path: "graph.sqlite3").path, &db) == SQLITE_OK)
+        #expect(sqlite3_exec(
+            db, "UPDATE meta SET value = 'migrating' WHERE key = 'maintenance'", nil, nil, nil)
+            == SQLITE_OK)
+        #expect(sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let before = ContinuousClock.now
+        #expect(try await t.run(["status"]) == 1)
+        #expect(ContinuousClock.now - before < .seconds(4))
+        #expect(t.output.contains("  maintenance: migrating"))
+        sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
     }
 
     @Test func installAndPlist() async throws {

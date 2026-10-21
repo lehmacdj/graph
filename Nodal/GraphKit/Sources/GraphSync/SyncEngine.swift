@@ -165,6 +165,23 @@ public actor SyncEngine {
     private var upgradeNeeded: String?
     private var joinDifferingData: [String] = []
 
+    // Maintenance
+    private enum MaintenancePhase {
+        case clear
+        /// The engine's own rebuild or join, not finished yet (retried with
+        /// backoff).
+        case inProgress
+        /// Another program's (a migration, or a value this version does not
+        /// know): the engine waits for the change notification.
+        case waitingForAnotherProgram
+    }
+    private var maintenancePhase = MaintenancePhase.clear
+    private var maintenanceFailures = 0
+    private var maintenanceRetryAt: ContinuousClock.Instant?
+    private var maintenanceError: (any Error)?
+    /// Whether this run applied kept and deferred operations again.
+    private var appliedKept = false
+
     // Deferred operations and blobs
     private var driftRetryAt: ContinuousClock.Instant?
     /// When each want whose download failed is retried.
@@ -349,16 +366,14 @@ public actor SyncEngine {
             await record(stoppedError)
             return
         }
-        let inMaintenance: Bool
-        do {
-            inMaintenance = try await finishMaintenance()
-        } catch {
-            await record(error)
-            inMaintenance = true
-        }
-        if !inMaintenance {
+        switch await maintenanceIfDue(now) {
+        case .clear:
             do {
                 try await observeOwnOperations(now)
+                if !appliedKept {
+                    try await store.applyKeptAndDeferredOperations()
+                    appliedKept = true
+                }
             } catch {
                 await record(error)
             }
@@ -367,25 +382,58 @@ public actor SyncEngine {
                 await discoverIfDue(now)
             }
             await retryDeferredIfDue()
+            await fetchWantedBlobs(now)
+        case .inProgress:
+            await fetchWantedBlobs(now)
+        case .waitingForAnotherProgram:
+            break
         }
-        await fetchWantedBlobs(now)
         await persistLastError()
     }
 
+    /// Finishes maintenance unless it is backing off after a failure, and
+    /// records the phase for `nextDeadline`.
+    private func maintenanceIfDue(_ now: ContinuousClock.Instant) async -> MaintenancePhase {
+        if let retryAt = maintenanceRetryAt, now < retryAt, !flushRequested {
+            return maintenancePhase
+        }
+        let phase: MaintenancePhase
+        do {
+            phase = try await finishMaintenance()
+            maintenanceFailures = 0
+            maintenanceRetryAt = nil
+            maintenanceError = nil
+        } catch GraphStoreError.unknownMaintenance(let value) {
+            // Neither finished nor retried here: the program that set it
+            // clears it, and the change notification wakes the engine.
+            phase = .waitingForAnotherProgram
+            await record(GraphStoreError.unknownMaintenance(value))
+        } catch GraphStoreError.inMaintenance(.migrating) {
+            phase = .waitingForAnotherProgram
+        } catch {
+            maintenanceFailures += 1
+            maintenanceRetryAt = now + backoff(maintenanceFailures)
+            maintenanceError = error
+            phase = .inProgress
+            await record(error)
+        }
+        maintenancePhase = phase
+        return phase
+    }
+
     /// Resumes maintenance that the engine started (a rebuild, or joining a
-    /// re-seeded remote) and was interrupted. Returns whether maintenance is
-    /// still in progress, during which the engine neither uploads nor
-    /// discovers.
-    private func finishMaintenance() async throws -> Bool {
+    /// re-seeded remote) and was interrupted. During maintenance the engine
+    /// neither uploads nor discovers.
+    private func finishMaintenance() async throws -> MaintenancePhase {
         switch try await store.maintenance() {
         case nil:
-            return false
+            return .clear
         case .migrating:
-            return true
+            return .waitingForAnotherProgram
         case .rebuilding:
             _ = try await download(inMaintenance: true)
             try await store.finishRebuild()
-            return false
+            return .clear
         case .newIdentity:
             // Joining a re-seeded remote (taking a new identity because of a
             // copy is one transaction, so it is never left in progress).
@@ -403,7 +451,7 @@ public actor SyncEngine {
             }
             try await store.endMaintenance()
             knownLastOwnSeq = nil
-            return false
+            return .clear
         }
     }
 
@@ -844,6 +892,15 @@ public actor SyncEngine {
     public func nextDeadline() -> ContinuousClock.Instant? {
         guard stoppedError == nil else { return nil }
         var deadlines: [ContinuousClock.Instant] = []
+        switch maintenancePhase {
+        case .waitingForAnotherProgram:
+            return nil
+        case .inProgress:
+            if let maintenanceRetryAt { deadlines.append(maintenanceRetryAt) }
+            return (deadlines + blobRetryAt.values).min()
+        case .clear:
+            break
+        }
         if !checkedOwnRemote {
             // Discovery and upload wait for the check.
             deadlines.append(ownCheckRetryAt ?? clock.now)
@@ -899,7 +956,9 @@ public actor SyncEngine {
 
     /// Clears the recorded error after a pass without errors.
     private func persistLastError() async {
-        if !passHadError && uploadError == nil && downloadError == nil {
+        if !passHadError && uploadError == nil && downloadError == nil
+            && maintenanceError == nil
+        {
             if (try? await store.syncText(SyncStateKey.lastError)) != nil {
                 try? await store.setSyncText(SyncStateKey.lastError, nil)
             }

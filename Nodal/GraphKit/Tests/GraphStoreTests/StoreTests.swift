@@ -363,8 +363,13 @@ extension GraphStore {
         let kept = try await old.operations(device: writer.deviceID, after: 0)
         #expect(kept.map(\.bytes) == ops)  // original bytes, never re-encoded
 
-        // "Upgrade": reopen with every kind known.
-        let upgraded = try await GraphStore.open(at: dir, options: .init(now: { time.now }))
+        // "Upgrade": reopen with every kind known. Opening does not write, even
+        // while another process holds the write lock; the engine re-applies.
+        let upgraded = try await whileWriteLocked(dir) {
+            try await GraphStore.open(at: dir, options: .init(now: { time.now }))
+        }
+        #expect(try await upgraded.data(of: nid("n")) == nil)
+        try await upgraded.applyKeptAndDeferredOperations()
         #expect(try await upgraded.data(of: nid("n")) == writer.data(of: nid("n")))
         #expect(try await upgraded.count("op") == 0)
         #expect(try await upgraded.materializedSnapshot() == writer.materializedSnapshot())
@@ -381,9 +386,10 @@ extension GraphStore {
         try await store.applyRemote([bytes])
         #expect(try await store.nodeExists(nid("k")))
         #expect(try await store.count("op", where: "fully_decoded = 0") == 1)
-        // Reopening applies it again, idempotently, and keeps it.
+        // Applying it again is idempotent, and keeps it.
         let before = try await store.materializedSnapshot()
         let reopened = try await GraphStore.open(at: store.directory)
+        try await reopened.applyKeptAndDeferredOperations()
         #expect(try await reopened.materializedSnapshot() == before)
         #expect(try await reopened.count("op") == 1)
     }

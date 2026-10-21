@@ -1,6 +1,22 @@
 import Foundation
 @testable import GraphStore
+import SQLite3
 import Testing
+
+/// Holds the database's write lock through another connection (as another
+/// process's long write transaction would) while `body` runs.
+func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async throws -> T {
+    var db: OpaquePointer?
+    let path = directory.appending(path: GraphStore.databaseFileName).path
+    guard sqlite3_open(path, &db) == SQLITE_OK,
+        sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK
+    else { throw GraphStoreError.notAGraph(directory) }
+    defer {
+        sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+        sqlite3_close(db)
+    }
+    return try await body()
+}
 
 /// Copies of a database (docs/storage-sync.md): a database whose copy marker
 /// differs takes a new identity before it writes.
@@ -106,6 +122,55 @@ import Testing
         // was opened before (as another process would have).
         try await store.addNode(nid("later"))
         #expect(try await copy.versionVector()[new] == 4)
+    }
+
+    /// The check waits while maintenance is set, and the first write after it
+    /// is clear checks; opening meanwhile neither fails nor writes.
+    @Test func theCheckWaitsForMaintenance() async throws {
+        let time = ManualTime()
+        let dir = temporaryGraphDirectory()
+        let store = try await GraphStore.create(
+            at: dir, mode: .synced, options: options(time, Self.machineA))
+        try await store.addNode(nid("a"))
+        let old = store.deviceID
+        for maintenance in ["migrating", "rebuilding", "something-new"] {
+            try await store.sql(
+                "UPDATE meta SET value = '\(maintenance)' WHERE key = 'maintenance'")
+            let copy = try await whileWriteLocked(dir) {
+                try await GraphStore.open(at: dir, options: options(time, Self.machineB))
+            }
+            #expect(copy.deviceID == old, "\(maintenance)")
+            #expect(try await copy.versionVector() == [old: 1], "\(maintenance)")
+        }
+        try await store.sql("UPDATE meta SET value = NULL WHERE key = 'maintenance'")
+        let copy = try await GraphStore.open(at: dir, options: options(time, Self.machineB))
+        #expect(copy.deviceID != old)
+        // A store opened during the maintenance checks at its first write.
+        try await store.sql("UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
+        let early = try await GraphStore.open(at: dir, options: options(time, Self.machineA))
+        let renewed = copy.deviceID
+        try await store.sql("UPDATE meta SET value = NULL WHERE key = 'maintenance'")
+        try await early.addNode(nid("b"))
+        #expect(early.deviceID != renewed)
+        #expect(try await early.versionVector()[early.deviceID] == 2)
+    }
+
+    /// A read-only open never writes, not even a new identity.
+    @Test func readOnlyOpeningNeverWrites() async throws {
+        let time = ManualTime()
+        let dir = temporaryGraphDirectory()
+        let store = try await GraphStore.create(
+            at: dir, mode: .synced, options: options(time, Self.machineA))
+        try await store.addNode(nid("a"))
+        let reader = try await whileWriteLocked(dir) {
+            try await GraphStore.open(
+                at: dir, options: options(time, Self.machineB), readOnly: true)
+        }
+        #expect(reader.deviceID == store.deviceID)
+        #expect(try await reader.nodeExists(nid("a")))
+        await #expect(throws: GraphStoreError.self) { try await reader.addNode(nid("b")) }
+        let again = try await GraphStore.open(at: dir, options: options(time, Self.machineA))
+        #expect(again.deviceID == store.deviceID)
     }
 
     @Test func localCopyTakesAFreshDeviceID() async throws {
