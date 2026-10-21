@@ -957,22 +957,22 @@ final class OfflineObjectStore: ObjectStore {
         // A rebuild was started and the process ended; now it is offline.
         try runSQL(store.directory, "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
         let remote = OfflineObjectStore()
-        let engine = try #require(
-            try await SyncEngine.startIfLockAvailable(store: store, remote: remote, prefix: "p"))
-        // Change notifications (other tests post them too) wake the loop, but
-        // the next attempt waits for the 2 s backoff.
-        try await Task.sleep(for: .seconds(1))
-        DarwinNotification.post()
-        try await Task.sleep(for: .milliseconds(100))
-        let requests = remote.requests.withLock { $0 }
-        let deadline = await engine.nextDeadline()
-        await engine.simulateExit()
-        #expect(requests == 1)
-        #expect(deadline.map { $0 > ContinuousClock.now + .milliseconds(500) } == true)
+        let clock = ManualClock()
+        let engine = try engine(store, remote, clock: clock)
+        await engine.runDueWork()
+        #expect(remote.requests.withLock { $0 } == 1)
         #expect(try await store.syncText(SyncStateKey.lastError)?.contains("offline") == true)
+        // Wakes (change notifications) before the backoff ends try nothing.
+        #expect(await engine.nextDeadline() == clock.now + .seconds(2))
+        for _ in 0..<3 { await engine.runDueWork() }
+        #expect(remote.requests.withLock { $0 } == 1)
+        // Then it tries again, and backs off twice as long.
+        clock.advance(by: .seconds(2))
+        await engine.runDueWork()
+        #expect(remote.requests.withLock { $0 } == 2)
+        #expect(await engine.nextDeadline() == clock.now + .seconds(4))
     }
 
-    /// A failed flush does not leave later passes ignoring the backoff.
     @Test func aFailedFlushKeepsTheBackoff() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]

@@ -171,12 +171,18 @@ import Testing
         }
         #expect(intervals == [.seconds(60), .seconds(120), .seconds(240), .seconds(300),
                               .seconds(300), .seconds(300)])
-        // A local change brings the interval back to 30 seconds.
+        // A local change brings the interval back to 30 seconds (the flush's
+        // upload discovers at once), and it doubles again from there.
         try await a.store.addNode(nid("x"))
-        await a.engine.runDueWork()
         try await a.engine.flush()
-        let deadline = try #require(await a.engine.nextDeadline())
-        #expect(deadline - clock.now <= .seconds(30))
+        intervals = []
+        for _ in 0..<3 {
+            let deadline = try #require(await a.engine.nextDeadline())
+            intervals.append(deadline - clock.now)
+            clock.advance(by: deadline - clock.now)
+            await a.engine.runDueWork()
+        }
+        #expect(intervals == [.seconds(30), .seconds(60), .seconds(120)])
     }
 
     @Test func wrongRemoteIsReported() async throws {
@@ -450,6 +456,58 @@ import Testing
         let engineA3 = try engine(a3, newRemote, clock: clock)
         await engineA3.runDueWork()
         #expect(try await a3.edges().isEmpty)
+        #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
+    }
+
+    /// A join interrupted after merging (step 4) and before the blobs are
+    /// uploaded resumes at step 5: it uploads them and clears the
+    /// maintenance, without merging again.
+    @Test func aJoinResumesAtStepFive() async throws {
+        let oldRemote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: oldRemote)
+        let (a, b) = (devices[0], devices[1])
+        // B's data, whose blob A never downloads.
+        try await b.store.setData(Data("y blob".utf8), for: nid("y"))
+        try await b.engine.flush()
+        await a.engine.runDueWork()
+        await a.engine.stop()
+        // An edit of B's that never reaches the remote, which is then lost.
+        try await b.store.addNode(nid("pending"))
+        await oldRemote.inject(.init(.put))
+        await b.engine.stop()
+
+        let newRemote = InMemoryObjectStore()
+        let newGraph = try await GraphStore.reseed(at: a.store.directory)
+        let a2 = try await GraphStore.open(at: a.store.directory)
+        let engineA = try engine(a2, newRemote)
+        try await engineA.flush()
+        await engineA.stop()
+        let yBlob = RemoteLayout(prefix: "graphs", graph: newGraph)
+            .blobKey(BlobHash(of: Data("y blob".utf8)))
+        #expect(await newRemote.object(yBlob) == nil)
+
+        try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
+        let b2 = try await GraphStore.open(at: b.store.directory)
+        // Uploading the blob fails, and the process ends.
+        await newRemote.inject(.init(.put, keyPrefix: yBlob))
+        let engineB = try engine(b2, newRemote)
+        await engineB.runDueWork()
+        #expect(try await !b2.isJoining())
+        #expect(try await b2.maintenance() == .newIdentity)
+        let merged = try await b2.lastOwnSeq()
+        #expect(merged == 1)  // the re-issued add of "pending"
+        await engineB.simulateExit()
+
+        let restarted = try engine(b2, newRemote)
+        await restarted.runDueWork()
+        #expect(try await b2.maintenance() == nil)
+        #expect(await newRemote.object(yBlob) != nil)
+        #expect(try await b2.lastOwnSeq() == merged)
+        try await restarted.flush()
+        let a3 = try await GraphStore.open(at: a.store.directory)
+        let engineA3 = try engine(a3, newRemote)
+        await engineA3.runDueWork()
+        #expect(try await a3.nodeExists(nid("pending")))
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
     }
 
