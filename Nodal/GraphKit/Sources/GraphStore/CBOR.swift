@@ -1,34 +1,86 @@
 import Foundation
 
-/// The subset of CBOR (RFC 8949) that the storage format uses: unsigned
-/// integers, byte strings, text strings, arrays, maps with unsigned-integer
-/// keys, and `null`.
+/// A CBOR (RFC 8949) data item.
 ///
-/// Encoding is deterministic (RFC 8949 section 4.2.1): shortest-form
-/// arguments, definite lengths, map keys in ascending order (for unsigned keys
-/// the bytewise order of their encodings is numeric order).
+/// Decoding accepts any well-formed item in the deterministic encoding of
+/// RFC 8949 section 4.2.1 (phase 1 of decoding an operation in
+/// docs/storage-sync.md): definite lengths, shortest-form arguments and
+/// floats, map keys unique and in the bytewise order of their encodings,
+/// valid UTF-8, nesting at most `maximumDepth` arrays, maps and tags deep.
+/// Encoding produces that encoding, so for every decoded item
+/// `encoded()` returns the bytes it was decoded from.
 ///
-/// Decoding is strict: it accepts exactly the encodings this encoder produces,
-/// so two implementations that disagree surface the disagreement as an error
-/// rather than as different bytes for the same value.
+/// The storage format itself uses only unsigned integers, byte strings, text
+/// strings, arrays, maps with unsigned-integer keys, and `null`; the other
+/// cases exist so that values under map keys this version does not know can
+/// have any type.
+///
+/// Equality and hashing compare encodings, so text compares as exact code
+/// points (never by canonical equivalence).
 public indirect enum CBOR: Hashable, Sendable {
     case unsigned(UInt64)
+    /// The negative integer `-1 - n`.
+    case negative(UInt64)
     case bytes(Data)
     case text(String)
     case array([CBOR])
+    /// A map whose keys are all unsigned integers.
     case map([UInt64: CBOR])
+    /// A map with at least one key that is not an unsigned integer, in the
+    /// order of the keys' encodings.
+    case otherMap([MapEntry])
+    case tagged(UInt64, CBOR)
+    /// A simple value other than `null`: 20 is false, 21 true, 23 undefined.
+    case simple(UInt8)
+    /// Floats, as their bit patterns: half, single and double precision.
+    case float16(UInt16)
+    case float32(UInt32)
+    case float64(UInt64)
     case null
+
+    public struct MapEntry: Hashable, Sendable {
+        public var key: CBOR
+        public var value: CBOR
+
+        public init(key: CBOR, value: CBOR) {
+            self.key = key
+            self.value = value
+        }
+    }
+
+    public static func == (lhs: CBOR, rhs: CBOR) -> Bool { lhs.encoded() == rhs.encoded() }
+
+    public func hash(into hasher: inout Hasher) { hasher.combine(encoded()) }
+
+    public static let `false` = CBOR.simple(20)
+    public static let `true` = CBOR.simple(21)
+    public static let undefined = CBOR.simple(23)
+
+    /// A map with keys of any type; it is `.map` when every key is unsigned.
+    public static func anyMap(_ entries: [MapEntry]) -> CBOR {
+        var unsigned: [UInt64: CBOR] = [:]
+        for entry in entries {
+            guard case .unsigned(let key) = entry.key else {
+                return .otherMap(entries.sorted {
+                    $0.key.encoded().lexicographicallyPrecedes($1.key.encoded())
+                })
+            }
+            unsigned[key] = entry.value
+        }
+        return .map(unsigned)
+    }
 }
 
 public struct CBORDecodingError: Error, Equatable, CustomStringConvertible {
     public enum Reason: Equatable, Sendable {
         case truncated
         case trailingBytes
-        case unsupportedType(majorType: UInt8, additionalInfo: UInt8)
         case indefiniteLength
         case nonShortestArgument
+        case nonShortestFloat
         case reservedAdditionalInfo(UInt8)
-        case nonUnsignedMapKey
+        case invalidSimpleValue(UInt8)
+        case unexpectedBreak
         case mapKeysNotAscending
         case invalidUTF8
         case tooDeep
@@ -43,18 +95,19 @@ public struct CBORDecodingError: Error, Equatable, CustomStringConvertible {
         let what = switch reason {
         case .truncated: "the data ends in the middle of a value"
         case .trailingBytes: "there are bytes after the value"
-        case .unsupportedType(let major, let info):
-            "a CBOR type outside the supported subset (major type \(major), "
-                + "additional info \(info))"
         case .indefiniteLength: "an indefinite-length item"
         case .nonShortestArgument: "an integer or length not in shortest form"
+        case .nonShortestFloat: "a float that a shorter float represents exactly"
         case .reservedAdditionalInfo(let info):
             "reserved additional information \(info)"
-        case .nonUnsignedMapKey: "a map key that is not an unsigned integer"
+        case .invalidSimpleValue(let value):
+            "a simple value (\(value)) encoded in two bytes that fits in one"
+        case .unexpectedBreak: "a break code outside an indefinite-length item"
         case .mapKeysNotAscending:
             "map keys that are duplicated or not in ascending order"
         case .invalidUTF8: "a text string that is not valid UTF-8"
-        case .tooDeep: "nesting deeper than the decoder allows"
+        case .tooDeep:
+            "arrays, maps and tags nested more than \(CBOR.maximumDepth) deep"
         case .lengthTooLarge: "a length larger than the data"
         }
         return "Invalid CBOR at byte \(offset): \(what) (\(reason))"
@@ -74,6 +127,8 @@ extension CBOR {
         switch self {
         case .unsigned(let value):
             CBOR.appendHead(major: 0, argument: value, to: &out)
+        case .negative(let value):
+            CBOR.appendHead(major: 1, argument: value, to: &out)
         case .bytes(let data):
             CBOR.appendHead(major: 2, argument: UInt64(data.count), to: &out)
             out.append(contentsOf: data)
@@ -86,10 +141,39 @@ extension CBOR {
             for item in items { item.encode(into: &out) }
         case .map(let entries):
             CBOR.appendHead(major: 5, argument: UInt64(entries.count), to: &out)
+            // For unsigned keys the bytewise order of encodings is numeric
+            // order.
             for key in entries.keys.sorted() {
                 CBOR.appendHead(major: 0, argument: key, to: &out)
                 entries[key]!.encode(into: &out)
             }
+        case .otherMap(let entries):
+            CBOR.appendHead(major: 5, argument: UInt64(entries.count), to: &out)
+            let encoded = entries.map { ($0.key.encoded(), $0.value) }
+                .sorted { $0.0.lexicographicallyPrecedes($1.0) }
+            for (key, value) in encoded {
+                out.append(contentsOf: key)
+                value.encode(into: &out)
+            }
+        case .tagged(let tag, let item):
+            CBOR.appendHead(major: 6, argument: tag, to: &out)
+            item.encode(into: &out)
+        case .simple(let value):
+            if value < 24 {
+                out.append(0xe0 | value)
+            } else {
+                out.append(0xf8)
+                out.append(value)
+            }
+        case .float16(let bits):
+            out.append(0xf9)
+            CBOR.appendBigEndian(UInt64(bits), bytes: 2, to: &out)
+        case .float32(let bits):
+            out.append(0xfa)
+            CBOR.appendBigEndian(UInt64(bits), bytes: 4, to: &out)
+        case .float64(let bits):
+            out.append(0xfb)
+            CBOR.appendBigEndian(bits, bytes: 8, to: &out)
         case .null:
             out.append(0xf6)
         }
@@ -127,8 +211,10 @@ extension CBOR {
 // MARK: Decoding
 
 extension CBOR {
-    /// Nesting limit; operations nest four levels deep.
-    public static let maximumDepth = 32
+    /// How deep arrays, maps and tags may nest (docs/storage-sync.md,
+    /// Encoding): an array inside an array is two levels; scalars add none.
+    /// Operations nest five levels deep.
+    public static let maximumDepth = 16
 
     public static func decode(_ data: Data) throws(CBORDecodingError) -> CBOR {
         let bytes = [UInt8](data)
@@ -144,31 +230,23 @@ extension CBOR {
         let bytes: [UInt8]
         var position = 0
 
+        /// Decodes the item at `position`; `depth` is the number of arrays,
+        /// maps and tags that contain it.
         mutating func decodeItem(depth: Int) throws(CBORDecodingError) -> CBOR {
             let start = position
-            guard depth < CBOR.maximumDepth else {
-                throw CBORDecodingError(reason: .tooDeep, offset: start)
-            }
             let initial = try byte()
             let major = initial >> 5
             let info = initial & 0x1f
-            if major == 7 {
-                guard info == 22 else {
-                    throw CBORDecodingError(
-                        reason: .unsupportedType(majorType: major, additionalInfo: info),
-                        offset: start)
-                }
-                return .null
-            }
-            guard major == 0 || (2...5).contains(major) else {
-                throw CBORDecodingError(
-                    reason: .unsupportedType(majorType: major, additionalInfo: info),
-                    offset: start)
+            if major == 7 { return try decodeSimpleOrFloat(info: info, itemStart: start) }
+            if major >= 4 && depth >= CBOR.maximumDepth {
+                throw CBORDecodingError(reason: .tooDeep, offset: start)
             }
             let argument = try readArgument(info: info, itemStart: start)
             switch major {
             case 0:
                 return .unsigned(argument)
+            case 1:
+                return .negative(argument)
             case 2:
                 return .bytes(Data(try take(argument, itemStart: start)))
             case 3:
@@ -188,26 +266,61 @@ extension CBOR {
                     items.append(try decodeItem(depth: depth + 1))
                 }
                 return .array(items)
-            default:
+            case 5:
                 guard argument <= UInt64(bytes.count - position) / 2 else {
                     throw CBORDecodingError(reason: .lengthTooLarge, offset: start)
                 }
-                var entries: [UInt64: CBOR] = [:]
-                var previous: UInt64?
+                var entries: [MapEntry] = []
+                entries.reserveCapacity(Int(argument))
+                var previousKey: ArraySlice<UInt8>?
                 for _ in 0..<argument {
                     let keyStart = position
-                    guard case .unsigned(let key) = try decodeItem(depth: depth + 1)
-                    else {
-                        throw CBORDecodingError(reason: .nonUnsignedMapKey, offset: keyStart)
+                    let key = try decodeItem(depth: depth + 1)
+                    let keyBytes = bytes[keyStart..<position]
+                    if let previousKey, !previousKey.lexicographicallyPrecedes(keyBytes) {
+                        throw CBORDecodingError(reason: .mapKeysNotAscending, offset: keyStart)
                     }
-                    if let previous, key <= previous {
-                        throw CBORDecodingError(
-                            reason: .mapKeysNotAscending, offset: keyStart)
-                    }
-                    previous = key
-                    entries[key] = try decodeItem(depth: depth + 1)
+                    previousKey = keyBytes
+                    entries.append(MapEntry(key: key, value: try decodeItem(depth: depth + 1)))
                 }
-                return .map(entries)
+                return .anyMap(entries)
+            default:
+                return .tagged(argument, try decodeItem(depth: depth + 1))
+            }
+        }
+
+        mutating func decodeSimpleOrFloat(
+            info: UInt8, itemStart: Int
+        ) throws(CBORDecodingError) -> CBOR {
+            switch info {
+            case 22:
+                return .null
+            case 0..<24:
+                return .simple(info)
+            case 24:
+                let value = try byte()
+                guard value >= 32 else {
+                    throw CBORDecodingError(reason: .invalidSimpleValue(value), offset: itemStart)
+                }
+                return .simple(value)
+            case 25:
+                return .float16(UInt16(try readBigEndian(2)))
+            case 26:
+                let bits = UInt32(try readBigEndian(4))
+                guard !CBOR.fitsInHalf(bits) else {
+                    throw CBORDecodingError(reason: .nonShortestFloat, offset: itemStart)
+                }
+                return .float32(bits)
+            case 27:
+                let bits = try readBigEndian(8)
+                guard !CBOR.fitsInSingle(bits) else {
+                    throw CBORDecodingError(reason: .nonShortestFloat, offset: itemStart)
+                }
+                return .float64(bits)
+            case 31:
+                throw CBORDecodingError(reason: .unexpectedBreak, offset: itemStart)
+            default:
+                throw CBORDecodingError(reason: .reservedAdditionalInfo(info), offset: itemStart)
             }
         }
 
@@ -217,6 +330,14 @@ extension CBOR {
             }
             defer { position += 1 }
             return bytes[position]
+        }
+
+        mutating func readBigEndian(_ count: Int) throws(CBORDecodingError) -> UInt64 {
+            var value: UInt64 = 0
+            for _ in 0..<count {
+                value = value << 8 | UInt64(try byte())
+            }
+            return value
         }
 
         mutating func readArgument(
@@ -235,10 +356,7 @@ extension CBOR {
                 throw CBORDecodingError(
                     reason: .reservedAdditionalInfo(info), offset: itemStart)
             }
-            var value: UInt64 = 0
-            for _ in 0..<count {
-                value = value << 8 | UInt64(try byte())
-            }
+            let value = try readBigEndian(count)
             let minimum: UInt64 = switch count {
             case 1: 24
             case 2: 0x100
@@ -262,6 +380,46 @@ extension CBOR {
             return bytes[position..<end]
         }
     }
+
+    /// Whether a single-precision float has the same value (and, for NaN,
+    /// payload) as a half-precision one, so that its deterministic encoding
+    /// is the half.
+    static func fitsInHalf(_ bits: UInt32) -> Bool {
+        let exponent = Int((bits >> 23) & 0xff)
+        let mantissa = bits & 0x7f_ffff
+        if exponent == 0xff {
+            // Infinities, and NaNs whose payload fits in 10 bits.
+            return mantissa & 0x1fff == 0
+        }
+        if exponent == 0 { return mantissa == 0 }  // zeros; subnormals are too small
+        let e = exponent - 127
+        if e > 15 { return false }
+        if e >= -14 { return mantissa & 0x1fff == 0 }  // a normal half
+        // A subnormal half: a multiple of 2^-24 below 2^-14.
+        if e < -24 { return false }
+        let significand = UInt32(1 << 23) | mantissa
+        let shift = UInt32(-(e + 1))  // 14...23
+        return significand & ((1 << shift) - 1) == 0
+    }
+
+    /// Whether a double has the same value (and, for NaN, payload) as a
+    /// single-precision float.
+    static func fitsInSingle(_ bits: UInt64) -> Bool {
+        let exponent = Int((bits >> 52) & 0x7ff)
+        let mantissa = bits & 0xf_ffff_ffff_ffff
+        if exponent == 0x7ff { return mantissa & 0x1fff_ffff == 0 }
+        if exponent == 0 { return mantissa == 0 }
+        let e = exponent - 1023
+        if e > 127 { return false }
+        if e >= -126 { return mantissa & 0x1fff_ffff == 0 }
+        // A subnormal single: a multiple of 2^-149 below 2^-126. The value is
+        // significand · 2^(e − 52), so the significand's low −97 − e bits
+        // (30...52) must be zero.
+        if e < -149 { return false }
+        let significand = (UInt64(1) << 52) | mantissa
+        let zeroBits = UInt64(-97 - e)
+        return significand & ((1 << zeroBits) - 1) == 0
+    }
 }
 
 // MARK: Accessors
@@ -279,6 +437,7 @@ extension CBOR {
     public var arrayValue: [CBOR]? {
         if case .array(let v) = self { v } else { nil }
     }
+    /// The entries of a map whose keys are all unsigned integers.
     public var mapValue: [UInt64: CBOR]? {
         if case .map(let v) = self { v } else { nil }
     }

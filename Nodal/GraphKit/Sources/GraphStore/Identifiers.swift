@@ -36,7 +36,7 @@ extension FixedBytesIdentifier {
     }
 }
 
-/// 16 random bytes generated once per device (**permanent**).
+/// 16 random bytes generated once per database copy (**permanent**).
 public struct DeviceID: FixedBytesIdentifier {
     public static let byteCount = 16
     public let bytes: Data
@@ -73,6 +73,10 @@ public struct BlobRef: Hashable, Sendable {
 }
 
 /// A labeled edge `(source, label, sink)`.
+///
+/// Equality, hashing and order compare the exact code points (UTF-8 bytes)
+/// of the three texts, never canonical equivalence: `café` with a combining
+/// accent and precomposed `café` are different labels.
 public struct GraphEdge: Hashable, Sendable, Comparable, CustomStringConvertible {
     public var source: String
     public var label: String
@@ -84,8 +88,32 @@ public struct GraphEdge: Hashable, Sendable, Comparable, CustomStringConvertible
         self.sink = sink
     }
 
+    public static func == (lhs: GraphEdge, rhs: GraphEdge) -> Bool {
+        lhs.source.utf8.elementsEqual(rhs.source.utf8)
+            && lhs.label.utf8.elementsEqual(rhs.label.utf8)
+            && lhs.sink.utf8.elementsEqual(rhs.sink.utf8)
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        for text in [source, label, sink] {
+            hasher.combine(text.utf8.count)
+            for byte in text.utf8 { hasher.combine(byte) }
+        }
+    }
+
+    /// Code point order of source, then label, then sink (UTF-8 byte order
+    /// is code point order).
     public static func < (lhs: GraphEdge, rhs: GraphEdge) -> Bool {
-        (lhs.source, lhs.label, lhs.sink) < (rhs.source, rhs.label, rhs.sink)
+        for (l, r) in [(lhs.source, rhs.source), (lhs.label, rhs.label), (lhs.sink, rhs.sink)]
+        where !l.utf8.elementsEqual(r.utf8) {
+            return l.utf8.lexicographicallyPrecedes(r.utf8)
+        }
+        return false
+    }
+
+    /// Labels are any Unicode text except U+0000.
+    public static func isValidLabel(_ label: String) -> Bool {
+        !label.utf8.contains(0)
     }
 
     public var description: String { "\(source) -[\(label)]-> \(sink)" }
@@ -117,6 +145,15 @@ public enum NID {
     public static let length = 12
     static let digits = Array(
         "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+
+    /// Whether `text` is a NID: exactly 12 characters from `0-9A-Za-z`.
+    public static func isValid(_ text: String) -> Bool {
+        text.utf8.count == length && text.utf8.allSatisfy { byte in
+            (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
+                || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte)
+                || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte)
+        }
+    }
 
     public static func random() -> String {
         var generator = SystemRandomNumberGenerator()

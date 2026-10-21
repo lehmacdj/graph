@@ -75,10 +75,33 @@ import Testing
         }
     }
 
-    @Test func rejectsDeepNesting() {
+    @Test func nestingLimit() throws {
         var value = CBOR.null
         for _ in 0..<CBOR.maximumDepth { value = .array([value]) }
-        #expect(throws: CBORDecodingError.self) { try CBOR.decode(value.encoded()) }
+        #expect(try CBOR.decode(value.encoded()) == value)
+        for deeper in [CBOR.array([value]), .map([0: value]), .tagged(1, value)] {
+            #expect(throws: CBORDecodingError.self) { try CBOR.decode(deeper.encoded()) }
+        }
+        // Map keys count as nested items too.
+        let keyed = CBOR.anyMap([.init(key: value, value: .null)])
+        #expect(throws: CBORDecodingError.self) { try CBOR.decode(keyed.encoded()) }
+    }
+
+    @Test func floatsMustBeShortest() throws {
+        // Values a shorter float represents exactly, including a subnormal
+        // half and a NaN whose payload fits.
+        for hex in ["fa3f800000", "fa33800000", "fa7fc00000", "fa7f800000",
+                    "fb3ff8000000000000", "fb7ff8000000000000", "fb36a0000000000000"] {
+            #expect(throws: CBORDecodingError.self, "\(hex)") {
+                try CBOR.decode(Data(hex: hex)!)
+            }
+        }
+        // Values that need the width they have.
+        for hex in ["fa3f800001", "fa33c00000", "fa7fc00001", "fb3ff0000000000001",
+                    "fb36a8000000000000", "fb7ff0000000000001", "f97e00"] {
+            let bytes = Data(hex: hex)!
+            #expect(try CBOR.decode(bytes).encoded() == bytes, "\(hex)")
+        }
     }
 
     @Test func rejectsHugeLengths() {
@@ -141,6 +164,16 @@ import Testing
             OperationID(device: DeviceID(hex: vector.device)!, seq: vector.seq)))
     }
 
+    @Test(arguments: vectors.wellFormedCBOR)
+    func wellFormedCBOR(vector: InvalidVector) throws {
+        let bytes = try #require(Data(hex: vector.cbor))
+        #expect(try CBOR.decode(bytes).encoded() == bytes)
+        let error = #expect(throws: OperationDecodingError.self) {
+            try GraphOperation.decode(bytes)
+        }
+        #expect(error?.id == nil)
+    }
+
     @Test(arguments: vectors.invalidCBOR)
     func invalidCBOR(vector: InvalidVector) throws {
         #expect(throws: CBORDecodingError.self) {
@@ -152,10 +185,13 @@ import Testing
     }
 
     @Test(arguments: vectors.invalidOperations)
-    func invalidOperation(vector: InvalidVector) throws {
+    func invalidOperation(vector: InvalidOperationVector) throws {
         let bytes = try #require(Data(hex: vector.cbor))
         _ = try CBOR.decode(bytes)  // well-formed CBOR
-        #expect(throws: OperationDecodingError.self) { try GraphOperation.decode(bytes) }
+        let error = #expect(throws: OperationDecodingError.self) {
+            try GraphOperation.decode(bytes)
+        }
+        #expect(error?.id == vector.operationID)
     }
 
     @Test func blobs() throws {

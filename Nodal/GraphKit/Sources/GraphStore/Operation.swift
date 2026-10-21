@@ -136,9 +136,10 @@ public struct OperationID: Hashable, Sendable, Comparable, CustomStringConvertib
     public var description: String { "\(device.hex)#\(seq)" }
 }
 
+
 // MARK: Decoding
 
-/// The result of decoding an operation's bytes.
+/// The result of decoding a valid operation's bytes.
 public enum DecodedOperation: Hashable, Sendable {
     /// Format version 1. Actions of unknown kind decode as `.unknown`.
     /// `fullyDecoded` is false if the operation has an action kind or any
@@ -146,7 +147,7 @@ public enum DecodedOperation: Hashable, Sendable {
     /// know: such operations are kept and applied again after an upgrade.
     case v1(GraphOperation, fullyDecoded: Bool)
     /// A format version this reader does not know: only the device and seq
-    /// (keys 1 and 2) are read.
+    /// (the permanent keys 1 and 2) are read.
     case unknownVersion(UInt64, OperationID)
 
     public var id: OperationID {
@@ -157,56 +158,139 @@ public enum DecodedOperation: Hashable, Sendable {
     }
 }
 
+/// Bytes that are not a valid operation. Validity depends only on the bytes,
+/// so every conforming reader agrees on it. When the device and seq (the
+/// permanent keys 1 and 2) could be read, `id` has them: such an operation
+/// is applied as if it had no actions.
 public struct OperationDecodingError: Error, Equatable, CustomStringConvertible {
     public let message: String
+    public let id: OperationID?
 
-    init(_ message: String) { self.message = message }
+    init(_ message: String, id: OperationID? = nil) {
+        self.message = message
+        self.id = id
+    }
 
-    public var description: String { "Malformed operation: \(message)" }
+    func at(_ id: OperationID) -> OperationDecodingError {
+        OperationDecodingError(message, id: id)
+    }
+
+    public var description: String {
+        if let id { "Invalid operation \(id): \(message)" } else { "Invalid operation: \(message)" }
+    }
 }
 
 extension GraphOperation {
-    /// Decodes an operation. `knownKinds` is the set of action kinds this
-    /// reader implements; it is a parameter so tests can simulate an older
-    /// reader.
+    /// Operations are at most 64 MiB encoded.
+    public static let maximumEncodedSize = 64 << 20
+    /// Every unsigned integer of format version 1 is below 2^63, so that it
+    /// fits SQLite's signed 64-bit integers.
+    public static let integerLimit: UInt64 = 1 << 63
+
+    /// Decodes an operation in two phases (docs/storage-sync.md, Encoding):
+    /// well-formed deterministic CBOR of any type, then the permanent keys
+    /// 0–2 and, for version 1, the types of the known fields. Throws
+    /// `OperationDecodingError` for an invalid operation. `knownKinds` is the
+    /// set of action kinds this reader implements; it is a parameter so tests
+    /// can simulate an older reader.
     public static func decode(
         _ data: Data, knownKinds: Set<UInt64> = GraphAction.allKinds
-    ) throws -> DecodedOperation {
+    ) throws(OperationDecodingError) -> DecodedOperation {
+        let (map, id) = try readPermanentKeys(data)
+        guard data.count <= maximumEncodedSize else {
+            throw OperationDecodingError(
+                "\(data.count) bytes, more than the 64 MiB an operation may have", id: id)
+        }
+        let version = map[0]?.unsignedValue ?? 0
+        guard version == formatVersion else { return .unknownVersion(version, id) }
+        do {
+            return try decodeVersion1(map.fields, otherKeys: map.otherKeys, id: id,
+                                      knownKinds: knownKinds)
+        } catch {
+            throw error.at(id)
+        }
+    }
+
+    /// The device and seq of an operation of any format version, read from
+    /// the permanent keys 1 and 2 after checking that the bytes are
+    /// well-formed CBOR. Throws if they cannot be read.
+    public static func readID(_ data: Data) throws(OperationDecodingError) -> OperationID {
+        try readPermanentKeys(data).1
+    }
+
+    struct OperationMap {
+        var fields: [UInt64: CBOR]
+        /// Whether the map has keys that are not unsigned integers.
+        var otherKeys: Bool
+
+        subscript(_ key: UInt64) -> CBOR? { fields[key] }
+    }
+
+    private static func readPermanentKeys(
+        _ data: Data
+    ) throws(OperationDecodingError) -> (OperationMap, OperationID) {
         let value: CBOR
         do {
             value = try CBOR.decode(data)
         } catch {
             throw OperationDecodingError(error.description)
         }
-        guard let map = value.mapValue else {
-            throw OperationDecodingError("not a map")
+        guard let map = OperationMap(value) else { throw OperationDecodingError("not a map") }
+        guard map[0]?.unsignedValue != nil else {
+            throw OperationDecodingError("the format version (key 0) is missing or not a uint")
         }
-        let version = try field(map, 0, "format version", \.unsignedValue)
-        let device = try field(map, 1, "device") { $0.bytesValue.flatMap(DeviceID.init(bytes:)) }
-        let seq = try field(map, 2, "seq", \.unsignedValue)
-        guard seq >= 1 else { throw OperationDecodingError("seq is 0") }
-        guard version == formatVersion else {
-            return .unknownVersion(version, OperationID(device: device, seq: seq))
+        guard let device = map[1]?.bytesValue.flatMap(DeviceID.init(bytes:)) else {
+            throw OperationDecodingError("the device (key 1) is missing or not bytes(16)")
         }
+        guard let seq = map[2]?.unsignedValue, seq >= 1, seq < integerLimit else {
+            throw OperationDecodingError(
+                "the seq (key 2) is missing, not a uint, or not in 1 ..< 2^63")
+        }
+        return (map, OperationID(device: device, seq: seq))
+    }
+
+    private static func decodeVersion1(
+        _ map: [UInt64: CBOR], otherKeys: Bool, id: OperationID, knownKinds: Set<UInt64>
+    ) throws(OperationDecodingError) -> DecodedOperation {
         let wall = try field(map, 3, "HLC wall", \.unsignedValue)
+        guard wall < integerLimit else { throw OperationDecodingError("HLC wall ≥ 2^63") }
         let counter = try field(map, 4, "HLC counter") {
             $0.unsignedValue.flatMap(UInt32.init(exactly:))
         }
         let actionValues = try field(map, 5, "actions", \.arrayValue)
-        var fullyDecoded = map.keys.allSatisfy { $0 <= 5 }
-        let actions = try actionValues.enumerated().map { index, value in
+        var fullyDecoded = !otherKeys && map.keys.allSatisfy { $0 <= 5 }
+        var actions: [GraphAction] = []
+        actions.reserveCapacity(actionValues.count)
+        for (index, value) in actionValues.enumerated() {
             do {
                 let (action, known) = try GraphAction.decode(value, knownKinds: knownKinds)
                 fullyDecoded = fullyDecoded && known
-                return action
-            } catch let error as OperationDecodingError {
+                actions.append(action)
+            } catch {
                 throw OperationDecodingError("action \(index): \(error.message)")
             }
         }
         let op = GraphOperation(
-            device: device, seq: seq, hlc: HLC(wall: wall, counter: counter),
+            device: id.device, seq: id.seq, hlc: HLC(wall: wall, counter: counter),
             actions: actions)
         return .v1(op, fullyDecoded: fullyDecoded)
+    }
+}
+
+extension GraphOperation.OperationMap {
+    init?(_ value: CBOR) {
+        switch value {
+        case .map(let fields):
+            self.init(fields: fields, otherKeys: false)
+        case .otherMap(let entries):
+            var fields: [UInt64: CBOR] = [:]
+            for entry in entries {
+                if case .unsigned(let key) = entry.key { fields[key] = entry.value }
+            }
+            self.init(fields: fields, otherKeys: true)
+        default:
+            return nil
+        }
     }
 }
 
@@ -228,38 +312,62 @@ extension GraphAction {
     /// The action, and whether this reader knows everything in it.
     static func decode(
         _ value: CBOR, knownKinds: Set<UInt64>
-    ) throws -> (GraphAction, Bool) {
-        guard let map = value.mapValue else {
+    ) throws(OperationDecodingError) -> (GraphAction, Bool) {
+        guard let map = GraphOperation.OperationMap(value) else {
             throw OperationDecodingError("not a map")
         }
-        let kindValue = try field(map, 0, "kind", \.unsignedValue)
+        let kindValue = try field(map.fields, 0, "kind", \.unsignedValue)
+        guard kindValue < GraphOperation.integerLimit else {
+            throw OperationDecodingError("kind ≥ 2^63")
+        }
         guard knownKinds.contains(kindValue), let kind = Kind(rawValue: kindValue) else {
-            var fields = map
+            var fields = map.fields
             fields[0] = nil
             return (.unknown(kind: kindValue, fields: fields), false)
         }
-        let known = map.keys.allSatisfy(definedKeys(kind).contains)
-        return (try decodeKnown(kind, map), known)
+        let known = !map.otherKeys && map.fields.keys.allSatisfy(definedKeys(kind).contains)
+        return (try decodeKnown(kind, map.fields), known)
     }
 
-    private static func decodeKnown(_ kind: Kind, _ map: [UInt64: CBOR]) throws -> GraphAction {
-        func edge() throws -> GraphEdge {
-            GraphEdge(
-                source: try field(map, 1, "source", \.textValue),
-                label: try field(map, 2, "label", \.textValue),
-                sink: try field(map, 3, "sink", \.textValue))
+    private static func decodeKnown(
+        _ kind: Kind, _ map: [UInt64: CBOR]
+    ) throws(OperationDecodingError) -> GraphAction {
+        func node(_ key: UInt64, _ name: String) throws(OperationDecodingError) -> String {
+            let text = try field(map, key, name, \.textValue)
+            guard NID.isValid(text) else {
+                throw OperationDecodingError("\(name) (key \(key)) is not a NID")
+            }
+            return text
         }
-        func removedTags() throws -> [ActionTag] {
-            try field(map, 4, "removed tags", \.arrayValue).map { value in
+        func edge() throws(OperationDecodingError) -> GraphEdge {
+            let label = try field(map, 2, "label", \.textValue)
+            guard GraphEdge.isValidLabel(label) else {
+                throw OperationDecodingError("the label (key 2) contains U+0000")
+            }
+            return GraphEdge(
+                source: try node(1, "source"), label: label, sink: try node(3, "sink"))
+        }
+        func removedTags() throws(OperationDecodingError) -> [ActionTag] {
+            let values = try field(map, 4, "removed tags", \.arrayValue)
+            var tags: [ActionTag] = []
+            tags.reserveCapacity(values.count)
+            for value in values {
                 guard let parts = value.arrayValue, parts.count == 3,
                     let device = parts[0].bytesValue.flatMap(DeviceID.init(bytes:)),
-                    let seq = parts[1].unsignedValue,
-                    let index = parts[2].unsignedValue
+                    let seq = parts[1].unsignedValue, seq < GraphOperation.integerLimit,
+                    let index = parts[2].unsignedValue, index < GraphOperation.integerLimit
                 else {
-                    throw OperationDecodingError("a removed tag is not [bytes(16), uint, uint]")
+                    throw OperationDecodingError(
+                        "a removed tag is not [bytes(16), uint < 2^63, uint < 2^63]")
                 }
-                return ActionTag(device: device, seq: seq, index: index)
+                let tag = ActionTag(device: device, seq: seq, index: index)
+                if let last = tags.last, !(last < tag) {
+                    throw OperationDecodingError(
+                        "the removed tags are not sorted ascending without duplicates")
+                }
+                tags.append(tag)
             }
+            return tags
         }
         switch kind {
         case .addEdge:
@@ -267,11 +375,11 @@ extension GraphAction {
         case .removeEdge:
             return .removeEdge(try edge(), removed: try removedTags())
         case .addNode:
-            return .addNode(try field(map, 1, "node", \.textValue))
+            return .addNode(try node(1, "node"))
         case .removeNode:
-            return .removeNode(try field(map, 1, "node", \.textValue), removed: try removedTags())
+            return .removeNode(try node(1, "node"), removed: try removedTags())
         case .setData:
-            let node = try field(map, 1, "node", \.textValue)
+            let n = try node(1, "node")
             guard let hashValue = map[2] else {
                 throw OperationDecodingError("missing blob hash (key 2)")
             }
@@ -279,20 +387,23 @@ extension GraphAction {
                 guard map[3] == nil else {
                     throw OperationDecodingError("size (key 3) given with a null hash")
                 }
-                return .setData(node: node, blob: nil)
+                return .setData(node: n, blob: nil)
             }
             guard let hash = hashValue.bytesValue.flatMap(BlobHash.init(bytes:)) else {
                 throw OperationDecodingError("blob hash (key 2) is not bytes(32) or null")
             }
             let size = try field(map, 3, "size", \.unsignedValue)
-            return .setData(node: node, blob: BlobRef(hash: hash, size: size))
+            guard size < GraphOperation.integerLimit else {
+                throw OperationDecodingError("size (key 3) ≥ 2^63")
+            }
+            return .setData(node: n, blob: BlobRef(hash: hash, size: size))
         }
     }
 }
 
 private func field<T>(
     _ map: [UInt64: CBOR], _ key: UInt64, _ name: String, _ extract: (CBOR) -> T?
-) throws -> T {
+) throws(OperationDecodingError) -> T {
     guard let value = map[key] else {
         throw OperationDecodingError("missing \(name) (key \(key))")
     }
