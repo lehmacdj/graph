@@ -7,6 +7,7 @@ import Control.Exception qualified as E
 import Control.Lens
 import DAL.Interpreters.SQLiteGraphEditing (readingSQLiteGraph)
 import DAL.RawGraph (GraphStore (..))
+import DAL.SQLite.Database (Access (..))
 import DAL.SQLite.Store qualified as Store
 import DAL.Serialization (nodesWithPrefix, serializeNodeEx)
 import Data.Text qualified as T
@@ -143,7 +144,7 @@ graphLookups handling env =
             -- here bounds how long a large prefix takes to compile
             -- (docs/path-cost-limits.md): 'completionFunction' gives up
             -- on one that isn't done in time ('completingWithin').
-            toList <$> provideList_ @GraphEditing (completionTransitions nid p),
+            toList <$> provideListWith_ @GraphEditing Reading (completionTransitions nid p),
       filePathsWithPrefix = filePathsWithPrefix getHomeDirectory
     }
 

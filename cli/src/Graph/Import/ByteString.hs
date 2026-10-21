@@ -2,10 +2,8 @@ module Graph.Import.ByteString where
 
 import Data.Digest.Pure.SHA
 import Effect.IOWrapper.GetTime
-import Effect.IOWrapper.Web
 import Effectful.State.Dynamic
 import Error.Missing
-import Error.UserError (UserError)
 import Graph.FreshNID
 import Graph.GraphDataEditing
 import Graph.GraphEditing (HasGraph)
@@ -23,14 +21,14 @@ import Utils.Testing
 computeSHA :: ByteString -> Text
 computeSHA = pack . showDigest . sha512 . fromStrict
 
+-- | Import what was fetched from the URL (fetched before the transaction
+-- that this runs in, which may not wait for the network)
 importUrl ::
-  ( Members [Web, FreshNID, Error Missing, Error UserError, GetTime] effs,
-    HasGraph Text effs
-  ) =>
+  (Members [FreshNID, Error Missing, GetTime] effs, HasGraph Text effs) =>
   URI ->
+  ByteString ->
   Eff effs NID
-importUrl url = do
-  d <- getHttp url
+importUrl url d = do
   nnid <- importData d
   insertEdge (Edge importUrlsNID (renderURI url) nnid)
   pure nnid

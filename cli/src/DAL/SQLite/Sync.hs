@@ -49,7 +49,7 @@ data Enabled = Enabled {nodes :: Int, edges :: Int, withData :: Int}
 -- dropped, so that every fact is backed by an operation that the sync
 -- engine uploads. Refuses a graph that is synced already.
 enableSync :: SQLiteGraph -> IO Enabled
-enableSync g = withTransaction g id \tx -> do
+enableSync g = withTransaction g Writing id \tx -> do
   let conn = g.connection
   whenM ((== Synced) <$> graphMode conn) . throwIO . OtherError $
     "the graph at " <> pack g.directory <> " is synced already (already-synced)"

@@ -2,7 +2,7 @@
 -- Used in GoldenTests for validation of the final graph.
 module DAL.DumpGraph (dumpGraph, dumpSQLiteGraph, dumpSQLiteData) where
 
-import DAL.SQLite.Database (withSQLiteGraph, withTransaction)
+import DAL.SQLite.Database (Access (..), withSQLiteGraph, withTransaction)
 import DAL.SQLite.Store qualified as Store
 import DAL.Serialization
 import Models.Connect
@@ -40,7 +40,7 @@ dumpGraph graphDir = do
 -- the same graph.
 dumpSQLiteGraph :: FilePath -> IO ByteStringBuilder
 dumpSQLiteGraph graphDir =
-  withSQLiteGraph False graphDir \g -> withTransaction g id \tx -> do
+  withSQLiteGraph False graphDir \g -> withTransaction g Reading id \tx -> do
     nids <- Store.allNodes tx
     fmap mconcat . for (toList nids) $ \nid -> do
       node <- Store.nodeMetadata tx nid
@@ -65,6 +65,6 @@ dumpSQLiteGraph graphDir =
 -- in order: the data of each one that has data
 dumpSQLiteData :: FilePath -> IO [(NID, ByteString)]
 dumpSQLiteData graphDir =
-  withSQLiteGraph False graphDir \g -> withTransaction g id \tx ->
+  withSQLiteGraph False graphDir \g -> withTransaction g Reading id \tx ->
     Store.nodesWithData tx
       >>= traverse \nid -> (nid,) . fromMaybe "" <$> Store.nodeData tx nid

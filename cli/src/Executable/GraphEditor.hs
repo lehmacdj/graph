@@ -15,8 +15,12 @@ import DAL.FileSystemOperations.MetadataWriteDiff
   )
 import DAL.RawGraph
 import DAL.SQLite.Database
-  ( closeSQLiteGraph,
+  ( Access (..),
+    SQLiteGraph (..),
+    catchingDatabaseErrors,
+    closeSQLiteGraph,
     createSQLiteGraph,
+    graphMaintenance,
     isSQLiteGraph,
     openSQLiteGraph,
     withSQLiteGraph,
@@ -56,7 +60,7 @@ import Graph.Dualizeable
 import Graph.FreshNID
 import Graph.GraphEditing
 import Graph.NodeLocated
-import Graph.SystemNodes.Init (SystemParts (..), createSystemNodes)
+import Graph.SystemNodes.Init (SystemParts (..), createSystemNodes, lacksSystemParts)
 import Models.Command.Parse
 import Models.Connect
 import Models.Damage (Damage (MissingOriginFile), describeDamage, describeEdge)
@@ -188,61 +192,96 @@ reportingFailure report command =
 -- | Make the graph ready for commands: its origin must be there, and its
 -- system nodes and the edges to them are added if they aren't. Every command
 -- but @fsck@ and @fix@ needs this ('needsOpenGraph'); those two must run on a
--- graph where this fails, since they are what finds and repairs the reason.
+-- graph of node files where this fails, since they are what finds and
+-- repairs the reason. Whether the graph is ready: a SQLite graph that the
+-- sync service maintains is not (it says so, and adds nothing, since no
+-- change can be made then), and commands that only read it go on.
 openGraph ::
   ( Members
       [ RawGraph,
+        Echo,
         IOE,
         Error UserError,
         Warn UserError,
-        ProviderList_ GraphEditing (),
+        ProviderList_ GraphEditing Access,
         GraphMetadataFilesystemOperations
       ]
       effs
   ) =>
-  Eff effs ()
+  Eff effs Bool
 openGraph =
-  ( do
-      graphDir <- getGraphFilePath
-      -- a SQLite graph always has its origin
-      whenM (hasNoOriginFile graphDir) . throwString $
-        "the graph is damaged: " <> describeDamage MissingOriginFile
-      added <- provideList_ @GraphEditing createSystemNodes
+  getGraphStore >>= \case
+    -- a SQLite graph always has its origin, and has no damage that only fsck
+    -- and fix could repair: a failure here is no reason to open it only for
+    -- them
+    SQLiteStore g ->
+      catchingDatabaseErrors (graphMaintenance g.connection) >>= \case
+        Just what -> warn (incompleteWhileMaintained what) $> False
+        -- looked for first in a transaction that only reads, which waits
+        -- for no other writer
+        Nothing -> whenM (readingGraph lacksSystemParts) addSystemNodes $> True
+    NodeFiles ->
+      ( do
+          graphDir <- getGraphFilePath
+          whenM (not <$> doesNodeExist graphDir nilNID) . throwString $
+            "the graph is damaged: " <> describeDamage MissingOriginFile
+          addSystemNodes
+          pure True
+      )
+        `catchError` \_ e -> throwError (CannotOpenGraph e)
+  where
+    addSystemNodes = do
+      added <- editing createSystemNodes
       -- in a dry run nothing was written: say what would be
       dry <- onlyDescribesWrites
+      sqlite <- getGraphStore <&> \case SQLiteStore _ -> True; NodeFiles -> False
       -- not silently, whatever the command is that made the graph open: a
       -- file may have been lost (had another node recorded an edge with it,
-      -- creating it would have been refused), and a command that only reads
-      -- has written to the graph
+      -- creating it would have been refused), the graph may have been made
+      -- (or imported) by a version of ge that lacked some of them, and a
+      -- command that only reads has written to the graph
       unless (null added.nodes) . warnText $
-        ( if dry
-            then "warning: would create the system nodes that have no file: "
-            else "warning: created the system nodes that had no file: "
+        ( case (dry, sqlite) of
+            (True, False) -> "warning: would create the system nodes that have no file: "
+            (False, False) -> "warning: created the system nodes that had no file: "
+            (True, True) -> "warning: would add the system nodes that the graph lacks: "
+            (False, True) -> "warning: added the system nodes that the graph lacked: "
         )
           <> intercalate ", " (map tshow added.nodes)
       unless (null added.edges) . warnText $
-        ( if dry
-            then "warning: would add the system edges that no node records: "
-            else "warning: added the system edges that no node recorded: "
+        ( case (dry, sqlite) of
+            (True, False) -> "warning: would add the system edges that no node records: "
+            (False, False) -> "warning: added the system edges that no node recorded: "
+            (True, True) -> "warning: would add the system edges that the graph lacks: "
+            (False, True) -> "warning: added the system edges that the graph lacked: "
         )
           <> intercalate ", " (map (pack . describeEdge) added.edges)
-  )
-    `catchError` \_ e -> throwError (CannotOpenGraph e)
-  where
-    hasNoOriginFile graphDir =
-      getGraphStore >>= \case
-        NodeFiles -> not <$> doesNodeExist graphDir nilNID
-        SQLiteStore _ -> pure False
+
+-- | What a command that reads a SQLite graph is told while the sync service
+-- maintains it (docs/storage-sync.md, "Rebuilding")
+incompleteWhileMaintained :: Text -> UserError
+incompleteWhileMaintained what =
+  OtherError $
+    "warning: "
+      <> ( if what == "rebuilding"
+             then "the sync service is rebuilding the graph from the remote"
+             else "the sync service is changing the graph (" <> what <> ")"
+         )
+      <> ", so what is read of it may be incomplete, and changes are refused"
+      <> " until it is done (graph-in-maintenance: "
+      <> what
+      <> ")"
 
 -- | 'openGraph' when the commands ask for it, unless it has succeeded since
 -- they last asked for it to be done again; the reference says whether it has.
 openingOnce ::
   ( Members
       [ RawGraph,
+        Echo,
         IOE,
         Error UserError,
         Warn UserError,
-        ProviderList_ GraphEditing (),
+        ProviderList_ GraphEditing Access,
         GraphMetadataFilesystemOperations
       ]
       effs
@@ -251,7 +290,7 @@ openingOnce ::
   Opening ->
   Eff effs ()
 openingOnce opened = \case
-  EnsureOpen -> unlessM (readIORef opened) (openGraph >> writeIORef opened True)
+  EnsureOpen -> unlessM (readIORef opened) (openGraph >>= writeIORef opened)
   OpenAgain -> writeIORef opened False
 
 -- | The REPL. A command that needs the graph open fails while it can't be
@@ -268,7 +307,7 @@ openingOnce opened = \case
 repl ::
   ( Members [Echo, DisplayImage, SetLocation, GetLocation, Dualizeable, Readline, IOE] effs,
     Members [FileSystem, Web, FreshNID, GetTime, Editor, State History] effs,
-    Members '[FileTypeOracle, ProviderList_ GraphEditing ()] effs,
+    Members '[FileTypeOracle, ProviderList_ GraphEditing Access] effs,
     Members [Error UserError, Warn UserError] effs,
     -- TODO: these effects are bad and shouldn't be exposed; need to rewrite
     -- commands using them as plugins once plugins are available. See also

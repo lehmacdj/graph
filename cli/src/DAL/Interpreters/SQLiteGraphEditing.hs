@@ -1,7 +1,10 @@
 -- | The interpreters of 'GraphEditing' that keep the graph in a SQLite
--- graph's database (docs/storage-sync.md).
+-- graph's database (docs/storage-sync.md), and what runs the transactions
+-- of commands.
 module DAL.Interpreters.SQLiteGraphEditing
   ( runGraphEditingSQLite,
+    inOneTransaction,
+    retryingForBlobs,
     readingSQLiteGraph,
   )
 where
@@ -11,57 +14,34 @@ import DAL.SQLite.Database
 import DAL.SQLite.Store (BlobNotDownloaded (..), blobNotOnDevice)
 import DAL.SQLite.Store qualified as Store
 import DAL.SQLite.Sync (fetchBlob)
+import Effect.IOWrapper.Echo
+import Effectful.Dispatch.Dynamic (interpose)
 import Error.UserError
+import Error.Warn
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
 import MyPrelude
 
--- | Run the action as one transaction of the database: what it changes is
--- committed when it returns, and nothing if it fails. What it reads is the
--- graph as the transaction has changed it so far. A node's data is deleted
--- with the node.
---
--- On a synced graph, an action that reads data whose blob is not on this
--- device is rolled back, the sync engine is asked for the blob (which no
--- transaction may wait for), and the action runs again from the start once
--- it is there. (A transaction inside another one leaves that to the
--- outermost one.)
+-- | Run the action as one transaction of the database, which only reads or
+-- may write: what it changes is committed when it returns, and nothing if
+-- it fails. What it reads is the graph as the transaction has changed it
+-- so far. A node's data is deleted with the node. An action that reads
+-- data whose blob is not on this device fails with 'BlobNotDownloaded',
+-- for 'retryingForBlobs'.
 runGraphEditingSQLite ::
   (Members [RawGraph, IOE, Error UserError] r) =>
   SQLiteGraph ->
+  Access ->
   Eff (GraphMetadataEditing : GraphDataEditing : r) a ->
   Eff r a
-runGraphEditingSQLite g action =
-  liftIO (inTransaction g) >>= \case
-    True -> runTransaction g action
-    False -> fetchingBlobs []
-  where
-    fetchingBlobs fetched =
-      try (runTransaction g action) >>= \case
-        Right result -> pure result
-        Left missing@(BlobNotDownloaded nid digest) -> do
-          mode <- catchingDatabaseErrors (graphMode g.connection)
-          -- one that was fetched already and is gone again is not fetched
-          -- for good
-          when (mode == Local || digest `elem` fetched) $
-            throwError (blobNotOnDevice missing)
-          catchingDatabaseErrors (fetchBlob g nid digest)
-          fetchingBlobs (digest : fetched)
-
--- | 'runGraphEditingSQLite' without fetching blobs
-runTransaction ::
-  (Members [RawGraph, IOE, Error UserError] r) =>
-  SQLiteGraph ->
-  Eff (GraphMetadataEditing : GraphDataEditing : r) a ->
-  Eff r a
-runTransaction g action = do
+runGraphEditingSQLite g access action = do
   writes <- getGraphWrites
   -- what the transaction itself fails with (checking the database's
   -- identity, finishing the operation) is the command's error, as what
   -- its steps fail with is
   (`catch` (throwError . databaseFailure))
     . (`catch` \(e :: UserError) -> throwError e)
-    $ withTransaction g (changingGraphFile writes) \tx ->
+    $ withTransaction g access (changingGraphFile writes) \tx ->
       action
         & interpret
           ( \_ -> \case
@@ -89,7 +69,66 @@ runTransaction g action = do
     db :: (Members [IOE, Error UserError] es) => IO a -> Eff es a
     db = catchingDatabaseErrors
 
+-- | Run an action that is an outermost transaction of the graph the way a
+-- command's transaction runs (docs/storage-sync.md, "Local database"):
+-- what it prints ('Echo', 'Warn') is written once the transaction has
+-- ended, since a slow reader of the output would otherwise hold up every
+-- writer of the database; and it is run again for a blob that it lacks
+-- ('retryingForBlobs'), printing only what the run that ends prints.
+inOneTransaction ::
+  (Members [Echo, Warn UserError, IOE, Error UserError] r) =>
+  SQLiteGraph ->
+  Eff r a ->
+  Eff r a
+inOneTransaction g = retryingForBlobs g . holdingOutput
+
+-- | Run an action that is an outermost transaction of the graph. On a
+-- synced graph, one that reads data whose blob is not on this device has
+-- been rolled back: the sync engine is asked for the blob (which no
+-- transaction may wait for), and the action runs again from the start once
+-- it is there. On a local graph that is an error.
+retryingForBlobs ::
+  (Members [IOE, Error UserError] r) =>
+  SQLiteGraph ->
+  Eff r a ->
+  Eff r a
+retryingForBlobs g action = attempt []
+  where
+    attempt fetched =
+      try action >>= \case
+        Right result -> pure result
+        Left missing@(BlobNotDownloaded nid digest) -> do
+          mode <- catchingDatabaseErrors (graphMode g.connection)
+          -- one that was fetched already and is gone again is not fetched
+          -- for good
+          when (mode == Local || digest `elem` fetched) $
+            throwError (blobNotOnDevice missing)
+          catchingDatabaseErrors (fetchBlob g nid digest)
+          attempt (digest : fetched)
+
+-- | What an action prints, kept until it ends, and then printed: also when
+-- it fails, but not when it fails for a blob that it lacks, since it then
+-- runs again.
+holdingOutput ::
+  (Members [Echo, Warn UserError, IOE] r) => Eff r a -> Eff r a
+holdingOutput action = do
+  held <- newIORef ([] :: [Either String UserError])
+  let keep :: (IOE :> es) => Either String UserError -> Eff es ()
+      keep x = modifyIORef' held (x :)
+      replay =
+        readIORef held >>= traverse_ (either echo warn) . reverse
+  result <-
+    try
+      ( action
+          & interpose @Echo (\_ (Echo s) -> keep (Left s))
+          & interpose @(Warn UserError) (\_ (Warn e) -> keep (Right e))
+      )
+      `onException` replay
+  case result of
+    Left (missing :: BlobNotDownloaded) -> throwIO missing
+    Right a -> replay $> a
+
 -- | Read the graph in one transaction, outside of the effects: for what
 -- reads it in bulk (completion, the dump of the tests).
 readingSQLiteGraph :: SQLiteGraph -> (Transaction -> IO a) -> IO a
-readingSQLiteGraph g = withTransaction g id
+readingSQLiteGraph g = withTransaction g Reading id

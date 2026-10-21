@@ -12,6 +12,7 @@ import DAL.FileSystemOperations.MetadataWriteDiff
 import DAL.Interpreters.GraphEditing
 import DAL.Interpreters.SQLiteGraphEditing
 import DAL.RawGraph
+import DAL.SQLite.Database (Access (..))
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
 import Effect.IOWrapper.Editor
@@ -72,7 +73,7 @@ printingErrorsAndWarnings = printWarnings >>> printErrors
 type GraphEditorEffects :: [Effect]
 type GraphEditorEffects =
   [ FreshNID,
-    ProviderList_ GraphEditing (),
+    ProviderList_ GraphEditing Access,
     Dualizeable,
     GetLocation,
     SetLocation,
@@ -92,8 +93,9 @@ runGraphEditorEffects =
     >>> runLocableHistoryState
     >>> subsume
 
--- | Every 'provideList_' is its own transaction of what stores the graph,
--- viewing the graph dualized while 'Dualizeable' says so.
+-- | Every 'provideListWith_' is its own transaction of what stores the
+-- graph, viewing the graph dualized while 'Dualizeable' says so. It is given
+-- whether the transaction only reads, which a SQLite graph begins it by.
 runScopedGraphEditing ::
   ( Members
       [ GraphMetadataFilesystemOperations,
@@ -108,16 +110,16 @@ runScopedGraphEditing ::
       ]
       r
   ) =>
-  Eff (ProviderList_ GraphEditing () : r) a ->
+  Eff (ProviderList_ GraphEditing Access : r) a ->
   Eff r a
 runScopedGraphEditing =
-  runProviderList_ \() action ->
+  runProviderList_ \access action ->
     getGraphStore >>= \case
       NodeFiles ->
         runGraphEditingTransactionally
           (dualizingGraphMetadataEditing @Text action)
       SQLiteStore g ->
-        runGraphEditingSQLite g (dualizingGraphMetadataEditing @Text action)
+        runGraphEditingSQLite g access (dualizingGraphMetadataEditing @Text action)
 
 type IOWrapperEffects :: [Effect]
 type IOWrapperEffects =

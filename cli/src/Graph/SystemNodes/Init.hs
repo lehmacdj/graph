@@ -1,5 +1,6 @@
 module Graph.SystemNodes.Init
   ( createSystemNodes,
+    lacksSystemParts,
     systemEdges,
     SystemParts (..),
   )
@@ -46,20 +47,7 @@ createSystemNodes = do
     if hadSystemNodes
       then pure False
       else all (== nilNID) <$> listNodes @Text
-  created <-
-    catMaybes
-      <$> sequence
-        [ ensureNode systemNodeNID,
-          ensureNode nilNID,
-          ensureNode tagsNID,
-          ensureNode importDatesNID,
-          ensureNode fileHashesNID,
-          ensureNode importUrlsNID,
-          ensureNode historicalSystemNodesNID,
-          ensureNode sequenceIDsNID,
-          ensureNode mimeTypesNID,
-          ensureNode fileExtensionsNID
-        ]
+  created <- catMaybes <$> traverse ensureNode systemNodes
   inserted <- catMaybes <$> traverse ensureEdge systemEdges
   pure
     if isNew
@@ -86,6 +74,32 @@ createSystemNodes = do
             maybe False (member (outConnect e) . (.outgoing)) source
               || maybe False (member (inConnect e) . (.incoming)) sink
       if recorded then pure Nothing else insertEdge e $> Just e
+
+-- | Whether 'createSystemNodes' would add something: whether a system node
+-- or an edge between them is missing. It only reads.
+lacksSystemParts :: (GraphMetadataEditing :> effs) => Eff effs Bool
+lacksSystemParts = do
+  nodes <- traverse (getNodeMetadata @Text) systemNodes
+  let recorded e =
+        any (maybe False (member (outConnect e) . (.outgoing))) (lookupNode e.source)
+          || any (maybe False (member (inConnect e) . (.incoming))) (lookupNode e.sink)
+      lookupNode n = lookup n (zip systemNodes nodes)
+  pure (any isNothing nodes || not (all recorded systemEdges))
+
+-- | The system nodes, which every graph has
+systemNodes :: [NID]
+systemNodes =
+  [ systemNodeNID,
+    nilNID,
+    tagsNID,
+    importDatesNID,
+    fileHashesNID,
+    importUrlsNID,
+    historicalSystemNodesNID,
+    sequenceIDsNID,
+    mimeTypesNID,
+    fileExtensionsNID
+  ]
 
 -- | System nodes and edges between them
 data SystemParts = SystemParts

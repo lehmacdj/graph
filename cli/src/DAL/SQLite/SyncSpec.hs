@@ -14,14 +14,17 @@ import DAL.Interpreters.SQLiteGraphEditingSpec
     runOnSQLiteEither,
     withGraph,
   )
+import DAL.RawGraph
 import DAL.SQLite.Blobs
 import DAL.SQLite.Database
 import DAL.SQLite.Operation
 import DAL.SQLite.Store qualified as Store
 import DAL.SQLite.Sync
+import Effect.IOWrapper.Echo
 import Effectful.State.Dynamic
 import Error.Missing
 import Error.UserError
+import Error.Warn (ignoreWarnings)
 import Graph.FreshNID
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
@@ -228,7 +231,7 @@ spec_syncedWrites = do
     withSyncedGraph \g -> do
       runOnSQLite g do
         insertEdge @Text (Edge n1 "x" n2)
-        runGraphEditingSQLite g (insertEdge @Text (Edge n2 "y" n3))
+        runGraphEditingSQLite g Writing (insertEdge @Text (Edge n2 "y" n3))
       map (.seqNumber) <$> operations g `shouldReturn` [1]
   it "counts an operation in the version vector only after the one before it" $
     withSyncedGraph \g -> do
@@ -313,7 +316,7 @@ spec_takeNewIdentity = do
         deviceOf g
       copied dir
       withSQLiteGraph False dir \g -> do
-        _ <- reading g
+        runOnSQLite g (pure ())
         new <- deviceOf g
         new `shouldNotBe` old
         ops <- operations g
@@ -429,7 +432,7 @@ spec_takeNewIdentity = do
         (,) <$> deviceOf g <*> tagsOf g "edge"
       copied dir
       withSQLiteGraph False dir \g -> do
-        _ <- reading g
+        runOnSQLite g (pure ())
         deviceOf g `shouldNotReturn` old
         tagsOf g "edge" `shouldReturn` tags
         metaOf g "next_seq" `shouldReturn` SQLInteger 2
@@ -437,13 +440,35 @@ spec_takeNewIdentity = do
   it "keeps its identity when it is not a copy" $ withEmptySQLiteGraph \dir -> do
     old <- withSQLiteGraph False dir deviceOf
     withSQLiteGraph False dir \g -> do
-      _ <- reading g
+      runOnSQLite g (pure ())
       deviceOf g `shouldReturn` old
+  it "takes none in a transaction that only reads, but before the first write" $
+    withEmptySQLiteGraph \dir -> do
+      old <- withSQLiteGraph False dir deviceOf
+      copied dir
+      withSQLiteGraph False dir \g -> do
+        _ <- reading g
+        deviceOf g `shouldReturn` old
+        runOnSQLite g (pure ())
+        deviceOf g `shouldNotReturn` old
+  it "checks a copy only once its maintenance is done" $
+    withEmptySQLiteGraph \dir -> do
+      old <- withSQLiteGraph False dir deviceOf
+      copied dir
+      withSQLiteGraph False dir \g -> do
+        let setMaintenance value =
+              execute g.connection "UPDATE meta SET value = ? WHERE key = 'maintenance'" [value]
+        setMaintenance (SQLText "rebuilding")
+        _ <- runOnSQLiteEither g (touchNode @Text n1)
+        deviceOf g `shouldReturn` old
+        setMaintenance SQLNull
+        runOnSQLite g (touchNode @Text n1)
+        deviceOf g `shouldNotReturn` old
   it "takes none in a dry run, which writes nothing" $ withEmptySQLiteGraph \dir -> do
     old <- withSQLiteGraph False dir deviceOf
     copied dir
     withSQLiteGraph True dir \g -> do
-      _ <- reading g
+      runOnSQLite g (pure ())
       deviceOf g `shouldReturn` old
 
 spec_syncWarnings :: Spec
@@ -517,6 +542,37 @@ spec_fetchBlob = do
       servingBlobs g.directory (singletonMap (blobHash "remote") (Right "remote")) do
         runOnSQLite g (getRawData n1) `shouldReturn` Just "remote"
       readBlob g.directory (blobHash "remote") `shouldReturn` Just "remote"
+  it "prints what a transaction that ran again printed once, after it ended" $
+    withMissingBlob \g -> do
+      printed <- newIORef ([] :: [(String, Bool)])
+      writes <- newGraphWrites
+      let collecting = interpret \_ (Echo s) -> do
+            during <- liftIO (inTransaction g)
+            modifyIORef printed ((s, during) :)
+      servingBlobs g.directory (singletonMap (blobHash "remote") (Right "remote")) do
+        result <-
+          runEff
+            . runErrorNoCallStack @UserError
+            . runRawGraphWith (pure g.directory) (SQLiteStore g) writes
+            . ignoreWarnings @UserError
+            . collecting
+            . inOneTransaction g
+            $ runGraphEditingSQLite g Writing (echo "reading" >> getRawData n1)
+        left show result `shouldBe` Right (Just "remote")
+      readIORef printed `shouldReturn` [("reading", False)]
+  it "wants no blob while the database is maintained" $ withMissingBlob \g ->
+    holdingEngineLock g.directory do
+      execute
+        g.connection
+        "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
+        []
+      result <- runOnSQLiteEither g (getRawData n1)
+      left show (void result)
+        `shouldBe` Left
+          ( "the graph is being rebuilt from the remote; try again shortly"
+              <> " (graph-in-maintenance: rebuilding)"
+          )
+      query g.connection "SELECT count(*) FROM blob_want" [] `shouldReturn` [[SQLInteger 0]]
   it "fails at once when no sync service runs" $ withMissingBlob \g -> do
     result <- runOnSQLiteEither g (getRawData n1)
     left show (void result)

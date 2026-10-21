@@ -52,6 +52,7 @@ module DAL.SQLite.Database
     describeAction,
 
     -- * Transactions
+    Access (..),
     Transaction (..),
     withTransaction,
     inTransaction,
@@ -434,9 +435,22 @@ describeAction = \case
     "would set the data of " <> tshow n <> " (" <> tshow size <> " bytes)"
   SetData n Nothing -> "would delete the data of " <> tshow n
 
+-- | What a transaction does: whether it only reads, or may write
+-- (docs/storage-sync.md, "Local database")
+data Access
+  = -- | starts with a deferred @BEGIN@, which waits for no writer; it may
+    -- change nothing
+    Reading
+  | -- | starts with @BEGIN IMMEDIATE@, which waits for another writer to
+    -- finish rather than failing when it is about to write
+    Writing
+  deriving stock (Eq, Show, Generic)
+
 -- | A transaction in progress, with what it has changed: the operation
 data Transaction = Transaction
   { graph :: SQLiteGraph,
+    -- | what the outermost transaction does
+    access :: Access,
     pending :: IORef Pending
   }
 
@@ -473,22 +487,29 @@ noChanges :: Pending
 noChanges = Pending Nothing [] 0 Nothing [] mempty False
 
 -- | Run an action in a transaction: the outermost one of a thread starts
--- with @BEGIN IMMEDIATE@, so that a writer waits for another one instead of
--- failing when it is about to write, and commits when the action returns;
--- one inside it is a savepoint, so that it changes nothing if it fails, and
--- its actions are part of the outer one's operation. If the action fails,
--- what it changed is rolled back. Other threads wait for the transaction.
+-- with a deferred @BEGIN@ if it only reads ('Reading'), and with @BEGIN
+-- IMMEDIATE@ if it may write ('Writing'), so that a writer waits for another
+-- one instead of failing when it is about to write; it commits when the
+-- action returns. One inside it is a savepoint, so that it changes nothing
+-- if it fails, and its actions are part of the outer one's operation. If
+-- the action fails, what it changed is rolled back. Other threads wait for
+-- the transaction. A transaction that only reads can't change anything
+-- ('recordAction' fails), and doesn't check the database's identity
+-- ('ensureOwnIdentity'), which is only needed before a write.
 --
--- What commits a change that wrote anything is given as the second
+-- What commits a change that wrote anything is given as the third
 -- argument (to count it among the changes to the graph). In a dry run, the
--- outermost transaction says what it would have changed and rolls back.
+-- outermost transaction rolls back, and then says what it would have
+-- changed: nothing is written to the output while the transaction holds
+-- the database.
 withTransaction ::
   (MonadUnliftIO m) =>
   SQLiteGraph ->
+  Access ->
   (IO () -> IO ()) ->
   (Transaction -> m a) ->
   m a
-withTransaction g committing action = do
+withTransaction g access committing action = do
   me <- liftIO myThreadId
   readIORef g.current >>= \case
     Just (owner, tx) | owner == me -> nested tx
@@ -505,32 +526,38 @@ withTransaction g committing action = do
           writeIORef tx.pending saved
       liftIO $ executeScript conn "RELEASE scope"
       pure result
-    outermost me = mask \restore -> do
-      -- interruptible while it waits, and not once it has the lock
-      liftIO (takeMVar g.lock)
-      let done = writeIORef g.current Nothing >> putMVar g.lock ()
-          rollBack = ignoringFailure (executeScript conn "ROLLBACK")
-      flip finally (liftIO done) do
-        liftIO $ executeScript conn "BEGIN IMMEDIATE"
-        tx <- Transaction g <$> newIORef noChanges
-        writeIORef g.current (Just (me, tx))
-        result <-
-          restore (liftIO (ensureOwnIdentity tx) >> action tx)
-            `onException` liftIO rollBack
-        liftIO (finish tx `onException` rollBack)
-        pure result
+    outermost me = do
+      (result, described) <- mask \restore -> do
+        -- interruptible while it waits, and not once it has the lock
+        liftIO (takeMVar g.lock)
+        let done = writeIORef g.current Nothing >> putMVar g.lock ()
+            rollBack = ignoringFailure (executeScript conn "ROLLBACK")
+        flip finally (liftIO done) do
+          liftIO . executeScript conn $ case access of
+            Reading -> "BEGIN"
+            Writing -> "BEGIN IMMEDIATE"
+          tx <- Transaction g access <$> newIORef noChanges
+          writeIORef g.current (Just (me, tx))
+          result <-
+            restore (liftIO (checkIdentity tx) >> action tx)
+              `onException` liftIO rollBack
+          described <- liftIO (finish tx `onException` rollBack)
+          pure (result, described)
+      liftIO $ traverse_ (say . describeAction) described
+      pure result
+    checkIdentity tx = when (access == Writing) (ensureOwnIdentity tx)
+    -- what a dry run would have changed
     finish tx = do
       p <- readIORef tx.pending
       let changes = p.actions <> p.finished
       if g.dryRun
-        then do
-          for_ (reverse changes) (say . describeAction)
-          executeScript conn "ROLLBACK"
+        then executeScript conn "ROLLBACK" $> reverse changes
         else do
           for_ p.operation (finishOperation conn (reverse p.actions))
           (if null changes then id else committing) $
             executeScript conn "COMMIT"
           when (not (null changes) || p.changedOtherwise) postChange
+          pure []
     ignoringFailure x = void x `catch` \(_ :: SQLError) -> pure ()
 
 -- | Whether the thread runs a transaction of the graph: nothing that waits
@@ -548,6 +575,11 @@ inTransaction g = do
 -- sequence number and timestamp when it is its first one.
 recordAction :: Transaction -> Action -> IO (Tag, Hlc)
 recordAction tx action = do
+  when (tx.access == Reading) . throwIO . OtherError $
+    "a change was made in a transaction that only reads, which must not"
+      <> " happen (change-in-reading-transaction: "
+      <> tshow action
+      <> ")"
   p <- startNextIfFull =<< readIORef tx.pending
   started <- maybe startOperation pure p.operation
   writeIORef tx.pending $
@@ -815,7 +847,8 @@ keepPendingBlob tx digest content =
 -- | Write a request to the sync engine (a wanted blob, say) in a
 -- transaction of its own, which is no operation, and post the change
 -- notification after it commits. Also in a dry run: it doesn't change the
--- graph. It can't run inside another transaction of the thread.
+-- graph. Refused, as every write is, while the database is maintained. It
+-- can't run inside another transaction of the thread.
 withEngineRequest :: SQLiteGraph -> (Connection -> IO a) -> IO a
 withEngineRequest g request = do
   whenM (inTransaction g) . throwIO . OtherError $
@@ -827,7 +860,8 @@ withEngineRequest g request = do
           void (executeScript conn "ROLLBACK")
             `catch` \(_ :: SQLError) -> pure ()
     result <-
-      restore (checkVersion conn >> request conn) `onException` rollBack
+      restore (checkVersion conn >> checkNoMaintenance conn >> request conn)
+        `onException` rollBack
     executeScript conn "COMMIT" `onException` rollBack
     pure result
   postChange
@@ -851,8 +885,8 @@ databaseFailure e =
     meaning = case e.sqlError of
       Direct.ErrorBusy ->
         "the graph's database was in use by another program for more than"
-          <> " 5 seconds"
-      Direct.ErrorLocked -> "the graph's database was in use"
+          <> " 5 seconds; try again"
+      Direct.ErrorLocked -> "the graph's database was in use; try again"
       Direct.ErrorReadOnly -> "the graph's database can't be written"
       Direct.ErrorPermission ->
         "there is no permission to use the graph's database"

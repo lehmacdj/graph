@@ -5,8 +5,9 @@ import DAL.FileSystemOperations.Metadata
   ( GraphMetadataFilesystemOperations,
     onlyDescribesWrites,
   )
+import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction)
 import DAL.RawGraph
-import DAL.SQLite.Database (SQLiteGraph, inTransaction)
+import DAL.SQLite.Database (Access (..), SQLiteGraph, inTransaction)
 import DAL.Serialization (doesNodeExist)
 import Data.List.NonEmpty qualified as NonEmpty
 import Effect.IOWrapper.DisplayImage
@@ -166,7 +167,14 @@ interpretDirective sourceRange = \case
     -- this is a little bit inefficient of an embedding, but not too bad;
     -- it is a + union, lowered like a + written where %targets is
     pure $ foldl' (:+) Zero (mapSet Absolute targets)
-  HttpResource uri -> Absolute <$> importUrlOnce uri
+  -- imported before the transaction that expands the path
+  -- ('expandDirectivesAs')
+  HttpResource uri ->
+    gets (\(ImportedUrls imported) -> lookup uri imported) >>= \case
+      Just nid -> pure (Absolute nid)
+      Nothing ->
+        throwError . OtherError $
+          "the URL " <> renderURI uri <> " was not imported (url-not-imported)"
   Splice expr ->
     throwError $
       OtherError $
@@ -180,10 +188,17 @@ interpretDirective sourceRange = \case
   Override settings p -> pure (Directive sourceRange (Override settings p))
 
 -- | Import a URL unless this command line already imported it (and that
--- node still exists: @mk x/URL ; rmnf x ; mk y/URL@ imports it again).
+-- node still exists: @mk x/URL ; rmnf x ; mk y/URL@ imports it again). Not
+-- in a transaction: it asks the user (on a dualized graph) and fetches the
+-- URL before the transaction that adds what it fetched.
 importUrlOnce ::
   ( Members
-      [ State ImportedUrls,
+      [ ProviderList_ GraphEditing Access,
+        RawGraph,
+        Echo,
+        Warn UserError,
+        IOE,
+        State ImportedUrls,
         Error UserError,
         GetTime,
         Web,
@@ -191,8 +206,7 @@ importUrlOnce ::
         Dualizeable,
         Readline
       ]
-      effs,
-    HasGraph Text effs
+      effs
   ) =>
   URI ->
   Eff effs NID
@@ -200,14 +214,23 @@ importUrlOnce uri = do
   ImportedUrls imported <- get
   (nid, imported') <-
     reuseOrImport
-      (fmap isJust . getNodeMetadata @Text)
+      (\nid -> readingGraph (isJust <$> getNodeMetadata @Text nid))
       do
         guardDangerousDualizedOperation
-        subsumeUserError @Missing (importUrl uri)
+        fetched <- getHttp uri
+        editing (subsumeUserError @Missing (importUrl uri fetched))
       uri
       imported
   put (ImportedUrls imported')
   pure nid
+
+-- | The URLs of a path, also inside of its @%targets(…)@
+urlsIn :: ParsedPath -> [URI]
+urlsIn =
+  concatMap snd . placesIn \_ -> \case
+    Directive _ (HttpResource uri) -> Just [uri]
+    Directive _ (Targets q) -> Just (urlsIn q)
+    _ -> Nothing
 
 -- | The cache logic of 'importUrlOnce': reuse a cached node if it still
 -- exists, otherwise import (again) and cache the result.
@@ -265,7 +288,10 @@ test_reuseOrImport =
 -- a parse error never imports anything.
 expandDirectives ::
   ( Members
-      [ ProviderList_ GraphEditing (),
+      [ ProviderList_ GraphEditing Access,
+        RawGraph,
+        Echo,
+        IOE,
         State History,
         State ImportedUrls,
         State EmptyTargets,
@@ -288,7 +314,10 @@ expandDirectives = expandDirectivesAs Relational
 -- | 'expandDirectives' for a path that is constructed: @+@ is @++@.
 expandConstruction ::
   ( Members
-      [ ProviderList_ GraphEditing (),
+      [ ProviderList_ GraphEditing Access,
+        RawGraph,
+        Echo,
+        IOE,
         State History,
         State ImportedUrls,
         State EmptyTargets,
@@ -310,7 +339,10 @@ expandConstruction = expandDirectivesAs Shared
 
 expandDirectivesAs ::
   ( Members
-      [ ProviderList_ GraphEditing (),
+      [ ProviderList_ GraphEditing Access,
+        RawGraph,
+        Echo,
+        IOE,
         State History,
         State ImportedUrls,
         State EmptyTargets,
@@ -330,17 +362,45 @@ expandDirectivesAs ::
   ParsedPath ->
   Eff effs Path
 expandDirectivesAs plus p0 = do
-  p <- editing (handleDirectivesWith (pure plus) interpretDirective p0)
+  -- what the path imports is fetched (and asked for) first, since the
+  -- transaction that expands the path may wait for neither
+  traverse_ importUrlOnce (urlsIn p0)
+  p <- readingGraph (handleDirectivesWith (pure plus) interpretDirective p0)
   checkPath (plusWritten p0) p
   pure p
 
 -- | Edit the graph as one transaction: the edits are written to the graph
--- when the action finishes, and not at all if it fails.
+-- when the action finishes, and not at all if it fails. On a SQLite graph
+-- what the action prints is printed once the transaction has ended, and
+-- the action runs again from the start for data that the sync service had
+-- to download ('inOneTransaction').
 editing ::
-  (ProviderList_ GraphEditing () :> effs) =>
+  (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, IOE, Error UserError] effs) =>
   Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
   Eff effs a
-editing = provideList_ @GraphEditing
+editing = transaction Writing
+
+-- | 'editing' for an action that only reads the graph: on a SQLite graph a
+-- transaction that waits for no writer, and in which no change can be made
+readingGraph ::
+  (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, IOE, Error UserError] effs) =>
+  Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
+  Eff effs a
+readingGraph = transaction Reading
+
+transaction ::
+  (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, IOE, Error UserError] effs) =>
+  Access ->
+  Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
+  Eff effs a
+transaction access action =
+  getGraphStore >>= \case
+    NodeFiles -> run
+    SQLiteStore g ->
+      -- one inside another transaction is part of that one
+      liftIO (inTransaction g) >>= bool (inOneTransaction g run) run
+  where
+    run = provideListWith_ @GraphEditing access action
 
 -- | Where the path as expanded has a union written @+@, and where it has
 -- what a @%targets(…)@ became, a @+@ of nodes; each with the
@@ -816,7 +876,7 @@ renderIdleJoins = \case
 type CommandEffects effs =
   ( Members [DisplayImage, Echo, Error UserError, SetLocation, GetLocation, Dualizeable] effs,
     Members [FileSystem, Web, FreshNID, GetTime, Editor, State History] effs,
-    Members [FileTypeOracle, Readline, Warn UserError, ProviderList_ GraphEditing ()] effs,
+    Members [FileTypeOracle, Readline, Warn UserError, ProviderList_ GraphEditing Access] effs,
     -- TODO: remove this inclusion of RawGraph + IOE here; probably the
     -- best way to do this is to allow commands to be defined as @stack@
     -- scripts, and then rewrite resolve and any other commands that
@@ -1176,7 +1236,10 @@ onNodeFiles command meaning action =
 -- node's data file of a graph of node files). Removing the file removes the
 -- data.
 editingCopyOfData ::
-  (Members [ProviderList_ GraphEditing (), Editor, IOE, Error UserError] effs) =>
+  ( Members
+      [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, IOE, Error UserError]
+      effs
+  ) =>
   SQLiteGraph ->
   NID ->
   Eff effs ()
@@ -1185,7 +1248,7 @@ editingCopyOfData g n = do
   -- writer from the database
   whenM (liftIO (inTransaction g)) $
     throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
-  original <- editing (getRawData n)
+  original <- readingGraph (getRawData n)
   withSystemTempDirectory "ge-vi" \dir -> do
     let file = dir </> unpack (nidRepresentation n) <> ".data"
     for_ original (writeFile file)
@@ -1528,36 +1591,39 @@ runCommand' open = \case
   Preview p -> do
     nid <- currentLocation
     p' <- expandDirectives p
-    editing do
+    -- read in a transaction, and listed once it has ended, so that a slow
+    -- reader of the listing doesn't hold up the graph's other writers
+    (nonexistent, targets) <- readingGraph do
       -- preview joins its outputs like every other query
       mp <- resolvePath nid (p' Simple.:/ One)
-      unless (null mp.nonexistentNodes) $
-        say
-          ( "nonexistent nodes: "
-              ++ intercalate ", " (map tshow (toList mp.nonexistentNodes))
-          )
       targets <-
         for (ordNub (concatMap selectedRoutes mp.resolutions)) \route -> do
           let listedNid = maybe route.root (.target) (lastMay route.hops)
               transitions = map (.label) route.hops
           node <- getNodeWith (fetchTags #| fetchTimestamps) listedNid
           pure (transitions, listedNid, node)
-      when (null targets) do
-        say "no targets"
-      tz <- currentTimeZone
-      now <- currentTime
-      w <-
-        liftIO Terminal.size >>= \case
-          Just (Terminal.Window _ width) -> pure width
-          Nothing -> pure 80
-      for_ targets $ \case
-        ([], lnid, Nothing) ->
-          say ("current node " ++ tshow lnid ++ " did not exist")
-        (ts, lnid, Nothing) ->
-          say $
-            renderNodeListing w $
-              docTransitions ts
-                <> PP.softline
-                <> "led to nonexistent node "
-                <> PP.pretty (tshow lnid)
-        (ts, _, Just n) -> say $ renderNodeListing w $ docNodeListing tz now ts n
+      pure (mp.nonexistentNodes, targets)
+    unless (null nonexistent) $
+      say
+        ( "nonexistent nodes: "
+            ++ intercalate ", " (map tshow (toList nonexistent))
+        )
+    when (null targets) do
+      say "no targets"
+    tz <- currentTimeZone
+    now <- currentTime
+    w <-
+      liftIO Terminal.size >>= \case
+        Just (Terminal.Window _ width) -> pure width
+        Nothing -> pure 80
+    for_ targets $ \case
+      ([], lnid, Nothing) ->
+        say ("current node " ++ tshow lnid ++ " did not exist")
+      (ts, lnid, Nothing) ->
+        say $
+          renderNodeListing w $
+            docTransitions ts
+              <> PP.softline
+              <> "led to nonexistent node "
+              <> PP.pretty (tshow lnid)
+      (ts, _, Just n) -> say $ renderNodeListing w $ docNodeListing tz now ts n

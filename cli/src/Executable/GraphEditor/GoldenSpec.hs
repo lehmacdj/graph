@@ -5,7 +5,17 @@ import DAL.DTO (nodeToDTO)
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.DumpGraph
 import DAL.SQLite.Blobs (blobHash, blobPath)
-import DAL.SQLite.Database (SQLData (..), SQLiteGraph (..), query, withSQLiteGraph)
+import DAL.SQLite.Database
+  ( Access (..),
+    SQLData (..),
+    SQLiteGraph (..),
+    createSQLiteGraph,
+    execute,
+    executeScript,
+    query,
+    withSQLiteGraph,
+    withTransaction,
+  )
 import DAL.SQLite.Import (importNodeFiles)
 import DAL.SQLite.Operation
   ( Action (..),
@@ -14,6 +24,7 @@ import DAL.SQLite.Operation
     OperationAction (..),
     decodeOperation,
   )
+import DAL.SQLite.Store qualified as Store
 import DAL.Serialization (serializeNodeEx)
 import Data.Aeson qualified as Aeson
 import Data.Attoparsec.ByteString
@@ -30,6 +41,8 @@ import Models.Graph
 import Models.NID
 import Models.Node (Node, Node' (..), emptyNode)
 import MyPrelude
+import Network.Socket qualified as Socket
+import Network.Socket.ByteString qualified as Socket
 import System.Directory
   ( canonicalizePath,
     createDirectory,
@@ -1471,6 +1484,111 @@ spec_sqliteGraph = do
                             `isInfixOf`
                         )
       ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", "")
+  let -- whether another program can begin to write the graph's database
+      -- within a second
+      canWrite dir = withSQLiteGraph False dir \g -> do
+        executeScript g.connection "PRAGMA busy_timeout = 1000"
+        ( executeScript g.connection "BEGIN IMMEDIATE"
+            >> executeScript g.connection "ROLLBACK"
+            >> pure True
+          )
+          `catchAny` \_ -> pure False
+      geProcess dataHome dir arguments = do
+        environment <- geEnvironment dataHome <$> getEnvironment
+        pure $ proc "ge" (dir : arguments) & setEnv environment & setStdin nullStream
+  it "prints what a command prints after its transaction, holding up no writer" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      -- what rm --dry-run lists, about 200 KB, fills a pipe that isn't read
+      createSQLiteGraph dir
+      withSQLiteGraph False dir \g -> withTransaction g Writing id \tx ->
+        for_ [1 .. 2000 :: Int] \i ->
+          Store.insertEdge tx (Edge nilNID (tshow i <> replicate 100 'l') nilNID)
+      _ <- ge dir ["-e", "nid"]
+      config <- geProcess scratch dir ["-e", "rm --dry-run *"]
+      withProcessWait (config & setStdout createPipe & setStderr nullStream) \p -> do
+        -- it has begun to print, and waits for the pipe to be read
+        _ <- B.hGetSome (getStdout p) 1
+        canWrite dir `shouldReturn` True
+        listed <- BL.hGetContents (getStdout p)
+        BL.length listed `shouldSatisfy` (> 100000)
+        waitExitCode p `shouldReturn` ExitSuccess
+  it "fetches a URL before the transaction that imports it" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      requested <- newEmptyMVar
+      respond <- newEmptyMVar
+      bracket
+        (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultProtocol)
+        Socket.close
+        \server -> do
+          Socket.bind server (Socket.SockAddrInet 0 (Socket.tupleToHostAddress (127, 0, 0, 1)))
+          Socket.listen server 1
+          port <- Socket.socketPort server
+          let serving = do
+                (connection, _) <- Socket.accept server
+                flip finally (Socket.close connection) do
+                  _ <- Socket.recv connection 4096
+                  putMVar requested ()
+                  takeMVar respond
+                  Socket.sendAll connection $
+                    "HTTP/1.1 200 OK\r\nContent-Length: 7\r\n"
+                      <> "Connection: close\r\n\r\nfetched"
+          withAsync serving \_ -> do
+            config <-
+              geProcess scratch dir ["-e", "mk x/http://127.0.0.1:" <> show port <> "/data"]
+            withProcessWait (config & setStdout nullStream & setStderr nullStream) \p -> do
+              -- the server has the request and holds back the answer
+              timeout 20000000 (readMVar requested) `shouldReturn` Just ()
+              canWrite dir `shouldReturn` True
+              putMVar respond ()
+              waitExitCode p `shouldReturn` ExitSuccess
+      (map snd <$> dumpSQLiteData dir) `shouldReturn` ["fetched"]
+  it "reads a graph that the sync service maintains, saying it may be incomplete" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      -- with none of the system nodes, which opening it doesn't add then
+      createSQLiteGraph dir
+      withSQLiteGraph False dir \g ->
+        execute g.connection "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'" []
+      let incomplete =
+            "warning: the sync service is rebuilding the graph from the remote,"
+              <> " so what is read of it may be incomplete, and changes are"
+              <> " refused until it is done (graph-in-maintenance: rebuilding)\n"
+      ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", incomplete)
+      ge dir ["--dry-run", "-e", "ls"] `shouldReturn` (0, "no targets\n", incomplete)
+      (code, _, err) <- ge dir ["-e", "mk a"]
+      code `shouldBe` 1
+      decodeUtf8 err
+        `shouldSatisfy` ( ( "the graph is being rebuilt from the remote; try again shortly"
+                              <> " (graph-in-maintenance: rebuilding)" ::
+                              Text
+                          )
+                            `isInfixOf`
+                        )
+      decodeUtf8 err `shouldNotSatisfy` (("only fsck and fix" :: Text) `isInfixOf`)
+      withSQLiteGraph False dir \g ->
+        query g.connection "SELECT count(*) FROM node" [] `shouldReturn` [[SQLInteger 0]]
+  it "reads while another program writes, and says to try again a write that waited" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+      withSQLiteGraph False dir \g -> do
+        executeScript g.connection "BEGIN IMMEDIATE"
+        flip finally (executeScript g.connection "ROLLBACK") do
+          (code, out, _) <- ge dir ["-e", "ls"]
+          (code, decodeUtf8 out) `shouldSatisfy` \(c, o) -> c == 0 && ("a" :: Text) `isInfixOf` o
+          (code', _, err) <- ge dir ["-e", "mk b"]
+          code' `shouldBe` 1
+          decodeUtf8 err
+            `shouldSatisfy` ( ( "the graph's database was in use by another program for"
+                                  <> " more than 5 seconds; try again" ::
+                                  Text
+                              )
+                                `isInfixOf`
+                            )
+          decodeUtf8 err `shouldNotSatisfy` (("only fsck and fix" :: Text) `isInfixOf`)
   it "edits a node's data with vi, through a copy" $ inScratch \scratch -> do
     let dir = scratch </> "g"
     _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]

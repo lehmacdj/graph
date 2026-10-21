@@ -34,7 +34,8 @@ runOnSQLiteEither g action = do
   runEff
     . runErrorNoCallStack @UserError
     . runRawGraphWith (pure g.directory) (SQLiteStore g) writes
-    $ runGraphEditingSQLite g action
+    . retryingForBlobs g
+    $ runGraphEditingSQLite g Writing action
 
 runOnSQLite :: SQLiteGraph -> Eff OnSQLite a -> IO a
 runOnSQLite g = runOnSQLiteEither g >=> either (fail . show) pure
@@ -247,10 +248,10 @@ spec_runGraphEditingSQLite = do
     result <- runOnSQLite g do
       insertEdge @Text (Edge n1 "x" n2)
       _ <-
-        tryError @UserError . runGraphEditingSQLite g $ do
+        tryError @UserError . runGraphEditingSQLite g Writing $ do
           insertEdge @Text (Edge n2 "y" n3)
           throwText "the inner one fails"
-      runGraphEditingSQLite g (insertEdge @Text (Edge n1 "z" n3))
+      runGraphEditingSQLite g Writing (insertEdge @Text (Edge n1 "z" n3))
       listNodes @Text
     -- what the failed one did is gone, what the other one did is there
     result `shouldBe` setFromList [nilNID, n1, n2, n3]
@@ -316,6 +317,29 @@ spec_runGraphEditingSQLite = do
       wait writer
       edges <- readingSQLiteGraph one Store.allEdges
       edges `shouldBe` setFromList [Edge n1 "first" n2, Edge n1 "second" n2]
+  it "reads without waiting for another program's write" $
+    withEmptySQLiteGraph \dir ->
+      withSQLiteGraph False dir \g -> withSQLiteGraph False dir \other -> do
+        runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+        -- the other program's write transaction stays open while this
+        -- reads: one that began with BEGIN IMMEDIATE would wait for it, and
+        -- fail after the 5 seconds of the busy timeout
+        executeScript other.connection "BEGIN IMMEDIATE"
+        execute other.connection "DELETE FROM edge" []
+        edges <-
+          readingSQLiteGraph g Store.allEdges
+            `finally` executeScript other.connection "ROLLBACK"
+        edges `shouldBe` singletonSet (Edge n1 "x" n2)
+  it "makes no change in a transaction that only reads" $ withGraph \g -> do
+    writes <- newGraphWrites
+    result <-
+      runEff
+        . runErrorNoCallStack @UserError
+        . runRawGraphWith (pure g.directory) (SQLiteStore g) writes
+        $ runGraphEditingSQLite g Reading (touchNode @Text n1)
+    left show result
+      `shouldSatisfy` either ("(change-in-reading-transaction: " `isInfixOf`) (const False)
+    nextSeq g `shouldReturn` [[SQLInteger 1]]
   it "changes nothing in a dry run" $ withEmptySQLiteGraph \dir -> do
     withSQLiteGraph True dir \g -> do
       result <- runOnSQLite g do

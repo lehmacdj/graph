@@ -292,6 +292,7 @@ library
     , modern-uri
     , mono-traversable
     , mtl
+    , network
     , optparse-applicative
     , ordered-containers
     , parser-combinators
@@ -453,6 +454,7 @@ executable ge
     , modern-uri
     , mono-traversable
     , mtl
+    , network
     , optparse-applicative
     , ordered-containers
     , parser-combinators
@@ -608,6 +610,7 @@ test-suite graph-test
     , modern-uri
     , mono-traversable
     , mtl
+    , network
     , optparse-applicative
     , ordered-containers
     , parser-combinators

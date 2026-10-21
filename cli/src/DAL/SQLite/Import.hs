@@ -96,7 +96,7 @@ importNodeFiles source target = do
     let graphDir = building </> "graph"
     createSQLiteGraph graphDir
     imported <- withSQLiteGraph False graphDir \g ->
-      withTransaction g id \tx -> do
+      withTransaction g Writing id \tx -> do
         for_ (keys nodes) (Store.touchNode tx)
         let edges =
               [ Edge node.nid c.transition c.node
@@ -139,14 +139,14 @@ spec_importNodeFiles = do
             [ (n.nid, (mapSet labelText n.incoming, mapSet labelText n.outgoing, n.augmentation))
             | n <- nodesOf graph
             ]
-      ofSQLite dir = withSQLiteGraph False dir \g -> withTransaction g id \tx -> do
+      ofSQLite dir = withSQLiteGraph False dir \g -> withTransaction g Reading id \tx -> do
         nids <- Store.allNodes tx
         mapFromList <$> for (toList nids) \nid -> do
           n <- Store.nodeMetadata tx nid
           d <- Store.nodeData tx nid
           pure (nid, (maybe mempty (.incoming) n, maybe mempty (.outgoing) n, d))
       edgesOf dir = withSQLiteGraph False dir \g ->
-        withTransaction g id (fmap length . Store.allEdges)
+        withTransaction g Reading id (fmap length . Store.allEdges)
   it "imports every node, edge and data of examples/simple.g" $
     withSystemTempDirectory "import" \dir -> do
       let target = dir </> "simple"

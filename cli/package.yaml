@@ -62,6 +62,7 @@ dependencies:
 - memory
 - mono-traversable
 - mtl
+- network
 - optparse-applicative
 - ordered-containers
 - parser-combinators
