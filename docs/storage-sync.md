@@ -2,7 +2,7 @@
 
 This is the specification for the second storage backend of a graph: metadata in a SQLite triple store materialized from an operation log, blobs in a content-addressed store, and multi-device sync through S3-compatible object storage (Cloudflare R2 is the primary target). The node-file backend (a directory of `<nid>.json` and `<nid>.data` files) stays; this backend sits beside it and a one-way import moves a graph from node files into SQLite.
 
-Both implementations follow this document: the Haskell CLI (`cli/`) and the Swift package shared by the iOS app and the macOS sync service (`Nodal/GraphKit/`). Anything here marked **permanent** is embedded in every operation or object and can only change by adding a new format version that old readers refuse.
+Both implementations follow this document: the Haskell CLI (`cli/`) and the Swift package shared by the iOS app and the macOS sync service (`Nodal/GraphKit/`). Anything here marked **permanent** is embedded in every operation or object and can only change by adding a new format version, which old readers keep but do not apply until they are upgraded.
 
 ## Scope
 
@@ -13,7 +13,9 @@ Both implementations follow this document: the Haskell CLI (`cli/`) and the Swif
 
 ## Data model
 
-A graph is a set of nodes and a set of labeled edges `(source, label, sink)`, exactly as in the node-file backend. A node may have one data blob. Nodes are identified by the existing NIDs: 12 base62 characters, random, with the origin `000000000000` and the fixed system-node NIDs.
+A graph is a set of nodes and a set of labeled edges `(source, label, sink)`, exactly as in the node-file backend. A node may have one data blob. Nodes are identified by the existing NIDs: 12 base62 characters, random, with the origin `000000000000` and the fixed system-node NIDs. Every node field in an operation (source, sink, node) must be a NID; an operation with any other text there is invalid.
+
+**Text is compared exactly.** Labels are any Unicode text except U+0000, and they and NIDs are compared as sequences of code points (equivalently, as UTF-8 bytes), never normalized: `café` written with a combining accent and `café` written precomposed are two different labels. Implementations must not use comparisons that apply canonical equivalence (Swift's `String ==` and `Hashable` do; compare `unicodeScalars` or `utf8` instead) and must bind text to SQLite with its explicit byte length.
 
 Each edge is stored once, as a triple. Incoming edges of a node come from an index on the sink, not from a second copy, so the damage that the node-file backend checks for (records of one edge that disagree) cannot exist here. Per-node records, if useful, are a view of the triples.
 
@@ -21,13 +23,15 @@ Schema validation (for example, that a node reached through `tags` has the expec
 
 ## Identifiers and clocks
 
-**Device id** (permanent): 16 random bytes, generated once per device and stored in the database. The CLI and the sync service on one Mac share the device id of the database they both open; the iOS app has its own.
+**Device id** (permanent): 16 random bytes, generated once per database copy and stored in the database. The CLI and the sync service on one Mac share the device id of the database they both open; the iOS app has its own. A device id identifies one sequence of operations, so no two databases may ever write under the same device id; see "Copies of a database" below.
 
 **Graph id** (permanent): 16 random bytes generated when the graph is created. It names the graph's prefix in object storage and guards against syncing a database with the wrong remote.
 
 **Operation id** (permanent): `(device, seq)`, where `seq` is a per-device counter starting at 1 with no gaps. Because a device's operations are applied in `seq` order, what a device has applied from another is one integer, and the set of everything it has applied is a version vector `device → highest seq`.
 
-**Hybrid logical clock** (permanent): every operation carries an HLC timestamp `(wall, counter)`, where `wall` is milliseconds since the Unix epoch (unsigned 64-bit) and `counter` is unsigned 32-bit. Timestamps compare by `(wall, counter, device)`, the device bytes compared lexicographically, which makes the order total.
+**Integers** (permanent): every unsigned integer in format version 1 (seq, wall time, sizes, action indexes, segment ranges) is below 2^63, so that it fits SQLite's signed 64-bit `INTEGER` exactly; an operation or segment with a larger value is invalid. The HLC counter is below 2^32.
+
+**Hybrid logical clock** (permanent): every operation carries an HLC timestamp `(wall, counter)`, where `wall` is milliseconds since the Unix epoch and `counter` is a 32-bit unsigned integer. Timestamps compare by `(wall, counter, device)`, the device bytes compared lexicographically, which makes the order total.
 
 The clock state `(wall, counter)` is stored in the database and advanced inside the same transaction that writes the operation, so the CLI and the service cannot hand out the same timestamp.
 
@@ -47,13 +51,22 @@ The skew that counts is between two devices, so a receiver whose clock is slow d
 
 Applying an operation that is too far ahead without advancing the local clock past `now + maxDrift` is not allowed. The next local edit could then get a smaller timestamp than the value it replaces, and the edit would appear to revert.
 
+Skew spreads: a correct device that applied an operation from a fast device stamps its own next operations at the fast device's time, so receivers whose clocks are slower defer those too until real time catches up. One bad clock thus delays every edit that causally followed it, by at most the bound once the bad device's own operations are being deferred.
+
+To make skew visible, the engine records the offset between its clock and the `Date` header of object-storage responses (`sync_state.clock_offset_ms`). The engine and the CLI warn when the offset exceeds half of `maxDrift`. The offset is only reported, never used to stamp or to judge operations.
+
 ## Operations
 
 An **operation** is one transaction: everything a single CLI command or app action changed. Applying operations atomically means a remote device never sees half a command.
 
 ### Encoding
 
-Operations are CBOR (RFC 8949) using only: unsigned integers, byte strings, text strings, arrays, maps with unsigned-integer keys, and `null`. Encoders use the deterministic encoding of RFC 8949 section 4.2.1 (shortest form, definite lengths, map keys in ascending order) so both implementations produce identical bytes for the same operation; the shared test vectors in `docs/storage-sync-vectors/` pin this. Decoders accept only such encodings and reject anything else (indefinite lengths, arguments not in shortest form, unsorted or duplicate map keys, other types, invalid UTF-8, trailing bytes), so a disagreement between implementations shows up as an error rather than as two encodings of one operation.
+Operations are CBOR (RFC 8949) using only: unsigned integers, byte strings, text strings, arrays, maps with unsigned-integer keys, and `null`. Encoders use the deterministic encoding of RFC 8949 section 4.2.1 (shortest form, definite lengths, map keys in ascending order) so both implementations produce identical bytes for the same operation; the shared test vectors in `docs/storage-sync-vectors/` pin this. Decoding has two phases, so that a future version can use types that version 1 does not:
+
+1. **Well-formed CBOR.** The bytes must be one deterministically encoded CBOR item (RFC 8949 section 4.2.1: definite lengths, shortest-form arguments, map keys sorted and unique, valid UTF-8, no trailing bytes), nested at most 16 levels deep, of any CBOR type. Bytes that fail this are invalid.
+2. **Version 1.** Keys 0, 1 and 2 are **permanent**: in every format version, an operation is a map whose key 0 is its format version (uint), key 1 its device (bytes(16)) and key 2 its seq (uint). A reader reads those three first; an operation with an unknown version is deferred (below). For version 1, every known field must have the type in the tables below, or the operation is invalid. Values under unknown keys may have any type.
+
+Encoders produce only version-1 types and the deterministic encoding, so a disagreement between implementations shows up as an error rather than as two encodings of one operation.
 
 An operation is a map:
 
@@ -76,9 +89,13 @@ An action is a map whose key `0` is its kind:
 | 4 | remove node | 1: node, 4: removed tags (array of tag) |
 | 5 | set data | 1: node, 2: blob hash (bytes(32)) or `null` to remove the data, 3: size in bytes (uint, absent when the hash is null) |
 
-A **tag** identifies one add action: `[device (bytes16), seq (uint), index (uint)]`, the index being the action's position in its operation's action array.
+A **tag** identifies one add action: `[device (bytes16), seq (uint), index (uint)]`, the index being the action's position in its operation's action array. A list of removed tags is sorted ascending by (device bytes, seq, index) with no duplicates; a list that is not is invalid.
 
-**Unknown data is preserved.** A device never re-encodes an operation it received: segments carry each operation's original bytes, and compaction copies them, so fields and action kinds added by newer versions survive passing through older devices. A reader ignores map keys it does not know when applying. An operation with an action kind the reader does not know, or any map key the reader does not know (in the operation or in an action), is kept locally and marked partially decoded: the known actions are applied, and the whole operation is applied again from its kept bytes after an upgrade (applying is idempotent). An operation with an unknown format version is not applied at all, since its keys may mean something else: the reader reads only its device (key 1) and seq (key 2) and keeps it in `deferred`, so the device's later operations wait behind it until an upgrade. **A device never compacts an operation it could not fully decode.**
+Actions apply in array order, so an operation may remove a tag that an earlier action of the same operation added. An operation is at most 64 MiB encoded.
+
+**Invalid operations.** Validity depends only on an operation's bytes, so every conforming reader agrees on it. A reader applies an invalid operation as if it had no actions: the version vector advances past it and the reader records the error for display. This keeps one bad writer from stopping every device forever, since uploaded bytes can never be corrected. To keep bad operations from being uploaded at all, the engine decodes and validates every own operation before uploading it, including those written by the CLI; an invalid own operation is not uploaded, the engine records the error, and uploads stop until it is fixed (no other device has seen it, so its writer may still replace it under the same seq).
+
+**Unknown data is preserved.** A device never re-encodes an operation it received: segments carry each operation's original bytes, and compaction copies them, so fields and action kinds added by newer versions survive passing through older devices. A reader ignores map keys it does not know when applying. An operation with an action kind the reader does not know, or any map key the reader does not know (in the operation or in an action), is kept locally and marked partially decoded: the known actions are applied, and the whole operation is applied again from its kept bytes after an upgrade (see Applying an operation). An operation with an unknown format version is not applied at all, since its keys may mean something else: the reader reads only its device (key 1) and seq (key 2) and keeps it in `deferred`, so the device's later operations wait behind it until an upgrade; this is deliberate, since later operations may depend on it. **A device never compacts an operation it could not fully decode.**
 
 **Evolving the format.** A new field may only add information that a reader can ignore without applying the action differently. A change to what an action does is a new action kind, never a new field on an existing kind. Together with keeping every operation that has an unknown key, this means a device that applied an operation before an upgrade either applied it correctly or still has it to apply again; it never needs the full history to catch up.
 
@@ -90,17 +107,27 @@ The state of a graph is a function of the set of operations, independent of the 
 
 **Edges are an add-wins observed-remove set.** Each add-edge action creates a tag. An edge `(s, l, o)` exists while at least one of its tags is live. A remove-edge action lists the tags of that edge it observed and kills exactly those. A concurrent add on another device creates a tag the remover never saw, so the edge survives: when in doubt, keep the edge.
 
-**Node existence** is the same: an add-node action creates a tag, a remove-node action kills the node tags it observed. A node exists if it is the origin, has a live node tag, or is an endpoint of a live edge. Deleting a node is one operation with a remove-edge action for every live incident edge, a remove-node action for its live node tags, and a set-data action with `null` if it had data. If another device concurrently adds an edge to the node, the node survives with that edge.
+**Node existence** is the same: an add-node action creates a tag, a remove-node action kills the node tags it observed. A node exists if it is the origin, has a live node tag, is an endpoint of a live edge, or has data (a non-null data value). Writers keep nodes the way node files do, which the CLI's effect API relies on: inserting an edge writes an add-node action for each endpoint that does not exist yet, so the endpoints stay when the edge is later removed; touching a node or setting data on a node that does not exist writes an add-node action.
+
+Deleting a node is one operation with a remove-edge action for every live incident edge, a remove-node action for its live node tags, and a set-data action with `null` if it had data. If another device concurrently adds an edge to the node, the node survives with that edge. If another device concurrently sets its data, the node survives with that data exactly when that set-data wins last-writer-wins against the delete's `null`.
+
+The fixed system nodes are ordinary nodes: the CLI creates any that are missing when it creates or opens a graph (writing an operation in synced mode), so deleting one from the app is repaired the next time the CLI opens the graph.
 
 **Node data is a last-writer-wins register** per node, ordered by `(HLC of the operation, device, action index)`. A `null` hash means the node has no data.
 
-**Removals before adds.** Operations from different devices may arrive in any order, so a remove may arrive before the add it kills. Every killed tag is recorded as a tombstone, and an add whose tag is tombstoned is not made live.
+**Removals before adds.** Operations from different devices may arrive in any order, so a remove may arrive before the add it kills. Every killed tag is recorded as a tombstone, and an add whose tag is tombstoned is not made live. A removal kills each listed tag wherever it is (edge or node table). Tombstones are never pruned in format version 1.
 
-**Redundant operations are not written.** Inserting an edge that already has a live tag, or adding a node that already exists, writes nothing.
+Every action's effect is idempotent and independent of the order in which operations are applied, including relative to operations that causally follow it; this is what makes re-applying kept operations after an upgrade safe.
+
+**Redundant operations are not written.** Inserting an edge that already has a live tag, or adding a node that already exists, writes nothing. A consequence: if one device re-inserts an existing edge while another concurrently removes it, the edge is removed, because the re-insert produced no tag for the remover to miss. Add-wins protects edges that are new to the adding device, not re-assertions of edges it already had.
 
 ## Local database
 
-One SQLite database per graph, in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`. Every write transaction starts with `BEGIN IMMEDIATE` and every connection sets a busy timeout (5 seconds), so concurrent writers (the CLI and the service) wait instead of failing on lock upgrades. No transaction may stay open across user input or network I/O.
+One SQLite database per graph, in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`. Every write transaction starts with `BEGIN IMMEDIATE` and every connection sets a busy timeout (5 seconds), so concurrent writers (the CLI and the service) wait instead of failing on lock upgrades. No transaction may stay open across user input, network I/O or waiting for a blob: a command that needs a blob it does not have, or that edits data in an editor, does that before its write transaction (or rolls back, fetches or edits, and runs again) and then commits in one short transaction. Long transactions (applying a large segment, switching to synced, re-seeding) are split so that no single transaction holds the write lock for more than about a second, except the switch and re-seed operations, which are one transaction by definition.
+
+**Durability before upload.** With `synchronous = NORMAL` a committed transaction can roll back after a power loss or kernel panic. That is harmless for an operation no other device has seen, and fatal for one that was uploaded: the device would reuse its seq for a different operation, and devices that had the first one would skip the second. So the engine records each cut (`cut_seq`) in a transaction committed with `synchronous = FULL` and `fullfsync = 1` (on Apple platforms plain `fsync` does not reach stable storage), which makes that commit and every earlier one durable before any of their operations is uploaded. Recording `uploaded_seq` and deleting the uploaded operations from `op` is one transaction.
+
+**Every write transaction checks the database first.** After `BEGIN IMMEDIATE`, a writer reads `user_version`, `meta.mode` and `meta.maintenance` and refuses to write (with a readable message) if the version is newer than it knows or maintenance is in progress. Checking only when opening is not enough, since another process may migrate or start a rebuild while a client is open.
 
 A SQLite graph is a directory, so it can be moved as one thing and given on the command line like a node-file graph:
 
@@ -117,7 +144,9 @@ A directory containing `graph.sqlite3` is a SQLite graph; any other directory is
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- graph_id (blob), device_id (blob), mode ('local' | 'synced'),
--- hlc_wall, hlc_counter, next_seq
+-- hlc_wall, hlc_counter, next_seq (integers),
+-- maintenance (NULL | 'rebuilding' | 'migrating' | 'new-identity'),
+-- copy_marker (blob; see Copies of a database)
 
 CREATE TABLE op (                   -- operations in transit only (see below)
   device BLOB NOT NULL, seq INTEGER NOT NULL,
@@ -159,8 +188,10 @@ CREATE TABLE deferred (             -- received but not yet applicable
   PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
 
 CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
--- uploaded_seq, cut_seq, per-device listing cursors (cursor:<device hex>),
--- last_error, pin_all; owned by the sync engine
+-- owned by the sync engine; clients only read it:
+-- uploaded_seq, cut_seq (INTEGER; 0 when nothing yet),
+-- last_error (TEXT, readable with the raw code), pin_all (INTEGER 0/1),
+-- clock_offset_ms (INTEGER), invalid_ops (INTEGER count)
 ```
 
 `blob_want` (see Processes on one device) is also part of schema version 1.
@@ -171,63 +202,96 @@ The edge and node tables hold live tags; the set of triples is `SELECT DISTINCT 
 
 A binary refuses to open a database whose `user_version` is newer than it knows. Only the binary that creates or migrates a database changes its schema.
 
+### Copies of a database
+
+Restoring a backup (iOS backs up Application Support; Time Machine), migrating to a new phone, or copying a graph directory produces a second database with the same device id. Both copies would then write different operations under the same `(device, seq)`, and every other device would keep whichever it saw first, diverging for good. So a database detects that it is a copy and takes a fresh device id before writing.
+
+**Copy marker.** `meta.copy_marker` holds an identifier of the machine (macOS: `gethostuuid()`; iOS: the value of a Keychain item with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, created on first use, which backups and migration do not carry) together with the inode number of `graph.sqlite3`. Every process compares it with the current values when it opens the database, before any write. A mismatch means the database was copied, restored or moved; a move to another volume is a false alarm whose only cost is a new device id.
+
+**Taking a new identity**, in one transaction with `maintenance = 'new-identity'`:
+
+- generate a fresh device id and record the new copy marker;
+- the own operations above `uploaded_seq` have not been uploaded from this copy: re-number them from seq 1 under the new device id, rewriting tags that refer to them (in their own encodings and in the live tables) to the new identity. Re-encoding is allowed here because no other device has seen these bytes;
+- set the version vector entry of the old device id to `uploaded_seq`, so the engine downloads whatever the other copy uploaded after that under the old id;
+- clear `maintenance`.
+
+**The engine double-checks against the remote.** Before its first upload after starting, the engine lists its own device's segments above `uploaded_seq`. If a segment there holds exactly the local operations (a crash between uploading and recording `uploaded_seq`), it advances `uploaded_seq`. If it holds different bytes, or operations this database does not have, the database is a copy the marker missed: the engine takes a new identity as above before uploading anything. If the remote's highest own seq is below `uploaded_seq`, the remote has lost data or is the wrong one: the engine stops syncing and reports it, since uploading would leave a gap no device can fill (re-seeding is the recovery).
+
 ### Modes
 
 `meta.mode` says whether the graph is synced. It belongs to the database, not to a command-line flag, so that a CLI cannot write changes that the service would never upload.
 
 - **local**: single-device. Commands update the edge, node and data tables directly and write no `op` rows. Tags are still allocated from `next_seq` with the database's device id, so the tables have one meaning in both modes.
-- **synced**: every write transaction also appends one `op` row with the operation's encoding, advances the clock and `next_seq`, and updates `version_vector` for the own device. After the transaction commits the writer posts the Darwin notification `io.github.lehmacdj.graph.changed` (`notify_post`) so the service learns of it without polling; the service also scans on startup.
+- **synced**: every write transaction also appends one `op` row with the operation's encoding, advances the clock and `next_seq`, and sets the own device's `version_vector` entry to the new seq if it was the seq before (it always is outside maintenance; the check keeps a write from ever hiding the own operations a rebuild has yet to download). After the transaction commits the writer posts the Darwin notification `io.github.lehmacdj.graph.changed` (`notify_post`) so the service learns of it without polling; the service also scans on startup.
 
 Switching a local graph to synced writes one operation that re-adds every live edge, node and data value under new tags and removes the local tags, in a single transaction; afterwards every fact in the database is backed by an operation. The local tags are deleted, not tombstoned and not listed in the operation (no other device ever saw them), the local tombstones are dropped, and `next_seq` restarts at 1: the switching operation is seq 1, so other devices see the device's operations from 1 without a gap.
 
 ### Applying an operation
 
-In one transaction: check the format version and that `seq` is exactly one more than the version vector's entry for its device (otherwise store it in `deferred`); check the HLC against `maxDrift` (otherwise defer it); if it was not fully decoded, keep it in `op`; apply each known action:
+In one transaction: skip it if its seq is at or below the version vector's entry for its device (a duplicate); check the format version and that `seq` is exactly one more than that entry (otherwise store it in `deferred`); check the HLC against `maxDrift` (otherwise defer it); if it was not fully decoded, keep it in `op`; apply each known action:
 
 - add edge or add node: insert the tag unless it is tombstoned;
 - remove edge or remove node: delete each listed tag from `edge`/`node` and insert it into `tombstone`;
-- set data: replace the `data` row for the node if the new `(hlc, device, idx)` is larger;
+- set data: replace the `data` row for the node if the new `(hlc, device, idx)` is larger (or equal, so that re-applying fills in fields an older version ignored);
 
 then advance the version vector and the clock (receive rule). After applying, retry deferred operations that may now apply.
 
-An operation that is not valid (malformed CBOR, or a known field with the wrong type) is refused, not deferred: the engine records the error and does not move its listing cursor past that segment, so the device's operations stop there until the writer is fixed.
+An invalid operation is applied as an empty operation (see Invalid operations) and counted in `sync_state.invalid_ops`.
 
-Rebuilding: the materialized tables are a function of the operations in object storage plus the own operations not yet uploaded. To rebuild (after a bug damaged the tables, or an upgrade that changes how existing actions apply) the engine empties the materialized tables, the version vector and the listing cursors in one transaction, keeping the `op` rows, then downloads and applies every segment as a new device would, and finally applies the kept `op` rows. Rebuilding needs the network. After an upgrade, applying the kept partially decoded operations is enough.
+**Re-applying kept operations after an upgrade** bypasses the seq check: each kept partially decoded operation is applied again from its bytes, upserting rows (inserting tags unless tombstoned, killing listed tags, replacing data on an equal or larger timestamp), without changing the version vector. Operations that are now fully decoded are then removed from `op`, unless they are own operations not yet uploaded.
 
-The complete history of operations exists only in object storage; every device holds the complete current state. If the remote is lost, a device re-seeds a new prefix (or bucket) from its state the way a local graph is switched to synced: one operation that re-adds every live fact under new tags, uploaded under a new graph id. Other devices are then pointed at the new remote and start from it, keeping nothing of their old state except operations they had not uploaded, which are re-issued as new operations. History before the re-seed is lost; current data is not.
+**Rebuilding**: the materialized tables are a function of the operations in object storage plus the own operations not yet uploaded. To rebuild (after a bug damaged the tables) the engine, in one transaction, sets `meta.maintenance = 'rebuilding'` and empties the materialized tables and the version vector, keeping the `op` rows; then it downloads and applies every segment as a new device would; then it applies the kept `op` rows and clears `maintenance` in one transaction. While `maintenance` is set, clients refuse to write ("the graph is being rebuilt from the remote; try again shortly") and readers say the graph is incomplete, and an engine that starts and finds it set resumes the rebuild. Rebuilding needs the network. After an upgrade, re-applying the kept partially decoded operations is enough; a rebuild is only for damage.
+
+**Re-seeding a lost remote.** The complete history of operations exists only in object storage; every device holds its current state. If the remote is lost, one device re-seeds a new prefix (or bucket): under a new graph id and a fresh device id, it writes one operation that re-adds every live edge, node and data value, the way a local graph is switched to synced, and uploads it with every referenced blob it has. It may lack blobs (blobs are partially replicated); the re-seed operation is uploaded without them, and any engine that later joins uploads referenced blobs it holds that are missing remotely.
+
+Every other device then joins the new remote rather than starting from it blindly, so that facts only it had survive:
+
+1. In one transaction with `maintenance = 'new-identity'`, it takes a fresh device id and the new graph id, keeps its materialized state aside, and empties the live tables, version vector and tombstones.
+2. It downloads the new remote.
+3. In one operation under its new device id, it re-adds every edge and node it had that the new state lacks, and sets data for nodes that have data in its old state and none in the new state. Nodes whose data differs between the two are reported, not merged: last-writer-wins order did not survive the re-seed.
+4. It re-issues its operations that were not uploaded to the old remote, by intent: an add re-adds its fact, a removal removes whatever tags of that fact are live now, a set-data sets the same value.
+5. It uploads referenced blobs it holds that are missing remotely, and clears `maintenance`.
+
+History before the re-seed is lost. Facts survive if any device that joins still had them; differing data values need the user's attention.
 
 ## Blobs
 
-A blob's name is the BLAKE3 hash (32 bytes) of its content. It is written to `blobs/<aa>/<hash>` through a temporary file in `blobs/` and a rename, so a blob file is either absent or complete; a reader may verify the hash. A set-data action refers to a blob by hash, so the same content stored on two nodes is one blob.
+A blob's name is the BLAKE3 hash (32 bytes) of its content. It is written to `blobs/<aa>/<hash>` through a temporary file in `blobs/`, flushed to stable storage (`F_FULLFSYNC` on Apple platforms) before it is renamed into place, and the rename is done before the transaction that refers to the blob commits; so a blob file that a committed operation refers to is complete even after a power loss. Blob files are immutable: editing data (the CLI's `vi` editing) edits a copy and stores the result as a new blob. A set-data action refers to a blob by hash, so the same content stored on two nodes is one blob.
 
-In synced mode a blob referenced by an operation must be uploaded before the segment containing that operation, so a device that sees an operation can always fetch its blobs.
+The engine verifies a blob's hash before uploading it and after downloading it; a file whose content does not match its name counts as absent and is replaced.
+
+In synced mode a blob referenced by an operation must be uploaded before the segment containing that operation, so a device that sees an operation can always fetch its blobs. If a referenced blob is missing both locally and remotely (it was lost before upload), the engine records the error and uploads the segment anyway rather than blocking every later operation of the device; readers that want that blob get a readable error that the data was lost before it was uploaded. The re-seed operation is the other exception (see Re-seeding a lost remote).
 
 A blob the local device does not have is a normal state on a synced device: reading the node's data asks the sync engine for it (see Processes on one device). The app shows it as available remotely until it arrives.
 
-Garbage collection of blobs no longer referenced by any `data` row is not part of version 1; a later version will add it together with compaction, since an old operation may still refer to a blob.
+Garbage collection of blobs no longer referenced by any `data` row is not part of version 1; a later version will add it together with compaction, since an old operation may still refer to a blob. Evicting downloaded, unpinned blobs locally (which iOS will need, since storage otherwise grows with every viewed blob) is also later work; it is safe at any time, since an evicted blob is just wanted again.
 
 ## Object storage
 
-Everything for a graph lives under a prefix chosen in the sync configuration, `<prefix>/<graph id hex>/`:
+Everything for a graph lives under `<prefix>/<graph id hex>/`, where the prefix is chosen in the sync configuration, has no leading or trailing `/`, and may be empty (then keys start with the graph id). All hex is lowercase.
 
 ```
-ops/v1/<device hex>/<seq start>-<seq end>-<content hash>.seg
+ops/v1/<device hex>/<seq end>-<seq start>-<content hash>.seg
 blobs/v1/<blob hash hex>
 ```
 
-Sequence numbers in keys are zero-padded to 20 digits so keys sort in sequence order; `<content hash>` is the first 16 bytes (32 hex digits) of the BLAKE3 hash of the segment, so a retried upload writes the same key with the same content. Object keys are immutable: an object is written once and never rewritten in place. The `v1` path component is the object format version; encrypted objects will use a new version.
+Segment keys start with the last seq they contain, zero-padded to 20 digits, so that every segment holding operations above some seq sorts after that seq. This is what lets discovery find a merged segment after compaction, whose range starts below what a reader already has, and segments that were uploaded out of order; `<content hash>` is the first 16 bytes (32 hex digits) of the BLAKE3 hash of the segment, so a retried upload writes the same key with the same content. Object keys are immutable: an object is written once and never rewritten in place. The `v1` path component is the object format version; encrypted objects will use a new version.
 
-A **segment** is a CBOR array `[ 1 (format version), graph id (bytes16), device (bytes16), seq start, seq end, [ op bytes ... ] ]`, where each operation is embedded as a CBOR byte string holding its original encoding. A blob object holds the raw content.
+A **segment** is a CBOR array `[ 1 (format version), graph id (bytes16), device (bytes16), seq start, seq end, [ op bytes ... ] ]`, deterministically encoded, where each operation is embedded as a CBOR byte string holding its original encoding. A blob object holds the raw content.
+
+A reader checks a segment before applying anything from it: its graph id is the remote's, its device and range match its key, its content hash matches its key, and it holds exactly the operations from seq start to seq end of that device, in order, each with that device and seq (read from keys 1 and 2). A segment that fails is not applied and the error is recorded; a segment with an unknown format version is not applied and the engine reports that an upgrade is needed.
 
 ### Discovery
 
-There is no manifest on the hot path. A device lists `ops/v1/` with delimiter `/` to find devices, then for each device lists `ops/v1/<device>/` with `start-after` set to the last key it has loaded (kept in `sync_state`). Segments may overlap after compaction; operations at or below the version vector are skipped.
+There is no manifest on the hot path and no listing cursor. A device lists `ops/v1/` with delimiter `/` to find devices, then for each device lists `ops/v1/<device>/` with `start-after` set to `ops/v1/<device>/<v>.`, where `<v>` is its version-vector entry for that device padded to 20 digits. Since `.` sorts after `-` and before every digit, that returns exactly the segments whose last seq is above what it has. Listings are paginated (continuation tokens; 1,000 keys a page). Segments may overlap; operations at or below the version vector are skipped. A segment that disappears between listing and fetching (a 404, after compaction) means listing that device again, not failure. Because the version vector only advances when operations are applied, a failed download or apply is simply retried at the next discovery. A segment whose operations are all already in `deferred` is not fetched again.
+
+The engine also lists `ops/` with delimiter `/` occasionally; a format directory newer than `v1` means other devices run a newer version, and the engine reports that an upgrade is needed. Every device id that ever wrote stays in the listing (each reinstall adds one); compaction will be able to fold old devices' segments into snapshots.
 
 Remote changes have no push channel, so discovery lists on these occasions: when the app comes to the foreground or the service starts, after the device uploads, and periodically while the app is in the foreground or the service runs (every 30 seconds on macOS while the graph was recently changed anywhere, backing off to 5 minutes when idle: after a discovery the interval is 30 seconds if the graph changed here or remotely since the previous discovery, and otherwise doubles, up to 5 minutes). At R2 prices a 30-second listing per device costs well inside the free allowance.
 
 ### Upload
 
-Operations commit locally at once; only uploads are batched. The sync engine cuts a segment from the own operations above `uploaded_seq` when any of these holds: no new operation for 3 seconds, the oldest unuploaded operation is 45 seconds old, the pending operations exceed 4 MiB, or the app goes to the background or the service is asked to stop. The cut is recorded (`cut_seq`), and the operations up to it are uploaded as segments of at most 4 MiB each (a larger single operation is a segment of its own), split greedily from `uploaded_seq`, so a retry writes the same keys with the same content. For each segment it first uploads every referenced blob that is missing remotely (checking with HEAD), then the segment, then records `uploaded_seq` and deletes the uploaded operations from `op`. While offline, segments keep being cut and queue up for upload.
+Operations commit locally at once; only uploads are batched. The sync engine cuts a segment from the own operations above `uploaded_seq` when any of these holds: no new operation for 3 seconds, the oldest unuploaded operation is 45 seconds old, the pending operations exceed 4 MiB, or the app goes to the background or the service is asked to stop. The cut is recorded (`cut_seq`), and the operations up to it are uploaded as segments of at most 4 MiB each (a larger single operation is a segment of its own), split greedily from `uploaded_seq`, so a retry writes the same keys with the same content. Segments are uploaded strictly in seq order, each only after the previous one succeeded, so a crash never leaves a gap in the remote. For each segment it first uploads every referenced blob that is missing remotely (checking with HEAD), then the segment, then records `uploaded_seq` and deletes the uploaded operations from `op` in one transaction. While offline, segments keep being cut and queue up for upload.
 
 ### Compaction (not in version 1 of the implementation)
 
@@ -235,7 +299,7 @@ Compaction will be tiered: a device merges a run of small segments into one larg
 
 ## Processes on one device
 
-**The database is the only channel between processes.** Everything one process tells another is a row in the database: edits are `op` rows (or direct table writes in local mode), wanted blobs are `blob_want` rows, and the engine's progress shows as state (`uploaded_seq`, blob files, errors recorded on wants). There is no other message format and no socket or XPC interface. The one signal besides the database is the Darwin notification `io.github.lehmacdj.graph.changed`, which means only "the database changed, look again": any process posts it after committing something another process may care about, and it carries no data. A process that receives it compares `PRAGMA data_version` (which changes only when another connection commits) and rereads what it watches. The notification only saves waiting; nothing is lost if one is missed, because the state it announces is in the database, and every process reads the database when it starts. The engine lock below is not a channel either: it only answers whether an engine is running, and is a lock file rather than a row because the kernel releases it when the engine crashes.
+**The database is the only channel between processes.** Everything one process tells another is a row in the database: edits are `op` rows (or direct table writes in local mode), wanted blobs are `blob_want` rows, and the engine's progress shows as state (`uploaded_seq`, blob files, errors recorded on wants). There is no other message format and no socket or XPC interface. The one signal besides the database is the Darwin notification `io.github.lehmacdj.graph.changed`, which means only "the database changed, look again": any process posts it after committing something another process may care about, and it carries no data. A process that receives it compares `PRAGMA data_version` (which changes only when another connection commits) and rereads what it watches. The notification only saves waiting; nothing is lost if one is missed, because the state it announces is in the database, and every process reads the database when it starts. The engine changes the database whenever it changes what a client may be waiting for (an applied operation, a stored blob, a recorded error), so that `data_version` moves. A client that waits registers for the notification before it commits what it is waiting on and checks the state once after registering, so a notification posted in between is not missed. The engine lock below is not a channel either: it only answers whether an engine is running, and is a lock file rather than a row because the kernel releases it when the engine crashes.
 
 Each device has one copy of each graph's database, and every program on the device opens that copy: on a Mac the CLI, the sync service and the app (the iPad build running on the Mac) all use the same graph directory.
 
@@ -248,7 +312,7 @@ Each device has one copy of each graph's database, and every program on the devi
 | Nodal on a Mac (Mac Catalyst build) | client only; it never runs an engine, and it reports when the service is not running |
 | CLI | client only; it has no credentials |
 
-The app on a Mac gets access to the graph directory the way it gets a folder today: the user picks it once and the app keeps a security-scoped bookmark.
+The app on a Mac gets access to the graph directory the way it gets a folder today: the user picks it once and the app keeps a security-scoped bookmark. The service is a separate program and does not share that bookmark, and macOS protects some folders (Documents, Desktop, iCloud Drive) from programs the user has not approved; so on a Mac graphs live outside those folders (for example `~/Graphs`), where the CLI, the service and, through its bookmark, the app can all reach them.
 
 **Installing the service.** The service comes with the app, and can also be installed without it:
 
@@ -266,13 +330,15 @@ The blobs a device wants are rows of `blob_want`:
 
 ```sql
 CREATE TABLE blob_want (
-  hash BLOB PRIMARY KEY, wanted_at INTEGER NOT NULL,
+  hash BLOB PRIMARY KEY,
+  wanted_at INTEGER NOT NULL,       -- ms since the Unix epoch
   pinned INTEGER NOT NULL,          -- kept downloaded for offline use
+  present_at INTEGER,               -- ms; set when a pinned blob is stored
   error TEXT,                       -- last failure, readable with the raw code
   attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;
 ```
 
-A client reading data it does not have inserts an unpinned want, posts the notification, and waits up to 30 seconds, after each change notification checking whether the blob file exists or the want records an error (the CLI registers with `notify_register_file_descriptor`, so it can wait in GHC's IO manager). The engine removes an unpinned want once its blob is stored. If no engine is running the client fails at once ("can't download the data: the sync service isn't running"); a timeout or a recorded error fails with a readable message that keeps the underlying error. Keeping blobs downloaded for offline use (all of them, or those near a set of nodes) is the same table: the device pins wants for those blobs, and the engine adds pinned wants for blobs that later arrive under the same rule (the rule "all" is `sync_state.pin_all`).
+A client reading data it does not have inserts an unpinned want, posts the notification, and waits up to 30 seconds, after each change notification checking whether the blob file exists or the want records an error (the CLI registers with `notify_register_file_descriptor`, so it can wait in GHC's IO manager). The engine removes an unpinned want once its blob is stored, and sets `present_at` on a pinned one. Wanting a blob again (an upsert that sets `wanted_at`, clears `error` and resets `attempts` to 0) is how a client retries after an error; the engine retries a want with an error itself only with backoff (doubling from 30 seconds to an hour). If no engine is running the client fails at once ("can't download the data: the sync service isn't running"); a timeout or a recorded error fails with a readable message that keeps the underlying error. Keeping blobs downloaded for offline use (all of them, or those near a set of nodes) is the same table: the device pins wants for those blobs, and the engine adds pinned wants for blobs that later arrive under the same rule (the rule "all" is `sync_state.pin_all`).
 
 **Uploading after the iOS app leaves the foreground.** iOS runs the embedded engine only while the app runs. On going to the background the engine cuts a segment and finishes uploading inside a `beginBackgroundTask` extension of runtime, and a `BGAppRefreshTask` lets it upload anything still pending and look for remote changes later.
 
