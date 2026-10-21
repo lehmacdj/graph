@@ -1,3 +1,5 @@
+{-# LANGUAGE InterruptibleFFI #-}
+
 -- | What the CLI does for a synced graph (docs/storage-sync.md), as a client
 -- of the sync engine, which runs in another process: switching a graph to
 -- synced, telling whether the engine runs and what it reported, and asking
@@ -30,12 +32,23 @@ import DAL.SQLite.Store (reAddEverything)
 import Data.Bits ((.|.))
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Error.UserError
-import Foreign.C.Error (eWOULDBLOCK, getErrno, throwErrno)
+import Foreign.C.Error
+  ( eWOULDBLOCK,
+    getErrno,
+    throwErrno,
+    throwErrnoIfMinus1Retry_,
+  )
 import Foreign.C.Types (CInt (..))
 import GHC.Clock (getMonotonicTimeNSec)
 import Models.NID
 import MyPrelude
-import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
+import System.Posix.IO
+  ( OpenFileFlags (..),
+    OpenMode (ReadOnly),
+    closeFd,
+    defaultFileFlags,
+    openFd,
+  )
 import System.Posix.Types (Fd (..))
 
 -- | What switching a graph to synced re-added, in its first operations
@@ -115,6 +128,30 @@ engineIsRunning dir =
           <> ")"
 
 foreign import capi unsafe "sys/file.h flock" c_flock :: Fd -> CInt -> IO CInt
+
+-- | Return once no sync engine runs for the graph in this directory: once
+-- this can share the lock on its @sync.lock@, which the kernel lets go when
+-- the engine exits, also when it crashes (docs/storage-sync.md, "Is the
+-- engine running?"). The lock is let go at once, so that an engine that
+-- starts then can take it. It waits in the kernel, in a call that is
+-- interrupted when the thread is killed.
+waitForEngineToStop :: FilePath -> IO ()
+waitForEngineToStop dir =
+  try (openFd (engineLockFile dir) ReadOnly defaultFileFlags {cloexec = True})
+    >>= \case
+      Left (e :: IOException)
+        | isDoesNotExistError e -> pure ()
+        | otherwise -> throwIO e
+      Right fd -> flip finally (closeFd fd) do
+        throwErrnoIfMinus1Retry_ "flock" (c_flockWaiting fd lockShared)
+        void (c_flock fd lockUnlock)
+
+-- | 'c_flock' for a lock that may have to be waited for: a thread that is
+-- killed while it waits gets out of it (EINTR)
+foreign import capi interruptible "sys/file.h flock"
+  c_flockWaiting :: Fd -> CInt -> IO CInt
+
+foreign import capi "sys/file.h value LOCK_SH" lockShared :: CInt
 
 foreign import capi "sys/file.h value LOCK_EX" lockExclusive :: CInt
 
@@ -217,8 +254,9 @@ fetchBlob = fetchBlobWithin blobFetchTimeout
 -- unless it is on this device: want it ('blob_want'), and wait, for at
 -- most the given number of microseconds, until its file is there, or the
 -- engine recorded that it failed (docs/storage-sync.md, "Processes on one
--- device"). Fails at once if no engine runs. Not in a transaction, which
--- would keep the engine from writing what it is waited for.
+-- device"). Fails at once if no engine runs, and as soon as it stops
+-- ('waitForEngineToStop'). Not in a transaction, which would keep the
+-- engine from writing what it is waited for.
 fetchBlobWithin :: Int -> SQLiteGraph -> NID -> BlobHash -> IO ()
 fetchBlobWithin limit g nid digest = unlessM present do
   unlessM (engineIsRunning g.directory) . throwIO . OtherError $
@@ -229,48 +267,58 @@ fetchBlobWithin limit g nid digest = unlessM present do
       <> ")"
   start <- getMonotonicTimeNSec
   -- registered before the want is written, so that the engine's answer
-  -- can't be missed
-  withChangeNotifications \waitForChange -> do
-    now <- floor . (* 1000) <$> getPOSIXTime
-    withEngineRequest g \conn ->
-      execute
-        conn
-        "INSERT INTO blob_want (hash, wanted_at, pinned, error, attempts)\
-        \ VALUES (?1, ?2, 0, NULL, 0)\
-        \ ON CONFLICT (hash) DO UPDATE\
-        \ SET wanted_at = ?2, error = NULL, attempts = 0"
-        [SQLBlob digest, SQLInteger now]
-    let waiting = do
-          done <- present
-          unless done do
-            failure <-
-              query
-                g.connection
-                "SELECT error FROM blob_want WHERE hash = ?"
-                [SQLBlob digest]
-            case failure of
-              [[SQLText e]] ->
-                throwIO . OtherError $
-                  "can't download the data of "
-                    <> tshow nid
-                    <> ": "
-                    <> e
-                    <> " (blob-download-failed "
-                    <> hashHex digest
-                    <> ")"
-              _ -> do
-                elapsed <- (`div` 1000) . (subtract start) <$> getMonotonicTimeNSec
-                let remaining = limit - fromIntegral elapsed
-                when (remaining <= 0) . throwIO . OtherError $
-                  "the sync service didn't download the data of "
-                    <> tshow nid
-                    <> " within "
-                    <> tshow (limit `div` 1000000)
-                    <> " seconds; try again later (blob-download-timeout "
-                    <> hashHex digest
-                    <> ")"
-                waitForChange remaining
-                waiting
-    waiting
+  -- can't be missed; and watching the engine lock, which tells when the
+  -- engine stops
+  withChangeNotifications \waitForChange ->
+    withAsync (waitForEngineToStop g.directory) \engineStopped -> do
+      now <- floor . (* 1000) <$> getPOSIXTime
+      withEngineRequest g \conn ->
+        execute
+          conn
+          "INSERT INTO blob_want (hash, wanted_at, pinned, error, attempts)\
+          \ VALUES (?1, ?2, 0, NULL, 0)\
+          \ ON CONFLICT (hash) DO UPDATE\
+          \ SET wanted_at = ?2, error = NULL, attempts = 0"
+          [SQLBlob digest, SQLInteger now]
+      let waiting stopped = do
+            done <- present
+            unless done do
+              failure <-
+                query
+                  g.connection
+                  "SELECT error FROM blob_want WHERE hash = ?"
+                  [SQLBlob digest]
+              case failure of
+                [[SQLText e]] -> cantDownload (e <> " (blob-download-failed ")
+                _
+                  | stopped ->
+                      cantDownload
+                        "the sync service stopped before it downloaded it\
+                        \ (sync-service-stopped "
+                  | otherwise -> do
+                      elapsed <-
+                        (`div` 1000) . subtract start <$> getMonotonicTimeNSec
+                      let remaining = limit - fromIntegral elapsed
+                      when (remaining <= 0) . throwIO . OtherError $
+                        "the sync service didn't download the data of "
+                          <> tshow nid
+                          <> " within "
+                          <> tshow (limit `div` 1000000)
+                          <> " seconds; try again later\
+                             \ (blob-download-timeout "
+                          <> hashHex digest
+                          <> ")"
+                      race (waitForChange remaining) (wait engineStopped)
+                        >>= waiting . isRight
+      waiting False
   where
     present = isJust <$> readBlob g.directory digest
+    -- given why, with the code and the opening parenthesis
+    cantDownload why =
+      throwIO . OtherError $
+        "can't download the data of "
+          <> tshow nid
+          <> ": "
+          <> why
+          <> hashHex digest
+          <> ")"

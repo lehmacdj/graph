@@ -17,6 +17,7 @@ import DAL.Interpreters.SQLiteGraphEditingSpec
   )
 import DAL.RawGraph
 import DAL.SQLite.Blobs
+import DAL.SQLite.ChangeNotification (withChangeNotifications)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation
 import DAL.SQLite.Store qualified as Store
@@ -647,6 +648,34 @@ spec_fetchBlob = do
             <> missing
             <> ")"
         )
+  it "fails as soon as the sync service stops, without waiting for the time" $
+    withMissingBlob \g -> do
+      locked <- newEmptyMVar
+      stop <- newEmptyMVar
+      -- a sync service that wants nothing and stops while it is waited for
+      withAsync (holdingEngineLock g.directory (putMVar locked () >> takeMVar stop)) \engine -> do
+        readMVar locked
+        result <- withChangeNotifications \waitForChange ->
+          withAsync (try (fetchBlobWithin 60000000 g n1 (blobHash "remote"))) \fetching -> do
+            -- until the want is written (which is announced), and the
+            -- fetch waits
+            let untilWanted =
+                  query g.connection "SELECT count(*) FROM blob_want" [] >>= \case
+                    [[SQLInteger 1]] -> pure ()
+                    _ -> waitForChange 1000000 >> untilWanted
+            untilWanted
+            putMVar stop ()
+            wait engine
+            timeout 10000000 (wait fetching)
+        fmap (left show) (result :: Maybe (Either UserError ()))
+          `shouldBe` Just
+            ( Left
+                ( "can't download the data of @000000000001: the sync service"
+                    <> " stopped before it downloaded it (sync-service-stopped "
+                    <> missing
+                    <> ")"
+                )
+            )
   it "gives up when the sync service doesn't download it in time" $
     withMissingBlob \g -> do
       result <-
