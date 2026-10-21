@@ -211,9 +211,12 @@ Restoring a backup (iOS backs up Application Support; Time Machine), migrating t
 **Taking a new identity**, in one transaction with `maintenance = 'new-identity'`:
 
 - generate a fresh device id and record the new copy marker;
-- the own operations above `uploaded_seq` have not been uploaded from this copy: re-number them from seq 1 under the new device id, rewriting tags that refer to them (in their own encodings and in the live tables) to the new identity. Re-encoding is allowed here because no other device has seen these bytes;
+- the own operations above `uploaded_seq` have not been uploaded from this copy: re-number them from seq 1 under the new device id, rewriting tags that refer to them (in their own encodings and in the `edge`, `node` and `tombstone` tables) to the new identity, and the device of the `data` rows they set (a `data` row identifies its operation by the operation's timestamp, which is unique per device). Re-encoding is allowed here because no other device has seen these bytes. The new device id's version vector entry is the number of re-numbered operations, and `next_seq` follows it;
 - set the version vector entry of the old device id to `uploaded_seq`, so the engine downloads whatever the other copy uploaded after that under the old id;
+- set `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded: they counted the old device id's operations, and none of the new one's are uploaded (this is the one write to `sync_state` that a client makes);
 - clear `maintenance`.
+
+A local graph has no operations: it only takes the fresh device id and the new marker, and keeps its tags (switching to synced replaces them). It still needs the new id, or two copies switched to synced would write seq 1 under the same device id.
 
 **The engine double-checks against the remote.** Before its first upload after starting, the engine lists its own device's segments above `uploaded_seq`. If a segment there holds exactly the local operations (a crash between uploading and recording `uploaded_seq`), it advances `uploaded_seq`. If it holds different bytes, or operations this database does not have, the database is a copy the marker missed: the engine takes a new identity as above before uploading anything. If the remote's highest own seq is below `uploaded_seq`, the remote has lost data or is the wrong one: the engine stops syncing and reports it, since uploading would leave a gap no device can fill (re-seeding is the recovery).
 
