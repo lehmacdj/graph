@@ -86,6 +86,18 @@ import Testing
         #expect(throws: SegmentError.unsupportedVersion(2)) { try Segment.decode(v2.encoded()) }
     }
 
+    @Test func encodedSizeWithoutEncoding() {
+        for (count, size, start) in [(1, 10, 1), (3, 23, 30), (2, 300, 70_000), (5, 70_000, 1 << 33)] {
+            let segment = Segment(
+                graph: .random(), device: .random(), seqStart: UInt64(start),
+                seqEnd: UInt64(start + count - 1),
+                operations: Array(repeating: Data(repeating: 7, count: size), count: count))
+            #expect(Segment.encodedSize(
+                seqStart: segment.seqStart, seqEnd: segment.seqEnd,
+                operationSizes: segment.operations.map(\.count)) == segment.encoded().count)
+        }
+    }
+
     @Test func layout() {
         let g = GraphID(hex: "000102030405060708090a0b0c0d0e0f")!
         #expect(RemoteLayout(prefix: "/x/y/", graph: g).root == "x/y/\(g.hex)/")

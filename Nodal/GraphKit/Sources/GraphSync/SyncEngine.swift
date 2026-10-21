@@ -721,13 +721,19 @@ public actor SyncEngine {
         var uploaded = try await store.uploadedSeq()
         while uploaded < cut {
             let ops = try await store.operations(device: device, after: uploaded, through: cut)
+            // As many operations as the encoded segment has room for.
             var chunk: [StoredOperation] = []
-            var bytes = 0
+            var embedded = 0
             for op in ops {
                 guard op.id.seq == uploaded + UInt64(chunk.count) + 1 else { break }
-                if !chunk.isEmpty && bytes + op.bytes.count > policy.maxSegmentBytes { break }
+                let size = Segment.embeddedSize(op.bytes.count)
+                if !chunk.isEmpty,
+                    Segment.encodedSize(
+                        seqStart: uploaded + 1, seqEnd: op.id.seq, count: chunk.count + 1,
+                        embeddedSize: embedded + size) > policy.maxSegmentBytes
+                { break }
                 chunk.append(op)
-                bytes += op.bytes.count
+                embedded += size
             }
             guard let first = chunk.first, let last = chunk.last else {
                 throw SyncEngineError.missingOwnOperation(seq: uploaded + 1)

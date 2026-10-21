@@ -23,6 +23,39 @@ public struct Segment: Sendable, Equatable {
         self.operations = operations
     }
 
+    /// The size of the encoding of a segment from `seqStart` to `seqEnd`
+    /// holding operations of these sizes (`encoded().count`, without
+    /// encoding it).
+    public static func encodedSize(
+        seqStart: UInt64, seqEnd: UInt64, operationSizes: some Collection<Int>
+    ) -> Int {
+        encodedSize(
+            seqStart: seqStart, seqEnd: seqEnd, count: operationSizes.count,
+            embeddedSize: operationSizes.reduce(0) { $0 + embeddedSize($1) })
+    }
+
+    /// The same from the sum of the operations' `embeddedSize`s.
+    static func encodedSize(seqStart: UInt64, seqEnd: UInt64, count: Int, embeddedSize: Int) -> Int {
+        // The array of six, the version, the two 16-byte ids, the range and
+        // the array of operations.
+        1 + 1 + 2 * 17 + headSize(seqStart) + headSize(seqEnd) + headSize(UInt64(count))
+            + embeddedSize
+    }
+
+    /// The size of an operation of `size` bytes embedded as a byte string.
+    static func embeddedSize(_ size: Int) -> Int { headSize(UInt64(size)) + size }
+
+    /// The size of a CBOR head holding `argument` (RFC 8949 section 3).
+    static func headSize(_ argument: UInt64) -> Int {
+        switch argument {
+        case ..<24: 1
+        case ..<0x100: 2
+        case ..<0x1_0000: 3
+        case ..<0x1_0000_0000: 5
+        default: 9
+        }
+    }
+
     public func encoded() -> Data {
         CBOR.array([
             .unsigned(Segment.formatVersion), .bytes(graph.bytes), .bytes(device.bytes),

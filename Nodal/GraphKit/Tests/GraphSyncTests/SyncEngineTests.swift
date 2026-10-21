@@ -55,16 +55,24 @@ import Testing
             try await a.store.insertEdge(edge("node\(i)", String(repeating: "l", count: 60), "x"))
         }
         await a.engine.runDueWork()  // over 300 bytes pending: no waiting
-        let keys = await remote.segmentKeys()
-        #expect(keys.count > 1)
-        var covered: [UInt64] = []
-        for key in keys {
-            let data = try #require(await remote.object(key))
-            let segment = try Segment.decode(data)
-            #expect(data.count <= 300 + 80 || segment.operations.count == 1)
-            covered += Array(segment.seqStart...segment.seqEnd)
+        var segments: [Segment] = []
+        for key in await remote.segmentKeys() {
+            segments.append(try Segment.decode(try #require(await remote.object(key))))
         }
-        #expect(covered == Array(1...10))
+        segments.sort { $0.seqStart < $1.seqStart }
+        #expect(segments.count > 1)
+        #expect(segments.flatMap { Array($0.seqStart...$0.seqEnd) } == Array(1...10))
+        for (segment, next) in zip(segments, segments.dropFirst().map(Optional.some) + [nil]) {
+            // Each encoded segment is within the limit...
+            #expect(segment.encoded().count <= 300 || segment.operations.count == 1)
+            // ...and as large as it can be: the next operation would not fit.
+            if let next {
+                var larger = segment
+                larger.seqEnd += 1
+                larger.operations.append(next.operations[0])
+                #expect(larger.encoded().count > 300)
+            }
+        }
         #expect(try await a.store.uploadedSeq() == 10)
     }
 
