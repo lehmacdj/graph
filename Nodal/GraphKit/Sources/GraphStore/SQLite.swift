@@ -74,6 +74,10 @@ final class SQLiteConnection {
         sqlite3_close_v2(handle)
     }
 
+    /// Rows inserted, updated or deleted through this connection so far
+    /// (counted work, for tests).
+    var totalChanges: Int64 { sqlite3_total_changes64(handle) }
+
     private func error(_ rc: Int32, _ context: String) -> GraphStoreError {
         .sqlite(code: rc, message: String(cString: sqlite3_errmsg(handle)), context: context)
     }

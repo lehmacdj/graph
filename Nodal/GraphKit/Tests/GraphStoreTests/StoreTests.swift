@@ -381,6 +381,61 @@ extension GraphStore {
         #expect(try await b.clock().wall == fast.now)
     }
 
+    /// A backlog of deferred operations costs each retry and each apply
+    /// only the next operation of each device (seq = its version vector
+    /// entry + 1): the rest is neither decoded nor rewritten.
+    @Test func deferredBacklogCostsOnlyEachDevicesNext() async throws {
+        let time = ManualTime(1_760_000_000_000)
+        let store = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, options: .init(now: { time.now }))
+        // A device whose clock runs two hours ahead, one operation a second.
+        let fast = DeviceID(uncheckedBytes: Data(repeating: 0xfa, count: 16))
+        let start = time.now + 2 * 3600 * 1000
+        let n = 2000
+        let backlog = (0..<n).map { i in
+            GraphOperation(
+                device: fast, seq: UInt64(i + 1),
+                hlc: HLC(wall: start + UInt64(i) * 1000, counter: 0),
+                actions: [.addNode(nid("f\(i)"))]
+            ).encoded()
+        }
+        #expect(try await store.applyRemote(backlog).deferred == n)
+
+        func cost(_ body: () async throws -> Void) async throws -> (decoded: Int, written: Int64) {
+            let (decoded, written) = await (store.receivedOperationsDecoded, store.rowsWritten)
+            try await body()
+            return await (
+                store.receivedOperationsDecoded - decoded, store.rowsWritten - written)
+        }
+        // An unrelated operation: it and the fast device's next one.
+        let other = DeviceID(uncheckedBytes: Data(repeating: 0x01, count: 16))
+        let apply = try await cost {
+            try await store.applyRemote([GraphOperation(
+                device: other, seq: 1, hlc: HLC(wall: time.now, counter: 0),
+                actions: [.addNode(nid("x"))]).encoded()])
+        }
+        #expect(apply.decoded <= 2)
+        #expect(apply.written < 10)
+        let nothingDue = try await cost { let n = try await store.retryDeferred(); #expect(n == 0) }
+        #expect(nothingDue.decoded <= 1)
+        #expect(nothingDue.written == 0)
+        var summary = DeferredSummary()
+        let summarizing = try await cost { summary = try await store.deferredSummary() }
+        #expect(summarizing.decoded <= 2)
+        #expect(summary.count == n)
+        #expect(summary.nextRetryAt == start - 60_000)
+        #expect(summary.maxSkew == start + UInt64(n - 1) * 1000 - time.now)
+        // Real time reaches the first operation: one applies at each retry.
+        time.set(start - 60_000)
+        for _ in 0..<3 {
+            let retry = try await cost { let n = try await store.retryDeferred(); #expect(n == 1) }
+            #expect(retry.decoded <= 2)
+            #expect(retry.written < 10)
+            time.advance(by: 1000)
+        }
+        #expect(try await store.count("deferred") == n - 3)
+    }
+
     @Test func unknownActionKindIsKeptAndReappliedAfterUpgrade() async throws {
         let dir = temporaryGraphDirectory()
         let time = ManualTime()

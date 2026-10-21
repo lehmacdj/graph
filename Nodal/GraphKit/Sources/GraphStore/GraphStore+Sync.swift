@@ -100,21 +100,39 @@ extension GraphStore {
         return try retryDeferredInTransaction(&report)
     }
 
+    /// Only each device's next operation (seq = its version vector entry +
+    /// 1) can apply, the others wait behind it; so each device's next one
+    /// is tried, and while it applies the one after it. The rest of the
+    /// backlog is neither decoded nor rewritten.
     func retryDeferredInTransaction(_ report: inout ApplyReport) throws -> (Int, Set<String>) {
         var applied = 0
         var affected: Set<String> = []
-        var progress = true
-        while progress {
-            progress = false
-            for row in try db.rows("SELECT bytes FROM deferred ORDER BY device, seq") {
-                if case .applied(let op) = try applyOne(row.blob(0), report: &report) {
-                    applied += 1
-                    affected.formUnion(op?.actions.flatMap(\.affectedNodes) ?? [])
-                    progress = true
+        for head in try deferredHeads() {
+            var seq = head.seq
+            while let row = try db.row(
+                "SELECT bytes FROM deferred WHERE device = ? AND seq = ?", [head.device, seq])
+            {
+                guard case .applied(let op) = try applyOne(row.blob(0), report: &report) else {
+                    break
                 }
+                applied += 1
+                affected.formUnion(op?.actions.flatMap(\.affectedNodes) ?? [])
+                seq += 1
             }
         }
         return (applied, affected)
+    }
+
+    /// Each device's next operation in `deferred` (seq = its version vector
+    /// entry + 1), if it has one there.
+    private func deferredHeads() throws -> [(device: DeviceID, seq: UInt64, reason: String)] {
+        try db.rows(
+            """
+            SELECT device, seq, reason FROM deferred AS d
+            WHERE seq = coalesce(
+              (SELECT seq FROM version_vector AS v WHERE v.device = d.device), 0) + 1
+            """
+        ).map { (DeviceID(uncheckedBytes: $0.blob(0)), $0.uint(1), $0.text(2)) }
     }
 
     /// docs/storage-sync.md, Applying an operation.
@@ -122,6 +140,7 @@ extension GraphStore {
         let decoded: DecodedOperation?
         let id: OperationID
         var invalid: OperationDecodingError?
+        receivedOperationsDecoded += 1
         do {
             let d = try GraphOperation.decode(bytes, knownKinds: options.knownActionKinds)
             decoded = d
@@ -136,8 +155,14 @@ extension GraphStore {
         }
         let applied = try tables.versionVector(id.device)
         func deferIt(_ reason: String) throws -> Outcome {
+            // A row that is already there as it would be is not rewritten.
             try db.run(
-                "INSERT OR REPLACE INTO deferred (device, seq, bytes, reason) VALUES (?, ?, ?, ?)",
+                """
+                INSERT INTO deferred (device, seq, bytes, reason) VALUES (?, ?, ?, ?)
+                ON CONFLICT (device, seq) DO UPDATE SET
+                  bytes = excluded.bytes, reason = excluded.reason
+                WHERE bytes <> excluded.bytes OR reason <> excluded.reason
+                """,
                 [id.device, id.seq, bytes, reason])
             return .deferred
         }
@@ -240,21 +265,35 @@ extension GraphStore {
         emit(.external)
     }
 
+    /// Decodes at most two operations of each device whose next operation
+    /// waits for clock drift: that one, which applies first, and its last
+    /// deferred one, which is its furthest ahead (a device's timestamps grow
+    /// with its seq).
     public func deferredSummary() throws -> DeferredSummary {
         var summary = DeferredSummary()
         let now = options.now()
-        for row in try db.rows("SELECT bytes, reason FROM deferred") {
-            let reason = row.text(1)
-            summary.count += 1
-            summary.reasons[reason, default: 0] += 1
-            guard reason == DeferReason.drift,
-                case .v1(let op, _)? = try? decode(row.blob(0))
-            else { continue }
-            let ahead = op.hlc.wall > now ? op.hlc.wall - now : 0
-            summary.maxSkew = max(summary.maxSkew ?? 0, ahead)
-            let (at, overflow) = op.hlc.wall.subtractingReportingOverflow(options.maxDrift)
-            let retryAt = overflow ? 0 : at
-            summary.nextRetryAt = min(summary.nextRetryAt ?? .max, retryAt)
+        for row in try db.rows("SELECT reason, count(*) FROM deferred GROUP BY reason") {
+            summary.reasons[row.text(0)] = Int(row.int(1))
+            summary.count += Int(row.int(1))
+        }
+        func wall(_ bytes: Data?) -> UInt64? {
+            guard let bytes, case .v1(let op, _)? = try? decode(bytes) else { return nil }
+            return op.hlc.wall
+        }
+        for head in try deferredHeads() where head.reason == DeferReason.drift {
+            if let next = wall(try db.row(
+                "SELECT bytes FROM deferred WHERE device = ? AND seq = ?",
+                [head.device, head.seq])?.blob(0))
+            {
+                let (at, overflow) = next.subtractingReportingOverflow(options.maxDrift)
+                summary.nextRetryAt = min(summary.nextRetryAt ?? .max, overflow ? 0 : at)
+            }
+            if let last = wall(try db.row(
+                "SELECT bytes FROM deferred WHERE device = ? ORDER BY seq DESC LIMIT 1",
+                [head.device])?.blob(0))
+            {
+                summary.maxSkew = max(summary.maxSkew ?? 0, last > now ? last - now : 0)
+            }
         }
         return summary
     }

@@ -111,6 +111,11 @@ public actor GraphStore {
     /// is set the check waits, and the first write after it is clear checks.
     private var copyMarkerChecked = false
 
+    /// Received operations decoded so far, and rows written (counted work,
+    /// for tests).
+    var receivedOperationsDecoded = 0
+    var rowsWritten: Int64 { db.totalChanges }
+
     private var subscribers: [UUID: AsyncStream<GraphChange>.Continuation] = [:]
     private var externalObserver: Task<Void, Never>?
     private var lastDataVersion: Int64 = 0
@@ -281,6 +286,7 @@ public actor GraphStore {
     }
 
     func decode(_ bytes: Data) throws -> DecodedOperation {
+        receivedOperationsDecoded += 1
         do {
             return try GraphOperation.decode(bytes, knownKinds: options.knownActionKinds)
         } catch {
