@@ -44,7 +44,7 @@
     },
     {
       "name": "remove-edge",
-      "description": "Remove-edge listing two observed tags from two devices.",
+      "description": "Remove-edge listing two observed tags from two devices, sorted by device bytes.",
       "operation": {
         "version": 1,
         "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
@@ -77,7 +77,7 @@
     },
     {
       "name": "remove-edge-no-tags",
-      "description": "Remove-edge with an empty removed-tags array.",
+      "description": "Remove-edge with an empty removed-tags array and an empty label.",
       "operation": {
         "version": 1,
         "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
@@ -87,19 +87,19 @@
         "actions": [
           {
             "kind": 2,
-            "source": "a",
+            "source": "Xx0aBb1cCc2d",
             "label": "",
-            "sink": "b",
+            "sink": "Yy3eDd4fEe5g",
             "removed": []
           }
         ]
       },
       "fullyDecoded": true,
-      "cbor": "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0208031b00000199c82cc1f404040581a5000201616102600361620480"
+      "cbor": "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0208031b00000199c82cc1f404040581a50002016c5878306142623163436332640260036c5979336544643466456535670480"
     },
     {
       "name": "delete-node",
-      "description": "Deleting a node: remove incident edges, its node tag, and its data.",
+      "description": "Deleting a node: remove incident edges, its node tag, and its data. Removed tags are sorted by (device, seq, index).",
       "operation": {
         "version": 1,
         "device": "00112233445566778899aabbccddeeff",
@@ -127,14 +127,24 @@
             "sink": "Ab3dEf6hIj9L",
             "removed": [
               [
-                "f0e1d2c3b4a5968778695a4b3c2d1e0f",
-                5,
-                0
+                "00112233445566778899aabbccddeeff",
+                1,
+                4
               ],
               [
                 "00112233445566778899aabbccddeeff",
                 1,
-                4
+                5
+              ],
+              [
+                "00112233445566778899aabbccddeeff",
+                2,
+                0
+              ],
+              [
+                "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+                5,
+                0
               ]
             ]
           },
@@ -157,7 +167,7 @@
         ]
       },
       "fullyDecoded": true,
-      "cbor": "a60001015000112233445566778899aabbccddeeff0203031b00000199c82cc3e804000584a50002016c4162336445663668496a394c02646e657874036c5a7a397958783877567637550481835000112233445566778899aabbccddeeff0201a50002016c3030303030303030303030300260036c4162336445663668496a394c04828350f0e1d2c3b4a5968778695a4b3c2d1e0f0500835000112233445566778899aabbccddeeff0104a30004016c4162336445663668496a394c0481835000112233445566778899aabbccddeeff0200a30005016c4162336445663668496a394c02f6"
+      "cbor": "a60001015000112233445566778899aabbccddeeff0203031b00000199c82cc3e804000584a50002016c4162336445663668496a394c02646e657874036c5a7a397958783877567637550481835000112233445566778899aabbccddeeff0201a50002016c3030303030303030303030300260036c4162336445663668496a394c0484835000112233445566778899aabbccddeeff0104835000112233445566778899aabbccddeeff0105835000112233445566778899aabbccddeeff02008350f0e1d2c3b4a5968778695a4b3c2d1e0f0500a30004016c4162336445663668496a394c0481835000112233445566778899aabbccddeeff0200a30005016c4162336445663668496a394c02f6"
     },
     {
       "name": "set-data",
@@ -228,9 +238,9 @@
           },
           {
             "kind": 2,
-            "source": "x",
+            "source": "Xx0aBb1cCc2d",
             "label": "y",
-            "sink": "z",
+            "sink": "Yy3eDd4fEe5g",
             "removed": [
               [
                 "00112233445566778899aabbccddeeff",
@@ -241,7 +251,7 @@
           },
           {
             "kind": 4,
-            "node": "x",
+            "node": "Xx0aBb1cCc2d",
             "removed": [
               [
                 "00112233445566778899aabbccddeeff",
@@ -253,7 +263,7 @@
         ]
       },
       "fullyDecoded": true,
-      "cbor": "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0201031b00000199c82ccbb804000585a20003016c517131774565327254743359a40001016c51713177456532725474335902646e616d65036c557534694f6f357041613653a40005016c557534694f6f357041613653025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f0305a5000201617802617903617a0481835000112233445566778899aabbccddeeff0900a300040161780481835000112233445566778899aabbccddeeff0901"
+      "cbor": "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0201031b00000199c82ccbb804000585a20003016c517131774565327254743359a40001016c51713177456532725474335902646e616d65036c557534694f6f357041613653a40005016c557534694f6f357041613653025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f0305a50002016c587830614262316343633264026179036c5979336544643466456535670481835000112233445566778899aabbccddeeff0900a30004016c5878306142623163436332640481835000112233445566778899aabbccddeeff0901"
     },
     {
       "name": "empty-actions",
@@ -271,7 +281,7 @@
     },
     {
       "name": "unicode-text",
-      "description": "Labels and node names are arbitrary UTF-8 text.",
+      "description": "Labels are arbitrary Unicode text (except U+0000).",
       "operation": {
         "version": 1,
         "device": "00112233445566778899aabbccddeeff",
@@ -289,6 +299,33 @@
       },
       "fullyDecoded": true,
       "cbor": "a60001015000112233445566778899aabbccddeeff0207031b00000199c82ccfa004000581a40001016c4162336445663668496a394c026e636166c3a920e2869220f09f9880036c5a7a39795878387756763755"
+    },
+    {
+      "name": "nfc-nfd-labels",
+      "description": "Two edges whose labels are canonically equivalent but different code points (\"café\" precomposed, then with a combining acute accent). They are two different edges: text is compared exactly.",
+      "operation": {
+        "version": 1,
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 12,
+        "wall": 1760000004002,
+        "counter": 0,
+        "actions": [
+          {
+            "kind": 1,
+            "source": "Ab3dEf6hIj9L",
+            "label": "café",
+            "sink": "Zz9yXx8wVv7U"
+          },
+          {
+            "kind": 1,
+            "source": "Ab3dEf6hIj9L",
+            "label": "café",
+            "sink": "Zz9yXx8wVv7U"
+          }
+        ]
+      },
+      "fullyDecoded": true,
+      "cbor": "a60001015000112233445566778899aabbccddeeff020c031b00000199c82ccfa204000582a40001016c4162336445663668496a394c0265636166c3a9036c5a7a39795878387756763755a40001016c4162336445663668496a394c026663616665cc81036c5a7a39795878387756763755"
     },
     {
       "name": "long-label",
@@ -312,20 +349,20 @@
       "cbor": "a60001015000112233445566778899aabbccddeeff0208031b00000199c82ccfa104000581a40001016c4162336445663668496a394c0279012c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c036c5a7a39795878387756763755"
     },
     {
-      "name": "large-uints",
-      "description": "Maximum values: wall 2^64-1, counter 2^32-1, seq 2^64-1, tag fields at each argument width, size 2^32.",
+      "name": "boundary-uints",
+      "description": "The largest values: wall, seq, tag fields and size 2^63-1 (every unsigned integer is below 2^63), counter 2^32-1, and tag fields at each argument width.",
       "operation": {
         "version": 1,
         "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
-        "seq": 18446744073709551615,
-        "wall": 18446744073709551615,
+        "seq": 9223372036854775807,
+        "wall": 9223372036854775807,
         "counter": 4294967295,
         "actions": [
           {
             "kind": 2,
-            "source": "a",
+            "source": "Xx0aBb1cCc2d",
             "label": "b",
-            "sink": "c",
+            "sink": "Yy3eDd4fEe5g",
             "removed": [
               [
                 "00112233445566778899aabbccddeeff",
@@ -349,21 +386,21 @@
               ],
               [
                 "00112233445566778899aabbccddeeff",
-                18446744073709551615,
-                18446744073709551615
+                9223372036854775807,
+                9223372036854775807
               ]
             ]
           },
           {
             "kind": 5,
-            "node": "a",
+            "node": "Xx0aBb1cCc2d",
             "hash": "ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f",
-            "size": 4294967296
+            "size": 9223372036854775807
           }
         ]
       },
       "fullyDecoded": true,
-      "cbor": "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f021bffffffffffffffff031bffffffffffffffff041affffffff0582a500020161610261620361630485835000112233445566778899aabbccddeeff171818835000112233445566778899aabbccddeeff18ff190100835000112233445566778899aabbccddeeff19ffff1a00010000835000112233445566778899aabbccddeeff1affffffff1b0000000100000000835000112233445566778899aabbccddeeff1bffffffffffffffff1bffffffffffffffffa40005016161025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f031b0000000100000000"
+      "cbor": "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f021b7fffffffffffffff031b7fffffffffffffff041affffffff0582a50002016c587830614262316343633264026162036c5979336544643466456535670485835000112233445566778899aabbccddeeff171818835000112233445566778899aabbccddeeff18ff190100835000112233445566778899aabbccddeeff19ffff1a00010000835000112233445566778899aabbccddeeff1affffffff1b0000000100000000835000112233445566778899aabbccddeeff1b7fffffffffffffff1b7fffffffffffffffa40005016c587830614262316343633264025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f031b7fffffffffffffff"
     },
     {
       "name": "unknown-key-in-action",
@@ -377,9 +414,9 @@
         "actions": [
           {
             "kind": 1,
-            "source": "a",
+            "source": "Xx0aBb1cCc2d",
             "label": "b",
-            "sink": "c",
+            "sink": "Yy3eDd4fEe5g",
             "extra": [
               [
                 4,
@@ -392,7 +429,7 @@
         ]
       },
       "fullyDecoded": false,
-      "cbor": "a60001015000112233445566778899aabbccddeeff020a031b00000199c82cd38904000581a50001016161026162036163046c667574757265206669656c64"
+      "cbor": "a60001015000112233445566778899aabbccddeeff020a031b00000199c82cd38904000581a50001016c587830614262316343633264026162036c597933654464346645653567046c667574757265206669656c64"
     },
     {
       "name": "unknown-key-in-operation",
@@ -406,7 +443,7 @@
         "actions": [
           {
             "kind": 3,
-            "node": "a"
+            "node": "Xx0aBb1cCc2d"
           }
         ],
         "extra": [
@@ -419,7 +456,7 @@
         ]
       },
       "fullyDecoded": false,
-      "cbor": "a70001015000112233445566778899aabbccddeeff020b031b00000199c82cd38a04000581a200030161610600"
+      "cbor": "a70001015000112233445566778899aabbccddeeff020b031b00000199c82cd38a04000581a20003016c5878306142623163436332640600"
     },
     {
       "name": "unknown-keys",
@@ -433,9 +470,9 @@
         "actions": [
           {
             "kind": 1,
-            "source": "a",
+            "source": "Xx0aBb1cCc2d",
             "label": "b",
-            "sink": "c",
+            "sink": "Yy3eDd4fEe5g",
             "extra": [
               [
                 4,
@@ -489,7 +526,172 @@
         ]
       },
       "fullyDecoded": false,
-      "cbor": "a80001015000112233445566778899aabbccddeeff0209031b00000199c82cd38804000581a60001016161026162036163046c667574757265206669656c641903e883014100f606a2000107666e6573746564181843ffffff"
+      "cbor": "a80001015000112233445566778899aabbccddeeff0209031b00000199c82cd38804000581a60001016c587830614262316343633264026162036c597933654464346645653567046c667574757265206669656c641903e883014100f606a2000107666e6573746564181843ffffff"
+    },
+    {
+      "name": "unknown-keys-other-types",
+      "description": "Values under unknown keys may have types that format version 1 does not use (booleans, negative integers, floats, undefined, tags, maps with text keys, uints of 2^63 and more): the operation is valid and partially decoded.",
+      "operation": {
+        "version": 1,
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 13,
+        "wall": 1760000005003,
+        "counter": 0,
+        "actions": [
+          {
+            "kind": 3,
+            "node": "Xx0aBb1cCc2d",
+            "extra": [
+              [
+                5,
+                {
+                  "simple": 21
+                }
+              ],
+              [
+                6,
+                {
+                  "negative": 0
+                }
+              ],
+              [
+                7,
+                {
+                  "float16": "3e00"
+                }
+              ]
+            ]
+          }
+        ],
+        "extra": [
+          [
+            6,
+            {
+              "simple": 20
+            }
+          ],
+          [
+            7,
+            {
+              "negative": 18446744073709551615
+            }
+          ],
+          [
+            8,
+            {
+              "float32": "47c35000"
+            }
+          ],
+          [
+            9,
+            {
+              "float64": "3ff199999999999a"
+            }
+          ],
+          [
+            10,
+            {
+              "simple": 23
+            }
+          ],
+          [
+            11,
+            {
+              "tag": 1,
+              "value": {
+                "uint": 1760000000
+              }
+            }
+          ],
+          [
+            12,
+            {
+              "map": [
+                [
+                  2,
+                  {
+                    "array": [
+                      null,
+                      {
+                        "simple": 21
+                      }
+                    ]
+                  }
+                ],
+                [
+                  {
+                    "text": "text key"
+                  },
+                  {
+                    "uint": 1
+                  }
+                ]
+              ]
+            }
+          ],
+          [
+            13,
+            {
+              "uint": 18446744073709551615
+            }
+          ],
+          [
+            14,
+            {
+              "simple": 32
+            }
+          ]
+        ]
+      },
+      "fullyDecoded": false,
+      "cbor": "af0001015000112233445566778899aabbccddeeff020d031b00000199c82cd38b04000581a50003016c58783061426231634363326405f5062007f93e0006f4073bffffffffffffffff08fa47c3500009fb3ff199999999999a0af70bc11a68e778000ca20282f6f56874657874206b6579010d1bffffffffffffffff0ef820"
+    },
+    {
+      "name": "text-key-in-operation",
+      "description": "A map key that is not an unsigned integer in the operation and in an action is a key the reader does not know: partially decoded. (Keys of mixed types sort by the bytes of their encodings.)",
+      "operation": {
+        "version": 1,
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 14,
+        "wall": 1760000005004,
+        "counter": 0,
+        "actions": [
+          {
+            "kind": 3,
+            "node": "Xx0aBb1cCc2d",
+            "extra": [
+              [
+                {
+                  "text": "note"
+                },
+                {
+                  "text": "text key"
+                }
+              ]
+            ]
+          }
+        ],
+        "extra": [
+          [
+            {
+              "negative": 0
+            },
+            {
+              "uint": 2
+            }
+          ],
+          [
+            {
+              "text": "later"
+            },
+            {
+              "uint": 1
+            }
+          ]
+        ]
+      },
+      "fullyDecoded": false,
+      "cbor": "a80001015000112233445566778899aabbccddeeff020e031b00000199c82cd38c04000581a30003016c587830614262316343633264646e6f74656874657874206b65792002656c6174657201"
     },
     {
       "name": "unknown-kind",
@@ -574,6 +776,89 @@
       "device": "00112233445566778899aabbccddeeff",
       "seq": 10,
       "cbor": "a70002015000112233445566778899aabbccddeeff020a031b00000199c82cdb580400058009677632206f6e6c79"
+    },
+    {
+      "name": "format-version-2-other-types",
+      "description": "Format version 2 whose other keys have types and values that version 1 would refuse: a reader still reads its device and seq.",
+      "version": 2,
+      "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+      "seq": 4,
+      "cbor": "a900020150f0e1d2c3b4a5968778695a4b3c2d1e0f0204032404f93e0005f506d82a814178071bffffffffffffffff6474657874f7"
+    },
+    {
+      "name": "format-version-0",
+      "description": "Format version 0, which no version defines.",
+      "version": 0,
+      "device": "00112233445566778899aabbccddeeff",
+      "seq": 1,
+      "cbor": "a30000015000112233445566778899aabbccddeeff0201"
+    }
+  ],
+  "wellFormedCBOR": [
+    {
+      "name": "negative-int",
+      "cbor": "20",
+      "description": "Negative integer -1."
+    },
+    {
+      "name": "negative-int-min",
+      "cbor": "3bffffffffffffffff",
+      "description": "The negative integer -2^64."
+    },
+    {
+      "name": "float16",
+      "cbor": "f93c00",
+      "description": "Half-precision 1.0."
+    },
+    {
+      "name": "float32",
+      "cbor": "fa47c35000",
+      "description": "Single-precision 100000.0."
+    },
+    {
+      "name": "float64",
+      "cbor": "fb3ff199999999999a",
+      "description": "Double-precision 1.1."
+    },
+    {
+      "name": "false",
+      "cbor": "f4",
+      "description": "The simple value false."
+    },
+    {
+      "name": "true",
+      "cbor": "f5",
+      "description": "The simple value true."
+    },
+    {
+      "name": "undefined",
+      "cbor": "f7",
+      "description": "The simple value undefined."
+    },
+    {
+      "name": "simple-32",
+      "cbor": "f820",
+      "description": "The simple value 32, in two bytes."
+    },
+    {
+      "name": "tag",
+      "cbor": "c11a514b67b0",
+      "description": "Tag 1 (epoch time)."
+    },
+    {
+      "name": "uint64-max",
+      "cbor": "1bffffffffffffffff",
+      "description": "2^64-1."
+    },
+    {
+      "name": "mixed-keys",
+      "cbor": "a21903e802616101",
+      "description": "Map keys 1000 then \"a\", sorted by the bytes of their encodings."
+    },
+    {
+      "name": "depth-16",
+      "cbor": "8181818181818181818181818181818100",
+      "description": "Arrays nested 16 deep, the limit (the integer inside adds no level)."
     }
   ],
   "invalidCBOR": [
@@ -586,6 +871,11 @@
       "name": "indefinite-bytes",
       "cbor": "5f4101ff",
       "description": "Indefinite-length byte string."
+    },
+    {
+      "name": "indefinite-map",
+      "cbor": "bf0001ff",
+      "description": "Indefinite-length map."
     },
     {
       "name": "non-shortest-uint",
@@ -603,6 +893,31 @@
       "description": "2^32-1 in eight bytes."
     },
     {
+      "name": "non-shortest-negative",
+      "cbor": "3800",
+      "description": "-1 encoded with a one-byte argument."
+    },
+    {
+      "name": "non-shortest-tag",
+      "cbor": "d80100",
+      "description": "Tag 1 encoded with a one-byte argument."
+    },
+    {
+      "name": "non-shortest-float32",
+      "cbor": "fa3f800000",
+      "description": "1.0 as a single-precision float; the half-precision f93c00 is shortest."
+    },
+    {
+      "name": "non-shortest-float64",
+      "cbor": "fb3ff8000000000000",
+      "description": "1.5 as a double; the half-precision f93e00 is shortest."
+    },
+    {
+      "name": "two-byte-simple-below-32",
+      "cbor": "f814",
+      "description": "The simple value 20 (false) in two bytes, which is not well-formed."
+    },
+    {
       "name": "unsorted-keys",
       "cbor": "a202000100",
       "description": "Map keys 2 then 1."
@@ -613,34 +928,14 @@
       "description": "Map key 1 twice."
     },
     {
-      "name": "text-key",
-      "cbor": "a1616100",
-      "description": "A text map key."
+      "name": "mixed-keys-length-first",
+      "cbor": "a26161021903e801",
+      "description": "Map keys \"a\" then 1000: sorted shortest encoding first (RFC 7049), not by the bytes of the encodings (1903e8 before 6161)."
     },
     {
-      "name": "negative-int",
-      "cbor": "20",
-      "description": "Negative integer -1."
-    },
-    {
-      "name": "float",
-      "cbor": "f93c00",
-      "description": "Half-precision float 1.0."
-    },
-    {
-      "name": "true",
-      "cbor": "f5",
-      "description": "The simple value true."
-    },
-    {
-      "name": "undefined",
-      "cbor": "f7",
-      "description": "The simple value undefined."
-    },
-    {
-      "name": "tag",
-      "cbor": "c11a514b67b0",
-      "description": "Tag 1 (epoch time)."
+      "name": "break",
+      "cbor": "ff",
+      "description": "A break code outside an indefinite-length item."
     },
     {
       "name": "trailing-bytes",
@@ -663,66 +958,284 @@
       "description": "Additional information 28."
     },
     {
+      "name": "reserved-info-simple",
+      "cbor": "fc",
+      "description": "Additional information 28 in major type 7."
+    },
+    {
       "name": "invalid-utf8",
       "cbor": "62c328",
       "description": "Text that is not UTF-8."
+    },
+    {
+      "name": "depth-17",
+      "cbor": "8181818181818181818181818181818180",
+      "description": "Arrays nested 17 deep (the limit is 16)."
+    },
+    {
+      "name": "depth-17-tags",
+      "cbor": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c180",
+      "description": "Sixteen tags around an array: 17 levels."
     }
   ],
   "invalidOperations": [
     {
       "name": "not-a-map",
       "cbor": "83015000112233445566778899aabbccddeeff01",
-      "description": "An array, not a map."
+      "description": "An array, not a map.",
+      "id": null
     },
     {
       "name": "missing-version",
       "cbor": "a5015000112233445566778899aabbccddeeff0201030004000580",
-      "description": "No format version."
+      "description": "No format version.",
+      "id": null
+    },
+    {
+      "name": "version-not-uint",
+      "cbor": "a6006131015000112233445566778899aabbccddeeff0201030004000580",
+      "description": "A format version that is text.",
+      "id": null
     },
     {
       "name": "short-device",
       "cbor": "a60001014f00112233445566778899aabbccddee0201030004000580",
-      "description": "A 15-byte device."
+      "description": "A 15-byte device.",
+      "id": null
     },
     {
       "name": "seq-zero",
       "cbor": "a60001015000112233445566778899aabbccddeeff0200030004000580",
-      "description": "seq 0 (sequences start at 1)."
+      "description": "seq 0 (sequences start at 1).",
+      "id": null
+    },
+    {
+      "name": "seq-2^63",
+      "cbor": "a60001015000112233445566778899aabbccddeeff021b8000000000000000030004000580",
+      "description": "seq 2^63 (every uint is below 2^63).",
+      "id": null
+    },
+    {
+      "name": "seq-2^63-other-version",
+      "cbor": "a30002015000112233445566778899aabbccddeeff021b8000000000000000",
+      "description": "seq 2^63 in an operation of an unknown version: the seq of every version is below 2^63.",
+      "id": null
     },
     {
       "name": "counter-too-large",
       "cbor": "a60001015000112233445566778899aabbccddeeff02010300041b00000001000000000580",
-      "description": "An HLC counter above 2^32-1."
+      "description": "An HLC counter above 2^32-1.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "wall-2^63",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201031b800000000000000004000580",
+      "description": "HLC wall 2^63.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "wall-negative",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201032004000580",
+      "description": "A negative HLC wall.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
     },
     {
       "name": "missing-actions",
       "cbor": "a50001015000112233445566778899aabbccddeeff020103000400",
-      "description": "No actions."
+      "description": "No actions.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "actions-not-array",
+      "cbor": "a60001015000112233445566778899aabbccddeeff02010300040005a20003016c4162336445663668496a394c",
+      "description": "Actions that are a map.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "action-not-map",
+      "cbor": "a60001015000112233445566778899aabbccddeeff020103000400058182036c4162336445663668496a394c",
+      "description": "An action that is an array.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "kind-2^63",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a1001b8000000000000000",
+      "description": "An (unknown) action kind of 2^63.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
     },
     {
       "name": "edge-label-bytes",
-      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a40001016161024162036163",
-      "description": "An add-edge label that is a byte string."
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a40001016c4162336445663668496a394c024162036c5a7a39795878387756763755",
+      "description": "An add-edge label that is a byte string.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "label-nul",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a40001016c4162336445663668496a394c0263610062036c5a7a39795878387756763755",
+      "description": "A label containing U+0000.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "source-not-nid",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a4000101616102616c036c5a7a39795878387756763755",
+      "description": "An add-edge source that is not a NID.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "node-too-long",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a20003016d4162336445663668496a394c78",
+      "description": "A node of 13 characters.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "node-not-base62",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a20003016c4162336445663668496a392d",
+      "description": "A node of 12 characters, one of them not base62.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "node-non-ascii",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a20003016d4162336445663668496a39c3a9",
+      "description": "A node of 12 characters, one of them not ASCII.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
     },
     {
       "name": "short-hash",
-      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a4000501616102581fea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200305",
-      "description": "A 31-byte blob hash."
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a40005016c4162336445663668496a394c02581fea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200305",
+      "description": "A 31-byte blob hash.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
     },
     {
       "name": "missing-size",
-      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a30005016161025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f",
-      "description": "A blob hash without a size."
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a30005016c4162336445663668496a394c025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f",
+      "description": "A blob hash without a size.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "size-2^63",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a40005016c4162336445663668496a394c025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f031b8000000000000000",
+      "description": "A size of 2^63.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
     },
     {
       "name": "size-with-null-hash",
-      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a4000501616102f60300",
-      "description": "A size given with a null hash."
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a40005016c4162336445663668496a394c02f60300",
+      "description": "A size given with a null hash.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
     },
     {
       "name": "bad-tag",
-      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a300040161610481825000112233445566778899aabbccddeeff01",
-      "description": "A removed tag with two elements."
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a30004016c4162336445663668496a394c0481825000112233445566778899aabbccddeeff01",
+      "description": "A removed tag with two elements.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "tag-seq-2^63",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a30004016c4162336445663668496a394c0481835000112233445566778899aabbccddeeff1b800000000000000000",
+      "description": "A removed tag with seq 2^63.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "tag-index-2^63",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a30004016c4162336445663668496a394c0481835000112233445566778899aabbccddeeff011b8000000000000000",
+      "description": "A removed tag with index 2^63.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "tags-unsorted",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a30004016c4162336445663668496a394c04828350f0e1d2c3b4a5968778695a4b3c2d1e0f0100835000112233445566778899aabbccddeeff0100",
+      "description": "Removed tags not sorted by device.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "tags-unsorted-index",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a50002016c4162336445663668496a394c0260036c5a7a397958783877567637550482835000112233445566778899aabbccddeeff0102835000112233445566778899aabbccddeeff0101",
+      "description": "Removed tags of one operation not sorted by index.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "tags-duplicate",
+      "cbor": "a60001015000112233445566778899aabbccddeeff0201030004000581a30004016c4162336445663668496a394c0482835000112233445566778899aabbccddeeff0100835000112233445566778899aabbccddeeff0100",
+      "description": "A removed tag listed twice.",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
+    },
+    {
+      "name": "known-key-other-type-with-unknown-key",
+      "cbor": "a60001015000112233445566778899aabbccddeeff020103f93c0004000581a30003016c4162336445663668496a394c096466696e65",
+      "description": "An unknown key does not excuse a known field of the wrong type (an HLC wall that is a float).",
+      "id": {
+        "device": "00112233445566778899aabbccddeeff",
+        "seq": 1
+      }
     }
   ],
   "segments": [
@@ -743,7 +1256,7 @@
       },
       "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0103835836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c6e6f646530303030303030315836a60001015000112233445566778899aabbccddeeff0202031b00000199c82cc00204000581a20003016c6e6f646530303030303030325836a60001015000112233445566778899aabbccddeeff0203031b00000199c82cc00304000581a20003016c6e6f64653030303030303033",
       "contentHash": "e4b8a51ecee71f34b783792ecef5e69897456947590720f6df4335d60622edf2",
-      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000003-e4b8a51ecee71f34b783792ecef5e698.seg"
+      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000003-00000000000000000001-e4b8a51ecee71f34b783792ecef5e698.seg"
     },
     {
       "name": "single-op",
@@ -764,20 +1277,82 @@
     },
     {
       "name": "large-seqs",
-      "description": "A segment whose sequence numbers need all 20 digits of the key.",
+      "description": "A segment whose sequence numbers need all 20 digits of the key (seq 2^63-1, the largest).",
       "segment": {
         "version": 1,
         "graph": "6772617068206964206578616d706c65",
         "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
-        "seqStart": 18446744073709551615,
-        "seqEnd": 18446744073709551615,
+        "seqStart": 9223372036854775807,
+        "seqEnd": 9223372036854775807,
         "operations": [
-          "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f021bffffffffffffffff031bffffffffffffffff041affffffff0582a500020161610261620361630485835000112233445566778899aabbccddeeff171818835000112233445566778899aabbccddeeff18ff190100835000112233445566778899aabbccddeeff19ffff1a00010000835000112233445566778899aabbccddeeff1affffffff1b0000000100000000835000112233445566778899aabbccddeeff1bffffffffffffffff1bffffffffffffffffa40005016161025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f031b0000000100000000"
+          "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f021b7fffffffffffffff031b7fffffffffffffff041affffffff0582a50002016c587830614262316343633264026162036c5979336544643466456535670485835000112233445566778899aabbccddeeff171818835000112233445566778899aabbccddeeff18ff190100835000112233445566778899aabbccddeeff19ffff1a00010000835000112233445566778899aabbccddeeff1affffffff1b0000000100000000835000112233445566778899aabbccddeeff1b7fffffffffffffff1b7fffffffffffffffa40005016c587830614262316343633264025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f031b7fffffffffffffff"
         ]
       },
-      "cbor": "8601506772617068206964206578616d706c6550f0e1d2c3b4a5968778695a4b3c2d1e0f1bffffffffffffffff1bffffffffffffffff8158fca600010150f0e1d2c3b4a5968778695a4b3c2d1e0f021bffffffffffffffff031bffffffffffffffff041affffffff0582a500020161610261620361630485835000112233445566778899aabbccddeeff171818835000112233445566778899aabbccddeeff18ff190100835000112233445566778899aabbccddeeff19ffff1a00010000835000112233445566778899aabbccddeeff1affffffff1b0000000100000000835000112233445566778899aabbccddeeff1bffffffffffffffff1bffffffffffffffffa40005016161025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f031b0000000100000000",
-      "contentHash": "11d69d91469ea96698a1a9dbf7295f67395dd215e218cdf280d3d1f757c43fee",
-      "key": "ops/v1/f0e1d2c3b4a5968778695a4b3c2d1e0f/18446744073709551615-18446744073709551615-11d69d91469ea96698a1a9dbf7295f67.seg"
+      "cbor": "8601506772617068206964206578616d706c6550f0e1d2c3b4a5968778695a4b3c2d1e0f1b7fffffffffffffff1b7fffffffffffffff8159011da600010150f0e1d2c3b4a5968778695a4b3c2d1e0f021b7fffffffffffffff031b7fffffffffffffff041affffffff0582a50002016c587830614262316343633264026162036c5979336544643466456535670485835000112233445566778899aabbccddeeff171818835000112233445566778899aabbccddeeff18ff190100835000112233445566778899aabbccddeeff19ffff1a00010000835000112233445566778899aabbccddeeff1affffffff1b0000000100000000835000112233445566778899aabbccddeeff1b7fffffffffffffff1b7fffffffffffffffa40005016c587830614262316343633264025820ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f031b7fffffffffffffff",
+      "contentHash": "4ffb30a1db97bdae585ceb790f67a1480deb10830bfb7e90ece6239e41215799",
+      "key": "ops/v1/f0e1d2c3b4a5968778695a4b3c2d1e0f/09223372036854775807-09223372036854775807-4ffb30a1db97bdae585ceb790f67a148.seg"
+    }
+  ],
+  "invalidSegments": [
+    {
+      "name": "count-mismatch",
+      "description": "Seq 1-3 holding two operations.",
+      "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0103825836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c6e6f646530303030303030315836a60001015000112233445566778899aabbccddeeff0202031b00000199c82cc00204000581a20003016c6e6f64653030303030303032",
+      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000003-00000000000000000001-23d5c5d89ef30f5fd39bc296cc560560.seg"
+    },
+    {
+      "name": "seq-mismatch",
+      "description": "Seq 1-2 holding operations 1 and 3.",
+      "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0102825836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c6e6f646530303030303030315836a60001015000112233445566778899aabbccddeeff0203031b00000199c82cc00304000581a20003016c6e6f64653030303030303033",
+      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000002-00000000000000000001-ed6739fe1e0498c9ccdeb1ff60fd5fb9.seg"
+    },
+    {
+      "name": "device-mismatch",
+      "description": "A segment of device A holding device B's operation.",
+      "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0201031b00000199c82cc00104000581a20003016c6e6f64653030303030303031",
+      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-b9d0fbd85df2a8f7e72b8e202dde1b42.seg"
+    },
+    {
+      "name": "unreadable-operation",
+      "description": "An operation whose device and seq cannot be read (not a map).",
+      "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815483015000112233445566778899aabbccddeeff01",
+      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-3e41de28dba460de71426b1351438f3a.seg"
+    },
+    {
+      "name": "key-range-mismatch",
+      "description": "Content for seq 1-1 under a key for seq 1-2.",
+      "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c6e6f64653030303030303031",
+      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000002-00000000000000000001-c9aca2a79d783a567694a5b3645eae29.seg"
+    },
+    {
+      "name": "key-device-mismatch",
+      "description": "Device A's segment under device B's prefix.",
+      "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c6e6f64653030303030303031",
+      "key": "ops/v1/f0e1d2c3b4a5968778695a4b3c2d1e0f/00000000000000000001-00000000000000000001-c9aca2a79d783a567694a5b3645eae29.seg"
+    },
+    {
+      "name": "content-hash-mismatch",
+      "description": "A key whose content hash is of other bytes.",
+      "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c6e6f64653030303030303031",
+      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-3f796163ebf94718de1cd7582655c012.seg"
+    },
+    {
+      "name": "wrong-graph",
+      "description": "A segment of another graph.",
+      "cbor": "860150000000000000000000000000000000005000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c6e6f64653030303030303031",
+      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-1d6e9f9489728bc92f686016901f9b98.seg"
+    },
+    {
+      "name": "empty",
+      "description": "No operations (seq 1-0).",
+      "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff010080",
+      "key": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000000-00000000000000000001-662219cc4964e447a81943cd907be819.seg"
+    },
+    {
+      "name": "seq-end-2^63",
+      "description": "seq end 2^63.",
+      "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff1b80000000000000001b8000000000000000815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c6e6f64653030303030303031",
+      "key": "ops/v1/00112233445566778899aabbccddeeff/09223372036854775808-09223372036854775808-397dceeadb7e8d28f4687fa9032efa21.seg"
     }
   ],
   "blobs": [
