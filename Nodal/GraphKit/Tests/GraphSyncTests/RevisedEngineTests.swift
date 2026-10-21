@@ -249,18 +249,13 @@ func engine(
         #expect(try await a.store.count(ownOperationsOf: a.store) == 0)
     }
 
-    @Test func aCopyTheMarkerMissedTakesANewIdentity() async throws {
-        let remote = InMemoryObjectStore()
-        let a = try await makeDevices(1, remote: remote)[0]
-        try await a.store.insertEdge(edge("a", "l", "b"))
-        try await a.engine.flush()
-        try await a.store.addNode(nid("pending"))
-        // Copy the directory, and make the copy's marker match it (as if
-        // the copy kept its inode, which the marker cannot see).
+    /// A copy of `store`'s directory whose copy marker matches it (as if the
+    /// copy kept its inode, which the marker cannot see), not opened yet.
+    func missedCopy(of store: GraphStore) throws -> URL {
         let copyDir = temporaryGraphDirectory("copy")
         try FileManager.default.createDirectory(
             at: copyDir.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: a.store.directory, to: copyDir)
+        try FileManager.default.copyItem(at: store.directory, to: copyDir)
         try? FileManager.default.removeItem(at: copyDir.appending(path: "sync.lock"))
         let inode = try FileManager.default.attributesOfItem(
             atPath: copyDir.appending(path: "graph.sqlite3").path)[.systemFileNumber] as! UInt64
@@ -269,11 +264,32 @@ func engine(
             marker.append(UInt8(truncatingIfNeeded: inode >> UInt64(shift)))
         }
         try runSQL(copyDir, "UPDATE meta SET value = ? WHERE key = 'copy_marker'", blob: marker)
+        return copyDir
+    }
+
+    /// The operations of `device`'s segments in the remote.
+    func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async throws -> Int {
+        var count = 0
+        for key in await remote.segmentKeys() where key.contains(device.hex) {
+            count += try Segment.decode(try #require(await remote.object(key))).operations.count
+        }
+        return count
+    }
+
+    @Test func aCopyTheMarkerMissedTakesANewIdentity() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.insertEdge(edge("a", "l", "b"))
+        try await a.engine.flush()
+        try await a.store.addNode(nid("pending"))
+        let copyDir = try missedCopy(of: a.store)
         let time = ManualTime()
         let copy = try await GraphStore.open(at: copyDir, options: .init(now: { time.now }))
         #expect(copy.deviceID == a.store.deviceID)
 
-        // Both write their own seq 3 and the original uploads first.
+        // The original uploads the pending seq 2 that the copy has too; then
+        // both write their own seq 3 and the original uploads first.
+        try await a.engine.flush()
         try await a.store.addNode(nid("original"))
         try await a.engine.flush()
         try await copy.addNode(nid("copy"))
@@ -281,12 +297,118 @@ func engine(
         try await copyEngine.flush()
         #expect(copy.deviceID != a.store.deviceID)
         #expect(try await copyEngine.status().lastError?.contains("is a copy") == true)
+        // Seq 2 matched the remote, so only seq 3 is the copy's own.
+        #expect(try await uploadedOperations(remote, copy.deviceID) == 1)
+        #expect(try await copy.versionVector()[a.store.deviceID] == 3)
         await copyEngine.trigger()
         await copyEngine.runDueWork()
         await a.engine.trigger()
         await a.engine.runDueWork()
         #expect(try await copy.materializedSnapshot() == a.store.materializedSnapshot())
         for n in ["a", "b", "pending", "original", "copy"] {
+            #expect(try await copy.nodeExists(nid(n)), "\(n)")
+        }
+    }
+
+    /// The engine checks its own segments when it starts even with nothing
+    /// pending, so a copy never applies the original's operations as its
+    /// own.
+    @Test func aCopyWithNothingPendingNeverAdoptsTheOriginalsOperations() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("first"))
+        try await a.engine.flush()
+        let copyDir = try missedCopy(of: a.store)
+        try await a.store.addNode(nid("second"))
+        try await a.engine.flush()
+
+        let time = ManualTime()
+        let copy = try await GraphStore.open(at: copyDir, options: .init(now: { time.now }))
+        let copyEngine = try engine(copy, remote)
+        await copyEngine.runDueWork()
+        #expect(copy.deviceID != a.store.deviceID)
+        #expect(try await copy.lastOwnSeq() == 0)
+        #expect(try await copy.versionVector()[a.store.deviceID] == 2)
+        #expect(try await copy.nodeExists(nid("second")))
+
+        try await copy.addNode(nid("copy"))
+        try await copyEngine.flush()
+        #expect(try await copyEngine.status().pendingOperations == 0)
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        #expect(try await copy.materializedSnapshot() == a.store.materializedSnapshot())
+        try await copy.addNode(nid("later"))
+        try await copyEngine.flush()
+        #expect(try await copy.lastOwnSeq() == 2)
+    }
+
+    /// Discovery and upload wait until the check has succeeded once: a copy
+    /// whose first check fails does not download the original's removal of
+    /// a tag that its own pending add also has.
+    @Test func discoveryWaitsForTheOwnRemoteCheck() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("base"))
+        try await a.engine.flush()
+        let copyDir = try missedCopy(of: a.store)
+        let time = ManualTime()
+        let copy = try await GraphStore.open(at: copyDir, options: .init(now: { time.now }))
+        try await copy.addNode(nid("y"))  // seq 2, tag (device, 2, 0)
+        try await a.store.addNode(nid("x"))  // seq 2, the same tag
+        try await a.store.write { tx in _ = try tx.removeNodeTags(nid("x")) }
+        try await a.engine.flush()
+
+        let clock = ManualClock()
+        let copyEngine = try engine(copy, remote, clock: clock)
+        await remote.inject(.init(.list, keyPrefix: copyEngine.layout.devicePrefix(copy.deviceID)))
+        let gets = await remote.count(.get)
+        await copyEngine.runDueWork()
+        #expect(await remote.count(.get) == gets)
+        #expect(copy.deviceID == a.store.deviceID)
+        #expect(try await copy.nodeExists(nid("y")))
+        // Retried with backoff, not at once.
+        let deadline = try #require(await copyEngine.nextDeadline())
+        #expect(deadline > clock.now)
+        clock.advance(by: deadline - clock.now)
+        await copyEngine.runDueWork()
+        try await copyEngine.flush()
+        #expect(copy.deviceID != a.store.deviceID)
+        #expect(try await copy.nodeExists(nid("y")))
+        #expect(try await !copy.nodeExists(nid("x")))
+
+        let fresh = try await makeDevices(1, remote: remote, graph: a.store.graphID)[0]
+        await fresh.engine.runDueWork()
+        #expect(try await fresh.store.nodes() == copy.nodes())
+    }
+
+    /// A copy found later by discovery (the original uploads after the copy's
+    /// engine started) takes a new identity before anything is applied.
+    @Test func discoveryFindsACopyLater() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("base"))
+        try await a.engine.flush()
+        let copyDir = try missedCopy(of: a.store)
+        let time = ManualTime()
+        let copy = try await GraphStore.open(at: copyDir, options: .init(now: { time.now }))
+        let copyEngine = try engine(copy, remote)
+        await copyEngine.runDueWork()
+        #expect(copy.deviceID == a.store.deviceID)
+
+        try await a.store.addNode(nid("theirs"))  // seq 2
+        try await a.store.addNode(nid("more"))  // seq 3
+        try await a.engine.flush()
+        await copyEngine.trigger()
+        await copyEngine.runDueWork()
+        #expect(copy.deviceID != a.store.deviceID)
+        #expect(try await copy.versionVector()[a.store.deviceID] == 3)
+        #expect(try await copy.lastOwnSeq() == 0)
+        try await copy.addNode(nid("mine"))
+        try await copyEngine.flush()
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        #expect(try await copy.materializedSnapshot() == a.store.materializedSnapshot())
+        for n in ["base", "mine", "theirs", "more"] {
             #expect(try await copy.nodeExists(nid(n)), "\(n)")
         }
     }
@@ -449,6 +571,34 @@ func engine(
         await restarted.runDueWork()
         #expect(try await b.store.maintenance() == nil)
         #expect(try await b.store.materializedSnapshot() == before)
+    }
+}
+
+extension EngineMaintenanceTests {
+    /// A rebuild applies the own segments through `uploaded_seq` only; one
+    /// above it (uploaded, but not recorded before a crash) is checked
+    /// against the kept operation once the rebuild is done.
+    @Test func aRebuildLeavesUnrecordedOwnSegmentsToTheCheck() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("a"))
+        try await a.engine.flush()
+        try await a.store.addNode(nid("b"))
+        await remote.inject(.init(.put, keyPrefix: "graphs/", afterApplying: true))
+        await #expect(throws: (any Error).self) { try await a.engine.flush() }
+        #expect(try await a.store.uploadedSeq() == 1)
+        let device = a.store.deviceID
+        try await a.store.beginRebuild()
+        await a.engine.simulateExit()
+        let puts = await remote.count(.put)
+        let restarted = try engine(a.store, remote)
+        try await restarted.flush()
+        #expect(try await a.store.maintenance() == nil)
+        #expect(a.store.deviceID == device)
+        #expect(try await a.store.uploadedSeq() == 2)
+        #expect(await remote.count(.put) == puts)
+        #expect(try await a.store.nodeExists(nid("a")))
+        #expect(try await a.store.nodeExists(nid("b")))
     }
 }
 

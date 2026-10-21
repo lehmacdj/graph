@@ -38,14 +38,26 @@ import Testing
             at: dir, mode: .synced, options: options(time, Self.machineA))
         let old = store.deviceID
         try await store.insertEdge(edge("a", "l", "b"))  // seq 1
+        try await store.insertEdge(edge("a", "m", "b"))  // seq 2: (old, 2, 0)
         let uploaded = try await ownOperations(store)
-        try await store.markUploaded(through: 1)
+        try await store.markUploaded(through: 2)
         time.advance(by: 1)
-        try await store.insertEdge(edge("b", "l", "c"))  // seq 2: add node c, add edge
+        try await store.insertEdge(edge("b", "l", "c"))  // seq 3: add node c, add edge
         time.advance(by: 1)
-        try await store.removeEdge(edge("b", "l", "c"))  // seq 3: removes (old, 2, 1)
+        // Seq 4 removes (old, 3, 1), and (old, 2, 0) from an uploaded
+        // operation, which keeps its identity.
+        try await store.write { tx in
+            _ = try tx.removeEdge(edge("b", "l", "c"))
+            _ = try tx.removeEdge(edge("a", "m", "b"))
+        }
+        // Own operations need not be contiguous: seqs 5-9 are not in `op`
+        // (as if another copy's had been applied), and tags and tombstones of
+        // the old id that no own operation in `op` created stay as they are.
+        try await store.sql("UPDATE meta SET value = 10 WHERE key = 'next_seq'")
+        try await store.sql("INSERT INTO node VALUES (x'\(old.hex)', 7, 0, '\(nid("foreign"))')")
+        try await store.sql("INSERT INTO tombstone VALUES (x'\(old.hex)', 8, 0)")
         time.advance(by: 1)
-        try await store.setData(Data("x".utf8), for: nid("c"))  // seq 4
+        try await store.setData(Data("x".utf8), for: nid("c"))  // seq 10
         let before = (try await store.edges(), try await store.nodes(), try await store.allData())
 
         // The directory is "restored" on another machine.
@@ -56,11 +68,15 @@ import Testing
         #expect(try await copy.edges() == before.0)
         #expect(try await copy.nodes() == before.1)
         #expect(try await copy.allData() == before.2)
-        #expect(try await copy.versionVector() == [old: 1, new: 3])
+        #expect(try await copy.versionVector() == [old: 2, new: 3])
         #expect(try await copy.lastOwnSeq() == 3)
         #expect(try await copy.uploadedSeq() == 0)
         #expect(try await copy.count("op", where: "device = x'\(old.hex)'") == 0)
-        #expect(try await copy.count("edge", where: "device = x'\(old.hex)' AND seq > 1") == 0)
+        #expect(try await copy.count("edge", where: "device = x'\(old.hex)' AND seq > 2") == 0)
+        #expect(try await copy.count("node", where: "device = x'\(old.hex)' AND seq = 7") == 1)
+        #expect(try await copy.count(
+            "tombstone", where: "device = x'\(old.hex)' AND seq IN (2, 8)") == 2)
+        #expect(try await copy.count("data", where: "device = x'\(new.hex)'") == 1)
         let renumbered = try await ownOperations(copy)
         #expect(renumbered.count == 3)
         guard case .v1(let removal, true) = try GraphOperation.decode(renumbered[1]) else {
@@ -70,7 +86,10 @@ import Testing
         #expect(removal.id == OperationID(device: new, seq: 2))
         #expect(removal.actions == [
             .removeEdge(edge("b", "l", "c"), removed: [ActionTag(device: new, seq: 1, index: 1)]),
+            .removeEdge(edge("a", "m", "b"), removed: [ActionTag(device: old, seq: 2, index: 0)]),
         ])
+        try await copy.sql(
+            "DELETE FROM node WHERE seq = 7; DELETE FROM tombstone WHERE seq = 8")
 
         // A fresh device that receives the uploaded operation and the
         // renumbered ones has the same state, data timestamps included.

@@ -310,11 +310,14 @@ public actor GraphStore {
     }
 
     /// A fresh device id and copy marker. In synced mode, the own operations
-    /// above `uploaded_seq` (which no device has from this copy) are
-    /// renumbered from seq 1 under the new id, with the tags that refer to
-    /// them rewritten in their encodings and in the live tables; the old
-    /// device id's version vector entry drops to `uploaded_seq`, so that
-    /// what the other copy uploaded under it is downloaded.
+    /// above `uploaded_seq` in `op` (which no device has from this copy) are
+    /// renumbered by position, in seq order, as seq 1, 2, ... under the new
+    /// id (their old seqs need not be contiguous), and every reference to a
+    /// tag one of them created is rewritten, in their encodings and in the
+    /// live tables; no other tag is, since tags of the old id that these
+    /// operations did not create belong to operations other devices may
+    /// have. The old id's version vector entry drops to `uploaded_seq`, so
+    /// that what the other copy uploaded under it is downloaded.
     func takeNewIdentityInTransaction(marker: Data) throws {
         let maintenance = try tables.maintenance()
         try tables.setMaintenance(.newIdentity)
@@ -334,9 +337,11 @@ public actor GraphStore {
                 }
                 return op
             }
+            let newSeq = Dictionary(
+                uniqueKeysWithValues: ops.enumerated().map { ($1.seq, UInt64($0 + 1)) })
             func renumber(_ tag: ActionTag) -> ActionTag {
-                tag.device == old && tag.seq > uploaded
-                    ? ActionTag(device: new, seq: tag.seq - uploaded, index: tag.index) : tag
+                guard tag.device == old, let seq = newSeq[tag.seq] else { return tag }
+                return ActionTag(device: new, seq: seq, index: tag.index)
             }
             try db.run("DELETE FROM op WHERE device = ? AND seq > ?", [old, uploaded])
             for op in ops {
@@ -349,19 +354,20 @@ public actor GraphStore {
                     default: action
                     }
                 }
+                let seq = newSeq[op.seq]!
                 let renumbered = GraphOperation(
-                    device: new, seq: op.seq - uploaded, hlc: op.hlc, actions: actions)
+                    device: new, seq: seq, hlc: op.hlc, actions: actions)
                 try keepOp(renumbered, bytes: renumbered.encoded(), fullyDecoded: true)
+                for table in ["edge", "node", "tombstone"] {
+                    try db.run(
+                        "UPDATE \(table) SET device = ?, seq = ? WHERE device = ? AND seq = ?",
+                        [new, seq, old, op.seq])
+                }
                 // Own timestamps are unique, so the data this operation wrote
                 // is the data with its timestamp.
                 try db.run(
                     "UPDATE data SET device = ? WHERE device = ? AND hlc_wall = ? AND hlc_counter = ?",
                     [new, old, op.hlc.wall, UInt64(op.hlc.counter)])
-            }
-            for table in ["edge", "node", "tombstone"] {
-                try db.run(
-                    "UPDATE \(table) SET device = ?, seq = seq - ? WHERE device = ? AND seq > ?",
-                    [new, uploaded, old, uploaded])
             }
             if uploaded > 0 {
                 try tables.setVersionVector(old, uploaded)

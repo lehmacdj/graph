@@ -52,8 +52,9 @@ private enum Outcome { case applied(GraphOperation?), duplicate, deferred }
 extension GraphStore {
     // MARK: Applying received operations
 
-    /// Applies operations received from other devices (or this device's own,
-    /// coming back), in one transaction, then retries deferred operations.
+    /// Applies operations received from other devices (or, during a rebuild,
+    /// this device's own uploaded ones coming back), in one transaction, then
+    /// retries deferred operations.
     /// Invalid operations whose device and seq can be read apply as empty
     /// operations; bytes without a readable device and seq throw and roll
     /// back the whole batch (the engine checks segments for those first).
@@ -178,9 +179,6 @@ extension GraphStore {
             op = valid
         }
         try tables.setVersionVector(id.device, id.seq)
-        if id.device == deviceID, try tables.nextSeq() <= id.seq {
-            try tables.setMeta("next_seq", id.seq + 1)
-        }
         try db.run("DELETE FROM deferred WHERE device = ? AND seq = ?", [id.device, id.seq])
         return .applied(op)
     }

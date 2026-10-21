@@ -143,10 +143,15 @@ public actor SyncEngine {
     private var uploadRetryAt: ContinuousClock.Instant?
     private var uploadError: (any Error)?
     private var remoteBlobs: Set<BlobHash> = []
-    /// Whether this run compared the remote's own segments above
-    /// `uploaded_seq` with the local operations (before its first upload).
-    private var checkedOwnRemote = false
     private var stoppedError: SyncEngineError?
+
+    // The own-remote check, which discovery and upload wait for
+    /// Whether this run compared the remote's own segments above
+    /// `uploaded_seq` with the local operations.
+    private var checkedOwnRemote = false
+    private var ownCheckFailures = 0
+    private var ownCheckRetryAt: ContinuousClock.Instant?
+    private var ownCheckError: (any Error)?
 
     // Discovery
     private var discoveryRequested = true
@@ -269,6 +274,7 @@ public actor SyncEngine {
         flushRequested = true
         await runDueWork()
         if let stoppedError { throw stoppedError }
+        if !checkedOwnRemote, let ownCheckError { throw ownCheckError }
         if let uploadError, hasUnuploaded { throw uploadError }
     }
 
@@ -279,7 +285,7 @@ public actor SyncEngine {
         try await serialized {
             try await self.store.beginRebuild()
             await self.forgetRemoteBlobs()
-            _ = try await self.download()
+            _ = try await self.download(inMaintenance: true)
             try await self.store.finishRebuild()
         }
     }
@@ -356,8 +362,10 @@ public actor SyncEngine {
             } catch {
                 await record(error)
             }
-            await uploadIfDue(now)
-            await discoverIfDue(now)
+            if await checkOwnRemoteIfDue(now) {
+                await uploadIfDue(now)
+                await discoverIfDue(now)
+            }
             await retryDeferredIfDue()
         }
         await fetchWantedBlobs(now)
@@ -375,14 +383,14 @@ public actor SyncEngine {
         case .migrating:
             return true
         case .rebuilding:
-            _ = try await download()
+            _ = try await download(inMaintenance: true)
             try await store.finishRebuild()
             return false
         case .newIdentity:
             // Joining a re-seeded remote (taking a new identity because of a
             // copy is one transaction, so it is never left in progress).
             if try await store.isJoining() {
-                _ = try await download()
+                _ = try await download(inMaintenance: true)
                 let report = try await store.finishJoining()
                 joinDifferingData = report.differingData
                 if !report.differingData.isEmpty {
@@ -417,15 +425,8 @@ public actor SyncEngine {
         let forced = flushRequested
         flushRequested = false
         do {
-            var lastOwn = try await store.lastOwnSeq()
-            var uploaded = try await store.uploadedSeq()
-            if !checkedOwnRemote && lastOwn > uploaded {
-                if let retryAt = uploadRetryAt, now < retryAt, !forced { return }
-                try await checkOwnRemote()
-                checkedOwnRemote = true
-                lastOwn = try await store.lastOwnSeq()
-                uploaded = try await store.uploadedSeq()
-            }
+            let lastOwn = try await store.lastOwnSeq()
+            let uploaded = try await store.uploadedSeq()
             var cut = max(try await store.cutSeq(), uploaded)
             if lastOwn > cut {
                 if oldestUncutAt == nil { oldestUncutAt = now }
@@ -452,9 +453,6 @@ public actor SyncEngine {
             // Look for remote changes after uploading.
             discoveryRequested = true
         } catch {
-            if let engineError = error as? SyncEngineError, case .remoteBehind = engineError {
-                stoppedError = engineError
-            }
             uploadFailures += 1
             uploadRetryAt = now + backoff(uploadFailures)
             uploadError = error
@@ -462,13 +460,39 @@ public actor SyncEngine {
         }
     }
 
-    /// Before its first upload the engine compares this device's segments
-    /// above `uploaded_seq` with the local operations (docs/storage-sync.md,
-    /// Copies of a database): segments holding exactly local operations (a
-    /// crash between uploading and recording) advance `uploaded_seq`; any
-    /// other content means this database is a copy, which takes a new
-    /// identity; a remote whose last own seq is below `uploaded_seq` stops
-    /// syncing.
+    /// Runs the own-remote check until it has succeeded once (retrying with
+    /// backoff, or at once when asked to flush); returns whether it has, which
+    /// discovery and upload wait for.
+    private func checkOwnRemoteIfDue(_ now: ContinuousClock.Instant) async -> Bool {
+        if checkedOwnRemote { return true }
+        if let retryAt = ownCheckRetryAt, now < retryAt, !flushRequested { return false }
+        do {
+            try await checkOwnRemote()
+            checkedOwnRemote = true
+            ownCheckFailures = 0
+            ownCheckRetryAt = nil
+            ownCheckError = nil
+            return true
+        } catch {
+            if let engineError = error as? SyncEngineError, case .remoteBehind = engineError {
+                stoppedError = engineError
+            }
+            ownCheckFailures += 1
+            ownCheckRetryAt = now + backoff(ownCheckFailures)
+            ownCheckError = error
+            await record(error)
+            return false
+        }
+    }
+
+    /// When it starts, before its first discovery and upload, the engine
+    /// compares this device's segments above `uploaded_seq` with the local
+    /// operations (docs/storage-sync.md, The engine double-checks against
+    /// the remote): segments holding exactly local operations (a crash
+    /// between uploading and recording) advance `uploaded_seq`; any other
+    /// content means this database is a copy, which takes a new identity
+    /// (after recording the matching ones as uploaded); a remote whose last
+    /// own seq is below `uploaded_seq` stops syncing.
     private func checkOwnRemote() async throws {
         let device = store.deviceID
         let uploaded = try await store.uploadedSeq()
@@ -504,13 +528,28 @@ public actor SyncEngine {
                 confirmed = seq
             }
         }
+        if confirmed > uploaded {
+            try await store.markUploaded(through: confirmed)
+        }
         if isCopy {
             try await store.takeNewIdentity()
             knownLastOwnSeq = nil
+            remoteBlobs = []
             await record(CopyDetected(oldDevice: device, newDevice: store.deviceID))
-        } else if confirmed > uploaded {
-            try await store.markUploaded(through: confirmed)
         }
+    }
+
+    /// Outside a rebuild or join, a segment of this device's id holding
+    /// operations above its last own seq is evidence of a copy: the check
+    /// runs again and takes a new identity before anything is applied.
+    private func lookForCopy() async throws {
+        let device = store.deviceID
+        let above = try await remote.listAll(
+            prefix: layout.devicePrefix(device),
+            startAfter: layout.startAfter(device: device, seq: try await store.lastOwnSeq())
+        ).objects
+        guard above.contains(where: { layout.parseSegmentKey($0.key) != nil }) else { return }
+        try await checkOwnRemote()
     }
 
     /// Uploads own operations above `uploaded_seq` through `cut`, as
@@ -628,18 +667,34 @@ public actor SyncEngine {
 
     /// Lists devices, then each device's segments whose last seq is above
     /// its version vector entry, and applies them. Returns the number of
-    /// operations applied.
-    private func download() async throws -> Int {
+    /// operations applied. Outside maintenance the device's own segments are
+    /// never applied (its own operations come from its own database); during
+    /// a rebuild or join only those through `uploaded_seq` are, since the
+    /// ones above it are in `op` (or are a copy's, which the own-remote check
+    /// handles once maintenance is clear).
+    private func download(inMaintenance: Bool = false) async throws -> Int {
         var applied = 0
         let devices = try await remote.listAll(prefix: layout.opsPrefix, delimiter: "/")
             .commonPrefixes.compactMap(layout.parseDevicePrefix)
-        for device in devices {
+        // The own device first, so that a copy takes its new identity before
+        // anything is applied.
+        let own = store.deviceID
+        for device in devices.filter({ $0 == own }) + devices.filter({ $0 != own }) {
+            if device == store.deviceID {
+                if inMaintenance {
+                    applied += try await download(device, through: try await store.uploadedSeq())
+                    continue
+                }
+                try await lookForCopy()
+                // After a new identity, the old id is another device.
+                if device == store.deviceID { continue }
+            }
             applied += try await download(device)
         }
         return applied
     }
 
-    private func download(_ device: DeviceID) async throws -> Int {
+    private func download(_ device: DeviceID, through limit: UInt64 = .max) async throws -> Int {
         var applied = 0
         // A segment that disappears between listing and fetching (a 404,
         // after compaction) means listing the device again.
@@ -658,13 +713,16 @@ public actor SyncEngine {
                             await record(SegmentError.notASegmentKey(object.key))
                             continue
                         }
-                        guard name.seqEnd > (try await store.versionVector()[device] ?? 0),
+                        guard name.seqStart <= limit,
+                            name.seqEnd > (try await store.versionVector()[device] ?? 0),
                             // Operations already waiting in `deferred` are
                             // not fetched again.
                             try await !store.hasAppliedOrDeferred(
-                                device: device, seqStart: name.seqStart, seqEnd: name.seqEnd)
+                                device: device, seqStart: name.seqStart,
+                                seqEnd: min(name.seqEnd, limit))
                         else { continue }
-                        applied += try await applySegment(at: object.key, name: name)
+                        applied += try await applySegment(
+                            at: object.key, name: name, through: limit)
                     }
                     token = page.nextContinuationToken
                 } while token != nil
@@ -678,7 +736,9 @@ public actor SyncEngine {
 
     /// Fetches, checks and applies one segment. A segment that fails the
     /// checks is not applied; the error is recorded and discovery goes on.
-    private func applySegment(at key: String, name: RemoteLayout.SegmentName) async throws -> Int {
+    private func applySegment(
+        at key: String, name: RemoteLayout.SegmentName, through limit: UInt64
+    ) async throws -> Int {
         let data = try await remote.get(key)
         let segment: Segment
         do {
@@ -690,7 +750,8 @@ public actor SyncEngine {
             await record(error)
             return 0
         }
-        let report = try await store.applyRemote(segment.operations)
+        let count = min(name.seqEnd, limit) - name.seqStart + 1
+        let report = try await store.applyRemote(Array(segment.operations.prefix(Int(count))))
         if report.invalid > 0 {
             // The store recorded which; keep it visible for this pass.
             passHadError = true
@@ -782,12 +843,18 @@ public actor SyncEngine {
     /// When the engine next has something to do without being woken.
     public func nextDeadline() -> ContinuousClock.Instant? {
         guard stoppedError == nil else { return nil }
-        var deadlines: [ContinuousClock.Instant] = [nextDiscoveryAt]
-        if hasUncut {
-            if let at = lastNewOperationAt { deadlines.append(at + policy.idleBeforeCut) }
-            if let at = oldestUncutAt { deadlines.append(at + policy.maxPendingAge) }
+        var deadlines: [ContinuousClock.Instant] = []
+        if !checkedOwnRemote {
+            // Discovery and upload wait for the check.
+            deadlines.append(ownCheckRetryAt ?? clock.now)
+        } else {
+            deadlines.append(nextDiscoveryAt)
+            if hasUncut {
+                if let at = lastNewOperationAt { deadlines.append(at + policy.idleBeforeCut) }
+                if let at = oldestUncutAt { deadlines.append(at + policy.maxPendingAge) }
+            }
+            if hasUnuploaded { deadlines.append(uploadRetryAt ?? clock.now) }
         }
-        if hasUnuploaded { deadlines.append(uploadRetryAt ?? clock.now) }
         if let driftRetryAt { deadlines.append(driftRetryAt) }
         deadlines += blobRetryAt.values
         return deadlines.min()
