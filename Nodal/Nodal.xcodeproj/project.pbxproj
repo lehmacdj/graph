@@ -105,12 +105,15 @@
 		03F38390308900000000B1 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B2 /* GraphStore */; };
 		03F38390308900000000B3 /* GraphSync in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B4 /* GraphSync */; };
 		03F38390308900000000B5 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B6 /* SyncService */; };
+		03F38390308900000000C001 /* graph-syncd in Embed graph-syncd */ = {isa = PBXBuildFile; fileRef = 03F3837230889A4900DBCBA9 /* graph-syncd */; platformFilter = maccatalyst; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		03F38390308900000000C002 /* io.github.lehmacdj.graph-syncd.plist in Embed launch agent */ = {isa = PBXBuildFile; fileRef = 03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */; platformFilter = maccatalyst; };
 		03F383913088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */; };
 		03F383943088A6F600DBCBA9 /* SyncSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383933088A6F600DBCBA9 /* SyncSettings.swift */; };
 		03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383953088A6F600DBCBA9 /* GraphSessions.swift */; };
 		03F383983088A71800DBCBA9 /* AppGraphs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383973088A71800DBCBA9 /* AppGraphs.swift */; };
 		03F3839A3088A72200DBCBA9 /* SyncServiceAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */; };
 		03F3839C3088A73F00DBCBA9 /* SyncSettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F3839B3088A73F00DBCBA9 /* SyncSettingsScreen.swift */; };
+		03F383A23088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -135,6 +138,13 @@
 			remoteGlobalIDString = 03F3837130889A4900DBCBA9;
 			remoteInfo = "graph-syncd";
 		};
+		03F38390308900000000C004 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 031367D72713FCF200E69F83 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 03F3837130889A4900DBCBA9;
+			remoteInfo = "graph-syncd";
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -146,6 +156,28 @@
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 1;
+		};
+		03F38390308900000000C006 /* Embed graph-syncd */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				03F38390308900000000C001 /* graph-syncd in Embed graph-syncd */,
+			);
+			name = "Embed graph-syncd";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		03F38390308900000000C007 /* Embed launch agent */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchAgents;
+			dstSubfolderSpec = 1;
+			files = (
+				03F38390308900000000C002 /* io.github.lehmacdj.graph-syncd.plist in Embed launch agent */,
+			);
+			name = "Embed launch agent";
+			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
 
@@ -236,11 +268,13 @@
 		03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyTrackingUpdates.swift; sourceTree = "<group>"; };
 		03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepository.swift; sourceTree = "<group>"; };
 		03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepositoryTests.swift; sourceTree = "<group>"; };
+		03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "io.github.lehmacdj.graph-syncd.plist"; sourceTree = "<group>"; };
 		03F383933088A6F600DBCBA9 /* SyncSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettings.swift; sourceTree = "<group>"; };
 		03F383953088A6F600DBCBA9 /* GraphSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSessions.swift; sourceTree = "<group>"; };
 		03F383973088A71800DBCBA9 /* AppGraphs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGraphs.swift; sourceTree = "<group>"; };
 		03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncServiceAgent.swift; sourceTree = "<group>"; };
 		03F3839B3088A73F00DBCBA9 /* SyncSettingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettingsScreen.swift; sourceTree = "<group>"; };
+		03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAgentPlistTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -373,6 +407,7 @@
 		031367E12713FCF200E69F83 /* Nodal */ = {
 			isa = PBXGroup;
 			children = (
+				03F38390308900000000C008 /* LaunchAgents */,
 				03ABF7822CD6D00C00738F76 /* Model */,
 				032959ED29CA996000FDE138 /* DataAccess */,
 				0310B09E2D470FB4003D9F28 /* Providers */,
@@ -410,6 +445,7 @@
 				031367F62713FCF400E69F83 /* LegacyTests.swift */,
 				031367F82713FCF400E69F83 /* Info.plist */,
 				03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */,
+				03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */,
 			);
 			path = NodalTests;
 			sourceTree = "<group>";
@@ -551,6 +587,14 @@
 			path = ViewModel;
 			sourceTree = "<group>";
 		};
+		03F38390308900000000C008 /* LaunchAgents */ = {
+			isa = PBXGroup;
+			children = (
+				03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */,
+			);
+			path = LaunchAgents;
+			sourceTree = "<group>";
+		};
 		03F383923088A6D000DBCBA9 /* Sync */ = {
 			isa = PBXGroup;
 			children = (
@@ -572,10 +616,13 @@
 				031367DB2713FCF200E69F83 /* Sources */,
 				031367DC2713FCF200E69F83 /* Frameworks */,
 				031367DD2713FCF200E69F83 /* Resources */,
+				03F38390308900000000C006 /* Embed graph-syncd */,
+				03F38390308900000000C007 /* Embed launch agent */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				03F38390308900000000C005 /* PBXTargetDependency */,
 			);
 			name = Nodal;
 			packageProductDependencies = (
@@ -881,6 +928,7 @@
 				0341B1A32EB8500000B22C42 /* TransitionVMTests.swift in Sources */,
 				0341B1A12EB8500000B22C42 /* MockGraphRepository.swift in Sources */,
 				031367F72713FCF400E69F83 /* LegacyTests.swift in Sources */,
+				03F383A23088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -923,6 +971,12 @@
 			isa = PBXTargetDependency;
 			target = 03F3837130889A4900DBCBA9 /* graph-syncd */;
 			targetProxy = 03F3839030890000000000A6 /* PBXContainerItemProxy */;
+		};
+		03F38390308900000000C005 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = maccatalyst;
+			target = 03F3837130889A4900DBCBA9 /* graph-syncd */;
+			targetProxy = 03F38390308900000000C004 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1073,6 +1127,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.lehmacdj.view;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
+				SUPPORTS_MACCATALYST = YES;
 				SWIFT_UPCOMING_FEATURE_CONCISE_MAGIC_FILE = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1099,6 +1154,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.lehmacdj.view;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
+				SUPPORTS_MACCATALYST = YES;
 				SWIFT_UPCOMING_FEATURE_CONCISE_MAGIC_FILE = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
