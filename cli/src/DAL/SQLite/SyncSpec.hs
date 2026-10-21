@@ -334,6 +334,30 @@ spec_takeNewIdentity = do
                          ]
         versionVector g `shouldReturn` sortOn fst [(old, 2), (new, 3)]
         metaOf g "next_seq" `shouldReturn` SQLInteger 4
+  it "records the marker of a database made before markers, and keeps its id" $
+    withEmptySQLiteGraph \dir -> do
+      old <- withSQLiteGraph False dir \g -> do
+        execute
+          g.connection
+          "DELETE FROM meta WHERE key IN ('copy_marker', 'maintenance')"
+          []
+        deviceOf g
+      withSQLiteGraph False dir \g -> do
+        runOnSQLite g (touchNode @Text n1)
+        deviceOf g `shouldReturn` old
+        marker <- currentCopyMarker dir
+        metaOf g "copy_marker" `shouldReturn` SQLBlob marker
+  it "fails a transaction whose identity can't be checked with a user error" $
+    withEmptySQLiteGraph \dir -> do
+      withSQLiteGraph False dir \g -> do
+        _ <- enableSync g
+        runOnSQLite g (touchNode @Text n1)
+        execute g.connection "UPDATE op SET bytes = x'00'" []
+      copied dir
+      withSQLiteGraph False dir \g -> do
+        result <- runOnSQLiteEither g (touchNode @Text n2)
+        left show result
+          `shouldSatisfy` either ("(invalid-database)" `isSuffixOf`) (const False)
   it "gives a local graph a new device id, and keeps its tags" $
     withEmptySQLiteGraph \dir -> do
       (old, tags) <- withSQLiteGraph False dir \g -> do

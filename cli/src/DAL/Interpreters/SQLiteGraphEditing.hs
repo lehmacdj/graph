@@ -56,8 +56,12 @@ runTransaction ::
   Eff r a
 runTransaction g action = do
   writes <- getGraphWrites
-  (`catch` (throwError . databaseFailure)) $
-    withTransaction g (changingGraphFile writes) \tx ->
+  -- what the transaction itself fails with (checking the database's
+  -- identity, finishing the operation) is the command's error, as what
+  -- its steps fail with is
+  (`catch` (throwError . databaseFailure))
+    . (`catch` \(e :: UserError) -> throwError e)
+    $ withTransaction g (changingGraphFile writes) \tx ->
       action
         & interpret
           ( \_ -> \case

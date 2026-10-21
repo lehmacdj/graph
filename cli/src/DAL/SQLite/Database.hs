@@ -35,6 +35,8 @@ module DAL.SQLite.Database
     -- * The database's state
     Mode (..),
     graphMode,
+    graphMaintenance,
+    inMaintenance,
     metaValue,
     metaInteger,
     setMetaValue,
@@ -307,24 +309,36 @@ graphMode conn =
     SQLText "synced" -> pure Synced
     other -> throwIO . invalidDatabase $ "its mode is " <> tshow other
 
--- | Refuse to write while the sync engine rebuilds the database, migrates it
--- or gives it a new identity
+-- | The maintenance in progress (@meta.maintenance@), if any: the sync
+-- engine rebuilds the database, migrates it or gives it a new identity. A
+-- database without the row (made before it existed) has none.
+graphMaintenance :: Connection -> IO (Maybe Text)
+graphMaintenance conn =
+  query conn "SELECT value FROM meta WHERE key = 'maintenance'" [] >>= \case
+    [] -> pure Nothing
+    [[SQLNull]] -> pure Nothing
+    [[SQLText what]] -> pure (Just what)
+    other -> throwIO . invalidDatabase $ "its maintenance is " <> tshow other
+
+-- | Refuse to write while the sync engine maintains the database
 checkNoMaintenance :: Connection -> IO ()
 checkNoMaintenance conn =
-  metaValue conn "maintenance" >>= \case
-    SQLNull -> pure ()
-    SQLText "rebuilding" ->
-      throwIO . OtherError $
-        "the graph is being rebuilt from the remote; try again shortly"
-          <> " (graph-in-maintenance: rebuilding)"
-    SQLText what ->
-      throwIO . OtherError $
-        "the graph is being changed by the sync service ("
-          <> what
-          <> "); try again shortly (graph-in-maintenance: "
-          <> what
-          <> ")"
-    other -> throwIO . invalidDatabase $ "its maintenance is " <> tshow other
+  graphMaintenance conn >>= traverse_ (throwIO . inMaintenance)
+
+-- | Why a write is refused while the database is maintained
+inMaintenance :: Text -> UserError
+inMaintenance = \case
+  "rebuilding" ->
+    OtherError $
+      "the graph is being rebuilt from the remote; try again shortly"
+        <> " (graph-in-maintenance: rebuilding)"
+  what ->
+    OtherError $
+      "the graph is being changed by the sync service ("
+        <> what
+        <> "); try again shortly (graph-in-maintenance: "
+        <> what
+        <> ")"
 
 -- | The database's device id
 ownDevice :: Connection -> IO ByteString
@@ -380,9 +394,11 @@ metaInteger conn key =
     SQLInteger i -> pure i
     _ -> throwIO . invalidDatabase $ "its " <> key <> " is not an integer"
 
+-- | Set a value of @meta@, also one that a database made before it existed
+-- lacks
 setMetaValue :: Connection -> Text -> SQLData -> IO ()
 setMetaValue conn key value =
-  execute conn "UPDATE meta SET value = ? WHERE key = ?" [value, SQLText key]
+  execute conn "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)" [SQLText key, value]
 
 setMetaInteger :: Connection -> Text -> Int64 -> IO ()
 setMetaInteger conn key = setMetaValue conn key . SQLInteger
@@ -667,11 +683,16 @@ ensureOwnIdentity :: Transaction -> IO ()
 ensureOwnIdentity tx = do
   checked <- readIORef g.identityChecked
   unless (checked || g.dryRun) $ whenM canWrite do
-    stored <- metaValue conn "copy_marker"
+    stored <-
+      query conn "SELECT value FROM meta WHERE key = 'copy_marker'" []
     marker <- currentCopyMarker g.directory
-    if stored == SQLBlob marker
-      then writeIORef g.identityChecked True
-      else do
+    case stored of
+      [[SQLBlob bytes]] | bytes == marker -> writeIORef g.identityChecked True
+      -- made before databases had a marker: it records the current one
+      [] -> do
+        setMetaValue conn "copy_marker" (SQLBlob marker)
+        writeIORef g.identityChecked True
+      _ -> do
         -- checked again by the next transaction, after this one committed
         takeNewIdentity conn marker
         modifyIORef' tx.pending \p -> p {changedOtherwise = True}
@@ -680,8 +701,8 @@ ensureOwnIdentity tx = do
     conn = g.connection
     canWrite = do
       version <- query conn "PRAGMA user_version" []
-      maintenance <- metaValue conn "maintenance"
-      pure (version == [[SQLInteger schemaVersion]] && maintenance == SQLNull)
+      maintenance <- graphMaintenance conn
+      pure (version == [[SQLInteger schemaVersion]] && isNothing maintenance)
 
 -- | Give the database a new device id, and record the given copy marker
 -- (docs/storage-sync.md, "Taking a new identity"), in the transaction in
