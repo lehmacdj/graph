@@ -111,10 +111,11 @@ public actor GraphStore {
     /// is set the check waits, and the first write after it is clear checks.
     private var copyMarkerChecked = false
 
-    /// Received operations decoded so far, and rows written (counted work,
-    /// for tests).
+    /// Received operations decoded, rows written and write transactions
+    /// begun so far (counted work, for tests).
     var receivedOperationsDecoded = 0
     var rowsWritten: Int64 { db.totalChanges }
+    var writeTransactions = 0
 
     private var subscribers: [UUID: AsyncStream<GraphChange>.Continuation] = [:]
     private var externalObserver: Task<Void, Never>?
@@ -225,6 +226,7 @@ public actor GraphStore {
             try self.checkWritable(writer)
             return try body()
         }
+        writeTransactions += 1
         return durable
             ? try db.durableTransaction(checked)
             : try db.immediateTransaction(checked)
@@ -256,7 +258,7 @@ public actor GraphStore {
         else { return }
         try transaction(.engine) {
             try reapplyKeptOperationsInTransaction()
-            _ = try retryDeferredInTransaction()
+            try retryDeferredInTransaction()
         }
         DarwinNotification.post()
         emit(.external)

@@ -52,75 +52,111 @@ private enum Outcome { case applied(GraphOperation?), duplicate, deferred }
 extension GraphStore {
     // MARK: Applying received operations
 
+    /// The most operation bytes that one transaction applying received or
+    /// deferred operations takes on (at least one operation): a small
+    /// fraction of a second of work, so that no transaction holds the write
+    /// lock for long (docs/storage-sync.md, Local database).
+    static let applyBatchBytes = 512 << 10
+
     /// Applies operations received from other devices (or, during a rebuild,
-    /// this device's own uploaded ones coming back), in one transaction, then
-    /// retries deferred operations.
+    /// this device's own uploaded ones coming back), then retries deferred
+    /// operations, in transactions of at most `applyBatchBytes` each: the
+    /// version vector makes each one's progress safe on its own.
     /// Invalid operations whose device and seq can be read apply as empty
     /// operations; bytes without a readable device and seq throw and roll
-    /// back the whole batch (the engine checks segments for those first).
+    /// back their transaction (the engine checks segments for those first).
     @discardableResult
     public func applyRemote(_ operations: [Data]) throws -> ApplyReport {
-        let (report, affected) = try transaction(.engine) {
-            guard try tables.mode() == .synced else { throw GraphStoreError.notSynced }
-            var report = ApplyReport()
-            var affected: Set<String> = []
-            for bytes in operations {
-                switch try applyOne(bytes, report: &report) {
-                case .applied(let op):
-                    report.applied += 1
-                    affected.formUnion(op?.actions.flatMap(\.affectedNodes) ?? [])
-                case .duplicate: report.duplicates += 1
-                case .deferred: report.deferred += 1
+        var report = ApplyReport()
+        var affected: Set<String> = []
+        var next = operations.startIndex
+        var finished = false
+        while !finished {
+            let before = report
+            try transaction(.engine) {
+                guard try tables.mode() == .synced else { throw GraphStoreError.notSynced }
+                var budget = Self.applyBatchBytes
+                while next < operations.endIndex, budget > 0 {
+                    switch try applyOne(operations[next], report: &report) {
+                    case .applied(let op):
+                        report.applied += 1
+                        affected.formUnion(op?.actions.flatMap(\.affectedNodes) ?? [])
+                    case .duplicate: report.duplicates += 1
+                    case .deferred: report.deferred += 1
+                    }
+                    budget -= operations[next].count
+                    next += 1
+                }
+                if next == operations.endIndex, budget > 0 {
+                    finished = try retryDeferredInTransaction(
+                        &report, &affected, budget: &budget)
                 }
             }
-            let (retried, retriedAffected) = try retryDeferredInTransaction(&report)
-            report.applied += retried
-            return (report, affected.union(retriedAffected))
+            if report.applied > before.applied || report.deferred > before.deferred {
+                DarwinNotification.post()
+            }
         }
-        if report.applied > 0 || report.deferred > 0 { DarwinNotification.post() }
         if !affected.isEmpty { emit(.nodes(affected)) }
         return report
     }
 
     /// Retries deferred operations (for example when the time at which a
-    /// drift-deferred operation becomes applicable has come). Returns how
-    /// many were applied.
+    /// drift-deferred operation becomes applicable has come), in
+    /// transactions of at most `applyBatchBytes` each. Returns how many were
+    /// applied.
     @discardableResult
     public func retryDeferred() throws -> Int {
-        let (count, affected) = try transaction(.engine) { try retryDeferredInTransaction() }
-        if count > 0 {
-            DarwinNotification.post()
-            emit(.nodes(affected))
+        var report = ApplyReport()
+        var affected: Set<String> = []
+        var finished = false
+        while !finished {
+            let before = report.applied
+            try transaction(.engine) {
+                var budget = Self.applyBatchBytes
+                finished = try retryDeferredInTransaction(&report, &affected, budget: &budget)
+            }
+            if report.applied > before { DarwinNotification.post() }
         }
-        return count
+        if !affected.isEmpty { emit(.nodes(affected)) }
+        return report.applied
     }
 
-    func retryDeferredInTransaction() throws -> (Int, Set<String>) {
+    /// Retries every deferred operation that can apply, in the current
+    /// transaction however long it takes (for rebuilding, which is one
+    /// transaction).
+    func retryDeferredInTransaction() throws {
         var report = ApplyReport()
-        return try retryDeferredInTransaction(&report)
+        var affected: Set<String> = []
+        var budget = Int.max
+        try retryDeferredInTransaction(&report, &affected, budget: &budget)
     }
 
     /// Only each device's next operation (seq = its version vector entry +
     /// 1) can apply, the others wait behind it; so each device's next one
     /// is tried, and while it applies the one after it. The rest of the
-    /// backlog is neither decoded nor rewritten.
-    func retryDeferredInTransaction(_ report: inout ApplyReport) throws -> (Int, Set<String>) {
-        var applied = 0
-        var affected: Set<String> = []
+    /// backlog is neither decoded nor rewritten. Stops when the operations
+    /// tried use up `budget` (bytes); returns whether it got through them.
+    @discardableResult
+    func retryDeferredInTransaction(
+        _ report: inout ApplyReport, _ affected: inout Set<String>, budget: inout Int
+    ) throws -> Bool {
         for head in try deferredHeads() {
             var seq = head.seq
             while let row = try db.row(
                 "SELECT bytes FROM deferred WHERE device = ? AND seq = ?", [head.device, seq])
             {
-                guard case .applied(let op) = try applyOne(row.blob(0), report: &report) else {
+                guard budget > 0 else { return false }
+                let bytes = row.blob(0)
+                budget -= bytes.count
+                guard case .applied(let op) = try applyOne(bytes, report: &report) else {
                     break
                 }
-                applied += 1
+                report.applied += 1
                 affected.formUnion(op?.actions.flatMap(\.affectedNodes) ?? [])
                 seq += 1
             }
         }
-        return (applied, affected)
+        return true
     }
 
     /// Each device's next operation in `deferred` (seq = its version vector
@@ -250,7 +286,7 @@ extension GraphStore {
                 _ = try applyOne(row.blob(0), report: &report)
             }
             try reapplyKeptOperationsInTransaction()
-            _ = try retryDeferredInTransaction()
+            try retryDeferredInTransaction()
             try tables.setMaintenance(nil)
         }
         DarwinNotification.post()

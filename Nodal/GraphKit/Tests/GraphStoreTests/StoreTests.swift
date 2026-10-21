@@ -436,6 +436,37 @@ extension GraphStore {
         #expect(try await store.count("deferred") == n - 3)
     }
 
+    /// Applying many operations, and the deferred ones they make applicable,
+    /// is split into transactions of bounded work.
+    @Test func largeAppliesAreSplitIntoBoundedTransactions() async throws {
+        let store = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, options: .init(now: { 1_760_000_000_000 }))
+        let padding = String(repeating: "p", count: 4000)
+        func operations(_ device: UInt8) -> [Data] {
+            (1...500).map { i in
+                GraphOperation(
+                    device: DeviceID(uncheckedBytes: Data(repeating: device, count: 16)),
+                    seq: UInt64(i), hlc: HLC(wall: 1_760_000_000_000, counter: UInt32(i)),
+                    actions: [.addEdge(edge("s", "\(i)\(padding)", "o"))]
+                ).encoded()
+            }
+        }
+        let batch = operations(1)
+        let batches = batch.reduce(0) { $0 + $1.count } / GraphStore.applyBatchBytes
+        #expect(batches >= 3)
+        var transactions = await store.writeTransactions
+        #expect(try await store.applyRemote(batch).applied == 500)
+        #expect(await store.writeTransactions - transactions >= batches)
+        // The same through deferred operations: all but the first wait for
+        // it, and then apply.
+        let deferred = operations(2)
+        #expect(try await store.applyRemote(Array(deferred.dropFirst())).deferred == 499)
+        transactions = await store.writeTransactions
+        #expect(try await store.applyRemote([deferred[0]]).applied == 500)
+        #expect(await store.writeTransactions - transactions >= batches)
+        #expect(try await store.count("deferred") == 0)
+    }
+
     @Test func unknownActionKindIsKeptAndReappliedAfterUpgrade() async throws {
         let dir = temporaryGraphDirectory()
         let time = ManualTime()
