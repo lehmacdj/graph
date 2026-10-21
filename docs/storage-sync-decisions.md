@@ -100,6 +100,11 @@ There are two independent designs, [compaction-fable.md](storage-sync-drafts/com
 
 - iOS compacts and builds snapshots in a `BGProcessingTask`, usually overnight while charging. **Decided: yes.**
 - Listing cost: R2 `ListObjects` is a Class A request, with 1 million free a month and $4.50 per million after that. Three devices stay inside the free tier; about 30 device ids approach it. Listing long-silent devices less often is optional. **Deferred** until it matters; device retirement (5.2) also solves it.
+- Discovery without listing (raised 2026-10-21). Instead of listing each device's folder (Class A), each device keeps a small mutable head object, for example `heads/v1/<device>`. It holds the device's last uploaded seq and the keys of its segments, and the device rewrites it after each upload. Readers fetch the heads with conditional GETs (Class B: 10 million free a month, $0.36 per million after that). A whole op log in one file does not work: objects cannot be appended to, so every upload would rewrite the log, and every reader would download all of it. Open points:
+  - A head lags behind if the device crashes between uploading a segment and rewriting the head. The device fixes it at its next upload.
+  - Compaction by another device deletes keys a head names. A reader that gets a 404 falls back to one listing.
+  - New devices are still found by an occasional listing of `ops/v1/`.
+  - The head is the only object rewritten in place, and only its own device writes it.
 - Snapshot cadence: weekly, or when the log since the newest snapshot reaches a quarter of its size.
 - Snapshot shape: a single object, or an index plus parts of at most 4 MiB. Compression (6.0 MB becomes 3.3 MB for the reference graph) costs a codec dependency.
 - Merge block sizes (fan-in 16 or 64).
