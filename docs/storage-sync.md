@@ -195,6 +195,12 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- last_error (TEXT, readable with the raw code), pin_all (INTEGER 0/1),
 -- clock_offset_ms (INTEGER: this clock minus object storage's),
 -- invalid_ops (INTEGER count),
+-- notices (TEXT: one-off diagnostics that last_error would lose at the
+--   next clean pass, one per line, "<kind>: <readable text with the raw
+--   code>"; kinds: copy detected, data lost before upload, upgrade needed,
+--   join conflict, invalid operation; the engine adds each once, keeps the
+--   latest 50, drops upgrade notices when its format check finds no newer
+--   format, and a user dismissing them deletes the key, a client write),
 -- join_saved_state (BLOB, while joining a re-seeded remote)
 ```
 
