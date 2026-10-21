@@ -80,9 +80,6 @@ actor MockGraphRepository: GraphRepository {
     // MARK: unused by these tests
 
     func createNewNode() async throws -> NID { NID(fake: 0) }
-    nonisolated func getHypotheticalDataPath(for nid: NID) -> URL {
-        URL(filePath: "/dev/null")
-    }
     func deleteNode(withId id: NID) async throws {}
     func insertEdge(from: NID, to: NID, via transition: String) async throws {}
     func deleteEdge(from: NID, to: NID, via transition: String) async throws {}
