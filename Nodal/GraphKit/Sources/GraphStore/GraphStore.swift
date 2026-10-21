@@ -467,13 +467,19 @@ public actor GraphStore {
         try write(.client, body)
     }
 
-    func write<T>(_ writer: Writer, _ body: (WriteTransaction) throws -> T) throws -> T {
+    /// With `seed`, the transaction writes seed operations: as many
+    /// consecutive operations as its actions need (docs/storage-sync.md,
+    /// Seed operations).
+    func write<T>(
+        _ writer: Writer, seed: Bool = false, _ body: (WriteTransaction) throws -> T
+    ) throws -> T {
         let (result, actions) = try transaction(writer) {
-            let tx = try WriteTransaction(tables: tables, device: deviceID, now: options.now())
+            let tx = try WriteTransaction(
+                tables: tables, device: deviceID, now: options.now(), seed: seed)
             defer { tx.isOpen = false }
             let result = try body(tx)
             try tx.commit()
-            return (result, tx.actions)
+            return (result, tx.allActions)
         }
         if !actions.isEmpty {
             DarwinNotification.post()
@@ -517,8 +523,9 @@ public actor GraphStore {
     }
 
     /// Switches a local graph to synced, in one transaction: the local tags
-    /// are dropped and one operation (seq 1) re-adds every live node, edge and
-    /// data value under new tags, so every fact is backed by an operation.
+    /// are dropped and seed operations (seq 1 onwards) re-add every live node,
+    /// edge and data value under new tags, so every fact is backed by an
+    /// operation.
     public func enableSync() throws {
         let changed: Set<String> = try transaction(.client) {
             guard try tables.mode() == .local else { throw GraphStoreError.alreadySynced }
@@ -530,9 +537,9 @@ public actor GraphStore {
         if !changed.isEmpty { emit(.nodes(changed)) }
     }
 
-    /// Replaces the tags of every live fact with those of one new operation
-    /// (seq 1, under the current device id) that re-adds them all. Requires
-    /// the version vector and op table to be empty.
+    /// Replaces the tags of every live fact with those of seed operations
+    /// (seq 1 onwards, under the current device id) that re-add them all.
+    /// Requires the version vector and op table to be empty, and synced mode.
     func seedFromCurrentState() throws -> Set<String> {
         let nodes = try db.rows("SELECT DISTINCT n FROM node ORDER BY n").map { $0.text(0) }
         let edges = try db.rows("SELECT DISTINCT s, l, o FROM edge ORDER BY s, l, o")
@@ -545,19 +552,13 @@ public actor GraphStore {
                 blob: BlobRef(hash: BlobHash(uncheckedBytes: row.blob(1)), size: row.uint(2)))
         }
         try tables.clearMaterialized()
+        try tables.setMeta("next_seq", UInt64(1))
         let actions = nodes.map(GraphAction.addNode) + edges.map(GraphAction.addEdge) + data
-        guard !actions.isEmpty else {
-            try tables.setMeta("next_seq", UInt64(1))
-            return []
-        }
-        let device = try tables.deviceID()
-        let hlc = try tables.clock().localEvent(now: options.now())
-        let op = GraphOperation(device: device, seq: 1, hlc: hlc, actions: actions)
-        try tables.apply(op)
-        try keepOp(op, bytes: op.encoded(), fullyDecoded: true)
-        try tables.setClock(hlc)
-        try tables.setMeta("next_seq", UInt64(2))
-        try tables.setVersionVector(device, 1)
+        let tx = try WriteTransaction(
+            tables: tables, device: try tables.deviceID(), now: options.now(), seed: true)
+        defer { tx.isOpen = false }
+        for action in actions { try tx.record(action) }
+        try tx.commit()
         return Set(actions.flatMap(\.affectedNodes))
     }
 
@@ -629,20 +630,36 @@ public actor GraphStore {
 /// once (so later edits see earlier ones) and recorded as an action; edits
 /// that would change nothing record nothing. Node fields must be NIDs and
 /// labels may not contain U+0000.
+///
+/// A transaction is one operation, except one that writes seed operations
+/// (docs/storage-sync.md, Seed operations): it starts the next operation
+/// whenever the next action would take the current one past
+/// `GraphOperation.seedOperationSize`.
 public final class WriteTransaction {
     private let tables: GraphTables
     private let device: DeviceID
     private let mode: GraphStore.Mode
-    private let seq: UInt64
     private let now: UInt64
+    private let seed: Bool
+    /// The current operation: its seq, timestamp (once it has an action),
+    /// actions, and the sizes of its encoding without actions and of its
+    /// actions' encodings.
+    private var seq: UInt64
     private var hlc: HLC?
-    private(set) var actions: [GraphAction] = []
+    private var actions: [GraphAction] = []
+    private var emptySize = 0
+    private var actionBytes = 0
+    /// The actions of every operation of the transaction.
+    private(set) var allActions: [GraphAction] = []
     fileprivate var isOpen = true
 
-    fileprivate init(tables: GraphTables, device: DeviceID, now: UInt64) throws {
+    fileprivate init(
+        tables: GraphTables, device: DeviceID, now: UInt64, seed: Bool = false
+    ) throws {
         self.tables = tables
         self.device = device
         self.now = now
+        self.seed = seed
         mode = try tables.mode()
         seq = try tables.nextSeq()
     }
@@ -651,18 +668,46 @@ public final class WriteTransaction {
         precondition(isOpen, "WriteTransaction used outside its write closure")
     }
 
-    private func record(_ action: GraphAction) throws {
+    /// Applies and records an action, unchecked: the edits check theirs, and
+    /// `seedFromCurrentState` re-adds facts that the tables had.
+    fileprivate func record(_ action: GraphAction) throws {
         checkOpen()
-        if hlc == nil { hlc = try tables.clock().localEvent(now: now) }
+        let size = seed ? action.cbor().encoded().count : 0
+        if seed, !actions.isEmpty,
+            GraphOperation.encodedSize(
+                withoutActions: emptySize, actionBytes: actionBytes + size,
+                actionCount: actions.count + 1) > GraphOperation.seedOperationSize
+        {
+            try finishOperation()
+        }
+        if hlc == nil {
+            hlc = try tables.clock().localEvent(now: now)
+            emptySize = GraphOperation(device: device, seq: seq, hlc: hlc!, actions: [])
+                .encoded().count
+            actionBytes = 0
+        }
         let tag = ActionTag(device: device, seq: seq, index: UInt64(actions.count))
         try tables.apply(action, tag: tag, timestamp: Timestamp(hlc: hlc!, device: device))
         actions.append(action)
+        allActions.append(action)
+        actionBytes += size
     }
 
     fileprivate func commit() throws {
+        try finishOperation()
+    }
+
+    /// Writes the current operation (in synced mode) and moves the clock
+    /// and `next_seq` past it, so that the next action starts the next one.
+    private func finishOperation() throws {
+        defer {
+            hlc = nil
+            actions = []
+        }
         guard let hlc, !actions.isEmpty else { return }
         try tables.setClock(hlc)
         try tables.setMeta("next_seq", seq + 1)
+        defer { seq += 1 }
         if mode == .synced {
             let op = GraphOperation(device: device, seq: seq, hlc: hlc, actions: actions)
             let bytes = op.encoded()

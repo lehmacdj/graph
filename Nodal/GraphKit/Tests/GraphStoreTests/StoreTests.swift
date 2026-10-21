@@ -102,6 +102,55 @@ extension GraphStore {
         try await other.applyRemote(ops)
         #expect(try await other.materializedSnapshot() == store.materializedSnapshot())
     }
+
+    /// docs/storage-sync.md, Seed operations: a graph too large for one
+    /// operation is switched with several consecutive ones of at most 4 MiB.
+    @Test func enableSyncSplitsALargeGraphIntoSeedOperations() async throws {
+        let store = try await GraphStore.create(at: temporaryGraphDirectory())
+        // About 6 MiB of labels.
+        let padding = String(repeating: "l", count: 4000)
+        try await store.write { tx in
+            for i in 0..<1500 {
+                try tx.insertEdge(edge(NID.origin, "\(i)\(padding)", nid("n\(i % 50)z")))
+            }
+        }
+        try await store.setData(Data("d".utf8), for: nid("n1z"))
+        let before = try await (store.edges(), store.nodes(), store.allData())
+
+        try await store.enableSync()
+        #expect(try await store.edges() == before.0)
+        #expect(try await store.nodes() == before.1)
+        #expect(try await store.allData() == before.2)
+        let ops = try await ownOperations(store)
+        #expect(ops.count == 2)
+        var previous: HLC?
+        var actions = 0
+        for (i, bytes) in ops.enumerated() {
+            #expect(bytes.count <= GraphOperation.seedOperationSize)
+            guard case .v1(let op, true) = try GraphOperation.decode(bytes) else {
+                Issue.record("expected a fully decoded operation")
+                return
+            }
+            #expect(op.seq == UInt64(i + 1))
+            #expect(op.device == store.deviceID)
+            if let previous { #expect(previous < op.hlc) }
+            previous = op.hlc
+            actions += op.actions.count
+        }
+        // 50 nodes, 1500 edges and one data value
+        #expect(actions == 1551)
+        // The first operation is as full as the limit lets it be.
+        #expect(ops[0].count > GraphOperation.seedOperationSize - 5000)
+        #expect(try await store.versionVector() == [store.deviceID: 2])
+        #expect(try await store.lastOwnSeq() == 2)
+        #expect(try await store.clock() == previous)
+        #expect(try await store.count("edge", where: "seq NOT IN (1, 2)") == 0)
+
+        let other = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graphID: store.graphID)
+        try await other.applyRemote(ops)
+        #expect(try await other.materializedSnapshot() == store.materializedSnapshot())
+    }
 }
 
 @Suite struct SyncedModeTests {

@@ -11,9 +11,9 @@ public struct JoinReport: Sendable, Equatable {
 /// docs/storage-sync.md, Re-seeding a lost remote.
 extension GraphStore {
     /// Re-seeds a new remote after the old one was lost: under a new graph
-    /// id and a fresh device id, one operation (seq 1) re-adds every live
-    /// fact under new tags, to be uploaded to the new prefix (with the blobs
-    /// this device has). History before the re-seed is lost. Stop the engine
+    /// id and a fresh device id, seed operations (seq 1 onwards) re-add
+    /// every live fact under new tags, to be uploaded to the new prefix (with
+    /// the blobs this device has). History before the re-seed is lost. Stop the engine
     /// first; returns the new graph id, under which the graph must be
     /// reopened.
     public static func reseed(
@@ -103,7 +103,7 @@ extension GraphStore {
     }
 
     /// Merges the state kept by `joinReseeded` into the downloaded state, in
-    /// one operation under the new device id: re-adds every edge and node
+    /// seed operations under the new device id: re-adds every edge and node
     /// that the new state lacks, sets data for nodes that had data and have
     /// none now, and then re-issues the operations that were not uploaded to
     /// the old remote by intent (an add re-adds its fact, a removal removes
@@ -113,7 +113,7 @@ extension GraphStore {
     @discardableResult
     public func finishJoining() throws -> JoinReport {
         var report = JoinReport()
-        try write(.engine) { tx in
+        try write(.engine, seed: true) { tx in
             guard let saved = try tables.syncValue(SyncStateKey.joinSavedState)?.blob,
                 let parts = try CBOR.decode(saved).arrayValue, parts.count == 4
             else { return }

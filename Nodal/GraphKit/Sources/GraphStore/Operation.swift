@@ -118,6 +118,20 @@ public struct GraphOperation: Hashable, Sendable {
     }
 
     public func encoded() -> Data { cbor().encoded() }
+
+    /// The most a seed operation takes encoded, unless one action alone
+    /// needs more (docs/storage-sync.md, Seed operations): 4 MiB.
+    public static let seedOperationSize = 4 << 20
+
+    /// The size of an operation's encoding, from that of the operation
+    /// without actions and those of its actions: the action array's head
+    /// grows with their count.
+    static func encodedSize(withoutActions: Int, actionBytes: Int, actionCount: Int) -> Int {
+        let count = UInt64(actionCount)
+        let head = count < 24 ? 1 : count < 1 << 8 ? 2 : count < 1 << 16 ? 3
+            : count < 1 << 32 ? 5 : 9
+        return withoutActions - 1 + head + actionBytes
+    }
 }
 
 public struct OperationID: Hashable, Sendable, Comparable, CustomStringConvertible {

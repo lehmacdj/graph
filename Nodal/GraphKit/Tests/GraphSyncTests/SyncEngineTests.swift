@@ -379,6 +379,62 @@ import Testing
         await engineA3.runDueWork()
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
     }
+
+    /// docs/storage-sync.md, Seed operations: re-seeding and joining write
+    /// as many operations of at most 4 MiB as the graph needs, which every
+    /// engine uploads and applies like any others.
+    @Test func reseedAndJoinSplitLargeGraphs() async throws {
+        let oldRemote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: oldRemote)
+        let (a, b) = (devices[0], devices[1])
+        // About 5 MiB of labels on each device, in transactions of 1 MiB,
+        // that the other never downloads.
+        let padding = String(repeating: "p", count: 4000)
+        for (device, name) in [(a, "a"), (b, "b")] {
+            for batch in 0..<5 {
+                try await device.store.write { tx in
+                    for i in 0..<250 {
+                        try tx.insertEdge(edge(name, "\(batch)-\(i)\(padding)", "\(name)\(i % 7)"))
+                    }
+                }
+            }
+            try await device.engine.flush()
+            await device.engine.stop()
+        }
+
+        let newGraph = try await GraphStore.reseed(at: a.store.directory)
+        let a2 = try await GraphStore.open(at: a.store.directory)
+        let seeds = try await a2.operations(device: a2.deviceID, after: 0)
+        #expect(seeds.count == 2)
+        #expect(seeds.allSatisfy { $0.bytes.count <= GraphOperation.seedOperationSize })
+        let newRemote = InMemoryObjectStore()
+        let engineA = try #require(try await SyncEngine.startIfLockAvailable(
+            store: a2, remote: newRemote, prefix: "graphs"))
+        try await engineA.flush()
+        await engineA.stop()
+        #expect(await newRemote.segmentKeys().count == 2)
+
+        try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
+        let b2 = try await GraphStore.open(at: b.store.directory)
+        let engineB = try engine(b2, newRemote)
+        await engineB.runDueWork()
+        #expect(try await b2.maintenance() == nil)
+        try await engineB.flush()
+        // B's re-adds, uploaded as two segments of one operation each
+        let rejoined = await newRemote.segmentKeys().filter { $0.contains(b2.deviceID.hex) }
+        #expect(rejoined.count == 2)
+        for key in rejoined {
+            let segment = try Segment.decode(try #require(await newRemote.object(key)))
+            #expect(segment.operations.count == 1)
+            #expect(segment.operations.allSatisfy { $0.count <= GraphOperation.seedOperationSize })
+        }
+        #expect(try await b2.edges().count == 2500)
+
+        let a3 = try await GraphStore.open(at: a.store.directory)
+        let engineA3 = try engine(a3, newRemote)
+        await engineA3.runDueWork()
+        #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
+    }
 }
 
 /// Merge laws through the whole stack: devices edit at random and sync
