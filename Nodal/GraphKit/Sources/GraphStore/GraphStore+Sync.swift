@@ -295,11 +295,15 @@ extension GraphStore {
         UInt64(clamping: try tables.syncInteger(SyncStateKey.cutSeq) ?? 0)
     }
 
-    /// Records that this device's operations through `seq` are uploaded
-    /// and discards them locally (they are in object storage now), in one
-    /// transaction.
-    public func markUploaded(through seq: UInt64) throws {
+    /// Records that `device`'s operations through `seq` are uploaded and
+    /// discards them locally (they are in object storage now), in one
+    /// transaction. `device` is the id the upload started with: if another
+    /// program has given the database a new identity since, the operations
+    /// of the new id are not the ones uploaded, so nothing is recorded and
+    /// this throws `identityChanged`.
+    public func markUploaded(device: DeviceID, through seq: UInt64) throws {
         try transaction(.engine) {
+            try checkIdentity(device)
             try tables.setSyncValue(SyncStateKey.uploadedSeq, .integer(Int64(clamping: seq)))
             try db.run(
                 "DELETE FROM op WHERE device = ? AND seq <= ? AND fully_decoded = 1",
@@ -309,6 +313,22 @@ extension GraphStore {
     }
 
     public func uploadedSeq() throws -> UInt64 { try tables.uploadedSeq() }
+
+    /// The device id in the database now (another program may have given it
+    /// a new identity since this store last wrote).
+    public func refreshedDeviceID() throws -> DeviceID {
+        try refreshIdentity()
+        return deviceID
+    }
+
+    /// Throws `identityChanged` unless the database still writes as
+    /// `device`. Inside a transaction.
+    func checkIdentity(_ device: DeviceID) throws {
+        let current = try tables.deviceID()
+        guard current == device else {
+            throw GraphStoreError.identityChanged(from: device, to: current)
+        }
+    }
 
     /// The highest seq this device has written (0 if none).
     public func lastOwnSeq() throws -> UInt64 {

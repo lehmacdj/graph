@@ -133,6 +133,14 @@ public actor SyncEngine {
     public nonisolated let policy: SyncPolicy
     private let clock: any SyncClock
     private var lock: EngineLock?
+    /// The device id the engine's per-device state (below) belongs to.
+    /// Another program may give the database a new identity at any time;
+    /// each pass starts by reading it, and work started under the old id
+    /// records nothing under the new one.
+    private var device: DeviceID
+    /// Set when a step found the identity changed under it: the rest of the
+    /// pass is skipped and a new pass runs at once.
+    private var identityChangedDuringPass = false
 
     // Upload
     private var knownLastOwnSeq: UInt64?
@@ -210,6 +218,7 @@ public actor SyncEngine {
         self.remote = remote
         self.layout = RemoteLayout(prefix: prefix, graph: store.graphID)
         self.lock = lock
+        self.device = store.deviceID
         self.clock = clock
         self.policy = policy
         self.discoveryInterval = policy.activeDiscoveryInterval
@@ -292,6 +301,11 @@ public actor SyncEngine {
     public func flush() async throws {
         flushRequested = true
         await runDueWork()
+        // A pass that found a new identity under it starts again under it.
+        for _ in 0..<3 where identityChangedDuringPass {
+            flushRequested = true
+            await runDueWork()
+        }
         if let stoppedError { throw stoppedError }
         if !checkedOwnRemote, let ownCheckError { throw ownCheckError }
         if let uploadError, hasUnuploaded { throw uploadError }
@@ -364,6 +378,7 @@ public actor SyncEngine {
 
     private func reconcile() async {
         passHadError = false
+        identityChangedDuringPass = false
         let now = clock.now
         if let stoppedError {
             await record(stoppedError)
@@ -372,6 +387,8 @@ public actor SyncEngine {
         switch await maintenanceIfDue(now) {
         case .clear:
             do {
+                let current = try await store.refreshedDeviceID()
+                if current != device { adoptIdentity(current) }
                 try await observeOwnOperations(now)
                 if !appliedKept {
                     try await store.applyKeptAndDeferredOperations()
@@ -380,9 +397,13 @@ public actor SyncEngine {
             } catch {
                 await record(error)
             }
-            if await checkOwnRemoteIfDue(now) {
+            if await checkOwnRemoteIfDue(now), !identityChangedDuringPass {
                 await uploadIfDue(now)
-                await discoverIfDue(now)
+                if !identityChangedDuringPass { await discoverIfDue(now) }
+            }
+            if identityChangedDuringPass {
+                pendingWake = true
+                return
             }
             await retryDeferredIfDue()
             await fetchWantedBlobs(now)
@@ -458,6 +479,30 @@ public actor SyncEngine {
         }
     }
 
+    /// Forgets the state that belonged to the old device id. The own-remote
+    /// check runs again, for the new id.
+    private func adoptIdentity(_ current: DeviceID) {
+        device = current
+        knownLastOwnSeq = nil
+        oldestUncutAt = nil
+        hasUncut = false
+        hasUnuploaded = false
+        uploadFailures = 0
+        uploadRetryAt = nil
+        uploadError = nil
+        checkedOwnRemote = false
+        ownCheckFailures = 0
+        ownCheckRetryAt = nil
+        ownCheckError = nil
+    }
+
+    /// Another program gave the database a new identity during a step:
+    /// nothing was recorded under it, and a new pass starts at once.
+    private func identityChanged(to current: DeviceID) {
+        adoptIdentity(current)
+        identityChangedDuringPass = true
+    }
+
     private func observeOwnOperations(_ now: ContinuousClock.Instant) async throws {
         let lastOwn = try await store.lastOwnSeq()
         if let known = knownLastOwnSeq, lastOwn <= known { return }
@@ -496,13 +541,18 @@ public actor SyncEngine {
             hasUnuploaded = cut > uploaded
             guard hasUnuploaded else { return }
             if let retryAt = uploadRetryAt, now < retryAt, !forced { return }
-            try await upload(through: cut)
+            try await upload(device, through: cut)
             hasUnuploaded = false
             uploadFailures = 0
             uploadRetryAt = nil
             uploadError = nil
             // Look for remote changes after uploading.
             discoveryRequested = true
+        } catch GraphStoreError.identityChanged(let old, let current) {
+            identityChanged(to: current)
+            // Reported by `flush`; not a failure to back off from.
+            uploadError = GraphStoreError.identityChanged(from: old, to: current)
+            hasUnuploaded = true
         } catch {
             uploadFailures += 1
             uploadRetryAt = now + backoff(uploadFailures)
@@ -518,12 +568,15 @@ public actor SyncEngine {
         if checkedOwnRemote { return true }
         if let retryAt = ownCheckRetryAt, now < retryAt, !flushRequested { return false }
         do {
-            try await checkOwnRemote()
+            try await checkOwnRemote(device)
             checkedOwnRemote = true
             ownCheckFailures = 0
             ownCheckRetryAt = nil
             ownCheckError = nil
             return true
+        } catch GraphStoreError.identityChanged(_, let current) {
+            identityChanged(to: current)
+            return false
         } catch {
             if let engineError = error as? SyncEngineError, case .remoteBehind = engineError {
                 stoppedError = engineError
@@ -544,8 +597,7 @@ public actor SyncEngine {
     /// content means this database is a copy, which takes a new identity
     /// (after recording the matching ones as uploaded); a remote whose last
     /// own seq is below `uploaded_seq` stops syncing.
-    private func checkOwnRemote() async throws {
-        let device = store.deviceID
+    private func checkOwnRemote(_ device: DeviceID) async throws {
         let uploaded = try await store.uploadedSeq()
         let above = try await remote.listAll(
             prefix: layout.devicePrefix(device),
@@ -580,12 +632,13 @@ public actor SyncEngine {
             }
         }
         if confirmed > uploaded {
-            try await store.markUploaded(through: confirmed)
+            try await store.markUploaded(device: device, through: confirmed)
         }
         if isCopy {
-            try await store.takeNewIdentity()
-            knownLastOwnSeq = nil
-            remoteBlobs = []
+            try await store.takeNewIdentity(replacing: device)
+            adoptIdentity(store.deviceID)
+            // The new id is fresh: object storage has nothing of it.
+            checkedOwnRemote = true
             await notice(.copyDetected, CopyDetected(oldDevice: device, newDevice: store.deviceID))
         }
     }
@@ -594,13 +647,12 @@ public actor SyncEngine {
     /// operations above its last own seq is evidence of a copy: the check
     /// runs again and takes a new identity before anything is applied.
     private func lookForCopy() async throws {
-        let device = store.deviceID
         let above = try await remote.listAll(
             prefix: layout.devicePrefix(device),
             startAfter: layout.startAfter(device: device, seq: try await store.lastOwnSeq())
         ).objects
         guard above.contains(where: { layout.parseSegmentKey($0.key) != nil }) else { return }
-        try await checkOwnRemote()
+        try await checkOwnRemote(device)
     }
 
     /// Uploads own operations above `uploaded_seq` through `cut`, as
@@ -608,11 +660,10 @@ public actor SyncEngine {
     /// strictly in seq order, blobs first. Chunking is a function of
     /// `uploaded_seq` and `cut`, so a retry writes the same keys with the
     /// same content.
-    private func upload(through cut: UInt64) async throws {
+    private func upload(_ device: DeviceID, through cut: UInt64) async throws {
         var uploaded = try await store.uploadedSeq()
         while uploaded < cut {
-            let ops = try await store.operations(
-                device: store.deviceID, after: uploaded, through: cut)
+            let ops = try await store.operations(device: device, after: uploaded, through: cut)
             var chunk: [StoredOperation] = []
             var bytes = 0
             for op in ops {
@@ -642,11 +693,11 @@ public actor SyncEngine {
                 }
             }
             let segment = Segment(
-                graph: store.graphID, device: store.deviceID, seqStart: first.id.seq,
+                graph: store.graphID, device: device, seqStart: first.id.seq,
                 seqEnd: last.id.seq, operations: chunk.map(\.bytes))
             let encoded = segment.encoded()
             try await remote.put(layout.segmentKey(segment, encoded: encoded), data: encoded)
-            try await store.markUploaded(through: last.id.seq)
+            try await store.markUploaded(device: device, through: last.id.seq)
             uploaded = last.id.seq
         }
     }
@@ -686,6 +737,9 @@ public actor SyncEngine {
                 : min(discoveryInterval * 2, policy.idleDiscoveryInterval)
             changedSinceDiscovery = false
             nextDiscoveryAt = now + discoveryInterval
+        } catch GraphStoreError.identityChanged(_, let current) {
+            identityChanged(to: current)
+            discoveryRequested = true
         } catch {
             downloadFailures += 1
             downloadError = error
@@ -733,16 +787,16 @@ public actor SyncEngine {
             .commonPrefixes.compactMap(layout.parseDevicePrefix)
         // The own device first, so that a copy takes its new identity before
         // anything is applied.
-        let own = store.deviceID
+        let own = inMaintenance ? store.deviceID : self.device
         for device in devices.filter({ $0 == own }) + devices.filter({ $0 != own }) {
-            if device == store.deviceID {
+            if device == own {
                 if inMaintenance {
                     applied += try await download(device, through: try await store.uploadedSeq())
                     continue
                 }
                 try await lookForCopy()
                 // After a new identity, the old id is another device.
-                if device == store.deviceID { continue }
+                if device == self.device { continue }
             }
             applied += try await download(device)
         }

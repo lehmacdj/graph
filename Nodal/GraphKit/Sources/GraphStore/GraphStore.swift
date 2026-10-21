@@ -341,9 +341,15 @@ public actor GraphStore {
     /// Takes a new identity (docs/storage-sync.md, Copies of a database):
     /// the sync engine does this when the remote shows that this database is
     /// a copy that its marker missed.
-    public func takeNewIdentity() throws {
+    /// `device` is the id the engine found to be shared with a copy: if
+    /// another program gave the database a new identity since, that is not
+    /// done again, and this throws `identityChanged`.
+    public func takeNewIdentity(replacing device: DeviceID) throws {
         let marker = try currentCopyMarker()
-        try transaction(.engine) { try takeNewIdentityInTransaction(marker: marker) }
+        try transaction(.engine) {
+            try checkIdentity(device)
+            try takeNewIdentityInTransaction(marker: marker)
+        }
         copyMarkerChecked = true
         DarwinNotification.post()
         emit(.external)

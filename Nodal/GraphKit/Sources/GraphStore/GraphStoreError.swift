@@ -36,6 +36,9 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     /// The identifier of this machine for the copy marker could not be read
     /// (iOS: the Keychain item; `status` is the `OSStatus`).
     case machineIdentifierUnavailable(status: Int32)
+    /// Another program gave the database a new device id while the engine
+    /// worked under the old one.
+    case identityChanged(from: DeviceID, to: DeviceID)
 
     public var description: String {
         switch self {
@@ -92,6 +95,10 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
         case .machineIdentifierUnavailable(let status):
             return "Can't read this device's identifier from the Keychain "
                 + "(OSStatus \(status)); unlock the device and try again"
+        case .identityChanged(let old, let new):
+            return "Another program gave this database a new device id (\(new.hex), "
+                + "replacing \(old.hex)) while the sync engine was working; it starts "
+                + "again under the new id"
         }
     }
 

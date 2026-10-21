@@ -74,3 +74,41 @@ extension InMemoryObjectStore {
     func blobKeys() -> [String] { keys.filter { $0.contains("/blobs/v1/") } }
     func count(_ request: Request) -> Int { requestCounts[request] ?? 0 }
 }
+
+/// An in-memory object store with hooks that run around requests: another
+/// process acting while the engine waits for object storage, or object
+/// storage that is slow on some requests.
+final class HookedObjectStore: ObjectStore {
+    typealias Hook = @Sendable (String) async throws -> Void
+
+    let inner: InMemoryObjectStore
+    /// Runs after a PUT has been stored, before it returns.
+    let afterPut = Mutex<Hook?>(nil)
+    /// Runs before a GET.
+    let beforeGet = Mutex<Hook?>(nil)
+
+    init(_ inner: InMemoryObjectStore = InMemoryObjectStore()) { self.inner = inner }
+
+    func put(_ key: String, data: Data) async throws {
+        try await inner.put(key, data: data)
+        if let hook = afterPut.withLock({ $0 }) { try await hook(key) }
+    }
+
+    func get(_ key: String) async throws -> Data {
+        if let hook = beforeGet.withLock({ $0 }) { try await hook(key) }
+        return try await inner.get(key)
+    }
+
+    func head(_ key: String) async throws -> ObjectInfo? { try await inner.head(key) }
+
+    func delete(_ key: String) async throws { try await inner.delete(key) }
+
+    func list(
+        prefix: String, delimiter: String?, startAfter: String?,
+        continuationToken: String?, maxKeys: Int?
+    ) async throws -> ListPage {
+        try await inner.list(
+            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+            continuationToken: continuationToken, maxKeys: maxKeys)
+    }
+}

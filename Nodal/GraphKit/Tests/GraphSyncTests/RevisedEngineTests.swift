@@ -432,6 +432,89 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         }
     }
 
+    /// Another program takes a new identity while a segment is being
+    /// uploaded: the upload records nothing for the new id (whose seqs name
+    /// other operations), and the renumbered operations are uploaded too.
+    @Test func aNewIdentityDuringAnUploadRecordsNothing() async throws {
+        let remote = HookedObjectStore()
+        let store = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced,
+            options: .init(machineID: { Data(repeating: 0xaa, count: 16) }))
+        let a = try engine(store, remote)
+        try await a.flush()
+        let old = store.deviceID
+        for (s, o) in [("a", "b"), ("b", "c"), ("c", "d")] {
+            try await store.insertEdge(edge(s, "l", o))
+        }
+        remote.afterPut.withLock {
+            $0 = { key in
+                guard key.hasSuffix(".seg") else { return }
+                remote.afterPut.withLock { $0 = nil }
+                // A program whose copy marker differs opens the graph.
+                _ = try await GraphStore.open(
+                    at: store.directory,
+                    options: .init(machineID: { Data(repeating: 0xbb, count: 16) }))
+            }
+        }
+        try await a.flush()
+        let new = try await store.refreshedDeviceID()
+        #expect(new != old)
+        // Each id's segment holds its three operations.
+        #expect(try await uploadedOperations(remote.inner, old) == 3)
+        #expect(try await uploadedOperations(remote.inner, new) == 3)
+        #expect(try await store.uploadedSeq() == 3)
+
+        try await store.insertEdge(edge("d", "l", "e"))
+        try await store.removeEdge(edge("a", "l", "b"))
+        try await a.flush()
+        #expect(try await a.status().pendingOperations == 0)
+        await a.trigger()
+        await a.runDueWork()
+        let other = try await makeDevices(
+            1, remote: remote.inner, time: ManualTime(GraphStore.Options.systemNow()),
+            graph: store.graphID)[0]
+        await other.engine.runDueWork()
+        #expect(try await other.store.deferredSummary().count == 0)
+        #expect(try await other.store.edges() == store.edges())
+        #expect(try await other.store.materializedSnapshot() == store.materializedSnapshot())
+    }
+
+    /// The same during the own-remote check: a segment that matches the
+    /// operations of the old id records nothing under the new one.
+    @Test func aNewIdentityDuringTheOwnRemoteCheckRecordsNothing() async throws {
+        let remote = HookedObjectStore()
+        let store = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced,
+            options: .init(machineID: { Data(repeating: 0xaa, count: 16) }))
+        let a = try engine(store, remote)
+        // Two segments (seq 1, then seq 1-2) are stored but their responses
+        // are lost; the process ends.
+        for n in ["a", "b"] {
+            try await store.addNode(nid(n))
+            await remote.inner.inject(.init(.put, keyPrefix: "graphs/", afterApplying: true))
+            await #expect(throws: (any Error).self) { try await a.flush() }
+        }
+        await a.simulateExit()
+        // The check confirms seq 1 from the first segment; while it fetches
+        // the second, another program takes a new identity.
+        let gets = Mutex(0)
+        remote.beforeGet.withLock {
+            $0 = { key in
+                guard key.hasSuffix(".seg"), gets.withLock({ $0 += 1; return $0 }) == 2
+                else { return }
+                _ = try await GraphStore.open(
+                    at: store.directory,
+                    options: .init(machineID: { Data(repeating: 0xbb, count: 16) }))
+            }
+        }
+        let old = store.deviceID
+        let restarted = try engine(store, remote)
+        try await restarted.flush()
+        #expect(store.deviceID != old)
+        #expect(try await uploadedOperations(remote.inner, store.deviceID) == 2)
+        #expect(try await store.uploadedSeq() == 2)
+    }
+
     @Test func aRemoteThatLostOperationsStopsSyncing() async throws {
         let oldRemote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: oldRemote)[0]

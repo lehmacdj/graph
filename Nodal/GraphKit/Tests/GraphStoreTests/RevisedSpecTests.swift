@@ -56,7 +56,7 @@ func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async t
         try await store.insertEdge(edge("a", "l", "b"))  // seq 1
         try await store.insertEdge(edge("a", "m", "b"))  // seq 2: (old, 2, 0)
         let uploaded = try await ownOperations(store)
-        try await store.markUploaded(through: 2)
+        try await store.markUploaded(device: store.deviceID, through: 2)
         time.advance(by: 1)
         try await store.insertEdge(edge("b", "l", "c"))  // seq 3: add node c, add edge
         time.advance(by: 1)
