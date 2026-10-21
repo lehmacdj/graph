@@ -160,7 +160,7 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- uploaded_seq, per-device listing cursors, last error; owned by the sync engine
 ```
 
-`blob_request` (see Processes on one device) is also part of schema version 1.
+`blob_want` (see Processes on one device) is also part of schema version 1.
 
 The edge and node tables hold live tags; the set of triples is `SELECT DISTINCT s, l, o FROM edge`. Indexes cover the three access orders: outgoing edges of a node, edges with a label to a sink (for example `tags/foo`), and incoming edges of a node.
 
@@ -226,7 +226,7 @@ Compaction will be tiered: a device merges a run of small segments into one larg
 
 ## Processes on one device
 
-**The database is the only channel between processes.** Everything one process tells another is a row in the database: edits are `op` rows (or direct table writes in local mode), blob requests and their results are `blob_request` rows. There is no other message format and no socket or XPC interface. The one signal besides the database is the Darwin notification `io.github.lehmacdj.graph.changed`, which means only "the database changed, look again": any process posts it after committing something another process may care about, and it carries no data. A process that receives it compares `PRAGMA data_version` (which changes only when another connection commits) and rereads what it watches. The notification only saves waiting; nothing is lost if one is missed, because the state it announces is in the database, and every process reads the database when it starts. The engine lock below is not a channel either: it only answers whether an engine is running, and is a lock file rather than a row because the kernel releases it when the engine crashes.
+**The database is the only channel between processes.** Everything one process tells another is a row in the database: edits are `op` rows (or direct table writes in local mode), wanted blobs are `blob_want` rows, and the engine's progress shows as state (`uploaded_seq`, blob files, errors recorded on wants). There is no other message format and no socket or XPC interface. The one signal besides the database is the Darwin notification `io.github.lehmacdj.graph.changed`, which means only "the database changed, look again": any process posts it after committing something another process may care about, and it carries no data. A process that receives it compares `PRAGMA data_version` (which changes only when another connection commits) and rereads what it watches. The notification only saves waiting; nothing is lost if one is missed, because the state it announces is in the database, and every process reads the database when it starts. The engine lock below is not a channel either: it only answers whether an engine is running, and is a lock file rather than a row because the kernel releases it when the engine crashes.
 
 Each device has one copy of each graph's database, and every program on the device opens that copy: on a Mac the CLI, the sync service and the app (the iPad build running on the Mac) all use the same graph directory.
 
@@ -251,20 +251,19 @@ The app, the embedded agent and the standalone agent are signed by the same team
 
 **Is the engine running?** A client tests the lock without blocking. If it can take the lock, no engine is running: it releases the lock at once, and a CLI in synced mode warns that its changes are not being uploaded and how many are pending (own operations above `uploaded_seq`). This check reads state that exists only while the engine runs, so it needs no heartbeat.
 
-**Fetching a blob from a client.** A client that needs a blob it does not have:
+**The engine reconciles state; it does not answer requests.** It keeps two facts true: every own operation is uploaded (`uploaded_seq` reaches `next_seq − 1`), and every wanted blob is in `blobs/`. Whenever it wakes (on start, on the change notification, on its own timers) it closes whatever gap it finds. Clients only change state: writing an operation and wanting a blob are the same move, a commit followed by the change notification, and a client that cares about the result watches the database until the state it wants holds.
 
-1. inserts the hash into `blob_request` and posts the change notification;
-2. the engine downloads the blob, verifies its hash, stores it in `blobs/`, sets the request's `state` to `done` or records the error, and posts the change notification;
-3. the client waits up to 30 seconds, rechecking its `blob_request` row after each change notification (registered with `notify_register_file_descriptor`, so the CLI can wait in GHC's IO manager).
-
-If no engine is running the client fails at once ("can't download the data: the sync service isn't running"). A timeout or a download error fails with a readable message that keeps the underlying error. Requests that are done are deleted by the engine after the client has had a chance to see them (an hour).
+The blobs a device wants are rows of `blob_want`:
 
 ```sql
-CREATE TABLE blob_request (
-  hash BLOB PRIMARY KEY, requested_at INTEGER NOT NULL,
-  state TEXT NOT NULL,              -- 'pending' | 'done' | 'failed'
-  error TEXT) STRICT, WITHOUT ROWID;
+CREATE TABLE blob_want (
+  hash BLOB PRIMARY KEY, wanted_at INTEGER NOT NULL,
+  pinned INTEGER NOT NULL,          -- kept downloaded for offline use
+  error TEXT,                       -- last failure, readable with the raw code
+  attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;
 ```
+
+A client reading data it does not have inserts an unpinned want, posts the notification, and waits up to 30 seconds, after each change notification checking whether the blob file exists or the want records an error (the CLI registers with `notify_register_file_descriptor`, so it can wait in GHC's IO manager). The engine removes an unpinned want once its blob is stored. If no engine is running the client fails at once ("can't download the data: the sync service isn't running"); a timeout or a recorded error fails with a readable message that keeps the underlying error. Keeping blobs downloaded for offline use (all of them, or those near a set of nodes) is the same table: the device pins wants for those blobs, and the engine adds pinned wants for blobs that later arrive under the same rule.
 
 **Uploading after the iOS app leaves the foreground.** iOS runs the embedded engine only while the app runs. On going to the background the engine cuts a segment and finishes uploading inside a `beginBackgroundTask` extension of runtime, and a `BGAppRefreshTask` lets it upload anything still pending and look for remote changes later.
 
