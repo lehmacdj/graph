@@ -17,6 +17,7 @@ let package = Package(
     products: [
         .library(name: "GraphStore", targets: ["GraphStore"]),
         .library(name: "GraphSync", targets: ["GraphSync"]),
+        .library(name: "SyncService", targets: ["SyncService"]),
     ],
     targets: [
         .target(
@@ -39,6 +40,10 @@ let package = Package(
             name: "GraphSync",
             dependencies: ["GraphStore"]
         ),
+        .target(
+            name: "SyncService",
+            dependencies: ["GraphStore", "GraphSync"]
+        ),
         .testTarget(
             name: "GraphStoreTests",
             dependencies: ["GraphStore"],
@@ -48,6 +53,10 @@ let package = Package(
             name: "GraphSyncTests",
             dependencies: ["GraphSync", "GraphStore"],
             resources: [.copy("Resources")]
+        ),
+        .testTarget(
+            name: "SyncServiceTests",
+            dependencies: ["SyncService", "GraphSync", "GraphStore"]
         ),
     ],
     swiftLanguageModes: [.v6]

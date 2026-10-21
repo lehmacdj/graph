@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 54;
+	objectVersion = 70;
 	objects = {
 
 /* Begin PBXAggregateTarget section */
@@ -45,8 +45,8 @@
 		0339C23E29010DA000345CB1 /* TransitionCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0339C23D29010DA000345CB1 /* TransitionCell.swift */; };
 		0341B1922EB8383000B22C42 /* GeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0341B1912EB8382E00B22C42 /* GeometryTests.swift */; };
 		0341B1A02EB8383000B22C50 /* ZoomableViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0341B19F2EB8382E00B22C50 /* ZoomableViewTests.swift */; };
-		0341B1A32EB8500000B22C42 /* TransitionVMTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0341B1A22EB8500000B22C42 /* TransitionVMTests.swift */; };
 		0341B1A12EB8500000B22C42 /* MockGraphRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0341B1A02EB8500000B22C42 /* MockGraphRepository.swift */; };
+		0341B1A32EB8500000B22C42 /* TransitionVMTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0341B1A22EB8500000B22C42 /* TransitionVMTests.swift */; };
 		034856AB2D40AB7000223C1A /* Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 034856AA2D40AB3500223C1A /* Tests.swift */; };
 		034856AD2D40C19B00223C1A /* PreventSleeping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 034856AC2D40C19800223C1A /* PreventSleeping.swift */; };
 		035450022969D74100B5AAF6 /* FileSelectorScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035450012969D74100B5AAF6 /* FileSelectorScreen.swift */; };
@@ -98,6 +98,8 @@
 		03DFE0B02A642F2900370692 /* Geometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03DFE0AF2A642F2900370692 /* Geometry.swift */; };
 		03E36F3B2D46F32800496D7F /* FlowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E36F3A2D46F32600496D7F /* FlowLayout.swift */; };
 		03EB93042A62158E0014BBF8 /* ZoomableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03EB93032A62158E0014BBF8 /* ZoomableView.swift */; };
+		03F3839030890000000000A4 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A2 /* SyncService */; };
+		03F3839030890000000000A5 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A3 /* GraphStore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -115,7 +117,26 @@
 			remoteGlobalIDString = 031367DE2713FCF200E69F83;
 			remoteInfo = Nodal;
 		};
+		03F3839030890000000000A6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 031367D72713FCF200E69F83 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 03F3837130889A4900DBCBA9;
+			remoteInfo = "graph-syncd";
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		03F3837030889A4900DBCBA9 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = /usr/share/man/man1/;
+			dstSubfolderSpec = 0;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 1;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		0300B6C32D275D8400316337 /* ImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageView.swift; sourceTree = "<group>"; };
@@ -148,8 +169,8 @@
 		0339C23D29010DA000345CB1 /* TransitionCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitionCell.swift; sourceTree = "<group>"; };
 		0341B1912EB8382E00B22C42 /* GeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryTests.swift; sourceTree = "<group>"; };
 		0341B19F2EB8382E00B22C50 /* ZoomableViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomableViewTests.swift; sourceTree = "<group>"; };
-		0341B1A22EB8500000B22C42 /* TransitionVMTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitionVMTests.swift; sourceTree = "<group>"; };
 		0341B1A02EB8500000B22C42 /* MockGraphRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockGraphRepository.swift; sourceTree = "<group>"; };
+		0341B1A22EB8500000B22C42 /* TransitionVMTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitionVMTests.swift; sourceTree = "<group>"; };
 		034856AA2D40AB3500223C1A /* Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests.swift; sourceTree = "<group>"; };
 		034856AC2D40C19800223C1A /* PreventSleeping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreventSleeping.swift; sourceTree = "<group>"; };
 		035450012969D74100B5AAF6 /* FileSelectorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSelectorScreen.swift; sourceTree = "<group>"; };
@@ -199,7 +220,14 @@
 		03DFE0AF2A642F2900370692 /* Geometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geometry.swift; sourceTree = "<group>"; };
 		03E36F3A2D46F32600496D7F /* FlowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowLayout.swift; sourceTree = "<group>"; };
 		03EB93032A62158E0014BBF8 /* ZoomableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomableView.swift; sourceTree = "<group>"; };
+		03F3837230889A4900DBCBA9 /* graph-syncd */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "graph-syncd"; sourceTree = BUILT_PRODUCTS_DIR; };
+		03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "graph-syncdTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		03F3837330889A4900DBCBA9 /* graph-syncd */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "graph-syncd"; sourceTree = "<group>"; };
+		03F3837E30889A6B00DBCBA9 /* graph-syncdTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "graph-syncdTests"; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		031367DC2713FCF200E69F83 /* Frameworks */ = {
@@ -223,6 +251,22 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		03F3836F30889A4900DBCBA9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				03F3839030890000000000A4 /* SyncService in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		03F3837A30889A6B00DBCBA9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				03F3839030890000000000A5 /* GraphStore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -285,6 +329,8 @@
 				031367E12713FCF200E69F83 /* Nodal */,
 				031367F52713FCF400E69F83 /* NodalTests */,
 				031368002713FCF400E69F83 /* NodalUITests */,
+				03F3837330889A4900DBCBA9 /* graph-syncd */,
+				03F3837E30889A6B00DBCBA9 /* graph-syncdTests */,
 				031367E02713FCF200E69F83 /* Products */,
 				03A32F922A89684F00C6A30B /* Frameworks */,
 			);
@@ -296,6 +342,8 @@
 				031367DF2713FCF200E69F83 /* Nodal.app */,
 				031367F22713FCF400E69F83 /* NodalTests.xctest */,
 				031367FD2713FCF400E69F83 /* NodalUITests.xctest */,
+				03F3837230889A4900DBCBA9 /* graph-syncd */,
+				03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -537,6 +585,53 @@
 			productReference = 031367FD2713FCF400E69F83 /* NodalUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		03F3837130889A4900DBCBA9 /* graph-syncd */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 03F3837830889A4900DBCBA9 /* Build configuration list for PBXNativeTarget "graph-syncd" */;
+			buildPhases = (
+				03F3836E30889A4900DBCBA9 /* Sources */,
+				03F3836F30889A4900DBCBA9 /* Frameworks */,
+				03F3837030889A4900DBCBA9 /* CopyFiles */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				03F3837330889A4900DBCBA9 /* graph-syncd */,
+			);
+			name = "graph-syncd";
+			packageProductDependencies = (
+				03F3839030890000000000A2 /* SyncService */,
+			);
+			productName = "graph-syncd";
+			productReference = 03F3837230889A4900DBCBA9 /* graph-syncd */;
+			productType = "com.apple.product-type.tool";
+		};
+		03F3837C30889A6B00DBCBA9 /* graph-syncdTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 03F3838130889A6B00DBCBA9 /* Build configuration list for PBXNativeTarget "graph-syncdTests" */;
+			buildPhases = (
+				03F3837930889A6B00DBCBA9 /* Sources */,
+				03F3837A30889A6B00DBCBA9 /* Frameworks */,
+				03F3837B30889A6B00DBCBA9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				03F3839030890000000000A7 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				03F3837E30889A6B00DBCBA9 /* graph-syncdTests */,
+			);
+			name = "graph-syncdTests";
+			packageProductDependencies = (
+				03F3839030890000000000A3 /* GraphStore */,
+			);
+			productName = "graph-syncdTests";
+			productReference = 03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -544,7 +639,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastSwiftUpdateCheck = 1250;
+				LastSwiftUpdateCheck = 2700;
 				LastUpgradeCheck = 2600;
 				TargetAttributes = {
 					031367DE2713FCF200E69F83 = {
@@ -560,6 +655,12 @@
 					};
 					037869C22A5655FB00FEE005 = {
 						CreatedOnToolsVersion = 14.3.1;
+					};
+					03F3837130889A4900DBCBA9 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					03F3837C30889A6B00DBCBA9 = {
+						CreatedOnToolsVersion = 27.0;
 					};
 				};
 			};
@@ -578,6 +679,7 @@
 				03ABF77C2CD6CAA200738F76 /* XCRemoteSwiftPackageReference "swift-collections" */,
 				03ABF77D2CD6CAB800738F76 /* XCRemoteSwiftPackageReference "swift-async-algorithms" */,
 				03ABF7972CD72CB900738F76 /* XCRemoteSwiftPackageReference "Semaphore" */,
+				03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */,
 			);
 			productRefGroup = 031367E02713FCF200E69F83 /* Products */;
 			projectDirPath = "";
@@ -587,6 +689,8 @@
 				031367F12713FCF400E69F83 /* NodalTests */,
 				031367FC2713FCF400E69F83 /* NodalUITests */,
 				037869C22A5655FB00FEE005 /* Periphery */,
+				03F3837130889A4900DBCBA9 /* graph-syncd */,
+				03F3837C30889A6B00DBCBA9 /* graph-syncdTests */,
 			);
 		};
 /* End PBXProject section */
@@ -609,6 +713,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		031367FB2713FCF400E69F83 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		03F3837B30889A6B00DBCBA9 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -732,6 +843,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		03F3836E30889A4900DBCBA9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		03F3837930889A6B00DBCBA9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -744,6 +869,11 @@
 			isa = PBXTargetDependency;
 			target = 031367DE2713FCF200E69F83 /* Nodal */;
 			targetProxy = 031367FE2713FCF400E69F83 /* PBXContainerItemProxy */;
+		};
+		03F3839030890000000000A7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 03F3837130889A4900DBCBA9 /* graph-syncd */;
+			targetProxy = 03F3839030890000000000A6 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1028,6 +1158,92 @@
 			};
 			name = Release;
 		};
+		03F3837630889A4900DBCBA9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = YJTZ9H869C;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.lehmacdj.graph-syncd";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		03F3837730889A4900DBCBA9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = YJTZ9H869C;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.lehmacdj.graph-syncd";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		03F3838230889A6B00DBCBA9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YJTZ9H869C;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.lehmacdj.graph-syncdTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		03F3838330889A6B00DBCBA9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YJTZ9H869C;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.lehmacdj.graph-syncdTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1076,7 +1292,32 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		03F3837830889A4900DBCBA9 /* Build configuration list for PBXNativeTarget "graph-syncd" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				03F3837630889A4900DBCBA9 /* Debug */,
+				03F3837730889A4900DBCBA9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		03F3838130889A6B00DBCBA9 /* Build configuration list for PBXNativeTarget "graph-syncdTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				03F3838230889A6B00DBCBA9 /* Debug */,
+				03F3838330889A6B00DBCBA9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = GraphKit;
+		};
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		03A32F912A89683900C6A30B /* XCRemoteSwiftPackageReference "swiftui-async-button" */ = {
@@ -1136,6 +1377,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 03ABF77D2CD6CAB800738F76 /* XCRemoteSwiftPackageReference "swift-async-algorithms" */;
 			productName = AsyncAlgorithms;
+		};
+		03F3839030890000000000A2 /* SyncService */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
+			productName = SyncService;
+		};
+		03F3839030890000000000A3 /* GraphStore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
+			productName = GraphStore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
