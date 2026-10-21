@@ -627,6 +627,24 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(want.error?.contains("lost before") == true)
     }
 
+    /// Only absence or a hash mismatch means a blob was lost: a blob that
+    /// can't be read for another reason fails the upload, which is retried.
+    @Test func anUnreadableBlobFailsTheUpload() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.setData(Data("unreadable".utf8), for: nid("n"))
+        let ref = try #require(try await a.store.data(of: nid("n")))
+        let path = a.store.blobs.url(for: ref.hash).path
+        #expect(chmod(path, 0) == 0)
+        await #expect(throws: GraphStoreError.self) { try await a.engine.flush() }
+        #expect(await remote.segmentKeys().isEmpty)
+        #expect(try await a.engine.status().notices.isEmpty)
+        #expect(chmod(path, 0o644) == 0)
+        try await a.engine.flush()
+        #expect(await remote.segmentKeys().count == 1)
+        #expect(await remote.blobKeys().count == 1)
+    }
+
     @Test func damagedBlobsAreNotUploaded() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]

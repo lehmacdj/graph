@@ -718,12 +718,16 @@ public actor SyncEngine {
 
     /// Uploads a blob unless object storage has it, verifying its hash
     /// first. A blob missing both here (or damaged) and remotely is recorded
-    /// as an error, and the upload goes on without it.
+    /// as an error, and the upload goes on without it. Any other failure to
+    /// read it fails the upload, which is retried.
     private func ensureUploaded(_ hash: BlobHash) async throws {
         if remoteBlobs.contains(hash) { return }
         let key = layout.blobKey(hash)
         if try await remote.head(key) == nil {
-            guard let content = try? store.blobs.read(hash, verify: true) else {
+            let content: Data
+            do {
+                content = try store.blobs.read(hash, verify: true)
+            } catch .blobNotFound, .blobHashMismatch {
                 await notice(.dataLost, SyncEngineError.blobUnavailable(hash))
                 return
             }
