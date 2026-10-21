@@ -27,18 +27,29 @@ n3 = smallNID 3
 type OnSQLite =
   [GraphMetadataEditing, GraphDataEditing, RawGraph, Error UserError, IOE]
 
--- | Run an action as one transaction of the graph
+-- | Run an action as one transaction of the graph that may write
 runOnSQLiteEither :: SQLiteGraph -> Eff OnSQLite a -> IO (Either UserError a)
-runOnSQLiteEither g action = do
+runOnSQLiteEither g = runWithAccess g Writing
+
+runOnSQLite :: SQLiteGraph -> Eff OnSQLite a -> IO a
+runOnSQLite g = runOnSQLiteEither g >=> either (fail . show) pure
+
+-- | Run an action as one transaction of the graph that only reads
+readOnSQLiteEither :: SQLiteGraph -> Eff OnSQLite a -> IO (Either UserError a)
+readOnSQLiteEither g = runWithAccess g Reading
+
+readOnSQLite :: SQLiteGraph -> Eff OnSQLite a -> IO a
+readOnSQLite g = readOnSQLiteEither g >=> either (fail . show) pure
+
+runWithAccess ::
+  SQLiteGraph -> Access -> Eff OnSQLite a -> IO (Either UserError a)
+runWithAccess g access action = do
   writes <- newGraphWrites
   runEff
     . runErrorNoCallStack @UserError
     . runRawGraphWith (pure g.directory) (SQLiteStore g) writes
     . retryingForBlobs g
-    $ runGraphEditingSQLite g Writing action
-
-runOnSQLite :: SQLiteGraph -> Eff OnSQLite a -> IO a
-runOnSQLite g = runOnSQLiteEither g >=> either (fail . show) pure
+    $ runGraphEditingSQLite g access action
 
 -- | Run an action with a new SQLite graph open
 withGraph :: (SQLiteGraph -> IO a) -> IO a
@@ -292,19 +303,25 @@ spec_runGraphEditingSQLite = do
           g.connection
           "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
           []
-      runOnSQLite g (listNodes @Text) `shouldReturn` singletonSet nilNID
+      readOnSQLite g (listNodes @Text) `shouldReturn` singletonSet nilNID
+      let refusal =
+            Left
+              ( "the graph is being rebuilt from the remote; try again shortly"
+                  <> " (graph-in-maintenance: rebuilding)"
+              )
       result <- runOnSQLiteEither g (touchNode @Text n1)
-      left show (void result)
-        `shouldBe` Left
-          ( "the graph is being rebuilt from the remote; try again shortly"
-              <> " (graph-in-maintenance: rebuilding)"
-          )
+      left show (void result) `shouldBe` refusal
+      -- every transaction that may write is refused when it begins, also
+      -- one that changes nothing
+      unchanged <- runOnSQLiteEither g (touchNode @Text nilNID)
+      left show (void unchanged) `shouldBe` refusal
   it "refuses to write once another program has made the schema newer" $
     withGraph \g -> do
       executeScript g.connection "PRAGMA user_version = 2"
-      result <- runOnSQLiteEither g (touchNode @Text n1)
-      left show (void result)
-        `shouldSatisfy` either ("(newer-database)" `isInfixOf`) (const False)
+      for_ [n1, nilNID] \n -> do
+        result <- runOnSQLiteEither g (touchNode @Text n)
+        left show (void result)
+          `shouldSatisfy` either ("(newer-database)" `isInfixOf`) (const False)
   it "lets a writer wait for another one" $ withEmptySQLiteGraph \dir ->
     withSQLiteGraph False dir \one -> withSQLiteGraph False dir \other -> do
       started <- newEmptyMVar

@@ -71,6 +71,9 @@ import Models.PathPattern.Match
 import Models.PathPattern.Suggest (renderSurfacePath)
 import MyPrelude
 import System.Console.Terminal.Size qualified as Terminal
+import System.Directory (createDirectoryIfMissing)
+import System.Environment.XDG.BaseDir (getUserDataDir)
+import System.IO (openBinaryTempFile)
 import Utils.Parsing.Common (showSpan)
 import Utils.Prettyprinter qualified as PP
 import Utils.Singleton
@@ -371,9 +374,12 @@ expandDirectivesAs plus p0 = do
 
 -- | Edit the graph as one transaction: the edits are written to the graph
 -- when the action finishes, and not at all if it fails. On a SQLite graph
+-- it is refused at once, also if it would change nothing, while the graph
+-- can't be written (the sync service maintains it, or its schema is newer);
 -- what the action prints is printed once the transaction has ended, and
 -- the action runs again from the start for data that the sync service had
--- to download ('inOneTransaction').
+-- to download ('inOneTransaction'). An action that only reads takes
+-- 'readingGraph' instead.
 editing ::
   (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, IOE, Error UserError] effs) =>
   Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
@@ -381,7 +387,8 @@ editing ::
 editing = transaction Writing
 
 -- | 'editing' for an action that only reads the graph: on a SQLite graph a
--- transaction that waits for no writer, and in which no change can be made
+-- transaction that waits for no writer, goes on while the graph can't be
+-- written, and in which no change can be made
 readingGraph ::
   (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, IOE, Error UserError] effs) =>
   Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
@@ -1231,10 +1238,15 @@ onNodeFiles command meaning action =
           <> " looks for can't occur"
 
 -- | @vi@ on a SQLite graph: the editor edits a copy of the node's data (a
--- blob, which never changes), in a file of its own, and what it saved there becomes the node's data when
--- it ends, also when it fails or is interrupted (as it would be in the
--- node's data file of a graph of node files). Removing the file removes the
--- data.
+-- blob, which never changes), in a file of its own, and what it saved
+-- there becomes the node's data when it ends, also when it fails or is
+-- interrupted (as it would be in the node's data file of a graph of node
+-- files). Removing the file removes the data. If the data can't be set
+-- (the sync service began to maintain the graph while the editor ran,
+-- say), what the editor saved is kept in @unsaved/@ in ge's data
+-- directory, and the error says where. (That the graph can be written at
+-- all is checked before the editor starts, by the transaction of @vi@
+-- that makes sure the node is there.)
 editingCopyOfData ::
   ( Members
       [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, IOE, Error UserError]
@@ -1250,14 +1262,39 @@ editingCopyOfData g n = do
     throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
   original <- readingGraph (getRawData n)
   withSystemTempDirectory "ge-vi" \dir -> do
-    let file = dir </> unpack (nidRepresentation n) <> ".data"
+    let name = unpack (nidRepresentation n) <> ".data"
+        file = dir </> name
     for_ original (writeFile file)
     let saveEdit = do
           edited <-
             liftIO $
               (Just <$> readFile file) `catch` \e ->
                 if isDoesNotExistError e then pure Nothing else throwIO e
-          when (edited /= original) $ editing (setRawData n edited)
+          when (edited /= original) do
+            -- what fails other than with a user error (an interrupt) is
+            -- passed on, with the note printed before it
+            result <-
+              tryError @UserError (editing (setRawData n edited))
+                `withException` \(_ :: SomeException) ->
+                  keepEdit edited >>= warn
+            either (\(_, e) -> keepEdit edited >>= throwError . (e <>)) pure result
+        keepEdit = \case
+          Nothing ->
+            pure . OtherError $
+              "Note: the data of "
+                <> tshow n
+                <> " was not deleted, although the editor removed its file"
+          Just edited -> liftIO do
+            unsaved <- (</> "unsaved") <$> getUserDataDir "ge"
+            createDirectoryIfMissing True unsaved
+            (kept, h) <- openBinaryTempFile unsaved name
+            hPut h edited `finally` hClose h
+            pure . OtherError $
+              "Note: what the editor saved was not made the data of "
+                <> tshow n
+                <> "; it is kept in "
+                <> pack kept
+                <> " (vi-edit-kept)"
     invokeEditor [file] `finally` saveEdit
 
 -- | Whether an error is how @fsck@ or @fix@ says that it found or left
@@ -1281,7 +1318,7 @@ runCommand' open = \case
     p <- expandDirectives p0
     nid <- currentLocation
     let err = singleErr "cd"
-    nid' <- editing do
+    nid' <- readingGraph do
       target <- the' err =<< Paths.queryTargets nid p
       -- every later command would start from a node that isn't there; an
       -- edge can only lead to one in a damaged graph
@@ -1304,7 +1341,7 @@ runCommand' open = \case
       let p0 = mergeArgumentPath arg
           name = "argument " ++ tshow i ++ " of mg (" ++ tshow p0 ++ ")"
       p <- expandDirectives p0
-      nids <- editing (Paths.queryTargets nid p)
+      nids <- readingGraph (Paths.queryTargets nid p)
       when (null nids) . throwError . OtherError $
         name
           ++ " needs a path that resolves to at least one node\n"
@@ -1372,7 +1409,7 @@ runCommand' open = \case
   At p0 c -> do
     p <- expandDirectives p0
     nid <- currentLocation
-    locations <- editing (Paths.queryTargets nid p)
+    locations <- readingGraph (Paths.queryTargets nid p)
     -- A command run at a node that has no file would mostly do nothing and
     -- say nothing. Only whether there is anything under the file's name is
     -- looked at (what is there may not be usable as a node, which the command
@@ -1388,7 +1425,7 @@ runCommand' open = \case
       -- the path is resolved once more for the edges that led to them; this
       -- only happens on a damaged graph
       lastEdges <-
-        editing $
+        readingGraph $
           foldMap (fold . routeLastEdges) <$> Paths.resolveCommandQuery nid p
       throwError (targetsWithoutFile missing' lastEdges)
     -- c's directives are expanded per target, relative to that target,
@@ -1459,7 +1496,7 @@ runCommand' open = \case
         forM_ ambiguities $ \amb -> deleteEdge (Edge nid t amb)
         forM_ renamed \e -> unlessM (edgeExists e) (insertEdge e)
   ShowImage -> do
-    n <- editing $ subsumeUserError @Missing (currentNode @Text)
+    n <- readingGraph $ subsumeUserError @Missing (currentNode @Text)
     forM_ n.rawData $ subsumeUserError @Missing . displayImage . fromStrict
   -- it probably would make sense to factor these commands out into separate
   -- layers of commands that can be handled at different levels
@@ -1473,7 +1510,7 @@ runCommand' open = \case
   Debug -> do
     echo "current node:"
     currentLocation
-      >>= editing . subsumeUserError @Missing . getNodeSem @Text
+      >>= readingGraph . subsumeUserError @Missing . getNodeSem @Text
       >>= echo . unpack . nshowWith (\x -> x {showAugmentation = Nothing})
     echo "history:"
     get @History >>= echo . show

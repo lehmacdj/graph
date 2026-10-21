@@ -61,6 +61,7 @@ import System.Directory
 import System.Environment (getEnvironment)
 import System.FilePath
 import System.FilePath.Glob
+import System.Posix.Files (setFileMode)
 import System.Posix.Signals (sigKILL, signalProcessGroup)
 import System.Process.Typed
 import Test.Tasty.Golden
@@ -1605,6 +1606,53 @@ spec_sqliteGraph = do
     (code, _, _) <- editing "sh -c 'echo again > $0; exit 1'"
     code `shouldBe` 1
     snd <$> dataOfA `shouldReturn` "again\n"
+  it "keeps what the editor saved when vi can't set it, and says where" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          dataHome = scratch </> "data"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+      _ <- runGe dir ["-e", "at a vi"] ""
+      -- the sync service begins to rebuild the graph while the editor runs
+      let editor = scratch </> "editor"
+      writeFile editor . encodeUtf8 . unlines $
+        [ "#!/bin/sh" :: Text,
+          "echo edited > \"$1\"",
+          "sqlite3 '" <> pack (dir </> "graph.sqlite3") <> "' \\",
+          "  \"UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'\""
+        ]
+      setFileMode editor 0o755
+      (code, out, err) <-
+        runGeWith
+          [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)]
+          dir
+          ["-e", "at a vi"]
+          ""
+      (code, out) `shouldBe` (1, "")
+      kept <- listDirectory (dataHome </> "ge" </> "unsaved")
+      [file] <- pure kept
+      readFile (dataHome </> "ge" </> "unsaved" </> file)
+        `shouldReturn` ("edited\n" :: ByteString)
+      decodeUtf8 err
+        `shouldSatisfy` ( ( "(graph-in-maintenance: rebuilding)\nNote: what the"
+                              <> " editor saved was not made the data of @" ::
+                              Text
+                          )
+                            `isInfixOf`
+                        )
+      decodeUtf8 err
+        `shouldSatisfy` ( ( "; it is kept in "
+                              <> pack (dataHome </> "ge" </> "unsaved" </> file)
+                              <> " (vi-edit-kept)"
+                          )
+                            `isInfixOf`
+                        )
+      -- and doesn't start the editor while the graph can't be written
+      (code', _, err') <-
+        runGeWith [("EDITOR", "sh -c 'echo ran > " <> (scratch </> "ran") <> "'")] dir ["-e", "at a vi"] ""
+      code' `shouldBe` 1
+      decodeUtf8 err'
+        `shouldSatisfy` (("(graph-in-maintenance: rebuilding)" :: Text) `isInfixOf`)
+      doesPathExist (scratch </> "ran") `shouldReturn` False
 
 -- | What only a synced SQLite graph does (docs/storage-sync.md), run
 -- through @ge@

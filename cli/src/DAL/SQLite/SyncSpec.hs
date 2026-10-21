@@ -10,6 +10,7 @@ import DAL.Interpreters.SQLiteGraphEditingSpec
     n1,
     n2,
     n3,
+    readOnSQLiteEither,
     runOnSQLite,
     runOnSQLiteEither,
     withGraph,
@@ -158,6 +159,19 @@ spec_enableSync = do
           <$> metaInteger g.connection "hlc_wall"
           <*> metaInteger g.connection "hlc_counter"
       Just clock `shouldBe` (lastMay ops <&> (.hlc))
+  it "is refused while the database is maintained, also for an empty graph" $
+    withGraph \g -> do
+      execute
+        g.connection
+        "UPDATE meta SET value = 'migrating' WHERE key = 'maintenance'"
+        []
+      result <- try (enableSync g)
+      left show (void result :: Either UserError ())
+        `shouldBe` Left
+          ( "the graph is being changed by the sync service (migrating); try"
+              <> " again shortly (graph-in-maintenance: migrating)"
+          )
+      metaOf g "mode" `shouldReturn` SQLText "local"
   it "refuses a graph that is synced already" $ withSyncedGraph \g -> do
     result <- try (enableSync g)
     left show (void result :: Either UserError ())
@@ -414,6 +428,16 @@ spec_takeNewIdentity = do
         deviceOf g `shouldReturn` old
         marker <- currentCopyMarker dir
         metaOf g "copy_marker" `shouldReturn` SQLBlob marker
+  it "takes a marker that is NULL for none, as GraphKit does" $
+    withEmptySQLiteGraph \dir -> do
+      old <- withSQLiteGraph False dir \g -> do
+        execute g.connection "UPDATE meta SET value = NULL WHERE key = 'copy_marker'" []
+        deviceOf g
+      withSQLiteGraph False dir \g -> do
+        runOnSQLite g (touchNode @Text n1)
+        deviceOf g `shouldReturn` old
+        marker <- currentCopyMarker dir
+        metaOf g "copy_marker" `shouldReturn` SQLBlob marker
   it "fails a transaction whose identity can't be checked with a user error" $
     withEmptySQLiteGraph \dir -> do
       withSQLiteGraph False dir \g -> do
@@ -594,7 +618,9 @@ spec_fetchBlob = do
         g.connection
         "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
         []
-      result <- runOnSQLiteEither g (getRawData n1)
+      -- read in a transaction that only reads, which goes on during
+      -- maintenance: the want is what is refused
+      result <- readOnSQLiteEither g (getRawData n1)
       left show (void result)
         `shouldBe` Left
           ( "the graph is being rebuilt from the remote; try again shortly"

@@ -326,6 +326,17 @@ checkNoMaintenance :: Connection -> IO ()
 checkNoMaintenance conn =
   graphMaintenance conn >>= traverse_ (throwIO . inMaintenance)
 
+-- | What every transaction that may write checks first, after @BEGIN
+-- IMMEDIATE@ (docs/storage-sync.md, "Every write transaction checks the
+-- database first"): that the schema is not newer, that the mode is one this
+-- program knows, and that the sync engine doesn't maintain the database,
+-- since another process may have changed any of them since it was opened
+checkWritable :: Connection -> IO ()
+checkWritable conn = do
+  checkVersion conn
+  _ <- graphMode conn
+  checkNoMaintenance conn
+
 -- | Why a write is refused while the database is maintained
 inMaintenance :: Text -> UserError
 inMaintenance = \case
@@ -494,9 +505,11 @@ noChanges = Pending Nothing [] 0 Nothing [] mempty False
 -- action returns. One inside it is a savepoint, so that it changes nothing
 -- if it fails, and its actions are part of the outer one's operation. If
 -- the action fails, what it changed is rolled back. Other threads wait for
--- the transaction. A transaction that only reads can't change anything
--- ('recordAction' fails), and doesn't check the database's identity
--- ('ensureOwnIdentity'), which is only needed before a write.
+-- the transaction. An outermost one that may write is refused at once if
+-- the database can't be written ('checkWritable'), also in a dry run and
+-- also if it would change nothing, and checks the database's identity
+-- ('ensureOwnIdentity'). One that only reads checks neither, and can't
+-- change anything ('recordAction' fails).
 --
 -- What commits a change that wrote anything is given as the third
 -- argument (to count it among the changes to the graph). In a dry run, the
@@ -546,7 +559,9 @@ withTransaction g access committing action = do
           pure (result, described)
       liftIO $ traverse_ (say . describeAction) described
       pure result
-    checkIdentity tx = when (access == Writing) (ensureOwnIdentity tx)
+    checkIdentity tx = when (access == Writing) do
+      checkWritable conn
+      ensureOwnIdentity tx
     -- what a dry run would have changed
     finish tx = do
       p <- readIORef tx.pending
@@ -622,13 +637,11 @@ recordAction tx action = do
           actions = [],
           unknownKeys = mempty
         }
-    -- another process may have migrated the database, started to maintain
-    -- it, switched it to synced or given it a new identity since it was
-    -- opened
+    -- another process may have switched the database to synced or given it
+    -- a new identity since it was opened (what keeps it from being written
+    -- was checked when the transaction began: 'checkWritable')
     startOperation = do
-      checkVersion conn
       mode <- graphMode conn
-      checkNoMaintenance conn
       device <- ownDevice conn
       seqNumber <- metaInteger conn "next_seq"
       clock <- Hlc <$> metaInteger conn "hlc_wall" <*> metaInteger conn "hlc_counter"
@@ -710,32 +723,31 @@ advanceOwnVersion conn device seqNumber = do
 -- | Before the first transaction of the program writes anything, make sure
 -- that the database is not a copy of another one, whose operations would
 -- otherwise be written under the same device and seqs. Nothing is checked
--- in a dry run, which writes nothing, or while the database can't be
--- written (a newer schema, or maintenance), which its operations then say.
+-- in a dry run, which writes nothing. (A transaction that may write gets
+-- here only if the database can be written: not while it is maintained.)
 ensureOwnIdentity :: Transaction -> IO ()
 ensureOwnIdentity tx = do
   checked <- readIORef g.identityChecked
-  unless (checked || g.dryRun) $ whenM canWrite do
+  unless (checked || g.dryRun) do
     stored <-
       query conn "SELECT value FROM meta WHERE key = 'copy_marker'" []
     marker <- currentCopyMarker g.directory
     case stored of
-      [[SQLBlob bytes]] | bytes == marker -> writeIORef g.identityChecked True
-      -- made before databases had a marker: it records the current one
-      [] -> do
+      [[SQLBlob bytes]]
+        | bytes == marker -> writeIORef g.identityChecked True
+        | otherwise -> do
+            -- checked again by the next transaction, after this one
+            -- committed
+            takeNewIdentity conn marker
+            modifyIORef' tx.pending \p -> p {changedOtherwise = True}
+      -- made before databases had a marker (no row, or one that holds no
+      -- marker): it records the current one, as GraphKit does
+      _ -> do
         setMetaValue conn "copy_marker" (SQLBlob marker)
         writeIORef g.identityChecked True
-      _ -> do
-        -- checked again by the next transaction, after this one committed
-        takeNewIdentity conn marker
-        modifyIORef' tx.pending \p -> p {changedOtherwise = True}
   where
     g = tx.graph
     conn = g.connection
-    canWrite = do
-      version <- query conn "PRAGMA user_version" []
-      maintenance <- graphMaintenance conn
-      pure (version == [[SQLInteger schemaVersion]] && isNothing maintenance)
 
 -- | Give the database a new device id, and record the given copy marker
 -- (docs/storage-sync.md, "Taking a new identity"), in the transaction in
@@ -861,7 +873,7 @@ withEngineRequest g request = do
           void (executeScript conn "ROLLBACK")
             `catch` \(_ :: SQLError) -> pure ()
     result <-
-      restore (checkVersion conn >> checkNoMaintenance conn >> request conn)
+      restore (checkWritable conn >> request conn)
         `onException` rollBack
     executeScript conn "COMMIT" `onException` rollBack
     pure result
