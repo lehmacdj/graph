@@ -63,7 +63,7 @@ not undone (section 6).
 | `rmnf [--dry-run] p` | `p` | `\|` | deletes the target nodes (2.3) |
 | `mv p q`, `cp p q` | `p` an edge path, `q` one node | `\|` | moves or copies the selected edge under `q` (3) |
 | `rn [--all-parents] p q`, `cl`/`clone`/`alias [--all-parents] p q` | `p` an edge path, `q` a destination | `\|` | renames or clones the selected edge (3) |
-| `tag [--max-repairs N] p q`, `t …` | `p` constructed, `q` one node | `++` in `p`, `\|` in `q` | links every end of `p`'s first match to `q`'s target with an empty label (4.6) |
+| `tag [--max-repairs N] p q`, `t …` | `p` constructed, `q` one node | `++` in `p`, `\|` in `q` | `mk p/""/@T` for `q`'s target `T` (4.6) |
 | `at p cmd` | `p`; `cmd` has paths of its own | `\|` | runs `cmd` at each target (2.4) |
 | `mg [--keep] p1 [--keep] p2 …` | each at least one node; a `--keep` one exactly one | `\|` | merges every node they reach (2.5) |
 | `%targets(p)` in any path | `p`, a query of its own | `\|`, whatever surrounds it, unless an `%override({plus = …}, …)` is written inside `p` | the nodes `p` reaches, as a union (2.6) |
@@ -1370,22 +1370,7 @@ mk has no --allow-orphans any more: every node that mk creates is connected to
 
 ### 4.6 `tag`
 
-`tag p q` (or `t p q`) constructs `p` like `mk` (with `+` as `++`,
-taking `--max-repairs N` before `p` as `mk` does, 5.2, and with the
-same refusals, 4.8, and the same error for a written node that does
-not exist, each saying `tag` where `mk`'s says `mk`), then links the
-end of every walk of one match of `p` to the one target of `q` with an
-edge labelled `""`. Which match: the matches of all the alternatives
-of `p` are put in one order, by the nodes and labels along their
-walks ([path-route-ir.md](path-route-ir.md#4-resolution), "Order"),
-and `tag` takes the first. That order depends on the graph, not on how
-a union is written: `tag (b | a) t` below links the `a` end. Other
-matches are not linked. `q` must reach exactly one node (none or several is an
-error, section 2). `#t` is `@<tags>/t`, so `tag #todo a/b` tags the
-target of `a/b` with `todo`, creating the tag node if needed. An
-ambiguous `p` is listed with `use: tag … @N` lines (4.3). `tag` does
-not say how much it created. The target and the nodes `p` created get
-the same timestamp.
+`tag p q` (or `t p q`) is `mk p/""/@T`, where `T` is the one node that `q` reaches (none or several is an error, section 2): it creates what is missing for `p` followed by an edge labelled `""` into `T` to hold. It reads `+` in `p` as `++`, takes `--max-repairs N` before `p` as `mk` does (5.2), estimates the size of `p` as typed (4.8), and refuses and fails as `mk` does (4.8, and for a written node that does not exist, 4.5), each message saying `tag` where `mk`'s says `mk`. So when some match of `p` already has every end linked to `T`, `tag` changes nothing. Otherwise it does not choose: when `p` matches in several ways, or matches one way but could also be created another way (with `0 -a-> 1`, `0 -a-> 3` and `1 -x-> 8`, `tag a/x t` could link `8` or create an `x` edge from `3`), or has a way that creates what another creates and more (4.2 leaves that way out for `mk p`, but with the `""` edges of each, neither contains the other, so `tag (a/b ++ a/b/c) t` asks), nothing is changed and the ways are listed as `mk`'s are (4.3), each with the `""` edges it creates and a `use: tag … @T` line. `#t` is `@<tags>/t`, so `tag #todo a/b` tags the target of `a/b` with `todo`, creating the tag node if needed. `tag` does not say how much it created. When it creates something, the target and the nodes it created get the same timestamp; when it changes nothing, no timestamp is added. If `T` has no node file, the edge into it is not written ([damaged-graphs.md](damaged-graphs.md)).
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2
@@ -1399,20 +1384,33 @@ $ tag #todo *
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 2, 0 -t-> 9, 0 -a-> 3
-$ tag (a & b) t
-+ 1 -""-> 9
-+ 2 -""-> 9
 $ tag (b | a) t
+This path can be created in 3 ways; nothing was changed. To choose one, write
+    @N after a step for the node it should go to, or !{@N} for nodes it should
+    not, or keep one side of a +.
+  1. @0 -"a"-> @1 -""-> @9
+    creates: @1 -""-> @9
+    use: tag a/@1 @9
+  2. @0 -"a"-> @3 -""-> @9
+    creates: @3 -""-> @9
+    use: tag a/@3 @9
+  3. @0 -"b"-> @2 -""-> @9
+    creates: @2 -""-> @9
+    use: tag b @9
+$ tag b t
++ 2 -""-> 9
+$ tag b t
+$ tag a/@1 t
 + 1 -""-> 9
 $ tag a/x t
 This path can be created in 2 ways; nothing was changed. To choose one, write
     @N after a step for the node it should go to, or !{@N} for nodes it should
     not, or keep one side of a +.
-  1. @0 -"a"-> @1 -"x"-> new1
-    creates: @1 -"x"-> new1
+  1. @0 -"a"-> @1 -"x"-> new1 -""-> @9
+    creates: @1 -"x"-> new1, new1 -""-> @9
     use: tag a/@1/x @9
-  2. @0 -"a"-> @3 -"x"-> new1
-    creates: @3 -"x"-> new1
+  2. @0 -"a"-> @3 -"x"-> new1 -""-> @9
+    creates: @3 -"x"-> new1, new1 -""-> @9
     use: tag a/@3/x @9
 $ tag a/@7 t
 This path needs @7, which does not exist, and a node with a written id is

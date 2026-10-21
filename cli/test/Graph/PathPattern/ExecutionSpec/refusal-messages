@@ -229,3 +229,9 @@ This path needs @000000000007, which does not exist, and a node with a written i
 $ tag (* & a)/@ @0
 The step `*` has no label and meets `a` at a node that is not written, and tag does not use a step without a label to choose such a node. If it means the same edge as another step into the node, leave it out; otherwise write its label, or write the node where the steps meet (/@N). Nothing was changed. (WildcardJoin)
 
+$ tag */(a & b) @0
+The step `*` is written once, but the product rule copies it into 2 walks, so one alternative of this path has 2 * or regex steps, and tag builds a path with at most one. If the walks are to go on from one edge of it, write a join after it: */@/(a & b). Otherwise write the labels you mean. Nothing was changed. (SeveralWildcards)
+
+$ tag i/(!{@1} & f) @0
+The step `i` is written once, but the product rule copies it into 2 walks, and its copies `i/!{@000000000001}` and `i` could each follow an edge that another of them creates, so tag has no order to take them in. If the walks are to go on from one edge of it, write a join after it: i/@/(!{@000000000001} & f). Otherwise write the node it should go to after it (/@N), or create the walks with separate commands. Nothing was changed. (CircularSuppliers)
+

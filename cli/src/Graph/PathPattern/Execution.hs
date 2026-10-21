@@ -96,11 +96,27 @@ type Constructing r =
     Error UserError :> r
   )
 
--- | Work out what a path creates, changing nothing. A path of a refused
--- shape is refused first, whatever the graph holds. If steps have several
+-- | A command that builds a path made from the path that was typed.
+data Construction = Construction
+  { -- | for what is said
+    name :: Text,
+    -- | the path that is built from the path that was typed
+    build :: P.Path -> P.Path,
+    -- | the path that was typed, from a path that is built (or from one
+    -- that chooses some of its possibilities, or one that a refusal
+    -- suggests), if it is there
+    typed :: P.Path -> Maybe P.Path,
+    -- | the path that was typed as the command's arguments
+    arguments :: P.Path -> Text
+  }
+
+-- | Work out what the path that the command builds from the path typed
+-- (the last argument) creates, changing nothing. A path of a refused
+-- shape is refused first, whatever the graph holds; the size of a path is
+-- estimated from the path typed. If steps have several
 -- edges to follow, the error lists the possibilities, each with the command
--- that creates just it (from the second argument), where one can be
--- written. The first argument is the command's name, for what is said.
+-- that creates just it, where one can be written: at the prompt's location
+-- (the third argument), with @at@ when the path is built from another node.
 -- Also returns a note for each side of a union that was left out because
 -- it needs a written node that does not exist. The path, and each line
 -- listed, is walked within the limit of the command's option
@@ -109,16 +125,17 @@ type Constructing r =
 -- walked as it would be when it is typed.
 planConstruction ::
   (PathReading r, Error UserError :> r) =>
-  Text ->
+  Construction ->
   MaxRepairs ->
-  AsTyped ->
-  (P.Path -> Text) ->
   NID ->
+  NID ->
+  AsTyped ->
   P.Path ->
   Eff r (Maybe Residual, [Text])
-planConstruction name maxRepairs asTyped command cur p = do
+planConstruction construction maxRepairs prompt cur asTyped typedPath = do
   -- before the path is compiled, and before the graph is looked at
-  for_ (checkExpansion p) (throwError . OtherError . renderRefusal name asTyped cur p)
+  for_ (checkExpansion typedPath) $
+    throwError . OtherError . renderRefusal name Just asTyped cur typedPath
   -- Nothing is written while the path and the listed lines are walked, so
   -- each node is read once.
   (leftOut, result, lines') <- flip S.evalStateT mempty do
@@ -130,19 +147,25 @@ planConstruction name maxRepairs asTyped command cur p = do
           take shownPossibilities (toList rs)
       _ -> pure []
     pure (leftOut, result, lines')
-  let notes = leftOutNotes name cur p leftOut
+  let notes = leftOutNotes construction cur p leftOut
   residuation <- case result of
     Right residuation -> pure residuation
     -- this error names the nodes itself
-    Left e@(MissingNodes _) -> failing [] (renderResidualError name asTyped cur p e)
-    Left e -> failing notes (renderResidualError name asTyped cur p e)
+    Left e@(MissingNodes _) -> failing [] (renderResidualError construction asTyped cur p e)
+    Left e -> failing notes (renderResidualError construction asTyped cur p e)
   case chooseRepair residuation of
     NoChange -> pure (Nothing, notes)
     Impossible -> failing notes unsatisfiable
     Ambiguous rs ->
-      failing notes (renderChoiceError (map (fmap command) lines') rs)
+      failing notes (renderChoiceError (map (>>= command) lines') rs)
     Apply r -> pure (Just r, notes)
   where
+    name = construction.name
+    p = construction.build typedPath
+    command line =
+      construction.typed line <&> \q ->
+        atLocation prompt cur $
+          name <> " " <> renderMaxRepairs maxRepairs <> construction.arguments q
     limit = fromMaybe (P.AtMostRepairs defaultMaxRepairs) maxRepairs
     unsatisfiable =
       "This path cannot be constructed: each of its alternatives has a test "
@@ -168,14 +191,14 @@ failing notes message =
 
 -- | A note for each alternative that was not built because it needs a
 -- written node that does not exist, or the current node (the second
--- argument) when it no longer does: the path with the sides of its unions
--- that give the alternative, and the nodes.
-leftOutNotes :: Text -> NID -> P.Path -> [LeftOut] -> [Text]
-leftOutNotes name cur p leftOut =
+-- argument) when it no longer does: the path as typed with the sides of
+-- its unions that give the alternative, and the nodes.
+leftOutNotes :: Construction -> NID -> P.Path -> [LeftOut] -> [Text]
+leftOutNotes construction cur p leftOut =
   [ "Note: "
-      <> name
+      <> construction.name
       <> " left out "
-      <> maybe "one side of a union" (\side -> "`" <> renderSurfacePath side <> "`") (lookup l.alternative sides)
+      <> maybe "one side of a union" (\side -> "`" <> renderSurfacePath side <> "`") (lookup l.alternative sides >>= construction.typed)
       <> ", which needs "
       <> case (cur `elem` l.missing, filter (/= cur) (toList l.missing)) of
         (True, []) -> currentNode <> ": it no longer exists; cd to another node."
@@ -208,11 +231,11 @@ readOnce n =
       pure node
 
 -- | What a construction says when it fails: the arguments are the
--- command's name, what the path had as typed, the node it builds from and
--- the path as written.
-renderResidualError :: Text -> AsTyped -> NID -> P.Path -> ResidualError -> Text
-renderResidualError name asTyped cur p = \case
-  Refused refusal -> renderRefusal name asTyped cur p refusal
+-- command, what the path had as typed, the node it builds from and
+-- the path that it builds.
+renderResidualError :: Construction -> AsTyped -> NID -> P.Path -> ResidualError -> Text
+renderResidualError construction asTyped cur p = \case
+  Refused refusal -> renderRefusal construction.name construction.typed asTyped cur p refusal
   MissingNodes ns ->
     -- the current node is not written, and is not created either: it was
     -- deleted after it became the current node
@@ -221,7 +244,7 @@ renderResidualError name asTyped cur p = \case
         (True, []) ->
           currentNode
             <> ", which no longer exists: cd to another node to "
-            <> name
+            <> construction.name
             <> " from there."
         (True, written) ->
           currentNode
@@ -235,7 +258,7 @@ renderResidualError name asTyped cur p = \case
         intercalate ", " (map tshow written)
           <> (if length written > 1 then ", which do not exist" else ", which does not exist")
           <> ", and a node with a written id is never created: "
-          <> name
+          <> construction.name
           <> " gives every new node a new id."
   TooManyRepairs n ->
     "Working out what this path creates takes too long: its steps have "
@@ -247,7 +270,7 @@ renderResidualError name asTyped cur p = \case
       <> "changed. Write @N after a step for the node it should go to, or "
       <> "!{@N} for nodes it should not, so that fewer edges can be "
       <> "followed, or raise the limit by giving "
-      <> name
+      <> construction.name
       <> " the option --max-repairs N before the path, with N a larger "
       <> "number or unlimited. (TooManyRepairs)"
   UnsupportedLabel m _ _ (r :| []) ->
@@ -266,7 +289,7 @@ renderResidualError name asTyped cur p = \case
       <> " below), and even with one this path can be created in "
       <> tshow (length rs)
       <> " ways. "
-      <> name
+      <> construction.name
       <> " does not choose one that needs no label; nothing was "
       <> "changed. Give the edge a literal label, or write @N after a step "
       <> "for the node it should go to, or !{@N} for nodes it should not, or "
@@ -309,9 +332,11 @@ typedUnion asTyped place = not (any (`isPrefixOf` place) asTyped.targets)
 
 -- | Why a path of a refused shape is not built, with what clashes quoted
 -- as it was written, how to write what was probably meant, and the raw
--- code. The arguments are the command's name, what the path had as typed,
--- the node it builds from and the path as written. Nothing was looked at
--- but the path, so the refusal says nothing about the graph.
+-- code. The arguments are the command's name; the path that was typed, from
+-- a path that the command builds ('typed' of 'Construction'), for a
+-- rewrite to suggest; what the path had as typed; the node it builds from;
+-- and the path that it builds. Nothing was looked at but the path, so the
+-- refusal says nothing about the graph.
 --
 -- A step that the product rule copies is written once, though its
 -- alternative has a step for each copy: a message names it once (and
@@ -323,8 +348,9 @@ typedUnion asTyped place = not (any (`isPrefixOf` place) asTyped.targets)
 -- came the same way; moving the unions that were typed out, or keeping
 -- one side of each, only where the estimate is then within the limit (for
 -- every way to keep one).
-renderRefusal :: Text -> AsTyped -> NID -> P.Path -> Refusal -> Text
-renderRefusal name asTyped cur surface refusal =
+renderRefusal ::
+  Text -> (P.Path -> Maybe P.Path) -> AsTyped -> NID -> P.Path -> Refusal -> Text
+renderRefusal name typed asTyped cur surface refusal =
   body <> " Nothing was changed. (" <> refusalCode refusal <> ")"
   where
     shown q = "`" <> renderSurfacePath q <> "`"
@@ -442,7 +468,8 @@ renderRefusal name asTyped cur surface refusal =
     -- of the same written steps: a join would otherwise make walks meet
     -- that were kept apart, as the copies of b in (p & q)/b/(c & d), but
     -- not in (p & q)/@/b/(c & d)), and when the path with the join is one that a
-    -- command runs (it copies no meeting point) and that mk builds
+    -- command runs (it copies no meeting point) and that the command builds;
+    -- the path given is the one typed for that
     joined :: PatternPath -> Maybe Written -> Int -> Maybe P.Path
     joined alternative written i = do
       w <- written
@@ -471,8 +498,9 @@ renderRefusal name asTyped cur surface refusal =
       guard (length ways == 1)
       let q = joinAfter i w.path
       guard (isRight (checkCopies q))
-      guard (isNothing (checkExpansion q) && null (refusals cur (compilePath q)))
-      pure q
+      typedQ <- typed q
+      guard (isNothing (checkExpansion typedQ) && null (refusals cur (compilePath q)))
+      pure typedQ
     joinAdvice q =
       "If the walks are to go on from one edge of it, write a join after it: "
         <> renderSurfacePath q
@@ -753,22 +781,18 @@ constructPath ::
   AsTyped ->
   P.Path ->
   Eff r Constructed
-constructPath maxRepairs prompt cur asTyped p = do
-  (planned, notes) <- planConstruction "mk" maxRepairs asTyped command cur p
-  traverse_ warnText notes
-  case planned of
-    Nothing -> pure (Constructed mempty 0)
-    Just r -> do
-      created <- applyResidual r
-      pure (Constructed (setFromList (toList created)) (length r.patch.edges))
-  where
-    command q =
-      atLocation prompt cur $
-        "mk " <> renderMaxRepairs maxRepairs <> renderSurfacePath q
+constructPath =
+  construct
+    Construction
+      { name = "mk",
+        build = id,
+        typed = Just,
+        arguments = renderSurfacePath
+      }
 
--- | Construct the prefix, then link each output of its first witness to the
--- target with an empty label. Returns the created nodes. The arguments
--- before the prefix are as for 'constructPath'.
+-- | Create what @p/""/\@target@ creates, as 'constructPath' does: the
+-- arguments are as for 'constructPath', with @p@ its path, then the
+-- target.
 constructTag ::
   (Constructing r) =>
   MaxRepairs ->
@@ -777,37 +801,53 @@ constructTag ::
   AsTyped ->
   P.Path ->
   NID ->
-  Eff r (Set NID)
-constructTag maxRepairs prompt cur asTyped prefix target = do
-  (planned, notes) <-
-    planConstruction "tag" maxRepairs asTyped command cur prefix
-  traverse_ warnText notes
-  created <- maybe (pure mempty) applyResidual planned
-  rs <- resolveQueryWith (WholeNodes readNode) cur (compilePath prefix)
-  case rs of
-    r : _ | w : _ <- witnesses r ->
-      for_ (ordNub (map endOf (concreteRoutes r w))) \source ->
-        insertEdge @Text (Edge source "" target)
-    -- the path was just made to hold, so this is when the node files
-    -- where it goes contradict each other
-    _ ->
-      throwError . OtherError $
-        "tag made its path hold, but the path still has no match whose end "
-          <> "could be linked to the target, so nothing was linked; nothing "
-          <> "was changed. The node files where the path goes may contradict "
-          <> "each other: fsck lists such damage and fix repairs it. "
-          <> "(TagPathUnmatched)"
-  pure (setFromList (toList created))
+  Eff r Constructed
+constructTag maxRepairs prompt cur asTyped p target =
+  construct tag maxRepairs prompt cur asTyped p
   where
-    command q =
-      let t = renderSurfacePath q
-          grouped = if ' ' `elem` t then "(" <> t <> ")" else t
-       in atLocation prompt cur $
-            "tag "
-              <> renderMaxRepairs maxRepairs
-              <> grouped
-              <> " "
-              <> tshow target
+    tag =
+      Construction
+        { name = "tag",
+          build,
+          typed = \built -> do
+            p' <- case built of
+              q P.:/ P.Absolute t | t == target -> unlinked q
+              _ -> Nothing
+            -- so that a command shown with p' builds the same
+            guard ((compilePath (build p')).alternatives == (compilePath built).alternatives)
+            pure p',
+          arguments = \q ->
+            let t = renderSurfacePath q
+             in (if ' ' `elem` t then "(" <> t <> ")" else t) <> " " <> tshow target
+        }
+    build q = q P.:/ P.Literal "" P.:/ P.Absolute target
+    -- the path before the edges into the target: a path whose routes are
+    -- written out ('compileAlternatives') has them in each conjunct
+    unlinked = \case
+      q P.:/ P.Literal "" -> Just q
+      l P.:& r -> (P.:&) <$> unlinked l <*> unlinked r
+      _ -> Nothing
+
+-- | Create what the command builds from the path, if that is decided: the
+-- arguments after the command are as for 'constructPath'.
+construct ::
+  (Constructing r) =>
+  Construction ->
+  MaxRepairs ->
+  NID ->
+  NID ->
+  AsTyped ->
+  P.Path ->
+  Eff r Constructed
+construct construction maxRepairs prompt cur asTyped p = do
+  (planned, notes) <-
+    planConstruction construction maxRepairs prompt cur asTyped p
+  traverse_ warnText notes
+  case planned of
+    Nothing -> pure (Constructed mempty 0)
+    Just r -> do
+      created <- applyResidual r
+      pure (Constructed (setFromList (toList created)) (length r.patch.edges))
 
 -- * Editing selected edges
 

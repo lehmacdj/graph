@@ -1355,13 +1355,38 @@ reportConstructed made = do
     counted :: Int -> Text -> Text
     counted k what = tshow k ++ " new " ++ what ++ (if k == 1 then "" else "s")
 
--- | What @at@ fails with when targets of its path have no node file, given
--- the edges that the path can end with: for each such target the edges that
--- lead to it, as the damage that they are.
-targetsWithoutFile :: NonEmpty NID -> Set (Edge Text) -> UserError
-targetsWithoutFile missing lastEdges =
-  TargetsWithoutFile $
-    missing <&> \target -> (target, mapMaybe (leadingTo target) (toList lastEdges))
+-- | The targets of the path from the node (the first two arguments), among
+-- the given ones, that have no node file, if any do, each with the edges
+-- that lead to it as the damage that they are ('filelessTargets'). Only
+-- whether there is anything under the file's name is looked at (what is
+-- there may not be usable as a node, which the command finds out when it
+-- reads it): reading the targets here as well would read each of them
+-- twice. (A SQLite graph has every node that a path can reach.)
+withoutNodeFile ::
+  (CommandEffects effs) =>
+  NID ->
+  Path ->
+  [NID] ->
+  Eff effs (Maybe (NonEmpty (NID, [Damage])))
+withoutNodeFile nid p targets = do
+  graphDir <- getGraphFilePath
+  missing <-
+    getGraphStore >>= \case
+      NodeFiles -> filterM (fmap not . doesNodeExist graphDir) targets
+      SQLiteStore _ -> pure []
+  for (NonEmpty.nonEmpty missing) \missing' -> do
+    -- the path is resolved once more for the edges that led to them; this
+    -- only happens on a damaged graph
+    lastEdges <-
+      readingGraph $
+        foldMap (fold . routeLastEdges) <$> Paths.resolveCommandQuery nid p
+    pure (filelessTargets missing' lastEdges)
+
+-- | For each target that has no node file, the edges among the ones that
+-- the path can end with that lead to it, as the damage that they are.
+filelessTargets :: NonEmpty NID -> Set (Edge Text) -> NonEmpty (NID, [Damage])
+filelessTargets missing lastEdges =
+  missing <&> \target -> (target, mapMaybe (leadingTo target) (toList lastEdges))
   where
     -- the other node of the edge records it: that is how the path got here
     leadingTo target e
@@ -1372,11 +1397,13 @@ targetsWithoutFile missing lastEdges =
 spec_targetsWithoutFile :: Spec
 spec_targetsWithoutFile = do
   let n = smallNID
+      -- what at fails with
+      withoutFile missing = TargetsWithoutFile . filelessTargets missing
       b = Edge (n 0) "b" (n 2)
   it "names the edge that leads to a target without a file, and its file" $
     lines
       ( show $
-          targetsWithoutFile
+          withoutFile
             (n 2 :| [])
             (setFromList [b, Edge (n 0) "a" (n 1)])
       )
@@ -1389,7 +1416,7 @@ spec_targetsWithoutFile = do
                  ]
   it "names an edge that was followed backwards by the file that records it" $
     lines
-      (show (targetsWithoutFile (n 2 :| []) (singletonSet (Edge (n 2) "d" (n 1)))))
+      (show (withoutFile (n 2 :| []) (singletonSet (Edge (n 2) "d" (n 1)))))
       `shouldBe` [ "at did nothing: a target has no node file (damaged-graph)",
                    "- the edge @000000000002 -\"d\"-> @000000000001 is among"
                      <> " the incoming edges in 000000000001.json but there is"
@@ -1398,7 +1425,7 @@ spec_targetsWithoutFile = do
                      <> " can't"
                  ]
   it "says which targets no edge led to" $
-    lines (show (targetsWithoutFile (n 2 :| [n 3]) (singletonSet b)))
+    lines (show (withoutFile (n 2 :| [n 3]) (singletonSet b)))
       `shouldBe` [ "at did nothing: targets have no node file (damaged-graph)",
                    "- the edge @000000000000 -\"b\"-> @000000000002 is among"
                      <> " the outgoing edges in 000000000000.json but there is"
@@ -1410,7 +1437,7 @@ spec_targetsWithoutFile = do
                  ]
   it "is a refusal for the damage that it names, like that of a change" do
     -- so that a line that read past that damage doesn't warn of it as well
-    let refusal = targetsWithoutFile (n 2 :| [n 3]) (singletonSet b)
+    let refusal = withoutFile (n 2 :| [n 3]) (singletonSet b)
         damage = singletonSet (EdgeToMissingNode OutgoingRecord b)
     damageRefusedBy refusal `shouldBe` damage
     -- as the error of a later command of a line, which says so in a note
@@ -1613,12 +1640,18 @@ runCommand' open = \case
     nid <- currentLocation
     let err = singleErr "the last argument of tag"
     prompt <- gets @History (view #now)
+    target <- readingGraph (the' err =<< Paths.queryTargets nid q)
+    -- an edge to a node that has no file is not written: the damage that
+    -- leads to it is what refuses the change
+    missing <- withoutNodeFile nid q [target]
+    for_ (NonEmpty.nonEmpty (foldMap (concatMap snd) missing)) $
+      throwError . DamagedGraph
     editing do
-      target <- the' err =<< Paths.queryTargets nid q
-      newNodes <-
-        Paths.constructTag maxRepairs prompt nid (asTyped p0) p target
-      -- the target and the prefix's created nodes share one timestamp
-      subsumeUserError @Missing $ tagNodesWithTime (insertSet target newNodes)
+      made <- Paths.constructTag maxRepairs prompt nid (asTyped p0) p target
+      -- the target and the created nodes share one timestamp, if anything
+      -- was created
+      when (made.edges > 0) . subsumeUserError @Missing $
+        tagNodesWithTime (insertSet target made.nodes)
   Text t s -> do
     nid <- currentLocation
     -- text always adds a fresh data node, even if the label already exists
@@ -1632,24 +1665,10 @@ runCommand' open = \case
     p <- expandDirectives p0
     nid <- currentLocation
     locations <- readingGraph (Paths.queryTargets nid p)
-    -- A command run at a node that has no file would mostly do nothing and
-    -- say nothing. Only whether there is anything under the file's name is
-    -- looked at (what is there may not be usable as a node, which the command
-    -- finds out when it reads it): reading the targets here as well would
-    -- read each of them twice.
-    -- (A SQLite graph has every node that a path can reach.)
-    graphDir <- getGraphFilePath
-    missing <-
-      getGraphStore >>= \case
-        NodeFiles -> filterM (fmap not . doesNodeExist graphDir) (toList locations)
-        SQLiteStore _ -> pure []
-    for_ (NonEmpty.nonEmpty missing) \missing' -> do
-      -- the path is resolved once more for the edges that led to them; this
-      -- only happens on a damaged graph
-      lastEdges <-
-        readingGraph $
-          foldMap (fold . routeLastEdges) <$> Paths.resolveCommandQuery nid p
-      throwError (targetsWithoutFile missing' lastEdges)
+    -- a command run at a node that has no file would mostly do nothing and
+    -- say nothing
+    traverse_ (throwError . TargetsWithoutFile)
+      =<< withoutNodeFile nid p (toList locations)
     -- c's directives are expanded per target, relative to that target,
     -- and each target starts from the same history; at leaves the history
     -- (and so the location) as it found it

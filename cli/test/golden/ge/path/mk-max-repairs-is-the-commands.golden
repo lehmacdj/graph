@@ -32,14 +32,14 @@ This path can be created in 3 ways; nothing was changed. To choose one, write @N
     use: mk --max-repairs 3 x/@000000000003/c & d
 
 This path can be created in 3 ways; nothing was changed. To choose one, write @N after a step for the node it should go to, or !{@N} for nodes it should not, or keep one side of a +.
-  1. @000000000000 -"x"-> @000000000001 -"c"-> new1 & @000000000000 -"d"-> new2
-    creates: @000000000000 -"d"-> new2, @000000000001 -"c"-> new1
+  1. @000000000000 -"x"-> @000000000001 -"c"-> new1 -""-> @000000000000 & @000000000000 -"d"-> new2 -""-> @000000000000
+    creates: @000000000000 -"d"-> new2, @000000000001 -"c"-> new1, new1 -""-> @000000000000, new2 -""-> @000000000000
     use: tag --max-repairs 3 (x/@000000000001/c & d) @000000000000
-  2. @000000000000 -"x"-> @000000000002 -"c"-> new1 & @000000000000 -"d"-> new2
-    creates: @000000000000 -"d"-> new2, @000000000002 -"c"-> new1
+  2. @000000000000 -"x"-> @000000000002 -"c"-> new1 -""-> @000000000000 & @000000000000 -"d"-> new2 -""-> @000000000000
+    creates: @000000000000 -"d"-> new2, @000000000002 -"c"-> new1, new1 -""-> @000000000000, new2 -""-> @000000000000
     use: tag --max-repairs 3 (x/@000000000002/c & d) @000000000000
-  3. @000000000000 -"x"-> @000000000003 -"c"-> new1 & @000000000000 -"d"-> new2
-    creates: @000000000000 -"d"-> new2, @000000000003 -"c"-> new1
+  3. @000000000000 -"x"-> @000000000003 -"c"-> new1 -""-> @000000000000 & @000000000000 -"d"-> new2 -""-> @000000000000
+    creates: @000000000000 -"d"-> new2, @000000000003 -"c"-> new1, new1 -""-> @000000000000, new2 -""-> @000000000000
     use: tag --max-repairs 3 (x/@000000000003/c & d) @000000000000
 
 This path can be created in 3 ways; nothing was changed. To choose one, write @N after a step for the node it should go to, or !{@N} for nodes it should not, or keep one side of a +.

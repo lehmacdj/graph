@@ -118,6 +118,13 @@ mkFailure :: Graph Text () -> Text -> Text
 mkFailure g p =
   failure g (void (constructPath Nothing (smallNID 0) (smallNID 0) plainlyTyped (typed p)))
 
+-- | What @tag p \@0@ says on a graph.
+tagFailure :: Graph Text () -> Text -> Text
+tagFailure g p =
+  failure
+    g
+    (void (constructTag Nothing (smallNID 0) (smallNID 0) plainlyTyped (typed p) (smallNID 0)))
+
 -- | What @mk@ says on a graph of nodes 0 to 3 and no edges.
 refusedWith :: Text -> Text
 refusedWith = mkFailure (graphOf [1, 2, 3] [])
@@ -159,6 +166,19 @@ oneSides = \case
   l P.:& r -> (P.:&) <$> oneSides l <*> oneSides r
   P.Backwards q -> P.Backwards <$> oneSides q
   q -> [q]
+
+spec_tagSize :: Spec
+spec_tagSize = describe "tag estimates the size of the path typed, as mk does" do
+  let tooLarge = isInfixOf "(ExpansionTooLarge)"
+  it "does not refuse a path at the limit, though its edges to the target are more" do
+    -- 256 route steps as typed; with the edges to the target there are 320
+    tagFailure (graphOf [] []) "(a ++ b)/(c & d & e & f)/g/h"
+      `shouldSatisfy` (not . tooLarge)
+    mkFailure (graphOf [] []) "(a ++ b)/(c & d & e & f)/g/h/\"\"/@0"
+      `shouldSatisfy` tooLarge
+  it "refuses a path over the limit" $
+    tagFailure (graphOf [] []) "(a ++ b)/(c & d & e & f & g)/h"
+      `shouldSatisfy` tooLarge
 
 -- | The messages of refused paths say only what holds of the path, and
 -- each rewrite they advise does what they say it does.
@@ -404,12 +424,7 @@ test_refusalMessages =
       <> [ "$ mk %targets(…), which became " <> p <> "\n" <> refusedAs (withTargetsAt [[0]]) p <> "\n"
          | p <- ["(%never ++ @1 ++ @2)/(c & d & e & f & g & h & i & j & k)"]
          ]
-      <> [ "$ tag "
-             <> p
-             <> " @0\n"
-             <> failure
-               (graphOf [] [])
-               (void (constructTag Nothing (smallNID 0) (smallNID 0) plainlyTyped (typed p) (smallNID 0)))
-             <> "\n"
-         | p <- ["(a & b)/@ & a", "b/@7", "(* & a)/@"]
+      <> [ "$ tag " <> p <> " @0\n" <> tagFailure (graphOf [] []) p <> "\n"
+         | -- the join that a refusal suggests is a path for tag to build
+           p <- ["(a & b)/@ & a", "b/@7", "(* & a)/@", "*/(a & b)", "i/(!{@1} & f)"]
          ]

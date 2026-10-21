@@ -1,0 +1,42 @@
+==========graph==========
+0 -t-> 9
+==========input==========
+tag (x | y)/(c & d) t
+tag (x/c & y/d) @000000000009
+==========stdout==========
+g> g> g> Goodbye!
+==========stderr==========
+This path can be created in 4 ways; nothing was changed. To choose one, write @N after a step for the node it should go to, or !{@N} for nodes it should not, or keep one side of a +.
+  1. @000000000000 -"x"-> new1 -"c"-> new2 -""-> @000000000009 & @000000000000 -"x"-> new1 -"d"-> new3 -""-> @000000000009
+    creates: @000000000000 -"x"-> new1, new1 -"c"-> new2, new1 -"d"-> new3, new2 -""-> @000000000009, new3 -""-> @000000000009
+    use: tag (x/(c & d)) @000000000009
+  2. @000000000000 -"y"-> new1 -"c"-> new2 -""-> @000000000009 & @000000000000 -"y"-> new1 -"d"-> new3 -""-> @000000000009
+    creates: @000000000000 -"y"-> new1, new1 -"c"-> new2, new1 -"d"-> new3, new2 -""-> @000000000009, new3 -""-> @000000000009
+    use: tag (y/(c & d)) @000000000009
+  3. @000000000000 -"x"-> new1 -"c"-> new2 -""-> @000000000009 & @000000000000 -"y"-> new3 -"d"-> new4 -""-> @000000000009
+    creates: @000000000000 -"x"-> new1, @000000000000 -"y"-> new3, new1 -"c"-> new2, new2 -""-> @000000000009, new3 -"d"-> new4, new4 -""-> @000000000009
+    use: tag (x/c & y/d) @000000000009
+  4. @000000000000 -"y"-> new1 -"c"-> new2 -""-> @000000000009 & @000000000000 -"x"-> new3 -"d"-> new4 -""-> @000000000009
+    creates: @000000000000 -"x"-> new3, @000000000000 -"y"-> new1, new1 -"c"-> new2, new2 -""-> @000000000009, new3 -"d"-> new4, new4 -""-> @000000000009
+    use: tag (y/c & x/d) @000000000009
+
+==========graph-dump==========
+@000000000000{out=[@000000000009 via "t", @O8OhMSVtjevt via "x", @DQ1KCJgauHiV via "y"], in=[@0daCJjMrQel8 via "origin"]}
+@000000000009{out=[], in=[@Pqf7kGOdKJIr via "", @sYumkceKpoAh via "", @OBlFGnwL1N3D via "00:00:00.000000000000", @000000000000 via "t"]}
+@0daCJjMrQel8{out=[@zsBuPkn5mh8F via "file-extensions", @AhQufiPzgyRf via "file-hashes", @3JJvxFUHGAA1 via "historical-special-nodes", @S00KkOYoVpFu via "import-dates", @a0fVkm0kR7KE via "import-urls", @927u9Xyky2pC via "mime-types", @000000000000 via "origin", @pbYxBO6fzBQV via "tags"], in=[]}
+@3JJvxFUHGAA1{out=[@VEfLhuTgZ88Z via "sequence-ids"], in=[@0daCJjMrQel8 via "historical-special-nodes"]}
+@927u9Xyky2pC{out=[], in=[@0daCJjMrQel8 via "mime-types"]}
+@AhQufiPzgyRf{out=[], in=[@0daCJjMrQel8 via "file-hashes"]}
+@DQ1KCJgauHiV{out=[@sYumkceKpoAh via "d"], in=[@OBlFGnwL1N3D via "00:00:00.000000000000", @000000000000 via "y"]}
+@O8OhMSVtjevt{out=[@Pqf7kGOdKJIr via "c"], in=[@OBlFGnwL1N3D via "00:00:00.000000000000", @000000000000 via "x"]}
+@OBlFGnwL1N3D{out=[@000000000009 via "00:00:00.000000000000", @DQ1KCJgauHiV via "00:00:00.000000000000", @O8OhMSVtjevt via "00:00:00.000000000000", @Pqf7kGOdKJIr via "00:00:00.000000000000", @sYumkceKpoAh via "00:00:00.000000000000"], in=[@w4P7BSd8jU2v via "01"]}
+@Pqf7kGOdKJIr{out=[@000000000009 via ""], in=[@OBlFGnwL1N3D via "00:00:00.000000000000", @O8OhMSVtjevt via "c"]}
+@S00KkOYoVpFu{out=[@w4VxcgSm0Js6 via "1970"], in=[@0daCJjMrQel8 via "import-dates"]}
+@VEfLhuTgZ88Z{out=[], in=[@3JJvxFUHGAA1 via "sequence-ids"]}
+@a0fVkm0kR7KE{out=[], in=[@0daCJjMrQel8 via "import-urls"]}
+@pbYxBO6fzBQV{out=[], in=[@0daCJjMrQel8 via "tags"]}
+@sYumkceKpoAh{out=[@000000000009 via ""], in=[@OBlFGnwL1N3D via "00:00:00.000000000000", @DQ1KCJgauHiV via "d"]}
+@w4P7BSd8jU2v{out=[@OBlFGnwL1N3D via "01"], in=[@w4VxcgSm0Js6 via "01"]}
+@w4VxcgSm0Js6{out=[@w4P7BSd8jU2v via "01"], in=[@S00KkOYoVpFu via "1970"]}
+@zsBuPkn5mh8F{out=[], in=[@0daCJjMrQel8 via "file-extensions"]}
+==========data==========

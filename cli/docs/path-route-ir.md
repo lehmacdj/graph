@@ -820,7 +820,7 @@ is often less than the law. To read it:
 | 4.12 a path is refused exactly when its reverse is | `spec_compileCopiedMeetingPoints` | random (`genScoped` without `@1`), 3,000 paths | the verdict (refused, warned, quiet), both ways |
 | 2.9 a union of `n` sides, each with a join in its own chain, is at most `n` nodes | `spec_lawSidesAndNodes` in `LawsSpec`. A union of two or three sides (half the time all written alike), each a walk, a join (`@` or `!{@1}`) and a step `m` after it, in a `genHoled` context or, one draw in three, in one with a fork of three steps next to the union or next to the group it is in a conjunct of. Within the condition the join is written in the own chain of every side (two unions in five are drawn with every side a group that has the join in a conjunct), and forks may copy the union but nothing copies a conjunct it stands in (`uncopied` without its first clause): in every alternative the `m` steps leave from at most `n` vertices (200 paths; in over 50 more routes go through the union than it has sides, and in over 70 the `n` vertices are reached). The same bound is required of 200 more unions with nothing aimed at a clause (`unaimedBounded`): the context is one of the first five kinds of `genHoled` (3, 4, 3, 3 and 1 draws in 14), and one side in four, each drawn by itself, is a group that has the join in a conjunct; no clause is dropped on these. Each clause dropped, two: the join of each side is written in the side's own chain; no product copies a conjunct that the union stands in. And `X/(S1/@ \| … \| Sn/@)/(c1 & … & ck)` against the `\|` of every way to give each continuation a side, those with the same side leaving from its one join (40 pairs); with the path added in which each continuation has a join to itself, `ls` has to tell the two apart within the first 40 | random; fixed (the document's examples, and one more pair for a join inside a conjunct of a side) | the number of vertices in what `compilePath` gives; up to route order; the fixed pairs targets |
 | 2.10 a relative path starts as if `@/` were written before it | `spec_lawRelative` in `LawsSpec`: `P` against `@/P` for 200 relative paths (`relative`, which reads the path with every `~` applied), over 60 of them with an `@N` and a `~` around more than a step (`genEnded`: random paths, mostly with an `@1` at an end of a walk and often a `~` around it). Each clause dropped, two: `P` is relative; where a walk starts is read with every `~` applied (in its place: off the path as it is written) | random; fixed (`a & @1/b`, `~(a/@1)`, `~(b/@2)`, and what `relative` says of six paths) | targets, 30% |
-| §4 the alternatives that match are gone through by their smallest witness | `spec_lawOrderOfAlternatives` in `LawsSpec`: for random paths on the random graphs, in over 600 cases with several alternatives that match, the resolutions are in the order of the smallest of all their witnesses (in over 70 that is not the order of the patterns); fixed: `b \| regex:"^a$"` on `0 -a-> 1`, `0 -b-> 2`, sides in either order, where the pattern with `b` sorts first and the alternative through `a` comes first. Goldens `path/union-witness-order` (`ls` lists `a` first) and `path/tag-union-witness-order` (`tag (b \| regex:"^a$") t` links node `1`); `path/tag-union-route-order` has `tag (b + a)`, which either order answers alike | random; fixed; three goldens | the order of `resolveQuery`'s resolutions; what `ge` prints and does |
+| §4 the alternatives that match are gone through by their smallest witness | `spec_lawOrderOfAlternatives` in `LawsSpec`: for random paths on the random graphs, in over 600 cases with several alternatives that match, the resolutions are in the order of the smallest of all their witnesses (in over 70 that is not the order of the patterns); fixed: `b \| regex:"^a$"` on `0 -a-> 1`, `0 -b-> 2`, sides in either order, where the pattern with `b` sorts first and the alternative through `a` comes first. Golden `path/union-witness-order` (`ls` lists `a` first) | random; fixed; a golden | the order of `resolveQuery`'s resolutions; what `ge` prints and does |
 | 3.1 the check agrees with the rule worked by writing the product out (`handRefuses`) | `spec_compileCopiedMeetingPoints` | random (`genScoped` with `@1`, 2,500 paths) and planted (`genPlanted`, 2,000) | the verdict, both ways |
 | 3.1 the check agrees with the compiled routes (`copiedJoins`) | `spec_compileCopiedMeetingPoints`, in three parts. (a) 1,500 random paths with `@1` (`genScoped`) and 1,500 planted ones (`genPlanted`): no path that is run has, in any alternative, a written join that is two vertices with a fork at one (over 1,500 run and within the size limit). (b) 1,500 other random paths without `@N` and the same planted ones (over 2,400 within the limit; the source's condition is that no node tests contradict each other): the path has such a join, copies counted as written, exactly when it is refused. (c) the first 1,500 of (a), which are the random ones, less those over the size limit: what has such a join is refused | random and planted, 4,500 paths | (a) and (c) one way, so the check may refuse more there (*Meeting points*); (b) both ways |
 | 3.2 a warned `@` can be left out | `spec_compileCopiedMeetingPoints` | random (`genStretchy`, `genScoped` with `@1`, `genPlanted` and `genIdle`), over 400 warned paths | exact, with and without the `@`. One way only: nothing says that an `@` that can be left out is warned about |
@@ -1054,9 +1054,8 @@ construction (`mk`) does not. The engine never adds defaults itself.
   the edges of the alternatives that match; when they all come to the
   same edges, as in `rn a (b/z | c/z)` where `b` and `c` lead to one
   node, there is no error).
-- `tag p q` links the outputs of the first witness of the first
-  matching alternative of `p`, in the order of §4, to the target; other
-  witnesses are not linked.
+- `tag p q` constructs `p/""/@T`, for the one target `T` of `q`, as
+  `mk` does (§5); it does not choose among the matches of `p`.
 - `x/(@ & a)/@` has routes `[x, x·a]`: rename targets `x`, and final
   edges are `{x, a}`. `x/(a & @)/@` has routes `[x·a, x]`, so rename
   targets `a`. The unjoined `/` copies `x` into both routes (two
@@ -1129,16 +1128,9 @@ witnesses      :: Resolution -> [Witness]                -- lazy product
   sides of a union are written or on the order of the compiled
   patterns. What the commands take from it: `ls` lists the selected
   routes resolution by resolution in that order
-  (`Graph.Command`, `Preview`); `tag` takes the first witness of the
-  first resolution (`constructTag` in `Graph.PathPattern.Execution`);
-  `rm`, `mv`, `cp`, `rn` and `cl` take the selected routes of all
-  resolutions as a set (`selectedConcreteRoutes`), and targets are
-  sets. On `0 -a-> 1`, `0 -b-> 2`, `0 -t-> 9`,
-  `tag (b | regex:"^a$") t` links node `1`: the witness through the
-  label `a` sorts first, though the pattern with the literal `b`
-  sorts before the one with the regex. The golden
-  `tag-union-route-order` has `tag (b | a) t`, which both orders
-  answer alike.
+  (`Graph.Command`, `Preview`); `rm`, `mv`, `cp`, `rn` and `cl` take
+  the selected routes of all resolutions as a set
+  (`selectedConcreteRoutes`), and targets are sets.
 - A route through a `Fixed` vertex spans components. Its concrete hops
   combine only those components' partials.
 - A pattern that does not match has no `Resolution` at all
@@ -1486,8 +1478,9 @@ both documented rules.
   in which every choice is written.
 
 **`mk`** (`Graph.PathPattern.Execution`, `constructPath`; `tag` is
-`constructTag`, which does the same for its first path and then links
-each end of the first match to the target with the label `""`).
+`constructTag`, which does the same for `p/""/@T`, built from its first
+path `p` and the target `T` (a `Construction`): it estimates the size of
+`p`, and its `use:` lines, left-out notes and suggested joins give `p`).
 
 - A refused shape: the refusal (`renderRefusal`), and nothing changes.
 - The path already resolves: nothing is done, and `mk` says
