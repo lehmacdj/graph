@@ -9,6 +9,7 @@
 import Foundation
 import GraphStore
 import GraphSync
+import SQLite3
 import Testing
 
 /// GraphStore has a `NID` of its own (text helpers); these tests mean the app's.
@@ -272,4 +273,106 @@ private func data(of nid: NID, _ dataNeed: DataNeed) -> ComputeValueClosure<Unty
 
     await secondEngine.stop()
     await firstEngine.stop()
+}
+
+/// Runs SQL on a graph's database through another connection, as another program would.
+private func runSQL(_ directory: URL, _ sql: String) throws {
+    var db: OpaquePointer?
+    guard sqlite3_open(directory.appending(path: GraphStore.databaseFileName).path, &db) == SQLITE_OK,
+          sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK
+    else {
+        defer { sqlite3_close(db) }
+        throw TimedOut(description: "SQL failed: \(String(cString: sqlite3_errmsg(db)))")
+    }
+    sqlite3_close(db)
+}
+
+/// Waits until `condition` holds, checking every 20 ms.
+private func eventually(
+    _ description: String, timeout: Duration = .seconds(10), _ condition: () async throws -> Bool
+) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while try await !condition() {
+        guard ContinuousClock.now < deadline else { throw TimedOut(description: "timed out waiting for \(description)") }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+/// A stand-in engine (holding the engine lock) that serves wants for `content` until cancelled.
+private func serveWants(_ store: GraphStore, _ content: Data) throws -> Task<Void, Never> {
+    let lock = try EngineLock.tryAcquire(graph: store.directory)
+    let hash = BlobHash(of: content)
+    return Task {
+        withExtendedLifetime(lock) {}
+        while !Task.isCancelled {
+            for want in (try? await store.missingWantedBlobs()) ?? [] where want.hash == hash {
+                try? await store.storeDownloadedBlob(content, hash: hash)
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        withExtendedLifetime(lock) {}
+    }
+}
+
+/// A synced graph with data on a node whose blob is not on this device.
+private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository, NID) {
+    let store = try await SQLiteGraphRepository.createGraph(at: temporaryGraphDirectory(), options: testOptions)
+    try await store.enableSync()
+    let node = NID.random()
+    try await store.setData(content, for: node.representation)
+    try FileManager.default.removeItem(at: store.blobs.url(for: BlobHash(of: content)))
+    return (await SQLiteGraphRepository(store: store), node)
+}
+
+/// On a Mac the service may not be running when the data is needed: the want stays recorded, and the
+/// data arrives once an engine runs.
+@Test func dataNeededWithoutAnEngineArrivesWhenOneRuns() async throws {
+    let content = Data("later".utf8)
+    let (repository, node) = try await remoteData(content)
+    let store = repository.store
+    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
+    try await eventually("the want") { try await store.blobWant(BlobHash(of: content)) != nil }
+    let engine = try serveWants(store, content)
+    defer { engine.cancel() }
+    _ = try await needed.value("the content") {
+        if case .data(let value?) = $0 { value.data == content } else { false }
+    }
+}
+
+/// A want refused during maintenance is asked again when the maintenance ends.
+@Test func dataNeededDuringMaintenanceIsAskedForAgain() async throws {
+    let content = Data("after maintenance".utf8)
+    let (repository, node) = try await remoteData(content)
+    let store = repository.store
+    let hash = BlobHash(of: content)
+    try runSQL(store.directory, "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
+    DarwinNotification.post()
+    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(try await store.blobWant(hash) == nil)
+    try runSQL(store.directory, "UPDATE meta SET value = NULL WHERE key = 'maintenance'")
+    DarwinNotification.post()
+    try await eventually("the want after the maintenance") { try await store.blobWant(hash) != nil }
+    let engine = try serveWants(store, content)
+    defer { engine.cancel() }
+    _ = try await needed.value("the content") {
+        if case .data(let value?) = $0 { value.data == content } else { false }
+    }
+}
+
+/// A blob file whose content doesn't match its name counts as absent: it is downloaded again.
+@Test func damagedDataIsDownloadedAgain() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    try await store.enableSync()
+    let node = NID.random()
+    let content = Data("intact".utf8)
+    try await store.setData(content, for: node.representation)
+    try Data("damaged".utf8).write(to: store.blobs.url(for: BlobHash(of: content)))
+    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
+    let engine = try serveWants(store, content)
+    defer { engine.cancel() }
+    _ = try await needed.value("the intact content") {
+        if case .data(let value?) = $0 { value.data == content } else { false }
+    }
 }

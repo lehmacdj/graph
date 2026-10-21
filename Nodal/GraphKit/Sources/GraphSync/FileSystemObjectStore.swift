@@ -70,18 +70,11 @@ public struct FileSystemObjectStore: ObjectStore {
         } catch {
             throw fileSystemError(directory, posixCode(error))
         }
-        let temporary = directory.appending(path: ".put-\(UUID().uuidString)")
-        do {
-            try data.write(to: temporary)
-        } catch {
-            throw fileSystemError(temporary, posixCode(error))
-        }
-        let target = url(for: key)
-        guard rename(temporary.path, target.path) == 0 else {
-            let code = errno
-            unlink(temporary.path)
-            throw fileSystemError(target, code)
-        }
+        // On stable storage before the rename, like any object a put
+        // acknowledged.
+        try DurableFile.write(
+            data, via: directory.appending(path: ".put-\(UUID().uuidString)"),
+            to: url(for: key), flushing: [directory])
     }
 
     public func get(_ key: String) async throws -> Data {

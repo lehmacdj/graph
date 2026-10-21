@@ -149,7 +149,6 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         guard let watch = watches[nid] else { return }
         watch.remove(id)
         if watch.isUnused {
-            watch.fetch?.task.cancel()
             watches[nid] = nil
         }
     }
@@ -221,40 +220,69 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     /// Publishes the node's data to its data subscribers: reads the blob when it is local, and asks
-    /// the sync engine for it when it is only remote.
+    /// the sync engine for it when it is only remote, or when the local file's content doesn't match its
+    /// name (which counts as absent: the engine downloads it again and replaces the file).
+    ///
+    /// Asking is wanting the blob; the engine then downloads it (when it runs: on a Mac, when
+    /// `graph-syncd` starts) and the commit that stores it refreshes the node. A want that could not be
+    /// recorded (for example during maintenance) is asked again at the node's next refresh, which the
+    /// commit that ends the maintenance brings. A download that fails is the engine's to retry.
     private func updateData(of nid: NID, watch: NodeWatch, state: StoredNodeState) {
         guard !watch.data.isEmpty, let blob = state.data else { return }
-        if state.isLocal {
+        let url = store.blobs.url(for: blob.hash)
+        let damaged = state.isLocal && watch.damaged.map {
+            $0.hash == blob.hash && $0.file == Self.fileIdentity(url)
+        } == true
+        if state.isLocal && !damaged {
             guard watch.publishedDataHash != blob.hash, watch.reading != blob.hash else { return }
             watch.reading = blob.hash
-            let url = store.blobs.url(for: blob.hash)
+            let blobs = store.blobs
             Task {
-                let result = await Task.detached { Result { try Data(contentsOf: url) } }.value
+                let result = await Task.detached { Result { try blobs.read(blob.hash, verify: true) } }.value
                 guard watches[nid] === watch, watch.reading == blob.hash else { return }
                 watch.reading = nil
                 switch result {
                 case .success(let data):
+                    watch.damaged = nil
                     watch.publishedDataHash = blob.hash
                     watch.data.publish(data)
+                case .failure(GraphStoreError.blobHashMismatch):
+                    logWarn("the data of \(nid) doesn't match its hash; downloading it again")
+                    watch.damaged = (blob.hash, Self.fileIdentity(url))
+                    request(blob.hash, for: nid, watch: watch)
                 case .failure(let error):
                     logError("reading the data of \(nid) failed: \(error)")
                 }
             }
-        } else if watch.fetch?.hash != blob.hash {
-            watch.fetch?.task.cancel()
-            let task = Task { [store] in
-                do {
-                    _ = try await store.fetchBlob(blob.hash)
-                    // the store reports the change too, but only once the engine committed; reading
-                    // now makes the data appear as soon as the file is there
-                    await refresh(nid)
-                } catch is CancellationError {
-                } catch {
-                    logError("can't download the data of \(nid): \(error)")
+        } else {
+            request(blob.hash, for: nid, watch: watch)
+        }
+    }
+
+    /// Wants the blob for a watched node, once per watch unless the want could not be recorded.
+    private func request(_ hash: BlobHash, for nid: NID, watch: NodeWatch) {
+        guard watch.requested != hash else { return }
+        watch.requested = hash
+        Task { [store] in
+            do {
+                try await store.want(hash)
+                if try !EngineLock.isHeld(graph: store.directory) {
+                    logWarn("the data of \(nid) arrives once the sync service runs")
+                }
+            } catch {
+                logError("can't ask for the data of \(nid): \(error)")
+                if watches[nid] === watch, watch.requested == hash {
+                    watch.requested = nil
                 }
             }
-            watch.fetch = (blob.hash, task)
         }
+    }
+
+    /// Identifies a file (its inode), so that a replaced file is read again.
+    private static func fileIdentity(_ url: URL) -> UInt64? {
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return nil }
+        return UInt64(info.st_ino)
     }
 }
 
@@ -287,8 +315,10 @@ private final class NodeWatch {
     var publishedDataHash: BlobHash?
     /// The blob being read for the data subscribers.
     var reading: BlobHash?
-    /// The blob being downloaded for the data subscribers.
-    var fetch: (hash: BlobHash, task: Task<Void, Never>)?
+    /// The blob asked for, for the data subscribers.
+    var requested: BlobHash?
+    /// A local blob file found not to match its name, until it is replaced.
+    var damaged: (hash: BlobHash, file: UInt64?)?
 
     var isUnused: Bool { metadata.isEmpty && availability.isEmpty && data.isEmpty }
 

@@ -455,6 +455,15 @@ extension GraphStore {
         #expect(leftovers.isEmpty)
     }
 
+    @Test func fetchTreatsADamagedFileAsAbsent() async throws {
+        let store = try await makeDevices(1)[0]
+        let ref = try store.blobs.write(Data("content".utf8))
+        try Data("damaged".utf8).write(to: store.blobs.url(for: ref.hash))
+        await #expect(throws: GraphStoreError.syncEngineNotRunning) {
+            _ = try await store.fetchBlob(ref.hash)
+        }
+    }
+
     @Test func fetchWithoutEngineFailsAtOnce() async throws {
         let store = try await makeDevices(1)[0]
         await #expect(throws: GraphStoreError.syncEngineNotRunning) {

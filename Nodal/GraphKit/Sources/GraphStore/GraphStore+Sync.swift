@@ -449,7 +449,8 @@ extension GraphStore {
     public nonisolated func fetchBlob(
         _ hash: BlobHash, timeout: Duration = .seconds(30)
     ) async throws -> URL {
-        if blobs.contains(hash) { return blobs.url(for: hash) }
+        // A file whose content does not match its name counts as absent.
+        if blobs.isIntact(hash) { return blobs.url(for: hash) }
         guard try EngineLock.isHeld(graph: directory) else {
             throw GraphStoreError.syncEngineNotRunning
         }
@@ -479,7 +480,7 @@ extension GraphStore {
     }
 
     private func wantOutcome(_ hash: BlobHash) throws -> URL? {
-        if blobs.contains(hash) { return blobs.url(for: hash) }
+        if blobs.isIntact(hash) { return blobs.url(for: hash) }
         if let error = try blobWant(hash)?.error {
             throw GraphStoreError.blobFetchFailed(hash, reason: error)
         }
@@ -488,11 +489,17 @@ extension GraphStore {
 
     // MARK: Blob wants: the engine
 
-    /// Wanted blobs that are not downloaded. Also drops unpinned wants whose
-    /// blob is present.
+    /// Wanted blobs that are not downloaded, a file whose content does not
+    /// match its name counting as absent (so it is downloaded again and
+    /// replaced). Also drops unpinned wants whose blob is present, and records
+    /// when a pinned one is. A pinned blob recorded present since it was last
+    /// wanted is only checked for existence, so that pinning every blob does
+    /// not mean hashing every blob at every pass; wanting it again verifies
+    /// it.
     public func missingWantedBlobs() throws -> [BlobWant] {
         var missing: [BlobWant] = []
         var satisfied: [BlobHash] = []
+        var present: [BlobHash] = []
         for row in try db.rows(
             """
             SELECT hash, wanted_at, pinned, present_at, error, attempts FROM blob_want
@@ -500,18 +507,28 @@ extension GraphStore {
             """)
         {
             let want = blobWant(row)
-            if !blobs.contains(want.hash) {
+            let verified = want.pinned && want.presentAt.map { $0 >= want.wantedAt } == true
+            if !(verified ? blobs.contains(want.hash) : blobs.isIntact(want.hash)) {
                 missing.append(want)
             } else if !want.pinned {
                 satisfied.append(want.hash)
+            } else if !verified {
+                present.append(want.hash)
             }
         }
-        if !satisfied.isEmpty {
+        if !satisfied.isEmpty || !present.isEmpty {
+            let now = options.now()
             try transaction(.engine) {
                 for hash in satisfied {
                     try db.run("DELETE FROM blob_want WHERE hash = ? AND pinned = 0", [hash])
                 }
+                for hash in present {
+                    try db.run(
+                        "UPDATE blob_want SET present_at = ?, error = NULL WHERE hash = ?",
+                        [now, hash])
+                }
             }
+            DarwinNotification.post()
         }
         return missing
     }

@@ -37,6 +37,15 @@ func engine(
         lock: try #require(try EngineLock.tryAcquire(graph: store.directory)), clock: clock)
 }
 
+/// The operations of `device`'s segments in the remote.
+func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async throws -> Int {
+    var count = 0
+    for key in await remote.segmentKeys() where key.contains(device.hex) {
+        count += try Segment.decode(try #require(await remote.object(key))).operations.count
+    }
+    return count
+}
+
 @Suite struct DiscoveryTests {
     @Test func segmentKeysStartWithTheLastSeq() async throws {
         let remote = InMemoryObjectStore()
@@ -282,15 +291,6 @@ func engine(
         return copyDir
     }
 
-    /// The operations of `device`'s segments in the remote.
-    func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async throws -> Int {
-        var count = 0
-        for key in await remote.segmentKeys() where key.contains(device.hex) {
-            count += try Segment.decode(try #require(await remote.object(key))).operations.count
-        }
-        return count
-    }
-
     @Test func aCopyTheMarkerMissedTakesANewIdentity() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]
@@ -524,7 +524,49 @@ func engine(
         let ref = try #require(try await a.store.data(of: nid("n")))
         try Data("bad".utf8).write(to: a.store.blobs.url(for: ref.hash))
         try await a.engine.flush()
+        // The damaged file counts as absent: the blob is not uploaded, the
+        // segment is, and the loss is reported until dismissed.
         #expect(await remote.blobKeys().isEmpty)
+        #expect(try await uploadedOperations(remote, a.store.deviceID) == 1)
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        let notices = try await a.store.notices()
+        #expect(notices.count == 1)
+        #expect(notices.first?.contains(ref.hash.hex) == true)
+        #expect(notices.first?.hasPrefix("data lost before upload: ") == true)
+    }
+
+    @Test func damagedBlobsAreDownloadedAgain() async throws {
+        let remote = InMemoryObjectStore()
+        let time = ManualTime()
+        let devices = try await makeDevices(2, remote: remote, time: time)
+        let (a, b) = (devices[0], devices[1])
+        let content = Data("good".utf8)
+        try await a.store.setData(content, for: nid("n"))
+        try await a.engine.flush()
+        await b.engine.runDueWork()
+        let ref = try #require(try await b.store.data(of: nid("n")))
+        // A damaged file where the blob belongs, wanted plain and pinned.
+        let url = b.store.blobs.url(for: ref.hash)
+        for pinned in [false, true] {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("bad".utf8).write(to: url)
+            try await b.store.want(ref.hash, pinned: pinned)
+            await b.engine.runDueWork()
+            #expect(try Data(contentsOf: url) == content, "pinned: \(pinned)")
+        }
+        // A pinned blob recorded present is not hashed again at every pass,
+        // but wanting it again verifies it.
+        #expect(try await b.store.blobWant(ref.hash)?.presentAt != nil)
+        try Data("bad".utf8).write(to: url)
+        let gets = await remote.count(.get)
+        await b.engine.runDueWork()
+        #expect(await remote.count(.get) == gets)
+        time.advance(by: 1)
+        try await b.store.want(ref.hash, pinned: true)
+        await b.engine.runDueWork()
+        #expect(try Data(contentsOf: url) == content)
     }
 }
 
