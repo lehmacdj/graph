@@ -422,6 +422,13 @@ spec_fetchBlob = do
       ops <- operations g
       length ops `shouldBe` length before + 1
       query g.connection "SELECT count(*) FROM blob_want" [] `shouldReturn` [[SQLInteger 0]]
+  it "takes a blob file that doesn't hold the blob for none, and has it replaced" $
+    withSyncedGraph \g -> do
+      runOnSQLite g (writeRawData n1 "remote")
+      writeFile (blobPath g.directory (blobHash "remote")) ("damaged" :: ByteString)
+      servingBlobs g.directory (singletonMap (blobHash "remote") (Right "remote")) do
+        runOnSQLite g (getRawData n1) `shouldReturn` Just "remote"
+      readBlob g.directory (blobHash "remote") `shouldReturn` Just "remote"
   it "fails at once when no sync service runs" $ withMissingBlob \g -> do
     result <- runOnSQLiteEither g (getRawData n1)
     left show (void result)

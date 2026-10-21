@@ -23,13 +23,22 @@ import Foreign.C.Types (CInt (..))
 import MyPrelude
 import System.Directory
   ( createDirectoryIfMissing,
+    doesDirectoryExist,
     doesFileExist,
     removeFile,
     renameFile,
   )
 import System.FilePath (takeDirectory)
 import System.IO (openBinaryTempFile)
-import System.Posix.IO (closeFd, handleToFd)
+import System.Posix.Files (fileMode, getFileStatus, intersectFileModes, setFdMode)
+import System.Posix.IO
+  ( OpenFileFlags (..),
+    OpenMode (ReadOnly),
+    closeFd,
+    defaultFileFlags,
+    handleToFd,
+    openFd,
+  )
 import System.Posix.Types (Fd (..))
 import Utils.Testing.External
 
@@ -57,22 +66,39 @@ blobPath graphDir digest =
 
 -- | Store a blob in the graph in this directory, unless it is there: through
 -- a temporary file in @blobs/@ that is flushed to stable storage before it
--- is renamed into place, so that a blob's file is either absent or
--- complete, also after a power loss. Its hash. (A file that is there but
--- does not hold the blob is replaced.)
+-- is renamed into place, and the rename is made durable by flushing
+-- @blobs/<aa>@ (and @blobs/@ when @<aa>@ was just made), so that a blob's
+-- file is either absent or complete, also after a power loss. Its hash. (A
+-- file that is there but does not hold the blob is replaced.) Blob files
+-- can be read by everyone, as GraphKit's are (mode 0644).
 writeBlob :: FilePath -> ByteString -> IO BlobHash
 writeBlob graphDir content = do
   let digest = blobHash content
       path = blobPath graphDir digest
+      directory = takeDirectory path
   unlessM (isJust <$> readBlob graphDir digest) do
-    createDirectoryIfMissing True (takeDirectory path)
+    made <- not <$> doesDirectoryExist directory
+    createDirectoryIfMissing True directory
     (temporary, h) <- openBinaryTempFile (blobsDirectory graphDir) "blob.tmp"
     flip onException (hClose h >> removeFile temporary) do
       hPut h content
       fd <- handleToFd h
-      syncToStableStorage fd `finally` closeFd fd
+      flip finally (closeFd fd) do
+        setFdMode fd 0o644
+        syncToStableStorage fd
       renameFile temporary path
+    syncDirectory directory
+    when made $ syncDirectory (blobsDirectory graphDir)
   pure digest
+
+-- | Flush a directory's entries to stable storage: a rename into it is
+-- durable once this returns
+syncDirectory :: FilePath -> IO ()
+syncDirectory directory =
+  bracket
+    (openFd directory ReadOnly defaultFileFlags {cloexec = True})
+    closeFd
+    syncToStableStorage
 
 -- | The content of a blob of the graph in this directory, if it is there. A
 -- file whose content doesn't have the blob's hash doesn't count.
@@ -129,6 +155,11 @@ spec_blobs = do
       readBlob dir digest `shouldReturn` Nothing
       _ <- writeBlob dir "right"
       readBlob dir digest `shouldReturn` Just "right"
+  it "makes blob files that everyone can read, as GraphKit does" $
+    withSystemTempDirectory "blobs" \dir -> do
+      digest <- writeBlob dir "readable"
+      mode <- fileMode <$> getFileStatus (blobPath dir digest)
+      intersectFileModes mode 0o777 `shouldBe` 0o644
   it "has nothing for a blob that is not there" $
     withSystemTempDirectory "blobs" \dir ->
       readBlob dir (blobHash "absent") `shouldReturn` Nothing

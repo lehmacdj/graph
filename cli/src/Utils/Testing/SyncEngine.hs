@@ -45,8 +45,11 @@ foreign import capi unsafe "sys/file.h flock" c_flock :: Fd -> CInt -> IO CInt
 foreign import capi "sys/file.h value LOCK_EX" lockExclusive :: CInt
 
 -- | Run an action while a sync engine runs for the graph in this directory
--- that answers each want of a blob from the given map: with the blob's
--- content, which it stores and then removes the want, or with an error,
+-- that keeps every wanted blob in @blobs/@ as the engine does: a want whose
+-- blob's file is there with the right content is removed, and one whose
+-- file is not (or holds something else, which counts as absent) is
+-- answered from the given map: with the blob's content, which it stores
+-- (replacing what is there) and then removes the want, or with an error,
 -- which it records on the want. Wants of other blobs it leaves alone.
 servingBlobs :: FilePath -> Map BlobHash (Either Text ByteString) -> IO a -> IO a
 servingBlobs dir answers action =
@@ -60,18 +63,22 @@ servingBlobs dir answers action =
         wanted <-
           query conn "SELECT hash FROM blob_want WHERE error IS NULL" []
         for_ wanted \case
-          [SQLBlob digest] -> for_ (lookup digest answers) \answer -> do
-            case answer of
-              Right content -> do
-                _ <- writeBlob dir content
-                execute conn "DELETE FROM blob_want WHERE hash = ?" [SQLBlob digest]
-              Left e ->
-                execute
-                  conn
-                  "UPDATE blob_want SET error = ?, attempts = attempts + 1\
-                  \ WHERE hash = ?"
-                  [SQLText e, SQLBlob digest]
-            postChange
+          [SQLBlob digest] -> do
+            present <- isJust <$> readBlob dir digest
+            let stored =
+                  execute conn "DELETE FROM blob_want WHERE hash = ?" [SQLBlob digest]
+                    >> postChange
+            if present
+              then stored
+              else for_ (lookup digest answers) \case
+                Right content -> writeBlob dir content >> stored
+                Left e -> do
+                  execute
+                    conn
+                    "UPDATE blob_want SET error = ?, attempts = attempts + 1\
+                    \ WHERE hash = ?"
+                    [SQLText e, SQLBlob digest]
+                  postChange
           _ -> pure ()
         -- each want is announced; the limit is only for a test that would
         -- otherwise hang
