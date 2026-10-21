@@ -1,0 +1,191 @@
+import Foundation
+import SQLite3
+
+/// A value in a SQLite column or parameter.
+enum SQLValue: Hashable {
+    case integer(Int64)
+    case text(String)
+    case blob(Data)
+    case null
+
+    var int64: Int64? { if case .integer(let v) = self { v } else { nil } }
+    /// Integers are stored as the bit pattern of the unsigned value.
+    var uint64: UInt64? { int64.map { UInt64(bitPattern: $0) } }
+    var text: String? { if case .text(let v) = self { v } else { nil } }
+    var blob: Data? { if case .blob(let v) = self { v } else { nil } }
+
+    static func uint(_ value: UInt64) -> SQLValue { .integer(Int64(bitPattern: value)) }
+}
+
+protocol SQLBindable {
+    var sqlValue: SQLValue { get }
+}
+
+extension SQLValue: SQLBindable { var sqlValue: SQLValue { self } }
+extension String: SQLBindable { var sqlValue: SQLValue { .text(self) } }
+extension Data: SQLBindable { var sqlValue: SQLValue { .blob(self) } }
+extension Int64: SQLBindable { var sqlValue: SQLValue { .integer(self) } }
+extension Int: SQLBindable { var sqlValue: SQLValue { .integer(Int64(self)) } }
+extension UInt64: SQLBindable { var sqlValue: SQLValue { .uint(self) } }
+extension DeviceID: SQLBindable { var sqlValue: SQLValue { .blob(bytes) } }
+extension BlobHash: SQLBindable { var sqlValue: SQLValue { .blob(bytes) } }
+extension GraphID: SQLBindable { var sqlValue: SQLValue { .blob(bytes) } }
+
+/// One row of a result.
+struct SQLRow {
+    let values: [SQLValue]
+
+    subscript(_ index: Int) -> SQLValue { values[index] }
+
+    func text(_ i: Int) -> String { values[i].text ?? "" }
+    func uint(_ i: Int) -> UInt64 { values[i].uint64 ?? 0 }
+    func int(_ i: Int) -> Int64 { values[i].int64 ?? 0 }
+    func blob(_ i: Int) -> Data { values[i].blob ?? Data() }
+}
+
+private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+/// A single SQLite connection with a statement cache. Not thread-safe: the
+/// owner (the store actor) serializes all use.
+final class SQLiteConnection {
+    private let handle: OpaquePointer
+    private var statements: [String: OpaquePointer] = [:]
+    let path: String
+
+    init(path: String, create: Bool) throws(GraphStoreError) {
+        self.path = path
+        var db: OpaquePointer?
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX
+            | (create ? SQLITE_OPEN_CREATE : 0)
+        let rc = sqlite3_open_v2(path, &db, flags, nil)
+        guard rc == SQLITE_OK, let db else {
+            let message = db.map { String(cString: sqlite3_errmsg($0)) } ?? ""
+            if let db { sqlite3_close_v2(db) }
+            throw .sqlite(code: rc, message: message, context: "opening \(path)")
+        }
+        handle = db
+        sqlite3_extended_result_codes(db, 1)
+        sqlite3_busy_timeout(db, 5000)
+    }
+
+    deinit {
+        for statement in statements.values { sqlite3_finalize(statement) }
+        sqlite3_close_v2(handle)
+    }
+
+    private func error(_ rc: Int32, _ context: String) -> GraphStoreError {
+        .sqlite(code: rc, message: String(cString: sqlite3_errmsg(handle)), context: context)
+    }
+
+    /// Runs one or more statements without parameters.
+    func execute(_ sql: String) throws(GraphStoreError) {
+        let rc = sqlite3_exec(handle, sql, nil, nil, nil)
+        guard rc == SQLITE_OK else { throw error(rc, sql) }
+    }
+
+    private func prepared(_ sql: String) throws(GraphStoreError) -> OpaquePointer {
+        if let statement = statements[sql] { return statement }
+        var statement: OpaquePointer?
+        let rc = sqlite3_prepare_v3(
+            handle, sql, -1, UInt32(SQLITE_PREPARE_PERSISTENT), &statement, nil)
+        guard rc == SQLITE_OK, let statement else { throw error(rc, sql) }
+        statements[sql] = statement
+        return statement
+    }
+
+    /// Runs a statement, calling `row` for each result row.
+    func forEach(
+        _ sql: String, _ arguments: [any SQLBindable] = [],
+        _ row: (SQLRow) throws -> Void
+    ) throws {
+        let statement = try prepared(sql)
+        defer {
+            sqlite3_reset(statement)
+            sqlite3_clear_bindings(statement)
+        }
+        for (i, argument) in arguments.enumerated() {
+            let index = Int32(i + 1)
+            let rc: Int32
+            switch argument.sqlValue {
+            case .integer(let v): rc = sqlite3_bind_int64(statement, index, v)
+            case .text(let v): rc = sqlite3_bind_text(statement, index, v, -1, transient)
+            case .blob(let v):
+                rc = v.isEmpty
+                    ? sqlite3_bind_zeroblob(statement, index, 0)
+                    : v.withUnsafeBytes {
+                        sqlite3_bind_blob(statement, index, $0.baseAddress, Int32($0.count), transient)
+                    }
+            case .null: rc = sqlite3_bind_null(statement, index)
+            }
+            guard rc == SQLITE_OK else { throw error(rc, sql) }
+        }
+        let columns = sqlite3_column_count(statement)
+        while true {
+            let rc = sqlite3_step(statement)
+            if rc == SQLITE_DONE { return }
+            guard rc == SQLITE_ROW else { throw error(rc, sql) }
+            var values: [SQLValue] = []
+            values.reserveCapacity(Int(columns))
+            for c in 0..<columns {
+                switch sqlite3_column_type(statement, c) {
+                case SQLITE_INTEGER:
+                    values.append(.integer(sqlite3_column_int64(statement, c)))
+                case SQLITE_TEXT:
+                    values.append(.text(String(cString: sqlite3_column_text(statement, c))))
+                case SQLITE_BLOB:
+                    let count = Int(sqlite3_column_bytes(statement, c))
+                    if count == 0 {
+                        values.append(.blob(Data()))
+                    } else {
+                        values.append(.blob(Data(bytes: sqlite3_column_blob(statement, c), count: count)))
+                    }
+                case SQLITE_NULL:
+                    values.append(.null)
+                default:
+                    values.append(.integer(Int64(sqlite3_column_double(statement, c))))
+                }
+            }
+            try row(SQLRow(values: values))
+        }
+    }
+
+    func rows(_ sql: String, _ arguments: [any SQLBindable] = []) throws -> [SQLRow] {
+        var result: [SQLRow] = []
+        try forEach(sql, arguments) { result.append($0) }
+        return result
+    }
+
+    func row(_ sql: String, _ arguments: [any SQLBindable] = []) throws -> SQLRow? {
+        var result: SQLRow?
+        try forEach(sql, arguments) { if result == nil { result = $0 } }
+        return result
+    }
+
+    func run(_ sql: String, _ arguments: [any SQLBindable] = []) throws {
+        try forEach(sql, arguments) { _ in }
+    }
+
+    var changes: Int { Int(sqlite3_changes(handle)) }
+
+    /// Runs `body` in a transaction started with `BEGIN IMMEDIATE`, so that
+    /// the write lock is taken (waiting up to the busy timeout) before
+    /// anything is read.
+    func immediateTransaction<T>(_ body: () throws -> T) throws -> T {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            let result = try body()
+            try execute("COMMIT")
+            return result
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    /// A read transaction, for a consistent snapshot across several queries.
+    func readTransaction<T>(_ body: () throws -> T) throws -> T {
+        try execute("BEGIN DEFERRED")
+        defer { try? execute("COMMIT") }
+        return try body()
+    }
+}
