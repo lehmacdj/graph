@@ -46,7 +46,7 @@ extra-deps:
 - ixset-typed-0.5.1.1
 # BLAKE3 for the content-addressed blobs of SQLite graphs, which the
 # snapshot lacks; given by its URL because Hackage answered 503 for the short
-# URL that Stack asks for. Its x86 assembly is turned off below.
+# URL that Stack asks for. Its SIMD code is turned off below.
 - url: https://hackage.haskell.org/package/blake3-0.3/blake3-0.3.tar.gz
   sha256: 9a6a7f52cedf81d58f3797f70432577cd1946cdf697d56f103bc6349da3a158a
   size: 98167
@@ -58,8 +58,8 @@ allow-newer: true
 # Override default flag values for local packages and extra-deps
 # flags: {}
 flags:
-  # the x86 implementations, which don't build on arm64; the portable C one
-  # is used everywhere instead
+  # blake3's x86 implementations, which don't build on arm64; with the NEON
+  # one turned off in ghc-options below, the portable C one is used everywhere
   blake3:
     avx512: false
     avx2: false
@@ -69,6 +69,11 @@ flags:
 ghc-options:
   # make builds fast for development purposes
   "$locals": -j -O0
+  # blake3-0.3's C code calls its NEON implementation on AArch64, but the
+  # package doesn't compile blake3_neon.c; GHC's linker leaves the missing
+  # symbol to be looked up at run time, so hashing 2 KiB or more (several
+  # chunks) jumped to NULL. Turning NEON off makes it use the portable code.
+  blake3: -optc-DBLAKE3_USE_NEON=0
 
 # Extra package databases containing global packages
 # extra-package-dbs: []

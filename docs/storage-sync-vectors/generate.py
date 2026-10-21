@@ -777,10 +777,18 @@ def main():
                 I63_MAX, [by_name["boundary-uints"]]),
     ]
 
+    # BLAKE3 hashes 1024-byte chunks and joins them in a binary tree:
+    # contents of one chunk, of exactly 2^n chunks, one byte more, and odd
+    # numbers of chunks reach its several paths (and, in implementations
+    # that hash several chunks at once, their SIMD code)
     blobs = []
-    for content in (b"", b"hello", bytes(range(251)) * 5):
+    multi_chunk = [bytes(i % 251 for i in range(n)) for n in (
+        1023, 1024, 1025, 2048, 2049, 3072, 4096, 4097, 5121, 7168, 8193,
+        102400)]
+    for content in (b"", b"hello", bytes(range(251)) * 5, *multi_chunk):
         h = blake3.blake3(content).hexdigest()
         blobs.append({
+            "name": f"{len(content)}-bytes",
             "content": content.hex(),
             "hash": h,
             "path": f"blobs/{h[:2]}/{h}",

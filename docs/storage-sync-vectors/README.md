@@ -13,7 +13,7 @@ Shared test vectors for [`docs/storage-sync.md`](../storage-sync.md). Both imple
 - `invalidOperations`: well-formed CBOR that is not a valid operation (wrong field types, missing fields, seq 0, integers of 2^63 or more, a counter above 2^32−1, nodes that are not NIDs, a label with U+0000, removed tags unsorted or duplicated, a size with a null hash). `id` is the device and seq when the permanent keys 1 and 2 can be read, and `null` otherwise: an invalid operation with an `id` is applied as an empty operation; one without makes its segment invalid.
 - `segments`: a segment in structured form, its encoding, its full BLAKE3 hash, and its object key relative to `<prefix>/<graph id hex>/` (`ops/v1/<device>/<seq end>-<seq start>-<hash>.seg`).
 - `invalidSegments`: segment encodings with their keys (relative, as above) that a reader of the graph `6772617068206964206578616d706c65` must reject before applying anything: ranges, devices or seqs that disagree with the key or the operations inside, a content hash that does not match, another graph, an operation whose device and seq cannot be read, an empty segment, seqs of 2^63.
-- `blobs`: content, BLAKE3 hash, local path relative to the graph directory, and object key.
+- `blobs`: a name (the content's size), content, BLAKE3 hash, local path relative to the graph directory, and object key.
 - `hlc`: clock transitions for local events and receives (with `maxDrift` as given at the top level), including counter overflow and the drift bound; `"defer"` means the operation is deferred.
 
 ## Structured form
