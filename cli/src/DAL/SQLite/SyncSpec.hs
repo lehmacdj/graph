@@ -286,6 +286,54 @@ spec_takeNewIdentity = do
         map (\op -> (op.device, op.seqNumber))
           <$> operations g
             `shouldReturn` [(new, s) | s <- [1 .. 4]]
+  it "renumbers by position, and rewrites only the tags that those operations created" $
+    withEmptySQLiteGraph \dir -> do
+      let n4 = smallNID 4
+          n5 = smallNID 5
+      old <- withSQLiteGraph False dir \g -> do
+        runOnSQLite g (writeRawData n1 "one")
+        _ <- enableSync g
+        runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+        runOnSQLite g (insertEdge @Text (Edge n2 "y" n3))
+        runOnSQLite g (touchNode @Text n5)
+        runOnSQLite g do
+          deleteEdge @Text (Edge n2 "y" n3)
+          deleteEdge @Text (Edge n1 "x" n2)
+        runOnSQLite g (writeRawData n4 "four")
+        -- the first two were uploaded and forgotten, and the fourth is
+        -- not in op: the own seqs left are 3, 5 and 6
+        setSyncState g "uploaded_seq" (SQLInteger 2)
+        execute g.connection "DELETE FROM op WHERE seq IN (1, 2, 4)" []
+        deviceOf g
+      copied dir
+      withSQLiteGraph False dir \g -> do
+        runOnSQLite g (pure ())
+        new <- deviceOf g
+        new `shouldNotBe` old
+        ops <- operations g
+        map (\op -> (op.device, op.seqNumber)) ops
+          `shouldBe` [(new, 1), (new, 2), (new, 3)]
+        map knownActions ops
+          `shouldBe` [ [AddNode n3, AddEdge (Edge n2 "y" n3)],
+                       -- the second edge's tag is the uploaded operation's
+                       [ RemoveEdge (Edge n2 "y" n3) [Tag new 1 1],
+                         RemoveEdge (Edge n1 "x" n2) [Tag old 2 1]
+                       ],
+                       [AddNode n4, SetData n4 (Just (blobHash "four", 4))]
+                     ]
+        -- the tag of n5 is the old device's fourth operation's, which was
+        -- not renumbered
+        tagsOf g "node"
+          `shouldReturn` sort
+            [Tag old 1 0, Tag old 2 0, Tag new 1 0, Tag old 4 0, Tag new 3 0]
+        tagsOf g "edge" `shouldReturn` []
+        tagsOf g "tombstone" `shouldReturn` sort [Tag old 2 1, Tag new 1 1]
+        query g.connection "SELECT n, device FROM data ORDER BY n" []
+          `shouldReturn` [ [SQLText "000000000001", SQLBlob old],
+                           [SQLText "000000000004", SQLBlob new]
+                         ]
+        versionVector g `shouldReturn` sortOn fst [(old, 2), (new, 3)]
+        metaOf g "next_seq" `shouldReturn` SQLInteger 4
   it "gives a local graph a new device id, and keeps its tags" $
     withEmptySQLiteGraph \dir -> do
       (old, tags) <- withSQLiteGraph False dir \g -> do

@@ -686,8 +686,8 @@ ensureOwnIdentity tx = do
 -- | Give the database a new device id, and record the given copy marker
 -- (docs/storage-sync.md, "Taking a new identity"), in the transaction in
 -- progress. In synced mode the own operations that were not uploaded are
--- renumbered from seq 1 under the new device id, with the tags that refer to
--- them (in their encodings and in the tables), and the old device id's
+-- renumbered by position under the new device id, with the tags that they
+-- created ('renumberOwnOperations'), and the old device id's
 -- operations from @uploaded_seq@ on are left to download: the other copy
 -- may have uploaded them. A local graph has no operations; its tags stay.
 takeNewIdentity :: Connection -> ByteString -> IO ()
@@ -702,11 +702,32 @@ takeNewIdentity conn marker = do
   setMetaValue conn "copy_marker" (SQLBlob marker)
   setMetaValue conn "maintenance" SQLNull
 
+-- | Renumber the own operations of the old device id that were not uploaded
+-- and are in @op@ by position, in seq order, as 1, 2, … under the new one
+-- (their old seqs need not be contiguous, nor start after @uploaded_seq@),
+-- with every reference to a tag that one of them created: in their own
+-- encodings and in the tables. Tags of the old device id that they did not
+-- create are left alone: other devices may have the operations that did.
 renumberOwnOperations :: Connection -> ByteString -> ByteString -> IO ()
 renumberOwnOperations conn old new = do
   uploaded <- fromMaybe 0 <$> syncInteger conn "uploaded_seq"
-  let renumber t@(Tag d s i)
-        | d == old && s > uploaded = Tag new (s - uploaded) i
+  own <-
+    query
+      conn
+      "SELECT seq, bytes, fully_decoded FROM op WHERE device = ? AND seq > ? ORDER BY seq"
+      [SQLBlob old, SQLInteger uploaded]
+  decoded <- for own \case
+    [SQLInteger s, SQLBlob bytes, SQLInteger full] ->
+      case decodeOperation bytes of
+        Version1 op -> pure (s, op, full /= 0)
+        other ->
+          throwIO . invalidDatabase $
+            "its own operation " <> tshow s <> " can't be read: " <> tshow other
+    row -> throwIO . invalidDatabase $ "it has an invalid operation " <> tshow row
+  let positions :: Map Int64 Int64
+      positions = mapFromList (zip [s | (s, _, _) <- decoded] [1 ..])
+      renumber t@(Tag d s i)
+        | d == old, Just s' <- lookup s positions = Tag new s' i
         | otherwise = t
       renumberAction = \case
         KnownAction (RemoveEdge e tags) unknown ->
@@ -714,41 +735,24 @@ renumberOwnOperations conn old new = do
         KnownAction (RemoveNode n tags) unknown ->
           KnownAction (RemoveNode n (map renumber tags)) unknown
         other -> other
-  own <-
-    query
-      conn
-      "SELECT seq, bytes, fully_decoded FROM op WHERE device = ? AND seq > ? ORDER BY seq"
-      [SQLBlob old, SQLInteger uploaded]
-  renumbered <- for own \case
-    [SQLInteger s, SQLBlob bytes, SQLInteger decoded] ->
-      case decodeOperation bytes of
-        Version1 op ->
-          pure
-            ( op
-                { device = new,
-                  seqNumber = s - uploaded,
-                  actions = map renumberAction op.actions
-                },
-              decoded /= 0
-            )
-        other ->
-          throwIO . invalidDatabase $
-            "its own operation " <> tshow s <> " can't be read: " <> tshow other
-    row -> throwIO . invalidDatabase $ "it has an invalid operation " <> tshow row
   execute
     conn
     "DELETE FROM op WHERE device = ? AND seq > ?"
     [SQLBlob old, SQLInteger uploaded]
-  for_ renumbered \(op, decoded) ->
-    insertOperation conn op (encodeOperation op) decoded
-  for_ ["edge", "node", "tombstone"] \table ->
-    execute
-      conn
-      ( "UPDATE "
-          <> table
-          <> " SET device = ?1, seq = seq - ?3 WHERE device = ?2 AND seq > ?3"
-      )
-      [SQLBlob new, SQLBlob old, SQLInteger uploaded]
+  for_ decoded \(s, op, full) -> do
+    let renumbered =
+          op
+            { device = new,
+              seqNumber = findWithDefault s s positions,
+              actions = map renumberAction op.actions
+            }
+    insertOperation conn renumbered (encodeOperation renumbered) full
+  for_ (mapToList positions) \(s, s') ->
+    for_ ["edge", "node", "tombstone"] \table ->
+      execute
+        conn
+        ("UPDATE " <> table <> " SET device = ?, seq = ? WHERE device = ? AND seq = ?")
+        [SQLBlob new, SQLInteger s', SQLBlob old, SQLInteger s]
   -- the data of a node says which operation set it by its timestamp, which
   -- is the device's own
   execute
@@ -758,15 +762,14 @@ renumberOwnOperations conn old new = do
     )
     [SQLBlob new, SQLBlob old]
   execute conn "DELETE FROM version_vector WHERE device = ?" [SQLBlob old]
-  let versions =
-        [(old, uploaded) | uploaded > 0]
-          <> [(new, fromIntegral (length renumbered)) | not (null renumbered)]
+  let count = fromIntegral (length decoded)
+      versions = [(old, uploaded) | uploaded > 0] <> [(new, count) | count > 0]
   for_ versions \(device, s) ->
     execute
       conn
       "INSERT INTO version_vector (device, seq) VALUES (?, ?)"
       [SQLBlob device, SQLInteger s]
-  setMetaInteger conn "next_seq" (fromIntegral (length renumbered) + 1)
+  setMetaInteger conn "next_seq" (count + 1)
   -- what the engine recorded of its uploads counts the old device's
   -- operations; none of the new one's are uploaded
   execute
