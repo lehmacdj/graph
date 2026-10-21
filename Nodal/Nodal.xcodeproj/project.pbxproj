@@ -106,6 +106,11 @@
 		03F38390308900000000B3 /* GraphSync in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B4 /* GraphSync */; };
 		03F38390308900000000B5 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B6 /* SyncService */; };
 		03F383913088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */; };
+		03F383943088A6F600DBCBA9 /* SyncSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383933088A6F600DBCBA9 /* SyncSettings.swift */; };
+		03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383953088A6F600DBCBA9 /* GraphSessions.swift */; };
+		03F383983088A71800DBCBA9 /* AppGraphs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383973088A71800DBCBA9 /* AppGraphs.swift */; };
+		03F3839A3088A72200DBCBA9 /* SyncServiceAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */; };
+		03F3839C3088A73F00DBCBA9 /* SyncSettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F3839B3088A73F00DBCBA9 /* SyncSettingsScreen.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -231,6 +236,11 @@
 		03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyTrackingUpdates.swift; sourceTree = "<group>"; };
 		03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepository.swift; sourceTree = "<group>"; };
 		03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepositoryTests.swift; sourceTree = "<group>"; };
+		03F383933088A6F600DBCBA9 /* SyncSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettings.swift; sourceTree = "<group>"; };
+		03F383953088A6F600DBCBA9 /* GraphSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSessions.swift; sourceTree = "<group>"; };
+		03F383973088A71800DBCBA9 /* AppGraphs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGraphs.swift; sourceTree = "<group>"; };
+		03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncServiceAgent.swift; sourceTree = "<group>"; };
+		03F3839B3088A73F00DBCBA9 /* SyncSettingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettingsScreen.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -376,6 +386,7 @@
 				031367ED2713FCF400E69F83 /* Info.plist */,
 				0368D1E829976B4C0026D9EE /* Nodal.entitlements */,
 				031367EA2713FCF400E69F83 /* Preview Content */,
+				03F383923088A6D000DBCBA9 /* Sync */,
 			);
 			path = Nodal;
 			sourceTree = "<group>";
@@ -520,6 +531,7 @@
 				03D1D8DD28FB559B00E76F27 /* NodeScreen.swift */,
 				0339C23D29010DA000345CB1 /* TransitionCell.swift */,
 				0321DB3B2EB6D460004429FA /* NodeMenuItems.swift */,
+				03F3839B3088A73F00DBCBA9 /* SyncSettingsScreen.swift */,
 			);
 			path = Screen;
 			sourceTree = "<group>";
@@ -537,6 +549,17 @@
 				03C84EA52C27735600DB3869 /* MockTransitionVM.swift */,
 			);
 			path = ViewModel;
+			sourceTree = "<group>";
+		};
+		03F383923088A6D000DBCBA9 /* Sync */ = {
+			isa = PBXGroup;
+			children = (
+				03F383933088A6F600DBCBA9 /* SyncSettings.swift */,
+				03F383953088A6F600DBCBA9 /* GraphSessions.swift */,
+				03F383973088A71800DBCBA9 /* AppGraphs.swift */,
+				03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */,
+			);
+			path = Sync;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -775,14 +798,17 @@
 				031CE3F629E21CDF001470BD /* FillableSymbolToggle.swift in Sources */,
 				0313681227140A0900E69F83 /* Utils.swift in Sources */,
 				0375E94A2D34C50B006175F0 /* Node+Codable.swift in Sources */,
+				03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */,
 				03E36F3B2D46F32800496D7F /* FlowLayout.swift in Sources */,
 				0310B0A22D470FD3003D9F28 /* DateProvider.swift in Sources */,
 				03ABF7862CD6D0A800738F76 /* NID.swift in Sources */,
 				0310B09D2D470F88003D9F28 /* TimestampView.swift in Sources */,
 				03C84EA42C27734C00DB3869 /* MockNodeVM.swift in Sources */,
+				03F3839A3088A72200DBCBA9 /* SyncServiceAgent.swift in Sources */,
 				0375E9482D34C475006175F0 /* GraphTimestampModels.swift in Sources */,
 				03CCF6132D46C31100A2D576 /* SwiftConcurrencyUIDocument.swift in Sources */,
 				030CD85829F62B6800C27442 /* FillableSymbol.swift in Sources */,
+				03F383983088A71800DBCBA9 /* AppGraphs.swift in Sources */,
 				03C9CB412A7765C9007F29E7 /* AnyTransitionVM.swift in Sources */,
 				03CCF6152D46C78D00A2D576 /* Boolean+ErrorIf.swift in Sources */,
 				035450022969D74100B5AAF6 /* FileSelectorScreen.swift in Sources */,
@@ -807,6 +833,7 @@
 				039438FD2D0FB3670078EE32 /* GraphRepositoryNodeVM.swift in Sources */,
 				03CCF6172D46CC6000A2D576 /* Optional+CompactDescription.swift in Sources */,
 				03136814271415FA00E69F83 /* Extensions.swift in Sources */,
+				03F383943088A6F600DBCBA9 /* SyncSettings.swift in Sources */,
 				03F383893088A51D00DBCBA9 /* DependencyTrackingUpdates.swift in Sources */,
 				03A32F962AAD929000C6A30B /* WeakDictionary.swift in Sources */,
 				03A3AAA62D4DC39100961792 /* Task+sleepForever.swift in Sources */,
@@ -833,6 +860,7 @@
 				03A3AA9D2D49EB3100961792 /* NodeMetadataPresenter.swift in Sources */,
 				03ABF78E2CD6D13C00738F76 /* NodeTransition.swift in Sources */,
 				0395BD002D2073DB000C5D44 /* MaxAccumulator.swift in Sources */,
+				03F3839C3088A73F00DBCBA9 /* SyncSettingsScreen.swift in Sources */,
 				038C93032A397ECF0059C8D6 /* Optional+Unwrapped.swift in Sources */,
 				031367E72713FCF200E69F83 /* RootScreen.swift in Sources */,
 				039439012D0FCDEF0078EE32 /* TransitionKey.swift in Sources */,
