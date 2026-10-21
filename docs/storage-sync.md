@@ -1,0 +1,234 @@
+# SQLite storage and sync
+
+This is the specification for the second storage backend of a graph: metadata in a SQLite triple store materialized from an operation log, blobs in a content-addressed store, and multi-device sync through S3-compatible object storage (Cloudflare R2 is the primary target). The node-file backend (a directory of `<nid>.json` and `<nid>.data` files) stays; this backend sits beside it and a one-way import moves a graph from node files into SQLite.
+
+Both implementations follow this document: the Haskell CLI (`cli/`) and the Swift package shared by the iOS app and the macOS sync service (`Nodal/GraphKit/`). Anything here marked **permanent** is embedded in every operation or object and can only change by adding a new format version that old readers refuse.
+
+## Scope
+
+- Single user, several devices. No multi-user permissions, no sharing.
+- All structure and metadata replicate to every device. Only blob payloads are partial: a device downloads a blob when it is needed, or on request for offline use (everything, or everything near a set of nodes).
+- No embedded graph database and no off-the-shelf sync engine: none expose a change feed that fits, and the sync engines assume a canonical server database.
+- No client-side encryption yet. Every object format and key layout is versioned so that encryption can be added as a new version without migrating old data.
+
+## Data model
+
+A graph is a set of nodes and a set of labeled edges `(source, label, sink)`, exactly as in the node-file backend. A node may have one data blob. Nodes are identified by the existing NIDs: 12 base62 characters, random, with the origin `000000000000` and the fixed system-node NIDs.
+
+Each edge is stored once, as a triple. Incoming edges of a node come from an index on the sink, not from a second copy, so the damage that the node-file backend checks for (records of one edge that disagree) cannot exist here. Per-node records, if useful, are a view of the triples.
+
+Schema validation (for example, that a node reached through `tags` has the expected shape) is eventual: violations are reported, never used to refuse a write that came from another device.
+
+## Identifiers and clocks
+
+**Device id** (permanent): 16 random bytes, generated once per device and stored in the database. The CLI and the sync service on one Mac share the device id of the database they both open; the iOS app has its own.
+
+**Graph id** (permanent): 16 random bytes generated when the graph is created. It names the graph's prefix in object storage and guards against syncing a database with the wrong remote.
+
+**Operation id** (permanent): `(device, seq)`, where `seq` is a per-device counter starting at 1 with no gaps. Because a device's operations are applied in `seq` order, what a device has applied from another is one integer, and the set of everything it has applied is a version vector `device → highest seq`.
+
+**Hybrid logical clock** (permanent): every operation carries an HLC timestamp `(wall, counter)`, where `wall` is milliseconds since the Unix epoch (unsigned 64-bit) and `counter` is unsigned 32-bit. Timestamps compare by `(wall, counter, device)`, the device bytes compared lexicographically, which makes the order total.
+
+The clock state `(wall, counter)` is stored in the database and advanced inside the same transaction that writes the operation, so the CLI and the service cannot hand out the same timestamp.
+
+- **Local event**, with `now` the physical clock: if `now > wall` then `(now, 0)`, else `(wall, counter + 1)`. If the counter would overflow, use `(wall + 1, 0)` instead.
+- **Receiving** a remote timestamp `(rw, rc)`: if `rw > now + maxDrift` the operation is deferred (below). Otherwise the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule.
+
+This keeps the guarantee of a Lamport clock (an operation that could have seen another has a larger timestamp) while keeping timestamps within `maxDrift` of real time, so last-writer-wins agrees with the wall clock across devices that never talked.
+
+**maxDrift** is 5 minutes. It is receiver policy, not part of any stored format, and can change without migrating anything. A device whose clock runs more than `maxDrift` fast cannot get its operations applied anywhere until real time catches up: its operations are deferred, never dropped, and the service reports the skew and the number of deferred operations. A smaller bound narrows the window in which a fast clock lets an older edit win last-writer-wins; a larger bound tolerates badly set clocks longer. Only single-valued properties (a node's data) use last-writer-wins, so the cost of a wrong winner is small.
+
+## Operations
+
+An **operation** is one transaction: everything a single CLI command or app action changed. Applying operations atomically means a remote device never sees half a command.
+
+### Encoding
+
+Operations are CBOR (RFC 8949) using only: unsigned integers, byte strings, text strings, arrays, maps with unsigned-integer keys, and `null`. Encoders use the deterministic encoding of RFC 8949 section 4.2.1 (shortest form, definite lengths, map keys in ascending order) so both implementations produce identical bytes for the same operation; the shared test vectors in `docs/storage-sync-vectors/` pin this.
+
+An operation is a map:
+
+| Key | Field | Type |
+|---|---|---|
+| 0 | format version, currently `1` | uint |
+| 1 | device | bytes(16) |
+| 2 | seq | uint |
+| 3 | HLC wall | uint |
+| 4 | HLC counter | uint |
+| 5 | actions | array of action |
+
+An action is a map whose key `0` is its kind:
+
+| Kind | Action | Fields |
+|---|---|---|
+| 1 | add edge | 1: source (text), 2: label (text), 3: sink (text) |
+| 2 | remove edge | 1: source, 2: label, 3: sink, 4: removed tags (array of tag) |
+| 3 | add node | 1: node (text) |
+| 4 | remove node | 1: node, 4: removed tags (array of tag) |
+| 5 | set data | 1: node, 2: blob hash (bytes(32)) or `null` to remove the data, 3: size in bytes (uint, absent when the hash is null) |
+
+A **tag** identifies one add action: `[device (bytes16), seq (uint), index (uint)]`, the index being the action's position in its operation's action array.
+
+**Unknown data is preserved.** A device stores every operation's original bytes and never re-encodes an operation it received, so fields and action kinds added by newer versions survive passing through older devices. A reader ignores map keys it does not know. An operation with an unknown format version, or with an action kind the reader does not know, is stored but marked partially decoded: the known actions are applied, and the operation is re-applied from its stored bytes after an upgrade. **A device never compacts an operation it could not fully decode.**
+
+Ordered data (if a future feature needs a list order) needs a list CRDT; set union and last-writer-wins cannot express it, so it is out of scope for format version 1.
+
+### Merge semantics
+
+The state of a graph is a function of the set of operations, independent of the order they were applied in.
+
+**Edges are an add-wins observed-remove set.** Each add-edge action creates a tag. An edge `(s, l, o)` exists while at least one of its tags is live. A remove-edge action lists the tags of that edge it observed and kills exactly those. A concurrent add on another device creates a tag the remover never saw, so the edge survives: when in doubt, keep the edge.
+
+**Node existence** is the same: an add-node action creates a tag, a remove-node action kills the node tags it observed. A node exists if it is the origin, has a live node tag, or is an endpoint of a live edge. Deleting a node is one operation with a remove-edge action for every live incident edge, a remove-node action for its live node tags, and a set-data action with `null` if it had data. If another device concurrently adds an edge to the node, the node survives with that edge.
+
+**Node data is a last-writer-wins register** per node, ordered by `(HLC of the operation, device, action index)`. A `null` hash means the node has no data.
+
+**Removals before adds.** Operations from different devices may arrive in any order, so a remove may arrive before the add it kills. Every killed tag is recorded as a tombstone, and an add whose tag is tombstoned is not made live.
+
+**Redundant operations are not written.** Inserting an edge that already has a live tag, or adding a node that already exists, writes nothing.
+
+## Local database
+
+One SQLite database per graph, in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`. Every write transaction starts with `BEGIN IMMEDIATE` and every connection sets a busy timeout (5 seconds), so concurrent writers (the CLI and the service) wait instead of failing on lock upgrades. No transaction may stay open across user input or network I/O.
+
+A SQLite graph is a directory, so it can be moved as one thing and given on the command line like a node-file graph:
+
+```
+<name>/
+  graph.sqlite3        the database (plus -wal and -shm while open)
+  blobs/<aa>/<hash>    content-addressed blobs; <hash> is 64 lowercase hex digits, <aa> its first two
+```
+
+A directory containing `graph.sqlite3` is a SQLite graph; any other directory is a node-file graph. The database must not live in iCloud Drive or on a network file system (WAL needs shared memory on a local disk).
+
+### Schema (version 1, `PRAGMA user_version = 1`)
+
+```sql
+CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
+-- graph_id (blob), device_id (blob), mode ('local' | 'synced'),
+-- hlc_wall, hlc_counter, next_seq
+
+CREATE TABLE op (
+  device BLOB NOT NULL, seq INTEGER NOT NULL,
+  hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
+  bytes BLOB NOT NULL,              -- the original encoding, never re-encoded
+  fully_decoded INTEGER NOT NULL,
+  PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
+
+CREATE TABLE version_vector (
+  device BLOB PRIMARY KEY, seq INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+
+CREATE TABLE edge (                 -- live add-edge tags
+  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  s TEXT NOT NULL, l TEXT NOT NULL, o TEXT NOT NULL,
+  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+CREATE INDEX edge_slo ON edge (s, l, o);
+CREATE INDEX edge_los ON edge (l, o, s);
+CREATE INDEX edge_ols ON edge (o, l, s);
+
+CREATE TABLE node (                 -- live add-node tags
+  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  n TEXT NOT NULL,
+  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+CREATE INDEX node_n ON node (n);
+
+CREATE TABLE tombstone (
+  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+
+CREATE TABLE data (                 -- last-writer-wins winners; hash NULL = no data
+  n TEXT PRIMARY KEY, hash BLOB, size INTEGER,
+  hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
+  device BLOB NOT NULL, idx INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+CREATE INDEX data_hash ON data (hash);
+
+CREATE TABLE deferred (             -- received but not yet applicable
+  device BLOB NOT NULL, seq INTEGER NOT NULL, bytes BLOB NOT NULL,
+  reason TEXT NOT NULL,
+  PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
+
+CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
+-- uploaded_seq, per-device listing cursors, last error; owned by the sync engine
+```
+
+The edge and node tables hold live tags; the set of triples is `SELECT DISTINCT s, l, o FROM edge`. Indexes cover the three access orders: outgoing edges of a node, edges with a label to a sink (for example `tags/foo`), and incoming edges of a node.
+
+A binary refuses to open a database whose `user_version` is newer than it knows. Only the binary that creates or migrates a database changes its schema.
+
+### Modes
+
+`meta.mode` says whether the graph is synced. It belongs to the database, not to a command-line flag, so that a CLI cannot write changes that the service would never upload.
+
+- **local**: single-device. Commands update the edge, node and data tables directly and write no `op` rows. Tags are still allocated from `next_seq` with the database's device id, so the tables have one meaning in both modes.
+- **synced**: every write transaction also appends one `op` row with the operation's encoding, advances the clock and `next_seq`, and updates `version_vector` for the own device. After the transaction commits the writer posts the Darwin notification `io.github.lehmacdj.graph.changed` (`notify_post`) so the service learns of it without polling; the service also scans on startup.
+
+Switching a local graph to synced writes one operation that re-adds every live edge, node and data value under new tags and removes the local tags, in a single transaction; afterwards every fact in the database is backed by an operation.
+
+### Applying an operation
+
+In one transaction: check the format version and that `seq` is exactly one more than the version vector's entry for its device (otherwise store it in `deferred`); check the HLC against `maxDrift` (otherwise defer it); store it in `op`; apply each known action:
+
+- add edge or add node: insert the tag unless it is tombstoned;
+- remove edge or remove node: delete each listed tag from `edge`/`node` and insert it into `tombstone`;
+- set data: replace the `data` row for the node if the new `(hlc, device, idx)` is larger;
+
+then advance the version vector and the clock (receive rule). After applying, retry deferred operations that may now apply.
+
+Rebuilding: the materialized tables are a function of the `op` rows (in synced mode), so they can be dropped and rebuilt by applying every stored operation, which is how partially decoded operations take effect after an upgrade.
+
+## Blobs
+
+A blob's name is the BLAKE3 hash (32 bytes) of its content. It is written to `blobs/<aa>/<hash>` through a temporary file in `blobs/` and a rename, so a blob file is either absent or complete; a reader may verify the hash. A set-data action refers to a blob by hash, so the same content stored on two nodes is one blob.
+
+In synced mode a blob referenced by an operation must be uploaded before the segment containing that operation, so a device that sees an operation can always fetch its blobs.
+
+A blob the local device does not have is a normal state on a synced device: reading the node's data reports that it is not downloaded (the CLI says so in a human-readable error; the app shows it as available remotely and asks the sync engine to fetch it).
+
+Garbage collection of blobs no longer referenced by any `data` row is not part of version 1; a later version will add it together with compaction, since an old operation may still refer to a blob.
+
+## Object storage
+
+Everything for a graph lives under a prefix chosen in the sync configuration, `<prefix>/<graph id hex>/`:
+
+```
+ops/v1/<device hex>/<seq start>-<seq end>-<content hash>.seg
+blobs/v1/<blob hash hex>
+```
+
+Sequence numbers in keys are zero-padded to 20 digits so keys sort in sequence order; `<content hash>` is the first 16 bytes (32 hex digits) of the BLAKE3 hash of the segment, so a retried upload writes the same key with the same content. Object keys are immutable: an object is written once and never rewritten in place. The `v1` path component is the object format version; encrypted objects will use a new version.
+
+A **segment** is a CBOR array `[ 1 (format version), graph id (bytes16), device (bytes16), seq start, seq end, [ op bytes ... ] ]`, where each operation is embedded as a CBOR byte string holding its original encoding. A blob object holds the raw content.
+
+### Discovery
+
+There is no manifest on the hot path. A device lists `ops/v1/` with delimiter `/` to find devices, then for each device lists `ops/v1/<device>/` with `start-after` set to the last key it has loaded (kept in `sync_state`). Segments may overlap after compaction; operations at or below the version vector are skipped.
+
+Remote changes have no push channel, so discovery lists on these occasions: when the app comes to the foreground or the service starts, after the device uploads, and periodically while the app is in the foreground or the service runs (every 30 seconds on macOS while the graph was recently changed anywhere, backing off to 5 minutes when idle). At R2 prices a 30-second listing per device costs well inside the free allowance.
+
+### Upload
+
+Operations commit locally at once; only uploads are batched. The sync engine cuts a segment from the own operations above `uploaded_seq` when any of these holds: no new operation for 3 seconds, the oldest unuploaded operation is 45 seconds old, the pending operations exceed 4 MiB, or the app goes to the background or the service is asked to stop. It first uploads every referenced blob that is missing remotely (checking with HEAD), then the segment, then records `uploaded_seq`. While offline, segments keep being cut and queue up for upload.
+
+### Compaction (not in version 1 of the implementation)
+
+Compaction will be tiered: a device merges a run of small segments into one larger segment, uploads it, and deletes only the segments whose content it loaded into the merged one. Since a deleted segment's operations are in the new one, devices can compact concurrently without coordination. A device never compacts an operation it could not fully decode. Snapshots (a materialized state plus a version vector, to let a new device start without replaying everything) come with compaction.
+
+## Sync configuration
+
+The sync service keeps its configuration outside the graph: a list of graph directories, each with an endpoint URL, bucket, region (`auto` for R2) and prefix. Credentials (access key id and secret) are in the Keychain. The CLI needs no credentials: in synced mode it writes the database and blobs and notifies the service.
+
+## Command-line behavior
+
+- `ge <dir>` opens a SQLite graph when `<dir>/graph.sqlite3` exists.
+- Creating and importing: `ge --new --sqlite <dir>` creates an empty SQLite graph in local mode; `ge --import-node-files <src.g> <dir>` creates a SQLite graph containing the node-file graph `<src.g>` (its edges, nodes and data).
+- Each command is one transaction (the scope the CLI already uses for one command) and, in synced mode, one operation.
+- `fsck` and `fix` concern damage between node files, which cannot occur in a SQLite graph; on a SQLite graph they say so.
+
+## Implementation plan
+
+1. This specification and the shared test vectors.
+2. CLI: SQLite interpreter of `GraphMetadataEditing` and `GraphDataEditing` in local mode, backend selection, import from node files.
+3. CLI: synced mode (operation encoding, clock, op log, notification).
+4. Swift package `GraphKit`: BLAKE3, CBOR, store (schema, apply, materialize), object-storage client (SigV4) with an in-memory fake, sync engine, tests against the same vectors and against databases written by the CLI.
+5. `graph-syncd`: macOS launchd agent target in `Nodal.xcodeproj` using `GraphKit`.
+6. Nodal: a `GraphRepository` on the SQLite store with the embedded sync engine, including `insertEdge`, `deleteEdge` and `deleteNode`.
