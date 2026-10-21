@@ -446,8 +446,10 @@ public actor GraphStore {
             }
             if !ops.isEmpty { try tables.setVersionVector(new, UInt64(ops.count)) }
             try tables.setMeta("next_seq", UInt64(ops.count) + 1)
-            try tables.setSyncValue(SyncStateKey.uploadedSeq, nil)
-            try tables.setSyncValue(SyncStateKey.cutSeq, nil)
+            // 0 where they are recorded, as the CLI does.
+            try db.run(
+                "UPDATE sync_state SET value = 0 WHERE key IN (?, ?)",
+                [SyncStateKey.uploadedSeq, SyncStateKey.cutSeq])
         }
         try tables.setMaintenance(maintenance)
         try refreshIdentity()

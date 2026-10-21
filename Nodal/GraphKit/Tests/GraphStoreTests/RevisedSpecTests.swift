@@ -87,6 +87,8 @@ func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async t
         #expect(try await copy.versionVector() == [old: 2, new: 3])
         #expect(try await copy.lastOwnSeq() == 3)
         #expect(try await copy.uploadedSeq() == 0)
+        // Set to 0 where recorded, as the CLI does.
+        #expect(try await copy.syncInteger(SyncStateKey.uploadedSeq) == 0)
         #expect(try await copy.count("op", where: "device = x'\(old.hex)'") == 0)
         #expect(try await copy.count("edge", where: "device = x'\(old.hex)' AND seq > 2") == 0)
         #expect(try await copy.count("node", where: "device = x'\(old.hex)' AND seq = 7") == 1)
