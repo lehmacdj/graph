@@ -226,6 +226,8 @@ Compaction will be tiered: a device merges a run of small segments into one larg
 
 ## Processes on one device
 
+**The database is the only channel between processes.** Everything one process tells another is a row in the database: edits are `op` rows (or direct table writes in local mode), blob requests and their results are `blob_request` rows. There is no other message format and no socket or XPC interface. The one signal besides the database is the Darwin notification `io.github.lehmacdj.graph.changed`, which means only "the database changed, look again": any process posts it after committing something another process may care about, and it carries no data. A process that receives it compares `PRAGMA data_version` (which changes only when another connection commits) and rereads what it watches. The notification only saves waiting; nothing is lost if one is missed, because the state it announces is in the database, and every process reads the database when it starts. The engine lock below is not a channel either: it only answers whether an engine is running, and is a lock file rather than a row because the kernel releases it when the engine crashes.
+
 Each device has one copy of each graph's database, and every program on the device opens that copy: on a Mac the CLI, the sync service and the app (the iPad build running on the Mac) all use the same graph directory.
 
 **One sync engine per database.** The process holding an exclusive `flock` on `<graph>/sync.lock` runs the sync engine (upload, download, blob fetches). Every other process that opens the graph is a client: it reads and writes the database directly, posts the change notification, and asks the engine for blobs. Two engines on one database would share a device id and race over `uploaded_seq`, so the lock is what makes the engine unique. A process that cannot take the lock does not wait for it, except the service, which waits so that it takes over when another engine exits.
@@ -251,9 +253,9 @@ The app, the embedded agent and the standalone agent are signed by the same team
 
 **Fetching a blob from a client.** A client that needs a blob it does not have:
 
-1. inserts the hash into `blob_request` and posts `io.github.lehmacdj.graph.blob-requested`;
-2. the engine downloads the blob, verifies its hash, stores it in `blobs/`, sets the request's `state` to `done` or records the error, and posts `io.github.lehmacdj.graph.blob-ready`;
-3. the client waits for that notification (registered with `notify_register_file_descriptor`, so the CLI can wait in GHC's IO manager) up to 30 seconds, rechecking `blob_request` after each notification.
+1. inserts the hash into `blob_request` and posts the change notification;
+2. the engine downloads the blob, verifies its hash, stores it in `blobs/`, sets the request's `state` to `done` or records the error, and posts the change notification;
+3. the client waits up to 30 seconds, rechecking its `blob_request` row after each change notification (registered with `notify_register_file_descriptor`, so the CLI can wait in GHC's IO manager).
 
 If no engine is running the client fails at once ("can't download the data: the sync service isn't running"). A timeout or a download error fails with a readable message that keeps the underlying error. Requests that are done are deleted by the engine after the client has had a chance to see them (an hour).
 
