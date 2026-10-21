@@ -7,6 +7,7 @@ import DAL.FileSystemOperations.Metadata
     onlyDescribesWrites,
   )
 import DAL.RawGraph
+import DAL.SQLite.Database (SQLiteGraph, inTransaction)
 import DAL.Serialization (doesNodeExist)
 import Data.List.NonEmpty qualified as NonEmpty
 import Effect.IOWrapper.DisplayImage
@@ -1169,16 +1170,21 @@ onNodeFiles command meaning action =
           <> command
           <> " looks for can't occur"
 
--- | @vi@ on a SQLite graph: the editor edits a copy of the node's data, in
--- a file of its own, and what it saved there becomes the node's data when
+-- | @vi@ on a SQLite graph: the editor edits a copy of the node's data (a
+-- blob, which never changes), in a file of its own, and what it saved there becomes the node's data when
 -- it ends, also when it fails or is interrupted (as it would be in the
 -- node's data file of a graph of node files). Removing the file removes the
 -- data.
 editingCopyOfData ::
   (Members [ProviderList_ GraphEditing (), Editor, IOE, Error UserError] effs) =>
+  SQLiteGraph ->
   NID ->
   Eff effs ()
-editingCopyOfData n = do
+editingCopyOfData g n = do
+  -- no transaction may wait for the editor: it would keep every other
+  -- writer from the database
+  whenM (liftIO (inTransaction g)) $
+    throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
   original <- editing (getRawData n)
   withSystemTempDirectory "ge-vi" \dir -> do
     let file = dir </> unpack (nidRepresentation n) <> ".data"
@@ -1462,7 +1468,7 @@ runCommand' open = \case
         -- an interrupted line then says, as for any other change
         let file = legacyNodeDataFile path n
         changingGraphFileOutside writes file (invokeEditor [file])
-      SQLiteStore _ -> editingCopyOfData n
+      SQLiteStore g -> editingCopyOfData g n
   Back n -> do
     history <- get @History
     let (_, history') = backInTime n history

@@ -265,6 +265,41 @@ spec_runGraphEditingSQLite = do
               <> replicate 64 '0'
               <> ")"
           )
+  it "adds a node whose data it sets, and keeps it for its data" $
+    withGraph \g -> do
+      runOnSQLite g (writeRawData n1 "data")
+      runOnSQLite g (listNodes @Text) `shouldReturn` setFromList [nilNID, n1]
+      -- also once its node tag is gone: a node with data is there
+      _ <- execute g.connection "DELETE FROM node" []
+      runOnSQLite g (getNodeMetadata @Text n1)
+        `shouldReturn` Just (emptyNode n1)
+      runOnSQLite g (deleteNode @Text n1)
+      runOnSQLite g (listNodes @Text) `shouldReturn` singletonSet nilNID
+  it "refuses a label with U+0000 in it" $ withGraph \g -> do
+    result <- runOnSQLiteEither g (insertEdge @Text (Edge n1 "a\0b" n2))
+    left show (void result)
+      `shouldBe` Left
+        "a label can't have the character U+0000 in it (label-with-nul): \"a\\NULb\""
+  it "refuses to write while the database is maintained, but reads" $
+    withGraph \g -> do
+      _ <-
+        execute
+          g.connection
+          "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
+          []
+      runOnSQLite g (listNodes @Text) `shouldReturn` singletonSet nilNID
+      result <- runOnSQLiteEither g (touchNode @Text n1)
+      left show (void result)
+        `shouldBe` Left
+          ( "the graph is being rebuilt from the remote; try again shortly"
+              <> " (graph-in-maintenance: rebuilding)"
+          )
+  it "refuses to write once another program has made the schema newer" $
+    withGraph \g -> do
+      executeScript g.connection "PRAGMA user_version = 2"
+      result <- runOnSQLiteEither g (touchNode @Text n1)
+      left show (void result)
+        `shouldSatisfy` either ("(newer-database)" `isInfixOf`) (const False)
   it "lets a writer wait for another one" $ withEmptySQLiteGraph \dir ->
     withSQLiteGraph False dir \one -> withSQLiteGraph False dir \other -> do
       started <- newEmptyMVar
@@ -308,7 +343,7 @@ spec_openSQLiteGraph = do
     left show (result :: Either UserError ())
       `shouldBe` Left
         "the graph is synced, which this ge can't write yet (synced-graph-unsupported)"
-  it "creates the schema, in WAL mode" $ withEmptySQLiteGraph \dir ->
+  it "creates the schema, in WAL mode, and the copy marker" $ withEmptySQLiteGraph \dir ->
     withSQLiteGraph False dir \g -> do
       query g.connection "PRAGMA journal_mode" []
         `shouldReturn` [[SQLText "wal"]]
@@ -334,10 +369,17 @@ spec_openSQLiteGraph = do
           ]
       meta <- query g.connection "SELECT key, typeof(value) FROM meta ORDER BY key" []
       meta
-        `shouldBe` [ [SQLText "device_id", SQLText "blob"],
+        `shouldBe` [ [SQLText "copy_marker", SQLText "blob"],
+                     [SQLText "device_id", SQLText "blob"],
                      [SQLText "graph_id", SQLText "blob"],
                      [SQLText "hlc_counter", SQLText "integer"],
                      [SQLText "hlc_wall", SQLText "integer"],
+                     [SQLText "maintenance", SQLText "null"],
                      [SQLText "mode", SQLText "text"],
                      [SQLText "next_seq", SQLText "integer"]
                    ]
+      -- the machine and the database file
+      marker <- currentCopyMarker dir
+      query g.connection "SELECT value FROM meta WHERE key = 'copy_marker'" []
+        `shouldReturn` [[SQLBlob marker]]
+      length marker `shouldBe` 24

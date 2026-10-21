@@ -1,3 +1,5 @@
+{-# LANGUAGE CPP #-}
+
 -- | The content-addressed blobs of a SQLite graph (docs/storage-sync.md):
 -- the data of a node is a blob named by the BLAKE3 hash of its content, at
 -- @blobs/<aa>/<hash>@ in the graph's directory.
@@ -16,6 +18,8 @@ where
 import BLAKE3 qualified
 import Data.ByteArray qualified as ByteArray
 import Data.ByteString.Builder (byteStringHex, toLazyByteString)
+import Foreign.C.Error (throwErrnoIfMinus1_)
+import Foreign.C.Types (CInt (..))
 import MyPrelude
 import System.Directory
   ( createDirectoryIfMissing,
@@ -25,6 +29,8 @@ import System.Directory
   )
 import System.FilePath (takeDirectory)
 import System.IO (openBinaryTempFile)
+import System.Posix.IO (closeFd, handleToFd)
+import System.Posix.Types (Fd (..))
 import Utils.Testing.External
 
 -- | The BLAKE3 hash of a blob's content: 32 bytes
@@ -50,24 +56,53 @@ blobPath graphDir digest =
     hex = hashHex digest
 
 -- | Store a blob in the graph in this directory, unless it is there: through
--- a temporary file in @blobs/@ and a rename, so that a blob's file is either
--- absent or complete. Its hash.
+-- a temporary file in @blobs/@ that is flushed to stable storage before it
+-- is renamed into place, so that a blob's file is either absent or
+-- complete, also after a power loss. Its hash. (A file that is there but
+-- does not hold the blob is replaced.)
 writeBlob :: FilePath -> ByteString -> IO BlobHash
 writeBlob graphDir content = do
   let digest = blobHash content
       path = blobPath graphDir digest
-  unlessM (doesFileExist path) do
+  unlessM (isJust <$> readBlob graphDir digest) do
     createDirectoryIfMissing True (takeDirectory path)
     (temporary, h) <- openBinaryTempFile (blobsDirectory graphDir) "blob.tmp"
-    (hPut h content >> hClose h >> renameFile temporary path)
-      `onException` (hClose h >> removeFile temporary)
+    flip onException (hClose h >> removeFile temporary) do
+      hPut h content
+      fd <- handleToFd h
+      syncToStableStorage fd `finally` closeFd fd
+      renameFile temporary path
   pure digest
 
--- | The content of a blob of the graph in this directory, if it is there
+-- | The content of a blob of the graph in this directory, if it is there. A
+-- file whose content doesn't have the blob's hash doesn't count.
 readBlob :: FilePath -> BlobHash -> IO (Maybe ByteString)
 readBlob graphDir digest =
-  (Just <$> readFile (blobPath graphDir digest)) `catch` \e ->
-    if isDoesNotExistError e then pure Nothing else throwIO e
+  ( (\content -> justIfTrue (blobHash content == digest) content)
+      <$> readFile (blobPath graphDir digest)
+  )
+    `catch` \e ->
+      if isDoesNotExistError e then pure Nothing else throwIO e
+
+-- | Flush what was written to the file to stable storage: on Apple
+-- platforms @fsync@ doesn't, and @F_FULLFSYNC@ does (where the file system
+-- doesn't support it, @fsync@ is what there is)
+syncToStableStorage :: Fd -> IO ()
+syncToStableStorage (Fd fd) = do
+#if defined(darwin_HOST_OS)
+  result <- c_fcntl fd c_F_FULLFSYNC 0
+  when (result == -1) $ throwErrnoIfMinus1_ "fsync" (c_fsync fd)
+#else
+  throwErrnoIfMinus1_ "fsync" (c_fsync fd)
+#endif
+
+foreign import capi unsafe "unistd.h fsync" c_fsync :: CInt -> IO CInt
+
+#if defined(darwin_HOST_OS)
+foreign import capi unsafe "fcntl.h fcntl" c_fcntl :: CInt -> CInt -> CInt -> IO CInt
+
+foreign import capi "fcntl.h value F_FULLFSYNC" c_F_FULLFSYNC :: CInt
+#endif
 
 spec_blobs :: Spec
 spec_blobs = do
@@ -87,6 +122,13 @@ spec_blobs = do
       rewritten <- writeBlob dir "same"
       written `shouldBe` rewritten
       readBlob dir written `shouldReturn` Just "same"
+  it "takes a file that doesn't hold the blob for none, and replaces it" $
+    withSystemTempDirectory "blobs" \dir -> do
+      digest <- writeBlob dir "right"
+      writeFile (blobPath dir digest) ("wrong" :: ByteString)
+      readBlob dir digest `shouldReturn` Nothing
+      _ <- writeBlob dir "right"
+      readBlob dir digest `shouldReturn` Just "right"
   it "has nothing for a blob that is not there" $
     withSystemTempDirectory "blobs" \dir ->
       readBlob dir (blobHash "absent") `shouldReturn` Nothing

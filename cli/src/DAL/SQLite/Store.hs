@@ -2,7 +2,10 @@
 -- read and changed in a transaction.
 --
 -- Edges and nodes are live tags: an edge is there while it has one, and a
--- node is there if it is the origin, has one, or is an endpoint of an edge.
+-- node is there if it is the origin, has one, is an endpoint of an edge, or
+-- has data. A node that a change needs (an endpoint of an edge that is
+-- added, a node whose data is set) is added if it isn't there, so that it
+-- stays, as the nodes of node files do.
 -- Every change is an action of the transaction's operation
 -- ('recordAction'), and one that would change nothing is not made: adding
 -- an edge that is there, a node that is there, or the data that a node has.
@@ -83,7 +86,8 @@ nodeExists tx nid
           (conn tx)
           "SELECT EXISTS (SELECT 1 FROM node WHERE n = ?1)\
           \ OR EXISTS (SELECT 1 FROM edge WHERE s = ?1)\
-          \ OR EXISTS (SELECT 1 FROM edge WHERE o = ?1)"
+          \ OR EXISTS (SELECT 1 FROM edge WHERE o = ?1)\
+          \ OR EXISTS (SELECT 1 FROM data WHERE n = ?1 AND hash IS NOT NULL)"
           [nidValue nid]
 
 -- | The node with its edges, if it is there
@@ -106,7 +110,8 @@ allNodes :: Transaction -> IO (Set NID)
 allNodes tx =
   query
     (conn tx)
-    "SELECT n FROM node UNION SELECT s FROM edge UNION SELECT o FROM edge"
+    "SELECT n FROM node UNION SELECT s FROM edge UNION SELECT o FROM edge\
+    \ UNION SELECT n FROM data WHERE hash IS NOT NULL"
     []
     >>= fmap (insertSet nilNID . setFromList) . traverse toNIDValue
 
@@ -126,7 +131,8 @@ nodesWithPrefix tx prefix
           (conn tx)
           "SELECT n FROM node WHERE n GLOB ?1\
           \ UNION SELECT s FROM edge WHERE s GLOB ?1\
-          \ UNION SELECT o FROM edge WHERE o GLOB ?1"
+          \ UNION SELECT o FROM edge WHERE o GLOB ?1\
+          \ UNION SELECT n FROM data WHERE n GLOB ?1 AND hash IS NOT NULL"
           [SQLText (prefix <> "*")]
           >>= traverse toNIDValue
       pure . toList . asSet . setFromList $
@@ -144,6 +150,9 @@ touchNode tx nid = unlessM (nodeExists tx nid) do
 -- of node files do.
 insertEdge :: Transaction -> Edge Text -> IO ()
 insertEdge tx e = do
+  when ('\0' `elem` e.transition) . throwIO . OtherError $
+    "a label can't have the character U+0000 in it (label-with-nul): "
+      <> tshow e.transition
   there <-
     isTrue
       <$> query
@@ -240,6 +249,8 @@ setNodeData tx nid new = do
     Just content -> do
       let digest = blobHash content
       unless (fmap fst old == Just digest) do
+        -- a node that has data is there, as one that was added
+        touchNode tx nid
         if tx.graph.dryRun
           then keepPendingBlob tx digest content
           else void (writeBlob tx.graph.directory content)
@@ -262,8 +273,7 @@ setNodeData tx nid new = do
           SQLInteger position
         ]
 
--- | The nodes that have data, in order (also any that are not there, as a
--- data file can be there without its node file)
+-- | The nodes that have data, in order
 nodesWithData :: Transaction -> IO [NID]
 nodesWithData tx =
   query (conn tx) "SELECT n FROM data WHERE hash IS NOT NULL ORDER BY n" []

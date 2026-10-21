@@ -1,3 +1,5 @@
+{-# LANGUAGE CPP #-}
+
 -- | The database of a SQLite graph (docs/storage-sync.md): creating and
 -- opening it, and its transactions.
 --
@@ -18,6 +20,7 @@ module DAL.SQLite.Database
     openSQLiteGraph,
     closeSQLiteGraph,
     withSQLiteGraph,
+    currentCopyMarker,
 
     -- * Operations and their actions
     Tag (..),
@@ -31,6 +34,7 @@ module DAL.SQLite.Database
     -- * Transactions
     Transaction (..),
     withTransaction,
+    inTransaction,
     recordAction,
     pendingActions,
     pendingBlob,
@@ -56,6 +60,8 @@ where
 import Control.Concurrent (ThreadId, myThreadId)
 import Crypto.Random (getRandomBytes)
 import DAL.SQLite.Blobs
+import Data.ByteString qualified as B
+import Data.ByteString.Builder (toLazyByteString, word64BE)
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Database.SQLite3
   ( SQLData (..),
@@ -65,11 +71,16 @@ import Database.SQLite3
 import Database.SQLite3 qualified as Direct
 import Error.Interrupt (fromExceptionVia)
 import Error.UserError
+import Foreign.C.Types (CInt (..))
+import Foreign.Marshal.Alloc (allocaBytes)
+import Foreign.Marshal.Utils (fillBytes)
+import Foreign.Ptr (Ptr, castPtr)
 import Models.Damage (describeEdge)
 import Models.Edge
 import Models.NID
 import MyPrelude
 import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.Posix.Files (fileID, getFileStatus)
 import Utils.Testing.External
 
 -- | A SQLite graph that is open.
@@ -193,6 +204,7 @@ createSQLiteGraph dir = do
   deviceId :: ByteString <- getRandomBytes 16
   let file = pack (dir </> databaseFileName)
   bracket (Direct.open file) Direct.close \conn -> do
+    marker <- currentCopyMarker dir
     configureConnection conn
     executeScript conn "BEGIN IMMEDIATE"
     executeScript conn schema
@@ -203,7 +215,9 @@ createSQLiteGraph dir = do
         ("mode", SQLText "local"),
         ("hlc_wall", SQLInteger 0),
         ("hlc_counter", SQLInteger 0),
-        ("next_seq", SQLInteger 1)
+        ("next_seq", SQLInteger 1),
+        ("maintenance", SQLNull),
+        ("copy_marker", SQLBlob marker)
       ]
       \(key, value) ->
         execute conn "INSERT INTO meta (key, value) VALUES (?, ?)" [SQLText key, value]
@@ -224,36 +238,95 @@ openSQLiteGraph dry dir = do
       `catch` (throwIO . databaseFailure)
   flip onException (Direct.close conn) . handle (throwIO . databaseFailure) $ do
     executeScript conn "PRAGMA busy_timeout = 5000"
-    version <- query conn "PRAGMA user_version" []
-    case version of
-      [[SQLInteger v]]
-        | v == schemaVersion -> pure ()
-        | v > schemaVersion ->
-            throwIO . OtherError $
-              "the graph's database has version "
-                <> tshow v
-                <> " of the schema, which is newer than this ge knows"
-                <> " (version "
-                <> tshow schemaVersion
-                <> "); use a newer ge (newer-database)"
-      _ -> throwIO (invalidDatabase "it has no schema of a graph")
+    checkVersion conn
     configureConnection conn
-    mode <- metaValue conn "mode"
+    checkMode conn
     deviceId <-
       metaValue conn "device_id" >>= \case
         SQLBlob bytes | length bytes == 16 -> pure bytes
         _ -> throwIO (invalidDatabase "its device id is not 16 bytes")
-    case mode of
-      SQLText "local" -> pure ()
-      SQLText "synced" ->
-        throwIO . OtherError $
-          "the graph is synced, which this ge can't write yet"
-            <> " (synced-graph-unsupported)"
-      other ->
-        throwIO . invalidDatabase $ "its mode is " <> tshow other
+    -- (In synced mode, this is where the copy marker is compared with
+    -- 'currentCopyMarker', and a copy takes a new identity before it
+    -- writes: "Copies of a database". A local graph writes no operations,
+    -- so a copy of it needs none.)
     SQLiteGraph dir conn deviceId dry
       <$> newMVar ()
       <*> newIORef Nothing
+
+-- | Refuse a database whose schema is newer than this program knows
+checkVersion :: Connection -> IO ()
+checkVersion conn =
+  query conn "PRAGMA user_version" [] >>= \case
+    [[SQLInteger v]]
+      | v == schemaVersion -> pure ()
+      | v > schemaVersion ->
+          throwIO . OtherError $
+            "the graph's database has version "
+              <> tshow v
+              <> " of the schema, which is newer than this ge knows"
+              <> " (version "
+              <> tshow schemaVersion
+              <> "); use a newer ge (newer-database)"
+    _ -> throwIO (invalidDatabase "it has no schema of a graph")
+
+-- | Refuse a database that isn't in local mode, the only one this program
+-- can write yet
+checkMode :: Connection -> IO ()
+checkMode conn =
+  metaValue conn "mode" >>= \case
+    SQLText "local" -> pure ()
+    SQLText "synced" ->
+      throwIO . OtherError $
+        "the graph is synced, which this ge can't write yet"
+          <> " (synced-graph-unsupported)"
+    other -> throwIO . invalidDatabase $ "its mode is " <> tshow other
+
+-- | Refuse to write while the sync engine rebuilds the database, migrates it
+-- or gives it a new identity
+checkNoMaintenance :: Connection -> IO ()
+checkNoMaintenance conn =
+  metaValue conn "maintenance" >>= \case
+    SQLNull -> pure ()
+    SQLText "rebuilding" ->
+      throwIO . OtherError $
+        "the graph is being rebuilt from the remote; try again shortly"
+          <> " (graph-in-maintenance: rebuilding)"
+    SQLText what ->
+      throwIO . OtherError $
+        "the graph is being changed by the sync service ("
+          <> what
+          <> "); try again shortly (graph-in-maintenance: "
+          <> what
+          <> ")"
+    other -> throwIO . invalidDatabase $ "its maintenance is " <> tshow other
+
+-- | What @meta.copy_marker@ holds for the database in this directory, which
+-- is there ("Copies of a database"): the 16 bytes of the machine's id
+-- (@gethostuuid()@ on macOS; none elsewhere, which is 16 zero bytes) and the
+-- inode number of @graph.sqlite3@, 8 bytes big-endian. A database whose
+-- marker differs was copied, restored or moved.
+currentCopyMarker :: FilePath -> IO ByteString
+currentCopyMarker dir = do
+  machine <- machineId
+  inode <- fileID <$> getFileStatus (dir </> databaseFileName)
+  pure $ machine <> toStrict (toLazyByteString (word64BE (fromIntegral inode)))
+
+-- | The machine's id: 16 bytes
+machineId :: IO ByteString
+#if defined(darwin_HOST_OS)
+machineId = allocaBytes 16 \uuid -> allocaBytes 16 \noTime -> do
+  -- waiting no time for it
+  fillBytes noTime 0 16
+  result <- c_gethostuuid uuid noTime
+  if result == 0
+    then B.packCStringLen (castPtr uuid, 16)
+    else pure (B.replicate 16 0)
+
+foreign import capi unsafe "unistd.h gethostuuid"
+  c_gethostuuid :: Ptr Word8 -> Ptr () -> IO CInt
+#else
+machineId = pure (B.replicate 16 0)
+#endif
 
 closeSQLiteGraph :: SQLiteGraph -> IO ()
 closeSQLiteGraph g = Direct.close g.connection
@@ -407,6 +480,16 @@ withTransaction g committing action = do
             executeScript conn "COMMIT"
     ignoringFailure x = void x `catch` \(_ :: SQLError) -> pure ()
 
+-- | Whether the thread runs a transaction of the graph: nothing that waits
+-- for the user may run in one, since it holds the database for every other
+-- writer
+inTransaction :: SQLiteGraph -> IO Bool
+inTransaction g = do
+  me <- myThreadId
+  readIORef g.current <&> \case
+    Just (owner, _) -> owner == me
+    Nothing -> False
+
 -- | Record an action of the transaction's operation. Every change goes
 -- through this, which gives the action its tag, and the operation its
 -- sequence number and timestamp when it is its first one.
@@ -423,7 +506,12 @@ recordAction tx action = do
   pure (Tag tx.graph.deviceId seqNumber p.count, hlc)
   where
     conn = tx.graph.connection
+    -- another process may have migrated the database, or started to
+    -- maintain it, since it was opened
     startOperation = do
+      checkVersion conn
+      checkMode conn
+      checkNoMaintenance conn
       seqNumber <- metaInteger conn "next_seq"
       clock <- Hlc <$> metaInteger conn "hlc_wall" <*> metaInteger conn "hlc_counter"
       now <- floor . (* 1000) <$> getPOSIXTime
