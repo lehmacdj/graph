@@ -96,6 +96,7 @@ public enum NoticeKind: String, Sendable, CaseIterable {
     case upgradeNeeded = "upgrade needed"
     case joinConflict = "join conflict"
     case invalidOperation = "invalid operation"
+    case invalidSegment = "invalid segment"
 }
 
 /// Reasons stored in `deferred.reason`.

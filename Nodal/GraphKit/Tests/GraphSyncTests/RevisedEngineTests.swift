@@ -515,6 +515,33 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await store.uploadedSeq() == 2)
     }
 
+    /// An object under the own prefix that is not a valid segment cannot be
+    /// one of this device's uploads (keys are content-hashed): it is
+    /// skipped with a notice, and fetched once.
+    @Test func aCorruptOwnObjectIsSkipped() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        let junk = a.engine.layout.devicePrefix(a.store.deviceID)
+            + "00000000000000000005-00000000000000000005-"
+            + String(repeating: "0", count: 32) + ".seg"
+        try await remote.put(junk, data: Data("not a segment".utf8))
+        try await a.store.addNode(nid("a"))
+        try await a.engine.flush()
+        #expect(try await a.store.uploadedSeq() == 1)
+        #expect(try await a.engine.status().notices.contains {
+            $0.hasPrefix("invalid segment: ") && $0.contains(junk)
+        })
+        for _ in 0..<3 {
+            await a.engine.trigger()
+            await a.engine.runDueWork()
+        }
+        try await a.store.addNode(nid("b"))
+        try await a.engine.flush()
+        #expect(try await a.store.uploadedSeq() == 2)
+        #expect(await remote.count(.get) == 1)
+        #expect(try await a.store.syncText(SyncStateKey.lastError) == nil)
+    }
+
     @Test func aRemoteThatLostOperationsStopsSyncing() async throws {
         let oldRemote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: oldRemote)[0]

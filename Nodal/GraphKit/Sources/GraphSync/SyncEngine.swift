@@ -162,6 +162,9 @@ public actor SyncEngine {
     private var ownCheckFailures = 0
     private var ownCheckRetryAt: ContinuousClock.Instant?
     private var ownCheckError: (any Error)?
+    /// Objects under the own prefix that are not valid segments: skipped,
+    /// and not fetched again by this run.
+    private var invalidOwnKeys: Set<String> = []
 
     // Discovery
     private var discoveryRequested = true
@@ -604,7 +607,7 @@ public actor SyncEngine {
             startAfter: layout.startAfter(device: device, seq: uploaded)
         ).objects.compactMap { object in
             layout.parseSegmentKey(object.key).map { (object.key, $0) }
-        }.filter { $0.1.device == device }
+        }.filter { $0.1.device == device && !invalidOwnKeys.contains($0.0) }
         if above.isEmpty {
             guard uploaded > 0 else { return }
             let all = try await remote.listAll(prefix: layout.devicePrefix(device)).objects
@@ -618,8 +621,17 @@ public actor SyncEngine {
         var confirmed = uploaded
         var isCopy = false
         segments: for (key, name) in above {
-            let segment = try Segment.validated(
-                try await remote.get(key), key: key, name: name, graph: store.graphID)
+            let segment: Segment
+            do {
+                segment = try Segment.validated(
+                    try await remote.get(key), key: key, name: name, graph: store.graphID)
+            } catch let error as SegmentError {
+                // Keys are content-hashed, so this is not one of this
+                // device's uploads: it holds none of its operations.
+                invalidOwnKeys.insert(key)
+                await notice(.invalidSegment, InvalidOwnSegment(key: key, error: error))
+                continue
+            }
             for (i, bytes) in segment.operations.enumerated() {
                 let seq = segment.seqStart + UInt64(i)
                 guard seq > confirmed else { continue }
@@ -651,7 +663,9 @@ public actor SyncEngine {
             prefix: layout.devicePrefix(device),
             startAfter: layout.startAfter(device: device, seq: try await store.lastOwnSeq())
         ).objects
-        guard above.contains(where: { layout.parseSegmentKey($0.key) != nil }) else { return }
+        guard above.contains(where: {
+            layout.parseSegmentKey($0.key) != nil && !invalidOwnKeys.contains($0.key)
+        }) else { return }
         try await checkOwnRemote(device)
     }
 
@@ -1044,6 +1058,18 @@ struct CopyDetected: Error, CustomStringConvertible {
         "Object storage has operations of device \(oldDevice.hex) that this database does not "
             + "have: it is a copy of another database. It now writes as device "
             + "\(newDevice.hex)"
+    }
+}
+
+/// Reported when an object under this device's own prefix is not a valid
+/// segment.
+struct InvalidOwnSegment: Error, CustomStringConvertible {
+    let key: String
+    let error: SegmentError
+
+    var description: String {
+        "The object \(key) under this device's own segments is not a valid segment, so "
+            + "it was not uploaded by this device and was skipped: \(error)"
     }
 }
 
