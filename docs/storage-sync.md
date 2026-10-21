@@ -346,6 +346,8 @@ A client reading data it does not have inserts an unpinned want, posts the notif
 
 The sync service keeps its configuration outside the graph: a list of graph directories, each with an endpoint URL, bucket, region (`auto` for R2) and prefix. Credentials (access key id and secret) are in the Keychain. Only engines need credentials. The CLI and the app on a Mac never run an engine, so they need none: in synced mode they write the database and blobs, notify the service, and request blobs from it.
 
+`graph-syncd` keeps the list in `~/Library/Application Support/graph-syncd/config.json` and reads it and the credentials when it starts; `graph-syncd add-graph`, `remove-graph` and `set-credentials` change them and restart the agent (`launchctl kickstart -k`). Adding a graph is also how a graph becomes synced: `add-graph` switches a local graph to synced (see Modes), and `add-graph --join <graph id>` creates the directory as a new device of an existing graph (an empty synced store with that graph id, which downloads everything). `graph-syncd status` shows each graph's id, whether its engine is running, the own operations not yet uploaded, deferred and invalid operations, the clock offset and the last error. An endpoint may also be a `file:` URL of a local directory holding buckets, with the same semantics as object storage; tests use it to sync processes on one machine without a network.
+
 ## Command-line behavior
 
 - `ge <dir>` opens a SQLite graph when `<dir>/graph.sqlite3` exists.
