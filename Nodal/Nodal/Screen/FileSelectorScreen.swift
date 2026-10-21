@@ -20,7 +20,7 @@ struct FileSelectorScreen: View {
 
     /// The app graph last opened, for background refresh.
     static var lastAppGraph: URL? {
-        UserDefaults.standard.string(forKey: appGraphNameKey).map(AppGraphs.url(named:))
+        UserDefaults.standard.string(forKey: appGraphNameKey).map { AppGraphs.url(named: $0) }
     }
 
     // start out false so that we don't present the file importer and then immediately

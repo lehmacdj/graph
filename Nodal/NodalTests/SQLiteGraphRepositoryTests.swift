@@ -409,3 +409,25 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
         if case .data(let value?) = $0 { value.data == content } else { false }
     }
 }
+
+/// Joining under the name of an existing graph fails without touching that graph's sync settings.
+@Test func joiningUnderAnExistingNameKeepsItsSettings() async throws {
+    let graphs = temporaryGraphDirectory("graphs")
+    let defaults = try #require(UserDefaults(suiteName: "SQLiteGraphRepositoryTests-\(UUID().uuidString)"))
+    let existing = AppGraphs.url(named: "mine", in: graphs)
+    _ = try await SQLiteGraphRepository.createGraph(at: existing, options: testOptions)
+    var original = SyncSettings()
+    original.endpoint = "https://original.example"
+    original.bucket = "original"
+    try original.save(forGraph: existing, defaults: defaults)
+    var other = original
+    other.endpoint = "https://other.example"
+    await #expect(throws: GraphStoreError.self) {
+        _ = try await AppGraphs.join(
+            named: "mine", graphID: GraphID.random().hex, settings: other, in: graphs, defaults: defaults)
+    }
+    #expect(SyncSettings.load(forGraph: existing, defaults: defaults) == original)
+    let joined = try await AppGraphs.join(
+        named: "new", graphID: GraphID.random().hex, settings: other, in: graphs, defaults: defaults)
+    #expect(SyncSettings.load(forGraph: joined, defaults: defaults) == other)
+}
