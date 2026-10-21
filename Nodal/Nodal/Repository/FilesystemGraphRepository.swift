@@ -115,8 +115,17 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
         )
     }
 
-    func dataUpdates(for nid: NID) async throws -> sending NodeUpdates<Data> {
+    func dataUpdates(for nid: NID) async throws -> sending NodeUpdates<DataUpdate> {
         let (cacheEntry, presenter) = try await dataCache.getOrCreate(nid)
-        return NodeUpdates(keepAlive: cacheEntry, values: eraseFailure(await presenter.getDataUpdates()))
+        // the URL of the presenter's file, which its data availability names too
+        let url = basePath.appending(dataPathFor: nid)
+        return NodeUpdates(keepAlive: cacheEntry, values: Self.content(await presenter.getDataUpdates(), url: url))
+    }
+
+    private static func content(
+        _ data: some AsyncSequence<Data, DataFilePresenter.FileError>,
+        url: URL
+    ) -> any AsyncSequence<DataUpdate, any Error> {
+        eraseFailure(data.map { DataUpdate.content($0, url: url) })
     }
 }

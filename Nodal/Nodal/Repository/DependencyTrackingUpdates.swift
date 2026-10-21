@@ -27,7 +27,9 @@ protocol NodeUpdatesSource: Actor {
 
     /// Subscribed only while the data is needed: when it is available locally and wanted, or when
     /// it is only available remotely and needed anyway (subscribing is what asks for a download).
-    func dataUpdates(for nid: NID) async throws -> sending NodeUpdates<Data>
+    /// Each update names the URL of the data it is about, which is the URL of the node's data
+    /// availability while it is current.
+    func dataUpdates(for nid: NID) async throws -> sending NodeUpdates<DataUpdate>
 }
 
 /// Erases a sequence's failure type to `any Error`, for ``NodeUpdates/values``.
@@ -161,8 +163,10 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
 
         var dataSubscription: AnyCancellable?
 
-        /// Cached value from the most recent update we received from the source.
-        var mostRecentData: Data??
+        /// Cached value from the most recent update we received from the source. Only used while
+        /// its URL is that of ``mostRecentDataAvailability``: an update about earlier data (which
+        /// the source replays to a new subscription, say) is never combined with newer data.
+        var mostRecentData: DataUpdate?
 
         var effectiveDataNeed: DataNeed {
             max(dataNeed, largestNewDataNeed.max ?? dataNeed)
@@ -247,7 +251,7 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
                         for try await data in updates.values {
                             await iterator?.updateEntry(for: nid) { entry in
                                 guard entry.mostRecentData != data else { return false }
-                                entry.mostRecentData = .some(.some(data))
+                                entry.mostRecentData = data
                                 return true
                             }
                         }
@@ -265,7 +269,11 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
             case missingMetadata
             case needDataAvailability
             case needData
-            case inconsistentDataNeedAvailabilityAndData
+        }
+
+        /// The data update about the data at `url`, if there is one.
+        private func update(for url: URL) -> DataUpdate? {
+            mostRecentData.flatMap { $0.url == url ? $0 : nil }
         }
 
         private func _completeValue(withDataNeed dataNeed: DataNeed) throws -> Node<UntypedDataValue> {
@@ -273,42 +281,48 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
                 throw IncompleteValueReason.missingMetadata
             }
 
-            switch (dataNeed, mostRecentDataAvailability, mostRecentData) {
-            case (.dataNotNeeded, _, _):
+            switch (dataNeed, mostRecentDataAvailability) {
+            case (.dataNotNeeded, _):
                 return mostRecentValue.withAugmentation(.dataNotChecked)
-            case (.needsAvailabilityOnly, .none, _):
+            case (_, .none):
                 throw IncompleteValueReason.needDataAvailability
-            case (.needsAvailabilityOnly, let .some(availability), _):
+            case (.needsAvailabilityOnly, let .some(availability)):
                 return mostRecentValue.withAugmentation(.availabilityOnly(availability))
-            case (.wantDataIfLocal, .none, _):
-                throw IncompleteValueReason.needDataAvailability
-            case (.wantDataIfLocal, .noData, .none):
+            case (.wantDataIfLocal, .noData):
                 return mostRecentValue.withAugmentation(.dataIfLocal(.noData))
-            case (.wantDataIfLocal, .availableLocally(_), .none):
-                throw IncompleteValueReason.needData
-            case (.wantDataIfLocal, .availableLocally(let url), .some(.some(let data))):
+            case (.wantDataIfLocal, .availableLocally(let url)):
+                guard case .content(let data, _) = update(for: url) else {
+                    // reading local data is quick
+                    throw IncompleteValueReason.needData
+                }
                 return mostRecentValue.withAugmentation(.dataIfLocal(.localData(DataWithURL(data: data, url: url))))
-            case (.wantDataIfLocal, .availableRemotely(let url), .none):
+            case (.wantDataIfLocal, .availableRemotely(let url)):
                 return mostRecentValue.withAugmentation(.dataIfLocal(.remoteDataExists(url)))
-            case (.needDataEvenIfRemote, .none, _):
-                throw IncompleteValueReason.needDataAvailability
-            case (.needDataEvenIfRemote, .noData, .none):
-                return mostRecentValue.withAugmentation(.data(nil))
-            case (.needDataEvenIfRemote, .availableLocally(_), .none):
-                throw IncompleteValueReason.needData
-            case (.needDataEvenIfRemote, .availableLocally(let url), .some(.some(let data))):
-                return mostRecentValue.withAugmentation(.data(DataWithURL(data: data, url: url)))
-            case (.needDataEvenIfRemote, .availableRemotely(_), nil):
-                throw IncompleteValueReason.needData
-            case (.needDataEvenIfRemote, .availableRemotely(let url), .some(.some(let data))):
-                // because of the refresh interval for FileAvailabilityObserver this state is
-                // fairly common just after requesting data from the server
-                // it is better to treat this as the data existing
-                return mostRecentValue.withAugmentation(.data(DataWithURL(data: data, url: url)))
-            default:
-                logWarn("inconsistent combination of dataNeed=\(dataNeed), mostRecentDataAvailability=\(mostRecentDataAvailability.compactDescription), mostRecentData=\(mostRecentData.compactDescription))")
-                // we may recover in the future
-                throw IncompleteValueReason.inconsistentDataNeedAvailabilityAndData
+            case (.needDataEvenIfRemote, .noData):
+                return mostRecentValue.withAugmentation(.data(.noData))
+            case (.needDataEvenIfRemote, .availableLocally(let url)):
+                switch update(for: url) {
+                case .content(let data, _):
+                    return mostRecentValue.withAugmentation(.data(.loaded(DataWithURL(data: data, url: url))))
+                case .unavailable(_, let problem):
+                    return mostRecentValue.withAugmentation(.data(.unavailable(url, problem)))
+                case .pending:
+                    return mostRecentValue.withAugmentation(.data(.pending(url)))
+                case nil:
+                    // reading local data is quick
+                    throw IncompleteValueReason.needData
+                }
+            case (.needDataEvenIfRemote, .availableRemotely(let url)):
+                switch update(for: url) {
+                case .content(let data, _):
+                    // the availability may lag behind a download that just finished
+                    return mostRecentValue.withAugmentation(.data(.loaded(DataWithURL(data: data, url: url))))
+                case .unavailable(_, let problem):
+                    return mostRecentValue.withAugmentation(.data(.unavailable(url, problem)))
+                case .pending, nil:
+                    // complete, so that what depends on more than the data can be shown meanwhile
+                    return mostRecentValue.withAugmentation(.data(.pending(url)))
+                }
             }
         }
 

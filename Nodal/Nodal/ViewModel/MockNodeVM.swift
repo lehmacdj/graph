@@ -29,8 +29,7 @@ class MockNodeVM: NodeVM {
             nid: nid,
             state: .loaded(
                 NodeState(
-                    data: data,
-                    dataURL: URL(string: nid.dataPath),
+                    data: data.map { .loaded(DataWithURL(data: $0, url: URL(filePath: nid.dataPath))) } ?? .noData,
                     favoriteLinks: favoriteLinks.map { $0.map(\.asFavorites) },
                     links: links.map(\.asOther),
                     worseLinks: worseLinks.map { $0.map(\.asWorse) },
@@ -46,7 +45,8 @@ class MockNodeVM: NodeVM {
     func subscribe() async {}
     func reload() async {}
     func set(tags: Set<String>) throws {}
-    func forceRemove() throws {}
+    func retryData() async {}
+    func forceRemove() async throws {}
     func toggleFavorite(child: NID) throws {}
     func toggleWorse(child: NID) throws {}
 }

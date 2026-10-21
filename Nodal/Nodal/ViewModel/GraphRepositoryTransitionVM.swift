@@ -143,7 +143,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
                 switch update {
                 case .dataNotChecked, .availabilityOnly(_):
                     fatalError("we always request at least .wantDataIfLocal")
-                case .data(let .some(dataWithURL)), .dataIfLocal(.localData(let dataWithURL)):
+                case .data(.loaded(let dataWithURL)), .dataIfLocal(.localData(let dataWithURL)):
                     // computing this UIImage might be too heavy to do on the main thread
                     if let image = UIImage(data: dataWithURL.data) {
                         thumbnail = .loaded(.thumbnail(.loaded(image)))
@@ -151,9 +151,15 @@ final class GraphRepositoryTransitionVM: TransitionVM {
                         thumbnail = .loaded(.noThumbnail)
                     }
                     dataURL = .loaded(dataWithURL.url)
-                case .data(nil), .dataIfLocal(.noData):
+                case .data(.noData), .dataIfLocal(.noData):
                     thumbnail = .loaded(.noThumbnail)
                     dataURL = .loaded(nil)
+                case .data(.pending(let url)):
+                    thumbnail = .loaded(.thumbnail(.loading))
+                    dataURL = .loaded(url)
+                case .data(.unavailable(let url, let problem)):
+                    thumbnail = .loaded(.thumbnail(.failed(problem)))
+                    dataURL = .loaded(url)
                 case .dataIfLocal(.remoteDataExists(let url)):
                     thumbnail = .loaded(.cloudFile)
                     dataURL = .loaded(url)
@@ -191,7 +197,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         do {
             let tagUpdates = await graphRepository.updates(computeValue: destinationNid.computeNodeWithTags)
             for try await nodeWithTags in tagUpdates {
-                tags = .loaded(nodeWithTags.tags.sorted())
+                tags = .loaded(nodeWithTags.tags.sorted(by: precedesInCodePointOrder))
             }
         } catch {
             logError(error)

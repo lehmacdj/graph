@@ -120,7 +120,7 @@ private struct RecordingDependencyManager: DependencyManager {
         case .wantDataIfLocal:
             .dataIfLocal(localData)
         case .needDataEvenIfRemote:
-            .data(downloadedData)
+            .data(downloadedData.map { .loaded($0) } ?? .noData)
         }
     }
 

@@ -53,8 +53,7 @@ final class GraphRepositoryNodeVM: NodeVM {
             logInfo("starting to listen to updates")
             for try await value in updatesSequence {
                 state = .loaded(NodeState(
-                    data: value.data?.data,
-                    dataURL: value.data?.url,
+                    data: value.data,
                     favoriteLinks: value.favoriteLinks
                         .sorted(by: sortOrder.weirdDataComparisonFunction)
                         .map { getTransitionVM(transition: $0.0, timestamp: $0.1, configuredForSection: .favorites) },
@@ -86,7 +85,6 @@ final class GraphRepositoryNodeVM: NodeVM {
             guard let currentState = state.loaded else { return }
             state = .loaded(NodeState(
                 data: currentState.data,
-                dataURL: currentState.dataURL,
                 favoriteLinks: currentState.favoriteLinks?
                     .sorted(by: sortOrder.transitionVMComparisonFunction),
                 links: currentState.links
@@ -135,14 +133,17 @@ final class GraphRepositoryNodeVM: NodeVM {
         // maybe I can let this reload even failed nodes?
     }
 
+    func retryData() async {
+        await graphRepository.retryData(of: nid)
+    }
+
     /// Deletes the node with all of its edges and its data.
-    func forceRemove() throws {
-        Task { [graphRepository, nid] in
-            do {
-                try await graphRepository.deleteNode(withId: nid)
-            } catch {
-                logError("failed to delete \(nid): \(error)")
-            }
+    func forceRemove() async throws {
+        do {
+            try await graphRepository.deleteNode(withId: nid)
+        } catch {
+            logError("failed to delete \(nid): \(error)")
+            throw error
         }
     }
 
@@ -157,7 +158,7 @@ final class GraphRepositoryNodeVM: NodeVM {
 }
 
 fileprivate struct NodeStateAugmentation: Sendable {
-    let data: DataWithURL?
+    let data: NeededData
     let favoriteLinks: [(NodeTransition, Loading<Date?>)]
     let worseLinks: [(NodeTransition, Loading<Date?>)]
     let backlinks: [(NodeTransition, Loading<Date?>)]
@@ -204,7 +205,7 @@ private extension NID {
 
         let tags = try self.computeNodeWithTags(dependencyManager: dependencyManager)
             .tags
-            .sorted()
+            .sorted(by: precedesInCodePointOrder)
         let data = try dependencyManager
             .fetch(nid: self, dataNeed: .needDataEvenIfRemote)
             .data
@@ -234,7 +235,7 @@ private extension NID {
     }
 }
 
-private extension NodeSortOrder {
+extension NodeSortOrder {
     var weirdDataComparisonFunction: ( (NodeTransition, Loading<Date?>), (NodeTransition, Loading<Date?>) ) -> Bool {
         { tuple1, tuple2 in
             let (t1, t1LoadingTimestamp) = tuple1
@@ -268,7 +269,7 @@ private extension NodeSortOrder {
         }
     }
 
-    var transitionVMComparisonFunction: @MainActor (AnyTransitionVM, AnyTransitionVM) -> Bool {
+    fileprivate var transitionVMComparisonFunction: @MainActor (AnyTransitionVM, AnyTransitionVM) -> Bool {
         { vm1, vm2 in
             let t1Timestamp = vm1.timestamp.loaded.flatMap { $0 } ?? .distantPast
             let t2Timestamp = vm2.timestamp.loaded.flatMap { $0 } ?? .distantPast
@@ -276,9 +277,9 @@ private extension NodeSortOrder {
         }
     }
 
-    func isSufficientForCompleteSort(links: [(NodeTransition, Loading<Date?>)]) -> Bool {
+    fileprivate func isSufficientForCompleteSort(links: [(NodeTransition, Loading<Date?>)]) -> Bool {
         let uniqueTransitions = links
-            .map(\.0.transition)
+            .map { EdgeLabel($0.0.transition) }
             .frequencies()
             .filter { $0.value == 1 }
             .keys
@@ -286,7 +287,7 @@ private extension NodeSortOrder {
         case .timestampThenTransition:
             true
         case .transitionThenTimestamp:
-            links.allSatisfy { link in uniqueTransitions.contains(link.0.transition) || link.1.isLoaded }
+            links.allSatisfy { link in uniqueTransitions.contains(EdgeLabel(link.0.transition)) || link.1.isLoaded }
         }
     }
 }
@@ -297,7 +298,7 @@ private func timestampNewerFirstThenTransitionOrdering(
     t1Transition: String,
     t2Transition: String
 ) -> Bool {
-    return t1Timestamp > t2Timestamp || t1Timestamp == t2Timestamp && t1Transition < t2Transition
+    return t1Timestamp > t2Timestamp || t1Timestamp == t2Timestamp && precedesInCodePointOrder(t1Transition, t2Transition)
 }
 
 private func transitionThenTimestampNewerFirstOrdering(
@@ -306,7 +307,8 @@ private func transitionThenTimestampNewerFirstOrdering(
     t1Transition: String,
     t2Transition: String
 ) -> Bool {
-    return t1Transition < t2Transition || t1Transition == t2Transition && t1Timestamp > t2Timestamp
+    return precedesInCodePointOrder(t1Transition, t2Transition)
+        || EdgeLabel(t1Transition) == EdgeLabel(t2Transition) && t1Timestamp > t2Timestamp
 }
 
 private func timestampOlderFirstThenTransitionOrdering(
@@ -315,7 +317,7 @@ private func timestampOlderFirstThenTransitionOrdering(
     t1Transition: String,
     t2Transition: String
 ) -> Bool {
-    return t1Timestamp < t2Timestamp || t1Timestamp == t2Timestamp && t1Transition < t2Transition
+    return t1Timestamp < t2Timestamp || t1Timestamp == t2Timestamp && precedesInCodePointOrder(t1Transition, t2Transition)
 }
 
 private func transitionThenTimestampOlderFirstOrdering(
@@ -324,5 +326,6 @@ private func transitionThenTimestampOlderFirstOrdering(
     t1Transition: String,
     t2Transition: String
 ) -> Bool {
-    return t1Transition < t2Transition || t1Transition == t2Transition && t1Timestamp < t2Timestamp
+    return precedesInCodePointOrder(t1Transition, t2Transition)
+        || EdgeLabel(t1Transition) == EdgeLabel(t2Transition) && t1Timestamp < t2Timestamp
 }

@@ -9,9 +9,57 @@ import Foundation
 
 typealias DataAvailability = FileAvailability
 
-struct DataWithURL {
+struct DataWithURL: Equatable, Sendable {
     let data: Data
     let url: URL
+}
+
+/// What a data subscription (``NodeUpdatesSource/dataUpdates(for:)``) yields: where getting the
+/// data at `url` stands. The URL pairs it with the data it belongs to, so that nothing read for
+/// earlier data is shown for the node's current data.
+enum DataUpdate: Equatable, Sendable {
+    case content(Data, url: URL)
+    /// Asked for, not here yet.
+    case pending(url: URL)
+    /// Can't be shown for now. Asking again (``GraphRepository/retryData(of:)``) retries.
+    case unavailable(url: URL, DataProblem)
+
+    var url: URL {
+        switch self {
+        case .content(_, let url), .pending(let url), .unavailable(let url, _): url
+        }
+    }
+}
+
+/// Why a node's data can't be shown: a readable description that keeps the raw error.
+struct DataProblem: Error, Equatable, Sendable, CustomStringConvertible {
+    let description: String
+
+    init(_ description: String) {
+        self.description = description
+    }
+}
+
+/// The data of a node, needed even if it is only on other devices (``DataNeed/needDataEvenIfRemote``).
+/// A value is complete while the data is pending or unavailable, so that the rest of what depends
+/// on it can be shown meanwhile.
+enum NeededData: Equatable, Sendable {
+    case noData
+    case loaded(DataWithURL)
+    case pending(URL)
+    case unavailable(URL, DataProblem)
+
+    var url: URL? {
+        switch self {
+        case .noData: nil
+        case .loaded(let data): data.url
+        case .pending(let url), .unavailable(let url, _): url
+        }
+    }
+
+    var loaded: DataWithURL? {
+        if case .loaded(let data) = self { data } else { nil }
+    }
 }
 
 enum DataNeed: Comparable {
@@ -34,14 +82,14 @@ enum UntypedDataValue {
     case dataNotChecked
     case availabilityOnly(DataAvailability)
     case dataIfLocal(LocalDataValue)
-    case data(DataWithURL?)
+    case data(NeededData)
 
     /// For @dynamicMemberLookup syntactic sugar
     var data: Self { self }
 }
 
 struct DataValue {
-    let data: DataWithURL?
+    let data: NeededData
 }
 
 protocol TypedDataNeed {

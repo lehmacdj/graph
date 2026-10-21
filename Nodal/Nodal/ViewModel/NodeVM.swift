@@ -9,13 +9,14 @@ import Foundation
 import Observation
 
 struct NodeState {
-    let data: Data?
-    let dataURL: URL?
+    let data: NeededData
     let favoriteLinks: [AnyTransitionVM]?
     let links: [AnyTransitionVM]
     let worseLinks: [AnyTransitionVM]?
     let backlinks: [AnyTransitionVM]
     let tags: [String]
+
+    var dataURL: URL? { data.url }
 }
 
 enum NodeSection {
@@ -90,7 +91,11 @@ protocol NodeVM: Observable {
 
     func set(tags: Set<String>) throws
 
-    func forceRemove() throws
+    /// Asks again for the node's data after it was unavailable.
+    func retryData() async
+
+    /// Throws if the graph refused the deletion or it failed.
+    func forceRemove() async throws
 
     func toggleFavorite(child _: NID) throws
 

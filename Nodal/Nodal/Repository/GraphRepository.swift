@@ -48,4 +48,12 @@ protocol GraphRepository: Actor {
 
     func insertEdge(from: NID, to: NID, via transition: String) async throws
     func deleteEdge(from: NID, to: NID, via transition: String) async throws
+
+    /// Asks again for the node's data after it was unavailable (``DataUpdate/unavailable(url:_:)``),
+    /// for example after a download failed.
+    func retryData(of nid: NID) async
+}
+
+extension GraphRepository {
+    func retryData(of nid: NID) async {}
 }

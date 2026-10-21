@@ -40,8 +40,12 @@ import Foundation
         try underlying.set(tags: tags)
     }
 
-    func forceRemove() throws {
-        try underlying.forceRemove()
+    func retryData() async {
+        await underlying.retryData()
+    }
+
+    func forceRemove() async throws {
+        try await underlying.forceRemove()
     }
 
     func toggleFavorite(child nid: NID) throws {

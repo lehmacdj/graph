@@ -101,6 +101,13 @@ private func data(of nid: NID, _ dataNeed: DataNeed) -> ComputeValueClosure<Unty
     { dependencyManager in try dependencyManager.fetch(nid: nid, untypedDataNeed: dataNeed).data }
 }
 
+private extension UntypedDataValue {
+    /// The URL of the data, for a `.needDataEvenIfRemote` value.
+    var neededDataURL: URL? {
+        if case .data(let data) = self { data.url } else { nil }
+    }
+}
+
 @Test func newGraphsHaveTheSystemNodes() async throws {
     let repository = try await makeRepository()
     let tags = try await repository.store.incomingEdges(of: NID.tags.representation)
@@ -270,7 +277,7 @@ private func data(of nid: NID, _ dataNeed: DataNeed) -> ComputeValueClosure<Unty
 
     let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
     _ = try await needed.value("the downloaded content") {
-        if case .data(let value?) = $0 { value.data == content && value.url == blobURL } else { false }
+        if case .data(.loaded(let value)) = $0 { value.data == content && value.url == blobURL } else { false }
     }
     _ = try await local.value("the data locally once downloaded") {
         if case .dataIfLocal(.localData(let value)) = $0 { value.data == content } else { false }
@@ -301,7 +308,7 @@ private func data(of nid: NID, _ dataNeed: DataNeed) -> ComputeValueClosure<Unty
 
     let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
     _ = try await needed.value("the content from object storage") {
-        if case .data(let value?) = $0 { value.data == content } else { false }
+        if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
     }
 
     await secondEngine.stop()
@@ -357,22 +364,27 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     return (await SQLiteGraphRepository(store: store), node)
 }
 
-/// On a Mac the service may not be running when the data is needed: the want stays recorded, and the
-/// data arrives once an engine runs.
+/// On a Mac the service may not be running when the data is needed: the data is unavailable (not
+/// loading forever), the want stays recorded, and the data arrives once an engine runs.
 @Test func dataNeededWithoutAnEngineArrivesWhenOneRuns() async throws {
     let content = Data("later".utf8)
     let (repository, node) = try await remoteData(content)
     let store = repository.store
     let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    try await eventually("the want") { try await store.blobWant(BlobHash(of: content)) != nil }
+    _ = try await needed.value("unavailable without an engine") {
+        if case .data(.unavailable(_, let problem)) = $0 {
+            problem.description.contains("sync service isn't running (sync-engine-not-running)")
+        } else { false }
+    }
+    #expect(try await store.blobWant(BlobHash(of: content)) != nil)
     let engine = try serveWants(store, content)
     defer { engine.cancel() }
     _ = try await needed.value("the content") {
-        if case .data(let value?) = $0 { value.data == content } else { false }
+        if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
     }
 }
 
-/// A want refused during maintenance is asked again when the maintenance ends.
+/// A want refused during maintenance says so, and is asked again when the maintenance ends.
 @Test func dataNeededDuringMaintenanceIsAskedForAgain() async throws {
     let content = Data("after maintenance".utf8)
     let (repository, node) = try await remoteData(content)
@@ -381,7 +393,12 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     try runSQL(store.directory, "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
     DarwinNotification.post()
     let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    try await Task.sleep(for: .milliseconds(200))
+    // the want was attempted and refused
+    _ = try await needed.value("the refused want") {
+        if case .data(.unavailable(_, let problem)) = $0 {
+            problem.description.contains("graph-in-maintenance: rebuilding")
+        } else { false }
+    }
     #expect(try await store.blobWant(hash) == nil)
     try runSQL(store.directory, "UPDATE meta SET value = NULL WHERE key = 'maintenance'")
     DarwinNotification.post()
@@ -389,7 +406,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     let engine = try serveWants(store, content)
     defer { engine.cancel() }
     _ = try await needed.value("the content") {
-        if case .data(let value?) = $0 { value.data == content } else { false }
+        if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
     }
 }
 
@@ -406,7 +423,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     let engine = try serveWants(store, content)
     defer { engine.cancel() }
     _ = try await needed.value("the intact content") {
-        if case .data(let value?) = $0 { value.data == content } else { false }
+        if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
     }
 }
 
@@ -430,4 +447,136 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     let joined = try await AppGraphs.join(
         named: "new", graphID: GraphID.random().hex, settings: other, in: graphs, defaults: defaults)
     #expect(SyncSettings.load(forGraph: joined, defaults: defaults) == other)
+}
+
+/// The engine recorded that a wanted blob can't be downloaded: the data is unavailable with that
+/// error (not loading forever), and retrying wants it again, which clears the error.
+@Test func lostDataIsUnavailableUntilRetried() async throws {
+    let content = Data("lost before upload".utf8)
+    let (repository, node) = try await remoteData(content)
+    let store = repository.store
+    let hash = BlobHash(of: content)
+    let url = store.blobs.url(for: hash)
+    // an engine that never downloads anything
+    let lock = try #require(try EngineLock.tryAcquire(graph: store.directory))
+    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
+    _ = try await needed.value("pending") {
+        if case .data(.pending(url)) = $0 { true } else { false }
+    }
+    // the engine fails a recorded want
+    try await eventually("the want") { try await store.blobWant(hash) != nil }
+    let lost = "the data was lost before the device that set it uploaded it (Not found)"
+    try await store.recordBlobFailure(hash, error: lost)
+    _ = try await needed.value("unavailable with the engine's error") {
+        if case .data(.unavailable(url, let problem)) = $0 { problem.description.contains(lost) } else { false }
+    }
+    await repository.retryData(of: node)
+    _ = try await needed.value("pending again") {
+        if case .data(.pending(url)) = $0 { true } else { false }
+    }
+    let want = try #require(try await store.blobWant(hash))
+    #expect(want.error == nil)
+    #expect(want.attempts == 0)
+    withExtendedLifetime(lock) {}
+}
+
+/// A local graph whose blob file is missing can't download it: the data is unavailable.
+@Test func missingDataOfALocalGraphIsUnavailable() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let node = NID.random()
+    let content = Data("gone".utf8)
+    try await store.setData(content, for: node.representation)
+    try FileManager.default.removeItem(at: store.blobs.url(for: BlobHash(of: content)))
+    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
+    _ = try await needed.value("unavailable") {
+        if case .data(.unavailable(_, let problem)) = $0 {
+            problem.description.contains("the graph isn't synced")
+                && problem.description.contains(BlobHash(of: content).hex)
+        } else { false }
+    }
+}
+
+/// Content read for the node's earlier data is never shown for its new data.
+@Test func newDataIsNotShownWithTheOldContent() async throws {
+    let store = try await SQLiteGraphRepository.createGraph(at: temporaryGraphDirectory(), options: testOptions)
+    try await store.enableSync()
+    let node = NID.random()
+    let contentA = Data("old content".utf8)
+    try await store.setData(contentA, for: node.representation)
+    let repository = await SQLiteGraphRepository(store: store)
+    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
+    _ = try await needed.value("the old content") {
+        if case .data(.loaded(let value)) = $0 { value.data == contentA } else { false }
+    }
+    // data from another device, whose blob isn't here
+    let contentB = Data("new content from another device".utf8)
+    let refB = BlobRef(hash: BlobHash(of: contentB), size: UInt64(contentB.count))
+    let urlB = store.blobs.url(for: refB.hash)
+    let other = try await GraphStore.open(at: store.directory, options: testOptions)
+    try await other.write { tx in _ = try tx.setData(refB, for: node.representation) }
+    let new = try await needed.value("the new data") { $0.neededDataURL == urlB }
+    if case .data(.loaded(let value)) = new {
+        Issue.record("shown with content \(String(decoding: value.data, as: UTF8.self))")
+    }
+}
+
+/// A blob file whose content doesn't match its name isn't available locally.
+@Test func damagedDataIsNotAvailableLocally() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let node = NID.random()
+    let content = Data("intact".utf8)
+    try await store.setData(content, for: node.representation)
+    let url = store.blobs.url(for: BlobHash(of: content))
+    try Data("damaged".utf8).write(to: url)
+    let availability = await Recorder(repository, computeValue: data(of: node, .needsAvailabilityOnly))
+    _ = try await availability.value("the data remotely") {
+        if case .availabilityOnly(.availableRemotely(url)) = $0 { true } else { false }
+    }
+}
+
+/// The node screen shows the node's edges while its data is still to come.
+@MainActor @Test func theNodeShowsWhileItsDataIsPending() async throws {
+    let content = Data("pending".utf8)
+    let (repository, node) = try await remoteData(content)
+    let url = repository.store.blobs.url(for: BlobHash(of: content))
+    try await repository.insertEdge(from: node, to: NID.random(), via: "child")
+    // an engine that never downloads anything
+    let lock = try #require(try EngineLock.tryAcquire(graph: repository.store.directory))
+    let vm = GraphRepositoryNodeVM(nid: node, graphRepository: repository)
+    let subscription = Task { await vm.subscribe() }
+    defer { subscription.cancel() }
+    try await eventually("the node with its data pending") {
+        guard case .loaded(let state) = vm.state else { return false }
+        return state.links.count == 1 && state.data == .pending(url)
+    }
+    withExtendedLifetime(lock) {}
+}
+
+/// A deletion that the graph refuses (during maintenance) is reported.
+@MainActor @Test func aRefusedDeletionIsReported() async throws {
+    let repository = try await makeRepository()
+    let node = try await repository.createNewNode()
+    try runSQL(repository.store.directory, "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
+    let vm = GraphRepositoryNodeVM(nid: node, graphRepository: repository)
+    await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) {
+        try await vm.forceRemove()
+    }
+    #expect(try await repository.store.nodeExists(node.representation))
+}
+
+/// Transitions and tags sort by code points (docs/storage-sync.md, Text is compared exactly):
+/// `é` precomposed (U+00E9) after `e` with a combining accent (U+0065 U+0301), which Swift's
+/// `String` `<` finds equal.
+@Test func textSortsByCodePoints() {
+    let precomposed = "\u{e9}"
+    let combining = "e\u{301}"
+    let newer = Date(timeIntervalSince1970: 2)
+    let older = Date(timeIntervalSince1970: 1)
+    let order = NodeSortOrder.transitionThenTimestamp(timestampOrder: .newerFirst).comparisonFunction
+    #expect(order(older, newer, combining, precomposed))
+    #expect(!order(newer, older, precomposed, combining))
+    let sorted = [precomposed, combining].sorted(by: precedesInCodePointOrder)
+    #expect(sorted.map(\.unicodeScalars.count) == [2, 1])
 }

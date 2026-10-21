@@ -18,10 +18,41 @@ struct NodeScreen: View {
 
     @State var showingLinks: Bool = false
     @State var showingForceDeleteNodeConfirmation: Bool = false
+    /// A write that the graph refused or that failed, shown until dismissed.
+    @State var writeProblem: String?
+
+    /// Where getting the node's data stands, while it can't be shown.
+    @ViewBuilder
+    func dataStatus(_ data: NeededData) -> some View {
+        switch data {
+        case .pending:
+            Section {
+                Label {
+                    Text("Downloading the data…")
+                } icon: {
+                    ProgressView()
+                }
+            }
+        case .unavailable(_, let problem):
+            Section("Data") {
+                Text(problem.description)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                Button("Try again") {
+                    Task { await vm.retryData() }
+                }
+            }
+        case .noData, .loaded:
+            EmptyView()
+        }
+    }
 
     @ViewBuilder
     func links(_ state: NodeState) -> some View {
         List {
+            dataStatus(state.data)
+
             if let favorites = state.favoriteLinks,
                favorites.count > 0
             {
@@ -60,7 +91,7 @@ struct NodeScreen: View {
 
     @ViewBuilder
     func loadedContent(_ state: NodeState) -> some View {
-        if let data = state.data, !showingLinks {
+        if let data = state.data.loaded?.data, !showingLinks {
             if let uiImage = UIImage(data: data) {
                 ImageView(uiImage: uiImage, extraContentVisible: navigationVisible)
                     .onTapGesture { navigationVisible = !navigationVisible }
@@ -122,7 +153,7 @@ struct NodeScreen: View {
                 }
             }
         }
-        if state.data != nil {
+        if state.data.loaded != nil {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button(action: { showingLinks.toggle() }) {
                     if showingLinks {
@@ -145,15 +176,27 @@ struct NodeScreen: View {
                 actions: {
                     Button("Delete", role: .destructive) {
                         // TODO: make state a state machine that transitions to a deleted state
-                        do {
-                            try vm.forceRemove()
-                        } catch {
-                            logError("error while trying to force remove node: \(error)")
+                        Task {
+                            do {
+                                try await vm.forceRemove()
+                            } catch {
+                                writeProblem = describe(error)
+                            }
                         }
                     }
                 },
                 message: {
                     Text("Force deleting a node is not reversible.")
+                }
+            )
+            .alert(
+                "Can't delete the node",
+                isPresented: Binding(get: { writeProblem != nil }, set: { if !$0 { writeProblem = nil } }),
+                actions: {
+                    Button("OK") { writeProblem = nil }
+                },
+                message: {
+                    Text(writeProblem ?? "")
                 }
             )
     }

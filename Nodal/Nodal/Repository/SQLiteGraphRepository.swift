@@ -15,21 +15,30 @@ import GraphStore
 /// this process, including the embedded sync engine's) or a commit by another process (the CLI,
 /// `graph-syncd`), so nothing polls.
 ///
-/// Data availability: data whose blob is in `blobs/` is ``FileAvailability/availableLocally(_:)``
-/// with the blob's file URL. Data that is only in object storage is
-/// ``FileAvailability/availableRemotely(_:)`` with the URL the blob's file will have once it is
-/// downloaded (the same file URL, which doesn't exist yet). Subscribing to the data of such a node
-/// (what `.needDataEvenIfRemote` does) asks the sync engine for the blob.
+/// Data availability: data whose blob is in `blobs/`, intact (its content matches its name), is
+/// ``FileAvailability/availableLocally(_:)`` with the blob's file URL. Other data (only in object
+/// storage, or a damaged file) is ``FileAvailability/availableRemotely(_:)`` with the URL the
+/// blob's file will have once it is downloaded. Subscribing to the data of such a node (what
+/// `.needDataEvenIfRemote` does) asks the sync engine for the blob; the subscription says when the
+/// data can't arrive (``DataUpdate/unavailable(url:_:)``): no engine runs, the engine recorded a
+/// failure, the graph isn't synced, or the want was refused.
 actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     nonisolated let store: GraphStore
 
+    /// Why no engine downloads data, said when none runs.
+    nonisolated let noEngineProblem: String
+
     private var changesTask: Task<Void, Never>?
+    private var wantsTask: Task<Void, Never>?
 
     /// Watched nodes: those with at least one live stream.
     private var watches: [NID: NodeWatch] = [:]
 
-    init(store: GraphStore) async {
+    static let noSyncService = "the sync service isn't running"
+
+    init(store: GraphStore, noEngineProblem: String = noSyncService) async {
         self.store = store
+        self.noEngineProblem = noEngineProblem
         // subscribed before anything is read, so that no change is missed
         let changes = await store.changes()
         changesTask = Task { [weak self] in
@@ -37,10 +46,20 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
                 await self?.apply(change)
             }
         }
+        // The engine records a failed download, and takes or releases the engine lock, without a
+        // change that `changes()` reports (no node is touched, and in this process `data_version`
+        // doesn't move); every commit posts the notification.
+        let notifications = DarwinNotification.observe()
+        wantsTask = Task { [weak self] in
+            for await _ in notifications {
+                await self?.checkRequests()
+            }
+        }
     }
 
     deinit {
         changesTask?.cancel()
+        wantsTask?.cancel()
     }
 
     // MARK: Creating graphs
@@ -103,6 +122,14 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.removeEdge(GraphEdge(source: from.representation, label: transition, sink: to.representation))
     }
 
+    /// Wants the data again (which clears an error the engine recorded) and reads it again.
+    func retryData(of nid: NID) async {
+        guard let watch = watches[nid] else { return }
+        watch.requested = nil
+        watch.checked = nil
+        await refresh(nid)
+    }
+
     // MARK: NodeUpdatesSource
 
     func metadataUpdates(for nid: NID) async throws -> sending NodeUpdates<Node<NoAugmentation>> {
@@ -115,7 +142,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         return NodeUpdates(keepAlive: nil, values: stream)
     }
 
-    func dataUpdates(for nid: NID) async throws -> sending NodeUpdates<Data> {
+    func dataUpdates(for nid: NID) async throws -> sending NodeUpdates<DataUpdate> {
         let stream = subscribe(nid, \.data)
         if let watch = watches[nid], let state = watch.state {
             // the watch may have been read before anyone needed its data
@@ -140,6 +167,10 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         }
         let (stream, continuation) = AsyncThrowingStream<Element, any Error>.makeStream()
         let id = watch[keyPath: broadcast].add(continuation)
+        if broadcast != \NodeWatch.metadata, let state = watch.state, state.data != nil, state.isLocal == nil {
+            // read before anyone followed the data, so its blob wasn't checked
+            Task { await refresh(nid) }
+        }
         continuation.onTermination = { [weak self] _ in
             Task { await self?.unsubscribe(nid, id) }
         }
@@ -176,7 +207,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         let generation = watch.generation
         let state: StoredNodeState
         do {
-            state = try await readState(of: nid)
+            state = try await readState(of: nid, watch: watch)
         } catch {
             logError("reading \(nid) failed: \(error)")
             return
@@ -185,14 +216,21 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         guard watches[nid] === watch, watch.generation == generation else { return }
         watch.state = state
         watch.metadata.publish(state.node)
-        watch.availability.publish(state.availability(in: store.blobs))
+        if let availability = state.availability(in: store.blobs) {
+            watch.availability.publish(availability)
+        }
         updateData(of: nid, watch: watch, state: state)
     }
 
-    private func readState(of nid: NID) async throws -> StoredNodeState {
+    private func readState(of nid: NID, watch: NodeWatch) async throws -> StoredNodeState {
         guard let record = try await store.node(nid.representation) else {
             // a node that doesn't exist (yet, or any more) has no edges and no data
-            return StoredNodeState(node: Node(id: nid, outgoing: [:], incoming: [:]), data: nil, isLocal: false)
+            return StoredNodeState(node: Node(id: nid, outgoing: [:], incoming: [:]), data: nil, isLocal: nil)
+        }
+        var isLocal: Bool?
+        // checking means hashing the blob: only for nodes whose data someone follows
+        if let data = record.data, !watch.availability.isEmpty || !watch.data.isEmpty {
+            isLocal = await isIntact(data.hash, watch: watch)
         }
         return StoredNodeState(
             node: Node(
@@ -201,8 +239,21 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
                 incoming: Self.transitions(record.incoming, endpoint: \.source)
             ),
             data: record.data,
-            isLocal: record.data.map { store.blobs.contains($0.hash) } ?? false
+            isLocal: isLocal
         )
+    }
+
+    /// Whether the blob is downloaded with the content its name says. The file is hashed once for
+    /// as long as it stays the same file (``FileIdentity``), not at every refresh.
+    private func isIntact(_ hash: BlobHash, watch: NodeWatch) async -> Bool {
+        guard let file = FileIdentity(store.blobs.url(for: hash)) else { return false }
+        if let checked = watch.checked, checked.hash == hash, checked.file == file {
+            return checked.intact
+        }
+        let blobs = store.blobs
+        let intact = await Task.detached { blobs.isIntact(hash) }.value
+        watch.checked = (hash, file, intact)
+        return intact
     }
 
     /// The edges by label, labels compared exactly (see ``EdgeLabel``).
@@ -222,69 +273,151 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     /// Publishes the node's data to its data subscribers: reads the blob when it is local, and asks
-    /// the sync engine for it when it is only remote, or when the local file's content doesn't match its
-    /// name (which counts as absent: the engine downloads it again and replaces the file).
+    /// the sync engine for it otherwise (a damaged file counts as absent: the engine downloads it
+    /// again and replaces the file).
     ///
     /// Asking is wanting the blob; the engine then downloads it (when it runs: on a Mac, when
     /// `graph-syncd` starts) and the commit that stores it refreshes the node. A want that could not be
     /// recorded (for example during maintenance) is asked again at the node's next refresh, which the
-    /// commit that ends the maintenance brings. A download that fails is the engine's to retry.
+    /// commit that ends the maintenance brings. A download that fails is the engine's to retry, or
+    /// the user's (``retryData(of:)``).
     private func updateData(of nid: NID, watch: NodeWatch, state: StoredNodeState) {
-        guard !watch.data.isEmpty, let blob = state.data else { return }
-        let url = store.blobs.url(for: blob.hash)
-        let damaged = state.isLocal && watch.damaged.map {
-            $0.hash == blob.hash && $0.file == Self.fileIdentity(url)
-        } == true
-        if state.isLocal && !damaged {
-            guard watch.publishedDataHash != blob.hash, watch.reading != blob.hash else { return }
-            watch.reading = blob.hash
-            let blobs = store.blobs
-            Task {
-                let result = await Task.detached { Result { try blobs.read(blob.hash, verify: true) } }.value
-                guard watches[nid] === watch, watch.reading == blob.hash else { return }
-                watch.reading = nil
-                switch result {
-                case .success(let data):
-                    watch.damaged = nil
-                    watch.publishedDataHash = blob.hash
-                    watch.data.publish(data)
-                case .failure(GraphStoreError.blobHashMismatch):
-                    logWarn("the data of \(nid) doesn't match its hash; downloading it again")
-                    watch.damaged = (blob.hash, Self.fileIdentity(url))
-                    request(blob.hash, for: nid, watch: watch)
-                case .failure(let error):
-                    logError("reading the data of \(nid) failed: \(error)")
-                }
-            }
-        } else {
+        guard !watch.data.isEmpty else { return }
+        guard let blob = state.data else {
+            watch.requested = nil
+            return
+        }
+        switch state.isLocal {
+        case true?:
+            watch.requested = nil
+            read(blob.hash, for: nid, watch: watch)
+        case false?:
             request(blob.hash, for: nid, watch: watch)
+        case nil:
+            // not checked yet: the refresh that checks it follows
+            break
         }
     }
 
-    /// Wants the blob for a watched node, once per watch unless the want could not be recorded.
+    /// Reads a local blob for a watched node's data subscribers.
+    private func read(_ hash: BlobHash, for nid: NID, watch: NodeWatch) {
+        let url = store.blobs.url(for: hash)
+        if case .content(_, url)? = watch.data.latest { return }
+        guard watch.reading != hash else { return }
+        watch.reading = hash
+        let blobs = store.blobs
+        Task {
+            let result = await Task.detached { Result { () throws(GraphStoreError) in try blobs.read(hash, verify: true) } }.value
+            guard watches[nid] === watch, watch.reading == hash else { return }
+            watch.reading = nil
+            switch result {
+            case .success(let data):
+                watch.data.publish(.content(data, url: url))
+            case .failure(.blobHashMismatch), .failure(.blobNotFound):
+                // the file changed since it was checked: check it again, and ask for it if needed
+                logWarn("the data of \(nid) changed while it was read; reading it again")
+                watch.checked = nil
+                await refresh(nid)
+            case .failure(let error):
+                logError("reading the data of \(nid) failed: \(error)")
+                watch.data.publish(.unavailable(url: url, DataProblem("Can't read the data: \(error)")))
+            }
+        }
+    }
+
+    /// Wants the blob for a watched node, once per watch unless the want could not be recorded,
+    /// and publishes where getting it stands.
     private func request(_ hash: BlobHash, for nid: NID, watch: NodeWatch) {
         guard watch.requested != hash else { return }
         watch.requested = hash
-        Task { [store] in
-            do {
-                try await store.want(hash)
-                if try !EngineLock.isHeld(graph: store.directory) {
-                    logWarn("the data of \(nid) arrives once the sync service runs")
-                }
-            } catch {
-                logError("can't ask for the data of \(nid): \(error)")
-                if watches[nid] === watch, watch.requested == hash {
-                    watch.requested = nil
-                }
+        watch.requestGeneration += 1
+        let generation = watch.requestGeneration
+        Task {
+            let (update, wanted) = await requestState(hash, want: true)
+            guard watches[nid] === watch, watch.requested == hash else { return }
+            if !wanted {
+                // asked again at the next refresh
+                watch.requested = nil
             }
+            // a check that began later read a later state
+            guard watch.requestGeneration == generation else { return }
+            if case .unavailable(_, let problem) = update {
+                logWarn("the data of \(nid) is unavailable: \(problem)")
+            }
+            watch.data.publish(update)
         }
     }
 
-    /// Identifies a file (its inode), so that a replaced file is read again.
-    private static func fileIdentity(_ url: URL) -> UInt64? {
+    /// After a commit by anyone (the notification): publishes again where each outstanding request
+    /// stands, which catches a failure the engine recorded and an engine starting or stopping.
+    private func checkRequests() async {
+        for (nid, watch) in watches {
+            guard let hash = watch.requested, !watch.data.isEmpty, watch.state?.data?.hash == hash
+            else { continue }
+            // checks overlap (each notification starts one): only the latest begun publishes
+            watch.requestGeneration += 1
+            let generation = watch.requestGeneration
+            let (update, _) = await requestState(hash, want: false)
+            guard watches[nid] === watch, watch.requested == hash,
+                  watch.requestGeneration == generation
+            else { continue }
+            watch.data.publish(update)
+        }
+    }
+
+    /// Wants the blob when `want`, and says where getting it stands; `wanted` is false when the
+    /// want could not be recorded.
+    private func requestState(_ hash: BlobHash, want: Bool) async -> (update: DataUpdate, wanted: Bool) {
+        let url = store.blobs.url(for: hash)
+        do {
+            guard try await store.mode() == .synced else {
+                return (.unavailable(url: url, DataProblem(
+                    "The data's file is missing from this device, and the graph isn't synced, so it "
+                        + "can't be downloaded (\(GraphStoreError.blobNotFound(hash)))"
+                )), true)
+            }
+            if want {
+                try await store.want(hash)
+            }
+        } catch {
+            return (.unavailable(url: url, DataProblem("Can't ask for the data: \(describe(error))")), false)
+        }
+        do {
+            if let error = try await store.blobWant(hash)?.error {
+                return (.unavailable(url: url, DataProblem(
+                    GraphStoreError.blobFetchFailed(hash, reason: error).description
+                )), true)
+            }
+            guard try EngineLock.isHeld(graph: store.directory) else {
+                return (.unavailable(url: url, DataProblem(
+                    "Can't download the data: \(noEngineProblem) (sync-engine-not-running)"
+                )), true)
+            }
+            return (.pending(url: url), true)
+        } catch {
+            return (.unavailable(url: url, DataProblem("Can't check on the data: \(describe(error))")), true)
+        }
+    }
+}
+
+/// Identifies a file's content as of a check: a replaced file (a download renames a new file into
+/// place) or a file changed in place has another identity.
+private struct FileIdentity: Equatable {
+    let inode: UInt64
+    let size: Int64
+    let modified: timespec
+
+    init?(_ url: URL) {
         var info = stat()
         guard stat(url.path, &info) == 0 else { return nil }
-        return UInt64(info.st_ino)
+        inode = UInt64(info.st_ino)
+        size = Int64(info.st_size)
+        modified = info.st_mtimespec
+    }
+
+    static func == (lhs: FileIdentity, rhs: FileIdentity) -> Bool {
+        lhs.inode == rhs.inode && lhs.size == rhs.size
+            && lhs.modified.tv_sec == rhs.modified.tv_sec && lhs.modified.tv_nsec == rhs.modified.tv_nsec
     }
 }
 
@@ -292,11 +425,14 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
 private struct StoredNodeState {
     let node: Node<NoAugmentation>
     let data: BlobRef?
-    /// Whether the data's blob is downloaded.
-    let isLocal: Bool
+    /// Whether the data's blob is downloaded and intact; nil if that wasn't checked, because no one
+    /// followed the node's data availability or data when it was read.
+    let isLocal: Bool?
 
-    func availability(in blobs: BlobStore) -> DataAvailability {
+    /// nil if not known.
+    func availability(in blobs: BlobStore) -> DataAvailability? {
         guard let data else { return .noData }
+        guard let isLocal else { return nil }
         let url = blobs.url(for: data.hash)
         return isLocal ? .availableLocally(url) : .availableRemotely(url)
     }
@@ -306,21 +442,21 @@ private struct StoredNodeState {
 private final class NodeWatch {
     let metadata = Broadcast<Node<NoAugmentation>>()
     let availability = Broadcast<DataAvailability>()
-    let data = Broadcast<Data>()
+    let data = Broadcast<DataUpdate>()
 
     var state: StoredNodeState?
 
     /// Incremented by each refresh, so that only the latest one publishes.
     var generation = 0
 
-    /// The blob whose content was last published to the data subscribers.
-    var publishedDataHash: BlobHash?
     /// The blob being read for the data subscribers.
     var reading: BlobHash?
     /// The blob asked for, for the data subscribers.
     var requested: BlobHash?
-    /// A local blob file found not to match its name, until it is replaced.
-    var damaged: (hash: BlobHash, file: UInt64?)?
+    /// Incremented by each request and check, so that only the latest one's outcome is published.
+    var requestGeneration = 0
+    /// The last check of whether the data's blob is intact.
+    var checked: (hash: BlobHash, file: FileIdentity, intact: Bool)?
 
     var isUnused: Bool { metadata.isEmpty && availability.isEmpty && data.isEmpty }
 
