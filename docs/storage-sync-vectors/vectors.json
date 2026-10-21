@@ -821,6 +821,41 @@
       "description": "Double-precision 1.1."
     },
     {
+      "name": "nan-quiet-float16",
+      "cbor": "f97e00",
+      "description": "The half-precision quiet NaN."
+    },
+    {
+      "name": "nan-signalling-float16",
+      "cbor": "f97c01",
+      "description": "A half-precision signalling NaN."
+    },
+    {
+      "name": "nan-quiet-float32",
+      "cbor": "fa7fc00001",
+      "description": "A single-precision quiet NaN with a payload bit that half precision drops."
+    },
+    {
+      "name": "nan-signalling-float32",
+      "cbor": "fa7f800001",
+      "description": "A single-precision signalling NaN with a payload bit that half precision drops."
+    },
+    {
+      "name": "nan-quiet-float64",
+      "cbor": "fb7ff8000000000001",
+      "description": "A double quiet NaN with a payload bit that single precision drops."
+    },
+    {
+      "name": "nan-signalling-float64",
+      "cbor": "fb7ff0000000000001",
+      "description": "A double signalling NaN with a payload bit that single precision drops (converting it would quiet it, but it has no shorter form)."
+    },
+    {
+      "name": "nan-signalling-float64-high-drop",
+      "cbor": "fb7ff0000010000000",
+      "description": "A double signalling NaN whose highest dropped bit is set."
+    },
+    {
       "name": "false",
       "cbor": "f4",
       "description": "The simple value false."
@@ -911,6 +946,36 @@
       "name": "non-shortest-float64",
       "cbor": "fb3ff8000000000000",
       "description": "1.5 as a double; the half-precision f93e00 is shortest."
+    },
+    {
+      "name": "non-shortest-nan-quiet-float32",
+      "cbor": "fa7fc00000",
+      "description": "The quiet NaN as a single-precision float; f97e00 is shortest."
+    },
+    {
+      "name": "non-shortest-nan-signalling-float32",
+      "cbor": "fa7f802000",
+      "description": "A signalling NaN as a single-precision float whose dropped 13 bits are zero; the half-precision signalling NaN f97c01 is shortest."
+    },
+    {
+      "name": "non-shortest-nan-quiet-float64",
+      "cbor": "fb7ff8000000000000",
+      "description": "The quiet NaN as a double; fa7fc00000 (and f97e00) are shorter."
+    },
+    {
+      "name": "non-shortest-nan-signalling-float64",
+      "cbor": "fb7ff0000020000000",
+      "description": "A signalling NaN as a double whose dropped 29 bits are zero; the single-precision signalling NaN fa7f800001 is shortest."
+    },
+    {
+      "name": "non-shortest-nan-signalling-float64-negative",
+      "cbor": "fbfff0000020000000",
+      "description": "A negative signalling NaN as a double; faff800001 is shortest."
+    },
+    {
+      "name": "non-shortest-nan-signalling-float64-half",
+      "cbor": "fb7ff0040000000000",
+      "description": "A signalling NaN as a double whose payload fits a half-precision float; f97c01 is shortest."
     },
     {
       "name": "two-byte-simple-below-32",

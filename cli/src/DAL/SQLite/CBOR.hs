@@ -176,9 +176,7 @@ simple info bytes
       Right (CFloat32 f, rest)
   | info == 27 = do
       (b, rest) <- bits 8
-      let narrowed = double2Float (castWord64ToDouble b)
-      when (castDoubleToWord64 (float2Double narrowed) == b) $
-        Left "a float in more bytes than it needs"
+      when (fitsSingle b) $ Left "a float in more bytes than it needs"
       Right (CFloat64 b, rest)
   | info == 31 = Left "a break code outside of an indefinite-length item"
   | otherwise = Left $ "the reserved additional information " <> tshow info
@@ -189,11 +187,24 @@ simple info bytes
       when (length b < count) $ Left "the bytes end inside of a float"
       Right (B.foldl' (\acc w -> shiftL acc 8 .|. fromIntegral w) 0 b, rest)
 
+-- | Whether a double has exactly the value of a single-precision float, so
+-- that its encoding is not the shortest. A NaN is decided on its bits, since
+-- converting a signalling NaN quiets it: it fits when the 29 bits of its
+-- mantissa that single precision drops are zero.
+fitsSingle :: Word64 -> Bool
+fitsSingle bits
+  | isNaN double = bits .&. (shiftL 1 29 - 1) == 0
+  | otherwise =
+      castDoubleToWord64 (float2Double (double2Float double)) == bits
+  where
+    double = castWord64ToDouble bits
+
 -- | Whether a single-precision float has exactly the value of a
--- half-precision one, so that its encoding is not the shortest
+-- half-precision one, so that its encoding is not the shortest. A NaN (or
+-- an infinity) fits when the 13 bits of its mantissa that half precision
+-- drops are zero.
 fitsHalf :: Word32 -> Bool
 fitsHalf bits
-  -- infinities, and NaNs whose payload fits
   | biased == 0xff = mantissa .&. lowBits 13 == 0
   | biased == 0 = mantissa == 0
   | unbiased >= -14 && unbiased <= 15 = mantissa .&. lowBits 13 == 0

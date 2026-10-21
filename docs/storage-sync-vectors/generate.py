@@ -439,6 +439,24 @@ INVALID_CBOR = [
      "1.0 as a single-precision float; the half-precision f93c00 is shortest."),
     ("non-shortest-float64", "fb3ff8000000000000",
      "1.5 as a double; the half-precision f93e00 is shortest."),
+    # NaNs: a shorter form exists when the mantissa bits that the shorter
+    # width drops are all zero (docs/storage-sync.md, phase 1 of Decoding);
+    # converting a signalling NaN in hardware would quiet it
+    ("non-shortest-nan-quiet-float32", "fa7fc00000",
+     "The quiet NaN as a single-precision float; f97e00 is shortest."),
+    ("non-shortest-nan-signalling-float32", "fa7f802000",
+     "A signalling NaN as a single-precision float whose dropped 13 bits are "
+     "zero; the half-precision signalling NaN f97c01 is shortest."),
+    ("non-shortest-nan-quiet-float64", "fb7ff8000000000000",
+     "The quiet NaN as a double; fa7fc00000 (and f97e00) are shorter."),
+    ("non-shortest-nan-signalling-float64", "fb7ff0000020000000",
+     "A signalling NaN as a double whose dropped 29 bits are zero; the "
+     "single-precision signalling NaN fa7f800001 is shortest."),
+    ("non-shortest-nan-signalling-float64-negative", "fbfff0000020000000",
+     "A negative signalling NaN as a double; faff800001 is shortest."),
+    ("non-shortest-nan-signalling-float64-half", "fb7ff0040000000000",
+     "A signalling NaN as a double whose payload fits a half-precision "
+     "float; f97c01 is shortest."),
     ("two-byte-simple-below-32", "f814",
      "The simple value 20 (false) in two bytes, which is not well-formed."),
     ("unsorted-keys", "a2020001 00".replace(" ", ""), "Map keys 2 then 1."),
@@ -468,6 +486,21 @@ WELL_FORMED_CBOR = [
     ("float16", "f93c00", "Half-precision 1.0."),
     ("float32", "fa47c35000", "Single-precision 100000.0."),
     ("float64", "fb3ff199999999999a", "Double-precision 1.1."),
+    ("nan-quiet-float16", "f97e00", "The half-precision quiet NaN."),
+    ("nan-signalling-float16", "f97c01", "A half-precision signalling NaN."),
+    ("nan-quiet-float32", "fa7fc00001",
+     "A single-precision quiet NaN with a payload bit that half precision "
+     "drops."),
+    ("nan-signalling-float32", "fa7f800001",
+     "A single-precision signalling NaN with a payload bit that half "
+     "precision drops."),
+    ("nan-quiet-float64", "fb7ff8000000000001",
+     "A double quiet NaN with a payload bit that single precision drops."),
+    ("nan-signalling-float64", "fb7ff0000000000001",
+     "A double signalling NaN with a payload bit that single precision "
+     "drops (converting it would quiet it, but it has no shorter form)."),
+    ("nan-signalling-float64-high-drop", "fb7ff0000010000000",
+     "A double signalling NaN whose highest dropped bit is set."),
     ("false", "f4", "The simple value false."),
     ("true", "f5", "The simple value true."),
     ("undefined", "f7", "The simple value undefined."),
