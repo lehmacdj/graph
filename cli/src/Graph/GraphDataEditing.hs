@@ -58,8 +58,8 @@ runInMemoryGraphDataEditing = interpret \_ -> \case
   GetRawDataSize nid ->
     gets @(Graph t (Maybe ByteString)) $
       fmap length . view (at nid . _Just . #augmentation)
-  CopyRawData from to -> do
-    d <- gets @(Graph t (Maybe ByteString)) $ view (at from . _Just . #augmentation)
-    modify @(Graph t (Maybe ByteString)) $ at to . _Just . #augmentation .~ d
+  CopyRawData source target -> do
+    d <- gets @(Graph t (Maybe ByteString)) $ view (at source . _Just . #augmentation)
+    modify @(Graph t (Maybe ByteString)) $ at target . _Just . #augmentation .~ d
   EditingDataOutside _ -> pure ()
   PendingDataChanges -> pure mempty

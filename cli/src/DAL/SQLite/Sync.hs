@@ -174,10 +174,19 @@ syncWarnings g =
     Local -> pure []
     Synced -> do
       running <- engineIsRunning g.directory
+      -- the own operations that are kept and not uploaded: as many as
+      -- there are once a copy has taken a new identity, which renumbers
+      -- them (and which the first write of the program does, after this)
       pending <- do
-        next <- metaInteger conn "next_seq"
+        device <- metaValue conn "device_id"
         uploaded <- fromMaybe 0 <$> syncInteger conn "uploaded_seq"
-        pure (max 0 (next - 1 - uploaded))
+        query
+          conn
+          "SELECT count(*) FROM op WHERE device = ? AND seq > ?"
+          [device, SQLInteger uploaded]
+          <&> \case
+            [[SQLInteger n]] -> n
+            _ -> 0
       offset <- syncInteger conn "clock_offset_ms"
       invalid <- fromMaybe 0 <$> syncInteger conn "invalid_ops"
       lastError <- syncText "last_error"

@@ -25,10 +25,10 @@ runGraphDataEditing = interpret \_ -> \case
   WriteRawData nid d -> writeNodeData nid legacyDataExtension d
   DeleteRawData nid -> deleteNodeData nid legacyDataExtension
   GetRawDataSize nid -> fmap length <$> readNodeData nid legacyDataExtension
-  CopyRawData from to ->
-    readNodeData from legacyDataExtension >>= \case
-      Just d -> writeNodeData to legacyDataExtension d
-      Nothing -> deleteNodeData to legacyDataExtension
+  CopyRawData source target ->
+    readNodeData source legacyDataExtension >>= \case
+      Just d -> writeNodeData target legacyDataExtension d
+      Nothing -> deleteNodeData target legacyDataExtension
   EditingDataOutside _ -> pure ()
   PendingDataChanges -> pure mempty
 
@@ -57,8 +57,8 @@ runGraphDataEditingTransactionally action = do
            in \case
                 GetRawData nid -> current nid
                 GetRawDataSize nid -> fmap length <$> current nid
-                CopyRawData from to ->
-                  current from >>= modify @(Map NID (Maybe ByteString)) . insertMap to
+                CopyRawData source target ->
+                  current source >>= modify @(Map NID (Maybe ByteString)) . insertMap target
                 WriteRawData nid d ->
                   modify @(Map NID (Maybe ByteString)) $ insertMap nid (Just d)
                 DeleteRawData nid ->

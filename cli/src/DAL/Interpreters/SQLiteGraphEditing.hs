@@ -11,9 +11,9 @@ where
 
 import Control.Exception (fromException)
 import DAL.RawGraph
-import DAL.SQLite.Blobs (blobsDirectory, hashHex, writeBlob)
+import DAL.SQLite.Blobs (blobPath, blobsDirectory, hashHex, writeBlob)
 import DAL.SQLite.Database
-import DAL.SQLite.Store (BlobNotDownloaded (..), blobNotOnDevice)
+import DAL.SQLite.Store (BlobNotDownloaded (..), blobDamaged, blobNotOnDevice)
 import DAL.SQLite.Store qualified as Store
 import DAL.SQLite.Sync (fetchBlob)
 import Effect.IOWrapper.Echo
@@ -22,6 +22,7 @@ import Error.Warn
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
 import MyPrelude
+import System.Directory (doesFileExist)
 
 -- | Run the action as one transaction of the database, which only reads or
 -- may write: what it changes is committed when it returns, and nothing if
@@ -60,8 +61,8 @@ runGraphEditingSQLite g access action = do
               DeleteRawData nid -> db (Store.setNodeData tx nid Nothing)
               GetRawDataSize nid ->
                 db (fmap (fromIntegral . snd) <$> Store.storedData tx nid)
-              CopyRawData from to ->
-                db (Store.storedData tx from >>= Store.setStoredData tx to)
+              CopyRawData source target ->
+                db (Store.storedData tx source >>= Store.setStoredData tx target)
               -- vi edits a copy of the data, which it then sets
               -- through this effect
               EditingDataOutside _ -> pure ()
@@ -113,8 +114,12 @@ retryingForBlobs g action = attempt [] []
           mode <- catchingDatabaseErrors (graphMode g.connection)
           -- one that was fetched already and is gone again is not fetched
           -- for good
-          when (mode == Local || digest `elem` fetched) $
-            throwError (blobNotOnDevice missing)
+          when (mode == Local || digest `elem` fetched) do
+            damaged <- liftIO (doesFileExist (blobPath g.directory digest))
+            throwError $
+              if damaged
+                then blobDamaged g.directory missing
+                else blobNotOnDevice missing
           catchingDatabaseErrors (fetchBlob g nid digest)
           attempt (digest : fetched) stored
         Left (Right (BlobsNotStored blobs)) -> do

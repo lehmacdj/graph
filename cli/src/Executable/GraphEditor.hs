@@ -210,7 +210,7 @@ openGraph ::
       ]
       effs
   ) =>
-  Eff effs Bool
+  Eff effs Opened
 openGraph =
   getGraphStore >>= \case
     -- a SQLite graph always has its origin, and has no damage that only fsck
@@ -218,17 +218,17 @@ openGraph =
     -- them
     SQLiteStore g ->
       catchingDatabaseErrors (graphMaintenance g.connection) >>= \case
-        Just what -> warn (incompleteWhileMaintained what) $> False
+        Just what -> pure (Maintained what)
         -- looked for first in a transaction that only reads, which waits
         -- for no other writer
-        Nothing -> whenM (readingGraph lacksSystemParts) addSystemNodes $> True
+        Nothing -> whenM (readingGraph lacksSystemParts) addSystemNodes $> Ready
     NodeFiles ->
       ( do
           graphDir <- getGraphFilePath
           whenM (not <$> doesNodeExist graphDir nilNID) . throwString $
             "the graph is damaged: " <> describeDamage MissingOriginFile
           addSystemNodes
-          pure True
+          pure Ready
       )
         `catchError` \_ e -> throwError (CannotOpenGraph e)
   where
@@ -274,8 +274,30 @@ incompleteWhileMaintained what =
       <> what
       <> ")"
 
+-- | Whether 'openGraph' made the graph ready
+data Opened
+  = Ready
+  | -- | the sync service maintains the SQLite graph (in the way given):
+    -- commands that only read it go on, and nothing is added to it
+    Maintained Text
+
+-- | What 'openingOnce' keeps for a run of ge
+data OpenedGraph = OpenedGraph
+  { -- | whether the graph is open
+    open :: Bool,
+    -- | whether the user was told that the sync service maintains the
+    -- graph, which is said once
+    toldMaintained :: Bool
+  }
+
+notOpened :: OpenedGraph
+notOpened = OpenedGraph {open = False, toldMaintained = False}
+
 -- | 'openGraph' when the commands ask for it, unless it has succeeded since
--- they last asked for it to be done again; the reference says whether it has.
+-- they last asked for it to be done again; the reference says whether it
+-- has. While the sync service maintains the graph it is tried again for
+-- each command (it adds the system nodes once that is done), and the user
+-- is told so once.
 openingOnce ::
   ( Members
       [ RawGraph,
@@ -290,12 +312,19 @@ openingOnce ::
       ]
       effs
   ) =>
-  IORef Bool ->
+  IORef OpenedGraph ->
   Opening ->
   Eff effs ()
-openingOnce opened = \case
-  EnsureOpen -> unlessM (readIORef opened) (openGraph >>= writeIORef opened)
-  OpenAgain -> writeIORef opened False
+openingOnce ref = \case
+  EnsureOpen -> do
+    current <- readIORef ref
+    unless current.open $
+      openGraph >>= \case
+        Ready -> writeIORef ref current {open = True}
+        Maintained what -> do
+          unless current.toldMaintained $ warn (incompleteWhileMaintained what)
+          writeIORef ref current {toldMaintained = True}
+  OpenAgain -> modifyIORef' ref \current -> current {open = False}
 
 -- | The REPL. A command that needs the graph open fails while it can't be
 -- opened, with the reason; opening is tried again for each such command, so
@@ -320,7 +349,7 @@ repl ::
     GraphMetadataFilesystemOperations :> effs
   ) =>
   -- | whether the graph is open
-  IORef Bool ->
+  IORef OpenedGraph ->
   Eff effs ()
 repl opened = withInterrupt . mask $ \restore ->
   let turns = do
@@ -586,7 +615,7 @@ geWithStore options store = do
         filesystemBehavior
         env
         do
-          opened <- newIORef False
+          opened <- newIORef notOpened
           case options.executeExpression of
             -- opening the graph is part of the command line: what it reads
             -- past is warned of once, with what the commands read past
@@ -1045,7 +1074,7 @@ spec_repl = do
         interpretTimeAsIO
         filesystemBehaviorDryRun
         env
-        (newIORef False >>= repl)
+        (newIORef notOpened >>= repl)
       let turns = length answers + 1
       -- every turn is under its own handler alone, and sees Ctrl-C
       (reverse <$> readIORef atPrompts)
@@ -1158,13 +1187,13 @@ spec_interruptedCommand = do
         -- which is a change to its files like any other, and would be the
         -- first thing that every one of these lines had changed.
         runAppEffects scripted recording interpretTimeAsIO filesystemBehaviorIO env do
-          opened <- newIORef False
+          opened <- newIORef notOpened
           openingOnce opened EnsureOpen
         writeIORef warned []
         outcome <-
           E.try @H.Interrupt $
             runAppEffects scripted recording timed writing env do
-              opened <- newIORef False
+              opened <- newIORef notOpened
               interpretCommand (openingOnce opened) command
         notes <- filter ("Note: " `isPrefixOf`) . reverse <$> readIORef warned
         location <- view #now <$> readIORef env.history

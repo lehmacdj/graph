@@ -287,9 +287,9 @@ spec_syncedWrites = do
             [ Edge n1 (tshow i <> replicate (5 * 1024 * 1024) 'l') n2
             | i <- [10 .. 23 :: Int]
             ]
-          state = (,) <$> operations g <*> runOnSQLite g graphState
+          snapshot = (,) <$> operations g <*> runOnSQLite g graphState
       for_ edges (runOnSQLite g . insertEdge)
-      before <- state
+      before <- snapshot
       result <- runOnSQLiteEither g (deleteNode @Text n2)
       left show (void result)
         `shouldSatisfy` either
@@ -301,7 +301,7 @@ spec_syncedWrites = do
               )
           )
           (const False)
-      state `shouldReturn` before
+      snapshot `shouldReturn` before
       -- which works
       let (first', second') = splitAt 7 edges
       runOnSQLite g (traverse_ deleteEdge first')
@@ -376,10 +376,10 @@ spec_takeNewIdentity = do
         runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
         runOnSQLite g (deleteEdge @Text (Edge n1 "x" n2) >> insertEdge @Text (Edge n2 "y" n3))
         runOnSQLite g (writeRawData n3 "three")
-        -- the engine uploaded the first one, and forgot it
+        -- the engine uploaded the first one (and kept its row, which it
+        -- doesn't, but which taking a new identity deletes)
         setSyncState g "uploaded_seq" (SQLInteger 1)
         setSyncState g "cut_seq" (SQLInteger 1)
-        execute g.connection "DELETE FROM op WHERE seq = 1" []
         deviceOf g
       copied dir
       withSQLiteGraph False dir \g -> do
@@ -569,6 +569,28 @@ spec_syncWarnings = do
       holdingEngineLock g.directory (warningsOf g) `shouldReturn` []
       -- and the lock is free again
       warningsOf g `shouldNotReturn` []
+  it "counts the changes waiting as they are once a copy has a new identity" $
+    withEmptySQLiteGraph \dir -> do
+      withSQLiteGraph False dir \g -> do
+        _ <- enableSync g
+        for_ (map smallNID [1 .. 6]) (runOnSQLite g . touchNode @Text)
+        -- the first two were uploaded and forgotten, and the fourth is not
+        -- in op: the own seqs left are 3, 5 and 6 (as after a rebuild)
+        setSyncState g "uploaded_seq" (SQLInteger 2)
+        execute g.connection "DELETE FROM op WHERE seq IN (1, 2, 4)" []
+        -- and the database is a copy
+        execute g.connection "UPDATE meta SET value = zeroblob(24) WHERE key = 'copy_marker'" []
+      withSQLiteGraph False dir \g -> do
+        let waiting =
+              [ "warning: the sync service isn't running, so changes to this"
+                  <> " graph aren't uploaded (sync-service-not-running); 3"
+                  <> " changes are waiting to be uploaded"
+              ]
+        warningsOf g `shouldReturn` waiting
+        old <- deviceOf g
+        runOnSQLite g (pure ())
+        deviceOf g `shouldNotReturn` old
+        warningsOf g `shouldReturn` waiting
   it "has the engine lock let go by a holder whose programs still run" $
     withSyncedGraph \g -> do
       -- other tests start programs while one holds the lock

@@ -783,6 +783,7 @@ takeNewIdentity conn marker = do
 -- with every reference to a tag that one of them created: in their own
 -- encodings and in the tables. Tags of the old device id that they did not
 -- create are left alone: other devices may have the operations that did.
+-- The rows of those that were uploaded go.
 renumberOwnOperations :: Connection -> ByteString -> ByteString -> IO ()
 renumberOwnOperations conn old new = do
   uploaded <- fromMaybe 0 <$> syncInteger conn "uploaded_seq"
@@ -810,10 +811,8 @@ renumberOwnOperations conn old new = do
         KnownAction (RemoveNode n tags) unknown ->
           KnownAction (RemoveNode n (map renumber tags)) unknown
         other -> other
-  execute
-    conn
-    "DELETE FROM op WHERE device = ? AND seq > ?"
-    [SQLBlob old, SQLInteger uploaded]
+  -- also those that were uploaded, which the engine has no more use for
+  execute conn "DELETE FROM op WHERE device = ?" [SQLBlob old]
   for_ decoded \(s, op, full) -> do
     let renumbered =
           op

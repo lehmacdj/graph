@@ -3,7 +3,7 @@ module DAL.Interpreters.SQLiteGraphEditingSpec where
 import Control.Concurrent (threadDelay)
 import DAL.Interpreters.SQLiteGraphEditing
 import DAL.RawGraph
-import DAL.SQLite.Blobs (blobHash, blobsDirectory, readBlob)
+import DAL.SQLite.Blobs (blobHash, blobPath, blobsDirectory, hashHex, readBlob)
 import DAL.SQLite.Database
 import DAL.SQLite.Store qualified as Store
 import Data.Map.Strict qualified as Map
@@ -301,6 +301,20 @@ spec_runGraphEditingSQLite = do
           ( "the data of @000000000001 is not on this device"
               <> " (blob-not-downloaded "
               <> replicate 64 '0'
+              <> ")"
+          )
+  it "says that a node's data is damaged when its blob file doesn't hold it" $
+    withGraph \g -> do
+      runOnSQLite g (writeRawData n1 "right")
+      let file = blobPath g.directory (blobHash "right")
+      writeFile file ("wrong" :: ByteString)
+      result <- runOnSQLiteEither g (getRawData n1)
+      left show (void result)
+        `shouldBe` Left
+          ( "the data of @000000000001 is damaged on this device: "
+              <> file
+              <> " doesn't hold what its name says (blob-damaged "
+              <> unpack (hashHex (blobHash "right"))
               <> ")"
           )
   it "adds a node whose data it sets, and keeps it for its data" $

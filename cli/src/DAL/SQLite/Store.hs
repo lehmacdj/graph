@@ -32,6 +32,7 @@ module DAL.SQLite.Store
     nodesWithData,
     BlobNotDownloaded (..),
     blobNotOnDevice,
+    blobDamaged,
     reAddEverything,
   )
 where
@@ -258,6 +259,20 @@ blobNotOnDevice (BlobNotDownloaded nid digest) =
     "the data of "
       <> tshow nid
       <> " is not on this device (blob-not-downloaded "
+      <> hashHex digest
+      <> ")"
+
+-- | What 'BlobNotDownloaded' is when the graph in this directory has a file
+-- for the blob that doesn't hold it: damage, which only another device can
+-- repair (a synced device has the sync engine download the blob again)
+blobDamaged :: FilePath -> BlobNotDownloaded -> UserError
+blobDamaged graphDir (BlobNotDownloaded nid digest) =
+  OtherError $
+    "the data of "
+      <> tshow nid
+      <> " is damaged on this device: "
+      <> pack (blobPath graphDir digest)
+      <> " doesn't hold what its name says (blob-damaged "
       <> hashHex digest
       <> ")"
 

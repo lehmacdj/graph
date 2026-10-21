@@ -1558,6 +1558,8 @@ spec_sqliteGraph = do
               <> " so what is read of it may be incomplete, and changes are"
               <> " refused until it is done (graph-in-maintenance: rebuilding)\n"
       ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", incomplete)
+      -- once in a run
+      ge dir ["-e", "ls; ls"] `shouldReturn` (0, "no targets\nno targets\n", incomplete)
       ge dir ["--dry-run", "-e", "ls"] `shouldReturn` (0, "no targets\n", incomplete)
       (code, _, err) <- ge dir ["-e", "mk a"]
       code `shouldBe` 1
