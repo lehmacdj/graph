@@ -43,13 +43,13 @@ extension GraphStore {
     }
 
     /// Forgets everything that belongs to the old remote: operations,
-    /// deferred operations, the version vector and the engine's state
-    /// (except the offline pinning policy), and sets the new graph id.
+    /// deferred operations, the version vector and the engine's state, and
+    /// sets the new graph id.
     private func forgetRemote(newGraphID: GraphID) throws {
         try db.execute(
             """
             DELETE FROM op; DELETE FROM deferred; DELETE FROM version_vector;
-            DELETE FROM sync_state WHERE key <> 'pin_all';
+            DELETE FROM sync_state;
             """)
         try tables.setMeta("graph_id", newGraphID)
     }

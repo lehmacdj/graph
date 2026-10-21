@@ -10,6 +10,8 @@ extension GraphStore {
     func sql(_ statement: String) throws { try db.execute(statement) }
 
     func metaBlob(_ key: String) throws -> Data? { try tables.meta(key)?.blob }
+
+    func metaInteger(_ key: String) throws -> Int64? { try tables.meta(key)?.int64 }
 }
 
 @Suite struct LocalModeTests {
@@ -637,6 +639,34 @@ extension GraphStore {
             _ = try await store.fetchBlob(BlobHash(of: Data("never".utf8)), timeout: .milliseconds(200))
         }
         withExtendedLifetime(lock) {}
+    }
+
+    /// Keeping everything downloaded is a device setting in `meta`, which
+    /// a client writes; turning it off keeps the blobs pinned one by one.
+    @Test func pinAllOffKeepsSinglePins() async throws {
+        let devices = try await makeDevices(2)
+        let (writer, store) = (devices[0], devices[1])
+        let single = BlobHash(of: Data("single".utf8))
+        try await store.want(single, pinned: true)
+        try await writer.setData(Data("a".utf8), for: nid("a"))
+        try await store.applyRemote(ownOperations(writer))
+        try await store.setPinAll(true)
+        #expect(try await store.metaInteger("pin_all") == 1)
+        #expect(try await store.count("sync_state", where: "key = 'pin_all'") == 0)
+        let a = BlobHash(of: Data("a".utf8))
+        #expect(try await store.blobWant(a)?.pinned == true)
+        // Pinned singly as well as by the rule.
+        try await store.want(a, pinned: true)
+        try await store.setPinAll(false)
+        #expect(try await store.metaInteger("pin_all") == 0)
+        #expect(try await store.blobWant(single)?.pinned == true)
+        #expect(try await store.blobWant(a)?.pinned == true)
+        try await store.unpin(a)
+        #expect(try await store.blobWant(a) == nil)
+        // Data that arrives while the rule is off is not pinned.
+        try await writer.setData(Data("b".utf8), for: nid("b"))
+        try await store.applyRemote(ownOperations(writer))
+        #expect(try await store.blobWant(BlobHash(of: Data("b".utf8))) == nil)
     }
 
     @Test func pinAllWantsArrivingData() async throws {

@@ -72,12 +72,26 @@ public enum Maintenance: String, Sendable, Equatable {
     case newIdentity = "new-identity"
 }
 
+/// Keys of `meta` that are settings of this device.
+enum MetaKey {
+    /// 1 to keep every blob downloaded for offline use.
+    static let pinAll = "pin_all"
+}
+
+/// Why a `blob_want` row is pinned: bits of `blob_want.pinned` (0 for a
+/// want that a client waits on).
+enum PinReason {
+    /// The device pinned this blob.
+    static let single: Int64 = 1
+    /// The rule "all" (`meta.pin_all`).
+    static let all: Int64 = 2
+}
+
 /// Keys of `sync_state`, which the sync engine owns.
 public enum SyncStateKey {
     public static let uploadedSeq = "uploaded_seq"
     public static let cutSeq = "cut_seq"
     public static let lastError = "last_error"
-    public static let pinAll = "pin_all"
     public static let clockOffset = "clock_offset_ms"
     public static let invalidOperations = "invalid_ops"
     /// One-off diagnostics, kept until a user dismisses them (see

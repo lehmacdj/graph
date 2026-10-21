@@ -231,9 +231,9 @@ extension GraphStore {
             if !fullyDecoded { try keepOp(valid, bytes: bytes, fullyDecoded: false) }
             try tables.apply(valid)
             try tables.setClock(clock)
-            if try tables.syncInteger(SyncStateKey.pinAll) == 1 {
+            if try tables.meta(MetaKey.pinAll)?.int64 == 1 {
                 for case .setData(_, let blob?) in valid.actions {
-                    try insertWant(blob.hash, pinned: true)
+                    try pinByRule(blob.hash)
                 }
             }
             op = valid
@@ -470,7 +470,9 @@ extension GraphStore {
 
     /// Wants a blob: the engine downloads wanted blobs that are missing.
     /// Wanting again (an upsert that sets `wanted_at`, clears the error and
-    /// resets `attempts`) is how a client retries after an error.
+    /// resets `attempts`) is how a client retries after an error. With
+    /// `pinned`, the blob is pinned singly (kept downloaded for offline use
+    /// until `unpin`).
     public func want(_ hash: BlobHash, pinned: Bool = false) throws {
         try transaction(.client) {
             try db.run(
@@ -478,45 +480,53 @@ extension GraphStore {
                 INSERT INTO blob_want (hash, wanted_at, pinned, present_at, error, attempts)
                 VALUES (?1, ?2, ?3, NULL, NULL, 0)
                 ON CONFLICT (hash) DO UPDATE SET
-                  wanted_at = excluded.wanted_at, pinned = max(pinned, excluded.pinned),
+                  wanted_at = excluded.wanted_at, pinned = pinned | excluded.pinned,
                   error = NULL, attempts = 0
                 """,
-                [hash, options.now(), pinned ? 1 : 0])
+                [hash, options.now(), pinned ? PinReason.single : 0])
         }
         DarwinNotification.post()
     }
 
-    /// The engine's own want (pinning arriving data): keeps an existing
-    /// want's error and attempts.
-    func insertWant(_ hash: BlobHash, pinned: Bool) throws {
+    /// Pins a blob under the rule "all" (`meta.pin_all`), keeping an
+    /// existing want's error and attempts.
+    func pinByRule(_ hash: BlobHash) throws {
         try db.run(
             """
             INSERT INTO blob_want (hash, wanted_at, pinned, present_at, error, attempts)
             VALUES (?1, ?2, ?3, NULL, NULL, 0)
-            ON CONFLICT (hash) DO UPDATE SET pinned = max(pinned, excluded.pinned)
+            ON CONFLICT (hash) DO UPDATE SET pinned = pinned | excluded.pinned
             """,
-            [hash, options.now(), pinned ? 1 : 0])
+            [hash, options.now(), PinReason.all])
     }
 
-    /// Unpins a blob (it stays downloaded; garbage collection is a later
+    /// Unpins a blob pinned singly; it stays pinned if the rule "all" pins
+    /// it too, and downloaded either way (garbage collection is a later
     /// version's).
     public func unpin(_ hash: BlobHash) throws {
         try transaction(.client) {
-            try db.run("DELETE FROM blob_want WHERE hash = ? AND pinned = 1", [hash])
+            try db.run(
+                "DELETE FROM blob_want WHERE hash = ? AND pinned = ?", [hash, PinReason.single])
+            try db.run(
+                "UPDATE blob_want SET pinned = pinned & ~?2 WHERE hash = ?1",
+                [hash, PinReason.single])
         }
     }
 
-    /// Keeps every blob downloaded for offline use: pins the data of every
-    /// node now, and (through `applyRemote`) data that arrives later.
+    /// Keeps every blob downloaded for offline use (`meta.pin_all`, a
+    /// setting of this device): pins the data of every node now, and
+    /// (through `applyRemote`) data that arrives later. Turning it off
+    /// unpins only what the rule pinned.
     public func setPinAll(_ enabled: Bool) throws {
         try transaction(.client) {
-            try tables.setSyncValue(SyncStateKey.pinAll, enabled ? .integer(1) : nil)
+            try tables.setMeta(MetaKey.pinAll, enabled ? Int64(1) : Int64(0))
             if enabled {
                 for row in try db.rows("SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL") {
-                    try insertWant(BlobHash(uncheckedBytes: row.blob(0)), pinned: true)
+                    try pinByRule(BlobHash(uncheckedBytes: row.blob(0)))
                 }
             } else {
-                try db.run("DELETE FROM blob_want WHERE pinned = 1")
+                try db.run("DELETE FROM blob_want WHERE pinned = ?", [PinReason.all])
+                try db.run("UPDATE blob_want SET pinned = pinned & ~?", [PinReason.all])
             }
         }
         DarwinNotification.post()
