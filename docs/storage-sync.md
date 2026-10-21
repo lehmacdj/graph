@@ -78,7 +78,9 @@ An action is a map whose key `0` is its kind:
 
 A **tag** identifies one add action: `[device (bytes16), seq (uint), index (uint)]`, the index being the action's position in its operation's action array.
 
-**Unknown data is preserved.** A device never re-encodes an operation it received: segments carry each operation's original bytes, and compaction copies them, so fields and action kinds added by newer versions survive passing through older devices. A reader ignores map keys it does not know. An operation with an unknown format version, or with an action kind the reader does not know, is kept locally and marked partially decoded: the known actions are applied, and the whole operation is applied again from its kept bytes after an upgrade (applying is idempotent). **A device never compacts an operation it could not fully decode.**
+**Unknown data is preserved.** A device never re-encodes an operation it received: segments carry each operation's original bytes, and compaction copies them, so fields and action kinds added by newer versions survive passing through older devices. A reader ignores map keys it does not know when applying. An operation with an unknown format version, an action kind the reader does not know, or any map key the reader does not know (in the operation or in an action) is kept locally and marked partially decoded: the known actions are applied, and the whole operation is applied again from its kept bytes after an upgrade (applying is idempotent). **A device never compacts an operation it could not fully decode.**
+
+**Evolving the format.** A new field may only add information that a reader can ignore without applying the action differently. A change to what an action does is a new action kind, never a new field on an existing kind. Together with keeping every operation that has an unknown key, this means a device that applied an operation before an upgrade either applied it correctly or still has it to apply again; it never needs the full history to catch up.
 
 Ordered data (if a future feature needs a list order) needs a list CRDT; set union and last-writer-wins cannot express it, so it is out of scope for format version 1.
 
@@ -187,7 +189,9 @@ In one transaction: check the format version and that `seq` is exactly one more 
 
 then advance the version vector and the clock (receive rule). After applying, retry deferred operations that may now apply.
 
-Rebuilding: the materialized tables are a function of the operations in object storage plus the own operations not yet uploaded. To rebuild (after a bug damaged the tables, or an upgrade that changes how existing actions apply) the engine empties the materialized tables, the version vector and the listing cursors in one transaction, keeping the `op` rows, then downloads and applies every segment as a new device would, and finally applies the kept `op` rows. Rebuilding needs the network. After an upgrade that only adds action kinds, applying the kept partially decoded operations is enough.
+Rebuilding: the materialized tables are a function of the operations in object storage plus the own operations not yet uploaded. To rebuild (after a bug damaged the tables, or an upgrade that changes how existing actions apply) the engine empties the materialized tables, the version vector and the listing cursors in one transaction, keeping the `op` rows, then downloads and applies every segment as a new device would, and finally applies the kept `op` rows. Rebuilding needs the network. After an upgrade, applying the kept partially decoded operations is enough.
+
+The complete history of operations exists only in object storage; every device holds the complete current state. If the remote is lost, a device re-seeds a new prefix (or bucket) from its state the way a local graph is switched to synced: one operation that re-adds every live fact under new tags, uploaded under a new graph id. Other devices are then pointed at the new remote and start from it, keeping nothing of their old state except operations they had not uploaded, which are re-issued as new operations. History before the re-seed is lost; current data is not.
 
 ## Blobs
 
