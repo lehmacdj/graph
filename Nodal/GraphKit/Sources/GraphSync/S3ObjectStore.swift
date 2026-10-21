@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Where a graph's objects live.
 public struct S3Configuration: Sendable, Equatable {
@@ -22,6 +23,7 @@ public struct S3ObjectStore: ObjectStore {
     private let signer: SigV4Signer
     private let session: URLSession
     private let now: @Sendable () -> Date
+    private let offset = OffsetBox()
 
     public init(
         configuration: S3Configuration, credentials: S3Credentials,
@@ -89,6 +91,12 @@ public struct S3ObjectStore: ObjectStore {
         guard let http = response as? HTTPURLResponse else {
             throw ObjectStoreError.invalidResponse("not an HTTP response to \(description)")
         }
+        if let header = http.value(forHTTPHeaderField: "Date"),
+            let date = S3ObjectStore.httpDate(header)
+        {
+            let ms = (now().timeIntervalSince1970 - date.timeIntervalSince1970) * 1000
+            offset.value.withLock { $0 = Int64(ms.rounded()) }
+        }
         return (data, http)
     }
 
@@ -101,7 +109,20 @@ public struct S3ObjectStore: ObjectStore {
             request: description)
     }
 
+    /// Parses an HTTP date (`Tue, 21 Oct 2026 07:00:00 GMT`).
+    static func httpDate(_ text: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "GMT")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: text)
+    }
+
     // MARK: ObjectStore
+
+    /// From the `Date` header of the latest response; the header has
+    /// one-second resolution.
+    public func clockOffset() async -> Int64? { offset.value.withLock { $0 } }
 
     public func put(_ key: String, data: Data) async throws {
         let description = "PUT \(key)"
@@ -164,6 +185,10 @@ public struct S3ObjectStore: ObjectStore {
         }
         return page
     }
+}
+
+private final class OffsetBox: Sendable {
+    let value = Mutex<Int64?>(nil)
 }
 
 // MARK: XML

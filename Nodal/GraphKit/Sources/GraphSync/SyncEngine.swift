@@ -31,10 +31,16 @@ public struct SyncPolicy: Sendable {
     /// The interval doubles after each discovery that finds nothing, up to
     /// this.
     public var idleDiscoveryInterval: Duration = .seconds(300)
+    /// How often discovery also lists `ops/` for newer format versions.
+    public var formatCheckInterval: Duration = .seconds(3600)
     /// Retry delays after failures double from this...
     public var retryBase: Duration = .seconds(2)
     /// ...up to this.
     public var retryMax: Duration = .seconds(300)
+    /// A want whose download failed is retried after this, doubling...
+    public var blobRetryBase: Duration = .seconds(30)
+    /// ...up to this (a client wanting it again retries at once).
+    public var blobRetryMax: Duration = .seconds(3600)
     public var maxConcurrentBlobDownloads = 4
 
     public init() {}
@@ -49,11 +55,39 @@ public struct SyncStatus: Sendable, Equatable {
     public var deferred: DeferredSummary
     /// Wanted blobs not yet downloaded.
     public var missingBlobs: Int
+    /// Invalid operations received and applied as empty operations.
+    public var invalidOperations: Int
+    /// How far this machine's clock is ahead of object storage's (ms), from
+    /// `sync_state.clock_offset_ms`.
+    public var clockOffsetMilliseconds: Int64?
+    /// Whether that offset exceeds half of `maxDrift`.
+    public var clockSkewWarning: Bool
+    /// A rebuild or a new identity in progress.
+    public var maintenance: Maintenance?
+    /// Set when other devices use a format this version does not know.
+    public var upgradeNeeded: String?
+    /// Set when the engine stopped syncing (the remote lost data or is the
+    /// wrong one); re-seeding is the recovery.
+    public var stopped: String?
+    /// Nodes whose data differed when joining a re-seeded remote.
+    public var joinDifferingData: [String]
 }
 
 public enum SyncEngineError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case missingOwnOperation(seq: UInt64)
+    /// A blob referenced by an operation to upload is neither on this device
+    /// (intact) nor in object storage. The operations are uploaded anyway.
     case blobUnavailable(BlobHash)
+    /// An own operation is not valid; it is not uploaded, and uploads stop
+    /// until it is fixed.
+    case invalidOwnOperation(seq: UInt64, reason: String)
+    /// Object storage has fewer of this device's operations than it
+    /// recorded as uploaded.
+    case remoteBehind(remoteLastSeq: UInt64, uploadedSeq: UInt64)
+    /// Other devices use a format this version does not know.
+    case upgradeNeeded(String)
+    /// A segment kept disappearing between listing and fetching.
+    case listingUnstable(device: DeviceID)
     case stopped
 
     public var description: String {
@@ -63,7 +97,20 @@ public enum SyncEngineError: Error, Equatable, CustomStringConvertible, Localize
                 + "uploaded"
         case .blobUnavailable(let hash):
             "The data \(hash.hex) is referenced by an operation to upload but is neither on "
-                + "this device nor in object storage"
+                + "this device nor in object storage: it was lost before it was uploaded; "
+                + "the operations are uploaded without it"
+        case .invalidOwnOperation(let seq, let reason):
+            "This device's operation \(seq) is invalid, so it is not uploaded and uploads "
+                + "stop until it is fixed: \(reason)"
+        case .remoteBehind(let remote, let uploaded):
+            "Object storage has this device's operations only up to \(remote), but "
+                + "\(uploaded) were uploaded: the remote lost data or is the wrong one. "
+                + "Syncing stopped; re-seed the remote to recover"
+        case .upgradeNeeded(let what):
+            "\(what); update this program to sync"
+        case .listingUnstable(let device):
+            "The segments of device \(device.hex) kept disappearing between listing and "
+                + "fetching"
         case .stopped: "The sync engine has stopped"
         }
     }
@@ -74,9 +121,9 @@ public enum SyncEngineError: Error, Equatable, CustomStringConvertible, Localize
 /// The one sync engine of a database (elected by `EngineLock`). It
 /// reconciles state rather than answering requests: whenever it wakes (on
 /// start, on the change notification, on its timers, or when asked) it
-/// uploads own operations that are not uploaded, downloads new remote
-/// operations, retries deferred ones that became applicable, and downloads
-/// wanted blobs that are missing.
+/// finishes maintenance it started, uploads own operations that are not
+/// uploaded, downloads new remote operations, retries deferred ones that
+/// became applicable, and downloads wanted blobs that are missing.
 public actor SyncEngine {
     public nonisolated let store: GraphStore
     public nonisolated let remote: any ObjectStore
@@ -96,21 +143,27 @@ public actor SyncEngine {
     private var uploadRetryAt: ContinuousClock.Instant?
     private var uploadError: (any Error)?
     private var remoteBlobs: Set<BlobHash> = []
+    /// Whether this run compared the remote's own segments above
+    /// `uploaded_seq` with the local operations (before its first upload).
+    private var checkedOwnRemote = false
+    private var stoppedError: SyncEngineError?
 
     // Discovery
     private var discoveryRequested = true
     private var discoveryInterval: Duration
     private var nextDiscoveryAt: ContinuousClock.Instant
+    private var nextFormatCheckAt: ContinuousClock.Instant
     private var downloadFailures = 0
     /// Whether the graph changed (here or remotely) since the last discovery.
     private var changedSinceDiscovery = false
     private var downloadError: (any Error)?
+    private var upgradeNeeded: String?
+    private var joinDifferingData: [String] = []
 
     // Deferred operations and blobs
     private var driftRetryAt: ContinuousClock.Instant?
-    private var blobFailures = 0
-    private var blobRetryAt: ContinuousClock.Instant?
-    private var blobsWithErrors = false
+    /// When each want whose download failed is retried.
+    private var blobRetryAt: [BlobHash: ContinuousClock.Instant] = [:]
 
     // Running
     private var loopTask: Task<Void, Never>?
@@ -137,6 +190,7 @@ public actor SyncEngine {
         self.policy = policy
         self.discoveryInterval = policy.activeDiscoveryInterval
         self.nextDiscoveryAt = clock.now
+        self.nextFormatCheckAt = clock.now
     }
 
     /// The embedded engine (the iOS app): takes the engine lock if it is
@@ -214,29 +268,46 @@ public actor SyncEngine {
     public func flush() async throws {
         flushRequested = true
         await runDueWork()
+        if let stoppedError { throw stoppedError }
         if let uploadError, hasUnuploaded { throw uploadError }
     }
 
     /// Rebuilds the materialized tables from object storage plus the kept
-    /// operations (docs/storage-sync.md, Rebuilding). Needs the network.
+    /// operations (docs/storage-sync.md, Rebuilding). Needs the network. If
+    /// it is interrupted, the engine resumes it when it next runs.
     public func rebuild() async throws {
         try await serialized {
             try await self.store.beginRebuild()
             await self.forgetRemoteBlobs()
             _ = try await self.download()
-            try await self.store.applyKeptOperations()
+            try await self.store.finishRebuild()
         }
     }
 
     private func forgetRemoteBlobs() { remoteBlobs = [] }
 
+    /// Ends this engine as if its process had exited: it releases the lock
+    /// without uploading anything. For tests.
+    func simulateExit() {
+        stopping = true
+        lock = nil
+    }
+
     public func status() async throws -> SyncStatus {
         let pending = try await store.lastOwnSeq() - store.uploadedSeq()
+        let offset = try await store.syncInteger(SyncStateKey.clockOffset)
         return SyncStatus(
             pendingOperations: pending,
-            lastError: try await store.syncText("last_error"),
+            lastError: try await store.syncText(SyncStateKey.lastError),
             deferred: try await store.deferredSummary(),
-            missingBlobs: try await store.missingWantedBlobs().count)
+            missingBlobs: try await store.missingWantedBlobs().count,
+            invalidOperations: try await store.invalidOperationCount(),
+            clockOffsetMilliseconds: offset,
+            clockSkewWarning: offset.map { $0.magnitude > store.options.maxDrift / 2 } ?? false,
+            maintenance: try await store.maintenance(),
+            upgradeNeeded: upgradeNeeded,
+            stopped: stoppedError?.description,
+            joinDifferingData: joinDifferingData)
     }
 
     // MARK: Reconciling
@@ -266,16 +337,64 @@ public actor SyncEngine {
     private func reconcile() async {
         passHadError = false
         let now = clock.now
+        if let stoppedError {
+            await record(stoppedError)
+            return
+        }
+        let inMaintenance: Bool
         do {
-            try await observeOwnOperations(now)
+            inMaintenance = try await finishMaintenance()
         } catch {
             await record(error)
+            inMaintenance = true
         }
-        await uploadIfDue(now)
-        await discoverIfDue(now)
-        await retryDeferredIfDue()
+        if !inMaintenance {
+            do {
+                try await observeOwnOperations(now)
+            } catch {
+                await record(error)
+            }
+            await uploadIfDue(now)
+            await discoverIfDue(now)
+            await retryDeferredIfDue()
+        }
         await fetchWantedBlobs(now)
         await persistLastError()
+    }
+
+    /// Resumes maintenance that the engine started (a rebuild, or joining a
+    /// re-seeded remote) and was interrupted. Returns whether maintenance is
+    /// still in progress, during which the engine neither uploads nor
+    /// discovers.
+    private func finishMaintenance() async throws -> Bool {
+        switch try await store.maintenance() {
+        case nil:
+            return false
+        case .migrating:
+            return true
+        case .rebuilding:
+            _ = try await download()
+            try await store.finishRebuild()
+            return false
+        case .newIdentity:
+            // Joining a re-seeded remote (taking a new identity because of a
+            // copy is one transaction, so it is never left in progress).
+            if try await store.isJoining() {
+                _ = try await download()
+                let report = try await store.finishJoining()
+                joinDifferingData = report.differingData
+                if !report.differingData.isEmpty {
+                    await record(JoinConflict(nodes: report.differingData))
+                }
+            }
+            for blob in try await store.referencedBlobs()
+            where store.blobs.contains(blob.hash) {
+                try await ensureUploaded(blob.hash)
+            }
+            try await store.endMaintenance()
+            knownLastOwnSeq = nil
+            return false
+        }
     }
 
     private func observeOwnOperations(_ now: ContinuousClock.Instant) async throws {
@@ -296,9 +415,16 @@ public actor SyncEngine {
         let forced = flushRequested
         flushRequested = false
         do {
-            let lastOwn = try await store.lastOwnSeq()
-            let uploaded = try await store.uploadedSeq()
-            var cut = max(UInt64(clamping: try await store.syncInteger("cut_seq") ?? 0), uploaded)
+            var lastOwn = try await store.lastOwnSeq()
+            var uploaded = try await store.uploadedSeq()
+            if !checkedOwnRemote && lastOwn > uploaded {
+                if let retryAt = uploadRetryAt, now < retryAt, !forced { return }
+                try await checkOwnRemote()
+                checkedOwnRemote = true
+                lastOwn = try await store.lastOwnSeq()
+                uploaded = try await store.uploadedSeq()
+            }
+            var cut = max(try await store.cutSeq(), uploaded)
             if lastOwn > cut {
                 if oldestUncutAt == nil { oldestUncutAt = now }
                 let pendingBytes = try await store.ownOperationSizes(after: cut)
@@ -307,7 +433,8 @@ public actor SyncEngine {
                 let old = oldestUncutAt.map { now >= $0 + policy.maxPendingAge } ?? false
                 if forced || idle || old || pendingBytes >= policy.maxSegmentBytes {
                     cut = lastOwn
-                    try await store.setSyncInteger("cut_seq", Int64(clamping: cut))
+                    // Durable before anything up to it is uploaded.
+                    try await store.recordCut(cut)
                     oldestUncutAt = nil
                 }
             }
@@ -323,6 +450,9 @@ public actor SyncEngine {
             // Look for remote changes after uploading.
             discoveryRequested = true
         } catch {
+            if let engineError = error as? SyncEngineError, case .remoteBehind = engineError {
+                stoppedError = engineError
+            }
             uploadFailures += 1
             uploadRetryAt = now + backoff(uploadFailures)
             uploadError = error
@@ -330,10 +460,62 @@ public actor SyncEngine {
         }
     }
 
+    /// Before its first upload the engine compares this device's segments
+    /// above `uploaded_seq` with the local operations (docs/storage-sync.md,
+    /// Copies of a database): segments holding exactly local operations (a
+    /// crash between uploading and recording) advance `uploaded_seq`; any
+    /// other content means this database is a copy, which takes a new
+    /// identity; a remote whose last own seq is below `uploaded_seq` stops
+    /// syncing.
+    private func checkOwnRemote() async throws {
+        let device = store.deviceID
+        let uploaded = try await store.uploadedSeq()
+        let above = try await remote.listAll(
+            prefix: layout.devicePrefix(device),
+            startAfter: layout.startAfter(device: device, seq: uploaded)
+        ).objects.compactMap { object in
+            layout.parseSegmentKey(object.key).map { (object.key, $0) }
+        }.filter { $0.1.device == device }
+        if above.isEmpty {
+            guard uploaded > 0 else { return }
+            let all = try await remote.listAll(prefix: layout.devicePrefix(device)).objects
+                .compactMap { layout.parseSegmentKey($0.key) }
+            let remoteLast = all.map(\.seqEnd).max() ?? 0
+            if remoteLast < uploaded {
+                throw SyncEngineError.remoteBehind(remoteLastSeq: remoteLast, uploadedSeq: uploaded)
+            }
+            return
+        }
+        var confirmed = uploaded
+        var isCopy = false
+        segments: for (key, name) in above {
+            let segment = try Segment.validated(
+                try await remote.get(key), key: key, name: name, graph: store.graphID)
+            for (i, bytes) in segment.operations.enumerated() {
+                let seq = segment.seqStart + UInt64(i)
+                guard seq > confirmed else { continue }
+                let local = try await store.operations(device: device, after: seq - 1, through: seq)
+                guard seq == confirmed + 1, local.first?.bytes == bytes else {
+                    isCopy = true
+                    break segments
+                }
+                confirmed = seq
+            }
+        }
+        if isCopy {
+            try await store.takeNewIdentity()
+            knownLastOwnSeq = nil
+            await record(CopyDetected(oldDevice: device, newDevice: store.deviceID))
+        } else if confirmed > uploaded {
+            try await store.markUploaded(through: confirmed)
+        }
+    }
+
     /// Uploads own operations above `uploaded_seq` through `cut`, as
     /// segments of at most `maxSegmentBytes` (at least one operation each),
-    /// blobs first. Chunking is a function of `uploaded_seq` and `cut`, so a
-    /// retry writes the same keys with the same content.
+    /// strictly in seq order, blobs first. Chunking is a function of
+    /// `uploaded_seq` and `cut`, so a retry writes the same keys with the
+    /// same content.
     private func upload(through cut: UInt64) async throws {
         var uploaded = try await store.uploadedSeq()
         while uploaded < cut {
@@ -351,10 +533,19 @@ public actor SyncEngine {
                 throw SyncEngineError.missingOwnOperation(seq: uploaded + 1)
             }
             for op in chunk {
-                guard case .v1(let decoded, _) = try GraphOperation.decode(op.bytes) else {
-                    continue
+                // Own operations, including the CLI's, are validated before
+                // they leave the device.
+                let decoded: DecodedOperation
+                do {
+                    decoded = try GraphOperation.decode(op.bytes)
+                } catch {
+                    throw SyncEngineError.invalidOwnOperation(seq: op.id.seq, reason: error.message)
                 }
-                for case .setData(_, let blob?) in decoded.actions {
+                guard case .v1(let valid, _) = decoded, valid.id == op.id else {
+                    throw SyncEngineError.invalidOwnOperation(
+                        seq: op.id.seq, reason: "not a format-1 operation of this device and seq")
+                }
+                for case .setData(_, let blob?) in valid.actions {
                     try await ensureUploaded(blob.hash)
                 }
             }
@@ -368,12 +559,18 @@ public actor SyncEngine {
         }
     }
 
+    /// Uploads a blob unless object storage has it, verifying its hash
+    /// first. A blob missing both here (or damaged) and remotely is recorded
+    /// as an error, and the upload goes on without it.
     private func ensureUploaded(_ hash: BlobHash) async throws {
         if remoteBlobs.contains(hash) { return }
         let key = layout.blobKey(hash)
         if try await remote.head(key) == nil {
-            guard store.blobs.contains(hash) else { throw SyncEngineError.blobUnavailable(hash) }
-            try await remote.put(key, data: try store.blobs.read(hash, verify: true))
+            guard let content = try? store.blobs.read(hash, verify: true) else {
+                await record(SyncEngineError.blobUnavailable(hash))
+                return
+            }
+            try await remote.put(key, data: content)
         }
         remoteBlobs.insert(hash)
     }
@@ -382,10 +579,12 @@ public actor SyncEngine {
         guard discoveryRequested || now >= nextDiscoveryAt else { return }
         discoveryRequested = false
         do {
-            let applied = try await download()
-            if try await store.hasOperationsToReissue() {
-                try await store.reissuePendingOperations()
+            if now >= nextFormatCheckAt {
+                try await checkFormats()
+                nextFormatCheckAt = now + policy.formatCheckInterval
             }
+            let applied = try await download()
+            await recordClockOffset()
             downloadFailures = 0
             downloadError = nil
             // Every 30 s while the graph changes anywhere, backing off to
@@ -403,48 +602,94 @@ public actor SyncEngine {
         }
     }
 
-    /// Lists devices, then each device's segments after its cursor, and
-    /// applies those that reach above the version vector. Returns the number
-    /// of operations applied.
+    /// A format directory newer than `v1` under `ops/` means other devices
+    /// run a newer version.
+    private func checkFormats() async throws {
+        let versions = try await remote.listAll(prefix: layout.formatsPrefix, delimiter: "/")
+            .commonPrefixes.compactMap(layout.parseFormatPrefix)
+        if let newest = versions.max(), newest > Segment.formatVersion {
+            upgradeNeeded = "Other devices write segments in format v\(newest)"
+            await record(SyncEngineError.upgradeNeeded(upgradeNeeded!))
+        }
+    }
+
+    /// Records the offset between this clock and object storage's, when it
+    /// moved by more than a second (writing changes the database, which
+    /// wakes every client).
+    private func recordClockOffset() async {
+        guard let offset = await remote.clockOffset() else { return }
+        let stored = try? await store.syncInteger(SyncStateKey.clockOffset)
+        if stored.flatMap({ $0 }).map({ ($0 - offset).magnitude > 1000 }) ?? true {
+            try? await store.setSyncInteger(SyncStateKey.clockOffset, offset)
+        }
+    }
+
+    /// Lists devices, then each device's segments whose last seq is above
+    /// its version vector entry, and applies them. Returns the number of
+    /// operations applied.
     private func download() async throws -> Int {
         var applied = 0
         let devices = try await remote.listAll(prefix: layout.opsPrefix, delimiter: "/")
             .commonPrefixes.compactMap(layout.parseDevicePrefix)
         for device in devices {
-            let cursorKey = "cursor:\(device.hex)"
-            let startAfter = try await store.syncText(cursorKey)
-            var token: String?
-            repeat {
-                let page = try await remote.list(
-                    prefix: layout.devicePrefix(device), delimiter: nil, startAfter: startAfter,
-                    continuationToken: token, maxKeys: nil)
-                for object in page.objects {
-                    if let name = layout.parseSegmentKey(object.key), name.device == device,
-                        name.seqEnd > (try await store.versionVector()[device] ?? 0)
-                    {
-                        applied += try await applySegment(at: object.key, name: name)
-                    }
-                    try await store.setSyncText(cursorKey, object.key)
-                }
-                token = page.nextContinuationToken
-            } while token != nil
+            applied += try await download(device)
         }
         return applied
     }
 
+    private func download(_ device: DeviceID) async throws -> Int {
+        var applied = 0
+        // A segment that disappears between listing and fetching (a 404,
+        // after compaction) means listing the device again.
+        for _ in 0..<3 {
+            var token: String?
+            let startAfter = layout.startAfter(
+                device: device, seq: try await store.versionVector()[device] ?? 0)
+            do {
+                repeat {
+                    let page = try await remote.list(
+                        prefix: layout.devicePrefix(device), delimiter: nil,
+                        startAfter: startAfter, continuationToken: token, maxKeys: nil)
+                    for object in page.objects {
+                        guard let name = layout.parseSegmentKey(object.key), name.device == device,
+                            name.seqEnd > (try await store.versionVector()[device] ?? 0),
+                            // Operations already waiting in `deferred` are
+                            // not fetched again.
+                            try await !store.hasAppliedOrDeferred(
+                                device: device, seqStart: name.seqStart, seqEnd: name.seqEnd)
+                        else { continue }
+                        applied += try await applySegment(at: object.key, name: name)
+                    }
+                    token = page.nextContinuationToken
+                } while token != nil
+                return applied
+            } catch ObjectStoreError.notFound {
+                continue
+            }
+        }
+        throw SyncEngineError.listingUnstable(device: device)
+    }
+
+    /// Fetches, checks and applies one segment. A segment that fails the
+    /// checks is not applied; the error is recorded and discovery goes on.
     private func applySegment(at key: String, name: RemoteLayout.SegmentName) async throws -> Int {
         let data = try await remote.get(key)
-        guard RemoteLayout.contentHash(data) == name.contentHash else {
-            throw SegmentError.contentHashMismatch(key: key)
+        let segment: Segment
+        do {
+            segment = try Segment.validated(data, key: key, name: name, graph: store.graphID)
+        } catch let error as SegmentError {
+            if case .unsupportedVersion(let version) = error {
+                upgradeNeeded = "A segment uses format version \(version)"
+            }
+            await record(error)
+            return 0
         }
-        let segment = try Segment.decode(data)
-        guard segment.graph == store.graphID else {
-            throw SegmentError.wrongGraph(key: key, found: segment.graph)
+        let report = try await store.applyRemote(segment.operations)
+        if report.invalid > 0 {
+            // The store recorded which; keep it visible for this pass.
+            passHadError = true
         }
-        guard segment.device == name.device, segment.seqStart == name.seqStart,
-            segment.seqEnd == name.seqEnd
-        else { throw SegmentError.wrongDevice(key: key) }
-        return try await store.applyRemote(segment.operations).applied
+        return report.applied
     }
 
     private func retryDeferredIfDue() async {
@@ -463,6 +708,9 @@ public actor SyncEngine {
         }
     }
 
+    /// Downloads wanted blobs that are missing. A want with a recorded error
+    /// is retried with backoff (30 s doubling to an hour), or at once when a
+    /// client wants it again (which clears the error).
     private func fetchWantedBlobs(_ now: ContinuousClock.Instant) async {
         let missing: [BlobWant]
         do {
@@ -471,46 +719,50 @@ public actor SyncEngine {
             await record(error)
             return
         }
-        let retryFailed = blobRetryAt.map { now >= $0 } ?? true
-        let due = missing.filter { $0.error == nil || retryFailed }
-        blobsWithErrors = missing.contains { $0.error != nil }
+        let errored = Set(missing.filter { $0.error != nil }.map(\.hash))
+        blobRetryAt = blobRetryAt.filter { errored.contains($0.key) }
+        let due = missing.filter { want in
+            want.error == nil || (blobRetryAt[want.hash].map { now >= $0 } ?? true)
+        }
         guard !due.isEmpty else { return }
         let store = store
         let remote = remote
         let layout = layout
         let limit = policy.maxConcurrentBlobDownloads
-        let failures = await withTaskGroup(of: Bool.self) { group in
-            var failures = 0
+        let failed = await withTaskGroup(of: (BlobWant, Bool).self) { group in
+            var failed: [BlobWant] = []
             var running = 0
             for want in due {
-                if running == limit, let ok = await group.next() {
+                if running == limit, let (w, ok) = await group.next() {
                     running -= 1
-                    if !ok { failures += 1 }
+                    if !ok { failed.append(w) }
                 }
                 running += 1
                 group.addTask {
                     do {
                         let data = try await remote.get(layout.blobKey(want.hash))
                         try await store.storeDownloadedBlob(data, hash: want.hash)
-                        return true
+                        return (want, true)
                     } catch {
-                        try? await store.recordBlobFailure(
-                            want.hash, error: String(describing: error))
-                        return false
+                        let reason = if case ObjectStoreError.notFound = error {
+                            "the data was lost before the device that set it uploaded it "
+                                + "(\(error))"
+                        } else {
+                            String(describing: error)
+                        }
+                        try? await store.recordBlobFailure(want.hash, error: reason)
+                        return (want, false)
                     }
                 }
             }
-            for await ok in group where !ok { failures += 1 }
-            return failures
+            for await (w, ok) in group where !ok { failed.append(w) }
+            return failed
         }
-        if failures > 0 {
-            blobFailures += 1
-            blobRetryAt = now + backoff(blobFailures)
-            blobsWithErrors = true
-        } else {
-            blobFailures = 0
-            blobRetryAt = nil
-            blobsWithErrors = false
+        for want in due { blobRetryAt[want.hash] = nil }
+        for want in failed {
+            let exponent = min(want.attempts, 20)  // attempts before this failure
+            blobRetryAt[want.hash] = now
+                + min(policy.blobRetryBase * (1 << exponent), policy.blobRetryMax)
         }
     }
 
@@ -523,6 +775,7 @@ public actor SyncEngine {
 
     /// When the engine next has something to do without being woken.
     public func nextDeadline() -> ContinuousClock.Instant? {
+        guard stoppedError == nil else { return nil }
         var deadlines: [ContinuousClock.Instant] = [nextDiscoveryAt]
         if hasUncut {
             if let at = lastNewOperationAt { deadlines.append(at + policy.idleBeforeCut) }
@@ -530,7 +783,7 @@ public actor SyncEngine {
         }
         if hasUnuploaded { deadlines.append(uploadRetryAt ?? clock.now) }
         if let driftRetryAt { deadlines.append(driftRetryAt) }
-        if blobsWithErrors, let blobRetryAt { deadlines.append(blobRetryAt) }
+        deadlines += blobRetryAt.values
         return deadlines.min()
     }
 
@@ -568,15 +821,39 @@ public actor SyncEngine {
 
     private func record(_ error: any Error) async {
         passHadError = true
-        try? await store.setSyncText("last_error", String(describing: error))
+        try? await store.setSyncText(SyncStateKey.lastError, String(describing: error))
     }
 
     /// Clears the recorded error after a pass without errors.
     private func persistLastError() async {
         if !passHadError && uploadError == nil && downloadError == nil {
-            if (try? await store.syncText("last_error")) != nil {
-                try? await store.setSyncText("last_error", nil)
+            if (try? await store.syncText(SyncStateKey.lastError)) != nil {
+                try? await store.setSyncText(SyncStateKey.lastError, nil)
             }
         }
+    }
+}
+
+/// Reported when the engine found that this database is a copy that its
+/// copy marker missed, and gave it a new identity.
+struct CopyDetected: Error, CustomStringConvertible {
+    let oldDevice: DeviceID
+    let newDevice: DeviceID
+
+    var description: String {
+        "Object storage has operations of device \(oldDevice.hex) that this database does not "
+            + "have: it is a copy of another database. It now writes as device "
+            + "\(newDevice.hex)"
+    }
+}
+
+/// Reported after joining a re-seeded remote.
+struct JoinConflict: Error, CustomStringConvertible {
+    let nodes: [String]
+
+    var description: String {
+        "After joining the re-seeded remote, these nodes have data that differs from what "
+            + "this device had (its earlier data was not merged): "
+            + nodes.joined(separator: ", ")
     }
 }

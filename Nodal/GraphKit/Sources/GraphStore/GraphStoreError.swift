@@ -23,6 +23,19 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     case blobFetchFailed(BlobHash, reason: String)
     /// A client needs the sync engine, but no process holds the engine lock.
     case syncEngineNotRunning
+    /// `meta.maintenance` is set: clients may not write.
+    case inMaintenance(Maintenance)
+    /// `meta.maintenance` has a value this version does not know.
+    case unknownMaintenance(String)
+    /// A node field that is not a NID (12 base62 characters).
+    case invalidNodeID(String)
+    /// A label containing U+0000.
+    case invalidLabel(String)
+    /// A transaction whose operation would be larger than 64 MiB.
+    case operationTooLarge(bytes: Int)
+    /// The identifier of this machine for the copy marker could not be read
+    /// (iOS: the Keychain item; `status` is the `OSStatus`).
+    case machineIdentifierUnavailable(status: Int32)
 
     public var description: String {
         switch self {
@@ -59,6 +72,26 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
             return "Can't download the data \(hash.hex): \(reason)"
         case .syncEngineNotRunning:
             return "Can't download the data: the sync service isn't running"
+        case .inMaintenance(.rebuilding):
+            return "The graph is being rebuilt from the remote; try again shortly "
+                + "(graph-in-maintenance: rebuilding)"
+        case .inMaintenance(let what):
+            return "The graph is being changed by the sync service (\(what.rawValue)); "
+                + "try again shortly (graph-in-maintenance: \(what.rawValue))"
+        case .unknownMaintenance(let what):
+            return "The graph is in maintenance (\(what)) that this version does not "
+                + "know; update the program"
+        case .invalidNodeID(let text):
+            return "\(text.debugDescription) is not a node id (12 characters 0-9, A-Z, a-z)"
+        case .invalidLabel(let text):
+            return "The label \(text.debugDescription) contains the character U+0000, "
+                + "which labels may not contain"
+        case .operationTooLarge(let bytes):
+            return "The change is too large to sync: its operation would be \(bytes) bytes, "
+                + "more than 64 MiB"
+        case .machineIdentifierUnavailable(let status):
+            return "Can't read this device's identifier from the Keychain "
+                + "(OSStatus \(status)); unlock the device and try again"
         }
     }
 

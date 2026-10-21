@@ -52,6 +52,7 @@ public struct Segment: Sendable, Equatable {
             guard let bytes = op.bytesValue else { throw invalid("an operation is not bytes") }
             return bytes
         }
+        guard end < GraphOperation.integerLimit else { throw invalid("seq end ≥ 2^63") }
         guard start >= 1, start <= end, !operations.isEmpty,
             UInt64(operations.count - 1) == end - start
         else {
@@ -59,6 +60,40 @@ public struct Segment: Sendable, Equatable {
         }
         return Segment(
             graph: graph, device: device, seqStart: start, seqEnd: end, operations: operations)
+    }
+
+    /// Checks a segment before anything from it is applied
+    /// (docs/storage-sync.md, Object storage): its content hash matches its
+    /// key, its graph is `graph`, its device and range match its key, and it
+    /// holds exactly the operations from seq start to seq end of that device,
+    /// in order, each with that device and seq (read from the permanent keys
+    /// 1 and 2). Throws `SegmentError`.
+    public static func validated(
+        _ data: Data, key: String, name: RemoteLayout.SegmentName, graph: GraphID
+    ) throws -> Segment {
+        guard RemoteLayout.contentHash(data) == name.contentHash else {
+            throw SegmentError.contentHashMismatch(key: key)
+        }
+        let segment = try decode(data)
+        guard segment.graph == graph else {
+            throw SegmentError.wrongGraph(key: key, found: segment.graph)
+        }
+        guard segment.device == name.device, segment.seqStart == name.seqStart,
+            segment.seqEnd == name.seqEnd
+        else { throw SegmentError.wrongDevice(key: key) }
+        for (i, bytes) in segment.operations.enumerated() {
+            let expected = OperationID(device: segment.device, seq: segment.seqStart + UInt64(i))
+            let id: OperationID
+            do {
+                id = try GraphOperation.readID(bytes)
+            } catch {
+                throw SegmentError.invalid("\(key): operation \(expected.seq): \(error.message)")
+            }
+            guard id == expected else {
+                throw SegmentError.invalid("\(key) holds operation \(id) where \(expected) belongs")
+            }
+        }
+        return segment
     }
 }
 
@@ -79,13 +114,15 @@ public enum SegmentError: Error, Equatable, CustomStringConvertible {
         case .wrongGraph(let key, let found):
             "The segment \(key) belongs to graph \(found.hex), not this graph: "
                 + "is the sync configuration pointing at the wrong remote?"
-        case .wrongDevice(let key): "The segment \(key) is filed under the wrong device"
+        case .wrongDevice(let key):
+            "The segment \(key) does not hold the device and seq range its key names"
         }
     }
 }
 
 /// Object keys of one graph: `<prefix>/<graph id hex>/ops/v1/...` and
-/// `.../blobs/v1/...`.
+/// `.../blobs/v1/...`. The prefix has no leading or trailing `/` (they are
+/// trimmed) and may be empty; all hex is lower case.
 public struct RemoteLayout: Sendable, Equatable {
     /// `<prefix>/<graph id hex>/` (no leading slash; just the graph id when
     /// the prefix is empty).
@@ -112,10 +149,18 @@ public struct RemoteLayout: Sendable, Equatable {
         return String(repeating: "0", count: 20 - digits.count) + digits
     }
 
-    /// The key for an encoded segment.
+    /// The key for an encoded segment:
+    /// `ops/v1/<device>/<seq end>-<seq start>-<content hash>.seg`, seqs
+    /// padded to 20 digits so that keys sort by their last seq.
     public func segmentKey(_ segment: Segment, encoded: Data) -> String {
-        devicePrefix(segment.device) + "\(Self.padded(segment.seqStart))-"
-            + "\(Self.padded(segment.seqEnd))-\(Self.contentHash(encoded)).seg"
+        devicePrefix(segment.device) + "\(Self.padded(segment.seqEnd))-"
+            + "\(Self.padded(segment.seqStart))-\(Self.contentHash(encoded)).seg"
+    }
+
+    /// The `start-after` that lists exactly the segments of `device` whose
+    /// last seq is above `seq`: `.` sorts after `-` and before every digit.
+    public func startAfter(device: DeviceID, seq: UInt64) -> String {
+        devicePrefix(device) + Self.padded(seq) + "."
     }
 
     public struct SegmentName: Sendable, Equatable {
@@ -125,25 +170,42 @@ public struct RemoteLayout: Sendable, Equatable {
         public var contentHash: String
     }
 
-    /// Parses a segment key under this root; nil for anything else.
+    /// Parses a segment key under this root; nil for anything else
+    /// (including upper-case hex, which no writer produces).
     public func parseSegmentKey(_ key: String) -> SegmentName? {
         guard key.hasPrefix(opsPrefix) else { return nil }
-        let parts = key.dropFirst(opsPrefix.count).split(separator: "/")
+        let parts = key.dropFirst(opsPrefix.count).split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2, let device = DeviceID(hex: String(parts[0])),
-            parts[1].hasSuffix(".seg")
+            device.hex == parts[0], parts[1].hasSuffix(".seg")
         else { return nil }
-        let fields = parts[1].dropLast(4).split(separator: "-")
+        let fields = parts[1].dropLast(4).split(separator: "-", omittingEmptySubsequences: false)
         guard fields.count == 3, fields[0].count == 20, fields[1].count == 20,
-            fields[2].count == 32,
-            let start = UInt64(fields[0]), let end = UInt64(fields[1])
+            fields[0].allSatisfy(\.isASCIIDigit), fields[1].allSatisfy(\.isASCIIDigit),
+            fields[2].count == 32, Data(hex: String(fields[2]))?.hexString == String(fields[2]),
+            let end = UInt64(fields[0]), let start = UInt64(fields[1])
         else { return nil }
         return SegmentName(
             device: device, seqStart: start, seqEnd: end, contentHash: String(fields[2]))
     }
 
+    /// `<root>ops/`, whose subdirectories are the segment format versions.
+    public var formatsPrefix: String { root + "ops/" }
+
+    /// The format version of a common prefix `…/ops/v<N>/`.
+    public func parseFormatPrefix(_ prefix: String) -> UInt64? {
+        guard prefix.hasPrefix(formatsPrefix + "v"), prefix.hasSuffix("/") else { return nil }
+        return UInt64(prefix.dropFirst(formatsPrefix.count + 1).dropLast())
+    }
+
     /// The device of a common prefix `…/ops/v1/<device hex>/`.
     public func parseDevicePrefix(_ prefix: String) -> DeviceID? {
         guard prefix.hasPrefix(opsPrefix), prefix.hasSuffix("/") else { return nil }
-        return DeviceID(hex: String(prefix.dropFirst(opsPrefix.count).dropLast()))
+        let hex = prefix.dropFirst(opsPrefix.count).dropLast()
+        guard let device = DeviceID(hex: String(hex)), device.hex == hex else { return nil }
+        return device
     }
+}
+
+private extension Character {
+    var isASCIIDigit: Bool { isASCII && isNumber }
 }

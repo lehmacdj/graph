@@ -31,8 +31,16 @@ func temporaryGraphDirectory(_ name: String = "graph") -> URL {
         .appending(path: name)
 }
 
+/// A NID made from a short readable name (padded with zeros to 12
+/// characters), for tests.
+func nid(_ name: String) -> String {
+    precondition(name.count <= 12)
+    return name + String(repeating: "0", count: 12 - name.count)
+}
+
+/// An edge between the NIDs made from `s` and `o` (see `nid`).
 func edge(_ s: String, _ l: String, _ o: String) -> GraphEdge {
-    GraphEdge(source: s, label: l, sink: o)
+    GraphEdge(source: s.count == 12 ? s : nid(s), label: l, sink: o.count == 12 ? o : nid(o))
 }
 
 /// One simulated device: a store and an engine (not running its loop) on a

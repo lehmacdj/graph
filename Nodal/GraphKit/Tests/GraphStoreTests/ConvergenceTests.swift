@@ -40,7 +40,7 @@ import Testing
         let time = ManualTime()
         let deviceCount = 2 + seed % 3
         let devices = try await makeDevices(deviceCount, time: time)
-        let pool = ["n0", "n1", "n2", "n3", NID.origin]
+        let pool = ["n0", "n1", "n2", "n3"].map(nid) + [NID.origin]
 
         for _ in 0..<40 {
             let d = devices[Int(rng.next() % UInt64(deviceCount))]

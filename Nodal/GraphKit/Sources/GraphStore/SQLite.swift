@@ -45,6 +45,7 @@ struct SQLRow {
 
 private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+
 /// A single SQLite connection with a statement cache. Not thread-safe: the
 /// owner (the store actor) serializes all use.
 final class SQLiteConnection {
@@ -108,7 +109,20 @@ final class SQLiteConnection {
             let rc: Int32
             switch argument.sqlValue {
             case .integer(let v): rc = sqlite3_bind_int64(statement, index, v)
-            case .text(let v): rc = sqlite3_bind_text(statement, index, v, -1, transient)
+            case .text(let v):
+                // With its explicit byte length, never up to a NUL.
+                // (A null pointer would bind NULL, so empty text binds "".)
+                var text = v
+                rc = text.withUTF8 { utf8 in
+                    utf8.withMemoryRebound(to: CChar.self) { chars in
+                        if let base = chars.baseAddress, !chars.isEmpty {
+                            sqlite3_bind_text(
+                                statement, index, base, Int32(chars.count), transient)
+                        } else {
+                            sqlite3_bind_text(statement, index, "", 0, transient)
+                        }
+                    }
+                }
             case .blob(let v):
                 rc = v.isEmpty
                     ? sqlite3_bind_zeroblob(statement, index, 0)
@@ -131,7 +145,10 @@ final class SQLiteConnection {
                 case SQLITE_INTEGER:
                     values.append(.integer(sqlite3_column_int64(statement, c)))
                 case SQLITE_TEXT:
-                    values.append(.text(String(cString: sqlite3_column_text(statement, c))))
+                    let count = Int(sqlite3_column_bytes(statement, c))
+                    let text = sqlite3_column_text(statement, c)
+                    values.append(.text(count == 0 || text == nil ? "" : String(
+                        decoding: UnsafeBufferPointer(start: text, count: count), as: UTF8.self)))
                 case SQLITE_BLOB:
                     let count = Int(sqlite3_column_bytes(statement, c))
                     if count == 0 {
@@ -180,6 +197,16 @@ final class SQLiteConnection {
             try? execute("ROLLBACK")
             throw error
         }
+    }
+
+    /// Like `immediateTransaction`, but the commit is durable before this
+    /// returns, even across a power loss: `synchronous = FULL` and
+    /// `fullfsync = 1` (on Apple platforms plain `fsync` does not reach
+    /// stable storage). Committing it makes every earlier commit durable too.
+    func durableTransaction<T>(_ body: () throws -> T) throws -> T {
+        try execute("PRAGMA synchronous = FULL; PRAGMA fullfsync = 1")
+        defer { try? execute("PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0") }
+        return try immediateTransaction(body)
     }
 
     /// A read transaction, for a consistent snapshot across several queries.

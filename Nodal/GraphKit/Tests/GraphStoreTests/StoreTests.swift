@@ -8,6 +8,8 @@ extension GraphStore {
     }
 
     func sql(_ statement: String) throws { try db.execute(statement) }
+
+    func metaBlob(_ key: String) throws -> Data? { try tables.meta(key)?.blob }
 }
 
 @Suite struct LocalModeTests {
@@ -21,7 +23,7 @@ extension GraphStore {
         #expect(try await store.nodeExists(n))
         #expect(try await !store.addNode(n))  // exists
         let record = try #require(try await store.node(n))
-        #expect(record.incoming == ["child": [NID.origin]])
+        #expect(record.incoming == [edge(NID.origin, "child", n)])
         #expect(try await store.count("op") == 0)
         // Each changing transaction consumes one seq for its tags.
         #expect(try await store.lastOwnSeq() == 2)
@@ -80,7 +82,9 @@ extension GraphStore {
             return
         }
         #expect(op.seq == 1)
-        #expect(op.actions.count == 3)  // add node a, add edge, set data
+        // Add nodes a and b (b was added with the removed edge), add the
+        // edge, set data.
+        #expect(op.actions.count == 4)
         #expect(try await store.versionVector() == [store.deviceID: 1])
         #expect(try await store.count("tombstone") == 0)
         #expect(try await store.count("edge", where: "seq <> 1") == 0)
@@ -140,7 +144,8 @@ extension GraphStore {
         #expect(op.actions.count == 5)  // 3 edges, node tag, data
         #expect(op.actions.last == .setData(node: n, blob: nil))
         #expect(try await !store.nodeExists(n))
-        #expect(try await !store.nodeExists("x"))  // only existed as an endpoint
+        // Inserting the edge added its endpoint x as a node, so x stays.
+        #expect(try await store.nodeExists(nid("x")))
     }
 
     @Test func remoteOperationsAreAppliedAndDiscarded() async throws {
@@ -148,13 +153,13 @@ extension GraphStore {
         let devices = try await makeDevices(2, time: time)
         let (a, b) = (devices[0], devices[1])
         try await a.insertEdge(edge("p", "q", "r"))
-        try await a.setData(Data("x".utf8), for: "p")
+        try await a.setData(Data("x".utf8), for: nid("p"))
         let ops = try await ownOperations(a)
         var report = try await b.applyRemote(ops)
         #expect(report.applied == 2)
         #expect(try await b.count("op") == 0)
         #expect(try await b.edges() == [edge("p", "q", "r")])
-        #expect(try await b.dataState(of: "p") == .remote(try #require(try await a.data(of: "p"))))
+        #expect(try await b.dataState(of: nid("p")) == .remote(try #require(try await a.data(of: nid("p")))))
         // Duplicates are skipped.
         report = try await b.applyRemote(ops + ops)
         #expect(report.duplicates == 4)
@@ -166,7 +171,7 @@ extension GraphStore {
     @Test func gapsAreDeferredUntilFilled() async throws {
         let devices = try await makeDevices(2)
         let (a, b) = (devices[0], devices[1])
-        for i in 0..<3 { try await a.addNode("n\(i)") }
+        for i in 0..<3 { try await a.addNode(nid("n\(i)")) }
         let ops = try await ownOperations(a)
         var report = try await b.applyRemote([ops[2], ops[1]])
         #expect(report.deferred == 2)
@@ -213,16 +218,16 @@ extension GraphStore {
         let devices = try await makeDevices(3)
         let (a, b, c) = (devices[0], devices[1], devices[2])
         try await a.insertEdge(edge("s", "l", "o"))
-        try await a.addNode("lonely")
+        try await a.addNode(nid("lonely"))
         try await b.applyRemote(ownOperations(a))
         try await b.removeEdge(edge("s", "l", "o"))
-        try await b.deleteNode("lonely")
+        try await b.deleteNode(nid("lonely"))
         // C gets B's removals first.
         try await c.applyRemote(ownOperations(b))
         #expect(try await c.count("tombstone") == 2)
         try await c.applyRemote(ownOperations(a))
         #expect(try await c.edges().isEmpty)
-        #expect(try await !c.nodeExists("lonely"))
+        #expect(try await !c.nodeExists(nid("lonely")))
         #expect(try await c.materializedSnapshot() == b.materializedSnapshot())
     }
 
@@ -230,16 +235,16 @@ extension GraphStore {
         let time = ManualTime()
         let devices = try await makeDevices(2, time: time)
         let (a, b) = (devices[0], devices[1])
-        try await a.setData(Data("first".utf8), for: "n")
+        try await a.setData(Data("first".utf8), for: nid("n"))
         time.advance(by: 10)
-        try await b.setData(Data("second".utf8), for: "n")
+        try await b.setData(Data("second".utf8), for: nid("n"))
         let opsA = try await ownOperations(a)
         let opsB = try await ownOperations(b)
         try await a.applyRemote(opsB)
         try await b.applyRemote(opsA)
         let winner = BlobHash(of: Data("second".utf8))
-        #expect(try await a.data(of: "n")?.hash == winner)
-        #expect(try await b.data(of: "n")?.hash == winner)
+        #expect(try await a.data(of: nid("n"))?.hash == winner)
+        #expect(try await b.data(of: nid("n"))?.hash == winner)
         #expect(try await a.materializedSnapshot() == b.materializedSnapshot())
     }
 
@@ -251,8 +256,8 @@ extension GraphStore {
         let b = try await GraphStore.create(
             at: temporaryGraphDirectory(), mode: .synced, graphID: a.graphID,
             options: .init(now: { slow.now }))
-        try await a.addNode("x")
-        try await a.addNode("y")
+        try await a.addNode(nid("x"))
+        try await a.addNode(nid("y"))
         let report = try await b.applyRemote(ownOperations(a))
         #expect(report.deferred == 2)
         let summary = try await b.deferredSummary()
@@ -266,7 +271,7 @@ extension GraphStore {
         // At wall − maxDrift the operation applies, and the one behind it.
         slow.advance(by: 1)
         #expect(try await b.retryDeferred() == 2)
-        #expect(try await b.nodes() == [NID.origin, "x", "y"])
+        #expect(try await b.nodes() == [NID.origin, nid("x"), nid("y")])
         // The receive rule moved B's clock to the remote timestamp.
         #expect(try await b.clock().wall == fast.now)
     }
@@ -282,22 +287,22 @@ extension GraphStore {
             at: temporaryGraphDirectory(), mode: .synced, graphID: old.graphID,
             options: .init(now: { time.now }))
         try await writer.write { tx in
-            try tx.addNode("n")
-            try tx.setData(BlobRef(hash: BlobHash(of: Data()), size: 0), for: "n")
+            try tx.addNode(nid("n"))
+            try tx.setData(BlobRef(hash: BlobHash(of: Data()), size: 0), for: nid("n"))
             try tx.insertEdge(edge("n", "l", "m"))
         }
         let ops = try await ownOperations(writer)
         try await old.applyRemote(ops)
-        #expect(try await old.nodeExists("n"))
+        #expect(try await old.nodeExists(nid("n")))
         #expect(try await old.edges() == [edge("n", "l", "m")])  // index 2 still lines up
-        #expect(try await old.data(of: "n") == nil)
+        #expect(try await old.data(of: nid("n")) == nil)
         #expect(try await old.count("op", where: "fully_decoded = 0") == 1)
         let kept = try await old.operations(device: writer.deviceID, after: 0)
         #expect(kept.map(\.bytes) == ops)  // original bytes, never re-encoded
 
         // "Upgrade": reopen with every kind known.
         let upgraded = try await GraphStore.open(at: dir, options: .init(now: { time.now }))
-        #expect(try await upgraded.data(of: "n") == writer.data(of: "n"))
+        #expect(try await upgraded.data(of: nid("n")) == writer.data(of: nid("n")))
         #expect(try await upgraded.count("op") == 0)
         #expect(try await upgraded.materializedSnapshot() == writer.materializedSnapshot())
     }
@@ -308,10 +313,10 @@ extension GraphStore {
         // add-node with an unknown key 9 in the action.
         let bytes = CBOR.map([
             0: .unsigned(1), 1: .bytes(device.bytes), 2: .unsigned(1), 3: .unsigned(5),
-            4: .unsigned(0), 5: .array([.map([0: .unsigned(3), 1: .text("k"), 9: .null])]),
+            4: .unsigned(0), 5: .array([.map([0: .unsigned(3), 1: .text(nid("k")), 9: .null])]),
         ]).encoded()
         try await store.applyRemote([bytes])
-        #expect(try await store.nodeExists("k"))
+        #expect(try await store.nodeExists(nid("k")))
         #expect(try await store.count("op", where: "fully_decoded = 0") == 1)
         // Reopening applies it again, idempotently, and keeps it.
         let before = try await store.materializedSnapshot()
@@ -331,12 +336,12 @@ extension GraphStore {
 
     @Test func malformedOperationsRollBackTheBatch() async throws {
         let devices = try await makeDevices(2)
-        try await devices[0].addNode("a")
+        try await devices[0].addNode(nid("a"))
         let good = try await ownOperations(devices[0])
         await #expect(throws: GraphStoreError.self) {
             try await devices[1].applyRemote(good + [Data([0x9f, 0x01, 0xff])])
         }
-        #expect(try await !devices[1].nodeExists("a"))
+        #expect(try await !devices[1].nodeExists(nid("a")))
     }
 
     @Test func localModeRefusesRemoteOperations() async throws {
@@ -353,12 +358,12 @@ extension GraphStore {
         var iterator = changes.makeAsyncIterator()
 
         try await store.insertEdge(edge("a", "l", "b"))
-        #expect(await iterator.next() == .nodes(["a", "b"]))
+        #expect(await iterator.next() == .nodes([nid("a"), nid("b")]))
 
         // Another connection (as another process would) commits; the Darwin
         // notification plus data_version report it.
         let other = try await GraphStore.open(at: dir)
-        try await other.addNode("c")
+        try await other.addNode(nid("c"))
         #expect(await iterator.next() == .external)
     }
 }
@@ -431,7 +436,7 @@ extension GraphStore {
     @Test func pinAllWantsArrivingData() async throws {
         let devices = try await makeDevices(2)
         try await devices[1].setPinAll(true)
-        try await devices[0].setData(Data("pin me".utf8), for: "n")
+        try await devices[0].setData(Data("pin me".utf8), for: nid("n"))
         try await devices[1].applyRemote(ownOperations(devices[0]))
         let wants = try await devices[1].missingWantedBlobs()
         #expect(wants.map(\.hash) == [BlobHash(of: Data("pin me".utf8))])

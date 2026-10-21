@@ -47,11 +47,36 @@ enum Schema {
         CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 
         CREATE TABLE blob_want (
-          hash BLOB PRIMARY KEY, wanted_at INTEGER NOT NULL,
+          hash BLOB PRIMARY KEY,
+          wanted_at INTEGER NOT NULL,
           pinned INTEGER NOT NULL,
+          present_at INTEGER,
           error TEXT,
           attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;
         """
+}
+
+/// Values of `meta.maintenance`: while one is set, clients refuse to write.
+public enum Maintenance: String, Sendable, Equatable {
+    /// The engine rebuilds the materialized tables from the remote.
+    case rebuilding
+    /// A binary migrates the schema.
+    case migrating
+    /// The database takes a new device id (a copy, or joining a re-seeded
+    /// remote).
+    case newIdentity = "new-identity"
+}
+
+/// Keys of `sync_state`, which the sync engine owns.
+public enum SyncStateKey {
+    public static let uploadedSeq = "uploaded_seq"
+    public static let cutSeq = "cut_seq"
+    public static let lastError = "last_error"
+    public static let pinAll = "pin_all"
+    public static let clockOffset = "clock_offset_ms"
+    public static let invalidOperations = "invalid_ops"
+    /// While joining a re-seeded remote: the state from before joining.
+    public static let joinSavedState = "join_saved_state"
 }
 
 /// Reasons stored in `deferred.reason`.

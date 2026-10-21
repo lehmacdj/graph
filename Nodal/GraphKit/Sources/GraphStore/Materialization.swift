@@ -66,6 +66,8 @@ struct GraphTables {
         try db.rows("SELECT device, seq, idx FROM node WHERE n = ?", [n]).map(tag)
     }
 
+    /// A node exists if it is the origin, has a live node tag, is an
+    /// endpoint of a live edge, or has data.
     func nodeExists(_ n: String) throws -> Bool {
         if n == NID.origin { return true }
         return try db.row(
@@ -73,6 +75,7 @@ struct GraphTables {
             SELECT EXISTS (SELECT 1 FROM node WHERE n = ?1)
                 OR EXISTS (SELECT 1 FROM edge WHERE s = ?1)
                 OR EXISTS (SELECT 1 FROM edge WHERE o = ?1)
+                OR EXISTS (SELECT 1 FROM data WHERE n = ?1 AND hash IS NOT NULL)
             """, [n])?.int(0) == 1
     }
 
@@ -112,10 +115,12 @@ struct GraphTables {
             [tag.device, tag.seq, tag.index]) != nil
     }
 
-    private func kill(_ tags: [ActionTag], table: String) throws {
+    /// Kills each tag wherever it is (edge or node table) and tombstones it.
+    private func kill(_ tags: [ActionTag]) throws {
         for tag in tags {
             let arguments: [any SQLBindable] = [tag.device, tag.seq, tag.index]
-            try db.run("DELETE FROM \(table) WHERE device = ? AND seq = ? AND idx = ?", arguments)
+            try db.run("DELETE FROM edge WHERE device = ? AND seq = ? AND idx = ?", arguments)
+            try db.run("DELETE FROM node WHERE device = ? AND seq = ? AND idx = ?", arguments)
             try db.run(
                 "INSERT OR IGNORE INTO tombstone (device, seq, idx) VALUES (?, ?, ?)", arguments)
         }
@@ -135,10 +140,8 @@ struct GraphTables {
             try db.run(
                 "INSERT OR IGNORE INTO node (device, seq, idx, n) VALUES (?, ?, ?, ?)",
                 [tag.device, tag.seq, tag.index, n])
-        case .removeEdge(_, let removed):
-            try kill(removed, table: "edge")
-        case .removeNode(_, let removed):
-            try kill(removed, table: "node")
+        case .removeEdge(_, let removed), .removeNode(_, let removed):
+            try kill(removed)
         case .setData(let n, let blob):
             if let row = try db.row(
                 "SELECT hlc_wall, hlc_counter, device, idx FROM data WHERE n = ?", [n])
@@ -148,7 +151,9 @@ struct GraphTables {
                         hlc: HLC(wall: row.uint(0), counter: UInt32(truncatingIfNeeded: row.uint(1))),
                         device: DeviceID(uncheckedBytes: row.blob(2))),
                     row.uint(3))
-                guard (timestamp, tag.index) > current else { return }
+                // Equal too, so that applying a kept operation again fills in
+                // what an older version ignored.
+                guard (timestamp, tag.index) >= current else { return }
             }
             try db.run(
                 """
@@ -170,6 +175,50 @@ struct GraphTables {
         for (index, action) in op.actions.enumerated() {
             try apply(action, tag: op.tag(forActionAt: index), timestamp: op.timestamp)
         }
+    }
+
+    func maintenance() throws -> Maintenance? {
+        guard let value = try meta("maintenance"), case .text(let text) = value else {
+            return nil
+        }
+        guard let maintenance = Maintenance(rawValue: text) else {
+            throw GraphStoreError.unknownMaintenance(text)
+        }
+        return maintenance
+    }
+
+    func setMaintenance(_ maintenance: Maintenance?) throws {
+        try setMeta("maintenance", maintenance.map { SQLValue.text($0.rawValue) } ?? .null)
+    }
+
+    func deviceID() throws -> DeviceID {
+        guard let device = try requiredMeta("device_id").blob.flatMap(DeviceID.init(bytes:))
+        else { throw GraphStoreError.missingMetadata(key: "device_id") }
+        return device
+    }
+
+    func graphID() throws -> GraphID {
+        guard let graph = try requiredMeta("graph_id").blob.flatMap(GraphID.init(bytes:))
+        else { throw GraphStoreError.missingMetadata(key: "graph_id") }
+        return graph
+    }
+
+    func syncValue(_ key: String) throws -> SQLValue? {
+        try db.row("SELECT value FROM sync_state WHERE key = ?", [key])?[0]
+    }
+
+    func syncInteger(_ key: String) throws -> Int64? { try syncValue(key)?.int64 }
+
+    func setSyncValue(_ key: String, _ value: SQLValue?) throws {
+        if let value {
+            try db.run("INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)", [key, value])
+        } else {
+            try db.run("DELETE FROM sync_state WHERE key = ?", [key])
+        }
+    }
+
+    func uploadedSeq() throws -> UInt64 {
+        UInt64(clamping: try syncInteger(SyncStateKey.uploadedSeq) ?? 0)
     }
 
     func clearMaterialized() throws {

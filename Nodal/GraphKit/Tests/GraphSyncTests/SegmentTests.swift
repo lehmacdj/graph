@@ -28,13 +28,14 @@ import Testing
         let blobs: [BlobVector]
     }
 
+    static let vectorsURL = URL(filePath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appending(path: "docs/storage-sync-vectors/vectors.json")
+
     static func vectors() throws -> Vectors {
-        let url = URL(filePath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appending(path: "docs/storage-sync-vectors/vectors.json")
-        return try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
+        try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: vectorsURL))
     }
 
     @Test func sharedVectors() throws {

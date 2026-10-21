@@ -1,0 +1,392 @@
+import Foundation
+import GraphStore
+@testable import GraphSync
+import SQLite3
+import Testing
+
+/// Runs SQL on a graph's database through a separate connection, as another
+/// program would.
+func runSQL(_ directory: URL, _ sql: String, blob: Data? = nil) throws {
+    var db: OpaquePointer?
+    guard sqlite3_open(directory.appending(path: "graph.sqlite3").path, &db) == SQLITE_OK
+    else { throw ObjectStoreError.invalidResponse("open") }
+    defer { sqlite3_close(db) }
+    var statement: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+        throw ObjectStoreError.invalidResponse(String(cString: sqlite3_errmsg(db)))
+    }
+    defer { sqlite3_finalize(statement) }
+    if let blob {
+        _ = blob.withUnsafeBytes {
+            sqlite3_bind_blob(
+                statement, 1, $0.baseAddress, Int32($0.count),
+                unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        }
+    }
+    guard sqlite3_step(statement) == SQLITE_DONE else {
+        throw ObjectStoreError.invalidResponse(String(cString: sqlite3_errmsg(db)))
+    }
+}
+
+func engine(
+    _ store: GraphStore, _ remote: any ObjectStore, clock: ManualClock = ManualClock()
+) throws -> SyncEngine {
+    SyncEngine(
+        store: store, remote: remote, prefix: "graphs",
+        lock: try #require(try EngineLock.tryAcquire(graph: store.directory)), clock: clock)
+}
+
+@Suite struct DiscoveryTests {
+    @Test func segmentKeysStartWithTheLastSeq() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        for i in 0..<3 { try await a.store.addNode(nid("n\(i)")) }
+        try await a.engine.flush()
+        let key = try #require(await remote.segmentKeys().first)
+        #expect(key.hasSuffix("/00000000000000000003-00000000000000000001-"
+            + key.split(separator: "-").last!))
+        let layout = a.engine.layout
+        #expect(layout.startAfter(device: a.store.deviceID, seq: 2)
+            == layout.devicePrefix(a.store.deviceID) + "00000000000000000002.")
+        #expect(layout.parseSegmentKey(key.uppercased()) == nil)
+    }
+
+    @Test func overlappingAndMergedSegmentsAreFound() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: remote)
+        let (a, b) = (devices[0], devices[1])
+        for i in 0..<4 {
+            try await a.store.addNode(nid("n\(i)"))
+            try await a.engine.flush()
+        }
+        // B has the first two. Then "compaction" replaces the four segments
+        // with one holding seq 1-4.
+        let keys = await remote.segmentKeys()
+        var operations: [Data] = []
+        for key in keys {
+            operations += try Segment.decode(try #require(await remote.object(key))).operations
+        }
+        try await b.store.applyRemote(Array(operations.prefix(2)))
+        let merged = Segment(
+            graph: a.store.graphID, device: a.store.deviceID, seqStart: 1, seqEnd: 4,
+            operations: operations)
+        let encoded = merged.encoded()
+        try await remote.put(a.engine.layout.segmentKey(merged, encoded: encoded), data: encoded)
+        for key in keys { try await remote.delete(key) }
+        await b.engine.trigger()
+        await b.engine.runDueWork()
+        #expect(try await b.store.versionVector()[a.store.deviceID] == 4)
+        #expect(try await b.store.materializedSnapshot() == a.store.materializedSnapshot())
+    }
+
+    @Test func aSegmentThatDisappearsMeansListingAgain() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: remote)
+        try await devices[0].store.addNode(nid("a"))
+        try await devices[0].engine.flush()
+        let key = try #require(await remote.segmentKeys().first)
+        await remote.inject(.init(.get, keyPrefix: key, error: ObjectStoreError.notFound(key: key)))
+        await devices[1].engine.runDueWork()
+        #expect(try await devices[1].store.nodeExists(nid("a")))
+        #expect(try await devices[1].store.syncText(SyncStateKey.lastError) == nil)
+    }
+
+    @Test func deferredSegmentsAreNotFetchedAgain() async throws {
+        let remote = InMemoryObjectStore()
+        let clock = ManualClock()
+        let graph = GraphID.random()
+        let fast = try await makeDevices(
+            1, remote: remote, clock: clock, time: ManualTime(1_760_000_000_000 + 120_000),
+            graph: graph)[0]
+        let slow = try await makeDevices(1, remote: remote, clock: clock, graph: graph)[0]
+        try await fast.store.addNode(nid("future"))
+        try await fast.engine.flush()
+        await slow.engine.runDueWork()
+        #expect(try await slow.engine.status().deferred.count == 1)
+        let gets = await remote.count(.get)
+        await slow.engine.trigger()
+        await slow.engine.runDueWork()
+        #expect(await remote.count(.get) == gets)
+    }
+
+    @Test func invalidSegmentsAreRecordedAndSkipped() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: remote)
+        let (a, b) = (devices[0], devices[1])
+        try await a.store.addNode(nid("a"))
+        try await a.engine.flush()
+        let key = try #require(await remote.segmentKeys().first)
+        // The same content under a key naming another range.
+        let data = try #require(await remote.object(key))
+        let wrong = key.replacingOccurrences(
+            of: "/00000000000000000001-00000000000000000001-",
+            with: "/00000000000000000002-00000000000000000002-")
+        try await remote.put(wrong, data: data)
+        await b.engine.runDueWork()
+        #expect(try await b.store.nodeExists(nid("a")))
+        let error = try #require(try await b.store.syncText(SyncStateKey.lastError))
+        #expect(error.contains("does not hold the device and seq range"))
+    }
+
+    @Test func newerFormatsAreReported() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await remote.put(a.engine.layout.formatsPrefix + "v2/x/1.seg", data: Data())
+        await a.engine.runDueWork()
+        let status = try await a.engine.status()
+        #expect(status.upgradeNeeded?.contains("v2") == true)
+        #expect(status.lastError?.contains("update this program") == true)
+    }
+
+    @Test func clockOffsetIsRecordedAndWarnedAbout() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        await remote.setSimulatedClockOffset(-45_000)
+        await a.engine.runDueWork()
+        let status = try await a.engine.status()
+        #expect(status.clockOffsetMilliseconds == -45_000)
+        #expect(status.clockSkewWarning)
+        await remote.setSimulatedClockOffset(-45_500)
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        // Small changes are not written (each write wakes every client).
+        #expect(try await a.engine.status().clockOffsetMilliseconds == -45_000)
+    }
+
+    @Test func sharedInvalidSegmentVectors() throws {
+        struct Vectors: Decodable {
+            struct InvalidSegment: Decodable {
+                let name: String
+                let cbor: String
+                let key: String
+            }
+            let invalidSegments: [InvalidSegment]
+        }
+        let vectors = try JSONDecoder().decode(
+            Vectors.self, from: Data(contentsOf: SegmentTests.vectorsURL))
+        #expect(vectors.invalidSegments.count >= 10)
+        let graph = GraphID(hex: "6772617068206964206578616d706c65")!
+        let layout = RemoteLayout(prefix: "", graph: graph)
+        for v in vectors.invalidSegments {
+            let key = layout.root + v.key
+            guard let name = layout.parseSegmentKey(key) else { continue }  // seq ≥ 2^63
+            #expect(throws: SegmentError.self, "\(v.name)") {
+                try Segment.validated(Data(hex: v.cbor)!, key: key, name: name, graph: graph)
+            }
+        }
+    }
+}
+
+@Suite struct OwnRemoteCheckTests {
+    @Test func aCrashAfterUploadingAdvancesUploadedSeq() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("a"))
+        // The segment is stored but the response is lost; the process ends.
+        await remote.inject(.init(.put, keyPrefix: "graphs/", afterApplying: true))
+        await #expect(throws: (any Error).self) { try await a.engine.flush() }
+        #expect(try await a.store.uploadedSeq() == 0)
+        let puts = await remote.count(.put)
+        await a.engine.simulateExit()
+        let restarted = try engine(a.store, remote)
+        try await restarted.flush()
+        #expect(try await a.store.uploadedSeq() == 1)
+        #expect(await remote.count(.put) == puts)
+        #expect(try await a.store.count(ownOperationsOf: a.store) == 0)
+    }
+
+    @Test func aCopyTheMarkerMissedTakesANewIdentity() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.insertEdge(edge("a", "l", "b"))
+        try await a.engine.flush()
+        try await a.store.addNode(nid("pending"))
+        // Copy the directory, and make the copy's marker match it (as if
+        // the copy kept its inode, which the marker cannot see).
+        let copyDir = temporaryGraphDirectory("copy")
+        try FileManager.default.createDirectory(
+            at: copyDir.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: a.store.directory, to: copyDir)
+        try? FileManager.default.removeItem(at: copyDir.appending(path: "sync.lock"))
+        let inode = try FileManager.default.attributesOfItem(
+            atPath: copyDir.appending(path: "graph.sqlite3").path)[.systemFileNumber] as! UInt64
+        var marker = try MachineIdentity.current()
+        for shift in stride(from: 56, through: 0, by: -8) {
+            marker.append(UInt8(truncatingIfNeeded: inode >> UInt64(shift)))
+        }
+        try runSQL(copyDir, "UPDATE meta SET value = ? WHERE key = 'copy_marker'", blob: marker)
+        let time = ManualTime()
+        let copy = try await GraphStore.open(at: copyDir, options: .init(now: { time.now }))
+        #expect(copy.deviceID == a.store.deviceID)
+
+        // Both write their own seq 3 and the original uploads first.
+        try await a.store.addNode(nid("original"))
+        try await a.engine.flush()
+        try await copy.addNode(nid("copy"))
+        let copyEngine = try engine(copy, remote)
+        try await copyEngine.flush()
+        #expect(copy.deviceID != a.store.deviceID)
+        #expect(try await copyEngine.status().lastError?.contains("is a copy") == true)
+        await copyEngine.trigger()
+        await copyEngine.runDueWork()
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        #expect(try await copy.materializedSnapshot() == a.store.materializedSnapshot())
+        for n in ["a", "b", "pending", "original", "copy"] {
+            #expect(try await copy.nodeExists(nid(n)), "\(n)")
+        }
+    }
+
+    @Test func aRemoteThatLostOperationsStopsSyncing() async throws {
+        let oldRemote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: oldRemote)[0]
+        try await a.store.addNode(nid("a"))
+        try await a.engine.flush()
+        try await a.store.addNode(nid("b"))
+        // The engine restarts against an empty remote.
+        let empty = InMemoryObjectStore()
+        await a.engine.simulateExit()
+        let restarted = try engine(a.store, empty)
+        await #expect(throws: SyncEngineError.remoteBehind(remoteLastSeq: 0, uploadedSeq: 1)) {
+            try await restarted.flush()
+        }
+        #expect(await empty.keys.isEmpty)
+        let status = try await restarted.status()
+        #expect(status.stopped?.contains("re-seed") == true)
+        await restarted.runDueWork()
+        #expect(await empty.keys.isEmpty)
+        #expect(await restarted.nextDeadline() == nil)
+    }
+}
+
+@Suite struct UploadValidityTests {
+    @Test func cutsAreRecordedBeforeUploading() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("a"))
+        await remote.inject(.init(.put))
+        await #expect(throws: (any Error).self) { try await a.engine.flush() }
+        #expect(try await a.store.cutSeq() == 1)
+        #expect(try await a.store.uploadedSeq() == 0)
+    }
+
+    @Test func invalidOwnOperationsAreNotUploaded() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("a"))
+        // A writer (another implementation) stored a node that is not a NID.
+        let bad = CBOR.map([
+            0: .unsigned(1), 1: .bytes(a.store.deviceID.bytes), 2: .unsigned(1),
+            3: .unsigned(5), 4: .unsigned(0), 5: .array([.map([0: .unsigned(3), 1: .text("a")])]),
+        ]).encoded()
+        try runSQL(a.store.directory, "UPDATE op SET bytes = ?", blob: bad)
+        await #expect(throws: SyncEngineError.self) { try await a.engine.flush() }
+        #expect(await remote.segmentKeys().isEmpty)
+        #expect(try await a.engine.status().lastError?.contains("is invalid") == true)
+    }
+
+    @Test func aBlobLostBeforeUploadDoesNotBlockTheSegment() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: remote)
+        let (a, b) = (devices[0], devices[1])
+        try await a.store.setData(Data("lost".utf8), for: nid("n"))
+        let ref = try #require(try await a.store.data(of: nid("n")))
+        try FileManager.default.removeItem(at: a.store.blobs.url(for: ref.hash))
+        try await a.store.addNode(nid("after"))
+        try await a.engine.flush()
+        #expect(await remote.segmentKeys().count == 1)
+        #expect(await remote.blobKeys().isEmpty)
+        #expect(try await a.store.syncText(SyncStateKey.lastError)?.contains("lost") == true)
+        await b.engine.runDueWork()
+        #expect(try await b.store.nodeExists(nid("after")))
+        try await b.store.want(ref.hash)
+        await b.engine.runDueWork()
+        let want = try #require(try await b.store.blobWant(ref.hash))
+        #expect(want.error?.contains("lost before") == true)
+    }
+
+    @Test func damagedBlobsAreNotUploaded() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.setData(Data("good".utf8), for: nid("n"))
+        let ref = try #require(try await a.store.data(of: nid("n")))
+        try Data("bad".utf8).write(to: a.store.blobs.url(for: ref.hash))
+        try await a.engine.flush()
+        #expect(await remote.blobKeys().isEmpty)
+    }
+}
+
+@Suite struct BlobRetryTests {
+    @Test func failedWantsAreRetriedWithBackoff() async throws {
+        let remote = InMemoryObjectStore()
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote, clock: clock)[0]
+        let content = Data("later".utf8)
+        let hash = BlobHash(of: content)
+        try await a.store.want(hash)
+        await a.engine.runDueWork()
+        #expect(try await a.store.blobWant(hash)?.attempts == 1)
+        let key = a.engine.layout.blobKey(hash)
+        func gets() async -> Int { await remote.count(.get) }
+        let before = await gets()
+        await a.engine.runDueWork()
+        #expect(await gets() == before)  // not yet
+        let first = try #require(await a.engine.nextDeadline())
+        #expect(first - clock.now <= .seconds(30))
+        clock.advance(by: .seconds(30))
+        await a.engine.runDueWork()
+        #expect(try await a.store.blobWant(hash)?.attempts == 2)
+        clock.advance(by: .seconds(30))
+        await a.engine.runDueWork()
+        #expect(try await a.store.blobWant(hash)?.attempts == 2)  // now 60 s
+        // A client wanting it again retries at once.
+        try await remote.put(key, data: content)
+        try await a.store.want(hash)
+        await a.engine.runDueWork()
+        #expect(try await a.store.blobWant(hash) == nil)
+        #expect(a.store.blobs.contains(hash))
+    }
+
+    @Test func pinnedBlobsRecordWhenTheyArrive() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: remote)
+        try await devices[0].store.setData(Data("pinned".utf8), for: nid("n"))
+        try await devices[0].engine.flush()
+        try await devices[1].store.setPinAll(true)
+        await devices[1].engine.runDueWork()  // downloads the operation
+        await devices[1].engine.runDueWork()  // and the pinned blob
+        let hash = BlobHash(of: Data("pinned".utf8))
+        let want = try #require(try await devices[1].store.blobWant(hash))
+        #expect(want.pinned && want.presentAt != nil)
+    }
+}
+
+@Suite struct EngineMaintenanceTests {
+    @Test func anInterruptedRebuildIsResumed() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: remote)
+        let (a, b) = (devices[0], devices[1])
+        try await a.store.insertEdge(edge("a", "l", "b"))
+        try await a.engine.flush()
+        await b.engine.runDueWork()
+        try await b.store.addNode(nid("mine"))
+        let before = try await b.store.materializedSnapshot()
+        // The rebuild's first step ran, then the process ended.
+        try await b.store.beginRebuild()
+        #expect(try await b.store.edges().isEmpty)
+        await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) {
+            try await b.store.addNode(nid("refused"))
+        }
+        await b.engine.simulateExit()
+        let restarted = try engine(b.store, remote)
+        await restarted.runDueWork()
+        #expect(try await b.store.maintenance() == nil)
+        #expect(try await b.store.materializedSnapshot() == before)
+    }
+}
+
+extension GraphStore {
+    func count(ownOperationsOf store: GraphStore) throws -> Int {
+        try operations(device: store.deviceID, after: 0).count
+    }
+}

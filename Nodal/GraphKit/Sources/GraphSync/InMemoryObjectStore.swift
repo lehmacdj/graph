@@ -40,6 +40,13 @@ public actor InMemoryObjectStore: ObjectStore {
 
     public func inject(_ fault: Fault) { faults.append(fault) }
 
+    /// What `clockOffset()` reports, as if from responses' `Date` headers.
+    public var simulatedClockOffset: Int64?
+
+    public func setSimulatedClockOffset(_ offset: Int64?) { simulatedClockOffset = offset }
+
+    public func clockOffset() -> Int64? { simulatedClockOffset }
+
     public func clearFaults() { faults = [] }
 
     public var keys: [String] { objects.keys.sorted() }

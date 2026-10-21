@@ -131,8 +131,8 @@ private final class Children {
         try #require(started, "\(children.logs)")
 
         // Edits by clients on each device reach the other.
-        let ab = GraphEdge(source: "a", label: "to", sink: "b")
-        let ba = GraphEdge(source: "b", label: "to", sink: "a")
+        let ab = GraphEdge(source: "a00000000000", label: "to", sink: "b00000000000")
+        let ba = GraphEdge(source: "b00000000000", label: "to", sink: "a00000000000")
         try await a.insertEdge(ab)
         let reachedB = try await eventually { try await b.edges().contains(ab) }
         #expect(reachedB, "\(children.logs)")
@@ -142,10 +142,10 @@ private final class Children {
 
         // Data arrives as a reference; the blob is downloaded when wanted.
         let content = Data("the data of node n".utf8)
-        try await a.setData(content, for: "n")
-        let dataArrived = try await eventually { try await b.data(of: "n") != nil }
+        try await a.setData(content, for: "n00000000000")
+        let dataArrived = try await eventually { try await b.data(of: "n00000000000") != nil }
         try #require(dataArrived, "\(children.logs)")
-        let hash = try #require(try await b.data(of: "n")?.hash)
+        let hash = try #require(try await b.data(of: "n00000000000")?.hash)
         #expect(!b.blobs.contains(hash))
         let file = try await b.fetchBlob(hash, timeout: .seconds(20))
         #expect(try Data(contentsOf: file) == content)
@@ -168,14 +168,14 @@ private final class Children {
         #expect(daemonA.terminationReason == .exit)
         let tookOver = try await eventually { try EngineLock.isHeld(graph: a.directory) }
         #expect(tookOver, "\(children.logs)")
-        let later = GraphEdge(source: "a", label: "later", sink: "b")
+        let later = GraphEdge(source: "a00000000000", label: "later", sink: "b00000000000")
         try await a.insertEdge(later)
         let reachedBAgain = try await eventually { try await b.edges().contains(later) }
         #expect(reachedBAgain, "\(children.logs)")
 
         // Stopping uploads what is pending at once (the idle cut would wait
         // three seconds).
-        let last = GraphEdge(source: "a", label: "last", sink: "b")
+        let last = GraphEdge(source: "a00000000000", label: "last", sink: "b00000000000")
         try await a.insertEdge(last)
         daemonA2.terminate()
         let secondExited = try await eventually(within: .seconds(15)) { !daemonA2.isRunning }

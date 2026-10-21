@@ -26,7 +26,9 @@ public struct BlobStore: Sendable {
     }
 
     /// Stores `content` under its hash, returning the reference to put in a
-    /// set-data action. Storing content that is already present is a no-op.
+    /// set-data action. Storing content that is already present (and intact)
+    /// is a no-op. When this returns, the file is complete on stable storage,
+    /// so the transaction that refers to it may commit.
     @discardableResult
     public func write(_ content: Data) throws(GraphStoreError) -> BlobRef {
         let ref = BlobRef(hash: BlobHash(of: content), size: UInt64(content.count))
@@ -42,9 +44,15 @@ public struct BlobStore: Sendable {
         try write(content, hash: hash)
     }
 
+    /// Whether the blob is present with the content its name says. A file
+    /// whose content does not match counts as absent.
+    public func isIntact(_ hash: BlobHash) -> Bool {
+        (try? read(hash, verify: true)) != nil
+    }
+
     private func write(_ content: Data, hash: BlobHash) throws(GraphStoreError) {
         let destination = url(for: hash)
-        if contains(hash) { return }
+        if contains(hash) && isIntact(hash) { return }
         let directory = destination.deletingLastPathComponent()
         if mkdir(root.path, 0o755) != 0 && errno != EEXIST {
             throw .fileSystem(path: root.path, errno: errno)
@@ -70,7 +78,8 @@ public struct BlobStore: Sendable {
                 offset += n
             }
         }
-        if failure == nil && fsync(fd) != 0 { failure = errno }
+        // On Apple platforms plain fsync does not reach stable storage.
+        if failure == nil && fcntl(fd, F_FULLFSYNC) != 0 && fsync(fd) != 0 { failure = errno }
         close(fd)
         if let failure {
             unlink(temporary.path)
@@ -80,6 +89,12 @@ public struct BlobStore: Sendable {
             let code = errno
             unlink(temporary.path)
             throw .fileSystem(path: destination.path, errno: code)
+        }
+        // And the rename itself.
+        let directoryFD = open(directory.path, O_RDONLY | O_CLOEXEC)
+        if directoryFD >= 0 {
+            if fcntl(directoryFD, F_FULLFSYNC) != 0 { fsync(directoryFD) }
+            close(directoryFD)
         }
     }
 

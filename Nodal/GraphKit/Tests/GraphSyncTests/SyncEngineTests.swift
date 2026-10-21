@@ -8,7 +8,7 @@ import Testing
         let remote = InMemoryObjectStore()
         let clock = ManualClock()
         let a = try await makeDevices(1, remote: remote, clock: clock)[0]
-        try await a.store.setData(Data("blob".utf8), for: "n")
+        try await a.store.setData(Data("blob".utf8), for: nid("n"))
         await a.engine.runDueWork()
         #expect(await remote.segmentKeys().isEmpty)
         clock.advance(by: .milliseconds(2999))
@@ -35,13 +35,13 @@ import Testing
         let a = try await makeDevices(1, remote: remote, clock: clock)[0]
         // An edit every two seconds never leaves three idle seconds.
         for i in 0..<22 {
-            try await a.store.addNode("n\(i)")
+            try await a.store.addNode(nid("n\(i)"))
             await a.engine.runDueWork()
             #expect(await remote.segmentKeys().isEmpty)
             clock.advance(by: .seconds(2))
         }
         clock.advance(by: .seconds(1))
-        try await a.store.addNode("last")
+        try await a.store.addNode(nid("last"))
         await a.engine.runDueWork()
         #expect(await remote.segmentKeys().count == 1)
     }
@@ -71,7 +71,7 @@ import Testing
     @Test func flushUploadsAtOnce() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]
-        try await a.store.addNode("x")
+        try await a.store.addNode(nid("x"))
         try await a.engine.flush()
         #expect(await remote.segmentKeys().count == 1)
     }
@@ -80,8 +80,8 @@ import Testing
         let remote = InMemoryObjectStore()
         let clock = ManualClock()
         let a = try await makeDevices(1, remote: remote, clock: clock)[0]
-        try await a.store.setData(Data("b".utf8), for: "n")
-        try await a.store.addNode("m")
+        try await a.store.setData(Data("b".utf8), for: nid("n"))
+        try await a.store.addNode(nid("m"))
         // The segment is stored but the response is lost; the blob upload
         // fails outright the first time.
         await remote.inject(.init(.put, keyPrefix: "graphs/", afterApplying: false))
@@ -110,9 +110,9 @@ import Testing
     @Test func existingBlobsAreNotUploadedAgain() async throws {
         let remote = InMemoryObjectStore()
         let devices = try await makeDevices(2, remote: remote)
-        try await devices[0].store.setData(Data("same".utf8), for: "a")
+        try await devices[0].store.setData(Data("same".utf8), for: nid("a"))
         try await devices[0].engine.flush()
-        try await devices[1].store.setData(Data("same".utf8), for: "b")
+        try await devices[1].store.setData(Data("same".utf8), for: nid("b"))
         try await devices[1].engine.flush()
         #expect(await remote.blobKeys().count == 1)
         #expect(await remote.count(.put) == 3)  // one blob, two segments
@@ -164,7 +164,7 @@ import Testing
         #expect(intervals == [.seconds(60), .seconds(120), .seconds(240), .seconds(300),
                               .seconds(300), .seconds(300)])
         // A local change brings the interval back to 30 seconds.
-        try await a.store.addNode("x")
+        try await a.store.addNode(nid("x"))
         await a.engine.runDueWork()
         try await a.engine.flush()
         let deadline = try #require(await a.engine.nextDeadline())
@@ -174,7 +174,7 @@ import Testing
     @Test func wrongRemoteIsReported() async throws {
         let remote = InMemoryObjectStore()
         let devices = try await makeDevices(1, remote: remote)
-        try await devices[0].store.addNode("x")
+        try await devices[0].store.addNode(nid("x"))
         try await devices[0].engine.flush()
         // A store of another graph, configured with the same key layout.
         let other = try await GraphStore.create(at: temporaryGraphDirectory(), mode: .synced)
@@ -201,20 +201,20 @@ import Testing
         let graph = GraphID.random()
         let fast = try await makeDevices(1, remote: remote, clock: clock, time: fastTime, graph: graph)[0]
         let slow = try await makeDevices(1, remote: remote, clock: clock, time: slowTime, graph: graph)[0]
-        try await fast.store.addNode("future")
+        try await fast.store.addNode(nid("future"))
         try await fast.engine.flush()
         await slow.engine.runDueWork()
         let status = try await slow.engine.status()
         #expect(status.deferred.count == 1)
         #expect(status.deferred.maxSkew == 75_000)
-        #expect(try await !slow.store.nodeExists("future"))
+        #expect(try await !slow.store.nodeExists(nid("future")))
         // The engine's next wake-up is when the operation becomes applicable.
         let deadline = try #require(await slow.engine.nextDeadline())
         #expect(deadline - clock.now == .seconds(15))
         clock.advance(by: .seconds(15))
         slowTime.advance(by: 15_000)
         await slow.engine.runDueWork()
-        #expect(try await slow.store.nodeExists("future"))
+        #expect(try await slow.store.nodeExists(nid("future")))
         #expect(try await slow.engine.status().deferred.count == 0)
     }
 }
@@ -224,15 +224,15 @@ import Testing
         let remote = InMemoryObjectStore()
         let devices = try await makeDevices(2, remote: remote)
         let (a, b) = (devices[0], devices[1])
-        try await a.store.setData(Data("payload".utf8), for: "n")
+        try await a.store.setData(Data("payload".utf8), for: nid("n"))
         try await a.engine.flush()
         await b.engine.runDueWork()
-        let ref = try #require(try await b.store.data(of: "n"))
-        #expect(try await b.store.dataState(of: "n") == .remote(ref))
+        let ref = try #require(try await b.store.data(of: nid("n")))
+        #expect(try await b.store.dataState(of: nid("n")) == .remote(ref))
         let changes = await b.store.changes()
         try await b.store.want(ref.hash)
         await b.engine.runDueWork()
-        guard case .local(_, let url) = try await b.store.dataState(of: "n") else {
+        guard case .local(_, let url) = try await b.store.dataState(of: nid("n")) else {
             Issue.record("the blob should be local")
             return
         }
@@ -240,7 +240,7 @@ import Testing
         #expect(try await b.store.blobWant(ref.hash) == nil)
         // Observers learn that the node's data became available.
         for await change in changes {
-            if change == .nodes(["n"]) { break }
+            if change == .nodes([nid("n")]) { break }
         }
     }
 
@@ -260,7 +260,7 @@ import Testing
         let graph = GraphID.random()
         let writerStore = try await GraphStore.create(
             at: temporaryGraphDirectory(), mode: .synced, graphID: graph)
-        try await writerStore.setData(Data("over the network".utf8), for: "n")
+        try await writerStore.setData(Data("over the network".utf8), for: nid("n"))
         let writer = try #require(try await SyncEngine.startIfLockAvailable(
             store: writerStore, remote: remote, prefix: ""))
         try await writer.flush()
@@ -276,7 +276,7 @@ import Testing
         // A client (here: the same store) waits for the engine's download.
         var ref: BlobRef?
         for _ in 0..<200 where ref == nil {
-            ref = try await store.data(of: "n")
+            ref = try await store.data(of: nid("n"))
             if ref == nil { try await Task.sleep(for: .milliseconds(10)) }
         }
         let hash = try #require(ref).hash
@@ -296,7 +296,7 @@ import Testing
         try await a.engine.flush()
         try await b.store.insertEdge(edge("b", "l", "c"))
         try await b.engine.flush()
-        try await b.store.addNode("unuploaded")
+        try await b.store.addNode(nid("unuploaded"))
         await b.engine.runDueWork()  // downloads A's operation, does not cut yet
         let before = try await b.store.materializedSnapshot()
         try await b.engine.rebuild()
@@ -307,46 +307,76 @@ import Testing
         #expect(try await a.store.materializedSnapshot() == before)
     }
 
-    @Test func reseedAndJoin() async throws {
+    @Test func reseedAndJoinMerge() async throws {
         let oldRemote = InMemoryObjectStore()
         let devices = try await makeDevices(2, remote: oldRemote)
         let (a, b) = (devices[0], devices[1])
         try await a.store.insertEdge(edge("a", "l", "b"))
-        try await a.store.setData(Data("kept".utf8), for: "a")
+        try await a.store.setData(Data("kept".utf8), for: nid("a"))
+        try await a.store.setData(Data("x from A".utf8), for: nid("x"))
         try await a.engine.flush()
         await b.engine.runDueWork()
-        try await b.store.insertEdge(edge("b", "pending", "c"))
+        // B's uploads that A never downloads: an edge only B has, data that
+        // conflicts with A's, and data whose blob A never fetches.
+        try await b.store.insertEdge(edge("b", "only-b", "d"))
+        try await b.store.setData(Data("x from B".utf8), for: nid("x"))
+        try await b.store.setData(Data("y blob".utf8), for: nid("y"))
+        try await b.engine.flush()
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        try await a.store.setData(Data("x from A again".utf8), for: nid("x"))
+        try await a.engine.flush()
         await a.engine.stop()
-        // The remote is gone: B's last upload fails.
+        // B's last edits never reach the remote, which is then lost.
+        try await b.store.insertEdge(edge("b", "pending", "c"))
+        try await b.store.removeEdge(edge("a", "l", "b"))
         await oldRemote.inject(.init(.put))
         await b.engine.stop()
-        #expect(try await b.store.uploadedSeq() == 0)
+        // B never learned of A's latest data for x.
+        #expect(try await b.store.data(of: nid("x"))?.hash == BlobHash(of: Data("x from B".utf8)))
 
-        // The remote is lost. A re-seeds a new one.
+        // A re-seeds a new remote, without the y blob it does not have.
         let newRemote = InMemoryObjectStore()
+        let oldDeviceA = a.store.deviceID
         let newGraph = try await GraphStore.reseed(at: a.store.directory)
         let a2 = try await GraphStore.open(at: a.store.directory)
         #expect(a2.graphID == newGraph)
+        #expect(a2.deviceID != oldDeviceA)
         let engineA = try #require(try await SyncEngine.startIfLockAvailable(
             store: a2, remote: newRemote, prefix: "graphs"))
         try await engineA.flush()
         await engineA.stop()
         #expect(await newRemote.segmentKeys().count == 1)
+        let yBlob = RemoteLayout(prefix: "graphs", graph: newGraph)
+            .blobKey(BlobHash(of: Data("y blob".utf8)))
+        #expect(await newRemote.object(yBlob) == nil)
 
-        // B joins the new remote, keeping only its unuploaded edit.
+        // B joins: its facts survive, its unuploaded edits are re-issued, and
+        // the differing data is reported.
+        let oldDeviceB = b.store.deviceID
         try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
         let b2 = try await GraphStore.open(at: b.store.directory)
+        #expect(b2.deviceID != oldDeviceB)
+        #expect(try await b2.maintenance() == .newIdentity)
         #expect(try await b2.edges().isEmpty)
-        let lock = try #require(try EngineLock.tryAcquire(graph: b2.directory))
-        let engineB = SyncEngine(store: b2, remote: newRemote, prefix: "graphs", lock: lock)
+        await #expect(throws: GraphStoreError.inMaintenance(.newIdentity)) {
+            try await b2.addNode(nid("refused"))
+        }
+        let engineB = try engine(b2, newRemote)
         await engineB.runDueWork()
-        #expect(try await b2.edges() == [edge("a", "l", "b"), edge("b", "pending", "c")])
-        #expect(try await b2.data(of: "a")?.hash == BlobHash(of: Data("kept".utf8)))
-        #expect(try await !b2.hasOperationsToReissue())
+        #expect(try await b2.maintenance() == nil)
+        #expect(try await !b2.isJoining())
+        #expect(try await b2.edges() == [edge("b", "only-b", "d"), edge("b", "pending", "c")])
+        #expect(try await b2.data(of: nid("a"))?.hash == BlobHash(of: Data("kept".utf8)))
+        #expect(try await b2.data(of: nid("x"))?.hash
+            == BlobHash(of: Data("x from A again".utf8)))
+        #expect(try await engineB.status().joinDifferingData == [nid("x")])
+        #expect(await newRemote.object(yBlob) != nil)
         try await engineB.flush()
+
         let a3 = try await GraphStore.open(at: a.store.directory)
-        let lockA = try #require(try EngineLock.tryAcquire(graph: a3.directory))
-        await SyncEngine(store: a3, remote: newRemote, prefix: "graphs", lock: lockA).runDueWork()
+        let engineA3 = try engine(a3, newRemote)
+        await engineA3.runDueWork()
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
     }
 }
@@ -361,7 +391,7 @@ import Testing
         let remote = InMemoryObjectStore(pageSize: 3)
         let clock = ManualClock()
         let devices = try await makeDevices(3, remote: remote, clock: clock)
-        let pool = ["n0", "n1", "n2", "n3"]
+        let pool = ["n0", "n1", "n2", "n3"].map(nid)
         for _ in 0..<60 {
             let d = devices[Int(seeded.next() % 3)]
             switch seeded.next() % 6 {

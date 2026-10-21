@@ -85,7 +85,7 @@ import Testing
         }
         let (a, b) = (engines[0], engines[1])
         try await a.store.insertEdge(edge("x", "l", "y"))
-        try await a.store.setData(Data("payload".utf8), for: "x")
+        try await a.store.setData(Data("payload".utf8), for: nid("x"))
         try await a.flush()
         try await b.store.insertEdge(edge("y", "l", "z"))
         try await b.flush()
@@ -94,7 +94,7 @@ import Testing
             await engine.runDueWork()
         }
         #expect(try await a.store.materializedSnapshot() == b.store.materializedSnapshot())
-        let hash = try #require(try await b.store.data(of: "x")?.hash)
+        let hash = try #require(try await b.store.data(of: nid("x"))?.hash)
         try await b.store.want(hash)
         await b.runDueWork()
         #expect(try b.store.blobs.read(hash, verify: true) == Data("payload".utf8))

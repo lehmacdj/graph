@@ -40,9 +40,16 @@ public protocol ObjectStore: Sendable {
         prefix: String, delimiter: String?, startAfter: String?,
         continuationToken: String?, maxKeys: Int?
     ) async throws -> ListPage
+    /// How far this machine's clock is ahead of the service's, in ms, from
+    /// the `Date` header of the latest response (local minus remote; nil if
+    /// unknown). Only reported, never used to stamp or judge operations.
+    func clockOffset() async -> Int64?
 }
 
 extension ObjectStore {
+    /// No clock to compare with (a local directory, for example).
+    public func clockOffset() async -> Int64? { nil }
+
     /// Every page of a listing, concatenated.
     public func listAll(
         prefix: String, delimiter: String? = nil, startAfter: String? = nil
