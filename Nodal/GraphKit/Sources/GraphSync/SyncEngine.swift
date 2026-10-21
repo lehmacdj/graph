@@ -161,9 +161,13 @@ public actor SyncEngine {
     private var ownCheckFailures = 0
     private var ownCheckRetryAt: ContinuousClock.Instant?
     private var ownCheckError: (any Error)?
-    /// Objects under the own prefix that are not valid segments: skipped,
-    /// and not fetched again by this run.
-    private var invalidOwnKeys: Set<String> = []
+    /// Objects that are not segments this version can apply (malformed
+    /// keys, invalid segments, segments of an unknown format version):
+    /// reported once and not fetched again by this run, since object keys
+    /// are immutable.
+    private var skippedKeys: Set<String> = []
+    /// Whether this run skipped a segment of an unknown format version.
+    private var skippedNewerFormat = false
 
     // Discovery
     private var discoveryRequested = true
@@ -646,7 +650,7 @@ public actor SyncEngine {
             startAfter: layout.startAfter(device: device, seq: uploaded)
         ).objects.compactMap { object in
             layout.parseSegmentKey(object.key).map { (object.key, $0) }
-        }.filter { $0.1.device == device && !invalidOwnKeys.contains($0.0) }
+        }.filter { $0.1.device == device && !skippedKeys.contains($0.0) }
         if above.isEmpty {
             guard uploaded > 0 else { return }
             let all = try await remote.listAll(prefix: layout.devicePrefix(device)).objects
@@ -667,7 +671,7 @@ public actor SyncEngine {
             } catch let error as SegmentError {
                 // Keys are content-hashed, so this is not one of this
                 // device's uploads: it holds none of its operations.
-                invalidOwnKeys.insert(key)
+                skippedKeys.insert(key)
                 await notice(.invalidSegment, InvalidOwnSegment(key: key, error: error))
                 continue
             }
@@ -703,7 +707,7 @@ public actor SyncEngine {
             startAfter: layout.startAfter(device: device, seq: try await store.lastOwnSeq())
         ).objects
         guard above.contains(where: {
-            layout.parseSegmentKey($0.key) != nil && !invalidOwnKeys.contains($0.key)
+            layout.parseSegmentKey($0.key) != nil && !skippedKeys.contains($0.key)
         }) else { return }
         try await checkOwnRemote(device)
     }
@@ -779,11 +783,12 @@ public actor SyncEngine {
         guard discoveryRequested || now >= nextDiscoveryAt else { return }
         discoveryRequested = false
         do {
+            let applied = try await download()
+            // After downloading, which reports segments of a newer format.
             if now >= nextFormatCheckAt {
                 try await checkFormats()
                 nextFormatCheckAt = now + policy.formatCheckInterval
             }
-            let applied = try await download()
             await recordClockOffset()
             downloadFailures = 0
             downloadError = nil
@@ -813,8 +818,7 @@ public actor SyncEngine {
         if let newest = versions.max(), newest > Segment.formatVersion {
             upgradeNeeded = "Other devices write segments in format v\(newest)"
             await notice(.upgradeNeeded, SyncEngineError.upgradeNeeded(upgradeNeeded!))
-        } else {
-            // Discovery reports a segment of an unknown format again.
+        } else if !skippedNewerFormat {
             upgradeNeeded = nil
             try await store.removeNotices(.upgradeNeeded)
         }
@@ -873,10 +877,11 @@ public actor SyncEngine {
                     let page = try await remote.list(
                         prefix: layout.devicePrefix(device), delimiter: nil,
                         startAfter: startAfter, continuationToken: token, maxKeys: nil)
-                    for object in page.objects {
+                    for object in page.objects where !skippedKeys.contains(object.key) {
                         guard let name = layout.parseSegmentKey(object.key), name.device == device
                         else {
-                            await record(SegmentError.notASegmentKey(object.key))
+                            skippedKeys.insert(object.key)
+                            await notice(.invalidSegment, SegmentError.notASegmentKey(object.key))
                             continue
                         }
                         guard name.seqStart <= limit,
@@ -910,11 +915,13 @@ public actor SyncEngine {
         do {
             segment = try Segment.validated(data, key: key, name: name, graph: store.graphID)
         } catch let error as SegmentError {
+            skippedKeys.insert(key)
             if case .unsupportedVersion(let version) = error {
+                skippedNewerFormat = true
                 upgradeNeeded = "A segment uses format version \(version)"
                 await notice(.upgradeNeeded, SyncEngineError.upgradeNeeded(upgradeNeeded!))
             } else {
-                await record(error)
+                await notice(.invalidSegment, error)
             }
             return 0
         }

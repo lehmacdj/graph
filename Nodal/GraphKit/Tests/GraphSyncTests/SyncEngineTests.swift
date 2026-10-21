@@ -187,8 +187,7 @@ import Testing
             store: other, remote: remote, prefix: "graphs",
             lock: try #require(try EngineLock.tryAcquire(graph: other.directory)))
         await engine.runDueWork()
-        let error = try #require(try await other.syncText("last_error"))
-        #expect(error.contains("wrong remote"))
+        #expect(try await other.notices().contains { $0.contains("wrong remote") })
         // Nothing of the other graph was applied.
         #expect(try await other.versionVector().isEmpty)
         #expect(try await !other.nodeExists(nid("x")))

@@ -135,8 +135,19 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         try await remote.put(wrong, data: data)
         await b.engine.runDueWork()
         #expect(try await b.store.nodeExists(nid("a")))
-        let error = try #require(try await b.store.syncText(SyncStateKey.lastError))
-        #expect(error.contains("does not hold the device and seq range"))
+        #expect(try await b.store.notices().contains {
+            $0.hasPrefix("invalid segment: ") && $0.contains("does not hold the device and seq range")
+        })
+        // Reported once, and not fetched again.
+        try await b.store.dismissNotices()
+        let gets = await remote.count(.get)
+        try await a.store.addNode(nid("b"))
+        try await a.engine.flush()
+        await b.engine.trigger()
+        await b.engine.runDueWork()
+        #expect(try await b.store.nodeExists(nid("b")))
+        #expect(await remote.count(.get) == gets + 1)
+        #expect(try await b.store.notices().isEmpty)
     }
 
     @Test func malformedSegmentKeysAreSkippedAndRecorded() async throws {
@@ -154,8 +165,39 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         await a.engine.runDueWork()
         #expect(await remote.count(.get) == 0)
         #expect(try await a.store.versionVector()[other] == nil)
-        let error = try #require(try await a.store.syncText(SyncStateKey.lastError))
-        #expect(error.contains("is not a segment"))
+        #expect(try await a.store.notices().filter {
+            $0.hasPrefix("invalid segment: ") && $0.contains("is not a segment")
+        }.count == 2)
+        // Reported once.
+        try await a.store.dismissNotices()
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        #expect(try await a.store.notices().isEmpty)
+    }
+
+    /// A segment of a format version this reader does not know is fetched
+    /// once, and the upgrade notice stays through the format checks.
+    @Test func newerFormatSegmentsAreFetchedOnce() async throws {
+        let remote = InMemoryObjectStore()
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote, clock: clock)[0]
+        let other = DeviceID.random()
+        let v2 = CBOR.array([
+            .unsigned(2), .bytes(a.store.graphID.bytes), .bytes(other.bytes), .unsigned(1),
+            .unsigned(1), .array([.bytes(Data([1, 2, 3]))]),
+        ]).encoded()
+        let key = a.engine.layout.devicePrefix(other) + RemoteLayout.padded(1) + "-"
+            + RemoteLayout.padded(1) + "-" + RemoteLayout.contentHash(v2) + ".seg"
+        try await remote.put(key, data: v2)
+        for _ in 0..<3 {
+            await a.engine.trigger()
+            await a.engine.runDueWork()
+            clock.advance(by: a.engine.policy.formatCheckInterval)
+        }
+        #expect(await remote.count(.get) == 1)
+        #expect(try await a.store.notices().count == 1)
+        #expect(try await a.store.notices().first?.hasPrefix("upgrade needed: ") == true)
+        #expect(try await a.engine.status().upgradeNeeded?.contains("version 2") == true)
     }
 
     @Test func newerFormatsAreReported() async throws {
@@ -250,7 +292,8 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
             // A key ending at seq 0 sorts before every listing's start.
             let listed = !v.key.split(separator: "/").last!.hasPrefix(RemoteLayout.padded(0))
             #expect(
-                try await a.store.syncText(SyncStateKey.lastError) != nil || !listed,
+                try await !a.store.notices().filter { $0.hasPrefix("invalid segment: ") }.isEmpty
+                    || !listed,
                 "\(v.name)")
         }
     }
