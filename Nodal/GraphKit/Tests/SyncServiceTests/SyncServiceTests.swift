@@ -285,6 +285,19 @@ final class TestContext: Sendable {
         #expect(t.errors.contains("\(t.root.path)/local is not a configured graph"))
     }
 
+    /// The configuration is saved before the graph is switched to synced,
+    /// so a failed save leaves the graph as it was.
+    @Test func addingSavesTheConfigurationFirst() async throws {
+        let t = TestContext()
+        let local = try await GraphStore.create(at: t.root.appending(path: "local"))
+        #expect(chmod(t.root.path, 0o555) == 0)
+        defer { chmod(t.root.path, 0o755) }
+        #expect(try await t.run(["add-graph", "local"] + remote) == 1)
+        #expect(try await local.mode() == .local)
+        #expect(try await t.run(["add-graph", "new", "--join", GraphID.random().hex] + remote) == 1)
+        #expect(!GraphStore.isGraph(t.root.appending(path: "new")))
+    }
+
     @Test func credentials() async throws {
         let t = TestContext()
         #expect(try await t.run(["set-credentials", "--access-key-id", "AK"], secret: "\n") == 1)
@@ -367,6 +380,40 @@ final class TestContext: Sendable {
         #expect(t.output.contains("<string>/bin/graph-syncd</string>"))
         #expect(try await t.run(["uninstall"]) == 0)
         #expect(!FileManager.default.fileExists(atPath: plist.path))
+    }
+
+    /// A graph that can't start (its volume is not mounted yet, say) is
+    /// tried again with backoff: the service keeps running rather than
+    /// exiting successfully, which launchd would not restart.
+    @Test func graphsThatCantStartAreRetried() async throws {
+        let t = TestContext()
+        let directory = t.root.appending(path: "later")
+        var configuration = ServiceConfiguration()
+        configuration.add(GraphConfiguration(
+            directory: directory.path, endpoint: t.root.appending(path: "remote").absoluteString,
+            bucket: "b", region: "auto", prefix: "graphs"))
+        try configuration.save(to: t.configURL)
+        var context = t.context()
+        context.policy.retryBase = .milliseconds(20)
+        context.policy.retryMax = .milliseconds(20)
+        let (stops, stop) = AsyncStream.makeStream(of: String.self)
+        let run = Task { [context] in
+            try await ServiceRunner(context: context).run(until: stops)
+        }
+        func eventually(_ what: String, _ condition: () -> Bool) async throws {
+            for _ in 0..<1000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(condition(), "\(what)")
+        }
+        try await eventually("two failed starts") {
+            t.errors.components(separatedBy: "Can't sync \(directory.path)").count > 2
+        }
+        _ = try await GraphStore.create(at: directory, mode: .synced)
+        try await eventually("the engine starts") {
+            t.errors.contains("Syncing \(directory.path)")
+        }
+        stop.yield("Test done")
+        #expect(try await run.value == 0)
+        #expect(t.errors.contains("Test done; stopping"))
     }
 
     @Test func runWithNothingConfiguredExits() async throws {

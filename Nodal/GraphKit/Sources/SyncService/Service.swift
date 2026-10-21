@@ -208,10 +208,8 @@ struct Commands {
             ["https", "http", "file"].contains(scheme)
         else { throw ServiceError.invalidEndpoint(graph.endpoint) }
         let url = graph.directoryURL
-        if let join {
+        if join != nil {
             guard !GraphStore.isGraph(url) else { throw GraphStoreError.alreadyExists(url) }
-            _ = try await GraphStore.create(at: url, mode: .synced, graphID: join)
-            context.output("Created \(graph.directory) as a new device of graph \(join.hex)")
         } else {
             guard GraphStore.isGraph(url) else {
                 throw ServiceError.usage(
@@ -219,18 +217,32 @@ struct Commands {
                         + "sync a graph from another device, pass --join <graph id> (graph-syncd "
                         + "status on that device shows it)")
             }
-            let store = try await GraphStore.open(at: url)
-            if try await store.mode() == .local {
-                try await store.enableSync()
-                context.output("Switched \(graph.directory) from local to synced")
+        }
+        // Saved before the graph becomes synced: a synced graph missing from
+        // the configuration would never be uploaded. If switching fails, the
+        // entry is taken out again.
+        let original = try ServiceConfiguration.load(from: context.configURL)
+        var configuration = original
+        configuration.add(graph)
+        try configuration.save(to: context.configURL)
+        do {
+            if let join {
+                _ = try await GraphStore.create(at: url, mode: .synced, graphID: join)
+                context.output("Created \(graph.directory) as a new device of graph \(join.hex)")
+            } else {
+                let store = try await GraphStore.open(at: url)
+                if try await store.mode() == .local {
+                    try await store.enableSync()
+                    context.output("Switched \(graph.directory) from local to synced")
+                }
             }
+        } catch {
+            try? original.save(to: context.configURL)
+            throw error
         }
         if let warning = protectedLocationWarning(graph.directory) {
             context.errorOutput("warning: \(warning)")
         }
-        var configuration = try ServiceConfiguration.load(from: context.configURL)
-        configuration.add(graph)
-        try configuration.save(to: context.configURL)
         context.output("Syncing \(graph.directory) with \(graph.endpoint) bucket \(graph.bucket) "
             + "prefix \(graph.prefix)")
         if graph.needsCredentials, try context.credentials.load() == nil {
