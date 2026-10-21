@@ -28,10 +28,19 @@ public struct KeychainCredentialStore: CredentialStore {
 
     public var service: String
     public var accessGroup: String?
+    /// The item's `kSecAttrAccessible` when it is saved (for example
+    /// `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` for the iOS app,
+    /// whose engine may run in the background while the device is locked).
+    /// nil: `kSecAttrAccessibleAfterFirstUnlock` with an access group, the
+    /// system default without one.
+    public var accessible: String?
 
-    public init(service: String = defaultService, accessGroup: String? = nil) {
+    public init(
+        service: String = defaultService, accessGroup: String? = nil, accessible: String? = nil
+    ) {
         self.service = service
         self.accessGroup = accessGroup
+        self.accessible = accessible
     }
 
     private var baseQuery: [CFString: Any] {
@@ -74,7 +83,9 @@ public struct KeychainCredentialStore: CredentialStore {
         item[kSecAttrAccount] = credentials.accessKeyID
         item[kSecValueData] = Data(credentials.secretAccessKey.utf8)
         item[kSecAttrLabel] = "graph-syncd object storage"
-        if accessGroup != nil {
+        if let accessible {
+            item[kSecAttrAccessible] = accessible
+        } else if accessGroup != nil {
             // The agent runs in the background after login.
             item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
         }
