@@ -205,17 +205,18 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         )
     }
 
+    /// The edges by label, labels compared exactly (see ``EdgeLabel``).
     private static func transitions(
         _ edges: Set<GraphEdge>,
         endpoint: KeyPath<GraphEdge, String>
-    ) -> [String: Set<NID>] {
-        var result = [String: Set<NID>]()
+    ) -> [EdgeLabel: Set<NID>] {
+        var result = [EdgeLabel: Set<NID>]()
         for edge in edges {
             guard let nid = NID(representation: edge[keyPath: endpoint]) else {
                 logWarn("skipping edge with an invalid NID: \(edge)")
                 continue
             }
-            result[edge.label, default: []].insert(nid)
+            result[EdgeLabel(edge.label), default: []].insert(nid)
         }
         return result
     }

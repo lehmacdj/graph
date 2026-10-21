@@ -21,7 +21,7 @@ extension NID {
     ) -> [(GraphTimestampBuilder, Node<NoAugmentation>)?] {
         node.incoming.flatMap { (transition, nids) in
             // Attempt to parse the transition to get a new builder
-            guard let updatedBuilder = parse(timeBuilder, transition) else {
+            guard let updatedBuilder = parse(timeBuilder, transition.text) else {
                 return [(GraphTimestampBuilder, Node<NoAugmentation>)?]()
             }
             // For each subsequent NID, try fetching the node and pair it with the updated builder

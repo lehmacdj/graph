@@ -10,7 +10,7 @@
 struct NoAugmentation: Equatable, Hashable {}
 
 extension Node<NoAugmentation> {
-    init(id: NID, outgoing: [String:Set<NID>], incoming: [String:Set<NID>]) {
+    init(id: NID, outgoing: [EdgeLabel: Set<NID>], incoming: [EdgeLabel: Set<NID>]) {
         self.init(id: id, outgoing: outgoing, incoming: incoming, augmentation: NoAugmentation())
     }
 }

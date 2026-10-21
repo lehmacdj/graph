@@ -89,11 +89,11 @@ private final class Recorder<T: Sendable>: Sendable {
     }
 }
 
-private func outgoing(of nid: NID) -> ComputeValueClosure<[String: Set<NID>]> {
+private func outgoing(of nid: NID) -> ComputeValueClosure<[EdgeLabel: Set<NID>]> {
     { dependencyManager in try dependencyManager.fetch(nid: nid, dataNeed: .dataNotNeeded).outgoing }
 }
 
-private func incoming(of nid: NID) -> ComputeValueClosure<[String: Set<NID>]> {
+private func incoming(of nid: NID) -> ComputeValueClosure<[EdgeLabel: Set<NID>]> {
     { dependencyManager in try dependencyManager.fetch(nid: nid, dataNeed: .dataNotNeeded).incoming }
 }
 
@@ -136,6 +136,39 @@ private func data(of nid: NID, _ dataNeed: DataNeed) -> ComputeValueClosure<Unty
 
     try await other.removeEdge(edge(a, "from the CLI", b))
     _ = try await recorder.value("the removal by the other connection") { $0.isEmpty }
+}
+
+/// Labels are compared exactly (docs/storage-sync.md, Text is compared exactly): `café` written
+/// precomposed and with a combining accent are two edges, each of which can be deleted.
+@Test func canonicallyEquivalentLabelsStayApart() async throws {
+    let repository = try await makeRepository()
+    let a = try await repository.createNewNode()
+    let b = try await repository.createNewNode()
+    let nfc = "caf\u{e9}"
+    let nfd = "cafe\u{301}"
+    #expect(NodeTransition(transition: nfc, nid: b) != NodeTransition(transition: nfd, nid: b))
+    let recorder = await Recorder(repository, computeValue: outgoing(of: a))
+    _ = try await recorder.value("no edges") { $0.isEmpty }
+    try await repository.insertEdge(from: a, to: b, via: nfc)
+    _ = try await recorder.value("the precomposed edge") { $0.count == 1 }
+    try await repository.insertEdge(from: a, to: b, via: nfd)
+    _ = try await recorder.value("both edges") { $0.count == 2 }
+
+    try await repository.deleteEdge(from: a, to: b, via: nfd)
+    let remaining = try await recorder.value("one edge after deleting") { $0.count == 1 }
+    #expect(remaining.keys.first?.text.unicodeScalars.count == 4)
+    #expect(try await repository.store.outgoingEdges(of: a.representation) == [edge(a, nfc, b)])
+
+    // A node whose only label changes to an equivalent one is a change.
+    try await repository.store.write { tx in
+        _ = try tx.removeEdge(edge(a, nfc, b))
+        try tx.insertEdge(edge(a, nfd, b))
+    }
+    _ = try await recorder.value("the decomposed edge instead") {
+        $0.keys.first?.text.unicodeScalars.count == 5
+    }
+    try await repository.deleteEdge(from: a, to: b, via: nfd)
+    _ = try await recorder.value("no edges at the end") { $0.isEmpty }
 }
 
 @Test func insertingAnEdgeKeepsItsEndpoints() async throws {

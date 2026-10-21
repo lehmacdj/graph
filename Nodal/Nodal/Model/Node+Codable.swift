@@ -15,22 +15,22 @@ extension Node<NoAugmentation>: Decodable, Encodable {
     public init(from decoder: Decoder) throws {
         let dto = try NodeDTO(from: decoder)
         id = dto.id
-        var incomingDict = [String:[NID]](minimumCapacity: dto.incoming.count)
+        var incomingDict = [EdgeLabel: [NID]](minimumCapacity: dto.incoming.count)
         for c in dto.incoming {
-            incomingDict.appendSeq([c.id], toKey: c.transition)
+            incomingDict.appendSeq([c.id], toKey: EdgeLabel(c.transition))
         }
         incoming = incomingDict.mapValues { Set($0) }
-        var outgoingDict = [String:[NID]](minimumCapacity: dto.outgoing.count)
+        var outgoingDict = [EdgeLabel: [NID]](minimumCapacity: dto.outgoing.count)
         for c in dto.outgoing {
-            outgoingDict.appendSeq([c.id], toKey: c.transition)
+            outgoingDict.appendSeq([c.id], toKey: EdgeLabel(c.transition))
         }
         outgoing = outgoingDict.mapValues { Set($0) }
         self.augmentation = NoAugmentation()
     }
 
     public func encode(to encoder: Encoder) throws {
-        let incoming = self.incoming.flatMap { ts in ts.value.map { ConnectDTO(transition: ts.key, id: $0) } }
-        let outgoing = self.outgoing.flatMap { ts in ts.value.map { ConnectDTO(transition: ts.key, id: $0) } }
+        let incoming = self.incoming.flatMap { ts in ts.value.map { ConnectDTO(transition: ts.key.text, id: $0) } }
+        let outgoing = self.outgoing.flatMap { ts in ts.value.map { ConnectDTO(transition: ts.key.text, id: $0) } }
         try NodeDTO(id: id, incoming: incoming, outgoing: outgoing).encode(to: encoder)
     }
 }
