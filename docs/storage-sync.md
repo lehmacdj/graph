@@ -78,7 +78,7 @@ An action is a map whose key `0` is its kind:
 
 A **tag** identifies one add action: `[device (bytes16), seq (uint), index (uint)]`, the index being the action's position in its operation's action array.
 
-**Unknown data is preserved.** A device stores every operation's original bytes and never re-encodes an operation it received, so fields and action kinds added by newer versions survive passing through older devices. A reader ignores map keys it does not know. An operation with an unknown format version, or with an action kind the reader does not know, is stored but marked partially decoded: the known actions are applied, and the operation is re-applied from its stored bytes after an upgrade. **A device never compacts an operation it could not fully decode.**
+**Unknown data is preserved.** A device never re-encodes an operation it received: segments carry each operation's original bytes, and compaction copies them, so fields and action kinds added by newer versions survive passing through older devices. A reader ignores map keys it does not know. An operation with an unknown format version, or with an action kind the reader does not know, is kept locally and marked partially decoded: the known actions are applied, and the whole operation is applied again from its kept bytes after an upgrade (applying is idempotent). **A device never compacts an operation it could not fully decode.**
 
 Ordered data (if a future feature needs a list order) needs a list CRDT; set union and last-writer-wins cannot express it, so it is out of scope for format version 1.
 
@@ -117,7 +117,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- graph_id (blob), device_id (blob), mode ('local' | 'synced'),
 -- hlc_wall, hlc_counter, next_seq
 
-CREATE TABLE op (
+CREATE TABLE op (                   -- operations in transit only (see below)
   device BLOB NOT NULL, seq INTEGER NOT NULL,
   hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
   bytes BLOB NOT NULL,              -- the original encoding, never re-encoded
@@ -162,6 +162,8 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 
 `blob_want` (see Processes on one device) is also part of schema version 1.
 
+**The materialized tables are the local truth; operations are kept only in transit.** The `op` table holds the device's own operations until they are uploaded (the engine deletes them once `uploaded_seq` covers them) and received operations that were not fully decoded (until an upgrade applies them). Received operations that apply are applied and discarded; those that cannot apply yet wait in `deferred`. The permanent history is the log in object storage, so a fact is stored once locally, as a tag row that records which operation created it.
+
 The edge and node tables hold live tags; the set of triples is `SELECT DISTINCT s, l, o FROM edge`. Indexes cover the three access orders: outgoing edges of a node, edges with a label to a sink (for example `tags/foo`), and incoming edges of a node.
 
 A binary refuses to open a database whose `user_version` is newer than it knows. Only the binary that creates or migrates a database changes its schema.
@@ -177,7 +179,7 @@ Switching a local graph to synced writes one operation that re-adds every live e
 
 ### Applying an operation
 
-In one transaction: check the format version and that `seq` is exactly one more than the version vector's entry for its device (otherwise store it in `deferred`); check the HLC against `maxDrift` (otherwise defer it); store it in `op`; apply each known action:
+In one transaction: check the format version and that `seq` is exactly one more than the version vector's entry for its device (otherwise store it in `deferred`); check the HLC against `maxDrift` (otherwise defer it); if it was not fully decoded, keep it in `op`; apply each known action:
 
 - add edge or add node: insert the tag unless it is tombstoned;
 - remove edge or remove node: delete each listed tag from `edge`/`node` and insert it into `tombstone`;
@@ -185,7 +187,7 @@ In one transaction: check the format version and that `seq` is exactly one more 
 
 then advance the version vector and the clock (receive rule). After applying, retry deferred operations that may now apply.
 
-Rebuilding: the materialized tables are a function of the `op` rows (in synced mode), so they can be dropped and rebuilt by applying every stored operation, which is how partially decoded operations take effect after an upgrade.
+Rebuilding: the materialized tables are a function of the operations in object storage plus the own operations not yet uploaded. To rebuild (after a bug damaged the tables, or an upgrade that changes how existing actions apply) the engine empties the materialized tables, the version vector and the listing cursors in one transaction, keeping the `op` rows, then downloads and applies every segment as a new device would, and finally applies the kept `op` rows. Rebuilding needs the network. After an upgrade that only adds action kinds, applying the kept partially decoded operations is enough.
 
 ## Blobs
 
@@ -218,7 +220,7 @@ Remote changes have no push channel, so discovery lists on these occasions: when
 
 ### Upload
 
-Operations commit locally at once; only uploads are batched. The sync engine cuts a segment from the own operations above `uploaded_seq` when any of these holds: no new operation for 3 seconds, the oldest unuploaded operation is 45 seconds old, the pending operations exceed 4 MiB, or the app goes to the background or the service is asked to stop. It first uploads every referenced blob that is missing remotely (checking with HEAD), then the segment, then records `uploaded_seq`. While offline, segments keep being cut and queue up for upload.
+Operations commit locally at once; only uploads are batched. The sync engine cuts a segment from the own operations above `uploaded_seq` when any of these holds: no new operation for 3 seconds, the oldest unuploaded operation is 45 seconds old, the pending operations exceed 4 MiB, or the app goes to the background or the service is asked to stop. It first uploads every referenced blob that is missing remotely (checking with HEAD), then the segment, then records `uploaded_seq` and deletes the uploaded operations from `op`. While offline, segments keep being cut and queue up for upload.
 
 ### Compaction (not in version 1 of the implementation)
 
