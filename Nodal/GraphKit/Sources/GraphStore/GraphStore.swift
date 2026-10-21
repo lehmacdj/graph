@@ -207,7 +207,11 @@ public actor GraphStore {
         at directory: URL, options: Options = Options(), readOnly: Bool = false
     ) async throws -> GraphStore {
         let store = try GraphStore(opening: directory, options: options, readOnly: readOnly)
-        if !readOnly { try await store.checkCopyMarker() }
+        do {
+            if !readOnly { try await store.checkCopyMarker() }
+        } catch GraphStoreError.ownOperationUnreadable {
+            // Readable all the same; every write checks again, and refuses.
+        }
         return store
     }
 
@@ -381,37 +385,42 @@ public actor GraphStore {
         try tables.setMeta("copy_marker", marker)
         if try tables.mode() == .synced {
             let uploaded = try tables.uploadedSeq()
-            let ops = try db.rows(
-                "SELECT bytes FROM op WHERE device = ? AND seq > ? ORDER BY seq",
-                [old, uploaded]
-            ).map { row -> GraphOperation in
-                guard case .v1(let op, _) = try decode(row.blob(0)) else {
-                    throw GraphStoreError.malformedOperation(
-                        "an own operation has an unknown format version")
+            var ops: [(op: GraphOperation, bytes: Data, fullyDecoded: Bool)] = []
+            for row in try db.rows(
+                "SELECT seq, bytes, fully_decoded FROM op WHERE device = ? AND seq > ? ORDER BY seq",
+                [old, uploaded])
+            {
+                let decoded: DecodedOperation
+                do {
+                    decoded = try GraphOperation.decode(
+                        row.blob(1), knownKinds: options.knownActionKinds)
+                } catch {
+                    throw GraphStoreError.ownOperationUnreadable(
+                        seq: row.uint(0), reason: error.message)
                 }
-                return op
+                switch decoded {
+                case .v1(let op, _):
+                    ops.append((op, row.blob(1), row.int(2) != 0))
+                case .unknownVersion(let version, _):
+                    throw GraphStoreError.ownOperationUnreadable(
+                        seq: row.uint(0), reason: "it uses format version \(version)")
+                }
             }
             let newSeq = Dictionary(
-                uniqueKeysWithValues: ops.enumerated().map { ($1.seq, UInt64($0 + 1)) })
+                uniqueKeysWithValues: ops.enumerated().map { ($1.op.seq, UInt64($0 + 1)) })
             func renumber(_ tag: ActionTag) -> ActionTag {
                 guard tag.device == old, let seq = newSeq[tag.seq] else { return tag }
                 return ActionTag(device: new, seq: seq, index: tag.index)
             }
             try db.run("DELETE FROM op WHERE device = ? AND seq > ?", [old, uploaded])
-            for op in ops {
-                let actions = op.actions.map { action -> GraphAction in
-                    switch action {
-                    case .removeEdge(let e, let removed):
-                        .removeEdge(e, removed: removed.map(renumber).sorted())
-                    case .removeNode(let n, let removed):
-                        .removeNode(n, removed: removed.map(renumber).sorted())
-                    default: action
-                    }
-                }
+            for (op, bytes, fullyDecoded) in ops {
                 let seq = newSeq[op.seq]!
                 let renumbered = GraphOperation(
-                    device: new, seq: seq, hlc: op.hlc, actions: actions)
-                try keepOp(renumbered, bytes: renumbered.encoded(), fullyDecoded: true)
+                    device: new, seq: seq, hlc: op.hlc, actions: op.actions)
+                try keepOp(
+                    renumbered,
+                    bytes: try Self.renumbered(bytes, op, device: new, seq: seq, tags: renumber),
+                    fullyDecoded: fullyDecoded)
                 for table in ["edge", "node", "tombstone"] {
                     try db.run(
                         "UPDATE \(table) SET device = ?, seq = ? WHERE device = ? AND seq = ?",
@@ -435,6 +444,31 @@ public actor GraphStore {
         }
         try tables.setMaintenance(maintenance)
         try refreshIdentity()
+    }
+
+    /// The encoding of an own operation renumbered as `seq` of `device`,
+    /// with the tags its removals list renumbered by `tags` (and sorted
+    /// again); every other entry, including keys this version does not
+    /// know in the operation and its actions, stays as it was.
+    static func renumbered(
+        _ bytes: Data, _ op: GraphOperation, device: DeviceID, seq: UInt64,
+        tags: (ActionTag) -> ActionTag
+    ) throws -> Data {
+        guard case .array(var actions)? = try CBOR.decode(bytes).entry(5) else {
+            throw GraphStoreError.malformedOperation("an own operation has no actions")
+        }
+        for (index, action) in op.actions.enumerated() {
+            switch action {
+            case .removeEdge(_, let removed), .removeNode(_, let removed):
+                actions[index] = actions[index].setting(
+                    4, .array(removed.map(tags).sorted().map(\.cbor)))
+            default:
+                break
+            }
+        }
+        return try CBOR.decode(bytes)
+            .setting(1, .bytes(device.bytes)).setting(2, .unsigned(seq))
+            .setting(5, .array(actions)).encoded()
     }
 
     // MARK: Reading

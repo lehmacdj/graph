@@ -39,6 +39,9 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     /// Another program gave the database a new device id while the engine
     /// worked under the old one.
     case identityChanged(from: DeviceID, to: DeviceID)
+    /// A copy must take a new device id, but one of its own operations not
+    /// yet uploaded can't be renumbered (a newer format, or invalid).
+    case ownOperationUnreadable(seq: UInt64, reason: String)
 
     public var description: String {
         switch self {
@@ -99,6 +102,11 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
             return "Another program gave this database a new device id (\(new.hex), "
                 + "replacing \(old.hex)) while the sync engine was working; it starts "
                 + "again under the new id"
+        case .ownOperationUnreadable(let seq, let reason):
+            return "This database is a copy of another one and must take a new device id "
+                + "before it is written to, but its own operation \(seq) can't be renumbered: "
+                + "\(reason); update the program to write to this graph "
+                + "(own-operation-unreadable)"
         }
     }
 

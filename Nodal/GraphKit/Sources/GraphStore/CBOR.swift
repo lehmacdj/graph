@@ -438,6 +438,32 @@ extension CBOR {
         if case .array(let v) = self { v } else { nil }
     }
     /// The entries of a map whose keys are all unsigned integers.
+    /// The value under an unsigned key of a map (of either kind).
+    public func entry(_ key: UInt64) -> CBOR? {
+        switch self {
+        case .map(let fields): fields[key]
+        case .otherMap(let entries): entries.first { $0.key == .unsigned(key) }?.value
+        default: nil
+        }
+    }
+
+    /// The map with the value under an unsigned key that it has replaced;
+    /// any other value is returned unchanged.
+    public func setting(_ key: UInt64, _ value: CBOR) -> CBOR {
+        switch self {
+        case .map(var fields):
+            if fields[key] != nil { fields[key] = value }
+            return .map(fields)
+        case .otherMap(var entries):
+            if let i = entries.firstIndex(where: { $0.key == .unsigned(key) }) {
+                entries[i].value = value
+            }
+            return .otherMap(entries)
+        default:
+            return self
+        }
+    }
+
     public var mapValue: [UInt64: CBOR]? {
         if case .map(let v) = self { v } else { nil }
     }

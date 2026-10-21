@@ -126,6 +126,90 @@ func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async t
 
     /// The check waits while maintenance is set, and the first write after it
     /// is clear checks; opening meanwhile neither fails nor writes.
+    /// Writes an own operation into `op` directly, as a newer writer would.
+    func insertOwnOperation(
+        _ store: GraphStore, seq: UInt64, _ value: CBOR, fullyDecoded: Bool
+    ) async throws {
+        try await store.sql(
+            """
+            INSERT INTO op (device, seq, hlc_wall, hlc_counter, bytes, fully_decoded)
+            VALUES (X'\(store.deviceID.hex)', \(seq), \(seq), 0, X'\(value.encoded().hexString)',
+              \(fullyDecoded ? 1 : 0));
+            INSERT OR REPLACE INTO meta (key, value) VALUES ('next_seq', \(seq + 1));
+            INSERT OR REPLACE INTO version_vector (device, seq)
+              VALUES (X'\(store.deviceID.hex)', \(seq));
+            """)
+    }
+
+    /// Renumbering rewrites only the device, the seq and the renumbered
+    /// tags: keys this version does not know stay, in the operation and in
+    /// its actions, and so does the stored `fully_decoded`.
+    @Test func renumberingKeepsUnknownData() async throws {
+        let dir = temporaryGraphDirectory()
+        let store = try await GraphStore.create(
+            at: dir, mode: .synced, options: options(ManualTime(), Self.machineA))
+        let old = store.deviceID
+        let n = CBOR.text(nid("n"))
+        try await insertOwnOperation(store, seq: 1, .map([
+            0: .unsigned(1), 1: .bytes(old.bytes), 2: .unsigned(1), 3: .unsigned(1),
+            4: .unsigned(0), 5: .array([.map([0: .unsigned(3), 1: n, 7: .text("extra")])]),
+            9: .text("newer field"),
+        ]), fullyDecoded: false)
+        try await insertOwnOperation(store, seq: 2, .map([
+            0: .unsigned(1), 1: .bytes(old.bytes), 2: .unsigned(2), 3: .unsigned(2),
+            4: .unsigned(0), 5: .array([.map([
+                0: .unsigned(4), 1: n,
+                4: .array([ActionTag(device: old, seq: 1, index: 0).cbor]),
+                8: .unsigned(8),
+            ])]),
+        ]), fullyDecoded: true)
+        let copy = try await GraphStore.open(at: dir, options: options(ManualTime(), Self.machineB))
+        let new = copy.deviceID
+        #expect(new != old)
+        let rows = try await copy.operations(device: new, after: 0)
+        #expect(rows.map(\.id.seq) == [1, 2])
+        #expect(try CBOR.decode(rows[0].bytes) == .map([
+            0: .unsigned(1), 1: .bytes(new.bytes), 2: .unsigned(1), 3: .unsigned(1),
+            4: .unsigned(0), 5: .array([.map([0: .unsigned(3), 1: n, 7: .text("extra")])]),
+            9: .text("newer field"),
+        ]))
+        #expect(try CBOR.decode(rows[1].bytes) == .map([
+            0: .unsigned(1), 1: .bytes(new.bytes), 2: .unsigned(2), 3: .unsigned(2),
+            4: .unsigned(0), 5: .array([.map([
+                0: .unsigned(4), 1: n,
+                4: .array([ActionTag(device: new, seq: 1, index: 0).cbor]),
+                8: .unsigned(8),
+            ])]),
+        ]))
+        #expect(try await copy.count("op", where: "fully_decoded = 0") == 1)
+        #expect(try await copy.count("op", where: "seq = 1 AND fully_decoded = 0") == 1)
+    }
+
+    /// An own operation in a format this version does not know can't be
+    /// renumbered: a copy holding one still opens and reads, and refuses to
+    /// write (with a readable message) until a newer version takes the new
+    /// identity. The CLI behaves the same.
+    @Test func aCopyWithANewerOwnOperationReadsButDoesNotWrite() async throws {
+        let dir = temporaryGraphDirectory()
+        let store = try await GraphStore.create(
+            at: dir, mode: .synced, options: options(ManualTime(), Self.machineA))
+        try await store.addNode(nid("kept"))
+        try await store.markUploaded(device: store.deviceID, through: 1)
+        try await insertOwnOperation(store, seq: 2, .map([
+            0: .unsigned(2), 1: .bytes(store.deviceID.bytes), 2: .unsigned(2),
+        ]), fullyDecoded: false)
+        let copy = try await GraphStore.open(at: dir, options: options(ManualTime(), Self.machineB))
+        #expect(copy.deviceID == store.deviceID)
+        #expect(try await copy.nodeExists(nid("kept")))
+        await #expect(throws: GraphStoreError.ownOperationUnreadable(
+            seq: 2, reason: "it uses format version 2")
+        ) {
+            try await copy.addNode(nid("refused"))
+        }
+        #expect(GraphStoreError.ownOperationUnreadable(seq: 2, reason: "it uses format version 2")
+            .description.contains("update"))
+    }
+
     @Test func theCheckWaitsForMaintenance() async throws {
         let time = ManualTime()
         let dir = temporaryGraphDirectory()
