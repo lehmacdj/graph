@@ -234,10 +234,18 @@ Each device has one copy of each graph's database, and every program on the devi
 |---|---|
 | `graph-syncd` (macOS) | engine; waits for the lock |
 | Nodal on iOS/iPadOS | engine, embedded, while the app runs |
-| Nodal on a Mac (`ProcessInfo.isiOSAppOnMac`) | client only; it never runs an engine, so it needs no credentials, and it reports when the service is not running |
+| Nodal on a Mac (Mac Catalyst build) | client only; it never runs an engine, and it reports when the service is not running |
 | CLI | client only; it has no credentials |
 
-The app on a Mac is sandboxed, so it gets access to the graph directory the way it gets a folder today: the user picks it once and the app keeps a security-scoped bookmark. On iOS the graph directory is in the app's own Application Support, never in iCloud Drive.
+The app on a Mac gets access to the graph directory the way it gets a folder today: the user picks it once and the app keeps a security-scoped bookmark.
+
+**Installing the service.** The service comes with the app, and can also be installed without it:
+
+- The Mac Catalyst build of Nodal embeds `graph-syncd` and its LaunchAgent plist (`Contents/Library/LaunchAgents/io.github.lehmacdj.graph-syncd.plist`) and registers it on launch with `SMAppService.agent(plistName:)`; macOS asks the user to allow it under Login Items. `SMAppService` is available on macOS and Mac Catalyst but not on iOS, which is why the Mac build is Catalyst rather than the iPad build running on the Mac. The iOS build does not contain the agent.
+- Standalone, `graph-syncd install` writes `~/Library/LaunchAgents/io.github.lehmacdj.graph-syncd.plist` pointing at its own executable and loads it with `launchctl bootstrap gui/<uid>`; `graph-syncd uninstall` reverses it.
+- Both use the launchd label `io.github.lehmacdj.graph-syncd`. The app does not register its embedded agent when the standalone plist exists; the engine lock keeps two running copies from both syncing one database regardless.
+
+The app, the embedded agent and the standalone agent are signed by the same team and share the R2 credentials through one Keychain access group. On iOS the graph directory is in the app's own Application Support, never in iCloud Drive.
 
 **Is the engine running?** A client tests the lock without blocking. If it can take the lock, no engine is running: it releases the lock at once, and a CLI in synced mode warns that its changes are not being uploaded and how many are pending (own operations above `uploaded_seq`). This check reads state that exists only while the engine runs, so it needs no heartbeat.
 
@@ -275,5 +283,5 @@ The sync service keeps its configuration outside the graph: a list of graph dire
 2. CLI: SQLite interpreter of `GraphMetadataEditing` and `GraphDataEditing` in local mode, backend selection, import from node files.
 3. CLI: synced mode (operation encoding, clock, op log, notification).
 4. Swift package `GraphKit`: BLAKE3, CBOR, store (schema, apply, materialize), object-storage client (SigV4) with an in-memory fake, sync engine, tests against the same vectors and against databases written by the CLI.
-5. `graph-syncd`: macOS launchd agent target in `Nodal.xcodeproj` using `GraphKit`.
+5. `graph-syncd`: macOS launchd agent target in `Nodal.xcodeproj` using `GraphKit`, with `install`/`uninstall`; then the Mac Catalyst destination for Nodal, embedding the agent and registering it with `SMAppService`.
 6. Nodal: a `GraphRepository` on the SQLite store with the embedded sync engine, including `insertEdge`, `deleteEdge` and `deleteNode`.
