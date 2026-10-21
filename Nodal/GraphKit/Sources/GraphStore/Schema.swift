@@ -46,7 +46,12 @@ enum Schema {
 
         CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 
-        CREATE TABLE blob_want (
+        """ + blobWant
+
+    /// `blob_want`, which local graphs created by the CLI do not have:
+    /// switching a graph to synced creates it if it is missing.
+    static let blobWant = """
+        CREATE TABLE IF NOT EXISTS blob_want (
           hash BLOB PRIMARY KEY,
           wanted_at INTEGER NOT NULL,
           pinned INTEGER NOT NULL,

@@ -522,6 +522,7 @@ public actor GraphStore {
     public func enableSync() throws {
         let changed: Set<String> = try transaction(.client) {
             guard try tables.mode() == .local else { throw GraphStoreError.alreadySynced }
+            try db.execute(Schema.blobWant)
             try tables.setMeta("mode", Mode.synced.rawValue)
             return try seedFromCurrentState()
         }
