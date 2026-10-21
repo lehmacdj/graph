@@ -99,8 +99,13 @@
 		03E36F3B2D46F32800496D7F /* FlowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E36F3A2D46F32600496D7F /* FlowLayout.swift */; };
 		03EB93042A62158E0014BBF8 /* ZoomableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03EB93032A62158E0014BBF8 /* ZoomableView.swift */; };
 		03F383893088A51D00DBCBA9 /* DependencyTrackingUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */; };
+		03F3838F3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */; };
 		03F3839030890000000000A4 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A2 /* SyncService */; };
 		03F3839030890000000000A5 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A3 /* GraphStore */; };
+		03F38390308900000000B1 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B2 /* GraphStore */; };
+		03F38390308900000000B3 /* GraphSync in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B4 /* GraphSync */; };
+		03F38390308900000000B5 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B6 /* SyncService */; };
+		03F383913088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -224,6 +229,8 @@
 		03F3837230889A4900DBCBA9 /* graph-syncd */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "graph-syncd"; sourceTree = BUILT_PRODUCTS_DIR; };
 		03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "graph-syncdTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyTrackingUpdates.swift; sourceTree = "<group>"; };
+		03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepository.swift; sourceTree = "<group>"; };
+		03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepositoryTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -239,6 +246,9 @@
 				03ABF77F2CD6CB0F00738F76 /* Algorithms in Frameworks */,
 				03A32F942A89684F00C6A30B /* AsyncButton in Frameworks */,
 				03ABF7812CD6CB0F00738F76 /* AsyncAlgorithms in Frameworks */,
+				03F38390308900000000B1 /* GraphStore in Frameworks */,
+				03F38390308900000000B3 /* GraphSync in Frameworks */,
+				03F38390308900000000B5 /* SyncService in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -388,6 +398,7 @@
 				034856AA2D40AB3500223C1A /* Tests.swift */,
 				031367F62713FCF400E69F83 /* LegacyTests.swift */,
 				031367F82713FCF400E69F83 /* Info.plist */,
+				03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */,
 			);
 			path = NodalTests;
 			sourceTree = "<group>";
@@ -496,6 +507,7 @@
 				03ABF7A12CD9C1D200738F76 /* FilesystemGraphRepository.swift */,
 				03ABF7912CD6D37100738F76 /* GraphRepository.swift */,
 				03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */,
+				03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */,
 			);
 			path = Repository;
 			sourceTree = "<group>";
@@ -547,6 +559,9 @@
 				03A32F932A89684F00C6A30B /* AsyncButton */,
 				03ABF77E2CD6CB0F00738F76 /* Algorithms */,
 				03ABF7802CD6CB0F00738F76 /* AsyncAlgorithms */,
+				03F38390308900000000B2 /* GraphStore */,
+				03F38390308900000000B4 /* GraphSync */,
+				03F38390308900000000B6 /* SyncService */,
 			);
 			productName = Nodal;
 			productReference = 031367DF2713FCF200E69F83 /* Nodal.app */;
@@ -781,6 +796,7 @@
 				031CE3F429DA8643001470BD /* Suspense.swift in Sources */,
 				0300B6CA2D27756000316337 /* GraphRepository+DataNeed.swift in Sources */,
 				03ABF7922CD6D37400738F76 /* GraphRepository.swift in Sources */,
+				03F3838F3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift in Sources */,
 				03ABF7A42CFC07D100738F76 /* URL+GraphPaths.swift in Sources */,
 				03A3AAA92D4DC80A00961792 /* AsyncSequence+mapFailure.swift in Sources */,
 				0310B0A62D473879003D9F28 /* Dictionary+Frequencies.swift in Sources */,
@@ -833,6 +849,7 @@
 				034856AB2D40AB7000223C1A /* Tests.swift in Sources */,
 				0341B1922EB8383000B22C42 /* GeometryTests.swift in Sources */,
 				0341B1A02EB8383000B22C50 /* ZoomableViewTests.swift in Sources */,
+				03F383913088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift in Sources */,
 				0341B1A32EB8500000B22C42 /* TransitionVMTests.swift in Sources */,
 				0341B1A12EB8500000B22C42 /* MockGraphRepository.swift in Sources */,
 				031367F72713FCF400E69F83 /* LegacyTests.swift in Sources */,
@@ -1391,6 +1408,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
 			productName = GraphStore;
+		};
+		03F38390308900000000B2 /* GraphStore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
+			productName = GraphStore;
+		};
+		03F38390308900000000B4 /* GraphSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
+			productName = GraphSync;
+		};
+		03F38390308900000000B6 /* SyncService */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
+			productName = SyncService;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -1,0 +1,275 @@
+//
+//  SQLiteGraphRepositoryTests.swift
+//  NodalTests
+//
+//  Created by Devin Lehmacher on 10/21/26.
+//
+
+@testable import Nodal
+import Foundation
+import GraphStore
+import GraphSync
+import Testing
+
+/// GraphStore has a `NID` of its own (text helpers); these tests mean the app's.
+private typealias NID = Nodal.NID
+
+/// Every store in these tests is on the same simulated machine, so a second store opened on a
+/// directory sees the same copy marker (as the CLI on a Mac does).
+private let testOptions = GraphStore.Options(machineID: { Data(repeating: 7, count: 16) })
+
+private func temporaryGraphDirectory(_ name: String = "graph") -> URL {
+    FileManager.default.temporaryDirectory
+        .appending(path: "SQLiteGraphRepositoryTests-\(UUID().uuidString)")
+        .appending(path: name)
+}
+
+private func makeRepository() async throws -> SQLiteGraphRepository {
+    let store = try await SQLiteGraphRepository.createGraph(at: temporaryGraphDirectory(), options: testOptions)
+    return await SQLiteGraphRepository(store: store)
+}
+
+private func edge(_ source: NID, _ label: String, _ sink: NID) -> GraphEdge {
+    GraphEdge(source: source.representation, label: label, sink: sink.representation)
+}
+
+struct TimedOut: Error, CustomStringConvertible {
+    let description: String
+}
+
+/// Records the values of an `updates(computeValue:)` sequence so a test can wait for one.
+private final class Recorder<T: Sendable>: Sendable {
+    private let stream: AsyncThrowingStream<T, any Error>
+    private let task: Task<Void, Never>
+
+    init(_ repository: SQLiteGraphRepository, computeValue: @escaping ComputeValueClosure<T>) async {
+        let (stream, continuation) = AsyncThrowingStream<T, any Error>.makeStream()
+        self.stream = stream
+        let updates = await repository.updates(computeValue: computeValue)
+        task = Task {
+            do {
+                for try await value in updates {
+                    continuation.yield(value)
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+    }
+
+    deinit {
+        task.cancel()
+    }
+
+    /// The next value (from now on) that satisfies `predicate`.
+    func value(
+        _ description: String,
+        timeout: Duration = .seconds(10),
+        where predicate: @escaping @Sendable (T) -> Bool
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T?.self) { [stream] group in
+            group.addTask {
+                for try await value in stream where predicate(value) {
+                    return value
+                }
+                return nil
+            }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                throw TimedOut(description: "timed out waiting for \(description)")
+            }
+            defer { group.cancelAll() }
+            guard let value = try await group.next() ?? nil else {
+                throw TimedOut(description: "updates ended while waiting for \(description)")
+            }
+            return value
+        }
+    }
+}
+
+private func outgoing(of nid: NID) -> ComputeValueClosure<[String: Set<NID>]> {
+    { dependencyManager in try dependencyManager.fetch(nid: nid, dataNeed: .dataNotNeeded).outgoing }
+}
+
+private func incoming(of nid: NID) -> ComputeValueClosure<[String: Set<NID>]> {
+    { dependencyManager in try dependencyManager.fetch(nid: nid, dataNeed: .dataNotNeeded).incoming }
+}
+
+private func data(of nid: NID, _ dataNeed: DataNeed) -> ComputeValueClosure<UntypedDataValue> {
+    { dependencyManager in try dependencyManager.fetch(nid: nid, untypedDataNeed: dataNeed).data }
+}
+
+@Test func newGraphsHaveTheSystemNodes() async throws {
+    let repository = try await makeRepository()
+    let tags = try await repository.store.incomingEdges(of: NID.tags.representation)
+    #expect(tags == [edge(NID.systemNode, "tags", NID.tags)])
+}
+
+@Test func updatesFollowWritesInThisProcess() async throws {
+    let repository = try await makeRepository()
+    let a = try await repository.createNewNode()
+    let b = try await repository.createNewNode()
+    let recorder = await Recorder(repository, computeValue: outgoing(of: a))
+    _ = try await recorder.value("no edges") { $0.isEmpty }
+
+    try await repository.insertEdge(from: a, to: b, via: "link")
+    _ = try await recorder.value("the inserted edge") { $0 == ["link": [b]] }
+
+    try await repository.deleteEdge(from: a, to: b, via: "link")
+    _ = try await recorder.value("no edges after deleting") { $0.isEmpty }
+}
+
+/// A second store on the same file is another connection, like the CLI's: its commits reach the
+/// repository through the change notification and `data_version`.
+@Test func updatesFollowWritesFromAnotherConnection() async throws {
+    let repository = try await makeRepository()
+    let a = try await repository.createNewNode()
+    let b = NID.random()
+    let recorder = await Recorder(repository, computeValue: incoming(of: b))
+    _ = try await recorder.value("no edges") { $0.isEmpty }
+
+    let other = try await GraphStore.open(at: repository.store.directory, options: testOptions)
+    try await other.insertEdge(edge(a, "from the CLI", b))
+    _ = try await recorder.value("the other connection's edge") { $0 == ["from the CLI": [a]] }
+
+    try await other.removeEdge(edge(a, "from the CLI", b))
+    _ = try await recorder.value("the removal by the other connection") { $0.isEmpty }
+}
+
+@Test func insertingAnEdgeKeepsItsEndpoints() async throws {
+    let repository = try await makeRepository()
+    let a = NID.random()
+    let b = NID.random()
+    try await repository.insertEdge(from: a, to: b, via: "x")
+    try await repository.deleteEdge(from: a, to: b, via: "x")
+    // like node files: the endpoints that the edge created stay when it is removed
+    #expect(try await repository.store.nodeExists(a.representation))
+    #expect(try await repository.store.nodeExists(b.representation))
+    #expect(try await repository.store.edges().contains(edge(a, "x", b)) == false)
+}
+
+@Test func deletingANodeRemovesItsEdgesAndData() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let node = try await repository.createNewNode()
+    let child = try await repository.createNewNode()
+    let parent = try await repository.createNewNode()
+    try await repository.insertEdge(from: node, to: child, via: "child")
+    try await repository.insertEdge(from: parent, to: node, via: "parent")
+    try await store.setData(Data("content".utf8), for: node.representation)
+
+    let childIncoming = await Recorder(repository, computeValue: incoming(of: child))
+    _ = try await childIncoming.value("the edge from the node") { $0 == ["child": [node]] }
+    let parentOutgoing = await Recorder(repository, computeValue: outgoing(of: parent))
+    _ = try await parentOutgoing.value("the edge to the node") { $0 == ["parent": [node]] }
+
+    try await repository.deleteNode(withId: node)
+
+    _ = try await childIncoming.value("no edge from the deleted node") { $0.isEmpty }
+    _ = try await parentOutgoing.value("no edge to the deleted node") { $0.isEmpty }
+    #expect(try await store.nodeExists(node.representation) == false)
+    #expect(try await store.data(of: node.representation) == nil)
+    #expect(try await store.nodeExists(child.representation))
+}
+
+@Test func localDataIsAvailableLocally() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let node = try await repository.createNewNode()
+    let availability = await Recorder(repository, computeValue: data(of: node, .needsAvailabilityOnly))
+    _ = try await availability.value("no data") {
+        if case .availabilityOnly(.noData) = $0 { true } else { false }
+    }
+
+    let content = Data("hello".utf8)
+    try await store.setData(content, for: node.representation)
+    let blobURL = store.blobs.url(for: BlobHash(of: content))
+    _ = try await availability.value("the data locally") {
+        if case .availabilityOnly(.availableLocally(blobURL)) = $0 { true } else { false }
+    }
+
+    let local = await Recorder(repository, computeValue: data(of: node, .wantDataIfLocal))
+    _ = try await local.value("the content") {
+        if case .dataIfLocal(.localData(let value)) = $0 { value.data == content && value.url == blobURL } else { false }
+    }
+
+    try await store.setData(nil, for: node.representation)
+    _ = try await local.value("no data after removing it") {
+        if case .dataIfLocal(.noData) = $0 { true } else { false }
+    }
+}
+
+/// Data whose blob was never downloaded is available remotely; needing it anyway wants the blob,
+/// and the engine (here a stand-in that holds the engine lock and serves wants) downloading it
+/// makes the data arrive.
+@Test func remoteDataIsFetchedThroughTheEngine() async throws {
+    let directory = temporaryGraphDirectory()
+    let store = try await SQLiteGraphRepository.createGraph(at: directory, options: testOptions)
+    try await store.enableSync()
+    let node = NID.random()
+    let content = Data("downloaded".utf8)
+    let hash = BlobHash(of: content)
+    try await store.setData(content, for: node.representation)
+    // as if the data had arrived from another device without its blob
+    try FileManager.default.removeItem(at: store.blobs.url(for: hash))
+    let repository = await SQLiteGraphRepository(store: store)
+
+    let local = await Recorder(repository, computeValue: data(of: node, .wantDataIfLocal))
+    let blobURL = store.blobs.url(for: hash)
+    _ = try await local.value("the data remotely") {
+        if case .dataIfLocal(.remoteDataExists(blobURL)) = $0 { true } else { false }
+    }
+    #expect(try await store.blobWant(hash) == nil, "only needing the data wants it")
+
+    let lock = try #require(try EngineLock.tryAcquire(graph: directory))
+    let engine = Task {
+        // the stand-in engine: serve wants until cancelled
+        while !Task.isCancelled {
+            for want in (try? await store.missingWantedBlobs()) ?? [] where want.hash == hash {
+                try? await store.storeDownloadedBlob(content, hash: hash)
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+    defer { engine.cancel() }
+
+    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
+    _ = try await needed.value("the downloaded content") {
+        if case .data(let value?) = $0 { value.data == content && value.url == blobURL } else { false }
+    }
+    _ = try await local.value("the data locally once downloaded") {
+        if case .dataIfLocal(.localData(let value)) = $0 { value.data == content } else { false }
+    }
+    _ = lock
+}
+
+/// The same through real sync engines: a second device of a graph gets the data's operation without
+/// the blob, and needing the data downloads it.
+@Test func remoteDataIsFetchedFromObjectStorage() async throws {
+    let remote = InMemoryObjectStore()
+    let first = try await SQLiteGraphRepository.createGraph(at: temporaryGraphDirectory("first"), options: testOptions)
+    try await first.enableSync()
+    let node = NID.random()
+    let content = Data("synced".utf8)
+    try await first.setData(content, for: node.representation)
+    let firstEngine = try #require(try await SyncEngine.startIfLockAvailable(store: first, remote: remote, prefix: "test"))
+    try await firstEngine.flush()
+
+    let second = try await GraphStore.create(
+        at: temporaryGraphDirectory("second"), mode: .synced, graphID: first.graphID, options: testOptions)
+    let repository = await SQLiteGraphRepository(store: second)
+    let local = await Recorder(repository, computeValue: data(of: node, .wantDataIfLocal))
+    let secondEngine = try #require(try await SyncEngine.startIfLockAvailable(store: second, remote: remote, prefix: "test"))
+    _ = try await local.value("the data remotely after downloading the operations") {
+        if case .dataIfLocal(.remoteDataExists) = $0 { true } else { false }
+    }
+
+    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
+    _ = try await needed.value("the content from object storage") {
+        if case .data(let value?) = $0 { value.data == content } else { false }
+    }
+
+    await secondEngine.stop()
+    await firstEngine.stop()
+}
