@@ -39,8 +39,13 @@ library
       DAL.Interpreters.GraphEditingSpec
       DAL.Interpreters.GraphMetadataEditing
       DAL.Interpreters.GraphMetadataEditingSpec
+      DAL.Interpreters.SQLiteGraphEditing
+      DAL.Interpreters.SQLiteGraphEditingSpec
       DAL.RawGraph
       DAL.Serialization
+      DAL.SQLite.Blobs
+      DAL.SQLite.Database
+      DAL.SQLite.Store
       Effect.Input
       Effect.IOWrapper.DisplayImage
       Effect.IOWrapper.Echo
@@ -241,13 +246,16 @@ library
     , base-orphans
     , base64
     , base64-bytestring
+    , blake3
     , bytestring
     , classy-prelude
     , comonad
     , conduit
     , constraints
     , containers
+    , crypton
     , deepseq
+    , direct-sqlite
     , directory
     , directory-tree
     , effectful
@@ -272,6 +280,7 @@ library
     , lens
     , lens-regex-pcre
     , megaparsec
+    , memory
     , modern-uri
     , mono-traversable
     , mtl
@@ -397,13 +406,16 @@ executable ge
     , base-orphans
     , base64
     , base64-bytestring
+    , blake3
     , bytestring
     , classy-prelude
     , comonad
     , conduit
     , constraints
     , containers
+    , crypton
     , deepseq
+    , direct-sqlite
     , directory
     , directory-tree
     , effectful
@@ -429,6 +441,7 @@ executable ge
     , lens
     , lens-regex-pcre
     , megaparsec
+    , memory
     , modern-uri
     , mono-traversable
     , mtl
@@ -548,13 +561,16 @@ test-suite graph-test
     , base-orphans
     , base64
     , base64-bytestring
+    , blake3
     , bytestring
     , classy-prelude
     , comonad
     , conduit
     , constraints
     , containers
+    , crypton
     , deepseq
+    , direct-sqlite
     , directory
     , directory-tree
     , effectful
@@ -580,6 +596,7 @@ test-suite graph-test
     , lens
     , lens-regex-pcre
     , megaparsec
+    , memory
     , modern-uri
     , mono-traversable
     , mtl

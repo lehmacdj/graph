@@ -27,13 +27,16 @@ dependencies:
 - base-orphans
 - base64
 - base64-bytestring
+- blake3
 - bytestring
 - classy-prelude
 - comonad
 - conduit
 - constraints
 - containers
+- crypton
 - deepseq
+- direct-sqlite
 - directory
 - directory-tree
 - exceptions
@@ -56,6 +59,7 @@ dependencies:
 - lens-regex-pcre
 - modern-uri
 - megaparsec
+- memory
 - mono-traversable
 - mtl
 - optparse-applicative

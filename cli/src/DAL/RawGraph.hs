@@ -4,17 +4,24 @@ module DAL.RawGraph where
 
 import Control.Concurrent (forkIO, myThreadId, threadDelay)
 import Control.Exception qualified as E
+import DAL.SQLite.Database (SQLiteGraph)
 import Effectful.Dispatch.Static (unsafeEff_)
 import MyPrelude
 import System.Posix.Files (fileID, fileSize, getFileStatus, modificationTimeHiRes)
 import Utils.Testing.External
 
 -- | Effect for the graph as files: the filepath of the graph, useful for
--- doing low level operations together with Graph.Serialize* modules, and
--- what is kept of the changes that the program makes to those files.
+-- doing low level operations together with Graph.Serialize* modules, what
+-- stores the graph there, and what is kept of the changes that the program
+-- makes to those files.
 data RawGraph :: Effect where
   GetGraphFilePath :: RawGraph m FilePath
+  GetGraphStore :: RawGraph m GraphStore
   GetGraphWrites :: RawGraph m GraphWrites
+
+-- | What stores a graph (docs/storage-sync.md): a directory of node files,
+-- or a SQLite database (and its blobs), which is open.
+data GraphStore = NodeFiles | SQLiteStore SQLiteGraph
 
 -- | What is kept of the changes that a program makes to the files of a
 -- graph, where it makes them:
@@ -141,14 +148,15 @@ runRawGraphWithPath :: FilePath -> Eff (RawGraph : r) a -> Eff r a
 runRawGraphWithPath p action = do
   -- a record of its own, which needs no IOE of whoever runs this
   writes <- unsafeEff_ newGraphWrites
-  runRawGraphWith (pure p) writes action
+  runRawGraphWith (pure p) NodeFiles writes action
 
--- | Interpret 'RawGraph' given how the path is found and the record of the
--- changes.
+-- | Interpret 'RawGraph' given how the path is found, what stores the graph
+-- and the record of the changes.
 runRawGraphWith ::
-  Eff r FilePath -> GraphWrites -> Eff (RawGraph : r) a -> Eff r a
-runRawGraphWith path writes = interpret \_ -> \case
+  Eff r FilePath -> GraphStore -> GraphWrites -> Eff (RawGraph : r) a -> Eff r a
+runRawGraphWith path store writes = interpret \_ -> \case
   GetGraphFilePath -> path
+  GetGraphStore -> pure store
   GetGraphWrites -> pure writes
 
 spec_graphWrites :: Spec

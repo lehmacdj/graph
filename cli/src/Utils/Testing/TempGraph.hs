@@ -5,9 +5,11 @@
 module Utils.Testing.TempGraph
   ( withTempGraph,
     withEmptyTempGraph,
+    withEmptySQLiteGraph,
   )
 where
 
+import DAL.SQLite.Database (createSQLiteGraph)
 import DAL.Serialization (initializeGraph)
 import MyPrelude
 import System.Directory (copyFile)
@@ -39,3 +41,12 @@ withTempGraph m_template action = do
 
 withEmptyTempGraph :: (FilePath -> IO a) -> IO a
 withEmptyTempGraph = withTempGraph Nothing
+
+-- | Runs an action with the directory of a new SQLite graph in local mode
+-- (docs/storage-sync.md)
+withEmptySQLiteGraph :: (FilePath -> IO a) -> IO a
+withEmptySQLiteGraph action =
+  withSystemTempDirectory "test-sqlite" \tmpDir -> do
+    let dir = tmpDir </> "graph"
+    createSQLiteGraph dir
+    action dir

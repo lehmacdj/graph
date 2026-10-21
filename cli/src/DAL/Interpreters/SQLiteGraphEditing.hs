@@ -1,0 +1,75 @@
+-- | The interpreters of 'GraphEditing' that keep the graph in a SQLite
+-- graph's database (docs/storage-sync.md), in local mode.
+module DAL.Interpreters.SQLiteGraphEditing
+  ( runGraphEditingSQLite,
+    runScopedGraphEditingSQLite,
+    readingSQLiteGraph,
+  )
+where
+
+import DAL.RawGraph
+import DAL.SQLite.Database
+import DAL.SQLite.Store qualified as Store
+import Effectful.Provider.List
+import Error.UserError
+import Graph.Dualizeable
+import Graph.GraphDataEditing
+import Graph.GraphEditing
+import Graph.GraphMetadataEditing
+import MyPrelude
+
+-- | Run the action as one transaction of the database: what it changes is
+-- committed when it returns, and nothing if it fails. What it reads is the
+-- graph as the transaction has changed it so far. A node's data is deleted
+-- with the node.
+runGraphEditingSQLite ::
+  (Members [RawGraph, IOE, Error UserError] r) =>
+  SQLiteGraph ->
+  Eff (GraphMetadataEditing : GraphDataEditing : r) a ->
+  Eff r a
+runGraphEditingSQLite g action = do
+  writes <- getGraphWrites
+  (`catch` (throwError . databaseFailure)) $
+    withTransaction g (changingGraphFile writes) \tx ->
+      action
+        & interpret
+          ( \_ -> \case
+              GetNodeMetadata nid -> db (Store.nodeMetadata tx nid)
+              TouchNode nid -> db (Store.touchNode tx nid)
+              DeleteNode nid -> db (Store.deleteNode tx nid)
+              InsertEdge e -> db (Store.insertEdge tx e)
+              DeleteEdge e -> db (Store.deleteEdge tx e)
+              ListNodes -> db (Store.allNodes tx)
+          )
+        & interpret
+          ( \_ -> \case
+              GetRawData nid -> db (Store.nodeData tx nid)
+              WriteRawData nid d -> db (Store.setNodeData tx nid (Just d))
+              DeleteRawData nid -> db (Store.setNodeData tx nid Nothing)
+              -- vi edits a copy of the data, which it then sets
+              -- through this effect
+              EditingDataOutside _ -> pure ()
+              PendingDataChanges ->
+                db $
+                  pendingActions tx
+                    <&> \actions -> setFromList [n | SetData n _ <- actions]
+          )
+  where
+    db :: (Members [IOE, Error UserError] es) => IO a -> Eff es a
+    db = catchingDatabaseErrors
+
+-- | Every 'provideList_' is its own transaction, viewing the graph dualized
+-- while 'Dualizeable' says so.
+runScopedGraphEditingSQLite ::
+  (Members [RawGraph, IOE, Error UserError, Dualizeable] r) =>
+  SQLiteGraph ->
+  Eff (ProviderList_ GraphEditing () : r) a ->
+  Eff r a
+runScopedGraphEditingSQLite g =
+  runProviderList_ \() ->
+    runGraphEditingSQLite g . dualizingGraphMetadataEditing @Text
+
+-- | Read the graph in one transaction, outside of the effects: for what
+-- reads it in bulk (completion, the dump of the tests).
+readingSQLiteGraph :: SQLiteGraph -> (Transaction -> IO a) -> IO a
+readingSQLiteGraph g = withTransaction g id

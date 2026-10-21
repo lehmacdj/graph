@@ -1,0 +1,262 @@
+-- | The graph as a SQLite graph's tables hold it (docs/storage-sync.md),
+-- read and changed in a transaction.
+--
+-- Edges and nodes are live tags: an edge is there while it has one, and a
+-- node is there if it is the origin, has one, or is an endpoint of an edge.
+-- Every change is an action of the transaction's operation
+-- ('recordAction'), and one that would change nothing is not made: adding
+-- an edge that is there, a node that is there, or the data that a node has.
+module DAL.SQLite.Store
+  ( nodeExists,
+    nodeMetadata,
+    allNodes,
+    touchNode,
+    deleteNode,
+    insertEdge,
+    deleteEdge,
+    nodeData,
+    setNodeData,
+    nodesWithPrefix,
+    allEdges,
+  )
+where
+
+import DAL.SQLite.Blobs
+import DAL.SQLite.Database
+import Error.UserError
+import Models.Connect
+import Models.Edge
+import Models.NID
+import Models.Node
+import MyPrelude
+import Utils.Base62 (isBase62Char)
+
+conn :: Transaction -> Connection
+conn tx = tx.graph.connection
+
+-- | A node id as the database holds it
+toNID :: Text -> IO NID
+toNID t
+  | length t == nidDigits && all isBase62Char t = pure (unsafeNID t)
+  | otherwise =
+      throwIO . invalidDatabase $ "it has an invalid node id " <> tshow t
+
+nidText :: NID -> Text
+nidText = nidRepresentation
+
+-- | The column of a row that holds a node id
+nidValue :: NID -> SQLData
+nidValue = SQLText . nidText
+
+toEdge :: [SQLData] -> IO (Edge Text)
+toEdge = \case
+  [SQLText s, SQLText l, SQLText o] -> Edge <$> toNID s <*> pure l <*> toNID o
+  other -> unexpected other
+
+edgeRow :: Edge Text -> [SQLData]
+edgeRow e = [nidValue e.source, SQLText e.transition, nidValue e.sink]
+
+-- | A connection: a node id and a label
+toConnect :: [SQLData] -> IO (Connect Text)
+toConnect = \case
+  [SQLText l, SQLText n] -> Connect l <$> toNID n
+  other -> unexpected other
+
+toNIDValue :: [SQLData] -> IO NID
+toNIDValue = \case
+  [SQLText n] -> toNID n
+  other -> unexpected other
+
+isTrue :: [[SQLData]] -> Bool
+isTrue = (== [[SQLInteger 1]])
+
+unexpected :: [SQLData] -> IO a
+unexpected row = throwIO . invalidDatabase $ "it has an invalid row " <> tshow row
+
+nodeExists :: Transaction -> NID -> IO Bool
+nodeExists tx nid
+  | nid == nilNID = pure True
+  | otherwise =
+      isTrue
+        <$> query
+          (conn tx)
+          "SELECT EXISTS (SELECT 1 FROM node WHERE n = ?1)\
+          \ OR EXISTS (SELECT 1 FROM edge WHERE s = ?1)\
+          \ OR EXISTS (SELECT 1 FROM edge WHERE o = ?1)"
+          [nidValue nid]
+
+-- | The node with its edges, if it is there
+nodeMetadata :: Transaction -> NID -> IO (Maybe (Node Text ()))
+nodeMetadata tx nid = do
+  outgoing <-
+    query (conn tx) "SELECT DISTINCT l, o FROM edge WHERE s = ?" [nidValue nid]
+      >>= traverse toConnect
+  -- through the index on (o, l, s)
+  incoming <-
+    query (conn tx) "SELECT DISTINCT l, s FROM edge WHERE o = ?" [nidValue nid]
+      >>= traverse toConnect
+  exists <-
+    if null outgoing && null incoming then nodeExists tx nid else pure True
+  pure $
+    justIfTrue exists $
+      Node nid (setFromList incoming) (setFromList outgoing) ()
+
+allNodes :: Transaction -> IO (Set NID)
+allNodes tx =
+  query
+    (conn tx)
+    "SELECT n FROM node UNION SELECT s FROM edge UNION SELECT o FROM edge"
+    []
+    >>= fmap (insertSet nilNID . setFromList) . traverse toNIDValue
+
+-- | Every edge of the graph
+allEdges :: Transaction -> IO (Set (Edge Text))
+allEdges tx =
+  query (conn tx) "SELECT DISTINCT s, l, o FROM edge" []
+    >>= fmap setFromList . traverse toEdge
+
+-- | The nodes whose id starts with these base 62 digits
+nodesWithPrefix :: Transaction -> Text -> IO [NID]
+nodesWithPrefix tx prefix
+  | not (all isBase62Char prefix) = pure []
+  | otherwise = do
+      found <-
+        query
+          (conn tx)
+          "SELECT n FROM node WHERE n GLOB ?1\
+          \ UNION SELECT s FROM edge WHERE s GLOB ?1\
+          \ UNION SELECT o FROM edge WHERE o GLOB ?1"
+          [SQLText (prefix <> "*")]
+          >>= traverse toNIDValue
+      pure . toList . asSet . setFromList $
+        [nilNID | prefix `isPrefixOf` nidText nilNID] <> found
+
+-- | Add the node unless it is there
+touchNode :: Transaction -> NID -> IO ()
+touchNode tx nid = unlessM (nodeExists tx nid) do
+  (tag, _) <- recordAction tx (AddNode nid)
+  execute (conn tx) "INSERT INTO node (device, seq, idx, n) VALUES (?, ?, ?, ?)" $
+    tagValues tag <> [nidValue nid]
+
+-- | Add the edge unless it is there. Its endpoints are added first if they
+-- aren't there, so that they stay when the edge is removed, as the nodes
+-- of node files do.
+insertEdge :: Transaction -> Edge Text -> IO ()
+insertEdge tx e = do
+  there <-
+    isTrue
+      <$> query
+        (conn tx)
+        "SELECT EXISTS (SELECT 1 FROM edge WHERE s = ? AND l = ? AND o = ?)"
+        (edgeRow e)
+  unless there do
+    touchNode tx e.source
+    touchNode tx e.sink
+    (tag, _) <- recordAction tx (AddEdge e)
+    execute
+      (conn tx)
+      "INSERT INTO edge (device, seq, idx, s, l, o) VALUES (?, ?, ?, ?, ?, ?)"
+      (tagValues tag <> edgeRow e)
+
+-- | Remove the edge: all of its tags, which are kept as tombstones
+deleteEdge :: Transaction -> Edge Text -> IO ()
+deleteEdge tx e = do
+  tags <-
+    query
+      (conn tx)
+      "SELECT device, seq, idx FROM edge WHERE s = ? AND l = ? AND o = ?"
+      (edgeRow e)
+      >>= traverse tagFromValues
+  unless (null tags) do
+    _ <- recordAction tx (RemoveEdge e tags)
+    execute (conn tx) "DELETE FROM edge WHERE s = ? AND l = ? AND o = ?" (edgeRow e)
+    tombstones tx tags
+
+tombstones :: Transaction -> [Tag] -> IO ()
+tombstones tx =
+  traverse_ $
+    execute
+      (conn tx)
+      "INSERT OR IGNORE INTO tombstone (device, seq, idx) VALUES (?, ?, ?)"
+      . tagValues
+
+-- | Remove the node: its edges, its tags and its data
+deleteNode :: Transaction -> NID -> IO ()
+deleteNode tx nid = do
+  incident <-
+    query
+      (conn tx)
+      "SELECT s, l, o FROM edge WHERE s = ?1 UNION SELECT s, l, o FROM edge WHERE o = ?1"
+      [nidValue nid]
+  traverse_ (deleteEdge tx <=< toEdge) incident
+  tags <-
+    query (conn tx) "SELECT device, seq, idx FROM node WHERE n = ?" [nidValue nid]
+      >>= traverse tagFromValues
+  unless (null tags) do
+    _ <- recordAction tx (RemoveNode nid tags)
+    execute (conn tx) "DELETE FROM node WHERE n = ?" [nidValue nid]
+    tombstones tx tags
+  setNodeData tx nid Nothing
+
+-- | The hash and the size of the node's data, if it has data
+storedData :: Transaction -> NID -> IO (Maybe (BlobHash, Int64))
+storedData tx nid =
+  query
+    (conn tx)
+    "SELECT hash, size FROM data WHERE n = ? AND hash IS NOT NULL"
+    [nidValue nid]
+    >>= \case
+      [[SQLBlob digest, SQLInteger size]] -> pure (Just (digest, size))
+      [] -> pure Nothing
+      other -> unexpected (concat other)
+
+-- | The node's data, if it has data. Fails if its blob is not on this
+-- device.
+nodeData :: Transaction -> NID -> IO (Maybe ByteString)
+nodeData tx nid =
+  storedData tx nid >>= traverse \(digest, _) -> do
+    content <-
+      pendingBlob tx digest >>= \case
+        Just content -> pure (Just content)
+        Nothing -> readBlob tx.graph.directory digest
+    content `onNothing` throwIO (blobNotOnDevice nid digest)
+
+blobNotOnDevice :: NID -> BlobHash -> UserError
+blobNotOnDevice nid digest =
+  OtherError $
+    "the data of "
+      <> tshow nid
+      <> " is not on this device (blob-not-downloaded "
+      <> hashHex digest
+      <> ")"
+
+-- | Set the node's data, or remove it, unless that is what it has
+setNodeData :: Transaction -> NID -> Maybe ByteString -> IO ()
+setNodeData tx nid new = do
+  old <- storedData tx nid
+  case new of
+    Nothing -> when (isJust old) (setRow Nothing)
+    Just content -> do
+      let digest = blobHash content
+      unless (fmap fst old == Just digest) do
+        if tx.graph.dryRun
+          then keepPendingBlob tx digest content
+          else void (writeBlob tx.graph.directory content)
+        setRow (Just (digest, fromIntegral (length content)))
+  where
+    setRow value = do
+      (Tag device _ position, Hlc wall counter) <-
+        recordAction tx (SetData nid value)
+      execute
+        (conn tx)
+        "INSERT OR REPLACE INTO data\
+        \ (n, hash, size, hlc_wall, hlc_counter, device, idx)\
+        \ VALUES (?, ?, ?, ?, ?, ?, ?)"
+        [ nidValue nid,
+          maybe SQLNull (SQLBlob . fst) value,
+          maybe SQLNull (SQLInteger . snd) value,
+          SQLInteger wall,
+          SQLInteger counter,
+          SQLBlob device,
+          SQLInteger position
+        ]

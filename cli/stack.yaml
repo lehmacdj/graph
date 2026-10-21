@@ -44,6 +44,12 @@ extra-deps:
 - ./haskeline
 - inline-c-objc-0.1.0.0
 - ixset-typed-0.5.1.1
+# BLAKE3 for the content-addressed blobs of SQLite graphs, which the
+# snapshot lacks; given by its URL because Hackage answered 503 for the short
+# URL that Stack asks for. Its x86 assembly is turned off below.
+- url: https://hackage.haskell.org/package/blake3-0.3/blake3-0.3.tar.gz
+  sha256: 9a6a7f52cedf81d58f3797f70432577cd1946cdf697d56f103bc6349da3a158a
+  size: 98167
 # Submodule of github.com/lehmacdj/prettyprinter, branch master
 - ./prettyprinter/prettyprinter-ansi-terminal
 # allow dependencies to be filled with newer things
@@ -51,6 +57,14 @@ allow-newer: true
 
 # Override default flag values for local packages and extra-deps
 # flags: {}
+flags:
+  # the x86 implementations, which don't build on arm64; the portable C one
+  # is used everywhere instead
+  blake3:
+    avx512: false
+    avx2: false
+    sse41: false
+    sse2: false
 
 ghc-options:
   # make builds fast for development purposes

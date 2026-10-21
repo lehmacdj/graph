@@ -1,0 +1,343 @@
+module DAL.Interpreters.SQLiteGraphEditingSpec where
+
+import Control.Concurrent (threadDelay)
+import DAL.Interpreters.SQLiteGraphEditing
+import DAL.RawGraph
+import DAL.SQLite.Database
+import DAL.SQLite.Store qualified as Store
+import Data.Map.Strict qualified as Map
+import Effectful.State.Dynamic
+import Error.UserError
+import Graph.GraphDataEditing
+import Graph.GraphMetadataEditing
+import Models.Connect
+import Models.Edge
+import Models.Graph (Graph, Graph' (..), emptyGraph, insertNode)
+import Models.NID
+import Models.Node
+import MyPrelude
+import Utils.Testing
+import Utils.Testing.TempGraph
+
+n1, n2, n3 :: NID
+n1 = smallNID 1
+n2 = smallNID 2
+n3 = smallNID 3
+
+type OnSQLite =
+  [GraphMetadataEditing, GraphDataEditing, RawGraph, Error UserError, IOE]
+
+-- | Run an action as one transaction of the graph
+runOnSQLiteEither :: SQLiteGraph -> Eff OnSQLite a -> IO (Either UserError a)
+runOnSQLiteEither g action = do
+  writes <- newGraphWrites
+  runEff
+    . runErrorNoCallStack @UserError
+    . runRawGraphWith (pure g.directory) (SQLiteStore g) writes
+    $ runGraphEditingSQLite g action
+
+runOnSQLite :: SQLiteGraph -> Eff OnSQLite a -> IO a
+runOnSQLite g = runOnSQLiteEither g >=> either (fail . show) pure
+
+-- | Run an action with a new SQLite graph open
+withGraph :: (SQLiteGraph -> IO a) -> IO a
+withGraph action = withEmptySQLiteGraph \dir -> withSQLiteGraph False dir action
+
+-- | Every node of the graph with its edges and its data, as the effects
+-- read them
+type GraphState = Map NID (Set (Connect Text), Set (Connect Text), Maybe ByteString)
+
+graphState :: (Members [GraphMetadataEditing, GraphDataEditing] es) => Eff es GraphState
+graphState = do
+  nids <- listNodes @Text
+  mapFromList <$> for (toList nids) \nid -> do
+    n <- getNodeMetadata @Text nid
+    d <- getRawData nid
+    pure (nid, (maybe mempty (.incoming) n, maybe mempty (.outgoing) n, d))
+
+-- | The next sequence number of the database's device
+nextSeq :: SQLiteGraph -> IO [[SQLData]]
+nextSeq g = query g.connection "SELECT value FROM meta WHERE key = 'next_seq'" []
+
+rowCount :: SQLiteGraph -> Text -> IO [[SQLData]]
+rowCount g table = query g.connection ("SELECT count(*) FROM " <> table) []
+
+-- * Against the graph in memory
+
+-- | A step of a random change to a graph, on a few nodes (0 is the origin,
+-- which is never deleted) and labels
+data Step
+  = Touch Int
+  | Delete Int
+  | Insert Int Text Int
+  | Remove Int Text Int
+  | -- | of a node that is there
+    Write Int ByteString
+  | -- | of a node that is there
+    DeleteData Int
+  | Read Int
+  deriving stock (Eq, Show)
+
+genStep :: Gen Step
+genStep =
+  frequency
+    [ (2, Touch <$> nodeNumber),
+      (2, Delete <$> choose (1, 5)),
+      (5, Insert <$> nodeNumber <*> label <*> nodeNumber),
+      (3, Remove <$> nodeNumber <*> label <*> nodeNumber),
+      (2, Write <$> nodeNumber <*> elements ["", "x", "hello", "\0\255"]),
+      (1, DeleteData <$> nodeNumber),
+      (2, Read <$> nodeNumber)
+    ]
+  where
+    nodeNumber = choose (0, 5)
+    label = elements ["a", "b", "a b"]
+
+-- | Run a step; what it read
+runStep :: (Members [GraphMetadataEditing, GraphDataEditing] es) => Step -> Eff es [Maybe (Node Text ())]
+runStep = \case
+  Touch n -> touchNode @Text (smallNID n) $> []
+  Delete n -> deleteNode @Text (smallNID n) $> []
+  Insert a l b -> insertEdge (Edge (smallNID a) l (smallNID b)) $> []
+  Remove a l b -> deleteEdge (Edge (smallNID a) l (smallNID b)) $> []
+  Write n d -> ifThere n (writeRawData (smallNID n) d) $> []
+  DeleteData n -> ifThere n (deleteRawData (smallNID n)) $> []
+  Read n -> pure <$> getNodeMetadata @Text (smallNID n)
+  where
+    ifThere n = whenM (isJust <$> getNodeMetadata @Text (smallNID n))
+
+-- | The metadata of a graph with data, as 'runInMemoryGraphMetadataEditing'
+-- keeps it: a node that it adds has no data, and one that it deletes has
+-- none left.
+metadataOfGraphWithData ::
+  (State (Graph Text (Maybe ByteString)) :> r) =>
+  Eff (State (Graph Text ()) : r) a ->
+  Eff r a
+metadataOfGraphWithData = interpret \env -> \case
+  Get -> gets @(Graph Text (Maybe ByteString)) withoutData
+  Put g -> modify (withDataOf g)
+  State f -> state \old ->
+    let (a, g) = f (withoutData old) in (a, withDataOf g old)
+  StateM f -> localSeqUnlift env \unlift -> do
+    old <- get
+    (a, g) <- unlift (f (withoutData old))
+    put (withDataOf g old)
+    pure a
+  where
+    withoutData :: Graph Text (Maybe ByteString) -> Graph Text ()
+    withoutData = fmap (const ())
+    withDataOf :: Graph Text () -> Graph Text (Maybe ByteString) -> Graph Text (Maybe ByteString)
+    withDataOf g old =
+      Graph $
+        Map.mapWithKey
+          (\nid n -> n $> join (old ^? #nodeMap . ix nid . #augmentation))
+          g.nodeMap
+
+-- | The steps run in memory: what they read, and the graph that they leave
+inMemory :: [Step] -> ([[Maybe (Node Text ())]], GraphState)
+inMemory steps =
+  runPureEff
+    . evalStateLocal (insertNode (emptyNode nilNID) emptyGraph :: Graph Text (Maybe ByteString))
+    . runInMemoryGraphDataEditing @Text
+    . metadataOfGraphWithData
+    . runInMemoryGraphMetadataEditing @Text
+    $ inject run'
+  where
+    run' :: Eff '[GraphMetadataEditing, GraphDataEditing] ([[Maybe (Node Text ())]], GraphState)
+    run' = (,) <$> traverse runStep steps <*> graphState
+
+test_againstInMemory :: TestTree
+test_againstInMemory =
+  testGroup
+    "the SQLite interpreter and the one in memory"
+    [ testProperty "read and leave the same graph, in one transaction" $
+        forAll (listOf genStep) \steps -> ioProperty do
+          result <- withGraph \g ->
+            runOnSQLite g ((,) <$> traverse runStep steps <*> graphState)
+          pure (result === inMemory steps),
+      testProperty "read and leave the same graph, in several" $
+        forAll (listOf (listOf genStep)) \transactions -> ioProperty do
+          result <- withGraph \g -> do
+            reads <- for transactions (runOnSQLite g . traverse runStep)
+            (concat reads,) <$> runOnSQLite g graphState
+          pure (result === inMemory (concat transactions))
+    ]
+
+-- * Transactions
+
+spec_runGraphEditingSQLite :: Spec
+spec_runGraphEditingSQLite = do
+  it "has only the origin in a new graph" $ withGraph \g ->
+    runOnSQLite g graphState
+      `shouldReturn` singletonMap nilNID (mempty, mempty, Nothing)
+  it "writes metadata and data when the action finishes" $ withGraph \g -> do
+    runOnSQLite g do
+      insertEdge @Text (Edge n1 "x" n2)
+      writeRawData n2 "hello"
+    result <- runOnSQLite g $ (,) <$> getNodeMetadata @Text n1 <*> getRawData n2
+    fmap (.outgoing) (fst result) `shouldBe` Just (singletonSet (Connect "x" n2))
+    snd result `shouldBe` Just "hello"
+  it "reads its own writes" $ withGraph \g -> do
+    result <- runOnSQLite g do
+      insertEdge @Text (Edge n1 "x" n2)
+      writeRawData n2 "pending"
+      (,) <$> getRawData n2 <*> listNodes @Text
+    result `shouldBe` (Just "pending", setFromList [nilNID, n1, n2])
+  it "keeps the nodes of an edge that is removed, as node files do" $ withGraph \g -> do
+    runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+    runOnSQLite g (deleteEdge @Text (Edge n1 "x" n2))
+    runOnSQLite g (listNodes @Text) `shouldReturn` setFromList [nilNID, n1, n2]
+  it "deletes a node's edges, data and tags with it" $ withGraph \g -> do
+    runOnSQLite g do
+      insertEdge @Text (Edge n1 "x" n2)
+      insertEdge @Text (Edge n2 "y" n2)
+      insertEdge @Text (Edge n3 "z" n2)
+      writeRawData n2 "data"
+    runOnSQLite g (deleteNode @Text n2)
+    runOnSQLite g graphState
+      `shouldReturn` mapFromList
+        [ (nilNID, (mempty, mempty, Nothing)),
+          (n1, (mempty, mempty, Nothing)),
+          (n3, (mempty, mempty, Nothing))
+        ]
+    -- what was removed is kept as tombstones: three edges and a node
+    rowCount g "tombstone" `shouldReturn` [[SQLInteger 4]]
+  it "changes nothing when the action fails" $ withGraph \g -> do
+    runOnSQLite g do
+      insertEdge @Text (Edge n1 "x" n2)
+      writeRawData n1 "before"
+    before <- runOnSQLite g graphState
+    seqBefore <- nextSeq g
+    result <- runOnSQLiteEither g do
+      insertEdge @Text (Edge n2 "y" n3)
+      writeRawData n1 "after"
+      deleteNode @Text n2
+      throwText "failed part way"
+    left show (void result) `shouldBe` Left "failed part way"
+    runOnSQLite g graphState `shouldReturn` before
+    nextSeq g `shouldReturn` seqBefore
+  it "takes the next sequence number for a change, and none for a read" $ withGraph \g -> do
+    nextSeq g `shouldReturn` [[SQLInteger 1]]
+    runOnSQLite g (insertEdge @Text (Edge n1 "x" n2) >> insertEdge @Text (Edge n2 "x" n1))
+    nextSeq g `shouldReturn` [[SQLInteger 2]]
+    _ <- runOnSQLite g graphState
+    nextSeq g `shouldReturn` [[SQLInteger 2]]
+    -- an edge that is there is not added again, nor data that is there
+    runOnSQLite g do
+      insertEdge @Text (Edge n1 "x" n2)
+      touchNode @Text n1
+    nextSeq g `shouldReturn` [[SQLInteger 2]]
+    -- the tags of the operation: its sequence number and the index of each
+    -- action (two nodes, an edge, then another edge)
+    query g.connection "SELECT seq, idx FROM edge ORDER BY idx" []
+      `shouldReturn` [[SQLInteger 1, SQLInteger 2], [SQLInteger 1, SQLInteger 3]]
+  it "stores the same data once, by its hash" $ withGraph \g -> do
+    runOnSQLite g do
+      touchNode @Text n1
+      touchNode @Text n2
+      writeRawData n1 "same"
+      writeRawData n2 "same"
+    query g.connection "SELECT count(DISTINCT hash) FROM data" []
+      `shouldReturn` [[SQLInteger 1]]
+  it "makes a transaction inside another one part of it" $ withGraph \g -> do
+    result <- runOnSQLite g do
+      insertEdge @Text (Edge n1 "x" n2)
+      _ <-
+        tryError @UserError . runGraphEditingSQLite g $ do
+          insertEdge @Text (Edge n2 "y" n3)
+          throwText "the inner one fails"
+      runGraphEditingSQLite g (insertEdge @Text (Edge n1 "z" n3))
+      listNodes @Text
+    -- what the failed one did is gone, what the other one did is there
+    result `shouldBe` setFromList [nilNID, n1, n2, n3]
+    edges <- readingSQLiteGraph g Store.allEdges
+    edges `shouldBe` setFromList [Edge n1 "x" n2, Edge n1 "z" n3]
+    nextSeq g `shouldReturn` [[SQLInteger 2]]
+  it "says that a node's data is not on this device when its blob is not" $
+    withGraph \g -> do
+      runOnSQLite g (touchNode @Text n1 >> writeRawData n1 "elsewhere")
+      _ <- execute g.connection "UPDATE data SET hash = zeroblob(32)" []
+      result <- runOnSQLiteEither g (getRawData n1)
+      left show (void result)
+        `shouldBe` Left
+          ( "the data of @000000000001 is not on this device"
+              <> " (blob-not-downloaded "
+              <> replicate 64 '0'
+              <> ")"
+          )
+  it "lets a writer wait for another one" $ withEmptySQLiteGraph \dir ->
+    withSQLiteGraph False dir \one -> withSQLiteGraph False dir \other -> do
+      started <- newEmptyMVar
+      writer <- async . runOnSQLite one $ do
+        insertEdge @Text (Edge n1 "first" n2)
+        putMVar started ()
+        liftIO (threadDelay 300000)
+      readMVar started
+      runOnSQLite other (insertEdge @Text (Edge n1 "second" n2))
+      wait writer
+      edges <- readingSQLiteGraph one Store.allEdges
+      edges `shouldBe` setFromList [Edge n1 "first" n2, Edge n1 "second" n2]
+  it "changes nothing in a dry run" $ withEmptySQLiteGraph \dir -> do
+    withSQLiteGraph True dir \g -> do
+      result <- runOnSQLite g do
+        insertEdge @Text (Edge n1 "x" n2)
+        writeRawData n1 "dry"
+        (,) <$> listNodes @Text <*> getRawData n1
+      -- the transaction reads what it would have written
+      result `shouldBe` (setFromList [nilNID, n1, n2], Just "dry")
+    withSQLiteGraph False dir \g -> do
+      runOnSQLite g graphState
+        `shouldReturn` singletonMap nilNID (mempty, mempty, Nothing)
+      nextSeq g `shouldReturn` [[SQLInteger 1]]
+
+spec_openSQLiteGraph :: Spec
+spec_openSQLiteGraph = do
+  it "refuses a database with a newer schema" $ withEmptySQLiteGraph \dir -> do
+    withSQLiteGraph False dir \g ->
+      executeScript g.connection "PRAGMA user_version = 2"
+    result <- try (withSQLiteGraph False dir (const (pure ())))
+    left show (result :: Either UserError ())
+      `shouldBe` Left
+        ( "the graph's database has version 2 of the schema, which is newer"
+            <> " than this ge knows (version 1); use a newer ge (newer-database)"
+        )
+  it "refuses a synced graph, which it can't write yet" $ withEmptySQLiteGraph \dir -> do
+    withSQLiteGraph False dir \g ->
+      execute g.connection "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+    result <- try (withSQLiteGraph False dir (const (pure ())))
+    left show (result :: Either UserError ())
+      `shouldBe` Left
+        "the graph is synced, which this ge can't write yet (synced-graph-unsupported)"
+  it "creates the schema, in WAL mode" $ withEmptySQLiteGraph \dir ->
+    withSQLiteGraph False dir \g -> do
+      query g.connection "PRAGMA journal_mode" []
+        `shouldReturn` [[SQLText "wal"]]
+      query g.connection "PRAGMA user_version" [] `shouldReturn` [[SQLInteger 1]]
+      tables <- query g.connection "SELECT name FROM sqlite_schema ORDER BY name" []
+      tables
+        `shouldBe` map
+          (pure . SQLText)
+          [ "data",
+            "data_hash",
+            "deferred",
+            "edge",
+            "edge_los",
+            "edge_ols",
+            "edge_slo",
+            "meta",
+            "node",
+            "node_n",
+            "op",
+            "sync_state",
+            "tombstone",
+            "version_vector"
+          ]
+      meta <- query g.connection "SELECT key, typeof(value) FROM meta ORDER BY key" []
+      meta
+        `shouldBe` [ [SQLText "device_id", SQLText "blob"],
+                     [SQLText "graph_id", SQLText "blob"],
+                     [SQLText "hlc_counter", SQLText "integer"],
+                     [SQLText "hlc_wall", SQLText "integer"],
+                     [SQLText "mode", SQLText "text"],
+                     [SQLText "next_seq", SQLText "integer"]
+                   ]
