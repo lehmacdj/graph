@@ -139,9 +139,12 @@ transitionsViaManyTo s transitions t = do
   insertEdge (Edge secondToLast (last transitions) t)
 
 -- | Merge @other@ into @survivor@: @survivor@ keeps its NID and its data
--- and gains all of @other@'s edges (edges between the two become self
--- loops); @other@ and its data are deleted. Merging a node into itself does
--- nothing.
+-- and gains those of @other@'s edges that it lacks (edges between the two
+-- become self loops); @other@ and its data are deleted. Nothing that stays
+-- is removed and added again: on a synced graph that would undo concurrent
+-- removals of the survivor's edges and changes of its data elsewhere
+-- (docs/storage-sync.md, "Commands change only what changes"). Merging a
+-- node into itself does nothing.
 mergeNode ::
   forall t effs.
   (Members [FreshNID, Error Missing] effs, HasGraph t effs) =>
@@ -151,17 +154,13 @@ mergeNode ::
 mergeNode survivor other
   | survivor == other = pure ()
   | otherwise = do
-      n1 <- getNodeWithDataSem @t survivor
+      n1 <- getNodeSem @t survivor
       n2 <- getNodeSem @t other
-      let cin =
-            #incoming
-              %~ selfLoopify other survivor . (`union` view #incoming n2)
-          cout =
-            #outgoing %~ selfLoopify other survivor . (`union` n2.outgoing)
-          nNew = cin . cout $ n1
-      deleteNode @t survivor
+      let renamed n = if n == other then survivor else n
+          moved e = Edge (renamed e.source) e.transition (renamed e.sink)
+          gained = mapSet moved (nodeEdges n2) `difference` nodeEdges n1
+      traverse_ insertEdge gained
       deleteNode @t other
-      insertNode @t nNew
 
 -- | Merge each of @others@ into @survivor@ (see 'mergeNode'): it keeps its
 -- NID and its data, and the data of the others is discarded.

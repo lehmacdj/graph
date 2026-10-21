@@ -5,7 +5,8 @@ module DAL.SQLite.SyncSpec where
 
 import DAL.Interpreters.SQLiteGraphEditing
 import DAL.Interpreters.SQLiteGraphEditingSpec
-  ( graphState,
+  ( OnSQLite,
+    graphState,
     n1,
     n2,
     n3,
@@ -18,13 +19,18 @@ import DAL.SQLite.Database
 import DAL.SQLite.Operation
 import DAL.SQLite.Store qualified as Store
 import DAL.SQLite.Sync
+import Effectful.State.Dynamic
+import Error.Missing
 import Error.UserError
+import Graph.FreshNID
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
+import Graph.Utils (mergeNode)
 import Models.Edge
 import MyPrelude
 import System.Directory (renameFile)
 import System.Process.Typed (proc, startProcess, stopProcess)
+import System.Random (StdGen, mkStdGen)
 import Utils.Testing
 import Utils.Testing.SyncEngine
 import Utils.Testing.TempGraph
@@ -189,15 +195,28 @@ spec_syncedWrites = do
       clock `shouldBe` (SQLInteger wall, SQLInteger counter)
   it "keeps no operation for a transaction that changes nothing" $
     withSyncedGraph \g -> do
-      runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+      runOnSQLite g (insertEdge @Text (Edge n1 "x" n2) >> writeRawData n1 "one")
       before <- operations g
       _ <- runOnSQLite g do
-        insertEdge @Text (Edge n1 "x" n2)
         touchNode @Text n1
         deleteEdge @Text (Edge n2 "x" n1)
+        writeRawData n1 "one"
+        deleteRawData n3
         listNodes @Text
       operations g `shouldReturn` before
       metaOf g "next_seq" `shouldReturn` SQLInteger 2
+  it "adds a tag of its own for an insert of an edge that is there" $
+    withSyncedGraph \g -> do
+      device <- deviceOf g
+      runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+      runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+      -- its endpoints are there, and are not added again
+      map knownActions
+        <$> operations g
+          `shouldReturn` [ [AddNode n1, AddNode n2, AddEdge (Edge n1 "x" n2)],
+                           [AddEdge (Edge n1 "x" n2)]
+                         ]
+      tagsOf g "edge" `shouldReturn` [Tag device 1 2, Tag device 2 0]
   it "keeps no operation for a transaction that fails" $
     withSyncedGraph \g -> do
       result <- runOnSQLiteEither g do
@@ -223,6 +242,51 @@ spec_syncedWrites = do
     runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
     operations g `shouldReturn` []
     versionVector g `shouldReturn` []
+
+-- | Run an action that may create nodes and fail for a missing one, as
+-- the commands' helpers do, as one transaction of the graph
+runEditing ::
+  SQLiteGraph ->
+  Eff (FreshNID : Error Missing : State StdGen : OnSQLite) a ->
+  IO a
+runEditing g action =
+  runOnSQLite
+    g
+    (evalStateLocal (mkStdGen 0) . runErrorNoCallStack @Missing . runFreshNIDRandom $ action)
+    >>= either (fail . show) pure
+
+spec_mergeNode :: Spec
+spec_mergeNode =
+  it "adds only the edges that the survivor lacks, and leaves its data" $
+    withSyncedGraph \g -> do
+      let n4 = smallNID 4
+      runOnSQLite g do
+        insertEdge @Text (Edge n1 "x" n3)
+        insertEdge @Text (Edge n1 "s" n4)
+        insertEdge @Text (Edge n2 "s" n4)
+        insertEdge @Text (Edge n2 "y" n3)
+        insertEdge @Text (Edge n1 "to" n2)
+        insertEdge @Text (Edge n3 "in" n2)
+        writeRawData n1 "kept"
+      before <- length <$> operations g
+      runEditing g (mergeNode @Text n1 n2)
+      ops <- operations g
+      length ops `shouldBe` before + 1
+      device <- deviceOf g
+      -- the edge between the two becomes a self loop; those that n1 has
+      -- (to n4 by s) are neither removed nor added
+      lastMay (map knownActions ops)
+        `shouldBe` Just
+          [ AddEdge (Edge n1 "to" n1),
+            AddEdge (Edge n1 "y" n3),
+            AddEdge (Edge n3 "in" n1),
+            RemoveEdge (Edge n1 "to" n2) [Tag device 1 8],
+            RemoveEdge (Edge n2 "s" n4) [Tag device 1 6],
+            RemoveEdge (Edge n2 "y" n3) [Tag device 1 7],
+            RemoveEdge (Edge n3 "in" n2) [Tag device 1 9],
+            RemoveNode n2 [Tag device 1 5]
+          ]
+      runOnSQLite g (getRawData n1) `shouldReturn` Just "kept"
 
 spec_takeNewIdentity :: Spec
 spec_takeNewIdentity = do

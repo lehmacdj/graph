@@ -1,6 +1,5 @@
 module Graph.Command where
 
-import Control.Monad (zipWithM_)
 import DAL.DirectoryFormat (legacyNodeDataFile)
 import DAL.FileSystemOperations.Metadata
   ( GraphMetadataFilesystemOperations,
@@ -991,7 +990,8 @@ mergeTargets targets = do
       let s = fromMaybe (headEx nids) systemSurvivor
       case withData of
         [] -> pure ()
-        [d] -> setRawData s (dataOf d)
+        -- the survivor's own data stays as it is
+        [d] -> when (d /= s) $ setRawData s (dataOf d)
         _ ->
           throwError . OtherError $
             "mg would discard data: more than one of the nodes has data\n"
@@ -1385,15 +1385,16 @@ runCommand' open = \case
     nid <- currentLocation
     editing do
       ambiguities <- Paths.queryTargets nid (Literal t)
-      let noSuffix = repeat ""
-          suffixes
-            | length ambiguities < 2 = noSuffix
-            | otherwise = show <$> ([1 ..] :: [Int])
-      forM_ ambiguities $ \amb -> deleteEdge (Edge nid t amb)
-      zipWithM_
-        (\a s -> insertEdge (Edge nid (t <> pack s) a))
-        (toList ambiguities)
-        suffixes
+      -- with one target there is nothing to tell apart, and nothing
+      -- changes: an edge that stays is never removed and added again
+      when (length ambiguities >= 2) do
+        let renamed =
+              zipWith
+                (\a i -> Edge nid (t <> tshow i) a)
+                (toList ambiguities)
+                [1 :: Int ..]
+        forM_ ambiguities $ \amb -> deleteEdge (Edge nid t amb)
+        forM_ renamed \e -> unlessM (edgeExists e) (insertEdge e)
   ShowImage -> do
     n <- editing $ subsumeUserError @Missing (currentNode @Text)
     forM_ n.rawData $ subsumeUserError @Missing . displayImage . fromStrict

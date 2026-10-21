@@ -380,7 +380,7 @@ $ at a {cd b}; nid
 
 ### 2.5 `mg`
 
-`mg p1 p2 …` merges every node its arguments reach into one; it takes one argument or more, each of which must reach at least one node, and the nodes must be two or more once a node reached more than once is counted once. One argument can reach them all: `mg foo` merges the nodes that the `foo` edges of the current node lead to, which leaves one `foo` edge. The nodes' edges are moved onto the one that survives (edges between merged nodes become loops), and the location is then the survivor. Which node survives:
+`mg p1 p2 …` merges every node its arguments reach into one; it takes one argument or more, each of which must reach at least one node, and the nodes must be two or more once a node reached more than once is counted once. One argument can reach them all: `mg foo` merges the nodes that the `foo` edges of the current node lead to, which leaves one `foo` edge. The nodes' edges are moved onto the one that survives (edges between merged nodes become loops), and the location is then the survivor. Only the edges that the survivor lacks are added to it, and the survivor's own edges and data are left as they are, so that on a synced graph `mg` undoes no concurrent change of them elsewhere. Which node survives:
 
 - A system node (the origin, `tags`, …) is never merged away: if one
   of the nodes is one, it survives whatever the order of the arguments;

@@ -867,8 +867,14 @@ relabelPath removeOriginal parents cur source destination = do
   when (parents == OneParent && length edges > 1) $
     throwError . OtherError $
       renderSeveralParents command (keys edges)
-  when removeOriginal $ deleteEdge @Text original
-  traverse_ (insertEdge @Text) edges
+  if removeOriginal
+    then do
+      -- a rename changes only what changes (docs/storage-sync.md): an
+      -- edge that it would remove and add again stays, and one that is
+      -- there already is not added
+      unless (original `elem` edges) $ deleteEdge @Text original
+      for_ edges \e -> unlessM (edgeExists @Text e) (insertEdge @Text e)
+    else traverse_ (insertEdge @Text) edges
 
 -- | The error of a command that edits the edge which the first walk of its
 -- path ends in, when that walk has no step: the command's name and what it
@@ -980,8 +986,17 @@ relocateSelectedEdges removeOriginal cur destination source = do
             Out -> Edge destination original.transition original.sink
             In -> Edge original.source original.transition destination
         )
-  when removeOriginal $ traverse_ (deleteEdge @Text . fst) moves
-  traverse_ (insertEdge @Text . snd) moves
+  if removeOriginal
+    then do
+      -- a move changes only what changes (docs/storage-sync.md): an edge
+      -- that it would remove and add again stays, and one that is there
+      -- already is not added
+      let originals = setFromList (map fst moves) :: Set (Edge Text)
+          moved = setFromList (map snd moves)
+      traverse_ (deleteEdge @Text) (originals `difference` moved)
+      for_ (moved `difference` originals) \e ->
+        unlessM (edgeExists @Text e) (insertEdge @Text e)
+    else traverse_ (insertEdge @Text . snd) moves
   pure (map fst moves)
 
 moveSelectedEdges ::

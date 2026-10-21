@@ -222,11 +222,15 @@ spec_runGraphEditingSQLite = do
     nextSeq g `shouldReturn` [[SQLInteger 2]]
     _ <- runOnSQLite g graphState
     nextSeq g `shouldReturn` [[SQLInteger 2]]
-    -- an edge that is there is not added again, nor data that is there
+    -- a node that is there is not added again, nor data that is there
     runOnSQLite g do
-      insertEdge @Text (Edge n1 "x" n2)
       touchNode @Text n1
-    nextSeq g `shouldReturn` [[SQLInteger 2]]
+      writeRawData n2 "two"
+    nextSeq g `shouldReturn` [[SQLInteger 3]]
+    runOnSQLite g do
+      touchNode @Text n2
+      writeRawData n2 "two"
+    nextSeq g `shouldReturn` [[SQLInteger 3]]
     -- the tags of the operation: its sequence number and the index of each
     -- action (two nodes, an edge, then another edge)
     query g.connection "SELECT seq, idx FROM edge ORDER BY idx" []

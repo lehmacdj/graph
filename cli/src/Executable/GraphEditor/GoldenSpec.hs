@@ -7,6 +7,13 @@ import DAL.DumpGraph
 import DAL.SQLite.Blobs (blobHash, blobPath)
 import DAL.SQLite.Database (SQLData (..), SQLiteGraph (..), query, withSQLiteGraph)
 import DAL.SQLite.Import (importNodeFiles)
+import DAL.SQLite.Operation
+  ( Action (..),
+    Decoded (..),
+    Operation (..),
+    OperationAction (..),
+    decodeOperation,
+  )
 import DAL.Serialization (serializeNodeEx)
 import Data.Aeson qualified as Aeson
 import Data.Attoparsec.ByteString
@@ -753,7 +760,8 @@ spec_oneDecision = do
           ("at " <> n 1 <> " {rmnf " <> n 5 <> " ; at " <> n 7 <> " rmnf @}", 1),
           -- these only read after it, and warn
           ("at " <> n 1 <> " {rmnf " <> n 5 <> " ; ls " <> n 7 <> "}", 0),
-          ("at " <> n 1 <> " {mg " <> n 5 <> " " <> n 4 <> " ; ls " <> n 7 <> "}", 0)
+          -- (mg writes 6.json as it merges 5, whose neighbour 6 is, away)
+          ("at " <> n 1 <> " {mg " <> n 4 <> " " <> n 5 <> " ; ls " <> n 7 <> "}", 0)
         ]
   for_ afterWriting \(command, expected) ->
     it (command <> " ends in a dry run as it does in the real run") $
@@ -1546,6 +1554,110 @@ spec_syncedGraph = do
     (dir, _) <- synced scratch
     holdingEngineLock dir (ge dir ["-e", "mk b"])
       `shouldReturn` (0, "created 1 new node and 1 new edge\n", "")
+  let -- a synced graph made with ge, which then ran the command line (in
+      -- the same run, since each run of ge in a test makes the same node
+      -- ids), with these variables of the environment
+      syncedWith scratch variables commands = do
+        let dir = scratch </> "g"
+        (code, _, err) <-
+          runGeWith
+            variables
+            dir
+            ["--new", "--sqlite", "--enable-sync", "-e", commands]
+            ""
+        (code, err) `shouldSatisfy` ((== 0) . fst)
+        pure dir
+      -- the actions of the last operation, and how many there are
+      lastOperation dir = withSQLiteGraph False dir \g -> do
+        ops <- query g.connection "SELECT bytes FROM op ORDER BY seq" []
+        actions <- case lastMay ops of
+          Just [SQLBlob bytes]
+            | Version1 op <- decodeOperation bytes ->
+                pure [a | KnownAction a _ <- op.actions]
+          other -> fail ("no last operation: " <> show other)
+        pure (length ops, actions)
+      operationCount dir = fst <$> lastOperation dir
+      edgesIn dir = withSQLiteGraph False dir \g ->
+        query g.connection "SELECT DISTINCT s, l, o FROM edge" []
+          <&> mapMaybe \case
+            [SQLText s, SQLText l, SQLText o] ->
+              Just (Edge (unsafeNID s) l (unsafeNID o))
+            _ -> Nothing
+      -- the node that the edge with the label from the node leads to
+      childOf dir parent label =
+        edgesIn dir <&> \edges ->
+          headEx [e.sink | e <- edges, e.source == parent, e.transition == label]
+      incident n = filter \e -> e.source == n || e.sink == n
+      set :: (Ord a) => [a] -> Set a
+      set = setFromList
+      warned :: Int -> ByteString
+      warned waiting =
+        "warning: the sync service isn't running, so changes to this graph"
+          <> " aren't uploaded (sync-service-not-running); "
+          <> encodeUtf8 (tshow waiting)
+          <> " changes are waiting to be uploaded\n"
+  it "writes only what mg changes: the survivor's edges and data stay" $
+    inScratch \scratch -> do
+      dir <-
+        syncedWith
+          scratch
+          [("EDITOR", "sh -c 'echo kept > $0'")]
+          "mk a; mk b; mk a/x; mk b/y; mk a/s; cp a/s b; at a vi"
+      a <- childOf dir nilNID "a"
+      b <- childOf dir nilNID "b"
+      before <- edgesIn dir
+      (code, _, err) <- ge dir ["-e", "mg a b"]
+      (code, err) `shouldSatisfy` ((== 0) . fst)
+      (_, actions) <- lastOperation dir
+      let renamed n = if n == b then a else n
+          moved e = Edge (renamed e.source) e.transition (renamed e.sink)
+          gained =
+            set (map moved (incident b before))
+              `difference` set (incident a before)
+      set [e | AddEdge e <- actions] `shouldBe` gained
+      set [e | RemoveEdge e _ <- actions]
+        `shouldBe` set (incident b before)
+      [n | RemoveNode n _ <- actions] `shouldBe` [b]
+      -- and nothing else: no data set, no node added
+      length actions `shouldBe` length gained + length (incident b before) + 1
+  it "writes only what dedup changes: nothing for a label with one target" $
+    inScratch \scratch -> do
+      dir <- syncedWith scratch [] "mk d; mk f; cl f d; mk e"
+      before <- operationCount dir
+      ge dir ["-e", "dedup e"] `shouldReturn` (0, "", warned before)
+      operationCount dir `shouldReturn` before
+      targets <-
+        edgesIn dir <&> \edges ->
+          set [e.sink | e <- edges, e.source == nilNID, e.transition == "d"]
+      (code, _, _) <- ge dir ["-e", "dedup d"]
+      code `shouldBe` 0
+      (_, actions) <- lastOperation dir
+      length actions `shouldBe` 4
+      set [e | RemoveEdge e _ <- actions]
+        `shouldBe` mapSet (Edge nilNID "d") (targets :: Set NID)
+      set [(e.source, e.transition) | AddEdge e <- actions]
+        `shouldBe` set [(nilNID, "d1"), (nilNID, "d2")]
+      set [e.sink | AddEdge e <- actions] `shouldBe` targets
+  it "writes only what rn and mv change" $ inScratch \scratch -> do
+    dir <- syncedWith scratch [] "mk r; mk t; cl t u; mk m/n; mk o"
+    t <- childOf dir nilNID "t"
+    m <- childOf dir nilNID "m"
+    n <- childOf dir m "n"
+    o <- childOf dir nilNID "o"
+    before <- operationCount dir
+    -- a rename or a move to where the edge is changes nothing
+    ge dir ["-e", "rn r r; mv m/n m"] `shouldReturn` (0, "", warned before)
+    operationCount dir `shouldReturn` before
+    -- a rename to an edge that is there only removes the original
+    _ <- ge dir ["-e", "rn t u"]
+    (_, renamed) <- lastOperation dir
+    [e | RemoveEdge e _ <- renamed] `shouldBe` [Edge nilNID "t" t]
+    length renamed `shouldBe` 1
+    _ <- ge dir ["-e", "mv m/n o"]
+    (_, moved) <- lastOperation dir
+    [e | RemoveEdge e _ <- moved] `shouldBe` [Edge m "n" n]
+    [e | AddEdge e <- moved] `shouldBe` [Edge o "n" n]
+    length moved `shouldBe` 2
   it "reads data that isn't on this device through the sync service" $
     inScratch \scratch -> do
       (dir, _) <- synced scratch

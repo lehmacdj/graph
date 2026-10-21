@@ -41,8 +41,16 @@ data GraphMetadataEditing' t :: Effect where
   -- node and then later remove that same edge without committing the changes to
   -- the disk inbetween. If we do this, it would be essential to actually create
   -- edges.
+  --
+  -- It only makes sure that the node is there: of a node that is there it
+  -- changes nothing.
   TouchNode :: NID -> GraphMetadataEditing' t m ()
   DeleteNode :: NID -> GraphMetadataEditing' t m ()
+  -- | An add of the edge that is asked for: where adds are recorded (a
+  -- synced SQLite graph, docs/storage-sync.md), it is recorded also when
+  -- the edge is there, so that it survives a concurrent removal that did
+  -- not see it. What only makes sure that an edge is there tests for it
+  -- first ('edgeExists').
   InsertEdge :: Edge t -> GraphMetadataEditing' t m ()
   DeleteEdge :: Edge t -> GraphMetadataEditing' t m ()
   -- | Every node in the graph. This is expensive for large graphs; it is
@@ -52,6 +60,15 @@ data GraphMetadataEditing' t :: Effect where
 makeEffect ''GraphMetadataEditing'
 
 type GraphMetadataEditing = GraphMetadataEditing' Text
+
+-- | Whether the edge is there
+edgeExists ::
+  forall t effs.
+  (GraphMetadataEditing' t :> effs, ValidTransition t) =>
+  Edge t ->
+  Eff effs Bool
+edgeExists e =
+  maybe False (member (outConnect e) . (.outgoing)) <$> getNodeMetadata @t e.source
 
 -- | Makes it so all reads to a node will return the same result within the
 -- action by caching fetched nodes in memory

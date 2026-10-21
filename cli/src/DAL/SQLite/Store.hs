@@ -7,8 +7,14 @@
 -- added, a node whose data is set) is added if it isn't there, so that it
 -- stays, as the nodes of node files do.
 -- Every change is an action of the transaction's operation
--- ('recordAction'), and one that would change nothing is not made: adding
--- an edge that is there, a node that is there, or the data that a node has.
+-- ('recordAction'). Inserting an edge is an add that the user asked for, so
+-- it always adds a tag of its own, also of an edge that is there: the edge
+-- then survives a concurrent removal that did not see this add
+-- (docs/storage-sync.md, "Explicit adds always add"). What only makes sure
+-- that something is there changes nothing that is: adding a node that is
+-- there ('touchNode', which is also how an edge's endpoints and a node whose
+-- data is set are added), setting the data that a node has, and removing
+-- what isn't there.
 module DAL.SQLite.Store
   ( nodeExists,
     nodeMetadata,
@@ -152,24 +158,17 @@ addNodeTag tx nid = do
   execute (conn tx) "INSERT INTO node (device, seq, idx, n) VALUES (?, ?, ?, ?)" $
     tagValues tag <> [nidValue nid]
 
--- | Add the edge unless it is there. Its endpoints are added first if they
--- aren't there, so that they stay when the edge is removed, as the nodes
--- of node files do.
+-- | Add a tag of the edge, also if it is there. Its endpoints are added
+-- first if they aren't there, so that they stay when the edge is removed,
+-- as the nodes of node files do.
 insertEdge :: Transaction -> Edge Text -> IO ()
 insertEdge tx e = do
   when ('\0' `elem` e.transition) . throwIO . OtherError $
     "a label can't have the character U+0000 in it (label-with-nul): "
       <> tshow e.transition
-  there <-
-    isTrue
-      <$> query
-        (conn tx)
-        "SELECT EXISTS (SELECT 1 FROM edge WHERE s = ? AND l = ? AND o = ?)"
-        (edgeRow e)
-  unless there do
-    touchNode tx e.source
-    touchNode tx e.sink
-    addEdgeTag tx e
+  touchNode tx e.source
+  touchNode tx e.sink
+  addEdgeTag tx e
 
 -- | Add a tag of the edge
 addEdgeTag :: Transaction -> Edge Text -> IO ()
