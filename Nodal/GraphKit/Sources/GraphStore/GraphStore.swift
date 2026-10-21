@@ -530,6 +530,10 @@ public actor GraphStore {
 
     public func data(of n: String) throws -> BlobRef? { try tables.data(n) }
 
+    /// Whether the node's data is downloaded, by the blob file's existence
+    /// only (not verified, which would read the whole blob): for display.
+    /// Readers verify what they read (`BlobStore.read(_:verify:)`,
+    /// `fetchBlob`), where a damaged file counts as absent.
     public func dataState(of n: String) throws -> DataState {
         guard let ref = try tables.data(n) else { return .none }
         return blobs.contains(ref.hash) ? .local(ref, blobs.url(for: ref.hash)) : .remote(ref)

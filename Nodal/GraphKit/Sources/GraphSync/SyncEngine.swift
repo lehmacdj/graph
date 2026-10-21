@@ -359,7 +359,7 @@ public actor SyncEngine {
             pendingOperations: pending,
             lastError: try await store.syncText(SyncStateKey.lastError),
             deferred: try await store.deferredSummary(),
-            missingBlobs: try await store.missingWantedBlobs().count,
+            missingBlobs: try await store.missingWantedBlobCount(),
             invalidOperations: try await store.invalidOperationCount(),
             clockOffsetMilliseconds: offset,
             clockSkewWarning: offset.map { $0.magnitude > store.options.maxDrift / 2 } ?? false,

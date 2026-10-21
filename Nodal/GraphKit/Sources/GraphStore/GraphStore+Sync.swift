@@ -640,6 +640,14 @@ extension GraphStore {
         return missing
     }
 
+    /// How many wanted blobs are not downloaded, for status reports: reads
+    /// only, and checks only that the files exist.
+    public func missingWantedBlobCount() throws -> Int {
+        try db.rows("SELECT hash FROM blob_want").filter {
+            !blobs.contains(BlobHash(uncheckedBytes: $0.blob(0)))
+        }.count
+    }
+
     /// Stores a downloaded blob (verifying its hash), drops its unpinned
     /// want or records when a pinned one became present (a change, so that
     /// `data_version` moves for waiting clients), and tells observers that

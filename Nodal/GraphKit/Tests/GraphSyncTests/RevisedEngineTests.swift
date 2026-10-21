@@ -609,6 +609,20 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
 }
 
 @Suite struct StatusTests {
+    /// Status only reads: a want whose blob is here stays for the engine's
+    /// next pass to drop.
+    @Test func statusNeverWrites() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        let content = Data("here".utf8)
+        try a.store.blobs.write(content)
+        let missing = BlobHash(of: Data("missing".utf8))
+        try await a.store.want(BlobHash(of: content))
+        try await a.store.want(missing)
+        #expect(try await a.engine.status().missingBlobs == 1)
+        #expect(try await a.store.blobWant(BlobHash(of: content)) != nil)
+    }
+
     @Test func statusSurvivesADamagedSyncState() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]
