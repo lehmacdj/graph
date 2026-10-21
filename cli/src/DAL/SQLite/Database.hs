@@ -687,7 +687,9 @@ finishOperation conn actions started = do
     when (length bytes > maximumOperationSize) . throwIO . OtherError $
       "the change is too large to sync: its operation would take "
         <> tshow (length bytes `div` (1024 * 1024))
-        <> " MiB, and one may take at most 64 MiB (operation-too-large)"
+        <> " MiB, and one may take at most 64 MiB; make it in smaller"
+        <> " changes, for example by removing some of a node's edges with rm"
+        <> " before removing the node (operation-too-large)"
     insertOperation conn op bytes True
     advanceOwnVersion conn started.device started.seqNumber
   where

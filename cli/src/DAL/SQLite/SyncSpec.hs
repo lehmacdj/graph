@@ -32,6 +32,7 @@ import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
 import Graph.Utils (mergeNode)
 import Models.Edge
+import Models.NID (nilNID)
 import MyPrelude
 import System.Directory (renameFile)
 import System.Process.Typed (proc, startProcess, stopProcess)
@@ -160,6 +161,29 @@ spec_enableSync = do
           <$> metaInteger g.connection "hlc_wall"
           <*> metaInteger g.connection "hlc_counter"
       Just clock `shouldBe` (lastMay ops <&> (.hlc))
+  it "gives an action larger than a seed operation an operation of its own" $
+    withGraph \g -> do
+      let big = replicate (5 * 1024 * 1024) 'b'
+          labels = ["small1", big, "small2"]
+      runOnSQLite g $ for_ labels \l -> insertEdge (Edge n1 l n2)
+      before <- runOnSQLite g graphState
+      _ <- enableSync g
+      runOnSQLite g graphState `shouldReturn` before
+      ops <- operations g
+      sizes <-
+        query g.connection "SELECT length(bytes) FROM op ORDER BY seq" []
+          <&> map \case [SQLInteger n] -> fromIntegral n; _ -> 0 :: Int
+      -- each at most 4 MiB, but for the one of the large action alone
+      [ length (knownActions op)
+        | (op, size) <- zip ops sizes,
+          size > seedOperationSize
+        ]
+        `shouldBe` [1]
+      map knownActions ops
+        `shouldBe` [ [AddNode n1, AddNode n2],
+                     [AddEdge (Edge n1 big n2)],
+                     [AddEdge (Edge n1 "small1" n2), AddEdge (Edge n1 "small2" n2)]
+                   ]
   it "is refused while the database is maintained, also for an empty graph" $
     withGraph \g -> do
       execute
@@ -256,6 +280,34 @@ spec_syncedWrites = do
       runOnSQLite g (touchNode @Text n2)
       versionVector g `shouldReturn` []
       map (.seqNumber) <$> operations g `shouldReturn` [1, 2]
+  it "refuses a change whose operation would take more than 64 MiB" $
+    withSyncedGraph \g -> do
+      -- 14 edges of 5 MiB each, added one at a time
+      let edges =
+            [ Edge n1 (tshow i <> replicate (5 * 1024 * 1024) 'l') n2
+            | i <- [10 .. 23 :: Int]
+            ]
+          state = (,) <$> operations g <*> runOnSQLite g graphState
+      for_ edges (runOnSQLite g . insertEdge)
+      before <- state
+      result <- runOnSQLiteEither g (deleteNode @Text n2)
+      left show (void result)
+        `shouldSatisfy` either
+          ( isInfixOf
+              ( "its operation would take 70 MiB, and one may take at most"
+                  <> " 64 MiB; make it in smaller changes, for example by"
+                  <> " removing some of a node's edges with rm before removing"
+                  <> " the node (operation-too-large)"
+              )
+          )
+          (const False)
+      state `shouldReturn` before
+      -- which works
+      let (first', second') = splitAt 7 edges
+      runOnSQLite g (traverse_ deleteEdge first')
+      runOnSQLite g (traverse_ deleteEdge second')
+      runOnSQLite g (deleteNode @Text n2)
+      runOnSQLite g (listNodes @Text) `shouldReturn` setFromList [nilNID, n1]
   it "writes no operation in local mode" $ withGraph \g -> do
     runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
     operations g `shouldReturn` []
