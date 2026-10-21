@@ -113,6 +113,42 @@ spec_enableSync = do
       tagsOf g "tombstone" `shouldReturn` []
       versionVector g `shouldReturn` [(device, 1)]
       metaOf g "next_seq" `shouldReturn` SQLInteger 2
+  it "splits a graph too large for one operation into seed operations" $
+    withGraph \g -> do
+      -- about 6 MiB of labels
+      let labels = [tshow i <> replicate 4000 'l' | i <- [1 .. 1500 :: Int]]
+      runOnSQLite g $ for_ labels \l -> insertEdge (Edge n1 l n2)
+      before <- runOnSQLite g graphState
+      enableSync g `shouldReturn` Enabled {nodes = 2, edges = 1500, withData = 0}
+      runOnSQLite g graphState `shouldReturn` before
+      device <- deviceOf g
+      ops <- operations g
+      map (.seqNumber) ops `shouldBe` [1, 2]
+      map (.hlc) ops
+        `shouldSatisfy` \hlcs -> and (zipWith (<) hlcs (drop 1 hlcs))
+      sizes <-
+        query g.connection "SELECT length(bytes) FROM op ORDER BY seq" []
+          <&> map \case [SQLInteger n] -> fromIntegral n; _ -> 0 :: Int
+      sizes `shouldSatisfy` all (<= seedOperationSize)
+      -- the first one is as full as the limit lets it be
+      sizes `shouldSatisfy` any (> seedOperationSize - 5000)
+      concatMap knownActions ops
+        `shouldBe` [AddNode n1, AddNode n2]
+        <> [AddEdge (Edge n1 l n2) | l <- sort labels]
+      tagsOf g "edge"
+        `shouldReturn` sort
+          [ Tag device op.seqNumber i
+          | op <- ops,
+            (i, KnownAction (AddEdge _) _) <- zip [0 ..] op.actions
+          ]
+      versionVector g `shouldReturn` [(device, 2)]
+      metaOf g "next_seq" `shouldReturn` SQLInteger 3
+      -- the clock is where the last one left it
+      clock <-
+        Hlc
+          <$> metaInteger g.connection "hlc_wall"
+          <*> metaInteger g.connection "hlc_counter"
+      Just clock `shouldBe` (lastMay ops <&> (.hlc))
   it "refuses a graph that is synced already" $ withSyncedGraph \g -> do
     result <- try (enableSync g)
     left show (void result :: Either UserError ())

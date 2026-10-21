@@ -20,9 +20,12 @@ module DAL.SQLite.Operation
     formatVersion,
     fullyDecoded,
     maximumOperationSize,
+    seedOperationSize,
 
     -- * Encoding
     encodeOperation,
+    encodedActionSize,
+    encodedSizeWith,
     Decoded (..),
     decodeOperation,
 
@@ -115,6 +118,11 @@ fullyDecoded op = null op.unknownKeys && all known op.actions
 maximumOperationSize :: Int
 maximumOperationSize = 64 * 1024 * 1024
 
+-- | How large a seed operation's encoding may be, unless one action alone
+-- needs more (docs/storage-sync.md, "Seed operations"): 4 MiB
+seedOperationSize :: Int
+seedOperationSize = 4 * 1024 * 1024
+
 -- | The deterministic encoding of the operation. A list of removed tags is
 -- written in order, each tag once.
 encodeOperation :: Operation -> ByteString
@@ -132,6 +140,25 @@ encodeOperation op =
       <> op.unknownKeys
   where
     Hlc wall counter = op.hlc
+
+-- | The size of an action's encoding
+encodedActionSize :: Action -> Int
+encodedActionSize action =
+  length (encodeCBOR (encodeAction (KnownAction action mempty)))
+
+-- | The size of the operation's encoding if it had, instead of its actions,
+-- this many actions whose encodings take this many bytes
+encodedSizeWith :: Operation -> Int -> Int -> Int
+encodedSizeWith op count actionBytes =
+  length (encodeOperation op {actions = []}) - 1 + arrayHead + actionBytes
+  where
+    -- the head of the array of actions, which grows with their count
+    arrayHead
+      | count < 24 = 1
+      | count < 0x100 = 2
+      | count < 0x10000 = 3
+      | count < 0x100000000 = 5
+      | otherwise = 9
 
 -- | The fields of a map with these unsigned-integer keys
 fields :: [(Word64, CBOR)] -> Map CBOR CBOR
@@ -370,3 +397,12 @@ spec_operation = do
   it "refuses a label with U+0000 in it" $
     decodeOperation (encodeOperation (operation [KnownAction (AddEdge (Edge n1 "a\0" n2)) mempty]))
       `shouldSatisfy` \case Invalid _ -> True; _ -> False
+  it "knows the size of an encoding from those of its actions" $
+    for_ [0, 1, 23, 24, 255, 256, 300] \count -> do
+      let actions =
+            [ if even i then AddNode n1 else AddEdge (Edge n1 (tshow i) n2)
+            | i <- [1 .. count :: Int]
+            ]
+          op = operation (map (`KnownAction` mempty) actions)
+      encodedSizeWith (operation []) count (sum (map encodedActionSize actions))
+        `shouldBe` length (encodeOperation op)

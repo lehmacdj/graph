@@ -12,7 +12,9 @@
 -- clock on, and in synced mode it adds the operation's row, with its
 -- encoding, for the sync engine to upload. After a commit that changed
 -- something, the change notification is posted
--- ("DAL.SQLite.ChangeNotification").
+-- ("DAL.SQLite.ChangeNotification"). A transaction that writes seed
+-- operations ('writeSeedOperations') is several operations instead, each
+-- finished when the next action would make it too large.
 --
 -- A database that was copied (or restored, or moved) takes a new identity
 -- before the first transaction of a program that opened it writes anything
@@ -52,6 +54,7 @@ module DAL.SQLite.Database
     withTransaction,
     inTransaction,
     recordAction,
+    writeSeedOperations,
     pendingActions,
     pendingBlob,
     keepPendingBlob,
@@ -428,6 +431,13 @@ data Pending = Pending
     actions :: [Action],
     -- | how many it has
     count :: Int64,
+    -- | how many bytes their encodings take, while the transaction writes
+    -- seed operations, which are at most this large unless one action
+    -- alone is larger ('writeSeedOperations')
+    seedSize :: Maybe (Int, Int),
+    -- | the actions of the operations of the transaction that were
+    -- finished before this one, the last one first
+    finished :: [Action],
     -- | the blobs that it wrote in a dry run, which are not stored
     blobs :: Map BlobHash ByteString,
     -- | whether the transaction changed what other processes may care
@@ -444,7 +454,7 @@ data Started = Started
   }
 
 noChanges :: Pending
-noChanges = Pending Nothing [] 0 mempty False
+noChanges = Pending Nothing [] 0 Nothing [] mempty False
 
 -- | Run an action in a transaction: the outermost one of a thread starts
 -- with @BEGIN IMMEDIATE@, so that a writer waits for another one instead of
@@ -495,15 +505,16 @@ withTransaction g committing action = do
         pure result
     finish tx = do
       p <- readIORef tx.pending
+      let changes = p.actions <> p.finished
       if g.dryRun
         then do
-          for_ (reverse p.actions) (say . describeAction)
+          for_ (reverse changes) (say . describeAction)
           executeScript conn "ROLLBACK"
         else do
           for_ p.operation (finishOperation conn (reverse p.actions))
-          (if null p.actions then id else committing) $
+          (if null changes then id else committing) $
             executeScript conn "COMMIT"
-          when (not (null p.actions) || p.changedOtherwise) postChange
+          when (not (null changes) || p.changedOtherwise) postChange
     ignoringFailure x = void x `catch` \(_ :: SQLError) -> pure ()
 
 -- | Whether the thread runs a transaction of the graph: nothing that waits
@@ -521,17 +532,47 @@ inTransaction g = do
 -- sequence number and timestamp when it is its first one.
 recordAction :: Transaction -> Action -> IO (Tag, Hlc)
 recordAction tx action = do
-  p <- readIORef tx.pending
+  p <- startNextIfFull =<< readIORef tx.pending
   started <- maybe startOperation pure p.operation
   writeIORef tx.pending $
     p
       { operation = Just started,
         actions = action : p.actions,
-        count = p.count + 1
+        count = p.count + 1,
+        seedSize = p.seedSize <&> \(limit, size) -> (limit, size + actionSize)
       }
   pure (Tag started.device started.seqNumber p.count, started.hlc)
   where
     conn = tx.graph.connection
+    actionSize = encodedActionSize action
+    -- a seed operation that this action would make too large is finished
+    -- first, and the action starts the next one
+    startNextIfFull p = case (p.operation, p.seedSize) of
+      (Just started, Just (limit, size))
+        | p.count > 0,
+          encodedSizeWith
+            (emptyOperation started)
+            (fromIntegral p.count + 1)
+            (size + actionSize)
+            > limit -> do
+            finishOperation conn (reverse p.actions) started
+            pure
+              p
+                { operation = Nothing,
+                  actions = [],
+                  count = 0,
+                  seedSize = Just (limit, 0),
+                  finished = p.actions <> p.finished
+                }
+      _ -> pure p
+    emptyOperation started =
+      Operation
+        { device = started.device,
+          seqNumber = started.seqNumber,
+          hlc = started.hlc,
+          actions = [],
+          unknownKeys = mempty
+        }
     -- another process may have migrated the database, started to maintain
     -- it, switched it to synced or given it a new identity since it was
     -- opened
@@ -544,6 +585,15 @@ recordAction tx action = do
       clock <- Hlc <$> metaInteger conn "hlc_wall" <*> metaInteger conn "hlc_counter"
       now <- floor . (* 1000) <$> getPOSIXTime
       pure Started {device, seqNumber, hlc = nextHlc now clock, mode}
+
+-- | From now on, the transaction writes seed operations (docs/storage-sync.md,
+-- "Seed operations"): as many consecutive operations as its actions need,
+-- each at most 'seedOperationSize' encoded unless one action alone is
+-- larger. Each one is finished as the next action would make it larger, so
+-- that the next one gets the next sequence number and a later timestamp.
+writeSeedOperations :: Transaction -> IO ()
+writeSeedOperations tx = modifyIORef' tx.pending \p ->
+  p {seedSize = Just (seedOperationSize, sum (map encodedActionSize p.actions))}
 
 -- | Finish the operation of the outermost transaction, which has these
 -- actions, before it commits: the next one gets the next sequence number,
@@ -724,9 +774,10 @@ renumberOwnOperations conn old new = do
     "UPDATE sync_state SET value = 0 WHERE key IN ('uploaded_seq', 'cut_seq')"
     []
 
--- | The actions of the transaction's operation so far, in order
+-- | The actions of the transaction's operations so far, in order
 pendingActions :: Transaction -> IO [Action]
-pendingActions tx = reverse . (.actions) <$> readIORef tx.pending
+pendingActions tx =
+  readIORef tx.pending <&> \p -> reverse (p.actions <> p.finished)
 
 -- | A blob that the transaction wrote in a dry run
 pendingBlob :: Transaction -> BlobHash -> IO (Maybe ByteString)

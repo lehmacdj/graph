@@ -38,13 +38,14 @@ import MyPrelude
 import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
 import System.Posix.Types (Fd (..))
 
--- | What switching a graph to synced re-added, in its first operation
+-- | What switching a graph to synced re-added, in its first operations
 data Enabled = Enabled {nodes :: Int, edges :: Int, withData :: Int}
   deriving stock (Eq, Show, Generic)
 
 -- | Switch the local graph to synced (docs/storage-sync.md, "Modes"), in one
--- transaction: one operation, the device's first, adds every node, edge and
--- data value again under new tags, and the local tags and tombstones are
+-- transaction: the device's first operations, seed operations of at most
+-- 4 MiB each (as many as the graph needs), add every node, edge and data
+-- value again under new tags, and the local tags and tombstones are
 -- dropped, so that every fact is backed by an operation that the sync
 -- engine uploads. Refuses a graph that is synced already.
 enableSync :: SQLiteGraph -> IO Enabled
@@ -55,6 +56,7 @@ enableSync g = withTransaction g id \tx -> do
   executeScript conn blobWantSchema
   setMetaValue conn "mode" (SQLText "synced")
   setMetaInteger conn "next_seq" 1
+  writeSeedOperations tx
   (nodes, edges, withData) <- reAddEverything tx
   pure Enabled {nodes, edges, withData}
 
