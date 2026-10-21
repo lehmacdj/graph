@@ -180,7 +180,6 @@ import Testing
         let other = try await GraphStore.create(at: temporaryGraphDirectory(), mode: .synced)
         let key = try #require(await remote.segmentKeys().first)
         let data = try #require(await remote.object(key))
-        let otherLayout = RemoteLayout(prefix: "graphs", graph: other.graphID)
         try await remote.put(
             key.replacingOccurrences(of: devices[0].store.graphID.hex, with: other.graphID.hex),
             data: data)
@@ -190,7 +189,9 @@ import Testing
         await engine.runDueWork()
         let error = try #require(try await other.syncText("last_error"))
         #expect(error.contains("wrong remote"))
-        #expect(otherLayout.root.contains(other.graphID.hex))
+        // Nothing of the other graph was applied.
+        #expect(try await other.versionVector().isEmpty)
+        #expect(try await !other.nodeExists(nid("x")))
     }
 
     @Test func driftDeferredOperationsApplyAtTheKnownTime() async throws {
