@@ -46,7 +46,8 @@ let package = Package(
         ),
         .testTarget(
             name: "GraphSyncTests",
-            dependencies: ["GraphSync", "GraphStore"]
+            dependencies: ["GraphSync", "GraphStore"],
+            resources: [.copy("Resources")]
         ),
     ],
     swiftLanguageModes: [.v6]

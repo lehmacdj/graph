@@ -1,0 +1,262 @@
+import Foundation
+
+/// Where a graph's objects live.
+public struct S3Configuration: Sendable, Equatable {
+    /// For example `https://<account>.r2.cloudflarestorage.com`.
+    public var endpoint: URL
+    public var bucket: String
+    /// `auto` for R2.
+    public var region: String
+
+    public init(endpoint: URL, bucket: String, region: String) {
+        self.endpoint = endpoint
+        self.bucket = bucket
+        self.region = region
+    }
+}
+
+/// An `ObjectStore` on an S3-compatible service (Cloudflare R2 is the
+/// primary target), with path-style addressing and SigV4 signing.
+public struct S3ObjectStore: ObjectStore {
+    public let configuration: S3Configuration
+    private let signer: SigV4Signer
+    private let session: URLSession
+    private let now: @Sendable () -> Date
+
+    public init(
+        configuration: S3Configuration, credentials: S3Credentials,
+        session: URLSession = .shared, now: @escaping @Sendable () -> Date = Date.init
+    ) {
+        self.configuration = configuration
+        self.signer = SigV4Signer(credentials: credentials, region: configuration.region)
+        self.session = session
+        self.now = now
+    }
+
+    // MARK: Requests
+
+    /// Builds and signs a request for `/<bucket>/<key>` (path-style).
+    func request(
+        method: String, key: String, query: [(String, String)] = [], body: Data = Data()
+    ) -> URLRequest {
+        let endpoint = configuration.endpoint
+        let basePath = endpoint.path(percentEncoded: false)
+        let path = (basePath.hasSuffix("/") ? String(basePath.dropLast()) : basePath)
+            + "/\(configuration.bucket)" + (key.isEmpty ? "" : "/\(key)")
+        var components = URLComponents()
+        components.scheme = endpoint.scheme
+        components.host = endpoint.host()
+        components.port = endpoint.port
+        components.percentEncodedPath = SigV4Signer.encodePath(path)
+        if !query.isEmpty {
+            components.percentEncodedQuery = SigV4Signer.canonicalQuery(query)
+        }
+        var host = endpoint.host() ?? ""
+        if let port = endpoint.port, !(endpoint.scheme == "https" && port == 443),
+            !(endpoint.scheme == "http" && port == 80)
+        {
+            host += ":\(port)"
+        }
+        let payloadHash = SigV4Signer.sha256Hex(body)
+        let signature = signer.sign(
+            .init(method: method, path: path, query: query, headers: [("host", host)],
+                  payloadHash: payloadHash),
+            date: now())
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = method
+        for (name, value) in signature.headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        if method == "PUT" {
+            request.httpBody = body
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        }
+        return request
+    }
+
+    private func send(
+        _ request: URLRequest, describedAs description: String
+    ) async throws -> (Data, HTTPURLResponse) {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            throw ObjectStoreError.transport(
+                code: error.code.rawValue, description: error.localizedDescription,
+                request: description)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw ObjectStoreError.invalidResponse("not an HTTP response to \(description)")
+        }
+        return (data, http)
+    }
+
+    private func failure(
+        _ data: Data, _ response: HTTPURLResponse, _ description: String
+    ) -> ObjectStoreError {
+        let document = S3ErrorDocument.parse(data)
+        return .http(
+            status: response.statusCode, code: document?.code, message: document?.message,
+            request: description)
+    }
+
+    // MARK: ObjectStore
+
+    public func put(_ key: String, data: Data) async throws {
+        let description = "PUT \(key)"
+        let (body, response) = try await send(
+            request(method: "PUT", key: key, body: data), describedAs: description)
+        guard (200..<300).contains(response.statusCode) else {
+            throw failure(body, response, description)
+        }
+    }
+
+    public func get(_ key: String) async throws -> Data {
+        let description = "GET \(key)"
+        let (body, response) = try await send(
+            request(method: "GET", key: key), describedAs: description)
+        if response.statusCode == 404 { throw ObjectStoreError.notFound(key: key) }
+        guard (200..<300).contains(response.statusCode) else {
+            throw failure(body, response, description)
+        }
+        return body
+    }
+
+    public func head(_ key: String) async throws -> ObjectInfo? {
+        let description = "HEAD \(key)"
+        let (body, response) = try await send(
+            request(method: "HEAD", key: key), describedAs: description)
+        if response.statusCode == 404 { return nil }
+        guard (200..<300).contains(response.statusCode) else {
+            throw failure(body, response, description)
+        }
+        let length = response.value(forHTTPHeaderField: "Content-Length").flatMap { Int64($0) }
+        return ObjectInfo(key: key, size: length ?? -1)
+    }
+
+    public func delete(_ key: String) async throws {
+        let description = "DELETE \(key)"
+        let (body, response) = try await send(
+            request(method: "DELETE", key: key), describedAs: description)
+        guard (200..<300).contains(response.statusCode) || response.statusCode == 404 else {
+            throw failure(body, response, description)
+        }
+    }
+
+    public func list(
+        prefix: String, delimiter: String?, startAfter: String?,
+        continuationToken: String?, maxKeys: Int?
+    ) async throws -> ListPage {
+        var query: [(String, String)] = [("list-type", "2"), ("prefix", prefix)]
+        if let delimiter { query.append(("delimiter", delimiter)) }
+        if let startAfter { query.append(("start-after", startAfter)) }
+        if let continuationToken { query.append(("continuation-token", continuationToken)) }
+        if let maxKeys { query.append(("max-keys", String(maxKeys))) }
+        let description = "LIST \(prefix)"
+        let (body, response) = try await send(
+            request(method: "GET", key: "", query: query), describedAs: description)
+        guard (200..<300).contains(response.statusCode) else {
+            throw failure(body, response, description)
+        }
+        guard let page = ListBucketResultParser.parse(body) else {
+            throw ObjectStoreError.invalidResponse("unreadable listing for \(prefix)")
+        }
+        return page
+    }
+}
+
+// MARK: XML
+
+/// `<Error><Code>…</Code><Message>…</Message></Error>`
+struct S3ErrorDocument {
+    var code: String?
+    var message: String?
+
+    static func parse(_ data: Data) -> S3ErrorDocument? {
+        guard !data.isEmpty else { return nil }
+        let delegate = FlatXMLCollector(fields: ["Code", "Message"])
+        let parser = XMLParser(data: data)
+        parser.delegate = delegate
+        guard parser.parse() else { return nil }
+        return S3ErrorDocument(code: delegate.values["Code"], message: delegate.values["Message"])
+    }
+}
+
+private final class FlatXMLCollector: NSObject, XMLParserDelegate {
+    let fields: Set<String>
+    var values: [String: String] = [:]
+    private var current: String?
+    private var text = ""
+
+    init(fields: Set<String>) { self.fields = fields }
+
+    func parser(
+        _ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+        qualifiedName: String?, attributes: [String: String] = [:]
+    ) {
+        current = fields.contains(name) ? name : nil
+        text = ""
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
+
+    func parser(
+        _ parser: XMLParser, didEndElement name: String, namespaceURI: String?,
+        qualifiedName: String?
+    ) {
+        if name == current, values[name] == nil { values[name] = text }
+        current = nil
+    }
+}
+
+/// Parses a ListObjectsV2 `ListBucketResult`.
+enum ListBucketResultParser {
+    static func parse(_ data: Data) -> ListPage? {
+        let delegate = Delegate()
+        let parser = XMLParser(data: data)
+        parser.delegate = delegate
+        guard parser.parse() else { return nil }
+        return ListPage(
+            objects: delegate.objects, commonPrefixes: delegate.prefixes,
+            nextContinuationToken: delegate.truncated ? delegate.nextToken : nil)
+    }
+
+    private final class Delegate: NSObject, XMLParserDelegate {
+        var objects: [ObjectInfo] = []
+        var prefixes: [String] = []
+        var truncated = false
+        var nextToken: String?
+        private var path: [String] = []
+        private var text = ""
+        private var key = ""
+        private var size: Int64 = 0
+
+        func parser(
+            _ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+            qualifiedName: String?, attributes: [String: String] = [:]
+        ) {
+            path.append(name)
+            text = ""
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
+
+        func parser(
+            _ parser: XMLParser, didEndElement name: String, namespaceURI: String?,
+            qualifiedName: String?
+        ) {
+            let parent = path.dropLast().last
+            switch (parent, name) {
+            case ("Contents", "Key"): key = text
+            case ("Contents", "Size"): size = Int64(text) ?? 0
+            case (_, "Contents"): objects.append(ObjectInfo(key: key, size: size))
+            case ("CommonPrefixes", "Prefix"): prefixes.append(text)
+            case ("ListBucketResult", "IsTruncated"): truncated = text == "true"
+            case ("ListBucketResult", "NextContinuationToken"): nextToken = text
+            default: break
+            }
+            path.removeLast()
+        }
+    }
+}
