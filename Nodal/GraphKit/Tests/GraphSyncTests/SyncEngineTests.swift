@@ -386,6 +386,66 @@ import Testing
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
     }
 
+    /// A join waits while operations of the new remote are deferred: its
+    /// re-issued removal must see the re-seeded tags it removes, or the
+    /// removed edge comes back when the deferral ends.
+    @Test func joiningWaitsForDeferredOperations() async throws {
+        let oldRemote = InMemoryObjectStore()
+        let graph = GraphID.random()
+        let clock = ManualClock()
+        let (timeA, timeB) = (ManualTime(), ManualTime())
+        let a = try await makeDevices(
+            1, remote: oldRemote, clock: clock, time: timeA, graph: graph)[0]
+        let b = try await makeDevices(
+            1, remote: oldRemote, clock: clock, time: timeB, graph: graph)[0]
+        try await a.store.insertEdge(edge("a", "l", "b"))
+        try await a.engine.flush()
+        await b.engine.runDueWork()
+        #expect(try await b.store.edges() == [edge("a", "l", "b")])
+        // B's removal never reaches the remote, which is then lost.
+        try await b.store.removeEdge(edge("a", "l", "b"))
+        await a.engine.stop()
+        await oldRemote.inject(.init(.put))
+        await b.engine.stop()
+
+        // A, whose clock is now two minutes fast, re-seeds.
+        timeA.advance(by: 120_000)
+        let newRemote = InMemoryObjectStore()
+        let newGraph = try await GraphStore.reseed(
+            at: a.store.directory, options: .init(now: { timeA.now }))
+        let a2 = try await GraphStore.open(
+            at: a.store.directory, options: .init(now: { timeA.now }))
+        let engineA = try engine(a2, newRemote, clock: clock)
+        try await engineA.flush()
+        await engineA.stop()
+
+        try await GraphStore.joinReseeded(
+            at: b.store.directory, graphID: newGraph, options: .init(now: { timeB.now }))
+        let b2 = try await GraphStore.open(
+            at: b.store.directory, options: .init(now: { timeB.now }))
+        let engineB = try engine(b2, newRemote, clock: clock)
+        await engineB.runDueWork()
+        #expect(try await b2.deferredSummary().count > 0)
+        #expect(try await b2.isJoining())
+        #expect(try await b2.maintenance() == .newIdentity)
+        // Retried when the deferral ends, not before.
+        let deadline = try #require(await engineB.nextDeadline())
+        #expect(deadline >= clock.now + .seconds(59))
+        timeB.advance(by: 61_000)
+        clock.advance(by: .seconds(61))
+        await engineB.runDueWork()
+        #expect(try await b2.maintenance() == nil)
+        #expect(try await b2.edges().isEmpty)
+        try await engineB.flush()
+
+        let a3 = try await GraphStore.open(
+            at: a.store.directory, options: .init(now: { timeA.now }))
+        let engineA3 = try engine(a3, newRemote, clock: clock)
+        await engineA3.runDueWork()
+        #expect(try await a3.edges().isEmpty)
+        #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
+    }
+
     /// docs/storage-sync.md, Seed operations: re-seeding and joining write
     /// as many operations of at most 4 MiB as the graph needs, which every
     /// engine uploads and applies like any others.

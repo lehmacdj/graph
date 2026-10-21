@@ -13,9 +13,12 @@ extension GraphStore {
     /// Re-seeds a new remote after the old one was lost: under a new graph
     /// id and a fresh device id, seed operations (seq 1 onwards) re-add
     /// every live fact under new tags, to be uploaded to the new prefix (with
-    /// the blobs this device has). History before the re-seed is lost. Stop the engine
-    /// first; returns the new graph id, under which the graph must be
-    /// reopened.
+    /// the blobs this device has). History before the re-seed is lost. Stop
+    /// the engine first; returns the new graph id, under which the graph
+    /// must be reopened. Show the id to the user (who gives it to the other
+    /// devices to join) only once the engine has uploaded every seed
+    /// operation (a `flush` that leaves nothing pending): a joiner that has
+    /// the id then finds the whole re-seed.
     public static func reseed(
         at directory: URL, options: Options = Options()
     ) async throws -> GraphID {

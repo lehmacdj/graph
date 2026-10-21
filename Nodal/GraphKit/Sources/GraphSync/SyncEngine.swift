@@ -437,6 +437,14 @@ public actor SyncEngine {
             await record(GraphStoreError.unknownMaintenance(value))
         } catch GraphStoreError.inMaintenance(.migrating) {
             phase = .waitingForAnotherProgram
+        } catch let waiting as JoinWaitsForDeferred {
+            // Retried when the deferral ends (clock drift), or with backoff.
+            maintenanceFailures += 1
+            maintenanceRetryAt = waiting.retryAt.map(instant(atWall:))
+                ?? now + backoff(maintenanceFailures)
+            maintenanceError = waiting
+            phase = .inProgress
+            await record(waiting)
         } catch {
             maintenanceFailures += 1
             maintenanceRetryAt = now + backoff(maintenanceFailures)
@@ -466,6 +474,16 @@ public actor SyncEngine {
             // copy is one transaction, so it is never left in progress).
             if try await store.isJoining() {
                 _ = try await download(inMaintenance: true)
+                // The re-issued edits must see every operation of the new
+                // remote (a removal removes only the tags live then), so the
+                // join waits while any is deferred.
+                try await store.retryDeferred()
+                let deferred = try await store.deferredSummary()
+                if deferred.count > 0 {
+                    throw JoinWaitsForDeferred(
+                        count: deferred.count, reasons: deferred.reasons,
+                        retryAt: deferred.nextRetryAt)
+                }
                 let report = try await store.finishJoining()
                 joinDifferingData = report.differingData
                 if !report.differingData.isEmpty {
@@ -891,10 +909,7 @@ public actor SyncEngine {
                 try await store.retryDeferred()
                 summary = try await store.deferredSummary()
             }
-            driftRetryAt = summary.nextRetryAt.map { at in
-                let delay = at > store.options.now() ? at - store.options.now() : 0
-                return clock.now + .milliseconds(Int64(clamping: delay))
-            }
+            driftRetryAt = summary.nextRetryAt.map(instant(atWall:))
         } catch {
             await record(error)
         }
@@ -959,6 +974,12 @@ public actor SyncEngine {
     }
 
     // MARK: Timing
+
+    /// The engine clock's instant at the store's physical time `wall` (ms).
+    private func instant(atWall wall: UInt64) -> ContinuousClock.Instant {
+        let now = store.options.now()
+        return clock.now + .milliseconds(Int64(clamping: wall > now ? wall - now : 0))
+    }
 
     private func backoff(_ failures: Int) -> Duration {
         let exponent = min(failures - 1, 20)
@@ -1074,6 +1095,22 @@ struct InvalidOwnSegment: Error, CustomStringConvertible {
     var description: String {
         "The object \(key) under this device's own segments is not a valid segment, so "
             + "it was not uploaded by this device and was skipped: \(error)"
+    }
+}
+
+/// Joining a re-seeded remote waits while operations of the new remote are
+/// deferred.
+struct JoinWaitsForDeferred: Error, CustomStringConvertible {
+    let count: Int
+    let reasons: [String: Int]
+    /// When the earliest operation deferred for clock drift applies (ms).
+    let retryAt: UInt64?
+
+    var description: String {
+        let why = reasons.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
+            .map { "\($0.value) \($0.key)" }.joined(separator: ", ")
+        return "Joining the re-seeded remote waits for \(count) deferred operations "
+            + "(\(why)) to apply before it merges this device's state"
     }
 }
 
