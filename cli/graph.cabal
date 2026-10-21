@@ -45,6 +45,7 @@ library
       DAL.Serialization
       DAL.SQLite.Blobs
       DAL.SQLite.Database
+      DAL.SQLite.Import
       DAL.SQLite.Store
       Effect.Input
       Effect.IOWrapper.DisplayImage
