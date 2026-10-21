@@ -12,6 +12,7 @@ func runSQL(_ directory: URL, _ sql: String, blob: Data? = nil) throws {
     guard sqlite3_open(directory.appending(path: "graph.sqlite3").path, &db) == SQLITE_OK
     else { throw ObjectStoreError.invalidResponse("open") }
     defer { sqlite3_close(db) }
+    sqlite3_busy_timeout(db, 5000)
     var statement: OpaquePointer?
     guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
         throw ObjectStoreError.invalidResponse(String(cString: sqlite3_errmsg(db)))
