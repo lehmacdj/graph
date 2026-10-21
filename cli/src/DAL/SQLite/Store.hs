@@ -22,6 +22,9 @@ module DAL.SQLite.Store
     nodesWithPrefix,
     allEdges,
     nodesWithData,
+    BlobNotDownloaded (..),
+    blobNotOnDevice,
+    reAddEverything,
   )
 where
 
@@ -140,7 +143,11 @@ nodesWithPrefix tx prefix
 
 -- | Add the node unless it is there
 touchNode :: Transaction -> NID -> IO ()
-touchNode tx nid = unlessM (nodeExists tx nid) do
+touchNode tx nid = unlessM (nodeExists tx nid) (addNodeTag tx nid)
+
+-- | Add a tag of the node
+addNodeTag :: Transaction -> NID -> IO ()
+addNodeTag tx nid = do
   (tag, _) <- recordAction tx (AddNode nid)
   execute (conn tx) "INSERT INTO node (device, seq, idx, n) VALUES (?, ?, ?, ?)" $
     tagValues tag <> [nidValue nid]
@@ -162,11 +169,16 @@ insertEdge tx e = do
   unless there do
     touchNode tx e.source
     touchNode tx e.sink
-    (tag, _) <- recordAction tx (AddEdge e)
-    execute
-      (conn tx)
-      "INSERT INTO edge (device, seq, idx, s, l, o) VALUES (?, ?, ?, ?, ?, ?)"
-      (tagValues tag <> edgeRow e)
+    addEdgeTag tx e
+
+-- | Add a tag of the edge
+addEdgeTag :: Transaction -> Edge Text -> IO ()
+addEdgeTag tx e = do
+  (tag, _) <- recordAction tx (AddEdge e)
+  execute
+    (conn tx)
+    "INSERT INTO edge (device, seq, idx, s, l, o) VALUES (?, ?, ?, ?, ?, ?)"
+    (tagValues tag <> edgeRow e)
 
 -- | Remove the edge: all of its tags, which are kept as tombstones
 deleteEdge :: Transaction -> Edge Text -> IO ()
@@ -220,8 +232,8 @@ storedData tx nid =
       [] -> pure Nothing
       other -> unexpected (concat other)
 
--- | The node's data, if it has data. Fails if its blob is not on this
--- device.
+-- | The node's data, if it has data. Fails with 'BlobNotDownloaded' if its
+-- blob is not on this device.
 nodeData :: Transaction -> NID -> IO (Maybe ByteString)
 nodeData tx nid =
   storedData tx nid >>= traverse \(digest, _) -> do
@@ -229,10 +241,18 @@ nodeData tx nid =
       pendingBlob tx digest >>= \case
         Just content -> pure (Just content)
         Nothing -> readBlob tx.graph.directory digest
-    content `onNothing` throwIO (blobNotOnDevice nid digest)
+    content `onNothing` throwIO (BlobNotDownloaded nid digest)
 
-blobNotOnDevice :: NID -> BlobHash -> UserError
-blobNotOnDevice nid digest =
+-- | The data of the node is a blob that is not on this device (a synced
+-- device downloads it from the sync engine)
+data BlobNotDownloaded = BlobNotDownloaded NID BlobHash
+  deriving stock (Eq, Show, Generic)
+
+instance Exception BlobNotDownloaded where
+  displayException = show . blobNotOnDevice
+
+blobNotOnDevice :: BlobNotDownloaded -> UserError
+blobNotOnDevice (BlobNotDownloaded nid digest) =
   OtherError $
     "the data of "
       <> tshow nid
@@ -256,25 +276,59 @@ setNodeData tx nid new = do
           else void (writeBlob tx.graph.directory content)
         setRow (Just (digest, fromIntegral (length content)))
   where
-    setRow value = do
-      (Tag device _ position, Hlc wall counter) <-
-        recordAction tx (SetData nid value)
-      execute
-        (conn tx)
-        "INSERT OR REPLACE INTO data\
-        \ (n, hash, size, hlc_wall, hlc_counter, device, idx)\
-        \ VALUES (?, ?, ?, ?, ?, ?, ?)"
-        [ nidValue nid,
-          maybe SQLNull (SQLBlob . fst) value,
-          maybe SQLNull (SQLInteger . snd) value,
-          SQLInteger wall,
-          SQLInteger counter,
-          SQLBlob device,
-          SQLInteger position
-        ]
+    setRow = setDataRow tx nid
+
+-- | Set the node's data to the blob with this hash and size, or to none
+setDataRow :: Transaction -> NID -> Maybe (BlobHash, Int64) -> IO ()
+setDataRow tx nid value = do
+  (Tag device _ position, Hlc wall counter) <-
+    recordAction tx (SetData nid value)
+  execute
+    (conn tx)
+    "INSERT OR REPLACE INTO data\
+    \ (n, hash, size, hlc_wall, hlc_counter, device, idx)\
+    \ VALUES (?, ?, ?, ?, ?, ?, ?)"
+    [ nidValue nid,
+      maybe SQLNull (SQLBlob . fst) value,
+      maybe SQLNull (SQLInteger . snd) value,
+      SQLInteger wall,
+      SQLInteger counter,
+      SQLBlob device,
+      SQLInteger position
+    ]
 
 -- | The nodes that have data, in order
 nodesWithData :: Transaction -> IO [NID]
 nodesWithData tx =
   query (conn tx) "SELECT n FROM data WHERE hash IS NOT NULL ORDER BY n" []
     >>= traverse toNIDValue
+
+-- | Add every node, edge and data value again, as actions of the
+-- transaction's operation, after removing every tag that they had and every
+-- tombstone: what switching a graph to synced does (docs/storage-sync.md,
+-- "Modes"), so that every fact is backed by an operation. How many nodes,
+-- edges and data values it added.
+reAddEverything :: Transaction -> IO (Int, Int, Int)
+reAddEverything tx = do
+  nodes <-
+    query (conn tx) "SELECT DISTINCT n FROM node ORDER BY n" []
+      >>= traverse toNIDValue
+  edges <-
+    query (conn tx) "SELECT DISTINCT s, l, o FROM edge ORDER BY s, l, o" []
+      >>= traverse toEdge
+  values <-
+    query
+      (conn tx)
+      "SELECT n, hash, size FROM data WHERE hash IS NOT NULL ORDER BY n"
+      []
+      >>= traverse \case
+        [SQLText n, SQLBlob digest, SQLInteger size] ->
+          (,(digest, size)) <$> toNID n
+        other -> unexpected other
+  executeScript
+    (conn tx)
+    "DELETE FROM edge; DELETE FROM node; DELETE FROM tombstone; DELETE FROM data"
+  for_ nodes (addNodeTag tx)
+  for_ edges (addEdgeTag tx)
+  for_ values \(nid, value) -> setDataRow tx nid (Just value)
+  pure (length nodes, length edges, length values)

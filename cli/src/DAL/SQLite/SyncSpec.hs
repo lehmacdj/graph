@@ -1,0 +1,378 @@
+-- | Synced mode of SQLite graphs (docs/storage-sync.md): the operations
+-- that transactions write, switching a graph to synced, taking a new
+-- identity, and what the CLI does as a client of the sync engine.
+module DAL.SQLite.SyncSpec where
+
+import DAL.Interpreters.SQLiteGraphEditing
+import DAL.Interpreters.SQLiteGraphEditingSpec
+  ( graphState,
+    n1,
+    n2,
+    n3,
+    runOnSQLite,
+    runOnSQLiteEither,
+    withGraph,
+  )
+import DAL.SQLite.Blobs
+import DAL.SQLite.Database
+import DAL.SQLite.Operation
+import DAL.SQLite.Store qualified as Store
+import DAL.SQLite.Sync
+import Error.UserError
+import Graph.GraphDataEditing
+import Graph.GraphMetadataEditing
+import Models.Edge
+import MyPrelude
+import System.Directory (renameFile)
+import Utils.Testing
+import Utils.Testing.SyncEngine
+import Utils.Testing.TempGraph
+
+-- | The device id of the database
+deviceOf :: SQLiteGraph -> IO ByteString
+deviceOf g =
+  query g.connection "SELECT value FROM meta WHERE key = 'device_id'" [] >>= \case
+    [[SQLBlob d]] -> pure d
+    other -> fail ("no device id: " <> show other)
+
+metaOf :: SQLiteGraph -> Text -> IO SQLData
+metaOf g key =
+  query g.connection "SELECT value FROM meta WHERE key = ?" [SQLText key] >>= \case
+    [[value]] -> pure value
+    other -> fail ("no " <> unpack key <> ": " <> show other)
+
+-- | The operations kept in @op@, in order, decoded
+operations :: SQLiteGraph -> IO [Operation]
+operations g =
+  query g.connection "SELECT bytes, device, seq FROM op ORDER BY device, seq" []
+    >>= traverse \case
+      [SQLBlob bytes, SQLBlob d, SQLInteger s] -> case decodeOperation bytes of
+        Version1 op
+          | op.device == d && op.seqNumber == s -> pure op
+        other -> fail ("an operation that is not its row's: " <> show other)
+      row -> fail ("an invalid row of op: " <> show row)
+
+versionVector :: SQLiteGraph -> IO [(ByteString, Int64)]
+versionVector g =
+  query g.connection "SELECT device, seq FROM version_vector ORDER BY device" []
+    >>= traverse \case
+      [SQLBlob d, SQLInteger s] -> pure (d, s)
+      row -> fail ("an invalid row of version_vector: " <> show row)
+
+-- | The actions of an operation that format version 1 knows
+knownActions :: Operation -> [Action]
+knownActions op = [a | KnownAction a _ <- op.actions]
+
+-- | The tags in the table, in order
+tagsOf :: SQLiteGraph -> Text -> IO [Tag]
+tagsOf g table =
+  query g.connection ("SELECT device, seq, idx FROM " <> table) []
+    >>= fmap sort . traverse tagFromValues
+
+-- | Run an action with a new graph that was switched to synced, and has
+-- seen these changes before
+withSyncedGraph :: (SQLiteGraph -> IO a) -> IO a
+withSyncedGraph action = withGraph \g -> enableSync g >> action g
+
+setSyncState :: SQLiteGraph -> Text -> SQLData -> IO ()
+setSyncState g key value =
+  execute
+    g.connection
+    "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)"
+    [SQLText key, value]
+
+spec_enableSync :: Spec
+spec_enableSync = do
+  it "re-adds everything in the device's first operation, and drops the local tags" $
+    withGraph \g -> do
+      runOnSQLite g do
+        insertEdge @Text (Edge n1 "x" n2)
+        insertEdge @Text (Edge n2 "y" n3)
+        writeRawData n2 "data"
+      runOnSQLite g (deleteEdge @Text (Edge n2 "y" n3))
+      before <- runOnSQLite g graphState
+      enableSync g `shouldReturn` Enabled {nodes = 3, edges = 1, withData = 1}
+      metaOf g "mode" `shouldReturn` SQLText "synced"
+      runOnSQLite g graphState `shouldReturn` before
+      device <- deviceOf g
+      [op] <- operations g
+      op.seqNumber `shouldBe` 1
+      knownActions op
+        `shouldBe` [ AddNode n1,
+                     AddNode n2,
+                     AddNode n3,
+                     AddEdge (Edge n1 "x" n2),
+                     SetData n2 (Just (blobHash "data", 4))
+                   ]
+      -- every fact is backed by the operation, and nothing else is left
+      tagsOf g "node" `shouldReturn` [Tag device 1 i | i <- [0 .. 2]]
+      tagsOf g "edge" `shouldReturn` [Tag device 1 3]
+      query g.connection "SELECT device, idx FROM data" []
+        `shouldReturn` [[SQLBlob device, SQLInteger 4]]
+      tagsOf g "tombstone" `shouldReturn` []
+      versionVector g `shouldReturn` [(device, 1)]
+      metaOf g "next_seq" `shouldReturn` SQLInteger 2
+  it "refuses a graph that is synced already" $ withSyncedGraph \g -> do
+    result <- try (enableSync g)
+    left show (void result :: Either UserError ())
+      `shouldBe` Left ("the graph at " <> g.directory <> " is synced already (already-synced)")
+  it "adds the table of wanted blobs to a database that lacks it" $ withGraph \g -> do
+    executeScript g.connection "DROP TABLE blob_want"
+    _ <- enableSync g
+    query g.connection "SELECT count(*) FROM blob_want" [] `shouldReturn` [[SQLInteger 0]]
+
+spec_syncedWrites :: Spec
+spec_syncedWrites = do
+  it "keeps one operation for each transaction that changes something" $
+    withSyncedGraph \g -> do
+      device <- deviceOf g
+      runOnSQLite g do
+        insertEdge @Text (Edge n1 "x" n2)
+        writeRawData n2 "two"
+      runOnSQLite g (deleteEdge @Text (Edge n1 "x" n2))
+      ops <- operations g
+      map (.seqNumber) ops `shouldBe` [1, 2]
+      map knownActions ops
+        `shouldBe` [ [ AddNode n1,
+                       AddNode n2,
+                       AddEdge (Edge n1 "x" n2),
+                       SetData n2 (Just (blobHash "two", 3))
+                     ],
+                     [RemoveEdge (Edge n1 "x" n2) [Tag device 1 2]]
+                   ]
+      versionVector g `shouldReturn` [(device, 2)]
+      metaOf g "next_seq" `shouldReturn` SQLInteger 3
+      tagsOf g "tombstone" `shouldReturn` [Tag device 1 2]
+      -- each operation with a later timestamp than the one before, and the
+      -- clock where the last one left it
+      [first', second'] <- pure ops
+      first'.hlc `shouldSatisfy` (< second'.hlc)
+      let Hlc wall counter = second'.hlc
+      clock <- (,) <$> metaOf g "hlc_wall" <*> metaOf g "hlc_counter"
+      clock `shouldBe` (SQLInteger wall, SQLInteger counter)
+  it "keeps no operation for a transaction that changes nothing" $
+    withSyncedGraph \g -> do
+      runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+      before <- operations g
+      _ <- runOnSQLite g do
+        insertEdge @Text (Edge n1 "x" n2)
+        touchNode @Text n1
+        deleteEdge @Text (Edge n2 "x" n1)
+        listNodes @Text
+      operations g `shouldReturn` before
+      metaOf g "next_seq" `shouldReturn` SQLInteger 2
+  it "keeps no operation for a transaction that fails" $
+    withSyncedGraph \g -> do
+      result <- runOnSQLiteEither g do
+        insertEdge @Text (Edge n1 "x" n2)
+        throwText "failed"
+      left show (void result) `shouldBe` Left "failed"
+      operations g `shouldReturn` []
+  it "makes a transaction inside another one part of its operation" $
+    withSyncedGraph \g -> do
+      runOnSQLite g do
+        insertEdge @Text (Edge n1 "x" n2)
+        runGraphEditingSQLite g (insertEdge @Text (Edge n2 "y" n3))
+      map (.seqNumber) <$> operations g `shouldReturn` [1]
+  it "counts an operation in the version vector only after the one before it" $
+    withSyncedGraph \g -> do
+      runOnSQLite g (touchNode @Text n1)
+      -- as while a rebuild has yet to download the device's operations
+      execute g.connection "DELETE FROM version_vector" []
+      runOnSQLite g (touchNode @Text n2)
+      versionVector g `shouldReturn` []
+      map (.seqNumber) <$> operations g `shouldReturn` [1, 2]
+  it "writes no operation in local mode" $ withGraph \g -> do
+    runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+    operations g `shouldReturn` []
+    versionVector g `shouldReturn` []
+
+spec_takeNewIdentity :: Spec
+spec_takeNewIdentity = do
+  let -- a copy: what it records as its copy marker is not its own
+      copied dir =
+        withSQLiteGraph False dir \g ->
+          execute
+            g.connection
+            "UPDATE meta SET value = zeroblob(24) WHERE key = 'copy_marker'"
+            []
+      reading g = readingSQLiteGraph g Store.allNodes
+  it "renumbers the own operations that were not uploaded, under a new device id" $
+    withEmptySQLiteGraph \dir -> do
+      old <- withSQLiteGraph False dir \g -> do
+        runOnSQLite g (writeRawData n1 "one")
+        _ <- enableSync g
+        runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+        runOnSQLite g (deleteEdge @Text (Edge n1 "x" n2) >> insertEdge @Text (Edge n2 "y" n3))
+        runOnSQLite g (writeRawData n3 "three")
+        -- the engine uploaded the first one, and forgot it
+        setSyncState g "uploaded_seq" (SQLInteger 1)
+        setSyncState g "cut_seq" (SQLInteger 1)
+        execute g.connection "DELETE FROM op WHERE seq = 1" []
+        deviceOf g
+      copied dir
+      withSQLiteGraph False dir \g -> do
+        _ <- reading g
+        new <- deviceOf g
+        new `shouldNotBe` old
+        ops <- operations g
+        map (\op -> (op.device, op.seqNumber)) ops
+          `shouldBe` [(new, 1), (new, 2), (new, 3)]
+        map knownActions ops
+          `shouldBe` [ [AddNode n2, AddEdge (Edge n1 "x" n2)],
+                       [ RemoveEdge (Edge n1 "x" n2) [Tag new 1 1],
+                         AddNode n3,
+                         AddEdge (Edge n2 "y" n3)
+                       ],
+                       [SetData n3 (Just (blobHash "three", 5))]
+                     ]
+        -- the switch's tags stay the old device's, uploaded as they are
+        tagsOf g "node"
+          `shouldReturn` sort [Tag old 1 0, Tag new 1 0, Tag new 2 1]
+        tagsOf g "edge" `shouldReturn` [Tag new 2 2]
+        tagsOf g "tombstone" `shouldReturn` [Tag new 1 1]
+        query g.connection "SELECT n, device FROM data ORDER BY n" []
+          `shouldReturn` [ [SQLText "000000000001", SQLBlob old],
+                           [SQLText "000000000003", SQLBlob new]
+                         ]
+        versionVector g `shouldReturn` sortOn fst [(old, 1), (new, 3)]
+        metaOf g "next_seq" `shouldReturn` SQLInteger 4
+        query g.connection "SELECT key, value FROM sync_state ORDER BY key" []
+          `shouldReturn` [ [SQLText "cut_seq", SQLInteger 0],
+                           [SQLText "uploaded_seq", SQLInteger 0]
+                         ]
+        marker <- currentCopyMarker dir
+        metaOf g "copy_marker" `shouldReturn` SQLBlob marker
+        metaOf g "maintenance" `shouldReturn` SQLNull
+        -- and it writes on under the new one
+        runOnSQLite g (touchNode @Text (smallNID 4))
+        map (\op -> (op.device, op.seqNumber))
+          <$> operations g
+            `shouldReturn` [(new, s) | s <- [1 .. 4]]
+  it "gives a local graph a new device id, and keeps its tags" $
+    withEmptySQLiteGraph \dir -> do
+      (old, tags) <- withSQLiteGraph False dir \g -> do
+        runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+        (,) <$> deviceOf g <*> tagsOf g "edge"
+      copied dir
+      withSQLiteGraph False dir \g -> do
+        _ <- reading g
+        deviceOf g `shouldNotReturn` old
+        tagsOf g "edge" `shouldReturn` tags
+        metaOf g "next_seq" `shouldReturn` SQLInteger 2
+        operations g `shouldReturn` []
+  it "keeps its identity when it is not a copy" $ withEmptySQLiteGraph \dir -> do
+    old <- withSQLiteGraph False dir deviceOf
+    withSQLiteGraph False dir \g -> do
+      _ <- reading g
+      deviceOf g `shouldReturn` old
+  it "takes none in a dry run, which writes nothing" $ withEmptySQLiteGraph \dir -> do
+    old <- withSQLiteGraph False dir deviceOf
+    copied dir
+    withSQLiteGraph True dir \g -> do
+      _ <- reading g
+      deviceOf g `shouldReturn` old
+
+spec_syncWarnings :: Spec
+spec_syncWarnings = do
+  it "says nothing of a local graph" $ withGraph \g ->
+    syncWarnings g `shouldReturn` []
+  it "warns that changes aren't uploaded while no sync service runs" $
+    withSyncedGraph \g -> do
+      runOnSQLite g (touchNode @Text n1)
+      runOnSQLite g (touchNode @Text n2)
+      let warning waiting =
+            "warning: the sync service isn't running, so changes to this"
+              <> " graph aren't uploaded (sync-service-not-running); "
+              <> waiting
+      syncWarnings g `shouldReturn` [warning "2 changes are waiting to be uploaded"]
+      setSyncState g "uploaded_seq" (SQLInteger 1)
+      syncWarnings g `shouldReturn` [warning "1 change is waiting to be uploaded"]
+      setSyncState g "uploaded_seq" (SQLInteger 2)
+      syncWarnings g `shouldReturn` [warning "none is waiting to be uploaded yet"]
+      holdingEngineLock g.directory (syncWarnings g) `shouldReturn` []
+      -- and the lock is free again
+      syncWarnings g `shouldNotReturn` []
+  it "warns of a clock far off, and of what the sync service reported" $
+    withSyncedGraph \g -> holdingEngineLock g.directory do
+      setSyncState g "clock_offset_ms" (SQLInteger 30000)
+      syncWarnings g `shouldReturn` []
+      setSyncState g "clock_offset_ms" (SQLInteger (-45000))
+      setSyncState g "invalid_ops" (SQLInteger 2)
+      setSyncState g "last_error" (SQLText "the bucket is gone (http 404)")
+      syncWarnings g
+        `shouldReturn` [ "warning: this device's clock is 45 seconds behind the"
+                           <> " sync storage's, so changes made here and"
+                           <> " elsewhere may be ordered wrongly or wait until"
+                           <> " the clocks agree; check the date and time"
+                           <> " settings (clock-offset -45000 ms)",
+                         "warning: the sync service received 2 changes from"
+                           <> " other devices that it couldn't read and skipped"
+                           <> " (invalid-operations 2)",
+                         "warning: the sync service failed: the bucket is gone"
+                           <> " (http 404) (sync-error)"
+                       ]
+
+spec_fetchBlob :: Spec
+spec_fetchBlob = do
+  let -- a synced graph where n1 has data whose blob isn't on this device
+      withMissingBlob action = withSyncedGraph \g -> do
+        runOnSQLite g (writeRawData n1 "remote")
+        renameFile (blobPath g.directory (blobHash "remote")) (g.directory </> "elsewhere")
+        action g
+      missing = unpack (hashHex (blobHash "remote"))
+  it "downloads the data through the sync service, and runs the transaction again" $
+    withMissingBlob \g -> do
+      before <- operations g
+      servingBlobs g.directory (singletonMap (blobHash "remote") (Right "remote")) do
+        -- what the transaction did before it read the data is done once
+        runOnSQLite g (insertEdge @Text (Edge n2 "x" n3) >> getRawData n1)
+          `shouldReturn` Just "remote"
+      ops <- operations g
+      length ops `shouldBe` length before + 1
+      query g.connection "SELECT count(*) FROM blob_want" [] `shouldReturn` [[SQLInteger 0]]
+  it "fails at once when no sync service runs" $ withMissingBlob \g -> do
+    result <- runOnSQLiteEither g (getRawData n1)
+    left show (void result)
+      `shouldBe` Left
+        ( "can't download the data of @000000000001: the sync service isn't"
+            <> " running (sync-service-not-running "
+            <> missing
+            <> ")"
+        )
+  it "fails with the error that the sync service recorded" $ withMissingBlob \g -> do
+    result <-
+      servingBlobs g.directory (singletonMap (blobHash "remote") (Left "lost before it was uploaded (blob-lost)")) $
+        runOnSQLiteEither g (getRawData n1)
+    left show (void result)
+      `shouldBe` Left
+        ( "can't download the data of @000000000001: lost before it was"
+            <> " uploaded (blob-lost) (blob-download-failed "
+            <> missing
+            <> ")"
+        )
+  it "gives up when the sync service doesn't download it in time" $
+    withMissingBlob \g -> do
+      result <-
+        holdingEngineLock g.directory . try $
+          fetchBlobWithin 300000 g n1 (blobHash "remote")
+      left show (result :: Either UserError ())
+        `shouldBe` Left
+          ( "the sync service didn't download the data of @000000000001 within"
+              <> " 0 seconds; try again later (blob-download-timeout "
+              <> missing
+              <> ")"
+          )
+      -- the want stays for the engine, without an error
+      query g.connection "SELECT error, attempts, pinned FROM blob_want" []
+        `shouldReturn` [[SQLNull, SQLInteger 0, SQLInteger 0]]
+  it "says that the data is not on this device in local mode" $ withGraph \g -> do
+    runOnSQLite g (writeRawData n1 "local")
+    renameFile (blobPath g.directory (blobHash "local")) (g.directory </> "elsewhere")
+    result <- runOnSQLiteEither g (getRawData n1)
+    left show (void result)
+      `shouldBe` Left
+        ( "the data of @000000000001 is not on this device (blob-not-downloaded "
+            <> unpack (hashHex (blobHash "local"))
+            <> ")"
+        )

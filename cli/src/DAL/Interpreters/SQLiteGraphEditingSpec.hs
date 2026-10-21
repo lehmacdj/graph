@@ -336,13 +336,6 @@ spec_openSQLiteGraph = do
         ( "the graph's database has version 2 of the schema, which is newer"
             <> " than this ge knows (version 1); use a newer ge (newer-database)"
         )
-  it "refuses a synced graph, which it can't write yet" $ withEmptySQLiteGraph \dir -> do
-    withSQLiteGraph False dir \g ->
-      execute g.connection "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
-    result <- try (withSQLiteGraph False dir (const (pure ())))
-    left show (result :: Either UserError ())
-      `shouldBe` Left
-        "the graph is synced, which this ge can't write yet (synced-graph-unsupported)"
   it "creates the schema, in WAL mode, and the copy marker" $ withEmptySQLiteGraph \dir ->
     withSQLiteGraph False dir \g -> do
       query g.connection "PRAGMA journal_mode" []
@@ -352,7 +345,8 @@ spec_openSQLiteGraph = do
       tables
         `shouldBe` map
           (pure . SQLText)
-          [ "data",
+          [ "blob_want",
+            "data",
             "data_hash",
             "deferred",
             "edge",

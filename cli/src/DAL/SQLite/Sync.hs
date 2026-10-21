@@ -1,0 +1,254 @@
+-- | What the CLI does for a synced graph (docs/storage-sync.md), as a client
+-- of the sync engine, which runs in another process: switching a graph to
+-- synced, telling whether the engine runs and what it reported, and asking
+-- it for blobs that are not on this device.
+--
+-- The CLI never talks to object storage. Everything it tells the engine is
+-- in the database: its operations, and the blobs it wants ('blob_want'),
+-- each followed by the change notification.
+module DAL.SQLite.Sync
+  ( -- * Switching to synced
+    Enabled (..),
+    enableSync,
+    describeEnabled,
+
+    -- * The sync engine
+    engineIsRunning,
+    syncWarnings,
+
+    -- * Blobs from the engine
+    fetchBlob,
+    fetchBlobWithin,
+    blobFetchTimeout,
+  )
+where
+
+import DAL.SQLite.Blobs
+import DAL.SQLite.ChangeNotification
+import DAL.SQLite.Database
+import DAL.SQLite.Store (reAddEverything)
+import Data.Bits ((.|.))
+import Data.Time.Clock.POSIX (getPOSIXTime)
+import Error.UserError
+import Foreign.C.Error (eWOULDBLOCK, getErrno, throwErrno)
+import Foreign.C.Types (CInt (..))
+import GHC.Clock (getMonotonicTimeNSec)
+import Models.NID
+import MyPrelude
+import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
+import System.Posix.Types (Fd (..))
+
+-- | What switching a graph to synced re-added, in its first operation
+data Enabled = Enabled {nodes :: Int, edges :: Int, withData :: Int}
+  deriving stock (Eq, Show, Generic)
+
+-- | Switch the local graph to synced (docs/storage-sync.md, "Modes"), in one
+-- transaction: one operation, the device's first, adds every node, edge and
+-- data value again under new tags, and the local tags and tombstones are
+-- dropped, so that every fact is backed by an operation that the sync
+-- engine uploads. Refuses a graph that is synced already.
+enableSync :: SQLiteGraph -> IO Enabled
+enableSync g = withTransaction g id \tx -> do
+  let conn = g.connection
+  whenM ((== Synced) <$> graphMode conn) . throwIO . OtherError $
+    "the graph at " <> pack g.directory <> " is synced already (already-synced)"
+  executeScript conn blobWantSchema
+  setMetaValue conn "mode" (SQLText "synced")
+  setMetaInteger conn "next_seq" 1
+  (nodes, edges, withData) <- reAddEverything tx
+  pure Enabled {nodes, edges, withData}
+
+describeEnabled :: FilePath -> Enabled -> Text
+describeEnabled dir enabled =
+  "the graph at "
+    <> pack dir
+    <> " is synced now: the sync service uploads its changes"
+    <> ( if enabled == Enabled 0 0 0
+           then ""
+           else
+             ", starting with "
+               <> counted enabled.nodes "node"
+               <> ", "
+               <> counted enabled.edges "edge"
+               <> " and the data of "
+               <> counted enabled.withData "node"
+       )
+    <> " once it syncs the graph"
+  where
+    counted n what = tshow n <> " " <> what <> (if n == 1 then "" else "s")
+
+-- | The lock that the sync engine of the graph in this directory holds
+-- while it runs
+engineLockFile :: FilePath -> FilePath
+engineLockFile dir = dir </> "sync.lock"
+
+-- | Whether a sync engine runs for the graph in this directory: whether a
+-- process holds the lock on its @sync.lock@ (docs/storage-sync.md, "Is the
+-- engine running?"). Tested without waiting; a lock that this takes is let
+-- go at once.
+engineIsRunning :: FilePath -> IO Bool
+engineIsRunning dir =
+  try (openFd (engineLockFile dir) ReadOnly defaultFileFlags) >>= \case
+    Left (e :: IOException)
+      -- no engine has ever run for it
+      | isDoesNotExistError e -> pure False
+      | otherwise -> lockFailed e
+    Right fd -> flip finally (closeFd fd) do
+      taken <- c_flock fd (lockExclusive .|. lockNonBlocking)
+      if taken == 0
+        then c_flock fd lockUnlock $> False
+        else do
+          errno <- getErrno
+          if errno == eWOULDBLOCK
+            then pure True
+            else throwErrno "flock" `catch` lockFailed
+  where
+    lockFailed :: IOException -> IO a
+    lockFailed e =
+      throwIO . OtherError $
+        "can't tell whether the sync service is running: "
+          <> pack (engineLockFile dir)
+          <> " can't be locked (sync-lock-failed: "
+          <> tshow e
+          <> ")"
+
+foreign import capi unsafe "sys/file.h flock" c_flock :: Fd -> CInt -> IO CInt
+
+foreign import capi "sys/file.h value LOCK_EX" lockExclusive :: CInt
+
+foreign import capi "sys/file.h value LOCK_NB" lockNonBlocking :: CInt
+
+foreign import capi "sys/file.h value LOCK_UN" lockUnlock :: CInt
+
+-- | What the user of a synced graph should know when they start using it:
+-- that the sync engine is not running, so that their changes are not
+-- uploaded; that this device's clock is far from the object storage's; and
+-- what the engine reported as failed. Nothing for a local graph.
+syncWarnings :: SQLiteGraph -> IO [Text]
+syncWarnings g =
+  graphMode conn >>= \case
+    Local -> pure []
+    Synced -> do
+      running <- engineIsRunning g.directory
+      pending <- do
+        next <- metaInteger conn "next_seq"
+        uploaded <- fromMaybe 0 <$> syncInteger conn "uploaded_seq"
+        pure (max 0 (next - 1 - uploaded))
+      offset <- syncInteger conn "clock_offset_ms"
+      invalid <- fromMaybe 0 <$> syncInteger conn "invalid_ops"
+      lastError <-
+        query conn "SELECT value FROM sync_state WHERE key = 'last_error'" []
+          <&> \case
+            [[SQLText e]] -> Just e
+            _ -> Nothing
+      pure $
+        [notRunning pending | not running]
+          <> [ skewed ms
+             | Just ms <- [offset],
+               abs ms > maxDriftMilliseconds `div` 2
+             ]
+          <> [skipped invalid | invalid > 0]
+          <> [failed e | Just e <- [lastError]]
+  where
+    conn = g.connection
+    notRunning pending =
+      "warning: the sync service isn't running, so changes to this graph"
+        <> " aren't uploaded (sync-service-not-running); "
+        <> case pending of
+          0 -> "none is waiting to be uploaded yet"
+          1 -> "1 change is waiting to be uploaded"
+          n -> tshow n <> " changes are waiting to be uploaded"
+    skewed ms =
+      "warning: this device's clock is "
+        <> tshow (abs ms `div` 1000)
+        <> " seconds "
+        <> (if ms > 0 then "ahead of" else "behind")
+        <> " the sync storage's, so changes made here and elsewhere may be"
+        <> " ordered wrongly or wait until the clocks agree; check the"
+        <> " date and time settings (clock-offset "
+        <> tshow ms
+        <> " ms)"
+    skipped n =
+      "warning: the sync service received "
+        <> (if n == 1 then "1 change" else tshow n <> " changes")
+        <> " from other devices that it couldn't read and skipped"
+        <> " (invalid-operations "
+        <> tshow n
+        <> ")"
+    failed e = "warning: the sync service failed: " <> e <> " (sync-error)"
+
+-- | How far ahead of this device's clock another device's timestamps may
+-- be: the spec's maxDrift
+maxDriftMilliseconds :: Int64
+maxDriftMilliseconds = 60000
+
+-- | For how long a command waits for the sync engine to download a blob:
+-- 30 seconds
+blobFetchTimeout :: Int
+blobFetchTimeout = 30000000
+
+-- | 'fetchBlobWithin' 'blobFetchTimeout'
+fetchBlob :: SQLiteGraph -> NID -> BlobHash -> IO ()
+fetchBlob = fetchBlobWithin blobFetchTimeout
+
+-- | Have the sync engine download the blob that is the data of the node,
+-- unless it is on this device: want it ('blob_want'), and wait, for at
+-- most the given number of microseconds, until its file is there, or the
+-- engine recorded that it failed (docs/storage-sync.md, "Processes on one
+-- device"). Fails at once if no engine runs. Not in a transaction, which
+-- would keep the engine from writing what it is waited for.
+fetchBlobWithin :: Int -> SQLiteGraph -> NID -> BlobHash -> IO ()
+fetchBlobWithin limit g nid digest = unlessM present do
+  unlessM (engineIsRunning g.directory) . throwIO . OtherError $
+    "can't download the data of "
+      <> tshow nid
+      <> ": the sync service isn't running (sync-service-not-running "
+      <> hashHex digest
+      <> ")"
+  start <- getMonotonicTimeNSec
+  -- registered before the want is written, so that the engine's answer
+  -- can't be missed
+  withChangeNotifications \waitForChange -> do
+    now <- floor . (* 1000) <$> getPOSIXTime
+    withEngineRequest g \conn ->
+      execute
+        conn
+        "INSERT INTO blob_want (hash, wanted_at, pinned, error, attempts)\
+        \ VALUES (?1, ?2, 0, NULL, 0)\
+        \ ON CONFLICT (hash) DO UPDATE\
+        \ SET wanted_at = ?2, error = NULL, attempts = 0"
+        [SQLBlob digest, SQLInteger now]
+    let waiting = do
+          done <- present
+          unless done do
+            failure <-
+              query
+                g.connection
+                "SELECT error FROM blob_want WHERE hash = ?"
+                [SQLBlob digest]
+            case failure of
+              [[SQLText e]] ->
+                throwIO . OtherError $
+                  "can't download the data of "
+                    <> tshow nid
+                    <> ": "
+                    <> e
+                    <> " (blob-download-failed "
+                    <> hashHex digest
+                    <> ")"
+              _ -> do
+                elapsed <- (`div` 1000) . (subtract start) <$> getMonotonicTimeNSec
+                let remaining = limit - fromIntegral elapsed
+                when (remaining <= 0) . throwIO . OtherError $
+                  "the sync service didn't download the data of "
+                    <> tshow nid
+                    <> " within "
+                    <> tshow (limit `div` 1000000)
+                    <> " seconds; try again later (blob-download-timeout "
+                    <> hashHex digest
+                    <> ")"
+                waitForChange remaining
+                waiting
+    waiting
+  where
+    present = isJust <$> readBlob g.directory digest

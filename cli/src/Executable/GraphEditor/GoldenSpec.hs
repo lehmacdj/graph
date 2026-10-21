@@ -4,6 +4,8 @@ import Control.Exception qualified as E
 import DAL.DTO (nodeToDTO)
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.DumpGraph
+import DAL.SQLite.Blobs (blobHash, blobPath)
+import DAL.SQLite.Database (SQLData (..), SQLiteGraph (..), query, withSQLiteGraph)
 import DAL.SQLite.Import (importNodeFiles)
 import DAL.Serialization (serializeNodeEx)
 import Data.Aeson qualified as Aeson
@@ -43,6 +45,7 @@ import System.Posix.Signals (sigKILL, signalProcessGroup)
 import System.Process.Typed
 import Test.Tasty.Golden
 import Utils.Testing
+import Utils.Testing.SyncEngine
 import Utils.Testing.TempGraph
 
 data GoldenTest = GoldenTest
@@ -1476,3 +1479,86 @@ spec_sqliteGraph = do
     (code, _, _) <- editing "sh -c 'echo again > $0; exit 1'"
     code `shouldBe` 1
     snd <$> dataOfA `shouldReturn` "again\n"
+
+-- | What only a synced SQLite graph does (docs/storage-sync.md), run
+-- through @ge@
+spec_syncedGraph :: Spec
+spec_syncedGraph = do
+  let inScratch :: (FilePath -> IO a) -> IO a
+      inScratch = withSystemTempDirectory "ge-synced"
+      ge dir arguments = runGe dir arguments ""
+      -- the seqs of the operations that the graph keeps for the sync
+      -- service
+      operations dir =
+        withSQLiteGraph False dir \g ->
+          query g.connection "SELECT seq FROM op ORDER BY seq" []
+      seqs = map (pure . SQLInteger)
+      contains :: Text -> ByteString -> Bool
+      contains part = (part `isInfixOf`) . decodeUtf8
+      -- a synced graph made with ge, with a node a
+      synced scratch = do
+        let dir = scratch </> "g"
+        (code, out, err) <- ge dir ["--new", "--sqlite", "--enable-sync", "-e", "mk a"]
+        code `shouldBe` 0
+        out `shouldSatisfy` contains ("the graph at " <> pack dir <> " is synced now")
+        pure (dir, err)
+  it "switches a graph to synced, and keeps an operation for each change" $
+    inScratch \scratch -> do
+      (dir, err) <- synced scratch
+      err
+        `shouldBe` ( "warning: the sync service isn't running, so changes to"
+                       <> " this graph aren't uploaded (sync-service-not-running);"
+                       <> " none is waiting to be uploaded yet\n"
+                   )
+      -- one adds the system nodes, and one is mk's
+      operations dir `shouldReturn` seqs [1, 2]
+      (code, _, err') <- ge dir ["-e", "mk b"]
+      (code, err') `shouldSatisfy` \(c, e) -> c == 0 && contains "2 changes are waiting to be uploaded" e
+      operations dir `shouldReturn` seqs [1, 2, 3]
+      _ <- ge dir ["-e", "ls; mk a"]
+      operations dir `shouldReturn` seqs [1, 2, 3]
+  it "switches a graph of the import to synced, with all of it in one operation" $
+    inScratch \scratch -> do
+      let dir = scratch </> "imported"
+      (code, out, _) <-
+        ge dir ["--import-node-files", "../examples/simple.g", "--enable-sync", "-e", "nid"]
+      code `shouldBe` 0
+      out
+        `shouldSatisfy` contains
+          ( "the graph at "
+              <> pack dir
+              <> " is synced now: the sync service uploads its changes,"
+              -- every node but the origin, which every graph has
+              <> " starting with 11 nodes, 11 edges and the data of 1 node"
+              <> " once it syncs the graph"
+          )
+      operations dir `shouldReturn` seqs [1]
+  it "refuses to switch a graph that is synced, of node files, or in a dry run" $
+    inScratch \scratch -> do
+      (dir, _) <- synced scratch
+      (code, _, err) <- ge dir ["--enable-sync", "-e", "nid"]
+      (code, err) `shouldSatisfy` \(c, e) -> c == 1 && contains "(already-synced)" e
+      (code', _, err') <- ge (scratch </> "files") ["--new", "--enable-sync", "-e", "nid"]
+      (code', err') `shouldSatisfy` \(c, e) -> c == 1 && contains "(not-a-sqlite-graph)" e
+      ge dir ["--dry-run", "--enable-sync", "-e", "nid"]
+        `shouldReturn` (1, "", "--dry-run doesn't go with --enable-sync, which writes\n")
+  it "doesn't warn while the sync service runs" $ inScratch \scratch -> do
+    (dir, _) <- synced scratch
+    holdingEngineLock dir (ge dir ["-e", "mk b"])
+      `shouldReturn` (0, "created 1 new node and 1 new edge\n", "")
+  it "reads data that isn't on this device through the sync service" $
+    inScratch \scratch -> do
+      (dir, _) <- synced scratch
+      let seen = scratch </> "seen"
+          viWith editor = runGeWith [("EDITOR", editor)] dir ["-e", "at a vi"] ""
+          digest = blobHash "hi\n"
+      _ <- viWith "sh -c 'echo hi > $0'"
+      renameFile (blobPath dir digest) (scratch </> "elsewhere")
+      -- at once while no sync service runs
+      (code, _, err) <- viWith "true"
+      (code, err)
+        `shouldSatisfy` \(c, e) -> c == 1 && contains "can't download the data of @" e
+      err `shouldSatisfy` contains "the sync service isn't running (sync-service-not-running "
+      servingBlobs dir (singletonMap digest (Right "hi\n")) $
+        viWith ("sh -c 'cat $0 > " <> seen <> "'") `shouldReturn` (0, "", "")
+      readFile seen `shouldReturn` ("hi\n" :: ByteString)

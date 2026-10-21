@@ -1,0 +1,76 @@
+-- | A stand-in for the sync engine of a SQLite graph (docs/storage-sync.md),
+-- for tests of what the CLI does as its client: it holds the engine lock,
+-- and it serves wanted blobs the way the engine does, through a connection
+-- of its own, answering with the change notification.
+module Utils.Testing.SyncEngine
+  ( holdingEngineLock,
+    servingBlobs,
+  )
+where
+
+import DAL.SQLite.Blobs
+import DAL.SQLite.ChangeNotification
+import DAL.SQLite.Database
+import Foreign.C.Error (throwErrnoIfMinus1_)
+import Foreign.C.Types (CInt (..))
+import MyPrelude
+import System.Posix.IO
+  ( OpenFileFlags (..),
+    OpenMode (ReadWrite),
+    closeFd,
+    defaultFileFlags,
+    openFd,
+  )
+import System.Posix.Types (Fd (..))
+
+-- | Run an action while this process holds the engine lock of the graph in
+-- this directory, as a running sync engine does
+holdingEngineLock :: FilePath -> IO a -> IO a
+holdingEngineLock dir action = bracket lock closeFd (const action)
+  where
+    lock = do
+      fd <-
+        openFd
+          (dir </> "sync.lock")
+          ReadWrite
+          defaultFileFlags {creat = Just 0o644}
+      throwErrnoIfMinus1_ "flock" (c_flock fd lockExclusive)
+        `onException` closeFd fd
+      pure fd
+
+foreign import capi unsafe "sys/file.h flock" c_flock :: Fd -> CInt -> IO CInt
+
+foreign import capi "sys/file.h value LOCK_EX" lockExclusive :: CInt
+
+-- | Run an action while a sync engine runs for the graph in this directory
+-- that answers each want of a blob from the given map: with the blob's
+-- content, which it stores and then removes the want, or with an error,
+-- which it records on the want. Wants of other blobs it leaves alone.
+servingBlobs :: FilePath -> Map BlobHash (Either Text ByteString) -> IO a -> IO a
+servingBlobs dir answers action =
+  holdingEngineLock dir . withSQLiteGraph False dir $ \engine -> do
+    ready <- newEmptyMVar
+    withAsync (serve engine.connection ready) \_ -> readMVar ready >> action
+  where
+    serve conn ready = withChangeNotifications \waitForChange -> do
+      putMVar ready ()
+      forever do
+        wanted <-
+          query conn "SELECT hash FROM blob_want WHERE error IS NULL" []
+        for_ wanted \case
+          [SQLBlob digest] -> for_ (lookup digest answers) \answer -> do
+            case answer of
+              Right content -> do
+                _ <- writeBlob dir content
+                execute conn "DELETE FROM blob_want WHERE hash = ?" [SQLBlob digest]
+              Left e ->
+                execute
+                  conn
+                  "UPDATE blob_want SET error = ?, attempts = attempts + 1\
+                  \ WHERE hash = ?"
+                  [SQLText e, SQLBlob digest]
+            postChange
+          _ -> pure ()
+        -- each want is announced; the limit is only for a test that would
+        -- otherwise hang
+        waitForChange 5000000

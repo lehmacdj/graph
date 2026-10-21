@@ -8,8 +8,15 @@
 -- tag: the database's device, the operation's sequence number (taken from
 -- @next_seq@ when the operation makes its first change) and the action's
 -- index in the operation. When the outermost transaction commits, the
--- operation is finished ('finishOperation'): in local mode that only moves
--- @next_seq@ and the clock on; synced mode adds the operation's row there.
+-- operation is finished ('finishOperation'): it moves @next_seq@ and the
+-- clock on, and in synced mode it adds the operation's row, with its
+-- encoding, for the sync engine to upload. After a commit that changed
+-- something, the change notification is posted
+-- ("DAL.SQLite.ChangeNotification").
+--
+-- A database that was copied (or restored, or moved) takes a new identity
+-- before the first transaction of a program that opened it writes anything
+-- ('takeNewIdentity').
 module DAL.SQLite.Database
   ( -- * The database
     SQLiteGraph (..),
@@ -21,6 +28,16 @@ module DAL.SQLite.Database
     closeSQLiteGraph,
     withSQLiteGraph,
     currentCopyMarker,
+    blobWantSchema,
+
+    -- * The database's state
+    Mode (..),
+    graphMode,
+    metaValue,
+    metaInteger,
+    setMetaValue,
+    setMetaInteger,
+    syncInteger,
 
     -- * Operations and their actions
     Tag (..),
@@ -29,7 +46,6 @@ module DAL.SQLite.Database
     Hlc (..),
     Action (..),
     describeAction,
-    nextHlc,
 
     -- * Transactions
     Transaction (..),
@@ -39,6 +55,7 @@ module DAL.SQLite.Database
     pendingActions,
     pendingBlob,
     keepPendingBlob,
+    withEngineRequest,
 
     -- * Statements
     Connection,
@@ -51,15 +68,14 @@ module DAL.SQLite.Database
     databaseFailure,
     invalidDatabase,
     catchingDatabaseErrors,
-
-    -- * Tests
-    spec_nextHlc,
   )
 where
 
 import Control.Concurrent (ThreadId, myThreadId)
 import Crypto.Random (getRandomBytes)
 import DAL.SQLite.Blobs
+import DAL.SQLite.ChangeNotification (postChange)
+import DAL.SQLite.Operation
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (toLazyByteString, word64BE)
 import Data.Time.Clock.POSIX (getPOSIXTime)
@@ -76,20 +92,15 @@ import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Marshal.Utils (fillBytes)
 import Foreign.Ptr (Ptr, castPtr)
 import Models.Damage (describeEdge)
-import Models.Edge
-import Models.NID
 import MyPrelude
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Posix.Files (fileID, getFileStatus)
-import Utils.Testing.External
 
 -- | A SQLite graph that is open.
 data SQLiteGraph = SQLiteGraph
   { -- | the graph's directory
     directory :: FilePath,
     connection :: Connection,
-    -- | the 16 bytes that identify the database's device
-    deviceId :: ByteString,
     -- | whether transactions only say what they would change, and change
     -- nothing (@ge --dry-run@)
     dryRun :: Bool,
@@ -97,7 +108,10 @@ data SQLiteGraph = SQLiteGraph
     lock :: MVar (),
     -- | the transaction in progress and the thread that runs it, which may
     -- start a transaction inside of it
-    current :: IORef (Maybe (ThreadId, Transaction))
+    current :: IORef (Maybe (ThreadId, Transaction)),
+    -- | whether the copy marker was found to be the database's own, so
+    -- that it needs no new identity ('takeNewIdentity')
+    identityChecked :: IORef Bool
   }
 
 -- | The name of the database in the directory of a SQLite graph
@@ -158,6 +172,22 @@ CREATE TABLE deferred (
   PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
 
 CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
+|]
+    <> blobWantSchema
+
+-- | The table of the blobs that the device wants, which is part of version
+-- 1 of the schema. (The databases that ge made before it had synced mode
+-- don't have it: switching one to synced adds it.)
+blobWantSchema :: Text
+blobWantSchema =
+  [rq|
+CREATE TABLE IF NOT EXISTS blob_want (
+  hash BLOB PRIMARY KEY,
+  wanted_at INTEGER NOT NULL,
+  pinned INTEGER NOT NULL,
+  present_at INTEGER,
+  error TEXT,
+  attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;
 |]
 
 -- | Set what every connection sets: waiting for another writer instead of
@@ -225,8 +255,7 @@ createSQLiteGraph dir = do
 
 -- | Open the SQLite graph in this directory, which has a database
 -- ('isSQLiteGraph'). Fails, with a 'UserError', for a database that this
--- program can't use: one with a newer schema, one that is not a graph, and
--- one that is synced, which it can't write yet.
+-- program can't use: one with a newer schema, and one that is not a graph.
 openSQLiteGraph ::
   -- | whether transactions change nothing ('dryRun')
   Bool ->
@@ -240,18 +269,12 @@ openSQLiteGraph dry dir = do
     executeScript conn "PRAGMA busy_timeout = 5000"
     checkVersion conn
     configureConnection conn
-    checkMode conn
-    deviceId <-
-      metaValue conn "device_id" >>= \case
-        SQLBlob bytes | length bytes == 16 -> pure bytes
-        _ -> throwIO (invalidDatabase "its device id is not 16 bytes")
-    -- (In synced mode, this is where the copy marker is compared with
-    -- 'currentCopyMarker', and a copy takes a new identity before it
-    -- writes: "Copies of a database". A local graph writes no operations,
-    -- so a copy of it needs none.)
-    SQLiteGraph dir conn deviceId dry
+    _ <- graphMode conn
+    _ <- ownDevice conn
+    SQLiteGraph dir conn dry
       <$> newMVar ()
       <*> newIORef Nothing
+      <*> newIORef False
 
 -- | Refuse a database whose schema is newer than this program knows
 checkVersion :: Connection -> IO ()
@@ -269,16 +292,16 @@ checkVersion conn =
               <> "); use a newer ge (newer-database)"
     _ -> throwIO (invalidDatabase "it has no schema of a graph")
 
--- | Refuse a database that isn't in local mode, the only one this program
--- can write yet
-checkMode :: Connection -> IO ()
-checkMode conn =
+-- | Whether the graph is synced (docs/storage-sync.md, "Modes"): whether
+-- every operation is kept for the sync engine to upload
+data Mode = Local | Synced
+  deriving stock (Eq, Show, Generic)
+
+graphMode :: Connection -> IO Mode
+graphMode conn =
   metaValue conn "mode" >>= \case
-    SQLText "local" -> pure ()
-    SQLText "synced" ->
-      throwIO . OtherError $
-        "the graph is synced, which this ge can't write yet"
-          <> " (synced-graph-unsupported)"
+    SQLText "local" -> pure Local
+    SQLText "synced" -> pure Synced
     other -> throwIO . invalidDatabase $ "its mode is " <> tshow other
 
 -- | Refuse to write while the sync engine rebuilds the database, migrates it
@@ -299,6 +322,13 @@ checkNoMaintenance conn =
           <> what
           <> ")"
     other -> throwIO . invalidDatabase $ "its maintenance is " <> tshow other
+
+-- | The database's device id
+ownDevice :: Connection -> IO ByteString
+ownDevice conn =
+  metaValue conn "device_id" >>= \case
+    SQLBlob bytes | length bytes == 16 -> pure bytes
+    _ -> throwIO (invalidDatabase "its device id is not 16 bytes")
 
 -- | What @meta.copy_marker@ holds for the database in this directory, which
 -- is there ("Copies of a database"): the 16 bytes of the machine's id
@@ -347,14 +377,21 @@ metaInteger conn key =
     SQLInteger i -> pure i
     _ -> throwIO . invalidDatabase $ "its " <> key <> " is not an integer"
 
-setMetaInteger :: Connection -> Text -> Int64 -> IO ()
-setMetaInteger conn key value =
-  execute conn "UPDATE meta SET value = ? WHERE key = ?" [SQLInteger value, SQLText key]
+setMetaValue :: Connection -> Text -> SQLData -> IO ()
+setMetaValue conn key value =
+  execute conn "UPDATE meta SET value = ? WHERE key = ?" [value, SQLText key]
 
--- | What identifies an add action: the operation's device and sequence
--- number, and the action's index in it
-data Tag = Tag ByteString Int64 Int64
-  deriving stock (Eq, Ord, Show, Generic)
+setMetaInteger :: Connection -> Text -> Int64 -> IO ()
+setMetaInteger conn key = setMetaValue conn key . SQLInteger
+
+-- | An integer of the sync engine's state, if it has recorded one
+syncInteger :: Connection -> Text -> IO (Maybe Int64)
+syncInteger conn key =
+  query conn "SELECT value FROM sync_state WHERE key = ?" [SQLText key] >>= \case
+    [[SQLInteger i]] -> pure (Just i)
+    [[SQLNull]] -> pure Nothing
+    [] -> pure Nothing
+    _ -> throwIO . invalidDatabase $ "its sync state " <> key <> " is not an integer"
 
 -- | A tag as a row of the database holds it
 tagValues :: Tag -> [SQLData]
@@ -366,31 +403,6 @@ tagFromValues = \case
   [SQLBlob device, SQLInteger seqNumber, SQLInteger position] ->
     pure (Tag device seqNumber position)
   other -> throwIO . invalidDatabase $ "it has an invalid tag " <> tshow other
-
--- | A timestamp of the hybrid logical clock: milliseconds since the epoch,
--- and a counter
-data Hlc = Hlc Int64 Int64
-  deriving stock (Eq, Ord, Show, Generic)
-
--- | The timestamp of a local event, given the physical clock, after the
--- given one
-nextHlc :: Int64 -> Hlc -> Hlc
-nextHlc now (Hlc wall counter)
-  | now > wall = Hlc now 0
-  | counter >= 0xffffffff = Hlc (wall + 1) 0
-  | otherwise = Hlc wall (counter + 1)
-
--- | A change, as an action of an operation (docs/storage-sync.md)
-data Action
-  = AddEdge (Edge Text)
-  | -- | with the tags of the edge that it removes
-    RemoveEdge (Edge Text) [Tag]
-  | AddNode NID
-  | -- | with the node's tags that it removes
-    RemoveNode NID [Tag]
-  | -- | the hash and the size of the node's new data, or none
-    SetData NID (Maybe (BlobHash, Int64))
-  deriving stock (Eq, Show, Generic)
 
 -- | What @--dry-run@ says of an action that it would take
 describeAction :: Action -> Text
@@ -410,18 +422,29 @@ data Transaction = Transaction
   }
 
 data Pending = Pending
-  { -- | the operation's sequence number and timestamp, once it has an action
-    operation :: Maybe (Int64, Hlc),
+  { -- | the operation, once it has an action
+    operation :: Maybe Started,
     -- | its actions, the last one first
     actions :: [Action],
     -- | how many it has
     count :: Int64,
     -- | the blobs that it wrote in a dry run, which are not stored
-    blobs :: Map BlobHash ByteString
+    blobs :: Map BlobHash ByteString,
+    -- | whether the transaction changed what other processes may care
+    -- about besides its actions (the database took a new identity)
+    changedOtherwise :: Bool
+  }
+
+-- | What an operation is given when it makes its first change
+data Started = Started
+  { device :: ByteString,
+    seqNumber :: Int64,
+    hlc :: Hlc,
+    mode :: Mode
   }
 
 noChanges :: Pending
-noChanges = Pending Nothing [] 0 mempty
+noChanges = Pending Nothing [] 0 mempty False
 
 -- | Run an action in a transaction: the outermost one of a thread starts
 -- with @BEGIN IMMEDIATE@, so that a writer waits for another one instead of
@@ -465,7 +488,9 @@ withTransaction g committing action = do
         liftIO $ executeScript conn "BEGIN IMMEDIATE"
         tx <- Transaction g <$> newIORef noChanges
         writeIORef g.current (Just (me, tx))
-        result <- restore (action tx) `onException` liftIO rollBack
+        result <-
+          restore (liftIO (ensureOwnIdentity tx) >> action tx)
+            `onException` liftIO rollBack
         liftIO (finish tx `onException` rollBack)
         pure result
     finish tx = do
@@ -475,9 +500,10 @@ withTransaction g committing action = do
           for_ (reverse p.actions) (say . describeAction)
           executeScript conn "ROLLBACK"
         else do
-          for_ p.operation (finishOperation conn)
+          for_ p.operation (finishOperation conn (reverse p.actions))
           (if null p.actions then id else committing) $
             executeScript conn "COMMIT"
+          when (not (null p.actions) || p.changedOtherwise) postChange
     ignoringFailure x = void x `catch` \(_ :: SQLError) -> pure ()
 
 -- | Whether the thread runs a transaction of the graph: nothing that waits
@@ -496,38 +522,207 @@ inTransaction g = do
 recordAction :: Transaction -> Action -> IO (Tag, Hlc)
 recordAction tx action = do
   p <- readIORef tx.pending
-  (seqNumber, hlc) <- maybe startOperation pure p.operation
+  started <- maybe startOperation pure p.operation
   writeIORef tx.pending $
     p
-      { operation = Just (seqNumber, hlc),
+      { operation = Just started,
         actions = action : p.actions,
         count = p.count + 1
       }
-  pure (Tag tx.graph.deviceId seqNumber p.count, hlc)
+  pure (Tag started.device started.seqNumber p.count, started.hlc)
   where
     conn = tx.graph.connection
-    -- another process may have migrated the database, or started to
-    -- maintain it, since it was opened
+    -- another process may have migrated the database, started to maintain
+    -- it, switched it to synced or given it a new identity since it was
+    -- opened
     startOperation = do
       checkVersion conn
-      checkMode conn
+      mode <- graphMode conn
       checkNoMaintenance conn
+      device <- ownDevice conn
       seqNumber <- metaInteger conn "next_seq"
       clock <- Hlc <$> metaInteger conn "hlc_wall" <*> metaInteger conn "hlc_counter"
       now <- floor . (* 1000) <$> getPOSIXTime
-      pure (seqNumber, nextHlc now clock)
+      pure Started {device, seqNumber, hlc = nextHlc now clock, mode}
 
--- | Finish the operation of the outermost transaction, which has actions,
--- before it commits: the next one gets the next sequence number, and the
--- clock is where the operation left it.
---
--- (In synced mode, this is where the operation's row is added, with its
--- encoding, and the device's entry in the version vector moves on.)
-finishOperation :: Connection -> (Int64, Hlc) -> IO ()
-finishOperation conn (seqNumber, Hlc wall counter) = do
-  setMetaInteger conn "next_seq" (seqNumber + 1)
+-- | Finish the operation of the outermost transaction, which has these
+-- actions, before it commits: the next one gets the next sequence number,
+-- and the clock is where the operation left it. In synced mode the
+-- operation is kept, encoded, for the sync engine to upload, and the
+-- device's entry in the version vector counts it.
+finishOperation :: Connection -> [Action] -> Started -> IO ()
+finishOperation conn actions started = do
+  setMetaInteger conn "next_seq" (started.seqNumber + 1)
   setMetaInteger conn "hlc_wall" wall
   setMetaInteger conn "hlc_counter" counter
+  when (started.mode == Synced) do
+    let op =
+          Operation
+            { device = started.device,
+              seqNumber = started.seqNumber,
+              hlc = started.hlc,
+              actions = map (`KnownAction` mempty) actions,
+              unknownKeys = mempty
+            }
+        bytes = encodeOperation op
+    when (length bytes > maximumOperationSize) . throwIO . OtherError $
+      "the change is too large to sync: its operation would take "
+        <> tshow (length bytes `div` (1024 * 1024))
+        <> " MiB, and one may take at most 64 MiB (operation-too-large)"
+    insertOperation conn op bytes True
+    advanceOwnVersion conn started.device started.seqNumber
+  where
+    Hlc wall counter = started.hlc
+
+-- | Keep an operation in @op@
+insertOperation :: Connection -> Operation -> ByteString -> Bool -> IO ()
+insertOperation conn op bytes decoded =
+  execute
+    conn
+    ( "INSERT INTO op (device, seq, hlc_wall, hlc_counter, bytes, fully_decoded)"
+        <> " VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    [ SQLBlob op.device,
+      SQLInteger op.seqNumber,
+      SQLInteger wall,
+      SQLInteger counter,
+      SQLBlob bytes,
+      SQLInteger (if decoded then 1 else 0)
+    ]
+  where
+    Hlc wall counter = op.hlc
+
+-- | Count the device's operation with this seq in the version vector, if
+-- the one before it is counted there: always, but while a rebuild has yet
+-- to download the device's earlier operations, which this must not hide.
+advanceOwnVersion :: Connection -> ByteString -> Int64 -> IO ()
+advanceOwnVersion conn device seqNumber = do
+  counted <-
+    query conn "SELECT seq FROM version_vector WHERE device = ?" [SQLBlob device]
+      <&> \case
+        [[SQLInteger s]] -> s
+        _ -> 0
+  when (counted == seqNumber - 1) $
+    execute
+      conn
+      "INSERT OR REPLACE INTO version_vector (device, seq) VALUES (?, ?)"
+      [SQLBlob device, SQLInteger seqNumber]
+
+-- | Before the first transaction of the program writes anything, make sure
+-- that the database is not a copy of another one, whose operations would
+-- otherwise be written under the same device and seqs. Nothing is checked
+-- in a dry run, which writes nothing, or while the database can't be
+-- written (a newer schema, or maintenance), which its operations then say.
+ensureOwnIdentity :: Transaction -> IO ()
+ensureOwnIdentity tx = do
+  checked <- readIORef g.identityChecked
+  unless (checked || g.dryRun) $ whenM canWrite do
+    stored <- metaValue conn "copy_marker"
+    marker <- currentCopyMarker g.directory
+    if stored == SQLBlob marker
+      then writeIORef g.identityChecked True
+      else do
+        -- checked again by the next transaction, after this one committed
+        takeNewIdentity conn marker
+        modifyIORef' tx.pending \p -> p {changedOtherwise = True}
+  where
+    g = tx.graph
+    conn = g.connection
+    canWrite = do
+      version <- query conn "PRAGMA user_version" []
+      maintenance <- metaValue conn "maintenance"
+      pure (version == [[SQLInteger schemaVersion]] && maintenance == SQLNull)
+
+-- | Give the database a new device id, and record the given copy marker
+-- (docs/storage-sync.md, "Taking a new identity"), in the transaction in
+-- progress. In synced mode the own operations that were not uploaded are
+-- renumbered from seq 1 under the new device id, with the tags that refer to
+-- them (in their encodings and in the tables), and the old device id's
+-- operations from @uploaded_seq@ on are left to download: the other copy
+-- may have uploaded them. A local graph has no operations; its tags stay.
+takeNewIdentity :: Connection -> ByteString -> IO ()
+takeNewIdentity conn marker = do
+  setMetaValue conn "maintenance" (SQLText "new-identity")
+  old <- ownDevice conn
+  new <- getRandomBytes 16
+  graphMode conn >>= \case
+    Local -> pure ()
+    Synced -> renumberOwnOperations conn old new
+  setMetaValue conn "device_id" (SQLBlob new)
+  setMetaValue conn "copy_marker" (SQLBlob marker)
+  setMetaValue conn "maintenance" SQLNull
+
+renumberOwnOperations :: Connection -> ByteString -> ByteString -> IO ()
+renumberOwnOperations conn old new = do
+  uploaded <- fromMaybe 0 <$> syncInteger conn "uploaded_seq"
+  let renumber t@(Tag d s i)
+        | d == old && s > uploaded = Tag new (s - uploaded) i
+        | otherwise = t
+      renumberAction = \case
+        KnownAction (RemoveEdge e tags) unknown ->
+          KnownAction (RemoveEdge e (map renumber tags)) unknown
+        KnownAction (RemoveNode n tags) unknown ->
+          KnownAction (RemoveNode n (map renumber tags)) unknown
+        other -> other
+  own <-
+    query
+      conn
+      "SELECT seq, bytes, fully_decoded FROM op WHERE device = ? AND seq > ? ORDER BY seq"
+      [SQLBlob old, SQLInteger uploaded]
+  renumbered <- for own \case
+    [SQLInteger s, SQLBlob bytes, SQLInteger decoded] ->
+      case decodeOperation bytes of
+        Version1 op ->
+          pure
+            ( op
+                { device = new,
+                  seqNumber = s - uploaded,
+                  actions = map renumberAction op.actions
+                },
+              decoded /= 0
+            )
+        other ->
+          throwIO . invalidDatabase $
+            "its own operation " <> tshow s <> " can't be read: " <> tshow other
+    row -> throwIO . invalidDatabase $ "it has an invalid operation " <> tshow row
+  execute
+    conn
+    "DELETE FROM op WHERE device = ? AND seq > ?"
+    [SQLBlob old, SQLInteger uploaded]
+  for_ renumbered \(op, decoded) ->
+    insertOperation conn op (encodeOperation op) decoded
+  for_ ["edge", "node", "tombstone"] \table ->
+    execute
+      conn
+      ( "UPDATE "
+          <> table
+          <> " SET device = ?1, seq = seq - ?3 WHERE device = ?2 AND seq > ?3"
+      )
+      [SQLBlob new, SQLBlob old, SQLInteger uploaded]
+  -- the data of a node says which operation set it by its timestamp, which
+  -- is the device's own
+  execute
+    conn
+    ( "UPDATE data SET device = ?1 WHERE device = ?2 AND (hlc_wall, hlc_counter)"
+        <> " IN (SELECT hlc_wall, hlc_counter FROM op WHERE device = ?1)"
+    )
+    [SQLBlob new, SQLBlob old]
+  execute conn "DELETE FROM version_vector WHERE device = ?" [SQLBlob old]
+  let versions =
+        [(old, uploaded) | uploaded > 0]
+          <> [(new, fromIntegral (length renumbered)) | not (null renumbered)]
+  for_ versions \(device, s) ->
+    execute
+      conn
+      "INSERT INTO version_vector (device, seq) VALUES (?, ?)"
+      [SQLBlob device, SQLInteger s]
+  setMetaInteger conn "next_seq" (fromIntegral (length renumbered) + 1)
+  -- what the engine recorded of its uploads counts the old device's
+  -- operations; none of the new one's are uploaded
+  execute
+    conn
+    "UPDATE sync_state SET value = 0 WHERE key IN ('uploaded_seq', 'cut_seq')"
+    []
 
 -- | The actions of the transaction's operation so far, in order
 pendingActions :: Transaction -> IO [Action]
@@ -541,6 +736,29 @@ pendingBlob tx digest = lookup digest . (.blobs) <$> readIORef tx.pending
 keepPendingBlob :: Transaction -> BlobHash -> ByteString -> IO ()
 keepPendingBlob tx digest content =
   modifyIORef' tx.pending \p -> p {blobs = insertMap digest content p.blobs}
+
+-- | Write a request to the sync engine (a wanted blob, say) in a
+-- transaction of its own, which is no operation, and post the change
+-- notification after it commits. Also in a dry run: it doesn't change the
+-- graph. It can't run inside another transaction of the thread.
+withEngineRequest :: SQLiteGraph -> (Connection -> IO a) -> IO a
+withEngineRequest g request = do
+  whenM (inTransaction g) . throwIO . OtherError $
+    "a request to the sync service can't be made inside of a transaction"
+      <> " (request-in-transaction)"
+  result <- withMVar g.lock \() -> mask \restore -> do
+    executeScript conn "BEGIN IMMEDIATE"
+    let rollBack =
+          void (executeScript conn "ROLLBACK")
+            `catch` \(_ :: SQLError) -> pure ()
+    result <-
+      restore (checkVersion conn >> request conn) `onException` rollBack
+    executeScript conn "COMMIT" `onException` rollBack
+    pure result
+  postChange
+  pure result
+  where
+    conn = g.connection
 
 -- | What a failure of SQLite is to the user: what it means, with SQLite's
 -- own code and message.
@@ -584,13 +802,3 @@ invalidDatabase what =
 catchingDatabaseErrors :: (Members [IOE, Error UserError] es) => IO a -> Eff es a
 catchingDatabaseErrors action =
   fromExceptionVia @UserError id (action `catch` (throwIO . databaseFailure))
-
-spec_nextHlc :: Spec
-spec_nextHlc = do
-  it "takes the physical clock when it is ahead" $
-    nextHlc 10 (Hlc 5 3) `shouldBe` Hlc 10 0
-  it "counts on when the physical clock is behind or the same" do
-    nextHlc 5 (Hlc 5 3) `shouldBe` Hlc 5 4
-    nextHlc 4 (Hlc 5 3) `shouldBe` Hlc 5 4
-  it "moves the wall clock on when the counter would overflow" $
-    nextHlc 4 (Hlc 5 0xffffffff) `shouldBe` Hlc 6 0

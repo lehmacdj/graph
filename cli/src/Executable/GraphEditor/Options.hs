@@ -18,6 +18,8 @@ data Options = Options
     -- | a graph of node files to import into a new SQLite graph at
     -- 'graphLocation'
     importNodeFiles :: Maybe FilePath,
+    -- | switch the SQLite graph at 'graphLocation' to synced mode
+    enableSync :: Bool,
     testOnlyNidGenerationSeed :: Maybe Int,
     testOnlyMonotonicIncreasingDeterministicTime :: Bool,
     -- | for how long each part of the end at SIGTERM or SIGHUP may take, in
@@ -59,6 +61,10 @@ optionsP =
               <> help "create a SQLite graph at <graph directory> with the nodes, edges and data of the graph of node files at <source>"
               <> metavar "<source>"
           )
+      )
+    <*> switch
+      ( long "enable-sync"
+          <> help "switch the SQLite graph to synced mode, in which the sync service uploads its changes and downloads those of other devices"
       )
     <*> optional
       ( option

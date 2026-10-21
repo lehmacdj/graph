@@ -44,9 +44,15 @@ library
       DAL.RawGraph
       DAL.Serialization
       DAL.SQLite.Blobs
+      DAL.SQLite.CBOR
+      DAL.SQLite.ChangeNotification
       DAL.SQLite.Database
       DAL.SQLite.Import
+      DAL.SQLite.Operation
+      DAL.SQLite.OperationSpec
       DAL.SQLite.Store
+      DAL.SQLite.Sync
+      DAL.SQLite.SyncSpec
       Effect.Input
       Effect.IOWrapper.DisplayImage
       Effect.IOWrapper.Echo
@@ -177,6 +183,7 @@ library
       Utils.Testing
       Utils.Testing.External
       Utils.Testing.GoldenSpec
+      Utils.Testing.SyncEngine
       Utils.Testing.TempGraph
       Wasm.Api
   other-modules:

@@ -19,8 +19,10 @@ import DAL.SQLite.Database
     createSQLiteGraph,
     isSQLiteGraph,
     openSQLiteGraph,
+    withSQLiteGraph,
   )
 import DAL.SQLite.Import (describeImported, importNodeFiles)
+import DAL.SQLite.Sync (describeEnabled, enableSync, syncWarnings)
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
 import Data.Time (getCurrentTime, getCurrentTimeZone)
 import Effect.IOWrapper.DisplayImage
@@ -299,12 +301,14 @@ repl opened = withInterrupt . mask $ \restore ->
 -- | Ensures that the graph directory exists, emitting an error if it doesn't
 -- or creates it if the --new option is passed in (a SQLite graph with
 -- --sqlite, where nothing is), or imports a graph of node files into it with
--- --import-node-files
+-- --import-node-files; and then switches it to synced with --enable-sync
 graphDirInitialization :: FilePath -> Options -> IO ()
 graphDirInitialization graphDir options = do
   let failWith message = eputStr message >> exitWith (ExitFailure 1)
   when (options.sqlite && not options.createNew) $
     failWith "--sqlite only goes with --new, which creates the graph"
+  when (options.enableSync && options.dryRun) $
+    failWith "--dry-run doesn't go with --enable-sync, which writes"
   for_ options.importNodeFiles \source -> do
     when options.dryRun $
       failWith "--dry-run doesn't go with --import-node-files, which writes"
@@ -338,6 +342,17 @@ graphDirInitialization graphDir options = do
         unless graphDirExists do
           eputStr =<< noGraphDirectory graphDir
           exitWith (ExitFailure 1)
+  when options.enableSync do
+    unlessM (isSQLiteGraph graphDir) . failWith $
+      graphDir
+        <> " is a graph of node files, which can't be synced"
+        <> " (not-a-sqlite-graph); ge --import-node-files "
+        <> graphDir
+        <> " <dir> makes a SQLite graph of it"
+    enabled <-
+      withSQLiteGraph False graphDir enableSync `catch` \(e :: UserError) ->
+        failWith (show e)
+    say (describeEnabled graphDir enabled)
 
 -- | What @ge@ says when the directory of the graph it was given is not
 -- there, or is not a directory.
@@ -474,12 +489,19 @@ geWith options = do
   graphDirInitialization graphDir options
   isSQLite <- isSQLiteGraph graphDir
   let openStore
-        | isSQLite =
-            SQLiteStore
-              <$> openSQLiteGraph options.dryRun graphDir
+        | isSQLite = do
+            g <-
+              openSQLiteGraph options.dryRun graphDir
                 `catch` \(e :: UserError) -> do
                   eputStr (show e)
                   exitWith (ExitFailure 1)
+            -- once, before anything else: changes made while no sync
+            -- service runs are not uploaded
+            warnings <-
+              syncWarnings g `catch` \(e :: UserError) ->
+                pure ["warning: " <> tshow e]
+            traverse_ (eputStr . unpack) warnings
+            pure (SQLiteStore g)
         | otherwise = pure NodeFiles
       closeStore = \case
         SQLiteStore g -> closeSQLiteGraph g
