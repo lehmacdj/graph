@@ -237,6 +237,14 @@ extension GraphStore {
         #expect(try await b.materializedSnapshot() == a.materializedSnapshot())
     }
 
+    @Test func appliedOrDeferredRangesNeverOverflow() async throws {
+        let store = try await makeDevices(1)[0]
+        let other = DeviceID.random()
+        #expect(try await !store.hasAppliedOrDeferred(device: other, seqStart: 0, seqEnd: 5))
+        #expect(try await store.hasAppliedOrDeferred(device: other, seqStart: 0, seqEnd: 0))
+        #expect(try await store.hasAppliedOrDeferred(device: other, seqStart: 4, seqEnd: 3))
+    }
+
     @Test func addWinsOverConcurrentRemove() async throws {
         let devices = try await makeDevices(2)
         let (a, b) = (devices[0], devices[1])

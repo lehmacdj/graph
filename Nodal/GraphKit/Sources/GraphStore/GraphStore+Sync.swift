@@ -191,7 +191,7 @@ extension GraphStore {
     public func hasAppliedOrDeferred(
         device: DeviceID, seqStart: UInt64, seqEnd: UInt64
     ) throws -> Bool {
-        let from = max(try tables.versionVector(device), seqStart - 1)
+        let from = max(try tables.versionVector(device), seqStart > 0 ? seqStart - 1 : 0)
         guard from < seqEnd else { return true }
         let deferred = try db.row(
             "SELECT count(*) FROM deferred WHERE device = ? AND seq > ? AND seq <= ?",
@@ -315,7 +315,7 @@ extension GraphStore {
 
     /// The highest seq this device has written (0 if none).
     public func lastOwnSeq() throws -> UInt64 {
-        try tables.nextSeq() - 1
+        max(try tables.nextSeq(), 1) - 1
     }
 
     // MARK: Sync state

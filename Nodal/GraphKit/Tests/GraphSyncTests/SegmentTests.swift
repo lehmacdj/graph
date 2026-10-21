@@ -93,6 +93,16 @@ import Testing
         #expect(RemoteLayout.padded(42) == "00000000000000000042")
         let layout = RemoteLayout(prefix: "x", graph: g)
         #expect(layout.parseSegmentKey(layout.root + "ops/v1/zz/1-2-3.seg") == nil)
+        // Seq start 0, or above seq end, is not a segment key.
+        let device = layout.devicePrefix(DeviceID(hex: g.hex)!)
+        let hash = "-" + String(repeating: "0", count: 32) + ".seg"
+        func key(_ end: UInt64, _ start: UInt64) -> String {
+            device + RemoteLayout.padded(end) + "-" + RemoteLayout.padded(start) + hash
+        }
+        #expect(layout.parseSegmentKey(key(5, 0)) == nil)
+        #expect(layout.parseSegmentKey(key(3, 4)) == nil)
+        #expect(layout.parseSegmentKey(key(0, 0)) == nil)
+        #expect(layout.parseSegmentKey(key(4, 4))?.seqStart == 4)
         #expect(layout.parseDevicePrefix(layout.opsPrefix + g.hex + "/") == DeviceID(hex: g.hex))
     }
 }

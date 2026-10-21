@@ -294,7 +294,9 @@ public actor SyncEngine {
     }
 
     public func status() async throws -> SyncStatus {
-        let pending = try await store.lastOwnSeq() - store.uploadedSeq()
+        let lastOwn = try await store.lastOwnSeq()
+        // Clamped: a damaged or hand-edited sync_state must not trap.
+        let pending = lastOwn - min(try await store.uploadedSeq(), lastOwn)
         let offset = try await store.syncInteger(SyncStateKey.clockOffset)
         return SyncStatus(
             pendingOperations: pending,
@@ -651,8 +653,12 @@ public actor SyncEngine {
                         prefix: layout.devicePrefix(device), delimiter: nil,
                         startAfter: startAfter, continuationToken: token, maxKeys: nil)
                     for object in page.objects {
-                        guard let name = layout.parseSegmentKey(object.key), name.device == device,
-                            name.seqEnd > (try await store.versionVector()[device] ?? 0),
+                        guard let name = layout.parseSegmentKey(object.key), name.device == device
+                        else {
+                            await record(SegmentError.notASegmentKey(object.key))
+                            continue
+                        }
+                        guard name.seqEnd > (try await store.versionVector()[device] ?? 0),
                             // Operations already waiting in `deferred` are
                             // not fetched again.
                             try await !store.hasAppliedOrDeferred(

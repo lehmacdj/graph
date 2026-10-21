@@ -213,7 +213,8 @@ struct GraphSyncStatus: Sendable {
                 status.stopped = engineStatus.stopped
             } else {
                 // a client reads only what the engine recorded
-                status.pendingOperations = try await store.lastOwnSeq() - store.uploadedSeq()
+                let lastOwn = try await store.lastOwnSeq()
+                status.pendingOperations = lastOwn - min(try await store.uploadedSeq(), lastOwn)
                 status.deferred = try await store.deferredSummary()
                 status.invalidOperations = try await store.invalidOperationCount()
                 let offset = try await store.syncInteger(SyncStateKey.clockOffset)

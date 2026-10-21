@@ -103,6 +103,8 @@ public enum SegmentError: Error, Equatable, CustomStringConvertible {
     case contentHashMismatch(key: String)
     case wrongGraph(key: String, found: GraphID)
     case wrongDevice(key: String)
+    /// An object under a device's segments whose key is not a segment key.
+    case notASegmentKey(String)
 
     public var description: String {
         switch self {
@@ -116,6 +118,10 @@ public enum SegmentError: Error, Equatable, CustomStringConvertible {
                 + "is the sync configuration pointing at the wrong remote?"
         case .wrongDevice(let key):
             "The segment \(key) does not hold the device and seq range its key names"
+        case .notASegmentKey(let key):
+            "The object \(key) is not a segment: a segment key is "
+                + "<seq end>-<seq start>-<content hash>.seg with 1 ≤ seq start ≤ seq end; "
+                + "it was skipped"
         }
     }
 }
@@ -171,7 +177,8 @@ public struct RemoteLayout: Sendable, Equatable {
     }
 
     /// Parses a segment key under this root; nil for anything else
-    /// (including upper-case hex, which no writer produces).
+    /// (including upper-case hex, which no writer produces, and a seq
+    /// start of 0 or above the seq end, which no segment has).
     public func parseSegmentKey(_ key: String) -> SegmentName? {
         guard key.hasPrefix(opsPrefix) else { return nil }
         let parts = key.dropFirst(opsPrefix.count).split(separator: "/", omittingEmptySubsequences: false)
@@ -182,7 +189,8 @@ public struct RemoteLayout: Sendable, Equatable {
         guard fields.count == 3, fields[0].count == 20, fields[1].count == 20,
             fields[0].allSatisfy(\.isASCIIDigit), fields[1].allSatisfy(\.isASCIIDigit),
             fields[2].count == 32, Data(hex: String(fields[2]))?.hexString == String(fields[2]),
-            let end = UInt64(fields[0]), let start = UInt64(fields[1])
+            let end = UInt64(fields[0]), let start = UInt64(fields[1]),
+            start >= 1, start <= end
         else { return nil }
         return SegmentName(
             device: device, seqStart: start, seqEnd: end, contentHash: String(fields[2]))

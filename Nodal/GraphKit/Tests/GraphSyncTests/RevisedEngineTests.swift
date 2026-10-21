@@ -128,6 +128,25 @@ func engine(
         #expect(error.contains("does not hold the device and seq range"))
     }
 
+    @Test func malformedSegmentKeysAreSkippedAndRecorded() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        let other = DeviceID.random()
+        let prefix = a.engine.layout.devicePrefix(other)
+        let hash = "-" + String(repeating: "0", count: 32) + ".seg"
+        for range in [
+            "00000000000000000005-00000000000000000000",
+            "00000000000000000003-00000000000000000004",
+        ] {
+            try await remote.put(prefix + range + hash, data: Data([1, 2, 3]))
+        }
+        await a.engine.runDueWork()
+        #expect(await remote.count(.get) == 0)
+        #expect(try await a.store.versionVector()[other] == nil)
+        let error = try #require(try await a.store.syncText(SyncStateKey.lastError))
+        #expect(error.contains("is not a segment"))
+    }
+
     @Test func newerFormatsAreReported() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]
@@ -169,10 +188,45 @@ func engine(
         let layout = RemoteLayout(prefix: "", graph: graph)
         for v in vectors.invalidSegments {
             let key = layout.root + v.key
-            guard let name = layout.parseSegmentKey(key) else { continue }  // seq ≥ 2^63
-            #expect(throws: SegmentError.self, "\(v.name)") {
-                try Segment.validated(Data(hex: v.cbor)!, key: key, name: name, graph: graph)
+            if let name = layout.parseSegmentKey(key) {
+                #expect(throws: SegmentError.self, "\(v.name)") {
+                    try Segment.validated(Data(hex: v.cbor)!, key: key, name: name, graph: graph)
+                }
+            } else {
+                // Only a key whose own range is impossible is no segment key.
+                let range = v.key.split(separator: "/").last!.split(separator: "-")
+                let (end, start) = (UInt64(range[0]), UInt64(range[1]))
+                #expect(
+                    start == 0 || end.flatMap { e in start.map { $0 > e } } == true,
+                    "\(v.name): \(v.key) is not a segment key")
             }
+        }
+    }
+
+    /// Discovery applies nothing from any invalid segment, and records why.
+    @Test func sharedInvalidSegmentVectorsThroughDiscovery() async throws {
+        struct Vectors: Decodable {
+            struct InvalidSegment: Decodable {
+                let name: String
+                let cbor: String
+                let key: String
+            }
+            let invalidSegments: [InvalidSegment]
+        }
+        let vectors = try JSONDecoder().decode(
+            Vectors.self, from: Data(contentsOf: SegmentTests.vectorsURL))
+        let graph = GraphID(hex: "6772617068206964206578616d706c65")!
+        for v in vectors.invalidSegments {
+            let remote = InMemoryObjectStore()
+            let a = try await makeDevices(1, remote: remote, graph: graph, prefix: "")[0]
+            try await remote.put(a.engine.layout.root + v.key, data: Data(hex: v.cbor)!)
+            await a.engine.runDueWork()
+            #expect(try await a.store.versionVector().isEmpty, "\(v.name)")
+            // A key ending at seq 0 sorts before every listing's start.
+            let listed = !v.key.split(separator: "/").last!.hasPrefix(RemoteLayout.padded(0))
+            #expect(
+                try await a.store.syncText(SyncStateKey.lastError) != nil || !listed,
+                "\(v.name)")
         }
     }
 }
@@ -256,6 +310,19 @@ func engine(
         await restarted.runDueWork()
         #expect(await empty.keys.isEmpty)
         #expect(await restarted.nextDeadline() == nil)
+    }
+}
+
+@Suite struct StatusTests {
+    @Test func statusSurvivesADamagedSyncState() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try runSQL(
+            a.store.directory,
+            "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('uploaded_seq', 7)")
+        try runSQL(a.store.directory, "UPDATE meta SET value = 0 WHERE key = 'next_seq'")
+        #expect(try await a.engine.status().pendingOperations == 0)
+        #expect(try await a.store.lastOwnSeq() == 0)
     }
 }
 
