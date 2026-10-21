@@ -53,7 +53,7 @@ An **operation** is one transaction: everything a single CLI command or app acti
 
 ### Encoding
 
-Operations are CBOR (RFC 8949) using only: unsigned integers, byte strings, text strings, arrays, maps with unsigned-integer keys, and `null`. Encoders use the deterministic encoding of RFC 8949 section 4.2.1 (shortest form, definite lengths, map keys in ascending order) so both implementations produce identical bytes for the same operation; the shared test vectors in `docs/storage-sync-vectors/` pin this.
+Operations are CBOR (RFC 8949) using only: unsigned integers, byte strings, text strings, arrays, maps with unsigned-integer keys, and `null`. Encoders use the deterministic encoding of RFC 8949 section 4.2.1 (shortest form, definite lengths, map keys in ascending order) so both implementations produce identical bytes for the same operation; the shared test vectors in `docs/storage-sync-vectors/` pin this. Decoders accept only such encodings and reject anything else (indefinite lengths, arguments not in shortest form, unsorted or duplicate map keys, other types, invalid UTF-8, trailing bytes), so a disagreement between implementations shows up as an error rather than as two encodings of one operation.
 
 An operation is a map:
 
@@ -78,7 +78,7 @@ An action is a map whose key `0` is its kind:
 
 A **tag** identifies one add action: `[device (bytes16), seq (uint), index (uint)]`, the index being the action's position in its operation's action array.
 
-**Unknown data is preserved.** A device never re-encodes an operation it received: segments carry each operation's original bytes, and compaction copies them, so fields and action kinds added by newer versions survive passing through older devices. A reader ignores map keys it does not know when applying. An operation with an unknown format version, an action kind the reader does not know, or any map key the reader does not know (in the operation or in an action) is kept locally and marked partially decoded: the known actions are applied, and the whole operation is applied again from its kept bytes after an upgrade (applying is idempotent). **A device never compacts an operation it could not fully decode.**
+**Unknown data is preserved.** A device never re-encodes an operation it received: segments carry each operation's original bytes, and compaction copies them, so fields and action kinds added by newer versions survive passing through older devices. A reader ignores map keys it does not know when applying. An operation with an action kind the reader does not know, or any map key the reader does not know (in the operation or in an action), is kept locally and marked partially decoded: the known actions are applied, and the whole operation is applied again from its kept bytes after an upgrade (applying is idempotent). An operation with an unknown format version is not applied at all, since its keys may mean something else: the reader reads only its device (key 1) and seq (key 2) and keeps it in `deferred`, so the device's later operations wait behind it until an upgrade. **A device never compacts an operation it could not fully decode.**
 
 **Evolving the format.** A new field may only add information that a reader can ignore without applying the action differently. A change to what an action does is a new action kind, never a new field on an existing kind. Together with keeping every operation that has an unknown key, this means a device that applied an operation before an upgrade either applied it correctly or still has it to apply again; it never needs the full history to catch up.
 
@@ -159,7 +159,8 @@ CREATE TABLE deferred (             -- received but not yet applicable
   PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
 
 CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
--- uploaded_seq, per-device listing cursors, last error; owned by the sync engine
+-- uploaded_seq, cut_seq, per-device listing cursors (cursor:<device hex>),
+-- last_error, pin_all; owned by the sync engine
 ```
 
 `blob_want` (see Processes on one device) is also part of schema version 1.
@@ -177,7 +178,7 @@ A binary refuses to open a database whose `user_version` is newer than it knows.
 - **local**: single-device. Commands update the edge, node and data tables directly and write no `op` rows. Tags are still allocated from `next_seq` with the database's device id, so the tables have one meaning in both modes.
 - **synced**: every write transaction also appends one `op` row with the operation's encoding, advances the clock and `next_seq`, and updates `version_vector` for the own device. After the transaction commits the writer posts the Darwin notification `io.github.lehmacdj.graph.changed` (`notify_post`) so the service learns of it without polling; the service also scans on startup.
 
-Switching a local graph to synced writes one operation that re-adds every live edge, node and data value under new tags and removes the local tags, in a single transaction; afterwards every fact in the database is backed by an operation.
+Switching a local graph to synced writes one operation that re-adds every live edge, node and data value under new tags and removes the local tags, in a single transaction; afterwards every fact in the database is backed by an operation. The local tags are deleted, not tombstoned and not listed in the operation (no other device ever saw them), the local tombstones are dropped, and `next_seq` restarts at 1: the switching operation is seq 1, so other devices see the device's operations from 1 without a gap.
 
 ### Applying an operation
 
@@ -188,6 +189,8 @@ In one transaction: check the format version and that `seq` is exactly one more 
 - set data: replace the `data` row for the node if the new `(hlc, device, idx)` is larger;
 
 then advance the version vector and the clock (receive rule). After applying, retry deferred operations that may now apply.
+
+An operation that is not valid (malformed CBOR, or a known field with the wrong type) is refused, not deferred: the engine records the error and does not move its listing cursor past that segment, so the device's operations stop there until the writer is fixed.
 
 Rebuilding: the materialized tables are a function of the operations in object storage plus the own operations not yet uploaded. To rebuild (after a bug damaged the tables, or an upgrade that changes how existing actions apply) the engine empties the materialized tables, the version vector and the listing cursors in one transaction, keeping the `op` rows, then downloads and applies every segment as a new device would, and finally applies the kept `op` rows. Rebuilding needs the network. After an upgrade, applying the kept partially decoded operations is enough.
 
@@ -220,11 +223,11 @@ A **segment** is a CBOR array `[ 1 (format version), graph id (bytes16), device 
 
 There is no manifest on the hot path. A device lists `ops/v1/` with delimiter `/` to find devices, then for each device lists `ops/v1/<device>/` with `start-after` set to the last key it has loaded (kept in `sync_state`). Segments may overlap after compaction; operations at or below the version vector are skipped.
 
-Remote changes have no push channel, so discovery lists on these occasions: when the app comes to the foreground or the service starts, after the device uploads, and periodically while the app is in the foreground or the service runs (every 30 seconds on macOS while the graph was recently changed anywhere, backing off to 5 minutes when idle). At R2 prices a 30-second listing per device costs well inside the free allowance.
+Remote changes have no push channel, so discovery lists on these occasions: when the app comes to the foreground or the service starts, after the device uploads, and periodically while the app is in the foreground or the service runs (every 30 seconds on macOS while the graph was recently changed anywhere, backing off to 5 minutes when idle: after a discovery the interval is 30 seconds if the graph changed here or remotely since the previous discovery, and otherwise doubles, up to 5 minutes). At R2 prices a 30-second listing per device costs well inside the free allowance.
 
 ### Upload
 
-Operations commit locally at once; only uploads are batched. The sync engine cuts a segment from the own operations above `uploaded_seq` when any of these holds: no new operation for 3 seconds, the oldest unuploaded operation is 45 seconds old, the pending operations exceed 4 MiB, or the app goes to the background or the service is asked to stop. It first uploads every referenced blob that is missing remotely (checking with HEAD), then the segment, then records `uploaded_seq` and deletes the uploaded operations from `op`. While offline, segments keep being cut and queue up for upload.
+Operations commit locally at once; only uploads are batched. The sync engine cuts a segment from the own operations above `uploaded_seq` when any of these holds: no new operation for 3 seconds, the oldest unuploaded operation is 45 seconds old, the pending operations exceed 4 MiB, or the app goes to the background or the service is asked to stop. The cut is recorded (`cut_seq`), and the operations up to it are uploaded as segments of at most 4 MiB each (a larger single operation is a segment of its own), split greedily from `uploaded_seq`, so a retry writes the same keys with the same content. For each segment it first uploads every referenced blob that is missing remotely (checking with HEAD), then the segment, then records `uploaded_seq` and deletes the uploaded operations from `op`. While offline, segments keep being cut and queue up for upload.
 
 ### Compaction (not in version 1 of the implementation)
 
@@ -269,7 +272,7 @@ CREATE TABLE blob_want (
   attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;
 ```
 
-A client reading data it does not have inserts an unpinned want, posts the notification, and waits up to 30 seconds, after each change notification checking whether the blob file exists or the want records an error (the CLI registers with `notify_register_file_descriptor`, so it can wait in GHC's IO manager). The engine removes an unpinned want once its blob is stored. If no engine is running the client fails at once ("can't download the data: the sync service isn't running"); a timeout or a recorded error fails with a readable message that keeps the underlying error. Keeping blobs downloaded for offline use (all of them, or those near a set of nodes) is the same table: the device pins wants for those blobs, and the engine adds pinned wants for blobs that later arrive under the same rule.
+A client reading data it does not have inserts an unpinned want, posts the notification, and waits up to 30 seconds, after each change notification checking whether the blob file exists or the want records an error (the CLI registers with `notify_register_file_descriptor`, so it can wait in GHC's IO manager). The engine removes an unpinned want once its blob is stored. If no engine is running the client fails at once ("can't download the data: the sync service isn't running"); a timeout or a recorded error fails with a readable message that keeps the underlying error. Keeping blobs downloaded for offline use (all of them, or those near a set of nodes) is the same table: the device pins wants for those blobs, and the engine adds pinned wants for blobs that later arrive under the same rule (the rule "all" is `sync_state.pin_all`).
 
 **Uploading after the iOS app leaves the foreground.** iOS runs the embedded engine only while the app runs. On going to the background the engine cuts a segment and finishes uploading inside a `beginBackgroundTask` extension of runtime, and a `BGAppRefreshTask` lets it upload anything still pending and look for remote changes later.
 
