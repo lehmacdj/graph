@@ -33,7 +33,9 @@ holdingEngineLock dir action = bracket lock closeFd (const action)
         openFd
           (dir </> "sync.lock")
           ReadWrite
-          defaultFileFlags {creat = Just 0o644}
+          -- not inherited by the programs that other tests start, which
+          -- would hold the lock until they exit
+          defaultFileFlags {creat = Just 0o644, cloexec = True}
       throwErrnoIfMinus1_ "flock" (c_flock fd lockExclusive)
         `onException` closeFd fd
       pure fd

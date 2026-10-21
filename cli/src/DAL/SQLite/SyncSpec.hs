@@ -24,6 +24,7 @@ import Graph.GraphMetadataEditing
 import Models.Edge
 import MyPrelude
 import System.Directory (renameFile)
+import System.Process.Typed (proc, startProcess, stopProcess)
 import Utils.Testing
 import Utils.Testing.SyncEngine
 import Utils.Testing.TempGraph
@@ -293,6 +294,12 @@ spec_syncWarnings = do
       holdingEngineLock g.directory (syncWarnings g) `shouldReturn` []
       -- and the lock is free again
       syncWarnings g `shouldNotReturn` []
+  it "has the engine lock let go by a holder whose programs still run" $
+    withSyncedGraph \g -> do
+      -- other tests start programs while one holds the lock
+      child <- holdingEngineLock g.directory (startProcess (proc "sleep" ["5"]))
+      (engineIsRunning g.directory `shouldReturn` False)
+        `finally` stopProcess child
   it "warns of a clock far off, and of what the sync service reported" $
     withSyncedGraph \g -> holdingEngineLock g.directory do
       setSyncState g "clock_offset_ms" (SQLInteger 30000)
