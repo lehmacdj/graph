@@ -25,8 +25,10 @@ test_vectors = do
     readFile vectorsFile
       >>= either (fail . ("can't read " <>) . (vectorsFile <>) . (": " <>)) pure
         . (eitherDecodeStrict >=> object)
-  let vectorGroup name toTest =
-        testGroup name . either (pure . failing) (map toTest) $
+  let vectorGroup name = vectorGroupOf name (const True)
+      -- of the vectors of the group, those that the predicate keeps
+      vectorGroupOf name keep toTest =
+        testGroup name . either (pure . failing) (map toTest . filter keep) $
           at (pack name) vectors >>= list
       failing e = testCase "reading the vectors" (assertFailure e)
       named value run =
@@ -103,19 +105,17 @@ test_vectors = do
             blobHash content @?= digest
             blobPath "." digest @?= "." </> unpack path,
         -- receiving is the sync engine's, which the CLI doesn't run
-        vectorGroup "hlc" \v -> named v do
+        -- the local events only: the CLI receives no operations (the sync
+        -- engine applies those of other devices), so it has no receive rule
+        vectorGroupOf "hlc" isLocalEvent \v -> named v do
           o <- object v
-          event <- at "event" o >>= text
           state <- at "state" o >>= clock
           now <- at "now" o >>= integer
-          result <- at "result" o
-          pure case event of
-            "local" -> do
-              expected <- either assertFailure pure (clock result)
-              nextHlc (fromInteger now) state @?= expected
-            _ -> pure ()
+          expected <- at "result" o >>= clock
+          pure $ nextHlc (fromInteger now) state @?= expected
       ]
   where
+    isLocalEvent v = (object v >>= at "event" >>= text) == Right "local"
     isInvalid = \case
       Invalid _ -> True
       _ -> False
