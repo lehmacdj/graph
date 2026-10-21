@@ -135,11 +135,21 @@ final class GraphRepositoryNodeVM: NodeVM {
         // maybe I can let this reload even failed nodes?
     }
 
-    // MARK: these have been no-op-ed for now because we don't support modifying the graph yet
+    /// Deletes the node with all of its edges and its data.
+    func forceRemove() throws {
+        Task { [graphRepository, nid] in
+            do {
+                try await graphRepository.deleteNode(withId: nid)
+            } catch {
+                logError("failed to delete \(nid): \(error)")
+            }
+        }
+    }
+
+    // MARK: these have been no-op-ed for now: how tags, favorites and worse links are written isn't
+    // settled yet (the CLI doesn't write tags either)
 
     func set(tags: Set<String>) throws {}
-
-    func forceRemove() throws {}
 
     func toggleFavorite(child _: NID) throws {}
 
