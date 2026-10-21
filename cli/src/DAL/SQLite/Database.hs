@@ -362,10 +362,11 @@ currentCopyMarker dir = do
 -- | The machine's id: 16 bytes
 machineId :: IO ByteString
 #if defined(darwin_HOST_OS)
-machineId = allocaBytes 16 \uuid -> allocaBytes 16 \noTime -> do
-  -- waiting no time for it
-  fillBytes noTime 0 16
-  result <- c_gethostuuid uuid noTime
+machineId = allocaBytes 16 \uuid -> allocaBytes 16 \noLimit -> do
+  -- a timeout of zero waits for as long as the id takes (it is there once
+  -- the system is up); GraphKit asks the same way
+  fillBytes noLimit 0 16
+  result <- c_gethostuuid uuid noLimit
   if result == 0
     then B.packCStringLen (castPtr uuid, 16)
     else pure (B.replicate 16 0)

@@ -29,7 +29,7 @@ import System.Directory
     removeDirectoryRecursive,
     renameDirectory,
   )
-import System.FilePath (takeDirectory, takeFileName)
+import System.FilePath (dropTrailingPathSeparator, takeDirectory, takeFileName)
 import System.IO.Temp (createTempDirectory)
 import Utils.Testing.External
 
@@ -66,8 +66,9 @@ describeImported source target imported =
 -- The graph is made beside the second directory and moved there when it is
 -- complete, so that a failed import leaves nothing behind.
 importNodeFiles :: FilePath -> FilePath -> IO Imported
-importNodeFiles source target = do
-  checkTarget
+importNodeFiles source given = do
+  let target = dropTrailingPathSeparator given
+  checkTarget target
   whenM (isSQLiteGraph source) . throwIO . OtherError $
     pack source <> " is a SQLite graph already, not a graph of node files"
   unlessM (doesDirectoryExist source) . throwIO . OtherError $
@@ -114,7 +115,16 @@ importNodeFiles source target = do
     removeDirectoryRecursive building
     pure imported
   where
-    checkTarget = whenM (doesPathExist target) do
+    checkTarget target = do
+      let parent = takeDirectory target
+      unlessM (doesDirectoryExist parent) . throwIO . OtherError $
+        "there is no directory "
+          <> pack parent
+          <> " to make the SQLite graph "
+          <> pack target
+          <> " in (no-parent-directory); create it first"
+      whenM (doesPathExist target) (targetIsEmpty target)
+    targetIsEmpty target = do
       isDirectory <- doesDirectoryExist target
       isEmpty <- if isDirectory then null <$> listDirectory target else pure False
       unless isEmpty . throwIO . OtherError $
@@ -181,6 +191,19 @@ spec_importNodeFiles = do
           )
       listDirectory target `shouldReturn` ["something"]
       listDirectory dir `shouldReturn` ["full"]
+  it "refuses a directory whose parent is not there" $
+    withSystemTempDirectory "import" \dir -> do
+      let target = dir </> "missing" </> "g"
+      result <- try (importNodeFiles simple target)
+      left show (void result :: Either UserError ())
+        `shouldBe` Left
+          ( "there is no directory "
+              <> (dir </> "missing")
+              <> " to make the SQLite graph "
+              <> target
+              <> " in (no-parent-directory); create it first"
+          )
+      listDirectory dir `shouldReturn` []
   it "refuses a damaged graph of node files, and leaves nothing behind" $
     withSystemTempDirectory "import" \dir -> do
       let source = dir </> "damaged.g"

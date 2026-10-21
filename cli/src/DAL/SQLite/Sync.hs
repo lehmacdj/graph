@@ -124,8 +124,13 @@ foreign import capi "sys/file.h value LOCK_UN" lockUnlock :: CInt
 
 -- | What the user of a synced graph should know when they start using it:
 -- that the sync engine is not running, so that their changes are not
--- uploaded; that this device's clock is far from the object storage's; and
--- what the engine reported as failed. Nothing for a local graph.
+-- uploaded; that this device's clock is far from the object storage's; what
+-- the engine reported as failed; and the engine's notices
+-- (@sync_state.notices@: one-off diagnostics, such as an operation it
+-- received and couldn't read, which it keeps until the user dismisses them
+-- with @graph-syncd dismiss@ or in the app). Operations that it couldn't
+-- read are warned of while there is a notice of one, with how many it has
+-- counted. Nothing for a local graph.
 syncWarnings :: SQLiteGraph -> IO [Text]
 syncWarnings g =
   graphMode conn >>= \case
@@ -138,21 +143,30 @@ syncWarnings g =
         pure (max 0 (next - 1 - uploaded))
       offset <- syncInteger conn "clock_offset_ms"
       invalid <- fromMaybe 0 <$> syncInteger conn "invalid_ops"
-      lastError <-
-        query conn "SELECT value FROM sync_state WHERE key = 'last_error'" []
-          <&> \case
-            [[SQLText e]] -> Just e
-            _ -> Nothing
+      lastError <- syncText "last_error"
+      notices <-
+        filter (not . null) . lines . fromMaybe "" <$> syncText "notices"
+      let invalidNotices =
+            length (filter ("invalid operation:" `isPrefixOf`) notices)
       pure $
         [notRunning pending | not running]
           <> [ skewed ms
              | Just ms <- [offset],
                abs ms > maxDriftMilliseconds `div` 2
              ]
-          <> [skipped invalid | invalid > 0]
+          <> [ skipped (max invalid (fromIntegral invalidNotices))
+             | invalidNotices > 0
+             ]
           <> [failed e | Just e <- [lastError]]
+          <> map noticed notices
+          <> [dismissing | not (null notices)]
   where
     conn = g.connection
+    syncText key =
+      query conn "SELECT value FROM sync_state WHERE key = ?" [SQLText key]
+        <&> \case
+          [[SQLText t]] -> Just t
+          _ -> Nothing
     notRunning pending =
       "warning: the sync service isn't running, so changes to this graph"
         <> " aren't uploaded (sync-service-not-running); "
@@ -178,6 +192,12 @@ syncWarnings g =
         <> tshow n
         <> ")"
     failed e = "warning: the sync service failed: " <> e <> " (sync-error)"
+    noticed notice =
+      "warning: the sync service noted: " <> notice <> " (sync-notice)"
+    dismissing =
+      "warning: graph-syncd dismiss "
+        <> pack g.directory
+        <> " dismisses the notes of the sync service"
 
 -- | How far ahead of this device's clock another device's timestamps may
 -- be: the spec's maxDrift

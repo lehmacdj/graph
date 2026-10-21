@@ -473,8 +473,9 @@ spec_takeNewIdentity = do
 
 spec_syncWarnings :: Spec
 spec_syncWarnings = do
+  let warningsOf = syncWarnings
   it "says nothing of a local graph" $ withGraph \g ->
-    syncWarnings g `shouldReturn` []
+    warningsOf g `shouldReturn` []
   it "warns that changes aren't uploaded while no sync service runs" $
     withSyncedGraph \g -> do
       runOnSQLite g (touchNode @Text n1)
@@ -483,14 +484,14 @@ spec_syncWarnings = do
             "warning: the sync service isn't running, so changes to this"
               <> " graph aren't uploaded (sync-service-not-running); "
               <> waiting
-      syncWarnings g `shouldReturn` [warning "2 changes are waiting to be uploaded"]
+      warningsOf g `shouldReturn` [warning "2 changes are waiting to be uploaded"]
       setSyncState g "uploaded_seq" (SQLInteger 1)
-      syncWarnings g `shouldReturn` [warning "1 change is waiting to be uploaded"]
+      warningsOf g `shouldReturn` [warning "1 change is waiting to be uploaded"]
       setSyncState g "uploaded_seq" (SQLInteger 2)
-      syncWarnings g `shouldReturn` [warning "none is waiting to be uploaded yet"]
-      holdingEngineLock g.directory (syncWarnings g) `shouldReturn` []
+      warningsOf g `shouldReturn` [warning "none is waiting to be uploaded yet"]
+      holdingEngineLock g.directory (warningsOf g) `shouldReturn` []
       -- and the lock is free again
-      syncWarnings g `shouldNotReturn` []
+      warningsOf g `shouldNotReturn` []
   it "has the engine lock let go by a holder whose programs still run" $
     withSyncedGraph \g -> do
       -- other tests start programs while one holds the lock
@@ -500,11 +501,12 @@ spec_syncWarnings = do
   it "warns of a clock far off, and of what the sync service reported" $
     withSyncedGraph \g -> holdingEngineLock g.directory do
       setSyncState g "clock_offset_ms" (SQLInteger 30000)
-      syncWarnings g `shouldReturn` []
+      warningsOf g `shouldReturn` []
       setSyncState g "clock_offset_ms" (SQLInteger (-45000))
       setSyncState g "invalid_ops" (SQLInteger 2)
       setSyncState g "last_error" (SQLText "the bucket is gone (http 404)")
-      syncWarnings g
+      setSyncState g "notices" (SQLText "invalid operation: seq 5 of a device is no map (invalid-operation)\n")
+      warningsOf g
         `shouldReturn` [ "warning: this device's clock is 45 seconds behind the"
                            <> " sync storage's, so changes made here and"
                            <> " elsewhere may be ordered wrongly or wait until"
@@ -514,8 +516,34 @@ spec_syncWarnings = do
                            <> " other devices that it couldn't read and skipped"
                            <> " (invalid-operations 2)",
                          "warning: the sync service failed: the bucket is gone"
-                           <> " (http 404) (sync-error)"
+                           <> " (http 404) (sync-error)",
+                         "warning: the sync service noted: invalid operation:"
+                           <> " seq 5 of a device is no map (invalid-operation)"
+                           <> " (sync-notice)",
+                         "warning: graph-syncd dismiss "
+                           <> pack g.directory
+                           <> " dismisses the notes of the sync service"
                        ]
+  it "warns of operations it couldn't read only while the sync service notes one" $
+    withSyncedGraph \g -> holdingEngineLock g.directory do
+      setSyncState g "invalid_ops" (SQLInteger 3)
+      -- the notices were dismissed: nothing new to say
+      warningsOf g `shouldReturn` []
+      setSyncState g "notices" (SQLText "copy detected: took a new device id (copy-detected)")
+      warningsOf g
+        `shouldReturn` [ "warning: the sync service noted: copy detected: took a"
+                           <> " new device id (copy-detected) (sync-notice)",
+                         "warning: graph-syncd dismiss "
+                           <> pack g.directory
+                           <> " dismisses the notes of the sync service"
+                       ]
+      setSyncState g "notices" (SQLText "invalid operation: one (x)\ninvalid operation: two (x)")
+      take 1
+        <$> warningsOf g
+          `shouldReturn` [ "warning: the sync service received 3 changes from other"
+                             <> " devices that it couldn't read and skipped"
+                             <> " (invalid-operations 3)"
+                         ]
 
 spec_fetchBlob :: Spec
 spec_fetchBlob = do
