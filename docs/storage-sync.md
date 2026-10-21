@@ -198,9 +198,10 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- notices (TEXT: one-off diagnostics that last_error would lose at the
 --   next clean pass, one per line, "<kind>: <readable text with the raw
 --   code>"; kinds: copy detected, data lost before upload, upgrade needed,
---   join conflict, invalid operation; the engine adds each once, keeps the
---   latest 50, drops upgrade notices when its format check finds no newer
---   format, and a user dismissing them deletes the key, a client write),
+--   join conflict, invalid operation, invalid segment; the engine adds
+--   each once, keeps the latest 50, drops upgrade notices when its format
+--   check finds no newer format, and a user dismissing them deletes the
+--   key, a client write),
 -- join_saved_state (BLOB, while joining a re-seeded remote)
 ```
 
@@ -228,7 +229,7 @@ Restoring a backup (iOS backs up Application Support; Time Machine), migrating t
 
 A local graph has no operations: it only takes the fresh device id and the new marker, and keeps its tags (switching to synced replaces them). It still needs the new id, or two copies switched to synced would write seq 1 under the same device id.
 
-**The engine double-checks against the remote.** When it starts, before its first discovery and its first upload, whether or not anything is pending, the engine lists its own device's segments above `uploaded_seq`; discovery and upload wait until this check has succeeded once. If a segment there holds exactly the local operations (a crash between uploading and recording `uploaded_seq`), it advances `uploaded_seq`. If it holds different bytes, or operations this database does not have, the database is a copy the marker missed: the engine takes a new identity as above before downloading or uploading anything. If the remote's highest own seq is below `uploaded_seq`, the remote has lost data or is the wrong one: the engine stops syncing and reports it, since uploading would leave a gap no device can fill (re-seeding is the recovery).
+**The engine double-checks against the remote.** When it starts, before its first discovery and its first upload, whether or not anything is pending, the engine lists its own device's segments above `uploaded_seq`; discovery and upload wait until this check has succeeded once. If a segment there holds exactly the local operations (a crash between uploading and recording `uploaded_seq`), it advances `uploaded_seq`. If it holds different bytes, or operations this database does not have, the database is a copy the marker missed: the engine takes a new identity as above before downloading or uploading anything. If the remote's highest own seq is below `uploaded_seq`, the remote has lost data or is the wrong one: the engine stops syncing and reports it, since uploading would leave a gap no device can fill (re-seeding is the recovery). An object there that fails the segment checks (see Object storage) cannot be one of this device's uploads, since keys are content-hashed: the engine skips it, adds an `invalid segment` notice, and judges the copy by the valid segments alone.
 
 ### Modes
 
