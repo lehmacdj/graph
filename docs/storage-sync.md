@@ -148,7 +148,9 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- graph_id (blob), device_id (blob), mode ('local' | 'synced'),
 -- hlc_wall, hlc_counter, next_seq (integers),
 -- maintenance (NULL | 'rebuilding' | 'migrating' | 'new-identity'),
--- copy_marker (blob; see Copies of a database)
+-- copy_marker (blob; see Copies of a database),
+-- pin_all (INTEGER 0/1: keep every blob downloaded for offline use; a
+--   setting of this device, which clients write)
 
 CREATE TABLE op (                   -- operations in transit only (see below)
   device BLOB NOT NULL, seq INTEGER NOT NULL,
@@ -192,7 +194,7 @@ CREATE TABLE deferred (             -- received but not yet applicable
 CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- owned by the sync engine; clients only read it:
 -- uploaded_seq, cut_seq (INTEGER; 0 when nothing yet),
--- last_error (TEXT, readable with the raw code), pin_all (INTEGER 0/1),
+-- last_error (TEXT, readable with the raw code),
 -- clock_offset_ms (INTEGER: this clock minus object storage's),
 -- invalid_ops (INTEGER count),
 -- notices (TEXT: one-off diagnostics that last_error would lose at the
@@ -262,7 +264,7 @@ An invalid operation is applied as an empty operation (see Invalid operations) a
 
 Every other device then joins the new remote rather than starting from it blindly, so that facts only it had survive:
 
-1. In one transaction with `maintenance = 'new-identity'`, it takes a fresh device id and the new graph id, keeps its materialized state aside (its edges, the nodes with node tags, its data, and its operations above `uploaded_seq`, as one CBOR value in `sync_state.join_saved_state`), and empties the live tables, version vector, tombstones, `op`, `deferred` and the rest of `sync_state` (except `pin_all`).
+1. In one transaction with `maintenance = 'new-identity'`, it takes a fresh device id and the new graph id, keeps its materialized state aside (its edges, the nodes with node tags, its data, and its operations above `uploaded_seq`, as one CBOR value in `sync_state.join_saved_state`), and empties the live tables, version vector, tombstones, `op`, `deferred` and the rest of `sync_state`.
 2. It downloads the new remote, and goes on only when none of the downloaded operations is deferred (for clock drift, a gap or an unknown format version): the re-issued removals of step 4 remove only the tags live then, so an add applied later would bring back a fact the device removed. It retries when the deferral ends (at the known time for clock drift) or with the maintenance backoff.
 3. Under its new device id, it re-adds every edge and node it had that the new state lacks, and sets data for nodes that have data in its old state and none in the new state. Nodes whose data differs between the two are reported, not merged: last-writer-wins order did not survive the re-seed.
 4. It re-issues its operations that were not uploaded to the old remote, by intent: an add re-adds its fact, a removal removes whatever tags of that fact are live now, a set-data sets the same value. Steps 3 and 4 are one run of seed operations (the re-adds first, then the re-issued actions in order), written in the transaction that deletes `join_saved_state`; the data reported in step 3 is compared after step 4, so that the device's own unuploaded edits are not reported as conflicts. A device that restarts during the join resumes it: with `join_saved_state` present from step 2, without it from step 5.
@@ -348,13 +350,15 @@ The blobs a device wants are rows of `blob_want`:
 CREATE TABLE blob_want (
   hash BLOB PRIMARY KEY,
   wanted_at INTEGER NOT NULL,       -- ms since the Unix epoch
-  pinned INTEGER NOT NULL,          -- kept downloaded for offline use
+  pinned INTEGER NOT NULL,          -- why it is kept downloaded for offline
+                                    -- use, as bits: 1 pinned singly, 2 by
+                                    -- the rule "all"; 0 if only wanted
   present_at INTEGER,               -- ms; set when a pinned blob is stored
   error TEXT,                       -- last failure, readable with the raw code
   attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;
 ```
 
-A client reading data it does not have inserts an unpinned want, posts the notification, and waits up to 30 seconds, after each change notification checking whether the blob file exists or the want records an error (the CLI registers with `notify_register_file_descriptor`, so it can wait in GHC's IO manager). The engine removes an unpinned want once its blob is stored, and sets `present_at` on a pinned one. Wanting a blob again (an upsert that sets `wanted_at`, clears `error` and resets `attempts` to 0) is how a client retries after an error; the engine retries a want with an error itself only with backoff (doubling from 30 seconds to an hour; the schedule is the engine's memory, so a restarted engine tries once at once). Wanting is a write, so clients cannot want blobs while `maintenance` is set. If no engine is running the client fails at once ("can't download the data: the sync service isn't running"); a timeout or a recorded error fails with a readable message that keeps the underlying error. Keeping blobs downloaded for offline use (all of them, or those near a set of nodes) is the same table: the device pins wants for those blobs, and the engine adds pinned wants for blobs that later arrive under the same rule (the rule "all" is `sync_state.pin_all`).
+A client reading data it does not have inserts an unpinned want, posts the notification, and waits up to 30 seconds, after each change notification checking whether the blob file exists or the want records an error (the CLI registers with `notify_register_file_descriptor`, so it can wait in GHC's IO manager). The engine removes an unpinned want once its blob is stored, and sets `present_at` on a pinned one. Wanting a blob again (an upsert that sets `wanted_at`, clears `error` and resets `attempts` to 0) is how a client retries after an error; the engine retries a want with an error itself only with backoff (doubling from 30 seconds to an hour; the schedule is the engine's memory, so a restarted engine tries once at once). Wanting is a write, so clients cannot want blobs while `maintenance` is set. If no engine is running the client fails at once ("can't download the data: the sync service isn't running"); a timeout or a recorded error fails with a readable message that keeps the underlying error. Keeping blobs downloaded for offline use (all of them, or those near a set of nodes) is the same table: the device pins wants for those blobs, and the engine adds pinned wants for blobs that later arrive under the same rule (the rule "all" is `meta.pin_all`). A pin records why it was made (the bits of `pinned`), so that turning a rule off or unpinning a blob removes only that reason, and a blob stays pinned while any reason remains.
 
 **Uploading after the iOS app leaves the foreground.** iOS runs the embedded engine only while the app runs. On going to the background the engine cuts a segment and finishes uploading inside a `beginBackgroundTask` extension of runtime, and a `BGAppRefreshTask` lets it upload anything still pending and look for remote changes later.
 
