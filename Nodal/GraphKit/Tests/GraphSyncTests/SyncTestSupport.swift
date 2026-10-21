@@ -69,6 +69,15 @@ func makeDevices(
     return devices
 }
 
+extension SyncEngine {
+    /// A pass, then the blob downloads it started (which run beside the
+    /// passes).
+    func runDueWorkAndDownloads() async {
+        await runDueWork()
+        await blobDownloadsFinished()
+    }
+}
+
 extension InMemoryObjectStore {
     func segmentKeys() -> [String] { keys.filter { $0.hasSuffix(".seg") } }
     func blobKeys() -> [String] { keys.filter { $0.contains("/blobs/v1/") } }

@@ -227,12 +227,12 @@ import Testing
         let (a, b) = (devices[0], devices[1])
         try await a.store.setData(Data("payload".utf8), for: nid("n"))
         try await a.engine.flush()
-        await b.engine.runDueWork()
+        await b.engine.runDueWorkAndDownloads()
         let ref = try #require(try await b.store.data(of: nid("n")))
         #expect(try await b.store.dataState(of: nid("n")) == .remote(ref))
         let changes = await b.store.changes()
         try await b.store.want(ref.hash)
-        await b.engine.runDueWork()
+        await b.engine.runDueWorkAndDownloads()
         guard case .local(_, let url) = try await b.store.dataState(of: nid("n")) else {
             Issue.record("the blob should be local")
             return
@@ -250,7 +250,7 @@ import Testing
         let a = try await makeDevices(1, remote: remote)[0]
         let missing = BlobHash(of: Data("not uploaded".utf8))
         try await a.store.want(missing, pinned: true)
-        await a.engine.runDueWork()
+        await a.engine.runDueWorkAndDownloads()
         let want = try #require(try await a.store.blobWant(missing))
         #expect(want.error?.contains("Not found in object storage") == true)
         #expect(want.attempts == 1)

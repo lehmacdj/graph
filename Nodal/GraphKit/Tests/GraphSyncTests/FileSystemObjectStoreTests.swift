@@ -96,7 +96,7 @@ import Testing
         #expect(try await a.store.materializedSnapshot() == b.store.materializedSnapshot())
         let hash = try #require(try await b.store.data(of: nid("x"))?.hash)
         try await b.store.want(hash)
-        await b.runDueWork()
+        await b.runDueWorkAndDownloads()
         #expect(try b.store.blobs.read(hash, verify: true) == Data("payload".utf8))
     }
 }

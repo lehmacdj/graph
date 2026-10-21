@@ -199,6 +199,12 @@ public actor SyncEngine {
     private var driftRetryAt: ContinuousClock.Instant?
     /// When each want whose download failed is retried.
     private var blobRetryAt: [BlobHash: ContinuousClock.Instant] = [:]
+    /// Blob downloads run beside the passes, so that uploads, discovery and
+    /// flushes never wait for them. Each pass refreshes the queue of due
+    /// wants, in the order they are served.
+    private var blobQueue: [BlobWant] = []
+    private var blobsInFlight: Set<BlobHash> = []
+    private var blobDownloads: Task<Void, Never>?
 
     // Running
     private var loopTask: Task<Void, Never>?
@@ -289,6 +295,8 @@ public actor SyncEngine {
         await loopTask?.value
         loopTask = nil
         timerTask?.cancel()
+        blobDownloads?.cancel()
+        await blobDownloads?.value
         lock = nil
     }
 
@@ -332,7 +340,13 @@ public actor SyncEngine {
     /// without uploading anything. For tests.
     func simulateExit() {
         stopping = true
+        blobDownloads?.cancel()
         lock = nil
+    }
+
+    /// Waits until no blob download is running or queued. For tests.
+    func blobDownloadsFinished() async {
+        while let downloads = blobDownloads { await downloads.value }
     }
 
     public func status() async throws -> SyncStatus {
@@ -383,6 +397,8 @@ public actor SyncEngine {
         passHadError = false
         identityChangedDuringPass = false
         let now = clock.now
+        // A flush only uploads, and must be quick (the iOS app has seconds).
+        let flushing = flushRequested
         if let stoppedError {
             await record(stoppedError)
             return
@@ -409,9 +425,9 @@ public actor SyncEngine {
                 return
             }
             await retryDeferredIfDue()
-            await fetchWantedBlobs(now)
+            if !flushing { await scheduleBlobDownloads(now) }
         case .inProgress:
-            await fetchWantedBlobs(now)
+            if !flushing { await scheduleBlobDownloads(now) }
         case .waitingForAnotherProgram:
             break
         }
@@ -915,10 +931,12 @@ public actor SyncEngine {
         }
     }
 
-    /// Downloads wanted blobs that are missing. A want with a recorded error
-    /// is retried with backoff (30 s doubling to an hour), or at once when a
-    /// client wants it again (which clears the error).
-    private func fetchWantedBlobs(_ now: ContinuousClock.Instant) async {
+    /// Queues the wanted blobs that are missing for download, and starts the
+    /// downloads unless they are running. A want with a recorded error is
+    /// retried with backoff (30 s doubling to an hour), or at once when a
+    /// client wants it again (which clears the error). Wants that clients
+    /// wait on (unpinned) come first, the newest first, then pinned ones.
+    private func scheduleBlobDownloads(_ now: ContinuousClock.Instant) async {
         let missing: [BlobWant]
         do {
             missing = try await store.missingWantedBlobs()
@@ -928,48 +946,75 @@ public actor SyncEngine {
         }
         let errored = Set(missing.filter { $0.error != nil }.map(\.hash))
         blobRetryAt = blobRetryAt.filter { errored.contains($0.key) }
-        let due = missing.filter { want in
-            want.error == nil || (blobRetryAt[want.hash].map { now >= $0 } ?? true)
+        blobQueue = missing.filter { want in
+            !blobsInFlight.contains(want.hash)
+                && (want.error == nil || (blobRetryAt[want.hash].map { now >= $0 } ?? true))
+        }.sorted { a, b in
+            if a.pinned != b.pinned { return !a.pinned }
+            return a.pinned ? a.wantedAt < b.wantedAt : a.wantedAt > b.wantedAt
         }
-        guard !due.isEmpty else { return }
-        let store = store
-        let remote = remote
-        let layout = layout
-        let limit = policy.maxConcurrentBlobDownloads
-        let failed = await withTaskGroup(of: (BlobWant, Bool).self) { group in
-            var failed: [BlobWant] = []
+        if blobDownloads == nil, !blobQueue.isEmpty, !stopping {
+            blobDownloads = Task { await self.downloadQueuedBlobs() }
+        }
+    }
+
+    /// Downloads queued blobs, `maxConcurrentBlobDownloads` at a time, taking
+    /// the next from the head of the queue (which passes refresh) whenever
+    /// one finishes.
+    private func downloadQueuedBlobs() async {
+        let (store, remote, layout) = (store, remote, layout)
+        await withTaskGroup(of: (BlobWant, Bool).self) { group in
             var running = 0
-            for want in due {
-                if running == limit, let (w, ok) = await group.next() {
-                    running -= 1
-                    if !ok { failed.append(w) }
-                }
-                running += 1
-                group.addTask {
-                    do {
-                        let data = try await remote.get(layout.blobKey(want.hash))
-                        try await store.storeDownloadedBlob(data, hash: want.hash)
-                        return (want, true)
-                    } catch {
-                        let reason = if case ObjectStoreError.notFound = error {
-                            "the data was lost before the device that set it uploaded it "
-                                + "(\(error))"
-                        } else {
-                            String(describing: error)
-                        }
-                        try? await store.recordBlobFailure(want.hash, error: reason)
-                        return (want, false)
+            while true {
+                while running < policy.maxConcurrentBlobDownloads, !stopping,
+                    !blobQueue.isEmpty
+                {
+                    let want = blobQueue.removeFirst()
+                    blobsInFlight.insert(want.hash)
+                    running += 1
+                    group.addTask {
+                        (want, await Self.download(want, store, remote, layout))
                     }
                 }
+                guard running > 0, let (want, ok) = await group.next() else { break }
+                running -= 1
+                blobsInFlight.remove(want.hash)
+                if ok {
+                    blobRetryAt[want.hash] = nil
+                } else if !Task.isCancelled {
+                    let exponent = min(want.attempts, 20)  // attempts before this failure
+                    blobRetryAt[want.hash] = clock.now
+                        + min(policy.blobRetryBase * (1 << exponent), policy.blobRetryMax)
+                    // The loop sleeps until the next deadline, now this retry's.
+                    wake()
+                }
             }
-            for await (w, ok) in group where !ok { failed.append(w) }
-            return failed
         }
-        for want in due { blobRetryAt[want.hash] = nil }
-        for want in failed {
-            let exponent = min(want.attempts, 20)  // attempts before this failure
-            blobRetryAt[want.hash] = now
-                + min(policy.blobRetryBase * (1 << exponent), policy.blobRetryMax)
+        blobDownloads = nil
+        // Wants queued by a pass while this was finishing.
+        if !blobQueue.isEmpty, !stopping {
+            blobDownloads = Task { await self.downloadQueuedBlobs() }
+        }
+    }
+
+    /// Downloads and stores one wanted blob, recording a failure on the want
+    /// (except when the engine is stopping). Returns whether it succeeded.
+    private nonisolated static func download(
+        _ want: BlobWant, _ store: GraphStore, _ remote: any ObjectStore, _ layout: RemoteLayout
+    ) async -> Bool {
+        do {
+            let data = try await remote.get(layout.blobKey(want.hash))
+            try await store.storeDownloadedBlob(data, hash: want.hash)
+            return true
+        } catch {
+            if Task.isCancelled { return false }
+            let reason = if case ObjectStoreError.notFound = error {
+                "the data was lost before the device that set it uploaded it (\(error))"
+            } else {
+                String(describing: error)
+            }
+            try? await store.recordBlobFailure(want.hash, error: reason)
+            return false
         }
     }
 
