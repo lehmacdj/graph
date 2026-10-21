@@ -36,7 +36,16 @@ The clock state `(wall, counter)` is stored in the database and advanced inside 
 
 This keeps the guarantee of a Lamport clock (an operation that could have seen another has a larger timestamp) while keeping timestamps within `maxDrift` of real time, so last-writer-wins agrees with the wall clock across devices that never talked.
 
-**maxDrift** is 5 minutes. It is receiver policy, not part of any stored format, and can change without migrating anything. A device whose clock runs more than `maxDrift` fast cannot get its operations applied anywhere until real time catches up: its operations are deferred, never dropped, and the service reports the skew and the number of deferred operations. A smaller bound narrows the window in which a fast clock lets an older edit win last-writer-wins; a larger bound tolerates badly set clocks longer. Only single-valued properties (a node's data) use last-writer-wins, so the cost of a wrong winner is small.
+**maxDrift** is 60 seconds. It is receiver policy, not part of any stored format, and can change without migrating anything.
+
+Without a bound, one device with a clock set far in the future would pull every device's clock there for good, and the wall part of every timestamp stored from then on would mean nothing. The bound caps how far ahead of real time timestamps can be pulled. Its costs pull in opposite directions:
+
+- A larger bound lets one fast device push every device's timestamps ahead by up to the bound, permanently recorded in the operations. While that lasts, last-writer-wins can pick the older of two edits to one node's data if the edits had not seen each other and were made within that skew; edits that saw each other are ordered correctly whatever the clocks say, and edges never use the clock.
+- A smaller bound delays more operations: an operation stamped `d` ahead of the receiver's clock waits `d − maxDrift`. The delay grows smoothly with the skew rather than cutting off at the bound. The device wakes at the known time the operation becomes applicable, so this needs no polling, and later operations from the same device wait behind it.
+
+The skew that counts is between two devices, so a receiver whose clock is slow defers operations from correct devices. A device whose clock ran fast keeps stamping ahead after its clock is corrected, because its clock never goes backwards: its later edits must stay ordered after its earlier ones. Its operations wait until real time reaches them. Apple devices with automatic time stay well under a second apart. Large skews come from clocks set by hand, VMs resuming, dead clock batteries, or timezone bugs that are whole hours off. All of those deserve a warning anyway. Because the distortion is shared and permanent while the delay affects only the misconfigured device, the bound is small. The service reports any skew it detects and the number of deferred operations; operations are deferred, never dropped.
+
+Applying an operation that is too far ahead without advancing the local clock past `now + maxDrift` is not allowed. The next local edit could then get a smaller timestamp than the value it replaces, and the edit would appear to revert.
 
 ## Operations
 
