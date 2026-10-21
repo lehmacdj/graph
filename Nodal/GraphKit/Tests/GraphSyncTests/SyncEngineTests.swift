@@ -1,0 +1,415 @@
+import Foundation
+import GraphStore
+@testable import GraphSync
+import Testing
+
+@Suite struct UploadTests {
+    @Test func cutsAfterThreeIdleSecondsBlobsFirst() async throws {
+        let remote = InMemoryObjectStore()
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote, clock: clock)[0]
+        try await a.store.setData(Data("blob".utf8), for: "n")
+        await a.engine.runDueWork()
+        #expect(await remote.segmentKeys().isEmpty)
+        clock.advance(by: .milliseconds(2999))
+        await a.engine.runDueWork()
+        #expect(await remote.segmentKeys().isEmpty)
+        clock.advance(by: .milliseconds(1))
+        await a.engine.runDueWork()
+        let segments = await remote.segmentKeys()
+        #expect(segments.count == 1)
+        // The blob was written before the segment that refers to it.
+        let log = await remote.writeLog
+        #expect(log.count == 2)
+        #expect(log.first?.contains("/blobs/v1/") == true)
+        #expect(log.last == segments.first)
+        #expect(try await a.store.uploadedSeq() == 1)
+        #expect(try await a.engine.status().pendingOperations == 0)
+        #expect(segments.first!.hasPrefix("graphs/\(a.store.graphID.hex)/ops/v1/"
+            + "\(a.store.deviceID.hex)/00000000000000000001-00000000000000000001-"))
+    }
+
+    @Test func cutsWhenTheOldestOperationIsFortyFiveSecondsOld() async throws {
+        let remote = InMemoryObjectStore()
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote, clock: clock)[0]
+        // An edit every two seconds never leaves three idle seconds.
+        for i in 0..<22 {
+            try await a.store.addNode("n\(i)")
+            await a.engine.runDueWork()
+            #expect(await remote.segmentKeys().isEmpty)
+            clock.advance(by: .seconds(2))
+        }
+        clock.advance(by: .seconds(1))
+        try await a.store.addNode("last")
+        await a.engine.runDueWork()
+        #expect(await remote.segmentKeys().count == 1)
+    }
+
+    @Test func cutsBySizeIntoBoundedSegments() async throws {
+        let remote = InMemoryObjectStore()
+        var policy = SyncPolicy()
+        policy.maxSegmentBytes = 300
+        let a = try await makeDevices(1, remote: remote, policy: policy)[0]
+        for i in 0..<10 {
+            try await a.store.insertEdge(edge("node\(i)", String(repeating: "l", count: 60), "x"))
+        }
+        await a.engine.runDueWork()  // over 300 bytes pending: no waiting
+        let keys = await remote.segmentKeys()
+        #expect(keys.count > 1)
+        var covered: [UInt64] = []
+        for key in keys {
+            let data = try #require(await remote.object(key))
+            let segment = try Segment.decode(data)
+            #expect(data.count <= 300 + 80 || segment.operations.count == 1)
+            covered += Array(segment.seqStart...segment.seqEnd)
+        }
+        #expect(covered == Array(1...10))
+        #expect(try await a.store.uploadedSeq() == 10)
+    }
+
+    @Test func flushUploadsAtOnce() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode("x")
+        try await a.engine.flush()
+        #expect(await remote.segmentKeys().count == 1)
+    }
+
+    @Test func retriesAreIdempotent() async throws {
+        let remote = InMemoryObjectStore()
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote, clock: clock)[0]
+        try await a.store.setData(Data("b".utf8), for: "n")
+        try await a.store.addNode("m")
+        // The segment is stored but the response is lost; the blob upload
+        // fails outright the first time.
+        await remote.inject(.init(.put, keyPrefix: "graphs/", afterApplying: false))
+        await #expect(throws: (any Error).self) { try await a.engine.flush() }
+        #expect(try await a.store.uploadedSeq() == 0)
+        #expect(try await a.store.syncText("last_error") != nil)
+        await remote.inject(.init(.put, keyPrefix: "graphs/\(a.store.graphID.hex)/ops/",
+                                  afterApplying: true))
+        await #expect(throws: (any Error).self) { try await a.engine.flush() }
+        let firstKeys = await remote.segmentKeys()
+        #expect(firstKeys.count == 1)
+        #expect(try await a.store.uploadedSeq() == 0)
+        // Before the retry delay nothing is retried; after it, the same key
+        // is written with the same content.
+        await a.engine.runDueWork()
+        #expect(await remote.count(.put) == 3)
+        clock.advance(by: .seconds(10))
+        await a.engine.runDueWork()
+        #expect(await remote.segmentKeys() == firstKeys)
+        #expect(try await a.store.uploadedSeq() == 2)
+        #expect(try await a.store.syncText("last_error") == nil)
+        // The blob was found with HEAD and not uploaded again.
+        #expect(await remote.blobKeys().count == 1)
+    }
+
+    @Test func existingBlobsAreNotUploadedAgain() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: remote)
+        try await devices[0].store.setData(Data("same".utf8), for: "a")
+        try await devices[0].engine.flush()
+        try await devices[1].store.setData(Data("same".utf8), for: "b")
+        try await devices[1].engine.flush()
+        #expect(await remote.blobKeys().count == 1)
+        #expect(await remote.count(.put) == 3)  // one blob, two segments
+    }
+}
+
+@Suite struct DownloadTests {
+    @Test func devicesExchangeOperations() async throws {
+        let remote = InMemoryObjectStore(pageSize: 2)
+        let devices = try await makeDevices(3, remote: remote)
+        for (i, d) in devices.enumerated() {
+            for j in 0..<3 {
+                try await d.store.insertEdge(edge("d\(i)", "e", "n\(j)"))
+                try await d.engine.flush()  // one segment per operation
+            }
+        }
+        for d in devices {
+            await d.engine.trigger()
+            await d.engine.runDueWork()
+        }
+        let expected = try await devices[0].store.materializedSnapshot()
+        #expect(expected.edgeTags.count == 9)
+        for d in devices {
+            #expect(try await d.store.materializedSnapshot() == expected)
+            // Received operations are applied and discarded.
+            #expect(try await d.store.operations(device: d.store.deviceID, after: 0).isEmpty)
+        }
+        // Cursors: discovering again downloads nothing.
+        let gets = await remote.count(.get)
+        for d in devices {
+            await d.engine.trigger()
+            await d.engine.runDueWork()
+        }
+        #expect(await remote.count(.get) == gets)
+    }
+
+    @Test func discoveryBacksOffWhenIdle() async throws {
+        let remote = InMemoryObjectStore()
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote, clock: clock)[0]
+        await a.engine.runDueWork()  // start: discovers at once
+        var intervals: [Duration] = []
+        for _ in 0..<6 {
+            let deadline = try #require(await a.engine.nextDeadline())
+            intervals.append(deadline - clock.now)
+            clock.advance(by: deadline - clock.now)
+            await a.engine.runDueWork()
+        }
+        #expect(intervals == [.seconds(60), .seconds(120), .seconds(240), .seconds(300),
+                              .seconds(300), .seconds(300)])
+        // A local change brings the interval back to 30 seconds.
+        try await a.store.addNode("x")
+        await a.engine.runDueWork()
+        try await a.engine.flush()
+        let deadline = try #require(await a.engine.nextDeadline())
+        #expect(deadline - clock.now <= .seconds(30))
+    }
+
+    @Test func wrongRemoteIsReported() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(1, remote: remote)
+        try await devices[0].store.addNode("x")
+        try await devices[0].engine.flush()
+        // A store of another graph, configured with the same key layout.
+        let other = try await GraphStore.create(at: temporaryGraphDirectory(), mode: .synced)
+        let key = try #require(await remote.segmentKeys().first)
+        let data = try #require(await remote.object(key))
+        let otherLayout = RemoteLayout(prefix: "graphs", graph: other.graphID)
+        try await remote.put(
+            key.replacingOccurrences(of: devices[0].store.graphID.hex, with: other.graphID.hex),
+            data: data)
+        let engine = SyncEngine(
+            store: other, remote: remote, prefix: "graphs",
+            lock: try #require(try EngineLock.tryAcquire(graph: other.directory)))
+        await engine.runDueWork()
+        let error = try #require(try await other.syncText("last_error"))
+        #expect(error.contains("wrong remote"))
+        #expect(otherLayout.root.contains(other.graphID.hex))
+    }
+
+    @Test func driftDeferredOperationsApplyAtTheKnownTime() async throws {
+        let remote = InMemoryObjectStore()
+        let clock = ManualClock()
+        let fastTime = ManualTime(1_760_000_000_000 + 75_000)
+        let slowTime = ManualTime(1_760_000_000_000)
+        let graph = GraphID.random()
+        let fast = try await makeDevices(1, remote: remote, clock: clock, time: fastTime, graph: graph)[0]
+        let slow = try await makeDevices(1, remote: remote, clock: clock, time: slowTime, graph: graph)[0]
+        try await fast.store.addNode("future")
+        try await fast.engine.flush()
+        await slow.engine.runDueWork()
+        let status = try await slow.engine.status()
+        #expect(status.deferred.count == 1)
+        #expect(status.deferred.maxSkew == 75_000)
+        #expect(try await !slow.store.nodeExists("future"))
+        // The engine's next wake-up is when the operation becomes applicable.
+        let deadline = try #require(await slow.engine.nextDeadline())
+        #expect(deadline - clock.now == .seconds(15))
+        clock.advance(by: .seconds(15))
+        slowTime.advance(by: 15_000)
+        await slow.engine.runDueWork()
+        #expect(try await slow.store.nodeExists("future"))
+        #expect(try await slow.engine.status().deferred.count == 0)
+    }
+}
+
+@Suite struct BlobFetchTests {
+    @Test func wantedBlobsAreDownloaded() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: remote)
+        let (a, b) = (devices[0], devices[1])
+        try await a.store.setData(Data("payload".utf8), for: "n")
+        try await a.engine.flush()
+        await b.engine.runDueWork()
+        let ref = try #require(try await b.store.data(of: "n"))
+        #expect(try await b.store.dataState(of: "n") == .remote(ref))
+        let changes = await b.store.changes()
+        try await b.store.want(ref.hash)
+        await b.engine.runDueWork()
+        guard case .local(_, let url) = try await b.store.dataState(of: "n") else {
+            Issue.record("the blob should be local")
+            return
+        }
+        #expect(try Data(contentsOf: url) == Data("payload".utf8))
+        #expect(try await b.store.blobWant(ref.hash) == nil)
+        // Observers learn that the node's data became available.
+        for await change in changes {
+            if change == .nodes(["n"]) { break }
+        }
+    }
+
+    @Test func failuresAreRecordedOnTheWant() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        let missing = BlobHash(of: Data("not uploaded".utf8))
+        try await a.store.want(missing, pinned: true)
+        await a.engine.runDueWork()
+        let want = try #require(try await a.store.blobWant(missing))
+        #expect(want.error?.contains("Not found in object storage") == true)
+        #expect(want.attempts == 1)
+    }
+
+    @Test func clientFetchThroughARunningEngine() async throws {
+        let remote = InMemoryObjectStore()
+        let graph = GraphID.random()
+        let writerStore = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graphID: graph)
+        try await writerStore.setData(Data("over the network".utf8), for: "n")
+        let writer = try #require(try await SyncEngine.startIfLockAvailable(
+            store: writerStore, remote: remote, prefix: ""))
+        try await writer.flush()
+        await writer.stop()
+
+        let store = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graphID: graph)
+        let engine = try #require(try await SyncEngine.startIfLockAvailable(
+            store: store, remote: remote, prefix: ""))
+        // A second engine on the same database is refused.
+        #expect(try await SyncEngine.startIfLockAvailable(
+            store: store, remote: remote, prefix: "") == nil)
+        // A client (here: the same store) waits for the engine's download.
+        var ref: BlobRef?
+        for _ in 0..<200 where ref == nil {
+            ref = try await store.data(of: "n")
+            if ref == nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        let hash = try #require(ref).hash
+        let url = try await store.fetchBlob(hash, timeout: .seconds(10))
+        #expect(try Data(contentsOf: url) == Data("over the network".utf8))
+        await engine.stop()
+        #expect(try !EngineLock.isHeld(graph: store.directory))
+    }
+}
+
+@Suite struct RecoveryTests {
+    @Test func rebuildRestoresTheSameState() async throws {
+        let remote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: remote)
+        let (a, b) = (devices[0], devices[1])
+        try await a.store.insertEdge(edge("a", "l", "b"))
+        try await a.engine.flush()
+        try await b.store.insertEdge(edge("b", "l", "c"))
+        try await b.engine.flush()
+        try await b.store.addNode("unuploaded")
+        await b.engine.runDueWork()  // downloads A's operation, does not cut yet
+        let before = try await b.store.materializedSnapshot()
+        try await b.engine.rebuild()
+        #expect(try await b.store.materializedSnapshot() == before)
+        try await b.engine.flush()
+        await a.engine.trigger()
+        await a.engine.runDueWork()
+        #expect(try await a.store.materializedSnapshot() == before)
+    }
+
+    @Test func reseedAndJoin() async throws {
+        let oldRemote = InMemoryObjectStore()
+        let devices = try await makeDevices(2, remote: oldRemote)
+        let (a, b) = (devices[0], devices[1])
+        try await a.store.insertEdge(edge("a", "l", "b"))
+        try await a.store.setData(Data("kept".utf8), for: "a")
+        try await a.engine.flush()
+        await b.engine.runDueWork()
+        try await b.store.insertEdge(edge("b", "pending", "c"))
+        await a.engine.stop()
+        // The remote is gone: B's last upload fails.
+        await oldRemote.inject(.init(.put))
+        await b.engine.stop()
+        #expect(try await b.store.uploadedSeq() == 0)
+
+        // The remote is lost. A re-seeds a new one.
+        let newRemote = InMemoryObjectStore()
+        let newGraph = try await GraphStore.reseed(at: a.store.directory)
+        let a2 = try await GraphStore.open(at: a.store.directory)
+        #expect(a2.graphID == newGraph)
+        let engineA = try #require(try await SyncEngine.startIfLockAvailable(
+            store: a2, remote: newRemote, prefix: "graphs"))
+        try await engineA.flush()
+        await engineA.stop()
+        #expect(await newRemote.segmentKeys().count == 1)
+
+        // B joins the new remote, keeping only its unuploaded edit.
+        try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
+        let b2 = try await GraphStore.open(at: b.store.directory)
+        #expect(try await b2.edges().isEmpty)
+        let lock = try #require(try EngineLock.tryAcquire(graph: b2.directory))
+        let engineB = SyncEngine(store: b2, remote: newRemote, prefix: "graphs", lock: lock)
+        await engineB.runDueWork()
+        #expect(try await b2.edges() == [edge("a", "l", "b"), edge("b", "pending", "c")])
+        #expect(try await b2.data(of: "a")?.hash == BlobHash(of: Data("kept".utf8)))
+        #expect(try await !b2.hasOperationsToReissue())
+        try await engineB.flush()
+        let a3 = try await GraphStore.open(at: a.store.directory)
+        let lockA = try #require(try EngineLock.tryAcquire(graph: a3.directory))
+        await SyncEngine(store: a3, remote: newRemote, prefix: "graphs", lock: lockA).runDueWork()
+        #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
+    }
+}
+
+/// Merge laws through the whole stack: devices edit at random and sync
+/// through the fake object store in random orders, with failures; once
+/// everyone has synced, all states are equal.
+@Suite struct EngineConvergenceTests {
+    @Test(arguments: 0..<8)
+    func randomSyncConverges(seed: Int) async throws {
+        var seeded = SeededRandom(seed: UInt64(seed) + 100)
+        let remote = InMemoryObjectStore(pageSize: 3)
+        let clock = ManualClock()
+        let devices = try await makeDevices(3, remote: remote, clock: clock)
+        let pool = ["n0", "n1", "n2", "n3"]
+        for _ in 0..<60 {
+            let d = devices[Int(seeded.next() % 3)]
+            switch seeded.next() % 6 {
+            case 0:
+                if seeded.next() % 4 == 0 { await remote.inject(.init(.put)) }
+                try? await d.engine.flush()
+            case 1:
+                if seeded.next() % 4 == 0 { await remote.inject(.init(.get)) }
+                await d.engine.trigger()
+                await d.engine.runDueWork()
+            case 2:
+                let n = pool[Int(seeded.next() % 4)]
+                try await d.store.setData(Data([UInt8(seeded.next() % 3)]), for: n)
+            case 3:
+                try await d.store.deleteNode(pool[Int(seeded.next() % 4)])
+            case 4:
+                try await d.store.removeEdge(
+                    edge(pool[Int(seeded.next() % 4)], "e", pool[Int(seeded.next() % 4)]))
+            default:
+                try await d.store.insertEdge(
+                    edge(pool[Int(seeded.next() % 4)], "e", pool[Int(seeded.next() % 4)]))
+            }
+            clock.advance(by: .milliseconds(Int64(seeded.next() % 2000)))
+        }
+        // Everyone uploads, then everyone downloads.
+        await remote.clearFaults()
+        clock.advance(by: .seconds(600))
+        for d in devices { try await d.engine.flush() }
+        for d in devices {
+            await d.engine.trigger()
+            await d.engine.runDueWork()
+        }
+        let expected = try await devices[0].store.materializedSnapshot()
+        for d in devices {
+            #expect(try await d.store.materializedSnapshot() == expected, "seed \(seed)")
+            #expect(try await d.engine.status().pendingOperations == 0)
+        }
+    }
+}
+
+struct SeededRandom {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}

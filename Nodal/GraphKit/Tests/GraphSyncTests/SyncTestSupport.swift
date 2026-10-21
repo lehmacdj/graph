@@ -1,0 +1,68 @@
+import Foundation
+import GraphStore
+@testable import GraphSync
+import Synchronization
+
+/// A monotonic clock that moves only when told to.
+final class ManualClock: SyncClock {
+    private let instant = Mutex(ContinuousClock.now)
+
+    var now: ContinuousClock.Instant { instant.withLock { $0 } }
+
+    func advance(by duration: Duration) { instant.withLock { $0 += duration } }
+
+    /// Tests drive the engine with `runDueWork()`, not its run loop.
+    func sleep(until deadline: ContinuousClock.Instant) async throws {
+        try await Task.sleep(for: .seconds(3600))
+    }
+}
+
+/// A settable wall clock (ms) for stores.
+final class ManualTime: Sendable {
+    private let millis: Mutex<UInt64>
+    init(_ start: UInt64 = 1_760_000_000_000) { millis = Mutex(start) }
+    var now: UInt64 { millis.withLock { $0 } }
+    func advance(by delta: UInt64) { millis.withLock { $0 += delta } }
+}
+
+func temporaryGraphDirectory(_ name: String = "graph") -> URL {
+    FileManager.default.temporaryDirectory
+        .appending(path: "GraphSyncTests-\(UUID().uuidString)")
+        .appending(path: name)
+}
+
+func edge(_ s: String, _ l: String, _ o: String) -> GraphEdge {
+    GraphEdge(source: s, label: l, sink: o)
+}
+
+/// One simulated device: a store and an engine (not running its loop) on a
+/// shared remote.
+struct Device {
+    let store: GraphStore
+    let engine: SyncEngine
+}
+
+func makeDevices(
+    _ count: Int, remote: InMemoryObjectStore, clock: ManualClock = ManualClock(),
+    time: ManualTime = ManualTime(), policy: SyncPolicy = SyncPolicy(),
+    graph: GraphID = .random(), prefix: String = "graphs"
+) async throws -> [Device] {
+    var devices: [Device] = []
+    for i in 0..<count {
+        let store = try await GraphStore.create(
+            at: temporaryGraphDirectory("device\(i)"), mode: .synced, graphID: graph,
+            options: .init(now: { time.now }))
+        let lock = try EngineLock.tryAcquire(graph: store.directory)!
+        let engine = SyncEngine(
+            store: store, remote: remote, prefix: prefix, lock: lock, clock: clock,
+            policy: policy)
+        devices.append(Device(store: store, engine: engine))
+    }
+    return devices
+}
+
+extension InMemoryObjectStore {
+    func segmentKeys() -> [String] { keys.filter { $0.hasSuffix(".seg") } }
+    func blobKeys() -> [String] { keys.filter { $0.contains("/blobs/v1/") } }
+    func count(_ request: Request) -> Int { requestCounts[request] ?? 0 }
+}
