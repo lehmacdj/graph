@@ -12,6 +12,7 @@ import Effectful.State.Dynamic
 import Error.Missing
 import Error.UserError
 import Graph.Command (listingOf)
+import Graph.Dualizeable (IsDual (..), dualizingGraphMetadataEditing)
 import Graph.FreshNID
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
@@ -103,6 +104,8 @@ data Step
   | -- | from a node to another, which need not be there
     Copy Int Int
   | Read Int
+  | -- | of a node's edges in a direction, with a label if one is given
+    ReadEdges Int Direction (Maybe Text)
   | ReadSize Int
   deriving stock (Eq, Show)
 
@@ -121,9 +124,11 @@ genStep =
       (1, DeleteData <$> nodeNumber),
       (2, Copy <$> nodeNumber <*> nodeNumber),
       (2, Read <$> nodeNumber),
+      (3, ReadEdges <$> nodeNumber <*> elements [Out, In] <*> maybeOf label),
       (1, ReadSize <$> nodeNumber)
     ]
   where
+    maybeOf g = frequency [(1, pure Nothing), (2, Just <$> g)]
     nodeNumber = choose (0, 5)
     label = elements ["a", "b", "a b"]
 
@@ -138,6 +143,8 @@ runStep = \case
   DeleteData n -> ifThere n (deleteRawData (smallNID n)) $> []
   Copy a b -> copyRawData (smallNID a) (smallNID b) $> []
   Read n -> pure . SeenNode <$> getNodeMetadata @Text (smallNID n)
+  ReadEdges n direction label ->
+    pure . SeenNode <$> getNodeEdges @Text (smallNID n) direction label
   ReadSize n -> pure . SeenSize <$> getRawDataSize (smallNID n)
   where
     ifThere n = whenM (isJust <$> getNodeMetadata @Text (smallNID n))
@@ -198,6 +205,73 @@ test_againstInMemory =
             (concat reads,) <$> runOnSQLite g graphState
           pure (result === inMemory (concat transactions))
     ]
+
+spec_readEdgesAgainstInMemory :: Spec
+spec_readEdgesAgainstInMemory =
+  describe "the edges of a node in a direction, on SQLite and in memory" do
+    let same steps = withGraph \g -> do
+          result <- runOnSQLite g ((,) <$> traverse runStep steps <*> graphState)
+          result `shouldBe` inMemory steps
+    it "are those with the label, and none in the other direction" $
+      same
+        [ Insert 1 "a" 2,
+          Insert 1 "b" 2,
+          Insert 3 "a" 1,
+          ReadEdges 1 Out (Just "a"),
+          ReadEdges 1 Out Nothing,
+          ReadEdges 1 In (Just "a"),
+          ReadEdges 1 In (Just "b"),
+          ReadEdges 1 In Nothing
+        ]
+    it "are none of a node that has edges only in the other direction" $
+      same
+        [ Insert 1 "a" 2,
+          ReadEdges 2 Out Nothing,
+          ReadEdges 2 Out (Just "a"),
+          ReadEdges 1 In Nothing,
+          ReadEdges 1 In (Just "a")
+        ]
+    it "are nothing of a node that isn't there" $
+      same [ReadEdges 4 Out Nothing, ReadEdges 4 In (Just "a")]
+    it "are what is there after a change" $
+      same
+        [ Insert 1 "a" 2,
+          Delete 2,
+          ReadEdges 1 Out (Just "a"),
+          ReadEdges 2 In Nothing,
+          Touch 2,
+          ReadEdges 2 In Nothing
+        ]
+
+spec_dualizedOnSQLite :: Spec
+spec_dualizedOnSQLite =
+  it "reads a dualized node's edges in a direction as the reversed graph has them" $
+    withGraph \g -> do
+      runOnSQLite g do
+        insertEdge @Text (Edge n1 "a" n2)
+        insertEdge @Text (Edge n3 "b" n1)
+        insertEdge @Text (Edge n1 "b" n3)
+      let reads =
+            [ (n, direction, label)
+            | n <- [n1, n2, n3, smallNID 4],
+              direction <- [Out, In],
+              label <- [Nothing, Just "a", Just "b"]
+            ]
+          dualized :: Eff (State IsDual : OnSQLite) a -> IO a
+          dualized =
+            runOnSQLite g
+              . evalStateLocal (IsDual True)
+              . dualizingGraphMetadataEditing @Text
+      seen <- dualized $ for reads \(n, direction, label) ->
+        (,)
+          <$> getNodeEdges @Text n direction label
+          <*> (fmap (edgesOfNode direction label) <$> getNodeMetadata @Text n)
+      -- the same as the node read whole, dualized, has
+      filter (uncurry (/=)) seen `shouldBe` []
+      dualized (getNodeEdges @Text n2 Out (Just "a"))
+        `shouldReturn` Just (Node n2 mempty (singletonSet (Connect "a" n1)) ())
+      dualized (getNodeEdges @Text n1 Out Nothing)
+        `shouldReturn` Just (Node n1 mempty (singletonSet (Connect "b" n3)) ())
 
 -- * Work that grows with a node's degree
 
@@ -357,7 +431,7 @@ spec_runGraphEditingSQLite = do
   it "stores a blob again that was stored before and is gone" $ withGraph \g -> do
     let digest = blobHash "stored before"
     -- as what a command imports is stored before its transaction
-    Store.storeBlob g digest "stored before"
+    _ <- Store.storeBlob g digest "stored before"
     removeFile (blobPath g.directory digest)
     runOnSQLite g (writeRawData n1 "stored before")
     readBlob g.directory digest `shouldReturn` Just "stored before"
