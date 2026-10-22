@@ -212,6 +212,26 @@ func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async t
             .description.contains("update"))
     }
 
+    /// A new identity deletes only the old id's operations above
+    /// uploaded_seq (renumbering them); a kept, partially decoded own
+    /// operation at or below it (from a rebuild by an older version) is
+    /// uploaded already and stays, to be applied again after an upgrade.
+    @Test func aNewIdentityKeepsPartiallyDecodedUploadedOperations() async throws {
+        let dir = temporaryGraphDirectory()
+        let store = try await GraphStore.create(
+            at: dir, mode: .synced, options: options(ManualTime(), Self.machineA))
+        let old = store.deviceID
+        try await store.addNode(nid("a"))  // seq 1, uploaded
+        try await store.addNode(nid("b"))  // seq 2, not uploaded
+        try await store.sql("UPDATE op SET fully_decoded = 0 WHERE seq = 1")
+        try await store.markUploaded(device: old, through: 1)
+        let copy = try await GraphStore.open(at: dir, options: options(ManualTime(), Self.machineB))
+        #expect(copy.deviceID != old)
+        #expect(try await copy.count("op", where: "fully_decoded = 0") == 1)
+        #expect(try await copy.operations(device: old, after: 0).map(\.id.seq) == [1])
+        #expect(try await copy.operations(device: copy.deviceID, after: 0).map(\.id.seq) == [1])
+    }
+
     @Test func theCheckWaitsForMaintenance() async throws {
         let time = ManualTime()
         let dir = temporaryGraphDirectory()
