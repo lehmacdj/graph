@@ -1446,12 +1446,17 @@ struct JoinIncomplete: Error, CustomStringConvertible {
         if count > 0 {
             let why = deferred.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
                 .map { "\($0.value) \($0.key)" }.joined(separator: ", ")
-            parts.append("\(count) operations that can't apply yet (\(why))")
+            parts.append(
+                count == 1
+                    ? "1 operation that can't apply yet (\(why))"
+                    : "\(count) operations that can't apply yet (\(why))")
         }
         if skippedSegments > 0 {
             parts.append(
-                "\(skippedSegments) segments that were skipped (see the invalid segment and "
-                    + "upgrade needed notices)")
+                (skippedSegments == 1
+                    ? "1 segment that was skipped"
+                    : "\(skippedSegments) segments that were skipped")
+                    + " (see the invalid segment and upgrade needed notices)")
         }
         return "Joined the re-seeded remote without "
             + parts.joined(separator: " and ")

@@ -881,6 +881,39 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(!notices.contains { $0.hasPrefix("invalid segment: ") })
     }
 
+    /// A segment of a format this version does not know that ends at
+    /// `uploaded_seq` (a newer program holding this device id rewrote it,
+    /// say) is a segment all the same: the remote is not behind, and the
+    /// engine goes on uploading under the same id.
+    @Test func aNewerFormatSegmentEndingAtUploadedSeqHoldsTheUploads() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("a"))
+        try await a.store.addNode(nid("b"))
+        try await a.engine.flush()
+        #expect(try await a.store.uploadedSeq() == 2)
+        await a.engine.simulateExit()
+        let device = a.store.deviceID
+        let original = try #require(await remote.segmentKeys().first)
+        let operations = try Segment.decode(try #require(await remote.object(original)))
+            .operations
+        let v2 = CBOR.array([
+            .unsigned(2), .bytes(a.store.graphID.bytes), .bytes(device.bytes), .unsigned(1),
+            .unsigned(2), .array(operations.map { .bytes($0) }),
+        ]).encoded()
+        try await remote.delete(original)
+        try await remote.put(
+            a.engine.layout.devicePrefix(device) + RemoteLayout.padded(2) + "-"
+                + RemoteLayout.padded(1) + "-" + RemoteLayout.contentHash(v2) + ".seg",
+            data: v2)
+        let restarted = try await engine(a.store, remote)
+        try await a.store.addNode(nid("c"))
+        try await restarted.flush()
+        #expect(try await a.store.uploadedSeq() == 3)
+        #expect(a.store.deviceID == device)
+        #expect(try await restarted.status().stopped == nil)
+    }
+
     /// Junk under a key that ends exactly at `uploaded_seq` does not hide
     /// a remote that lost this device's segments either: the remote must
     /// hold a valid segment ending there.

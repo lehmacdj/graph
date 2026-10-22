@@ -468,9 +468,9 @@ extension GraphStore {
     }
 
     /// Applying many operations, and the deferred ones they make applicable,
-    /// is split into transactions of bounded work, so that another writer
-    /// (the CLI) gets the write lock in between; deferred heads that cannot
-    /// apply count for nothing.
+    /// is split into transactions of bounded work (between which another
+    /// writer, the CLI, can take the write lock; this test counts the
+    /// transactions); deferred heads that cannot apply count for nothing.
     @Test func largeAppliesAreSplitIntoBoundedTransactions() async throws {
         let now: UInt64 = 1_760_000_000_000
         let store = try await GraphStore.create(

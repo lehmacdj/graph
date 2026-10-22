@@ -510,9 +510,85 @@ import Testing
         #expect(try await b2.edges() == [edge("a", "l", "b")])
         #expect(try await b2.deferredSummary().reasons == ["clock drift": 1])
         #expect(try await b2.notices().contains {
-            $0.hasPrefix("join incomplete: ") && $0.contains("1 clock drift")
+            $0.hasPrefix("join incomplete: ")
+                && $0.contains("without 1 operation that can't apply yet (1 clock drift)")
         })
         try await b2.addNode(nid("mine"))
+    }
+
+    /// A join of a remote whose one operation is `ahead` of this device's
+    /// clock: the joining device's store, its engine, and the clocks.
+    func joinWithAnOperation(ahead: UInt64) async throws -> (
+        store: GraphStore, engine: SyncEngine, remote: InMemoryObjectStore,
+        time: ManualTime, clock: ManualClock
+    ) {
+        let time = ManualTime()
+        let clock = ManualClock()
+        let options = GraphStore.Options(now: { time.now })
+        let b = try await makeDevices(1, remote: InMemoryObjectStore(), time: time)[0]
+        try await b.store.insertEdge(edge("a", "l", "b"))
+        try await b.engine.flush()
+        await b.engine.stop()
+        let newRemote = InMemoryObjectStore()
+        let newGraph = GraphID.random()
+        let layout = RemoteLayout(prefix: "graphs", graph: newGraph)
+        let other = DeviceID.random()
+        let op = GraphOperation(
+            device: other, seq: 1, hlc: HLC(wall: time.now + ahead, counter: 0),
+            actions: [.addNode(nid("ahead"))]
+        ).encoded()
+        let segment = Segment(
+            graph: newGraph, device: other, seqStart: 1, seqEnd: 1, operations: [op])
+        let encoded = segment.encoded()
+        try await newRemote.put(layout.segmentKey(segment, encoded: encoded), data: encoded)
+        try await GraphStore.joinReseeded(
+            at: b.store.directory, graphID: newGraph, options: options)
+        let b2 = try await GraphStore.open(at: b.store.directory, options: options)
+        let engineB = try await engine(b2, newRemote, clock: clock)
+        return (b2, engineB, newRemote, time, clock)
+    }
+
+    /// The bound starts when the join first waits for clock drift, not when
+    /// it starts: a download that failed before does not shorten it.
+    @Test func aJoinsDriftBoundStartsAtItsFirstWait() async throws {
+        let (b2, engineB, remote, time, clock) = try await joinWithAnOperation(
+            ahead: 15 * 60_000)
+        await remote.inject(.init(.list))
+        await engineB.runDueWork()
+        #expect(try await b2.syncText(SyncStateKey.lastError) != nil)
+        #expect(try await b2.deferredSummary().count == 0)
+        // Eight minutes later the download succeeds: the operation applies in
+        // six more (15 minutes ahead, less maxDrift), within the bound.
+        time.advance(by: 8 * 60_000)
+        clock.advance(by: .seconds(8 * 60))
+        await engineB.runDueWork()
+        #expect(try await b2.isJoining())
+        #expect(await engineB.nextDeadline() == clock.now + .seconds(6 * 60))
+        time.advance(by: 6 * 60_000)
+        clock.advance(by: .seconds(6 * 60))
+        await engineB.runDueWork()
+        #expect(try await !b2.isJoining())
+        #expect(try await b2.nodeExists(nid("ahead")))
+        #expect(try await !b2.notices().contains { $0.hasPrefix("join incomplete: ") })
+    }
+
+    /// A join whose first operation deferred for clock drift is already
+    /// beyond the bound does not wait at all; the operation applies later,
+    /// through the ordinary retry.
+    @Test func aJoinDoesNotWaitForAnOperationBeyondTheBound() async throws {
+        let (b2, engineB, _, time, clock) = try await joinWithAnOperation(ahead: 20 * 60_000)
+        await engineB.runDueWork()
+        #expect(try await !b2.isJoining())
+        #expect(try await b2.maintenance() == nil)
+        #expect(try await !b2.nodeExists(nid("ahead")))
+        #expect(try await b2.notices().contains {
+            $0.hasPrefix("join incomplete: ")
+                && $0.contains("without 1 operation that can't apply yet (1 clock drift)")
+        })
+        time.advance(by: 19 * 60_000)
+        clock.advance(by: .seconds(19 * 60))
+        await engineB.runDueWork()
+        #expect(try await b2.nodeExists(nid("ahead")))
     }
 
     /// What waiting cannot make applicable does not hold a join (only clock
