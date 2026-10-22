@@ -234,6 +234,8 @@ private struct JoinGraphSheet: View {
     @State private var settings = SyncSettings()
     @State private var accessKeyID = ""
     @State private var secretAccessKey = ""
+    /// Read once, not at every keystroke.
+    @State private var savedAccessKeyID: String?
     @State private var problem: String?
 
     var body: some View {
@@ -252,11 +254,14 @@ private struct JoinGraphSheet: View {
                     settings: $settings,
                     accessKeyID: $accessKeyID,
                     secretAccessKey: $secretAccessKey,
-                    savedAccessKeyID: try? KeychainCredentialStore.app.load()?.accessKeyID
+                    savedAccessKeyID: savedAccessKeyID
                 )
                 if let problem {
                     Text(problem).foregroundStyle(.red)
                 }
+            }
+            .task {
+                savedAccessKeyID = try? KeychainCredentialStore.app.load()?.accessKeyID
             }
             .navigationTitle("Join a graph")
             .navigationBarTitleDisplayMode(.inline)
@@ -268,11 +273,13 @@ private struct JoinGraphSheet: View {
                     Button("Join") {
                         Task {
                             do {
-                                try KeychainCredentialStore.app.saveIfEntered(
+                                let url = try await AppGraphs.join(
+                                    named: name,
+                                    graphID: graphID,
+                                    settings: settings,
                                     accessKeyID: accessKeyID,
                                     secretAccessKey: secretAccessKey
                                 )
-                                let url = try await AppGraphs.join(named: name, graphID: graphID, settings: settings)
                                 dismiss()
                                 onJoined(url)
                             } catch {

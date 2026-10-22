@@ -59,9 +59,11 @@ enum SyncLifecycle {
         let application = UIApplication.shared
         let backgroundTask = BackgroundTaskBox()
         backgroundTask.identifier = application.beginBackgroundTask(withName: "Upload graph changes") {
+            // the time ran out: stop the work, then end the task as iOS requires, before returning
+            backgroundTask.work?.cancel()
             backgroundTask.end()
         }
-        Task {
+        backgroundTask.work = Task {
             await GraphSessions.shared.didEnterBackground()
             backgroundTask.end()
         }
@@ -69,9 +71,13 @@ enum SyncLifecycle {
         #endif
     }
 
+    /// Background refresh. When the time runs out, the system cancels the task: then it returns at
+    /// once (``untilCancelled(_:)``).
     static func appRefresh() async {
-        await GraphSessions.shared.backgroundRefresh(lastAppGraph: FileSelectorScreen.lastAppGraph)
         scheduleAppRefresh()
+        await untilCancelled {
+            await GraphSessions.shared.backgroundRefresh(lastAppGraph: FileSelectorScreen.lastAppGraph)
+        }
     }
 
     private static func scheduleAppRefresh() {
@@ -93,6 +99,8 @@ enum SyncLifecycle {
 @MainActor
 private final class BackgroundTaskBox {
     var identifier = UIBackgroundTaskIdentifier.invalid
+    /// The work done in the extension of runtime.
+    var work: Task<Void, Never>?
 
     func end() {
         guard identifier != .invalid else { return }

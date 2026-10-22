@@ -7,6 +7,7 @@
 
 import Foundation
 import GraphStore
+import SyncService
 
 /// Where a graph that the app opens lives.
 enum GraphLocation: Hashable {
@@ -66,20 +67,27 @@ enum AppGraphs {
     }
 
     /// Creates the graph as a new device of an existing synced graph: an empty synced store with that
-    /// graph id, which the engine fills by downloading everything. The settings are saved only once the
-    /// graph is created, so joining under the name of an existing graph leaves that graph's settings.
+    /// graph id, which the engine fills by downloading everything. The settings, and the credentials
+    /// if both fields are entered, are saved only once the graph is created, so a join that fails
+    /// (under the name of an existing graph, say) changes no settings or credentials. If saving the
+    /// credentials fails, the graph exists and the error is thrown: they can be entered in its sync
+    /// settings.
     static func join(
         named name: String,
         graphID text: String,
         settings: SyncSettings,
+        accessKeyID: String = "",
+        secretAccessKey: String = "",
         in directory: URL = directory,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        credentials: any CredentialStore = KeychainCredentialStore.app
     ) async throws -> URL {
         let url = try validated(name, in: directory)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let graphID = GraphID(hex: trimmed) else { throw InvalidGraphID(text: text) }
         _ = try await GraphStore.create(at: url, mode: .synced, graphID: graphID)
         try settings.save(forGraph: url, defaults: defaults)
+        try credentials.saveIfEntered(accessKeyID: accessKeyID, secretAccessKey: secretAccessKey)
         return url
     }
 }

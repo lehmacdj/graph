@@ -55,13 +55,23 @@ struct ObjectStorageFields: View {
     }
 }
 
-extension KeychainCredentialStore {
+extension CredentialStore {
     /// Saves new credentials if both fields are filled in.
     func saveIfEntered(accessKeyID: String, secretAccessKey: String) throws {
         let id = accessKeyID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty, !secretAccessKey.isEmpty else { return }
         try save(S3Credentials(accessKeyID: id, secretAccessKey: secretAccessKey))
     }
+}
+
+/// The command that adds a graph to `graph-syncd`'s configuration, to paste into a shell: the paths
+/// quoted, the values to fill in as `<placeholders>` (quoted too, so that they are never redirections).
+func addGraphCommand(executable: String, directory: String) -> String {
+    [
+        shellQuoted(executable), "add-graph", shellQuoted(directory),
+        "--endpoint", shellQuoted("<url>"), "--bucket", shellQuoted("<bucket>"),
+        "--prefix", shellQuoted("<prefix>"),
+    ].joined(separator: " ")
 }
 
 /// A graph's sync settings and state. On iOS the app syncs its own graphs; on a Mac `graph-syncd`
@@ -230,9 +240,8 @@ struct SyncSettingsScreen: View {
             Text("""
                 On a Mac the app never syncs itself: graph-syncd does, for the graphs in its \
                 configuration. To sync this graph, run
-                \(SyncServiceAgent.executable.path) add-graph \(session.directory.path) \
-                --endpoint <url> --bucket <bucket> --prefix <prefix>
-                and set the credentials with set-credentials.
+                \(addGraphCommand(executable: SyncServiceAgent.executable.path, directory: session.directory.path))
+                with your values for the placeholders, and set the credentials with set-credentials.
                 """)
             .textSelection(.enabled)
             #else
@@ -253,7 +262,7 @@ struct SyncSettingsScreen: View {
                 }
                 if let deferred = status.deferred, deferred.count > 0 {
                     LabeledContent("Deferred operations", value: "\(deferred.count)")
-                    ForEach(deferred.reasons.sorted(by: { $0.key < $1.key }), id: \.key) { reason, count in
+                    ForEach(deferred.reasons.sorted(by: { precedesInCodePointOrder($0.key, $1.key) }), id: \.key) { reason, count in
                         LabeledContent(reason, value: "\(count)")
                             .font(.caption)
                     }

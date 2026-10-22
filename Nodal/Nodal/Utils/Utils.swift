@@ -12,6 +12,11 @@ import Foundation
 import SwiftUI
 
 
+/// `text` as one word for a POSIX shell (bash, zsh): in single quotes, each `'` written `'\''`.
+func shellQuoted(_ text: String) -> String {
+    "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+}
+
 func mutate<T>(_ value: T, mutator: (inout T) -> ()) -> T {
     var value = value
     mutator(&value)

@@ -10,6 +10,8 @@ import Foundation
 import GraphStore
 import GraphSync
 import SQLite3
+import Synchronization
+import SyncService
 import Testing
 
 /// GraphStore has a `NID` of its own (text helpers); these tests mean the app's.
@@ -439,14 +441,21 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     try original.save(forGraph: existing, defaults: defaults)
     var other = original
     other.endpoint = "https://other.example"
+    let credentials = InMemoryCredentialStore()
     await #expect(throws: GraphStoreError.self) {
         _ = try await AppGraphs.join(
-            named: "mine", graphID: GraphID.random().hex, settings: other, in: graphs, defaults: defaults)
+            named: "mine", graphID: GraphID.random().hex, settings: other,
+            accessKeyID: "new key", secretAccessKey: "new secret",
+            in: graphs, defaults: defaults, credentials: credentials)
     }
     #expect(SyncSettings.load(forGraph: existing, defaults: defaults) == original)
+    #expect(credentials.load() == nil, "credentials are saved only by a join that succeeds")
     let joined = try await AppGraphs.join(
-        named: "new", graphID: GraphID.random().hex, settings: other, in: graphs, defaults: defaults)
+        named: "new", graphID: GraphID.random().hex, settings: other,
+        accessKeyID: "new key", secretAccessKey: "new secret",
+        in: graphs, defaults: defaults, credentials: credentials)
     #expect(SyncSettings.load(forGraph: joined, defaults: defaults) == other)
+    #expect(credentials.load()?.accessKeyID == "new key")
 }
 
 /// The engine recorded that a wanted blob can't be downloaded: the data is unavailable with that
@@ -579,4 +588,152 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     #expect(!order(newer, older, precomposed, combining))
     let sorted = [precomposed, combining].sorted(by: precedesInCodePointOrder)
     #expect(sorted.map(\.unicodeScalars.count) == [2, 1])
+}
+
+/// The `add-graph` command shown on a Mac can be pasted into a shell, whatever the paths contain.
+@Test func addGraphCommandQuotesItsWords() {
+    let command = addGraphCommand(
+        executable: "/Applications/Nodal.app/Contents/MacOS/graph-syncd",
+        directory: "/Users/me/My Graphs/it's $HOME"
+    )
+    #expect(command == """
+        '/Applications/Nodal.app/Contents/MacOS/graph-syncd' add-graph '/Users/me/My Graphs/it'\\''s $HOME' \
+        --endpoint '<url>' --bucket '<bucket>' --prefix '<prefix>'
+        """)
+}
+
+// MARK: Sessions
+
+/// An object store whose calls wait while it is closed.
+private final class GatedObjectStore: ObjectStore {
+    private let base = InMemoryObjectStore()
+    private let state = Mutex<(closed: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+
+    /// Calls waiting for the store to open.
+    var waiting: Int { state.withLock { $0.waiting.count } }
+
+    func close() {
+        state.withLock { $0.closed = true }
+    }
+
+    func open() {
+        let waiting = state.withLock { state in
+            state.closed = false
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    private func pass() async {
+        await withCheckedContinuation { continuation in
+            let closed = state.withLock { state in
+                if state.closed {
+                    state.waiting.append(continuation)
+                }
+                return state.closed
+            }
+            if !closed {
+                continuation.resume()
+            }
+        }
+    }
+
+    func put(_ key: String, data: Data) async throws {
+        await pass()
+        try await base.put(key, data: data)
+    }
+
+    func get(_ key: String) async throws -> Data {
+        await pass()
+        return try await base.get(key)
+    }
+
+    func head(_ key: String) async throws -> ObjectInfo? {
+        await pass()
+        return try await base.head(key)
+    }
+
+    func delete(_ key: String) async throws {
+        await pass()
+        try await base.delete(key)
+    }
+
+    func list(
+        prefix: String, delimiter: String?, startAfter: String?,
+        continuationToken: String?, maxKeys: Int?
+    ) async throws -> ListPage {
+        await pass()
+        return try await base.list(
+            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+            continuationToken: continuationToken, maxKeys: maxKeys)
+    }
+}
+
+/// A session on a new synced graph whose settings name `remote`.
+@MainActor
+private func syncedSession(remote: any ObjectStore) async throws -> GraphSession {
+    let directory = temporaryGraphDirectory()
+    let store = try await SQLiteGraphRepository.createGraph(at: directory, options: testOptions)
+    try await store.enableSync()
+    guard let defaults = UserDefaults(suiteName: "SQLiteGraphRepositoryTests-\(UUID().uuidString)") else {
+        throw TimedOut(description: "no user defaults")
+    }
+    var settings = SyncSettings()
+    settings.endpoint = "file:///unused"
+    settings.bucket = "test"
+    try settings.save(forGraph: directory, defaults: defaults)
+    return GraphSession(
+        directory: directory,
+        store: store,
+        repository: await SQLiteGraphRepository(store: store),
+        runsEngine: true,
+        defaults: defaults,
+        makeRemote: { _, _ in remote }
+    )
+}
+
+/// A stop asked for while the engine is starting (new settings saved while a graph opens, say) stops
+/// the engine that start starts; two starts at once start one engine.
+@MainActor @Test func startsAndStopsOfTheEngineTakeTurns() async throws {
+    let session = try await syncedSession(remote: InMemoryObjectStore())
+    // the main actor runs these in order: the stop begins while the start is suspended
+    let start = Task { await session.startEngine() }
+    let stop = Task { await session.stopEngine() }
+    await start.value
+    await stop.value
+    #expect(session.engine == nil)
+    #expect(try !EngineLock.isHeld(graph: session.directory))
+
+    let first = Task { await session.startEngine() }
+    let second = Task { await session.startEngine() }
+    await first.value
+    await second.value
+    #expect(session.engine != nil)
+    #expect(session.engineProblem == nil)
+    await session.stopEngine()
+}
+
+/// Background sync whose time runs out (its task is cancelled) returns at once, though the engine
+/// is waiting on object storage.
+@MainActor @Test func backgroundSyncReturnsWhenItsTimeRunsOut() async throws {
+    let remote = GatedObjectStore()
+    let session = try await syncedSession(remote: remote)
+    await session.startEngine()
+    let engine = try #require(session.engine)
+    try await engine.flush()
+    remote.close()
+    try await session.store.insertEdge(edge(NID.random(), "pending", NID.random()))
+    let returned = Mutex(false)
+    let sync = Task { @MainActor in
+        await session.syncOnce()
+        returned.withLock { $0 = true }
+    }
+    try await eventually("the engine waiting on object storage") { remote.waiting > 0 }
+    sync.cancel()
+    try await eventually("background sync returning") { returned.withLock { $0 } }
+    remote.open()
+    await session.stopEngine()
 }
