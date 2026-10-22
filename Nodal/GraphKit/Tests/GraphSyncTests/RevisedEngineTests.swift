@@ -855,6 +855,33 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(!notices.contains { $0.hasPrefix("invalid segment: ") })
     }
 
+    /// Junk under a key that ends exactly at `uploaded_seq` does not hide
+    /// a remote that lost this device's segments either: the remote must
+    /// hold a valid segment ending there.
+    @Test func junkEndingAtUploadedSeqDoesNotHideALostRemote() async throws {
+        let a = try await makeDevices(1, remote: InMemoryObjectStore())[0]
+        try await a.store.addNode(nid("a"))
+        try await a.store.addNode(nid("b"))
+        try await a.engine.flush()
+        #expect(try await a.store.uploadedSeq() == 2)
+        await a.engine.simulateExit()
+        let lost = InMemoryObjectStore()
+        let junk = a.engine.layout.devicePrefix(a.store.deviceID)
+            + "00000000000000000002-00000000000000000002-"
+            + String(repeating: "0", count: 32) + ".seg"
+        try await lost.put(junk, data: Data("not a segment".utf8))
+        let restarted = try engine(a.store, lost)
+        // Fetched twice, since the first mismatch may be damage in transit.
+        await #expect(throws: SegmentError.self) { try await restarted.flush() }
+        await #expect(throws: SyncEngineError.remoteBehind(remoteLastSeq: 0, uploadedSeq: 2)) {
+            try await restarted.flush()
+        }
+        #expect(await lost.keys == [junk])
+        #expect(try await a.store.notices().contains {
+            $0.hasPrefix("invalid segment: ") && $0.contains(junk)
+        })
+    }
+
     @Test func aRemoteThatLostOperationsStopsSyncing() async throws {
         let oldRemote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: oldRemote)[0]

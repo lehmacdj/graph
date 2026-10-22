@@ -707,12 +707,7 @@ public actor SyncEngine {
                 isCopy = true
                 break segments
             } catch let error as SegmentError {
-                // Perhaps damaged in transit: the check is tried again.
-                if fetchesAgain(key, after: error) { throw error }
-                // Keys are content-hashed, so this is not one of this
-                // device's uploads: it holds none of its operations.
-                skippedKeys.insert(key)
-                await notice(.invalidSegment, InvalidOwnSegment(key: key, error: error))
+                try await skipInvalidOwnObject(key, after: error)
                 continue
             }
             validAbove = true
@@ -727,13 +722,33 @@ public actor SyncEngine {
                 confirmed = seq
             }
         }
-        if !validAbove, uploaded > 0 {
-            // Judged on valid segments only: junk cannot hide a lost remote.
-            let all = try await remote.listAll(prefix: layout.devicePrefix(device)).objects
-                .filter { !skippedKeys.contains($0.key) }
-                .compactMap { layout.parseSegmentKey($0.key) }
-            let remoteLast = all.map(\.seqEnd).max() ?? 0
-            if remoteLast < uploaded {
+        if !validAbove, !isCopy, uploaded > 0 {
+            // Judged on valid segments only: junk cannot hide a lost remote,
+            // even under a key that ends at uploaded_seq.
+            let below = try await remote.listAll(prefix: layout.devicePrefix(device)).objects
+                .compactMap { object in
+                    layout.parseSegmentKey(object.key).map { (object.key, $0) }
+                }.filter {
+                    $0.1.device == device && $0.1.seqEnd <= uploaded
+                        && !skippedKeys.contains($0.0)
+                }
+            var holdsUploaded = false
+            for (key, name) in below where name.seqEnd == uploaded {
+                do {
+                    _ = try Segment.validated(
+                        try await remote.get(key), key: key, name: name, graph: store.graphID)
+                    holdsUploaded = true
+                    break
+                } catch SegmentError.unsupportedVersion(_) {
+                    holdsUploaded = true  // a segment all the same
+                    break
+                } catch let error as SegmentError {
+                    try await skipInvalidOwnObject(key, after: error)
+                }
+            }
+            if !holdsUploaded {
+                let remoteLast = below.filter { !skippedKeys.contains($0.0) }
+                    .map(\.1.seqEnd).max() ?? 0
                 throw SyncEngineError.remoteBehind(remoteLastSeq: remoteLast, uploadedSeq: uploaded)
             }
         }
@@ -750,6 +765,18 @@ public actor SyncEngine {
             checkedOwnRemote = true
             await notice(.copyDetected, CopyDetected(oldDevice: device, newDevice: store.deviceID))
         }
+    }
+
+    /// An object under this device's own prefix that failed the segment
+    /// checks with `error`: perhaps damaged in transit, so the check is
+    /// tried again (this throws `error`) until it has failed
+    /// `hashMismatchFetches` fetches; otherwise, since keys are
+    /// content-hashed, it is not one of this device's uploads and holds
+    /// none of its operations: it is skipped, with a notice.
+    private func skipInvalidOwnObject(_ key: String, after error: SegmentError) async throws {
+        if fetchesAgain(key, after: error) { throw error }
+        skippedKeys.insert(key)
+        await notice(.invalidSegment, InvalidOwnSegment(key: key, error: error))
     }
 
     /// Whether a segment that failed its checks with `error` is fetched
