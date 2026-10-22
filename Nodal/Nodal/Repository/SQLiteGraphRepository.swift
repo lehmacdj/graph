@@ -335,11 +335,15 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
             let (update, wanted) = await requestState(hash, want: true)
             guard watches[nid] === watch, watch.requested == hash else { return }
             if !wanted {
-                // asked again at the next refresh
+                // Asked again at the next refresh. A check that began meanwhile didn't know that
+                // the want was refused (it would say the data is on its way, or that no engine
+                // runs): it doesn't publish, and the refusal stands until then.
                 watch.requested = nil
+                watch.requestGeneration += 1
+            } else if watch.requestGeneration != generation {
+                // a check that began later read a later state
+                return
             }
-            // a check that began later read a later state
-            guard watch.requestGeneration == generation else { return }
             if case .unavailable(_, let problem) = update {
                 logWarn("the data of \(nid) is unavailable: \(problem)")
             }
