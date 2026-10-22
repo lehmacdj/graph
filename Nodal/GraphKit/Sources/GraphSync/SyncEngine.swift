@@ -603,9 +603,11 @@ public actor SyncEngine {
         do {
             let lastOwn = try await store.lastOwnSeq()
             let uploaded = try await store.uploadedSeq()
-            // At most the last own seq, so that a cut recorded under an
-            // identity since replaced heals.
-            var cut = max(min(try await store.cutSeq(), lastOwn), uploaded)
+            // A cut above the last own seq was recorded under an identity
+            // since replaced: it counts for nothing, and a fresh cut is
+            // recorded before anything is uploaded.
+            let recorded = try await store.cutSeq()
+            var cut = recorded > lastOwn ? uploaded : max(recorded, uploaded)
             if lastOwn > cut {
                 if oldestUncutAt == nil { oldestUncutAt = now }
                 let pendingBytes = try await store.ownOperationSizes(after: cut)

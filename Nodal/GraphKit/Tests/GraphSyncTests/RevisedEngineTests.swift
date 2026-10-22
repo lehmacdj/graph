@@ -738,7 +738,8 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
     }
 
     /// A cut recorded under an old identity (above the new id's last seq)
-    /// heals: the engine cuts at most at the last own seq.
+    /// heals: it counts for nothing, and a fresh cut is recorded (durable)
+    /// before anything is uploaded.
     @Test func aStaleCutHeals() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]
@@ -749,6 +750,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
             "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('cut_seq', 10)")
         try await a.store.addNode(nid("b"))
         try await a.engine.flush()
+        #expect(try await a.store.cutSeq() == 2)
         #expect(try await a.store.uploadedSeq() == 2)
         #expect(try await a.store.syncText(SyncStateKey.lastError) == nil)
     }
