@@ -2,7 +2,9 @@
 
 This is the working list of decisions to settle before the operation format in [storage-sync.md](storage-sync.md) is frozen. Until then every operation written is test data and the format may change freely. Decisions are grouped into batches; later batches build on earlier ones. Each entry records the current behaviour, the options, a recommendation, and the owner's decision once made.
 
-Status: **decided**, **open**, or **deferred** (can be added later without breaking the format, typically as a new action kind).
+Status: **decided**, **open**, or **deferred** (can be added later without breaking the format, typically as a new action kind). Items marked "made without the owner" were decided during the review rounds while the owner was away; each can be reversed.
+
+The decided format changes (NFC labels, creation times carried through seed operations, multi-value data) are waiting to be built together with the open ones (batch 3, atomic groups, the conflict syntax), because each format change regenerates the shared vectors and the cross-implementation fixtures in `docs/storage-sync-vectors/`, whose bytes all change when regenerated.
 
 ## Already decided
 
@@ -57,7 +59,7 @@ Depends on batch 1.
 
 **3.3 Merging nodes and forwarding.** `mg a b` today deletes the merged-away node and copies its edges to the survivor. An edge another device concurrently adds to the merged-away node survives on that node (add-wins), so it reappears as a separate node. Option: a "merged into" action that makes readers forward the old id to the survivor, now and for later edits. It needs rules for chains and for concurrent merges in both directions. Old readers would ignore the new kind and show the merged node separately until they upgrade. **Deferred** (new action kind) unless wanted from the start.
 
-**3.4 Command atomicity.** One command is one operation, applied atomically everywhere. *Recommendation: keep.* URL imports (held until the owner understands the op format better): on SQLite graphs a URL in a command's path is now fetched before the command's transaction and imported inside it, so a failed command undoes the import (one operation). On node files, and for `at`, the import is a change of its own and stays when the command fails. Either way, a later command line downloads the URL again: the node is found again by its content hash, but nothing caches the download across command lines. Within one command line a URL is fetched once.
+**3.4 Command atomicity.** One command is one operation, applied atomically everywhere. *Recommendation: keep.* URL imports (held until the owner understands the op format better; the current behaviour was made without the owner): on SQLite graphs a URL in a command's path is now fetched before the command's transaction and imported inside it, so a failed command undoes the import (one operation). On node files, and for `at`, the import is a change of its own and stays when the command fails. Either way, a later command line downloads the URL again: the node is found again by its content hash, but nothing caches the download across command lines. Within one command line a URL is fetched once.
 
 ## Batch 4: clocks
 
@@ -88,6 +90,8 @@ Notes: deferral is receiver policy, not format, so it could change later without
   - The field is information about the fact, not the operation's clock, so consistent time cuts of operations are unaffected.
   - **Open:** whether importing node files migrates existing timestamps into the rows. Nodes could take their creation time from the date tree, but edges have no recorded time in node files. The owner is not yet sure whether to migrate timestamps at all. Until decided, imported facts get the import time, and the date tree stays as graph content either way.
 
+**4.5 Joins and clock drift. *Made without the owner during the review rounds (2026-10-22); confirm or reverse.*** A join of a re-seeded remote waits for operations deferred for drift, at most 10 minutes per engine run (`SyncPolicy.joinDriftWait`). For anything else that can't apply (a newer format, a gap behind an invalid segment, missing operations, drift beyond the bound) it proceeds and records a `join incomplete` notice. Reason: a joining device refuses writes until the merge, and waiting for an upgrade or a gap could block it for weeks. Cost: a removal it re-issues may miss facts that arrive later, which then come back; this fits the keep-too-many-edges bias. Writes are allowed again once the merge commits, and the blobs the new remote lacks are uploaded afterwards as background work.
+
 ## Batch 5: devices (open)
 
 Independent of 2 to 4.
@@ -104,6 +108,8 @@ Independent of 2 to 4.
 
 **5.4 Authenticity.** Anyone with the bucket credentials can write operations as any device. Should operations be signed per device? A signature can come with a new object version, as encryption will. **Deferred.**
 
+**5.5 A newer-format segment under the device's own prefix. *Made without the owner during the review rounds (2026-10-22); confirm or reverse.*** It is taken as evidence of a copy: a valid segment of a newer format version above `uploaded_seq` under this device's id can only come from a newer program holding the same id, so the device takes a new identity. The alternative, stopping uploads until an upgrade, would hold back every edit of the device.
+
 ## Batch 6: evolution and blobs (open)
 
 **6.1 Hash agility. Decided 2026-10-22: no algorithm prefix.** Data versions refer to a raw 32-byte BLAKE3 hash. Switching algorithms later means a new field or action kind, or a self-describing hash now (an algorithm prefix). *Recommendation: no prefix; a new format version would handle it.*
@@ -114,9 +120,17 @@ Independent of 2 to 4.
 
 **6.4 Limits (discussed 2026-10-22, open).** The 64 MiB limit means no single change larger than that is atomic across devices (roughly 300,000 to 600,000 edge actions; blobs don't count). Options: raise the limit, or add atomic groups later (a run of consecutive operations of one device marked as one change, applied together once all have arrived; older readers would apply the parts with brief partial visibility, so it can be added later as an optional field). **Decided 2026-10-22: design atomic groups now**, so that a change larger than one operation is atomic on every device. The design is in progress (two independent drafts). An operation is at most 64 MiB, a segment targets 4 MiB, and integers are below 2^63. *Recommendation: keep.* Also: state the largest segment a reader must accept (both compaction designs found this unstated).
 
-**6.5 Unknown and invalid operations (discussed 2026-10-22).** Consequences: before an upgrade, a partly understood operation shows part of a command, and an unknown-version operation holds back its device's later edits; at the upgrade, re-applying kept operations changes the graph without a new edit. Surfacing: a more specific upgrade notice ("N changes from <device> wait for an update; M applied only partly") and a one-time notice after the upgrade naming the devices; open whether to list the affected nodes (held until later). Unknown kinds or keys are kept and re-applied after an upgrade, an unknown version is deferred, and an invalid operation applies as empty. *Recommendation: keep.*
+**6.5 Unknown and invalid operations (discussed 2026-10-22).** Consequences: before an upgrade, a partly understood operation shows part of a command, and an unknown-version operation holds back its device's later edits; at the upgrade, re-applying kept operations changes the graph without a new edit. Surfacing: a more specific upgrade notice ("N changes from <device> wait for an update; M applied only partly") and a one-time notice after the upgrade naming the devices; open whether to list the affected nodes (held until later). Related: GraphKit records `upgrade needed` when a segment has a newer format, but not when a single operation of an unknown format version is deferred; should it? Unknown kinds or keys are kept and re-applied after an upgrade, an unknown version is deferred, and an invalid operation applies as empty. *Recommendation: keep.*
 
 **6.6 Compacting operations a device cannot decode. Tentatively decided: allow; the owner will revisit after understanding compaction better.** The spec says a device never compacts an operation it could not fully decode, but also that compaction copies unknown data verbatim. Both compaction designs recommend allowing verbatim copies, including of invalid operations, since merging never interprets them. *Recommendation: allow.*
+
+**6.7 A content-hash mismatch. *Made without the owner during the review rounds (2026-10-22); confirm or reverse.*** A segment whose content doesn't match the hash in its name is fetched once more, then treated as invalid for the rest of the engine run. This allows for damage in transit without looping forever on junk.
+
+**6.8 Failed commands may leave unreferenced blob files. *Made without the owner during the review rounds (2026-10-22); confirm or reverse.*** The CLI briefly deleted blobs that a failed command had stored. That was removed: GraphKit doesn't re-check a blob file inside its write transaction, so the deletion could remove a blob the app was about to reference. Orphans cost only space until blob garbage collection exists. `ge` checks whether it may write before reading or fetching anything, which avoids most of them.
+
+**6.9 An unreadable blob of the device's own data. *Made without the owner during the review rounds (2026-10-22); confirm or reverse.*** It blocks the device's uploads with an `upload blocked` notice, instead of being treated as lost. Uploading without it would lose the data on every other device while it still exists here. The notice tells the user that deleting the file lets the operations go without it.
+
+**6.10 Pins and wants. *Made without the owner during the review rounds (2026-10-22); confirm or reverse.*** `pin_all` moved from `sync_state` to `meta`, and `blob_want.pinned` became bits: 1 = pinned singly, 2 = pinned by the rule "all", 4 = a client is waiting. Wants with bit 4 are served first, newest first.
 
 ## Atomic groups (designs ready, questions open)
 
@@ -168,7 +182,11 @@ Open questions (section 10 of the draft gives the trade-off and a recommendation
 8. The standalone bundle used in place, or copied.
 9. The provisioning-profile cost, or staying with the file-based keychain.
 
-## App: favorite, worse and tag (built, questions open)
+Related behaviour already built, made without the owner during the review rounds (2026-10-22); confirm or reverse:
+- **Waiting for a blob tolerates a 1-second hand-over.** When the sync service stops while a client (`ge` or the app) waits for a blob, the client waits 1 second for another engine to take over before failing with `sync-service-stopped`.
+- **Probes for a running engine take the lock shared** (`LOCK_SH|LOCK_NB`), so that two probes don't make each other report a running engine.
+
+## App (favorite, worse and tag built; questions open)
 
 Built 2026-10-22: favorite and worse put a child in the parent's `favorites`/`worse` note (an explicit add of note -""-> child; a note is created with a random id if there is none); taking it out removes the child from every note of that list. Tag works like the CLI's `tag #t x`, with the name normalized to NFC. Open questions:
 1. A favorites or worse note also shows as an ordinary child row labelled "favorites" or "worse". Should it be hidden?
@@ -177,32 +195,14 @@ Built 2026-10-22: favorite and worse put a child in the parent's `favorites`/`wo
 4. Should tag names be trimmed of leading and trailing spaces? Today only NFC is applied, and an empty name is refused.
 5. There is no way to remove a tag (the CLI has no untag either). Wanted?
 
-## Calls made without the owner (confirm or reverse)
-
-Made during the review and fix rounds on 2026-10-22, when a decision was needed and the owner was away. Each can be reversed.
-
-1. **Joins wait only for clock drift, and at most 10 minutes.** A join of a re-seeded remote waits for drift deferrals, up to 10 minutes per engine run (`SyncPolicy.joinDriftWait`). For anything else that can't apply (a newer format, a gap behind an invalid segment, missing operations, drift beyond the bound) it proceeds and records a `join incomplete` notice. Reason: a joining device refuses writes until the merge, and waiting for an upgrade or a gap could block it for weeks. Cost: a removal it re-issues may miss facts that arrive later, which then come back; this fits the keep-too-many-edges bias. Writes are allowed again once the merge commits; uploading the blobs the new remote lacks happens afterwards as background work.
-2. **Failed commands may leave unreferenced blob files.** The CLI briefly deleted blobs that a failed command had stored. That was removed: GraphKit doesn't re-check a blob file inside its write transaction, so the deletion could remove a blob the app was about to reference. Orphans cost only space until blob garbage collection exists. `ge` checks whether it may write before reading or fetching anything, which avoids most orphans.
-3. **A newer-format segment under the device's own prefix means a copy.** A valid segment of a newer format version above `uploaded_seq` under this device's own id can only have been written by a newer program holding the same id, so the device takes a new identity. The alternative, stopping uploads until an upgrade, would hold back every edit of the device.
-4. **A content-hash mismatch is fetched once more, then treated as invalid for the rest of the engine run.** This allows for damage in transit without looping forever on junk.
-5. **An unreadable blob of the device's own data blocks its uploads, with an `upload blocked` notice, instead of being treated as lost.** Uploading without it would lose the data on every other device while it still exists here. The notice tells the user that deleting the file lets the operations go without it.
-6. **Waiting for a blob tolerates a 1-second hand-over.** When the sync service stops while a client (`ge` or the app) waits for a blob, the client waits 1 second for another engine to take over before failing with `sync-service-stopped`.
-7. **Probes for a running engine take the lock shared** (`LOCK_SH|LOCK_NB`), so that two probes don't make each other report a running engine.
-8. **`pin_all` moved from `sync_state` to `meta`, and `blob_want.pinned` became bits:** 1 = pinned singly, 2 = pinned by the rule "all", 4 = a client is waiting. Wants with bit 4 are served first, newest first.
-9. **URL imports on SQLite graphs are part of the command's single operation.** A failing command undoes its import; on node files, and for `at`, the import stays. This follows the spec's "one command, one operation" (see 3.4, held).
-
-## Other open items
-
-1. **Path language, separate from sync:** a JoinDoesNothing warning disappears when the path is in a `+` or `|` union with an absolute node or a URL. For example, `ls @000000000000 + (x/@ & b)/(c & d)` warns nothing. This happens on node files too. Is it intended, or should it be investigated?
-2. **App on node-file graphs:** a node never finishes loading if one of its children's node files is missing (for example, not yet downloaded from iCloud), because the app waits until every dependency has loaded. Left alone, since node-file code is being replaced. Should it be fixed anyway?
-3. **Upgrade notices** (with 6.5): GraphKit records `upgrade needed` when a segment has a newer format, but not when a single operation of an unknown format version is deferred. Should it?
-4. **Fixture churn:** regenerating the cross-implementation fixtures (`docs/storage-sync-vectors/fixtures/`) rewrites every byte, since ids and times are random, so each format change replaces them wholesale. That is why the decided format changes (NFC labels, creation times carried through seed operations, multi-value data) are waiting to be done together with the open ones (batch 3, atomic groups, conflict syntax).
-5. **Nothing is pushed.** The work sits above the `priv: header overrides` commit, and another session's `tag` change sits in its own workspace (`tmp/ws-tag`). It edits the `At` case of `cli/src/Graph/Command.hs`, which this work also changed, so merging the two needs a small manual merge.
+6. **Node-file graphs:** a node never finishes loading if one of its children's node files is missing (for example, not yet downloaded from iCloud), because the app waits until every dependency has loaded. Left alone, since node-file code is being replaced. Should it be fixed anyway?
 
 ## Later batches (requested, not yet written)
 
 - **Conflict syntax:** how `ge` refers to one version of a conflicted node, and whether a conflict is represented as a split into nodes with their own ids (from 2.3 and 2.4).
 - **Types and extensions as edges:** modelling media types and file extensions as edges, so that one file can be reached under several (from 2.2).
+
+Outside sync, noticed along the way: in the path language, a JoinDoesNothing warning disappears when the path is in a `+` or `|` union with an absolute node or a URL (`ls @000000000000 + (x/@ & b)/(c & d)` warns nothing, on node files too). Intended, or worth investigating?
 
 ## Compaction and snapshot design questions (open)
 
