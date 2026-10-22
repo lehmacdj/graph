@@ -412,6 +412,38 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     }
 }
 
+/// A check of the requests that begins while a want is being refused (any graph's change
+/// notification starts one) doesn't hide the refusal: it says what it read, and the refusal, which
+/// comes after, stands.
+@Test func aRefusedWantIsNotHiddenByACheckMeanwhile() async throws {
+    let content = Data("refused meanwhile".utf8)
+    let (repository, node) = try await remoteData(content)
+    let store = repository.store
+    try runSQL(store.directory, "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
+    let (entered, enter) = AsyncStream<Void>.makeStream()
+    let (released, release) = AsyncStream<Void>.makeStream()
+    defer { release.finish() }
+    await repository.setBeforeWant {
+        enter.yield()
+        for await _ in released {}
+    }
+    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
+    for await _ in entered { break }
+    // while the want is under way
+    await repository.checkRequests()
+    _ = try await needed.value("what the check read") {
+        if case .data(.unavailable(_, let problem)) = $0 {
+            problem.description.contains("(sync-engine-not-running)")
+        } else { false }
+    }
+    release.finish()
+    _ = try await needed.value("the refused want") {
+        if case .data(.unavailable(_, let problem)) = $0 {
+            problem.description.contains("graph-in-maintenance: rebuilding")
+        } else { false }
+    }
+}
+
 /// A blob file whose content doesn't match its name counts as absent: it is downloaded again.
 @Test func damagedDataIsDownloadedAgain() async throws {
     let repository = try await makeRepository()

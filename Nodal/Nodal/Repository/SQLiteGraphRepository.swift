@@ -34,6 +34,14 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     /// Watched nodes: those with at least one live stream.
     private var watches: [NID: NodeWatch] = [:]
 
+    /// For tests: runs before each want is recorded, so that a test can run other work of the
+    /// repository (``checkRequests()``) while a want is under way.
+    private var beforeWant: (@Sendable () async -> Void)?
+
+    func setBeforeWant(_ hook: (@Sendable () async -> Void)?) {
+        beforeWant = hook
+    }
+
     static let noSyncService = "the sync service isn't running"
 
     init(store: GraphStore, noEngineProblem: String = noSyncService) async {
@@ -355,7 +363,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     /// stands, which catches a failure the engine recorded and an engine starting or stopping. It
     /// runs at every notification (of any graph), so it reads nothing unless a request is
     /// outstanding, and tests the engine lock once for all of them.
-    private func checkRequests() async {
+    func checkRequests() async {
         let outstanding = watches.filter { _, watch in
             guard let hash = watch.requested else { return false }
             return !watch.data.isEmpty && watch.state?.data?.hash == hash
@@ -394,6 +402,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
                 )), true)
             }
             if want {
+                await beforeWant?()
                 try await store.want(hash)
             }
         } catch {
