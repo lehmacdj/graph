@@ -135,7 +135,10 @@ extension GraphStore {
     /// 1) can apply, the others wait behind it; so each device's next one
     /// is tried, and while it applies the one after it. The rest of the
     /// backlog is neither decoded nor rewritten. Stops when the operations
-    /// tried use up `budget` (bytes); returns whether it got through them.
+    /// applied use up `budget` (bytes): it bounds applied work, not tried
+    /// work, so that heads that cannot apply never count. Returns whether
+    /// it got through them; it returns false only after applying something,
+    /// so a caller that repeats it until it returns true always ends.
     @discardableResult
     func retryDeferredInTransaction(
         _ report: inout ApplyReport, _ affected: inout Set<String>, budget: inout Int
@@ -147,10 +150,10 @@ extension GraphStore {
             {
                 guard budget > 0 else { return false }
                 let bytes = row.blob(0)
-                budget -= bytes.count
                 guard case .applied(let op) = try applyOne(bytes, report: &report) else {
                     break
                 }
+                budget -= bytes.count
                 report.applied += 1
                 affected.formUnion(op?.actions.flatMap(\.affectedNodes) ?? [])
                 seq += 1

@@ -1,5 +1,6 @@
 import Foundation
 @testable import GraphStore
+import Synchronization
 import Testing
 
 extension GraphStore {
@@ -467,6 +468,49 @@ extension GraphStore {
         #expect(try await store.applyRemote([deferred[0]]).applied == 500)
         #expect(await store.writeTransactions - transactions >= batches)
         #expect(try await store.count("deferred") == 0)
+    }
+
+    /// A deferred head larger than a transaction's budget that cannot
+    /// apply, ahead of another device's head: the budget counts applied
+    /// work only, so the retry tries both once and ends.
+    @Test(arguments: ["clock drift", "unknown format version"])
+    func headsThatCannotApplyEndTheRetry(_ reason: String) async throws {
+        let t0: UInt64 = 1_760_000_000_000
+        // A clock that jumps three hours ahead after 10,000 reads, so that
+        // a retry that loops without end returns, and fails, in this test.
+        let reads = Mutex(0)
+        let store = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced,
+            options: .init(now: {
+                reads.withLock { n in
+                    n += 1
+                    return n > 10_000 ? t0 + 3 * 3600 * 1000 : t0
+                }
+            }))
+        func op(_ device: UInt8, wall: UInt64, labelBytes: Int) -> Data {
+            GraphOperation(
+                device: DeviceID(uncheckedBytes: Data(repeating: device, count: 16)), seq: 1,
+                hlc: HLC(wall: wall, counter: 0),
+                actions: [.addEdge(edge("s", String(repeating: "x", count: labelBytes), "o"))]
+            ).encoded()
+        }
+        let ahead = t0 + 2 * 3600 * 1000  // two hours ahead
+        var big = op(0x01, wall: ahead, labelBytes: 600 << 10)
+        if reason != "clock drift" {
+            big = try CBOR.decode(op(0x01, wall: t0, labelBytes: 600 << 10))
+                .setting(0, .unsigned(2)).encoded()
+        }
+        #expect(big.count > GraphStore.applyBatchBytes)
+        #expect(try await store.applyRemote([big]).deferred == 1)
+        var transactions = await store.writeTransactions
+        let small = op(0x02, wall: ahead, labelBytes: 10)
+        #expect(try await store.applyRemote([small]).deferred == 1)
+        #expect(await store.writeTransactions - transactions == 1)
+        transactions = await store.writeTransactions
+        #expect(try await store.retryDeferred() == 0)
+        #expect(await store.writeTransactions - transactions == 1)
+        #expect(try await store.count("deferred") == 2)
+        #expect(reads.withLock { $0 } < 10_000)
     }
 
     @Test func unknownActionKindIsKeptAndReappliedAfterUpgrade() async throws {
