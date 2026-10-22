@@ -203,7 +203,8 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- notices (TEXT: one-off diagnostics that last_error would lose at the
 --   next clean pass, one per line, "<kind>: <readable text with the raw
 --   code>"; kinds: copy detected, data lost before upload, upgrade needed,
---   join conflict, join incomplete, invalid operation, invalid segment;
+--   join conflict, join incomplete, invalid operation, invalid segment,
+--   upload blocked;
 --   the engine adds each once, keeps the latest 50, drops upgrade notices
 --   when its format check finds no newer format and it skipped no segment
 --   of an unknown format version, and a user dismissing them deletes the
@@ -288,7 +289,7 @@ A blob's name is the BLAKE3 hash (32 bytes) of its content. It is written to `bl
 
 The engine verifies a blob's hash before uploading it and after downloading it; a file whose content does not match its name counts as absent everywhere (for uploads, for wants and for readers) and is replaced.
 
-In synced mode a blob referenced by an operation must be uploaded before the segment containing that operation, so a device that sees an operation can always fetch its blobs. If a referenced blob is missing both locally and remotely (it was lost before upload), the engine records the error and uploads the segment anyway rather than blocking every later operation of the device; readers that want that blob get a readable error that the data was lost before it was uploaded. The re-seed operations are the other exception (see Re-seeding a lost remote).
+In synced mode a blob referenced by an operation must be uploaded before the segment containing that operation, so a device that sees an operation can always fetch its blobs. If a referenced blob is missing both locally and remotely (it was lost before upload), the engine records the error and uploads the segment anyway rather than blocking every later operation of the device; readers that want that blob get a readable error that the data was lost before it was uploaded. A blob file that is there but cannot be read (no permission, an I/O error) is not lost: the upload fails and is retried with backoff, and the engine adds an `upload blocked` notice naming the file and the error. It does not go on without the blob, since the cause may pass or be fixed and nothing uploads a blob once the operations that refer to it are uploaded; deleting the file is how a user lets the operations go without it. The re-seed operations are the other exception (see Re-seeding a lost remote).
 
 A blob the local device does not have is a normal state on a synced device: reading the node's data asks the sync engine for it (see Processes on one device). The app shows it as available remotely until it arrives.
 
