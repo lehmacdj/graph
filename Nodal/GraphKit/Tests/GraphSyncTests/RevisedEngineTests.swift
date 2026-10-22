@@ -883,6 +883,39 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         })
     }
 
+    /// A remote found behind by discovery (whose look for a copy runs the
+    /// check again) stops syncing too: nothing is uploaded above the gap.
+    @Test func aRemoteFoundBehindByDiscoveryStopsSyncing() async throws {
+        let remote = InMemoryObjectStore()
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote, clock: clock)[0]
+        try await a.store.addNode(nid("a"))
+        try await a.store.addNode(nid("b"))
+        try await a.engine.flush()
+        await a.engine.runDueWork()
+        #expect(try await a.store.uploadedSeq() == 2)
+        // The remote loses this device's segments, and junk appears above
+        // them, which discovery takes for a copy's.
+        for key in await remote.segmentKeys() { try await remote.delete(key) }
+        let junk = a.engine.layout.devicePrefix(a.store.deviceID)
+            + "00000000000000000005-00000000000000000005-"
+            + String(repeating: "0", count: 32) + ".seg"
+        try await remote.put(junk, data: Data("not a segment".utf8))
+        // Fetched twice, since the first mismatch may be damage in transit.
+        for _ in 0..<2 {
+            clock.advance(by: .seconds(600))
+            await a.engine.trigger()
+            await a.engine.runDueWork()
+        }
+        #expect(try await a.engine.status().stopped?.contains("re-seed") == true)
+        try await a.store.addNode(nid("c"))
+        await #expect(throws: SyncEngineError.remoteBehind(remoteLastSeq: 0, uploadedSeq: 2)) {
+            try await a.engine.flush()
+        }
+        #expect(await remote.keys == [junk])
+        #expect(await a.engine.nextDeadline() == nil)
+    }
+
     @Test func aRemoteThatLostOperationsStopsSyncing() async throws {
         let oldRemote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: oldRemote)[0]

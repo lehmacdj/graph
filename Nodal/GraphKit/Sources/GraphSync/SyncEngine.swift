@@ -680,9 +680,6 @@ public actor SyncEngine {
             identityChanged(to: current)
             return false
         } catch {
-            if let engineError = error as? SyncEngineError, case .remoteBehind = engineError {
-                stoppedError = engineError
-            }
             ownCheckFailures += 1
             ownCheckRetryAt = now + backoff(ownCheckFailures)
             ownCheckError = error
@@ -767,7 +764,12 @@ public actor SyncEngine {
             if !holdsUploaded {
                 let remoteLast = below.filter { !skippedKeys.contains($0.0) }
                     .map(\.1.seqEnd).max() ?? 0
-                throw SyncEngineError.remoteBehind(remoteLastSeq: remoteLast, uploadedSeq: uploaded)
+                // Wherever the check runs (at start, or for discovery):
+                // uploading would leave a gap no device can fill.
+                let behind = SyncEngineError.remoteBehind(
+                    remoteLastSeq: remoteLast, uploadedSeq: uploaded)
+                stoppedError = behind
+                throw behind
             }
         }
         if confirmed > uploaded {
