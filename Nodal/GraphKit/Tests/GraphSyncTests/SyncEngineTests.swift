@@ -464,6 +464,57 @@ import Testing
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
     }
 
+    /// The join waits for clock drift only up to a bound (10 minutes from
+    /// when it first waits): operations further ahead are left out, with a
+    /// notice, rather than keep every write on the device refused.
+    @Test func aJoinWaitsForClockDriftOnlyUpToABound() async throws {
+        let time = ManualTime()
+        let clock = ManualClock()
+        let options = GraphStore.Options(now: { time.now })
+        let b = try await makeDevices(1, remote: InMemoryObjectStore(), time: time)[0]
+        try await b.store.insertEdge(edge("a", "l", "b"))
+        try await b.engine.flush()
+        await b.engine.stop()
+
+        // Two devices of the re-seeded remote, 5 and 20 minutes ahead.
+        let newRemote = InMemoryObjectStore()
+        let newGraph = GraphID.random()
+        let layout = RemoteLayout(prefix: "graphs", graph: newGraph)
+        let (near, far) = (DeviceID.random(), DeviceID.random())
+        for (device, ahead) in [(near, UInt64(5 * 60_000)), (far, UInt64(20 * 60_000))] {
+            let op = GraphOperation(
+                device: device, seq: 1, hlc: HLC(wall: time.now + ahead, counter: 0),
+                actions: [.addNode(nid(device == near ? "near" : "far"))]
+            ).encoded()
+            let segment = Segment(
+                graph: newGraph, device: device, seqStart: 1, seqEnd: 1, operations: [op])
+            let encoded = segment.encoded()
+            try await newRemote.put(layout.segmentKey(segment, encoded: encoded), data: encoded)
+        }
+
+        try await GraphStore.joinReseeded(
+            at: b.store.directory, graphID: newGraph, options: options)
+        let b2 = try await GraphStore.open(at: b.store.directory, options: options)
+        let engineB = try await engine(b2, newRemote, clock: clock)
+        await engineB.runDueWork()
+        #expect(try await b2.isJoining())
+        // Retried when the nearer one applies.
+        #expect(await engineB.nextDeadline() == clock.now + .seconds(4 * 60))
+        time.advance(by: 4 * 60_000)
+        clock.advance(by: .seconds(4 * 60))
+        await engineB.runDueWork()
+        // The farther one would apply after the bound: the join goes on.
+        #expect(try await b2.maintenance() == nil)
+        #expect(try await b2.nodeExists(nid("near")))
+        #expect(try await !b2.nodeExists(nid("far")))
+        #expect(try await b2.edges() == [edge("a", "l", "b")])
+        #expect(try await b2.deferredSummary().reasons == ["clock drift": 1])
+        #expect(try await b2.notices().contains {
+            $0.hasPrefix("join incomplete: ") && $0.contains("1 clock drift")
+        })
+        try await b2.addNode(nid("mine"))
+    }
+
     /// What waiting cannot make applicable does not hold a join (only clock
     /// drift does): a segment of a newer format, an operation of a newer
     /// format, and operations behind a gap that an invalid segment left.

@@ -42,6 +42,10 @@ public struct SyncPolicy: Sendable {
     /// ...up to this (a client wanting it again retries at once).
     public var blobRetryMax: Duration = .seconds(3600)
     public var maxConcurrentBlobDownloads = 4
+    /// A join waits for operations deferred for clock drift only until this
+    /// long after it first waits for one (docs/storage-sync.md, Re-seeding
+    /// a lost remote); it goes on without those that apply later.
+    public var joinDriftWait: Duration = .seconds(600)
 
     public init() {}
 }
@@ -215,6 +219,9 @@ public actor SyncEngine {
     private var maintenanceError: (any Error)?
     /// Whether this run applied kept and deferred operations again.
     private var appliedKept = false
+    /// Until when a join waits for operations deferred for clock drift:
+    /// `joinDriftWait` after it first waited for one in this run.
+    private var joinDriftDeadline: ContinuousClock.Instant?
 
     // Deferred operations and blobs
     private var driftRetryAt: ContinuousClock.Instant?
@@ -534,13 +541,20 @@ public actor SyncEngine {
                 // The re-issued edits must see every operation of the new
                 // remote (a removal removes only the tags live then), so the
                 // join waits for those deferred for clock drift, which apply
-                // at a known time. What waiting cannot bring (a newer format,
-                // a gap no segment fills) is left out, with a notice.
+                // at a known time, but only up to a bound, since clients
+                // can't write meanwhile. What waiting cannot bring (a newer
+                // format, a gap no segment fills) or brings too late is left
+                // out, with a notice.
                 try await store.retryDeferred()
                 let deferred = try await store.deferredSummary()
                 if let retryAt = deferred.nextRetryAt {
-                    throw JoinWaitsForClockDrift(retryAt: retryAt)
+                    let deadline = joinDriftDeadline ?? clock.now + policy.joinDriftWait
+                    joinDriftDeadline = deadline
+                    if instant(atWall: retryAt) <= deadline {
+                        throw JoinWaitsForClockDrift(retryAt: retryAt)
+                    }
                 }
+                joinDriftDeadline = nil
                 let report = try await store.finishJoining()
                 joinDifferingData = report.differingData
                 // Only skipped segments may have held operations: an
@@ -1322,7 +1336,8 @@ struct JoinIncomplete: Error, CustomStringConvertible {
         return "Joined the re-seeded remote without "
             + parts.joined(separator: " and ")
             + ": removals this device re-issued may not cover facts that arrive later with "
-            + "them (after an upgrade), and those facts then come back"
+            + "them (after an upgrade, or once real time reaches operations stamped ahead "
+            + "of this device's clock), and those facts then come back"
     }
 }
 
