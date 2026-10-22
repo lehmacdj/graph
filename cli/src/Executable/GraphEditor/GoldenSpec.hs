@@ -34,6 +34,7 @@ import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
 import Data.Text qualified as T
 import GHC.Clock qualified as Clock
+import Graph.SystemNodes (importUrlsNID)
 import Graph.SystemNodes.Init (systemEdges)
 import Models.Connect
 import Models.Edge
@@ -1534,6 +1535,26 @@ spec_sqliteGraph = do
         waitExitCode p `shouldReturn` ExitSuccess
       -- and imported the URL
       (map snd <$> dumpSQLiteData dir) `shouldReturn` ["fetched"]
+  it "asks about a dualized graph before a URL's transaction, holding up no writer" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      let dir = scratch </> "g"
+          url = "http://127.0.0.1:" <> show port <> "/data"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      config <- geProcess scratch dir ["-e", "d; mk x/" <> url]
+      withProcessWait
+        (config & setStdin createPipe & setStdout createPipe & setStderr nullStream)
+        \p -> do
+          let untilAsked seen
+                | "proceed (y/n): " `B.isInfixOf` seen = pure ()
+                | otherwise =
+                    B.hGetSome (getStdout p) 4096 >>= \case
+                      "" -> expectationFailure ("not asked: " <> show seen)
+                      more -> untilAsked (seen <> more)
+          untilAsked ""
+          canWrite dir `shouldReturn` True
+          B.hPut (getStdin p) "y\n" >> hClose (getStdin p)
+          waitExitCode p `shouldReturn` ExitSuccess
+      (map snd <$> dumpSQLiteData dir) `shouldReturn` ["fetched"]
   it "stores no blob in a dry run, of an import or a URL" $
     inScratch \scratch -> servingHttp "fetched" \port -> do
       let dir = scratch </> "g"
@@ -1897,6 +1918,21 @@ spec_syncedGraph = do
         (code', _, err') <- ge dir ["-e", command]
         (command, code', err') `shouldSatisfy` \(_, c, _) -> c == 0
         operationCount dir `shouldReturn` before
+  it "runs tag, mg and a command with a URL in two paths, each as one operation" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      dir <- syncedWith scratch [] "mk a; mk b"
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      for_ ["tag t " <> url, "tag u/" <> url <> " " <> url, "mg " <> url <> " b"] \command -> do
+        before <- operationCount dir
+        (code, _, err) <- ge dir ["-e", command]
+        (command, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
+        operationCount dir `shouldReturn` before + 1
+      -- imported once, and merged with b
+      edges <- edgesIn dir
+      [imported] <-
+        pure [e.sink | e <- edges, e.source == importUrlsNID, e.transition == pack url]
+      [e.sink | e <- edges, e.source == nilNID, e.transition == "b"]
+        `shouldBe` [imported]
   it "writes only what dedup changes: nothing for a label with one target" $
     inScratch \scratch -> do
       dir <- syncedWith scratch [] "mk d; mk f; cl f d; mk e"
