@@ -65,7 +65,8 @@ queryPath :: P.Path -> PathQuery
 queryPath p = compilePath (p P.:/ P.One)
 
 resolveCommandQuery :: (PathReading r) => NID -> P.Path -> Eff r [Resolution]
-resolveCommandQuery cur = resolveQueryWith readNode cur . queryPath
+resolveCommandQuery cur =
+  resolveQueryWith (NodeEdges readNode getNodeEdges) cur . queryPath
 
 queryTargets :: (PathReading r) => NID -> P.Path -> Eff r (Set NID)
 queryTargets cur p = foldMap targets <$> resolveCommandQuery cur p
@@ -782,7 +783,7 @@ constructTag maxRepairs prompt cur asTyped prefix target = do
     planConstruction "tag" maxRepairs asTyped command cur prefix
   traverse_ warnText notes
   created <- maybe (pure mempty) applyResidual planned
-  rs <- resolveQueryWith readNode cur (compilePath prefix)
+  rs <- resolveQueryWith (WholeNodes readNode) cur (compilePath prefix)
   case rs of
     r : _ | w : _ <- witnesses r ->
       for_ (ordNub (map endOf (concreteRoutes r w))) \source ->
@@ -939,7 +940,7 @@ prospectiveEdges command cur destination endpoint = do
           Just h | h.edge == lastHop.edge -> Route rt.root (initEx rt.hops)
           _ -> rt
         truncated = PatternPath p.tests (fmap dropLast (r0 :| rest))
-    rs <- resolveQueryWith readNode cur (PathQuery (singletonSet truncated))
+    rs <- resolveQueryWith (WholeNodes readNode) cur (PathQuery (singletonSet truncated))
     pure $
       mapFromList
         [ ( parent,
@@ -1037,7 +1038,7 @@ removeSelectedEdges cur p = do
 -- | Labels that continue a query prefix to at least one match.
 completionTransitions :: (PathReading r) => NID -> P.Path -> Eff r (Set Text)
 completionTransitions cur prefix = do
-  rs <- resolveQueryWith readNode cur (compilePath prefix)
+  rs <- resolveQueryWith (WholeNodes readNode) cur (compilePath prefix)
   nodes <- catMaybes <$> traverse readNode (toList (foldMap targets rs))
   let candidates =
         foldMap (foldMap (singletonSet . (.transition)) . (.outgoing)) nodes ::

@@ -107,11 +107,6 @@ instance NFData Matcher where
     MWild -> ()
     MRegex r -> r `seq` ()
 
--- | The direction a hop is traversed in. 'In' follows an edge backwards.
-data Direction = Out | In
-  deriving stock (Eq, Ord, Show, Generic)
-  deriving anyclass (NFData)
-
 data Hop = Hop
   { edge :: EdgeId,
     direction :: Direction,

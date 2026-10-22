@@ -7,17 +7,27 @@ import DAL.SQLite.Blobs (blobHash, blobPath, blobsDirectory, hashHex, readBlob)
 import DAL.SQLite.Database
 import DAL.SQLite.Store qualified as Store
 import Data.Map.Strict qualified as Map
+import Effect.IOWrapper.GetTime (interpretTimeAsMonotonicIncreasingUnixTime)
 import Effectful.State.Dynamic
+import Error.Missing
 import Error.UserError
+import Graph.Command (listingOf)
+import Graph.FreshNID
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
+import Graph.Import.ByteString (importData)
+import Graph.SystemNodes (fileHashesNID, importDatesNID)
+import Models.Augmentation.Bundled (lookupA)
+import Models.Augmentation.Timestamps (Timestamps (..))
 import Models.Connect
 import Models.Edge
 import Models.Graph (Graph, Graph' (..), emptyGraph, insertNode)
 import Models.NID
 import Models.Node
+import Models.Path.TH (path)
 import MyPrelude
 import System.Posix.Files (setFileMode)
+import System.Random (mkStdGen)
 import Utils.Testing
 import Utils.Testing.TempGraph
 
@@ -187,6 +197,79 @@ test_againstInMemory =
             (concat reads,) <$> runOnSQLite g graphState
           pure (result === inMemory (concat transactions))
     ]
+
+-- * Work that grows with a node's degree
+
+-- | Count the edges of the nodes that are read
+countingEdgesRead ::
+  (Members [GraphMetadataEditing, IOE] es) => IORef Int -> Eff es a -> Eff es a
+countingEdgesRead count = interpose @GraphMetadataEditing \_ -> \case
+  GetNodeMetadata nid -> getNodeMetadata nid >>= counted
+  GetNodeEdges nid direction label -> getNodeEdges nid direction label >>= counted
+  TouchNode nid -> touchNode @Text nid
+  DeleteNode nid -> deleteNode @Text nid
+  InsertEdge e -> insertEdge e
+  DeleteEdge e -> deleteEdge e
+  ListNodes -> listNodes @Text
+  where
+    counted ::
+      (IOE :> es') => Maybe (Node Text ()) -> Eff es' (Maybe (Node Text ()))
+    counted n =
+      n <$ modifyIORef' count (+ maybe 0 (\x -> length x.incoming + length x.outgoing) n)
+
+-- | How many edges the action reads, on a new graph made by the first one
+-- for a size
+edgesReadFor ::
+  (Int -> Eff OnSQLite ()) -> (Int -> Eff OnSQLite a) -> Int -> IO Int
+edgesReadFor make action size = withGraph \g -> do
+  runOnSQLite g (make size)
+  count <- newIORef 0
+  _ <- runOnSQLite g (countingEdgesRead count (action size))
+  readIORef count
+
+-- | What a size takes twice as much of when it is doubled
+doublingSize :: (Int -> IO Int) -> IO Double
+doublingSize work = do
+  small <- work 100
+  large <- work 200
+  pure (fromIntegral large / fromIntegral small)
+
+spec_degree :: Spec
+spec_degree = describe "reading a node with many edges" do
+  it "lists a node's children with their dates in work that grows linearly" do
+    -- children of the origin, which mk dates by the day of the system node
+    -- of dates (with an edge from the day to each, its time the label)
+    let children size = do
+          let day = smallNID 3
+          insertEdge @Text (Edge importDatesNID "2026" (smallNID 1))
+          insertEdge @Text (Edge (smallNID 1) "10" (smallNID 2))
+          insertEdge @Text (Edge (smallNID 2) "22" day)
+          for_ [1 .. size] \i -> do
+            let child = smallNID (100 + i)
+                time = "12:00:00." <> replicate 9 '0' <> tshow (100 + i)
+            insertEdge @Text (Edge nilNID ("c" <> tshow i) child)
+            insertEdge @Text (Edge day time child)
+        -- each target, with its date
+        listing size = do
+          (_, listed) <- listingOf nilNID [path|*|]
+          let dated = \case
+                (_, _, Just n) ->
+                  not (null (lookupA @Timestamps n.augmentation).timestamps)
+                _ -> False
+          pure (length (filter dated listed))
+    withGraph \g -> runOnSQLite g (children 3 >> listing 3) `shouldReturn` 3
+    growth <- doublingSize (edgesReadFor children listing)
+    growth `shouldSatisfy` (< 3)
+  it "imports data, found by its hash, in work that grows linearly" do
+    let systemNodes _ = traverse_ (touchNode @Text) [fileHashesNID, importDatesNID]
+        importing size =
+          evalStateLocal (mkStdGen 0)
+            . runErrorNoCallStack @Missing
+            . runFreshNIDRandom
+            . interpretTimeAsMonotonicIncreasingUnixTime
+            $ for_ [1 .. size] \i -> importData (encodeUtf8 (tshow i))
+    growth <- doublingSize (edgesReadFor systemNodes importing)
+    growth `shouldSatisfy` (< 3)
 
 -- * Transactions
 

@@ -48,6 +48,8 @@ runGraphEditingSQLite g access action = do
         & interpret
           ( \_ -> \case
               GetNodeMetadata nid -> db (Store.nodeMetadata tx nid)
+              GetNodeEdges nid direction label ->
+                db (Store.nodeWithEdges tx nid direction label)
               TouchNode nid -> db (Store.touchNode tx nid)
               DeleteNode nid -> db (Store.deleteNode tx nid)
               InsertEdge e -> db (Store.insertEdge tx e)

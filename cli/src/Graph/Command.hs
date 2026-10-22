@@ -52,7 +52,7 @@ import Models.Damage
 import Models.Edge
 import Models.History
 import Models.NID
-import Models.Node (nodeEdges)
+import Models.Node (Node, nodeEdges)
 import Models.Path.Parse (pPath)
 import Models.Path.ParsedPath
 import Models.Path.Simple (Path)
@@ -1353,6 +1353,27 @@ spec_targetsWithoutFile = do
       `shouldBe` damage
     damageRefusedBy (OtherError "another failure") `shouldBe` mempty
 
+-- | What @ls@ lists of a path at a node: the nodes that the path met that
+-- aren't there, and the target of each route (each once) with the labels
+-- of the route and the node with its tags and timestamps, if it is there.
+-- Of the nodes that tag and date a target it reads only the few edges
+-- that lead there, not their others, which can be many.
+listingOf ::
+  (GraphMetadataReading :> r) =>
+  NID ->
+  Path ->
+  Eff r (Set NID, [([Text], NID, Maybe (Node Text PreviewAugmentation))])
+listingOf nid p = do
+  -- preview joins its outputs like every other query
+  mp <- resolvePath nid (p Simple.:/ One)
+  targets <-
+    for (ordNub (concatMap selectedRoutes mp.resolutions)) \route -> do
+      let listedNid = maybe route.root (.target) (lastMay route.hops)
+          transitions = map (.label) route.hops
+      node <- getNodeWith (fetchTags #| fetchTimestamps) listedNid
+      pure (transitions, listedNid, node)
+  pure (mp.nonexistentNodes, targets)
+
 -- | Run @fsck@ or @fix@ (named first) on a graph of node files. A SQLite
 -- graph has no node files, and none of the damage between them that they
 -- look for: there it says so (after the second argument, what it means for
@@ -1763,16 +1784,7 @@ runCommand' open = \case
     p' <- expandDirectives p
     -- read in a transaction, and listed once it has ended, so that a slow
     -- reader of the listing doesn't hold up the graph's other writers
-    (nonexistent, targets) <- readingGraph do
-      -- preview joins its outputs like every other query
-      mp <- resolvePath nid (p' Simple.:/ One)
-      targets <-
-        for (ordNub (concatMap selectedRoutes mp.resolutions)) \route -> do
-          let listedNid = maybe route.root (.target) (lastMay route.hops)
-              transitions = map (.label) route.hops
-          node <- getNodeWith (fetchTags #| fetchTimestamps) listedNid
-          pure (transitions, listedNid, node)
-      pure (mp.nonexistentNodes, targets)
+    (nonexistent, targets) <- readingGraph (listingOf nid p')
     unless (null nonexistent) $
       say
         ( "nonexistent nodes: "

@@ -45,7 +45,7 @@ resolveQuery ::
   PathQuery ->
   Eff r ResolvedPath
 resolveQuery cur q =
-  resolveQueryWith getNodeMetadata cur q
+  resolveQueryWith (NodeEdges getNodeMetadata getNodeEdges) cur q
     & cachingReadingInState @Text
     & runStateLocal emptyGraph
     & runStateLocal mempty
@@ -56,16 +56,16 @@ resolveQuery cur q =
 -- smallest witness.
 resolveQueryWith ::
   (Monad m) =>
-  (NID -> m (Maybe (Node Text ()))) ->
+  NodeReader m ->
   NID ->
   PathQuery ->
   m [Resolution]
-resolveQueryWith lookupNode cur q =
+resolveQueryWith reader cur q =
   sortOn firstWitnessKey . catMaybes
     <$> traverse resolveOne (toList q.alternatives)
   where
     resolveOne p = do
-      loaded <- loadPattern lookupNode cur p
+      loaded <- loadPattern reader cur p
       pure do
         (candidates, nodes) <- loaded
         matchPatternWithin candidates (`lookup` nodes) (Just cur) p

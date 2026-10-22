@@ -18,6 +18,7 @@
 module DAL.SQLite.Store
   ( nodeExists,
     nodeMetadata,
+    nodeWithEdges,
     allNodes,
     touchNode,
     deleteNode,
@@ -117,6 +118,36 @@ nodeMetadata tx nid = do
   pure $
     justIfTrue exists $
       Node nid (setFromList incoming) (setFromList outgoing) ()
+
+-- | The node with only its edges in the direction, and of those only the
+-- ones with the label if one is given, if it is there: through the indexes
+-- on (s, l, o) and (o, l, s), reading no other edge of the node
+nodeWithEdges :: Transaction -> NID -> Direction -> Maybe Text -> IO (Maybe (Node Text ()))
+nodeWithEdges tx nid direction label = do
+  connects <-
+    setFromList <$> case (direction, label) of
+      (Out, Nothing) ->
+        query (conn tx) "SELECT DISTINCT l, o FROM edge WHERE s = ?" [nidValue nid]
+          >>= traverse toConnect
+      (In, Nothing) ->
+        query (conn tx) "SELECT DISTINCT l, s FROM edge WHERE o = ?" [nidValue nid]
+          >>= traverse toConnect
+      (Out, Just l) ->
+        query
+          (conn tx)
+          "SELECT DISTINCT o FROM edge WHERE s = ? AND l = ?"
+          [nidValue nid, SQLText l]
+          >>= traverse (fmap (Connect l) . toNIDValue)
+      (In, Just l) ->
+        query
+          (conn tx)
+          "SELECT DISTINCT s FROM edge WHERE o = ? AND l = ?"
+          [nidValue nid, SQLText l]
+          >>= traverse (fmap (Connect l) . toNIDValue)
+  exists <- if null connects then nodeExists tx nid else pure True
+  pure . justIfTrue exists $ case direction of
+    Out -> Node nid mempty connects ()
+    In -> Node nid connects mempty ()
 
 allNodes :: Transaction -> IO (Set NID)
 allNodes tx =

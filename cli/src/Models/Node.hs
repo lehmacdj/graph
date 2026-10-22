@@ -158,6 +158,22 @@ emptyNode i = emptyNode' i defaultAugmentation
 emptyNode' :: forall a t n. (Ord t, Ord n) => n -> a -> Node' n t t a
 emptyNode' i = Node i mempty mempty
 
+-- | Which edges of a node are followed: its outgoing ones ('Out'), or its
+-- incoming ones ('In', following them backwards)
+data Direction = Out | In
+  deriving stock (Eq, Ord, Show, Generic)
+  deriving anyclass (NFData)
+
+-- | The node with only its edges in the direction, and of those only the
+-- ones with the label if one is given
+edgesOfNode ::
+  (Ord t, Ord n) => Direction -> Maybe t -> Node' n t t a -> Node' n t t a
+edgesOfNode direction label n = case direction of
+  Out -> n {incoming = mempty, outgoing = labelled n.outgoing}
+  In -> n {incoming = labelled n.incoming, outgoing = mempty}
+  where
+    labelled = maybe id (\l -> Set.filter ((== l) . (.transition))) label
+
 inStubNode ::
   (Ord t, Ord n, DefaultAugmentation a) => Edge' n t -> Node' n t t a
 inStubNode e = Node e.sink (singleton $ inConnect e) mempty defaultAugmentation

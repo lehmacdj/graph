@@ -18,6 +18,7 @@ module Models.PathPattern.Match
     ConcreteRoute (..),
     Lookup,
     lookupIn,
+    NodeReader (..),
     patternComponents,
     matchPattern,
     matchPatternWithin,
@@ -207,30 +208,55 @@ matchPatternWithin candidates lookupNode cur p = do
               bound -> [partial | lookup bound values == Just reached]
             go es (Partial partial'.nodes (insertMap e label partial'.labels))
 
+-- | How 'loadPattern' reads nodes. Either is 'Nothing' for a node that
+-- isn't there.
+data NodeReader m
+  = -- | every node with all of its edges
+    WholeNodes (NID -> m (Maybe (Node Text ())))
+  | -- | the nodes that the pattern names (the current one and fixed ones)
+    -- with all of their edges, and the others with only the edges that a
+    -- pattern edge from them can take: those in its direction, with its
+    -- label if it has a literal one ('edgesOfNode'). A node with many edges
+    -- of which a match takes few is read without the others.
+    NodeEdges
+      (NID -> m (Maybe (Node Text ())))
+      (NID -> Direction -> Maybe Text -> m (Maybe (Node Text ())))
+
+-- | What 'loadPattern' has read of a node
+data NodeRead = Whole | Parts (Set (Direction, Maybe Text))
+
+-- | The nodes 'loadPattern' has read, with what it read of each
+data Loaded = Loaded
+  { nodes :: Map NID (Node Text ()),
+    read :: Map NID NodeRead
+  }
+
 -- | Propagate candidate sets along the pattern edges until a fixpoint,
--- reading every node that is a candidate source of an edge. 'Nothing' if
--- some vertex has no candidate left.
+-- reading every node that is a candidate source of an edge, as much of it
+-- as the edges from it need ('NodeReader'). 'Nothing' if some vertex has
+-- no candidate left.
 loadPattern ::
   (Monad m) =>
-  (NID -> m (Maybe (Node Text ()))) ->
+  NodeReader m ->
   NID ->
   PatternPath ->
   m (Maybe (Map VarId (Set NID), Map NID (Node Text ())))
-loadPattern getNode cur p = do
+loadPattern reader cur p = do
   let initial :: Map PVertex (Set NID)
       initial =
         mapFromList
           [(v, singletonSet n) | v <- patternVertices p, Just n <- [bound v]]
-  nodes0 <- foldlM load mempty (concatMap toList initial)
-  let loop cands nodes = do
-        (cands', nodes') <- forward cands nodes
-        let cands'' = backward nodes' cands'
+  loaded0 <-
+    foldlM (load Nothing) (Loaded mempty mempty) (concatMap toList initial)
+  let loop cands loaded = do
+        (cands', loaded') <- forward cands loaded
+        let cands'' = backward loaded'.nodes cands'
         if
           | any null cands'' -> pure Nothing
-          | cands'' == cands -> pure (Just (cands'', nodes'))
-          | otherwise -> loop cands'' nodes'
-  loop initial nodes0 <&> fmap \(cands, nodes) ->
-    (mapFromList [(v, s) | (Var v, s) <- mapToList cands], nodes)
+          | cands'' == cands -> pure (Just (cands'', loaded'))
+          | otherwise -> loop cands'' loaded'
+  loop initial loaded0 <&> fmap \(cands, loaded) ->
+    (mapFromList [(v, s) | (Var v, s) <- mapToList cands], loaded.nodes)
   where
     bound = \case
       Current -> Just cur
@@ -238,30 +264,62 @@ loadPattern getNode cur p = do
       Var _ -> Nothing
     specs = patternEdges p
     ordered = [s | e <- edgeOrder p, Just s <- [lookup e specs]]
-    load nodes n
-      | n `member` nodes = pure nodes
-      | otherwise =
-          getNode n <&> \case
-            Nothing -> nodes
-            Just node -> insertMap n node nodes
-    forward cands0 nodes0 =
+    -- the node with all of its edges ('Nothing'), or with those in a
+    -- direction (with a label)
+    load want loaded n
+      | covered = pure loaded
+      | otherwise = case (reader, want) of
+          (NodeEdges _ readEdges, Just (direction, label)) ->
+            readEdges n direction label <&> keep (Parts (singletonSet (direction, label)))
+          (NodeEdges readNode _, Nothing) -> readNode n <&> keep Whole
+          (WholeNodes readNode, _) -> readNode n <&> keep Whole
+      where
+        covered = case (lookup n loaded.read, want) of
+          (Just Whole, _) -> True
+          (Just (Parts parts), Just (direction, label)) ->
+            (direction, Nothing) `member` parts
+              || (isJust label && (direction, label) `member` parts)
+          _ -> False
+        keep what = \case
+          Nothing -> loaded
+          Just node ->
+            Loaded
+              { nodes = insertWith withEdgesOf n node loaded.nodes,
+                read = insertWith readToo n what loaded.read
+              }
+        withEdgesOf new old =
+          old
+            { incoming = old.incoming <> new.incoming,
+              outgoing = old.outgoing <> new.outgoing
+            }
+        readToo new old = case (new, old) of
+          (Parts a, Parts b) -> Parts (a <> b)
+          _ -> Whole
+    edgesFor spec =
+      Just
+        ( spec.direction,
+          case spec.matcher of
+            MLiteral l -> Just l
+            _ -> Nothing
+        )
+    forward cands0 loaded0 =
       foldlM
-        ( \(cands, nodes) spec -> do
+        ( \(cands, loaded) spec -> do
             let sources = findWithDefault mempty spec.source cands
-            nodes' <- foldlM load nodes (toList sources)
+            loaded' <- foldlM (load (edgesFor spec)) loaded (toList sources)
             let reached =
                   setFromList
                     [ t
                     | s <- toList sources,
-                      (_, t) <- stepEdges (`lookup` nodes') s spec,
+                      (_, t) <- stepEdges (`lookup` loaded'.nodes) s spec,
                       testAccepts (vertexTest p spec.target) t
                     ]
                 narrowed = case lookup spec.target cands of
                   Nothing -> reached
                   Just existing -> intersection existing reached
-            pure (insertMap spec.target narrowed cands, nodes')
+            pure (insertMap spec.target narrowed cands, loaded')
         )
-        (cands0, nodes0)
+        (cands0, loaded0)
         ordered
     backward nodes cands0 =
       foldl'

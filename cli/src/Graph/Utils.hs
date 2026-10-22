@@ -77,7 +77,8 @@ transitionsVia ::
   t ->
   Eff effs NID
 transitionsVia nid t = do
-  n <- getNodeSem nid
+  -- only its edges with the label: a node may have many others
+  n <- getNodeEdges nid Out (Just t) `onNothingM` throwMissing nid
   case matchConnect t n.outgoing of
     [] -> nid `transitionsFreshVia` t
     -- generalize the choice of node here to an parameter?
@@ -93,8 +94,9 @@ transitionsFreshVia ::
   t ->
   Eff effs NID
 transitionsFreshVia nid t = do
-  -- we need to actually try to fetch to throwError if it is missing
-  _ <- getNodeSem @t nid
+  -- only whether it is there, which its edges with the label (none, or
+  -- few) tell, of a node that may have many others
+  _ <- getNodeEdges @t nid Out (Just t) `onNothingM` throwMissing nid
   nid' <- freshNID
   touchNode @t nid'
   insertEdge (Edge nid t nid')

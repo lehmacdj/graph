@@ -26,6 +26,9 @@ countingReads = interpose @GraphMetadataEditing \_ -> \case
   GetNodeMetadata nid -> do
     modify @(Map NID Int) (insertWith (+) nid 1)
     getNodeMetadata nid
+  GetNodeEdges nid direction label -> do
+    modify @(Map NID Int) (insertWith (+) nid 1)
+    getNodeEdges nid direction label
   TouchNode nid -> touchNode @Text nid
   DeleteNode nid -> deleteNode @Text nid
   InsertEdge e -> insertEdge e

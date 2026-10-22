@@ -389,7 +389,7 @@ spec_matchingIsNotQuadratic = describe "allocation grows about linearly" do
   it "loadPattern" do
     grows \n -> do
       let loaded =
-            runIdentity (loadPattern (pure . lookupIn g) cur (chainPattern n))
+            runIdentity (loadPattern (WholeNodes (pure . lookupIn g)) cur (chainPattern n))
       fmap (sum . map length . toList . fst) loaded `shouldBe` Just n
   it "matchPattern" do
     grows \n -> do

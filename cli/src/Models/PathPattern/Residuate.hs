@@ -72,6 +72,7 @@ import Models.PathPattern
 import Models.PathPattern.Admit
 import Models.PathPattern.Match
   ( Lookup,
+    NodeReader (..),
     Partial (..),
     Resolution (..),
     loadPattern,
@@ -344,7 +345,7 @@ allM f = fmap not . anyM (fmap not . f)
 alternativeResolves ::
   (Monad m) => NodeLookup m -> NID -> PatternPath -> m Bool
 alternativeResolves lookupNode cur p =
-  loadPattern lookupNode cur p >>= \case
+  loadPattern (WholeNodes lookupNode) cur p >>= \case
     Nothing -> pure False
     Just (within, nodes) ->
       case matchPatternWithin within (`lookup` nodes) (Just cur) p of
