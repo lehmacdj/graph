@@ -338,10 +338,13 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
             #expect(try await a.store.versionVector().isEmpty, "\(v.name)")
             // A key ending at seq 0 sorts before every listing's start.
             let listed = !v.key.split(separator: "/").last!.hasPrefix(RemoteLayout.padded(0))
-            #expect(
-                try await !a.store.notices().filter { $0.hasPrefix("invalid segment: ") }.isEmpty
-                    || !listed,
-                "\(v.name)")
+            let notices = try await a.store.notices().filter { $0.hasPrefix("invalid segment: ") }
+            #expect(!notices.isEmpty || !listed, "\(v.name)")
+            // Each names the object, and says once that it is invalid.
+            for notice in notices {
+                #expect(notice.contains(v.key), "\(v.name): \(notice)")
+                #expect(!notice.lowercased().dropFirst().contains("invalid segment"), "\(notice)")
+            }
         }
     }
 }

@@ -107,7 +107,12 @@ public struct Segment: Sendable, Equatable {
         guard RemoteLayout.contentHash(data) == name.contentHash else {
             throw SegmentError.contentHashMismatch(key: key)
         }
-        let segment = try decode(data)
+        let segment: Segment
+        do {
+            segment = try decode(data)
+        } catch SegmentError.invalid(let message) {
+            throw SegmentError.invalid("\(key): \(message)")
+        }
         guard segment.graph == graph else {
             throw SegmentError.wrongGraph(key: key, found: segment.graph)
         }
@@ -141,7 +146,7 @@ public enum SegmentError: Error, Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .invalid(let message): "Invalid segment: \(message)"
+        case .invalid(let message): "Malformed segment \(message)"
         case .unsupportedVersion(let v):
             "A segment uses format version \(v), which this version does not understand"
         case .contentHashMismatch(let key):
