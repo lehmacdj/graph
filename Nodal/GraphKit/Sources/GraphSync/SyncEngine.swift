@@ -233,6 +233,12 @@ public actor SyncEngine {
     private var blobQueue: [BlobWant] = []
     private var blobsInFlight: Set<BlobHash> = []
     private var blobDownloads: Task<Void, Never>?
+    /// The last step of joining a re-seeded remote (uploading the blobs it
+    /// lacks) runs beside the passes too, with a backoff of its own.
+    private var joinBlobUploads: Task<Void, Never>?
+    private var joinBlobFailures = 0
+    private var joinBlobRetryAt: ContinuousClock.Instant?
+    private var joinBlobError: (any Error)?
 
     // Running
     private var loopTask: Task<Void, Never>?
@@ -324,7 +330,9 @@ public actor SyncEngine {
         loopTask = nil
         timerTask?.cancel()
         blobDownloads?.cancel()
+        joinBlobUploads?.cancel()
         await blobDownloads?.value
+        await joinBlobUploads?.value
         lock = nil
     }
 
@@ -361,6 +369,8 @@ public actor SyncEngine {
     public func rebuild() async throws {
         try await serialized {
             guard await self.isRunning else { throw SyncEngineError.stopped }
+            // It would read the referenced blobs of a partial rebuild.
+            await self.cancelJoinBlobUploads()
             try await self.store.beginRebuild()
             await self.forgetRemoteBlobs()
             _ = try await self.download(inMaintenance: true)
@@ -369,6 +379,11 @@ public actor SyncEngine {
     }
 
     private func forgetRemoteBlobs() { remoteBlobs = [] }
+
+    private func cancelJoinBlobUploads() async {
+        joinBlobUploads?.cancel()
+        await joinBlobUploads?.value
+    }
 
     /// Whether the engine may work: it holds the lock and is not stopping.
     /// Once stopped, another engine (with other settings) may run, so a
@@ -380,12 +395,15 @@ public actor SyncEngine {
     func simulateExit() {
         stopping = true
         blobDownloads?.cancel()
+        joinBlobUploads?.cancel()
         lock = nil
     }
 
-    /// Waits until no blob download is running or queued. For tests.
-    func blobDownloadsFinished() async {
+    /// Waits until no blob download is running or queued, and no upload of
+    /// the blobs a joined remote lacks is running. For tests.
+    func blobTransfersFinished() async {
         while let downloads = blobDownloads { await downloads.value }
+        await joinBlobUploads?.value
     }
 
     public func status() async throws -> SyncStatus {
@@ -473,7 +491,10 @@ public actor SyncEngine {
                 return
             }
             await retryDeferredIfDue()
-            if !flushing { await scheduleBlobDownloads(now) }
+            if !flushing {
+                await scheduleBlobDownloads(now)
+                await scheduleJoinBlobUploads(now)
+            }
         case .inProgress:
             if !flushing { await scheduleBlobDownloads(now) }
         case .waitingForAnotherProgram:
@@ -559,7 +580,7 @@ public actor SyncEngine {
                 joinDriftDeadline = nil
             }
             // Clears the maintenance; the blobs the remote lacks are
-            // uploaded afterwards, with the uploads.
+            // uploaded afterwards, beside the passes.
             let report = try await store.finishJoining()
             joinDifferingData = report.differingData
             // Only skipped segments may have held operations: an object
@@ -638,12 +659,10 @@ public actor SyncEngine {
                 }
             }
             hasUncut = lastOwn > cut
-            let joinBlobs = try await store.joinUploadsBlobs()
-            hasUnuploaded = cut > uploaded || joinBlobs
+            hasUnuploaded = cut > uploaded
             guard hasUnuploaded else { return }
             if let retryAt = uploadRetryAt, now < retryAt, !forced { return }
-            if cut > uploaded { try await upload(device, through: cut) }
-            if joinBlobs { try await uploadBlobsTheJoinedRemoteLacks() }
+            try await upload(device, through: cut)
             hasUnuploaded = false
             uploadFailures = 0
             uploadRetryAt = nil
@@ -896,37 +915,87 @@ public actor SyncEngine {
         }
     }
 
-    /// The last step of joining a re-seeded remote (whose re-seeding device
-    /// may have lacked blobs): uploads the referenced blobs this device has
-    /// that object storage lacks. Recorded in `sync_state`, so that a
-    /// restarted engine resumes it.
-    private func uploadBlobsTheJoinedRemoteLacks() async throws {
-        for blob in try await store.referencedBlobs() where store.blobs.contains(blob.hash) {
-            try await ensureUploaded(blob.hash)
-        }
-        try await store.endJoinBlobUploads()
-    }
-
-    /// Uploads a blob unless object storage has it, verifying its hash
-    /// first. A blob missing both here (or damaged) and remotely is recorded
-    /// as an error, and the upload goes on without it. Any other failure to
-    /// read it fails the upload, which is retried.
-    private func ensureUploaded(_ hash: BlobHash) async throws {
-        if remoteBlobs.contains(hash) { return }
-        let key = layout.blobKey(hash)
-        if try await remote.head(key) == nil {
-            let content: Data
-            do {
-                content = try store.blobs.read(hash, verify: true)
-            } catch .blobNotFound {
-                await notice(.dataLost, SyncEngineError.blobUnavailable(hash))
-                return
-            } catch .blobHashMismatch {
-                await notice(.dataLost, SyncEngineError.blobDamaged(hash))
+    /// Starts the last step of joining a re-seeded remote while
+    /// `join_uploading_blobs` is set, unless it runs or backs off after a
+    /// failure. It runs beside the passes, as blob downloads do, so that
+    /// discovery, uploads, flushes and stopping never wait for it, and
+    /// backs off on its own, so that its failures never hold up the
+    /// device's own uploads.
+    private func scheduleJoinBlobUploads(_ now: ContinuousClock.Instant) async {
+        guard joinBlobUploads == nil, !stopping else { return }
+        do {
+            guard try await store.joinUploadsBlobs() else {
+                joinBlobFailures = 0
+                joinBlobRetryAt = nil
+                joinBlobError = nil
                 return
             }
-            try await remote.put(key, data: content)
+        } catch {
+            await record(error)
+            return
         }
+        if let retryAt = joinBlobRetryAt, now < retryAt { return }
+        joinBlobRetryAt = nil
+        joinBlobUploads = Task { await self.uploadBlobsTheJoinedRemoteLacks() }
+    }
+
+    /// The last step of joining a re-seeded remote (whose re-seeding device
+    /// may have lacked blobs): uploads the referenced blobs this device has
+    /// that object storage lacks, as one listing of the remote's blobs
+    /// shows. Recorded in `sync_state`, so that a restarted engine resumes
+    /// it.
+    private func uploadBlobsTheJoinedRemoteLacks() async {
+        do {
+            let listed = Set(try await remote.listAll(prefix: layout.blobsPrefix).objects
+                .map(\.key))
+            for blob in try await store.referencedBlobs()
+            where !listed.contains(layout.blobKey(blob.hash)) && store.blobs.contains(blob.hash)
+            {
+                try Task.checkCancellation()
+                try await uploadBlob(blob.hash)
+            }
+            try Task.checkCancellation()
+            try await store.endJoinBlobUploads()
+            joinBlobFailures = 0
+            joinBlobError = nil
+        } catch {
+            // Stopping is not a failure: a restarted engine resumes it.
+            if !Task.isCancelled {
+                joinBlobFailures += 1
+                joinBlobRetryAt = clock.now + backoff(joinBlobFailures)
+                joinBlobError = error
+                await record(error)
+                // The loop sleeps until the next deadline, now this retry's.
+                wake()
+            }
+        }
+        joinBlobUploads = nil
+    }
+
+    /// Uploads a blob unless object storage has it.
+    private func ensureUploaded(_ hash: BlobHash) async throws {
+        if remoteBlobs.contains(hash) { return }
+        if try await remote.head(layout.blobKey(hash)) == nil {
+            try await uploadBlob(hash)
+        }
+        remoteBlobs.insert(hash)
+    }
+
+    /// Uploads a blob, verifying its hash first. A blob missing here (or
+    /// damaged) is recorded as an error, and the upload goes on without it.
+    /// Any other failure to read it fails the upload, which is retried.
+    private func uploadBlob(_ hash: BlobHash) async throws {
+        let content: Data
+        do {
+            content = try store.blobs.read(hash, verify: true)
+        } catch .blobNotFound {
+            await notice(.dataLost, SyncEngineError.blobUnavailable(hash))
+            return
+        } catch .blobHashMismatch {
+            await notice(.dataLost, SyncEngineError.blobDamaged(hash))
+            return
+        }
+        try await remote.put(layout.blobKey(hash), data: content)
         remoteBlobs.insert(hash)
     }
 
@@ -1234,6 +1303,7 @@ public actor SyncEngine {
             if hasUnuploaded { deadlines.append(uploadRetryAt ?? clock.now) }
         }
         if let driftRetryAt { deadlines.append(driftRetryAt) }
+        if let joinBlobRetryAt { deadlines.append(joinBlobRetryAt) }
         deadlines += blobRetryAt.values
         return deadlines.min()
     }
@@ -1287,7 +1357,7 @@ public actor SyncEngine {
     /// Clears the recorded error after a pass without errors.
     private func persistLastError() async {
         if !passHadError && uploadError == nil && downloadError == nil
-            && maintenanceError == nil
+            && maintenanceError == nil && joinBlobError == nil
         {
             if (try? await store.syncText(SyncStateKey.lastError)) != nil {
                 try? await store.setSyncText(SyncStateKey.lastError, nil)

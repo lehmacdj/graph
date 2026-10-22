@@ -70,11 +70,11 @@ func makeDevices(
 }
 
 extension SyncEngine {
-    /// A pass, then the blob downloads it started (which run beside the
-    /// passes).
-    func runDueWorkAndDownloads() async {
+    /// A pass, then the blob downloads and the uploads of a join's blobs
+    /// it started (which run beside the passes).
+    func runDueWorkAndBlobTransfers() async {
         await runDueWork()
-        await blobDownloadsFinished()
+        await blobTransfersFinished()
     }
 }
 

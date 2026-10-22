@@ -181,7 +181,9 @@ public struct RemoteLayout: Sendable, Equatable {
 
     public func devicePrefix(_ device: DeviceID) -> String { opsPrefix + device.hex + "/" }
 
-    public func blobKey(_ hash: BlobHash) -> String { root + "blobs/v1/" + hash.hex }
+    public var blobsPrefix: String { root + "blobs/v1/" }
+
+    public func blobKey(_ hash: BlobHash) -> String { blobsPrefix + hash.hex }
 
     /// The first 16 bytes of the segment's BLAKE3 hash, as 32 hex digits.
     public static func contentHash(_ encodedSegment: Data) -> String {

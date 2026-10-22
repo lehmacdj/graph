@@ -240,12 +240,12 @@ import Testing
         let (a, b) = (devices[0], devices[1])
         try await a.store.setData(Data("payload".utf8), for: nid("n"))
         try await a.engine.flush()
-        await b.engine.runDueWorkAndDownloads()
+        await b.engine.runDueWorkAndBlobTransfers()
         let ref = try #require(try await b.store.data(of: nid("n")))
         #expect(try await b.store.dataState(of: nid("n")) == .remote(ref))
         let changes = await b.store.changes()
         try await b.store.want(ref.hash)
-        await b.engine.runDueWorkAndDownloads()
+        await b.engine.runDueWorkAndBlobTransfers()
         guard case .local(_, let url) = try await b.store.dataState(of: nid("n")) else {
             Issue.record("the blob should be local")
             return
@@ -263,7 +263,7 @@ import Testing
         let a = try await makeDevices(1, remote: remote)[0]
         let missing = BlobHash(of: Data("not uploaded".utf8))
         try await a.store.want(missing, pinned: true)
-        await a.engine.runDueWorkAndDownloads()
+        await a.engine.runDueWorkAndBlobTransfers()
         let want = try #require(try await a.store.blobWant(missing))
         #expect(want.error?.contains("Not found in object storage") == true)
         #expect(want.attempts == 1)
@@ -648,7 +648,7 @@ import Testing
 
         try await GraphStore.joinReseeded(at: b.store.directory, graphID: GraphID.random())
         let b2 = try await GraphStore.open(at: b.store.directory)
-        await (try await engine(b2, InMemoryObjectStore())).runDueWork()
+        await (try await engine(b2, InMemoryObjectStore())).runDueWorkAndBlobTransfers()
         #expect(try await b2.maintenance() == nil)
         let notices = try await b2.notices().filter { $0.contains(hash.hex) }
         #expect(notices.count == 1)
@@ -691,27 +691,31 @@ import Testing
         return (newRemote, b2, yBlob, a.store.directory)
     }
 
-    /// Uploading the blobs the new remote lacks (step 5) is ordinary engine
-    /// work after the merge: clients write again at once, and a failure is
-    /// retried with the upload backoff.
+    /// Uploading the blobs the new remote lacks (step 5) is engine work
+    /// after the merge: clients write again at once, the remote's blobs are
+    /// listed once rather than checked one by one, and a failure is retried
+    /// with backoff.
     @Test func aJoinsBlobUploadsDoNotHoldWrites() async throws {
         let (newRemote, b2, yBlob, reseeder) = try await joinLackingABlob()
         let clock = ManualClock()
         let engineB = try await engine(b2, newRemote, clock: clock)
-        // Object storage fails while the blobs are checked.
-        await newRemote.inject(.init(.head, keyPrefix: yBlob))
-        await engineB.runDueWork()
+        let blobs = engineB.layout.blobsPrefix
+        let heads = await newRemote.count(.head)
+        // Object storage fails while the blobs are listed.
+        await newRemote.inject(.init(.list, keyPrefix: blobs))
+        await engineB.runDueWorkAndBlobTransfers()
         #expect(try await !b2.isJoining())
         #expect(try await b2.maintenance() == nil)
         #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == 1)
         try await b2.addNode(nid("written"))
         #expect(await newRemote.object(yBlob) == nil)
-        await engineB.runDueWork()
+        await engineB.runDueWorkAndBlobTransfers()
         #expect(await newRemote.object(yBlob) == nil)  // not before the backoff
         clock.advance(by: .seconds(2))
-        await engineB.runDueWork()
+        await engineB.runDueWorkAndBlobTransfers()
         #expect(await newRemote.object(yBlob) != nil)
         #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == nil)
+        #expect(await newRemote.count(.head) == heads)
         try await engineB.flush()
         let a3 = try await GraphStore.open(at: reseeder)
         let engineA3 = try await engine(a3, newRemote)
@@ -729,7 +733,7 @@ import Testing
         // Uploading the blob fails, and the process ends.
         await newRemote.inject(.init(.put, keyPrefix: yBlob))
         let engineB = try await engine(b2, newRemote)
-        await engineB.runDueWork()
+        await engineB.runDueWorkAndBlobTransfers()
         #expect(try await !b2.isJoining())
         #expect(try await b2.maintenance() == nil)
         let merged = try await b2.lastOwnSeq()
@@ -737,7 +741,7 @@ import Testing
         await engineB.simulateExit()
 
         let restarted = try await engine(b2, newRemote)
-        await restarted.runDueWork()
+        await restarted.runDueWorkAndBlobTransfers()
         #expect(await newRemote.object(yBlob) != nil)
         #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == nil)
         #expect(try await b2.lastOwnSeq() == merged)
@@ -747,6 +751,66 @@ import Testing
         await engineA3.runDueWork()
         #expect(try await a3.nodeExists(nid("pending")))
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
+    }
+
+    /// The blobs of a join are uploaded beside the passes: while one hangs,
+    /// the device's own edits are uploaded (by a flush too), other devices'
+    /// are downloaded, and the engine stops; the join's upload resumes at
+    /// the next start.
+    @Test func aJoinsBlobUploadsGoOnBesideOtherWork() async throws {
+        let (inner, b2, yBlob, reseeder) = try await joinLackingABlob()
+        let newRemote = HookedObjectStore(inner)
+        let gate = BlobGate()
+        newRemote.afterPut.withLock { $0 = gate.hook }
+        let clock = ManualClock()
+        let engineB = try await engine(b2, newRemote, clock: clock)
+        await engineB.runDueWork()
+        await gate.waitUntilStarted()
+        #expect(gate.started.withLock { $0 } == [yBlob])
+        try await b2.addNode(nid("written"))
+        try await engineB.flush()
+        let a3 = try await GraphStore.open(at: reseeder)
+        let engineA3 = try await engine(a3, newRemote, clock: clock)
+        await engineA3.runDueWork()
+        #expect(try await a3.nodeExists(nid("written")))
+        try await a3.addNode(nid("froma"))
+        try await engineA3.flush()
+        await engineB.trigger()
+        await engineB.runDueWork()
+        #expect(try await b2.nodeExists(nid("froma")))
+        #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == 1)
+        await engineB.stop()
+        #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == 1)
+
+        gate.open()
+        let restarted = try await engine(b2, newRemote, clock: clock)
+        await restarted.runDueWorkAndBlobTransfers()
+        #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == nil)
+        #expect(await inner.object(yBlob) != nil)
+    }
+
+    /// A blob of the join that keeps failing does not delay the device's own
+    /// uploads: the join's uploads back off on their own.
+    @Test func aFailingJoinBlobDoesNotDelayOwnUploads() async throws {
+        let (newRemote, b2, yBlob, _) = try await joinLackingABlob()
+        let clock = ManualClock()
+        let engineB = try await engine(b2, newRemote, clock: clock)
+        for _ in 0..<4 { await newRemote.inject(.init(.put, keyPrefix: yBlob)) }
+        await engineB.runDueWorkAndBlobTransfers()
+        let merged = try await b2.lastOwnSeq()
+        // Failed three times: the next try is 8 s away.
+        for seconds in [2, 4] {
+            clock.advance(by: .seconds(seconds))
+            await engineB.runDueWorkAndBlobTransfers()
+        }
+        #expect(try await b2.uploadedSeq() == merged)
+        try await b2.addNode(nid("written"))
+        await engineB.runDueWork()  // sees the new operation
+        clock.advance(by: SyncPolicy().idleBeforeCut)
+        await engineB.runDueWork()
+        #expect(try await b2.uploadedSeq() == merged + 1)
+        #expect(await newRemote.object(yBlob) == nil)
+        #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == 1)
     }
 
     /// docs/storage-sync.md, Seed operations: re-seeding and joining write

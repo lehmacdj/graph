@@ -1028,14 +1028,14 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(await remote.segmentKeys().count == 1)
         #expect(await remote.blobKeys().isEmpty)
         await a.engine.trigger()
-        await a.engine.runDueWorkAndDownloads()
+        await a.engine.runDueWorkAndBlobTransfers()
         let notices = try await a.engine.status().notices
         #expect(notices.count == 1)
         #expect(notices.first?.hasPrefix("data lost before upload: ") == true)
-        await b.engine.runDueWorkAndDownloads()
+        await b.engine.runDueWorkAndBlobTransfers()
         #expect(try await b.store.nodeExists(nid("after")))
         try await b.store.want(ref.hash)
-        await b.engine.runDueWorkAndDownloads()
+        await b.engine.runDueWorkAndBlobTransfers()
         let want = try #require(try await b.store.blobWant(ref.hash))
         #expect(want.error?.contains("lost before") == true)
     }
@@ -1087,7 +1087,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         let content = Data("good".utf8)
         try await a.store.setData(content, for: nid("n"))
         try await a.engine.flush()
-        await b.engine.runDueWorkAndDownloads()
+        await b.engine.runDueWorkAndBlobTransfers()
         let ref = try #require(try await b.store.data(of: nid("n")))
         // A damaged file where the blob belongs, wanted plain and pinned.
         let url = b.store.blobs.url(for: ref.hash)
@@ -1096,7 +1096,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data("bad".utf8).write(to: url)
             try await b.store.want(ref.hash, pinned: pinned)
-            await b.engine.runDueWorkAndDownloads()
+            await b.engine.runDueWorkAndBlobTransfers()
             #expect(try Data(contentsOf: url) == content, "pinned: \(pinned)")
         }
         // A pinned blob recorded present is not hashed again at every pass,
@@ -1104,11 +1104,11 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await b.store.blobWant(ref.hash)?.presentAt != nil)
         try Data("bad".utf8).write(to: url)
         let gets = await remote.count(.get)
-        await b.engine.runDueWorkAndDownloads()
+        await b.engine.runDueWorkAndBlobTransfers()
         #expect(await remote.count(.get) == gets)
         time.advance(by: 1)
         try await b.store.want(ref.hash, pinned: true)
-        await b.engine.runDueWorkAndDownloads()
+        await b.engine.runDueWorkAndBlobTransfers()
         #expect(try Data(contentsOf: url) == content)
     }
 }
@@ -1121,25 +1121,25 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         let content = Data("later".utf8)
         let hash = BlobHash(of: content)
         try await a.store.want(hash)
-        await a.engine.runDueWorkAndDownloads()
+        await a.engine.runDueWorkAndBlobTransfers()
         #expect(try await a.store.blobWant(hash)?.attempts == 1)
         let key = a.engine.layout.blobKey(hash)
         func gets() async -> Int { await remote.count(.get) }
         let before = await gets()
-        await a.engine.runDueWorkAndDownloads()
+        await a.engine.runDueWorkAndBlobTransfers()
         #expect(await gets() == before)  // not yet
         let first = try #require(await a.engine.nextDeadline())
         #expect(first - clock.now <= .seconds(30))
         clock.advance(by: .seconds(30))
-        await a.engine.runDueWorkAndDownloads()
+        await a.engine.runDueWorkAndBlobTransfers()
         #expect(try await a.store.blobWant(hash)?.attempts == 2)
         clock.advance(by: .seconds(30))
-        await a.engine.runDueWorkAndDownloads()
+        await a.engine.runDueWorkAndBlobTransfers()
         #expect(try await a.store.blobWant(hash)?.attempts == 2)  // now 60 s
         // A client wanting it again retries at once.
         try await remote.put(key, data: content)
         try await a.store.want(hash)
-        await a.engine.runDueWorkAndDownloads()
+        await a.engine.runDueWorkAndBlobTransfers()
         #expect(try await a.store.blobWant(hash) == nil)
         #expect(a.store.blobs.contains(hash))
     }
@@ -1151,21 +1151,29 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         try await devices[0].engine.flush()
         try await devices[1].store.setPinAll(true)
         await devices[1].engine.runDueWork()  // downloads the operation
-        await devices[1].engine.runDueWorkAndDownloads()  // and the pinned blob
+        await devices[1].engine.runDueWorkAndBlobTransfers()  // and the pinned blob
         let hash = BlobHash(of: Data("pinned".utf8))
         let want = try #require(try await devices[1].store.blobWant(hash))
         #expect(want.pinned && want.presentAt != nil)
     }
 }
 
-/// Blob GETs that wait until the test opens the gate: at most 10 s, so that
-/// an engine that waits for its downloads makes the test fail, not hang.
+/// Blob requests (GETs, or PUTs) that wait until the test opens the gate: at
+/// most 10 s, so that an engine that waits for them makes the test fail, not
+/// hang.
 final class BlobGate: Sendable {
     private let isOpen = Mutex(false)
     /// The blob keys whose GETs started, in order.
     let started = Mutex<[String]>([])
 
     func open() { isOpen.withLock { $0 = true } }
+
+    /// Waits (at most 10 s) until a request reached the gate.
+    func waitUntilStarted() async {
+        for _ in 0..<2000 where started.withLock({ $0.isEmpty }) {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
 
     func hook(_ key: String) async throws {
         guard key.contains("/blobs/v1/") else { return }
@@ -1218,8 +1226,8 @@ final class BlobGate: Sendable {
         #expect(try await b.store.nodeExists(nid("theirs")))
         #expect(hashes.allSatisfy { !b.store.blobs.contains($0) })
         gate.open()
-        await b.engine.blobDownloadsFinished()
-        await b.engine.runDueWorkAndDownloads()
+        await b.engine.blobTransfersFinished()
+        await b.engine.runDueWorkAndBlobTransfers()
         #expect(hashes.allSatisfy { b.store.blobs.contains($0) })
     }
 
@@ -1255,7 +1263,7 @@ final class BlobGate: Sendable {
         }
         await b.engine.runDueWork()
         gate.open()
-        await b.engine.blobDownloadsFinished()
+        await b.engine.blobTransfersFinished()
         #expect(gate.started.withLock { $0 } == ["p0", "u2", "u1", "p1", "p2", "p3"].map(key))
     }
 
@@ -1289,7 +1297,7 @@ final class BlobGate: Sendable {
         try await b.store.want(BlobHash(of: Data(waited.utf8)))
         await b.engine.runDueWork()
         gate.open()
-        await b.engine.blobDownloadsFinished()
+        await b.engine.blobTransfersFinished()
         let started = gate.started.withLock { $0 }
         #expect(started.count == names.count)
         #expect(started.dropFirst().first == key(waited))
