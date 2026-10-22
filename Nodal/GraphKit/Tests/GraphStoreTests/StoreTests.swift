@@ -93,7 +93,8 @@ extension GraphStore {
         #expect(try await store.count("edge", where: "seq <> 1") == 0)
         await #expect(throws: GraphStoreError.alreadySynced) { try await store.enableSync() }
 
-        // A local graph created by the CLI has no blob_want; switching adds it.
+        // A local graph made by ge before it had synced mode has no
+        // blob_want; switching adds it.
         let cli = try await GraphStore.create(at: temporaryGraphDirectory())
         try await cli.sql("DROP TABLE blob_want")
         try await cli.enableSync()

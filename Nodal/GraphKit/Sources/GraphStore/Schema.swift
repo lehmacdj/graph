@@ -48,7 +48,8 @@ enum Schema {
 
         """ + blobWant
 
-    /// `blob_want`, which local graphs created by the CLI do not have:
+    /// `blob_want`, part of schema version 1 (ge creates it too). The
+    /// databases that ge made before it had synced mode don't have it:
     /// switching a graph to synced creates it if it is missing.
     static let blobWant = """
         CREATE TABLE IF NOT EXISTS blob_want (
