@@ -732,6 +732,38 @@ extension GraphStore {
         #expect(try await store.blobWant(BlobHash(of: Data("b".utf8))) == nil)
     }
 
+    /// Unpinning, or turning the rule "all" off, keeps a want that a client
+    /// waits for: a client's want is recorded as one (bit 4) until the blob
+    /// is stored.
+    @Test func unpinningKeepsAWantAClientWaitsFor() async throws {
+        let store = try await makeDevices(1)[0]
+        let (single, byRule) = (Data("single".utf8), Data("by rule".utf8))
+        try await store.want(BlobHash(of: single), pinned: true)
+        try await store.setData(byRule, for: nid("n"))
+        try FileManager.default.removeItem(at: store.blobs.url(for: BlobHash(of: byRule)))
+        try await store.setPinAll(true)
+        for content in [single, byRule] {
+            try await store.want(BlobHash(of: content))  // a client waits for it
+        }
+        try await store.unpin(BlobHash(of: single))
+        try await store.setPinAll(false)
+        for content in [single, byRule] {
+            let want = try await store.blobWant(BlobHash(of: content))
+            #expect(want != nil)
+            #expect(want?.pinned == false)
+            // Stored: nothing is waited for or pinned any more.
+            try await store.storeDownloadedBlob(content, hash: BlobHash(of: content))
+            #expect(try await store.blobWant(BlobHash(of: content)) == nil)
+        }
+        // A pinned blob that a client waited for stays pinned once stored.
+        try await store.want(BlobHash(of: single), pinned: true)
+        try FileManager.default.removeItem(at: store.blobs.url(for: BlobHash(of: single)))
+        try await store.want(BlobHash(of: single))
+        try await store.storeDownloadedBlob(single, hash: BlobHash(of: single))
+        try await store.unpin(BlobHash(of: single))
+        #expect(try await store.blobWant(BlobHash(of: single)) == nil)
+    }
+
     /// Under the rule "all", data that a kept operation sets when it is
     /// applied again after an upgrade is pinned too.
     @Test func pinAllWantsDataOfReappliedOperations() async throws {

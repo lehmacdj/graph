@@ -40,6 +40,7 @@ public struct BlobWant: Sendable, Equatable {
     public var hash: BlobHash
     /// ms since the Unix epoch.
     public var wantedAt: UInt64
+    /// Whether it is pinned (kept downloaded for offline use).
     public var pinned: Bool
     /// When a pinned blob was stored (ms since the Unix epoch).
     public var presentAt: UInt64?
@@ -473,9 +474,11 @@ extension GraphStore {
 
     /// Wants a blob: the engine downloads wanted blobs that are missing.
     /// Wanting again (an upsert that sets `wanted_at`, clears the error and
-    /// resets `attempts`) is how a client retries after an error. With
-    /// `pinned`, the blob is pinned singly (kept downloaded for offline use
-    /// until `unpin`).
+    /// resets `attempts`) is how a client retries after an error; the want
+    /// is recorded as a client's (`PinReason.wanted`) until the blob is
+    /// stored, so that unpinning does not delete it. With `pinned`, the
+    /// blob is pinned singly instead (kept downloaded for offline use until
+    /// `unpin`).
     public func want(_ hash: BlobHash, pinned: Bool = false) throws {
         try transaction(.client) {
             try db.run(
@@ -486,7 +489,7 @@ extension GraphStore {
                   wanted_at = excluded.wanted_at, pinned = pinned | excluded.pinned,
                   error = NULL, attempts = 0
                 """,
-                [hash, options.now(), pinned ? PinReason.single : 0])
+                [hash, options.now(), pinned ? PinReason.single : PinReason.wanted])
         }
         DarwinNotification.post()
     }
@@ -514,8 +517,8 @@ extension GraphStore {
     }
 
     /// Unpins a blob pinned singly; it stays pinned if the rule "all" pins
-    /// it too, and downloaded either way (garbage collection is a later
-    /// version's).
+    /// it too, wanted if a client asked for it, and downloaded either way
+    /// (garbage collection is a later version's).
     public func unpin(_ hash: BlobHash) throws {
         try transaction(.client) {
             try db.run(
@@ -557,7 +560,7 @@ extension GraphStore {
     private func blobWant(_ row: SQLRow) -> BlobWant {
         BlobWant(
             hash: BlobHash(uncheckedBytes: row.blob(0)), wantedAt: row.uint(1),
-            pinned: row.int(2) != 0, presentAt: row[3].uint64, error: row[4].text,
+            pinned: row.int(2) & PinReason.pins != 0, presentAt: row[3].uint64, error: row[4].text,
             attempts: Int(row.int(5)))
     }
 
@@ -639,13 +642,8 @@ extension GraphStore {
         if !satisfied.isEmpty || !present.isEmpty {
             let now = options.now()
             try transaction(.engine) {
-                for hash in satisfied {
-                    try db.run("DELETE FROM blob_want WHERE hash = ? AND pinned = 0", [hash])
-                }
-                for hash in present {
-                    try db.run(
-                        "UPDATE blob_want SET present_at = ?, error = NULL WHERE hash = ?",
-                        [now, hash])
+                for hash in satisfied + present {
+                    try recordStored(hash, at: now)
                 }
             }
             DarwinNotification.post()
@@ -668,14 +666,24 @@ extension GraphStore {
     public func storeDownloadedBlob(_ content: Data, hash: BlobHash) throws {
         try blobs.write(content, expecting: hash)
         let nodes = try transaction(.engine) {
-            try db.run("DELETE FROM blob_want WHERE hash = ? AND pinned = 0", [hash])
-            try db.run(
-                "UPDATE blob_want SET present_at = ?, error = NULL WHERE hash = ?",
-                [options.now(), hash])
+            try recordStored(hash, at: options.now())
             return try tables.nodes(withData: hash)
         }
         DarwinNotification.post()
         if !nodes.isEmpty { emit(.nodes(Set(nodes))) }
+    }
+
+    /// The blob is stored: drops its want unless it is pinned, and
+    /// otherwise records when it became present, and that no client waits.
+    private func recordStored(_ hash: BlobHash, at now: UInt64) throws {
+        try db.run(
+            "DELETE FROM blob_want WHERE hash = ? AND pinned & ? = 0", [hash, PinReason.pins])
+        try db.run(
+            """
+            UPDATE blob_want SET present_at = ?, error = NULL, pinned = pinned & ~?
+            WHERE hash = ?
+            """,
+            [now, PinReason.wanted, hash])
     }
 
     /// Records a failed download on the want, for the waiting client.
