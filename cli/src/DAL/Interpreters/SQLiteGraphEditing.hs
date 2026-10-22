@@ -60,6 +60,8 @@ runGraphEditingSQLite g access action = do
           ( \_ -> \case
               GetRawData nid -> db (Store.nodeData tx nid)
               WriteRawData nid d -> db (Store.setNodeData tx nid (Just d))
+              WriteHashedData nid digest d ->
+                db (Store.setHashedData tx nid digest d)
               DeleteRawData nid -> db (Store.setNodeData tx nid Nothing)
               GetRawDataSize nid ->
                 db (fmap (fromIntegral . snd) <$> Store.storedData tx nid)

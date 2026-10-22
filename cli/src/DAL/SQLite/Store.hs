@@ -27,6 +27,7 @@ module DAL.SQLite.Store
     nodeData,
     storedData,
     setNodeData,
+    setHashedData,
     setStoredData,
     storeBlob,
     nodesWithPrefix,
@@ -341,14 +342,19 @@ storedHere g digest =
 setNodeData :: Transaction -> NID -> Maybe ByteString -> IO ()
 setNodeData tx nid = \case
   Nothing -> setStoredData tx nid Nothing
-  Just content -> do
-    let digest = blobHash content
-    old <- storedData tx nid
-    unless (fmap fst old == Just digest) do
-      stored <-
-        if tx.graph.dryRun then pure False else blobIsStored tx.graph digest
-      unless stored $ keepPendingBlob tx digest content
-      setStoredData tx nid (Just (digest, fromIntegral (length content)))
+  Just content -> setHashedData tx nid (blobHash content) content
+
+-- | Set the node's data, given with its blob's hash (computed before the
+-- transaction, which would hold up other writers while it hashes), unless
+-- that is what it has ('setNodeData')
+setHashedData :: Transaction -> NID -> BlobHash -> ByteString -> IO ()
+setHashedData tx nid digest content = do
+  old <- storedData tx nid
+  unless (fmap fst old == Just digest) do
+    stored <-
+      if tx.graph.dryRun then pure False else blobIsStored tx.graph digest
+    unless stored $ keepPendingBlob tx digest content
+    setStoredData tx nid (Just (digest, fromIntegral (length content)))
 
 -- | Set the node's data to the blob with this hash and size, which is
 -- stored (or kept with the transaction), or remove it, unless that is what

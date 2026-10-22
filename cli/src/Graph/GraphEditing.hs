@@ -51,6 +51,7 @@ copyingDataToNodesThatAreThere = interpose @GraphDataEditing \_ -> \case
     whenM (isJust <$> getNodeMetadata @Text target) (copyRawData source target)
   GetRawData nid -> getRawData nid
   WriteRawData nid d -> writeRawData nid d
+  WriteHashedData nid digest d -> writeHashedData nid digest d
   DeleteRawData nid -> deleteRawData nid
   GetRawDataSize nid -> getRawDataSize nid
   EditingDataOutside nid -> editingDataOutside nid

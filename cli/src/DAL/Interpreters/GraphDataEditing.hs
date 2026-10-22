@@ -23,6 +23,7 @@ runGraphDataEditing ::
 runGraphDataEditing = interpret \_ -> \case
   GetRawData nid -> readNodeData nid legacyDataExtension
   WriteRawData nid d -> writeNodeData nid legacyDataExtension d
+  WriteHashedData nid _ d -> writeNodeData nid legacyDataExtension d
   DeleteRawData nid -> deleteNodeData nid legacyDataExtension
   GetRawDataSize nid -> fmap length <$> readNodeData nid legacyDataExtension
   CopyRawData source target ->
@@ -60,6 +61,8 @@ runGraphDataEditingTransactionally action = do
                 CopyRawData source target ->
                   current source >>= modify @(Map NID (Maybe ByteString)) . insertMap target
                 WriteRawData nid d ->
+                  modify @(Map NID (Maybe ByteString)) $ insertMap nid (Just d)
+                WriteHashedData nid _ d ->
                   modify @(Map NID (Maybe ByteString)) $ insertMap nid (Just d)
                 DeleteRawData nid ->
                   modify @(Map NID (Maybe ByteString)) $ insertMap nid Nothing

@@ -1,5 +1,6 @@
 module Graph.Import.ByteString where
 
+import DAL.SQLite.Blobs (BlobHash, blobHash)
 import Data.Digest.Pure.SHA
 import Effect.IOWrapper.GetTime
 import Effectful.State.Dynamic
@@ -23,14 +24,18 @@ computeSHA = pack . showDigest . sha512 . fromStrict
 
 -- | Data to import, with the hash that the graph finds it by (its edge
 -- from the system node of hashes), which is computed once the data is,
--- before the transaction that imports it
+-- before the transaction that imports it; and the hash that a SQLite graph
+-- names its blob by, which is computed when it is first needed: when the
+-- blob is stored, before that transaction too
+-- ('Graph.Command.storingBlobsFirst'), and never for node files.
 data Imported = Imported
   { content :: ByteString,
-    sha :: !Text
+    sha :: !Text,
+    blob :: BlobHash
   }
 
 imported :: ByteString -> Imported
-imported content = Imported content (computeSHA content)
+imported content = Imported content (computeSHA content) (blobHash content)
 
 -- | Import what was fetched from the URL (fetched before the transaction
 -- that this runs in, which may not wait for the network). What was
@@ -56,7 +61,7 @@ importData ::
   Eff effs NID
 importData d = do
   nnid <- taggingFreshNodesWithTime $ fileHashesNID `transitionsVia` d.sha
-  writeRawData nnid d.content
+  writeHashedData nnid d.blob d.content
   pure nnid
 
 test_importData :: TestTree

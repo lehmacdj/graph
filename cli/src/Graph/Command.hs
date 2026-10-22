@@ -7,7 +7,7 @@ import DAL.FileSystemOperations.Metadata
   )
 import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction)
 import DAL.RawGraph
-import DAL.SQLite.Blobs (blobHash, blobsDirectory)
+import DAL.SQLite.Blobs (blobsDirectory)
 import DAL.SQLite.Database (Access (..), SQLiteGraph (..), inTransaction)
 import DAL.SQLite.Store qualified as Store
 import DAL.Serialization (doesNodeExist)
@@ -274,7 +274,7 @@ prefetchUrl uri = do
   unless (reusable || member uri known.fetched) do
     guardDangerousDualizedOperation
     content <- fetching uri
-    storingBlobsFirst ("what was fetched from " <> renderURI uri) [content.content]
+    storingBlobsFirst ("what was fetched from " <> renderURI uri) [content]
     modify @ImportedUrls \i -> i {fetched = insertMap uri content i.fetched}
 
 -- | Fetch a URL to import, and hash what it fetched
@@ -283,28 +283,29 @@ fetching uri = getHttp uri <&> imported >>= \i -> i.sha `seq` pure i
 
 -- | On a SQLite graph, store the blobs of data that a transaction will set
 -- before it, which may not wait for that, so that it doesn't have to run
--- again to store them ('inOneTransaction'): not in a dry run, which stores
--- nothing. The first argument says what the data is, for an error.
+-- again to store them ('inOneTransaction'), and hash them (which it would
+-- otherwise do while it holds the database): not in a dry run, which
+-- stores nothing. The first argument says what the data is, for an error.
 storingBlobsFirst ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
   Text ->
-  [ByteString] ->
+  [Imported] ->
   Eff effs ()
 storingBlobsFirst what contents =
   getGraphStore >>= \case
-    SQLiteStore g
-      | not g.dryRun ->
-          for_ contents \content ->
-            liftIO (Store.storeBlob g (blobHash content) content)
-              `catch` \(e :: IOException) ->
-                throwError . OtherError $
-                  what
-                    <> " can't be stored in "
-                    <> pack (blobsDirectory g.directory)
-                    <> " (blob-write-failed: "
-                    <> tshow e
-                    <> ")"
-    _ -> pure ()
+    SQLiteStore g -> do
+      for_ contents \content -> liftIO (evaluate content.blob)
+      unless g.dryRun . for_ contents $ \content ->
+        liftIO (Store.storeBlob g content.blob content.content)
+          `catch` \(e :: IOException) ->
+            throwError . OtherError $
+              what
+                <> " can't be stored in "
+                <> pack (blobsDirectory g.directory)
+                <> " (blob-write-failed: "
+                <> tshow e
+                <> ")"
+    NodeFiles -> pure ()
 
 -- | Run a command on a SQLite graph as one transaction, which is one
 -- operation of a synced graph (docs/storage-sync.md, "Each command is one
@@ -1694,9 +1695,7 @@ runCommand' open = \case
     -- read, hashed and stored before the transaction, which may wait for
     -- none of it
     tree <- readImport fp'
-    storingBlobsFirst
-      ("a file of " <> pack fp')
-      [d.content | d <- Foldable.toList tree]
+    storingBlobsFirst ("a file of " <> pack fp') (Foldable.toList tree)
     editing . subsumeUserError @Missing $ addDirectories tree nilNID
     changeLocation nilNID
   Debug -> do

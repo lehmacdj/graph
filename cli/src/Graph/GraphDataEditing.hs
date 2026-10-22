@@ -16,6 +16,12 @@ import MyPrelude
 data GraphDataEditing :: Effect where
   GetRawData :: NID -> GraphDataEditing m (Maybe ByteString)
   WriteRawData :: NID -> ByteString -> GraphDataEditing m ()
+  -- | 'WriteRawData', given the hash that a SQLite graph names the data's
+  -- blob by (its BLAKE3 hash, "DAL.SQLite.Blobs"), computed before the
+  -- transaction that this is part of, where hashing would hold up other
+  -- writers: for data that is read before it (what @:import@ and a URL
+  -- import). A store that names no blobs leaves the hash alone.
+  WriteHashedData :: NID -> ByteString -> ByteString -> GraphDataEditing m ()
   DeleteRawData :: NID -> GraphDataEditing m ()
   -- | The size of the node's data in bytes, if it has data: what
   -- 'GetRawData' would give the length of, without reading the data where
@@ -52,6 +58,8 @@ runInMemoryGraphDataEditing = interpret \_ -> \case
   GetRawData nid ->
     gets @(Graph t (Maybe ByteString)) $ view (at nid . _Just . #augmentation)
   WriteRawData nid bs ->
+    modify @(Graph t (Maybe ByteString)) $ at nid . _Just . #augmentation ?~ bs
+  WriteHashedData nid _ bs ->
     modify @(Graph t (Maybe ByteString)) $ at nid . _Just . #augmentation ?~ bs
   DeleteRawData nid ->
     modify @(Graph t (Maybe ByteString)) $ at nid . _Just . #augmentation .~ Nothing
