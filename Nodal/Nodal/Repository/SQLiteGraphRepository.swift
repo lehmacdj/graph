@@ -348,15 +348,24 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     /// After a commit by anyone (the notification): publishes again where each outstanding request
-    /// stands, which catches a failure the engine recorded and an engine starting or stopping.
+    /// stands, which catches a failure the engine recorded and an engine starting or stopping. It
+    /// runs at every notification (of any graph), so it reads nothing unless a request is
+    /// outstanding, and tests the engine lock once for all of them.
     private func checkRequests() async {
-        for (nid, watch) in watches {
-            guard let hash = watch.requested, !watch.data.isEmpty, watch.state?.data?.hash == hash
-            else { continue }
+        let outstanding = watches.filter { _, watch in
+            guard let hash = watch.requested else { return false }
+            return !watch.data.isEmpty && watch.state?.data?.hash == hash
+        }
+        guard !outstanding.isEmpty else { return }
+        let engineRunning = Result { () throws(GraphStoreError) in
+            try EngineLock.isHeld(graph: store.directory)
+        }
+        for (nid, watch) in outstanding {
+            guard let hash = watch.requested else { continue }
             // checks overlap (each notification starts one): only the latest begun publishes
             watch.requestGeneration += 1
             let generation = watch.requestGeneration
-            let (update, _) = await requestState(hash, want: false)
+            let (update, _) = await requestState(hash, want: false, engineRunning: engineRunning)
             guard watches[nid] === watch, watch.requested == hash,
                   watch.requestGeneration == generation
             else { continue }
@@ -365,8 +374,13 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     /// Wants the blob when `want`, and says where getting it stands; `wanted` is false when the
-    /// want could not be recorded.
-    private func requestState(_ hash: BlobHash, want: Bool) async -> (update: DataUpdate, wanted: Bool) {
+    /// want could not be recorded. `engineRunning` is the outcome of testing the engine lock, if
+    /// the caller tested it already.
+    private func requestState(
+        _ hash: BlobHash,
+        want: Bool,
+        engineRunning: Result<Bool, GraphStoreError>? = nil
+    ) async -> (update: DataUpdate, wanted: Bool) {
         let url = store.blobs.url(for: hash)
         do {
             guard try await store.mode() == .synced else {
@@ -387,7 +401,8 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
                     GraphStoreError.blobFetchFailed(hash, reason: error).description
                 )), true)
             }
-            guard try EngineLock.isHeld(graph: store.directory) else {
+            let running = try engineRunning?.get() ?? EngineLock.isHeld(graph: store.directory)
+            guard running else {
                 return (.unavailable(url: url, DataProblem(
                     "Can't download the data: \(noEngineProblem) (sync-engine-not-running)"
                 )), true)
