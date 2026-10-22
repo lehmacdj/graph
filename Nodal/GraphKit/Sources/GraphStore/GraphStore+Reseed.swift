@@ -59,9 +59,9 @@ extension GraphStore {
     /// device id and the new graph id, keeps the current state and the
     /// operations not uploaded to the old remote aside, and empties the
     /// live tables, version vector and tombstones. Once the engine has
-    /// downloaded the new remote it merges the kept state back
-    /// (`finishJoining`), uploads referenced blobs that the remote lacks,
-    /// and clears the maintenance. Stop the engine first; reopen the graph
+    /// downloaded the new remote it merges the kept state back and clears
+    /// the maintenance (`finishJoining`), then uploads referenced blobs
+    /// that the remote lacks. Stop the engine first; reopen the graph
     /// afterwards.
     public static func joinReseeded(
         at directory: URL, graphID: GraphID, options: Options = Options()
@@ -112,12 +112,16 @@ extension GraphStore {
     /// the old remote by intent (an add re-adds its fact with a fresh tag, as
     /// an explicit add does, a removal removes the tags of that fact live now,
     /// a set-data sets the same value).
-    /// Call after the new remote has been downloaded; the maintenance stays
-    /// set until the engine has uploaded the blobs the remote lacks.
+    /// Call after the new remote has been downloaded. The same transaction
+    /// clears the maintenance (clients write again) and records
+    /// `join_uploading_blobs`, under which the engine uploads the blobs the
+    /// remote lacks (`endJoinBlobUploads`).
     @discardableResult
     public func finishJoining() throws -> JoinReport {
         var report = JoinReport()
         try write(.engine, seed: true) { tx in
+            try tables.setSyncValue(SyncStateKey.joinUploadingBlobs, .integer(1))
+            try tables.setMaintenance(nil)
             guard let saved = try tables.syncValue(SyncStateKey.joinSavedState)?.blob,
                 let parts = try CBOR.decode(saved).arrayValue, parts.count == 4
             else { return }
@@ -172,6 +176,20 @@ extension GraphStore {
             try pinByRule(tx.allActions)
             try tables.setSyncValue(SyncStateKey.joinSavedState, nil)
         }
+        DarwinNotification.post()
+        emit(.external)
         return report
+    }
+
+    /// Whether the engine has yet to upload the blobs that a joined remote
+    /// lacks.
+    public func joinUploadsBlobs() throws -> Bool {
+        try tables.syncValue(SyncStateKey.joinUploadingBlobs) != nil
+    }
+
+    /// Records that the engine uploaded the blobs that a joined remote
+    /// lacked.
+    public func endJoinBlobUploads() throws {
+        try setSyncValue(SyncStateKey.joinUploadingBlobs, nil)
     }
 }

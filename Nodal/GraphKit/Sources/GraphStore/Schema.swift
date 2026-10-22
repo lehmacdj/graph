@@ -105,6 +105,9 @@ public enum SyncStateKey {
     public static let notices = "notices"
     /// While joining a re-seeded remote: the state from before joining.
     public static let joinSavedState = "join_saved_state"
+    /// 1 from a join's merge until the engine has uploaded the referenced
+    /// blobs it holds that the re-seeded remote lacks.
+    public static let joinUploadingBlobs = "join_uploading_blobs"
 }
 
 /// The kinds of `sync_state.notices`: one-off diagnostics that `last_error`

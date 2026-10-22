@@ -656,10 +656,13 @@ import Testing
         #expect(notices.first?.contains("neither on this device") == false)
     }
 
-    /// A join interrupted after merging (step 4) and before the blobs are
-    /// uploaded resumes at step 5: it uploads them and clears the
-    /// maintenance, without merging again.
-    @Test func aJoinResumesAtStepFive() async throws {
+    /// A joining device whose remote lacks a blob it holds (the re-seeding
+    /// device did not have it), with an edit of its own to re-issue. The
+    /// join is begun; the new remote, the joining store and the blob's key
+    /// are returned.
+    func joinLackingABlob() async throws -> (
+        remote: InMemoryObjectStore, store: GraphStore, blob: String, reseeder: URL
+    ) {
         let oldRemote = InMemoryObjectStore()
         let devices = try await makeDevices(2, remote: oldRemote)
         let (a, b) = (devices[0], devices[1])
@@ -685,23 +688,61 @@ import Testing
 
         try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
         let b2 = try await GraphStore.open(at: b.store.directory)
+        return (newRemote, b2, yBlob, a.store.directory)
+    }
+
+    /// Uploading the blobs the new remote lacks (step 5) is ordinary engine
+    /// work after the merge: clients write again at once, and a failure is
+    /// retried with the upload backoff.
+    @Test func aJoinsBlobUploadsDoNotHoldWrites() async throws {
+        let (newRemote, b2, yBlob, reseeder) = try await joinLackingABlob()
+        let clock = ManualClock()
+        let engineB = try await engine(b2, newRemote, clock: clock)
+        // Object storage fails while the blobs are checked.
+        await newRemote.inject(.init(.head, keyPrefix: yBlob))
+        await engineB.runDueWork()
+        #expect(try await !b2.isJoining())
+        #expect(try await b2.maintenance() == nil)
+        #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == 1)
+        try await b2.addNode(nid("written"))
+        #expect(await newRemote.object(yBlob) == nil)
+        await engineB.runDueWork()
+        #expect(await newRemote.object(yBlob) == nil)  // not before the backoff
+        clock.advance(by: .seconds(2))
+        await engineB.runDueWork()
+        #expect(await newRemote.object(yBlob) != nil)
+        #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == nil)
+        try await engineB.flush()
+        let a3 = try await GraphStore.open(at: reseeder)
+        let engineA3 = try await engine(a3, newRemote)
+        await engineA3.runDueWork()
+        #expect(try await a3.nodeExists(nid("pending")))
+        #expect(try await a3.nodeExists(nid("written")))
+        #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
+    }
+
+    /// A join interrupted after merging (step 4) and before the blobs are
+    /// uploaded resumes at step 5 when the engine restarts: it uploads them,
+    /// without merging again.
+    @Test func aJoinsBlobUploadsResumeAfterARestart() async throws {
+        let (newRemote, b2, yBlob, reseeder) = try await joinLackingABlob()
         // Uploading the blob fails, and the process ends.
         await newRemote.inject(.init(.put, keyPrefix: yBlob))
         let engineB = try await engine(b2, newRemote)
         await engineB.runDueWork()
         #expect(try await !b2.isJoining())
-        #expect(try await b2.maintenance() == .newIdentity)
+        #expect(try await b2.maintenance() == nil)
         let merged = try await b2.lastOwnSeq()
         #expect(merged == 1)  // the re-issued add of "pending"
         await engineB.simulateExit()
 
         let restarted = try await engine(b2, newRemote)
         await restarted.runDueWork()
-        #expect(try await b2.maintenance() == nil)
         #expect(await newRemote.object(yBlob) != nil)
+        #expect(try await b2.syncInteger(SyncStateKey.joinUploadingBlobs) == nil)
         #expect(try await b2.lastOwnSeq() == merged)
         try await restarted.flush()
-        let a3 = try await GraphStore.open(at: a.store.directory)
+        let a3 = try await GraphStore.open(at: reseeder)
         let engineA3 = try await engine(a3, newRemote)
         await engineA3.runDueWork()
         #expect(try await a3.nodeExists(nid("pending")))

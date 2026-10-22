@@ -296,14 +296,6 @@ extension GraphStore {
         emit(.external)
     }
 
-    /// Clears `meta.maintenance` (the engine, at the end of joining a
-    /// re-seeded remote).
-    public func endMaintenance() throws {
-        try transaction(.engine) { try tables.setMaintenance(nil) }
-        DarwinNotification.post()
-        emit(.external)
-    }
-
     /// Decodes at most two operations of each device whose next operation
     /// waits for clock drift: that one, which applies first, and its last
     /// deferred one, which is its furthest ahead (a device's timestamps grow

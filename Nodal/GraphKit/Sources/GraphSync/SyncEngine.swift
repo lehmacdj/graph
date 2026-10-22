@@ -536,6 +536,7 @@ public actor SyncEngine {
         case .newIdentity:
             // Joining a re-seeded remote (taking a new identity because of a
             // copy is one transaction, so it is never left in progress).
+            var left: (count: Int, reasons: [String: Int]) = (0, [:])
             if try await store.isJoining() {
                 _ = try await download(inMaintenance: true)
                 // The re-issued edits must see every operation of the new
@@ -547,6 +548,7 @@ public actor SyncEngine {
                 // out, with a notice.
                 try await store.retryDeferred()
                 let deferred = try await store.deferredSummary()
+                left = (deferred.count, deferred.reasons)
                 if let retryAt = deferred.nextRetryAt {
                     let deadline = joinDriftDeadline ?? clock.now + policy.joinDriftWait
                     joinDriftDeadline = deadline
@@ -555,24 +557,21 @@ public actor SyncEngine {
                     }
                 }
                 joinDriftDeadline = nil
-                let report = try await store.finishJoining()
-                joinDifferingData = report.differingData
-                // Only skipped segments may have held operations: an
-                // object whose key is not a segment key held none.
-                let skipped = skippedKeys.count { layout.parseSegmentKey($0) != nil }
-                if deferred.count > 0 || skipped > 0 {
-                    await notice(.joinIncomplete, JoinIncomplete(
-                        deferred: deferred.reasons, skippedSegments: skipped))
-                }
-                if !report.differingData.isEmpty {
-                    await notice(.joinConflict, JoinConflict(nodes: report.differingData))
-                }
             }
-            for blob in try await store.referencedBlobs()
-            where store.blobs.contains(blob.hash) {
-                try await ensureUploaded(blob.hash)
+            // Clears the maintenance; the blobs the remote lacks are
+            // uploaded afterwards, with the uploads.
+            let report = try await store.finishJoining()
+            joinDifferingData = report.differingData
+            // Only skipped segments may have held operations: an object
+            // whose key is not a segment key held none.
+            let skipped = skippedKeys.count { layout.parseSegmentKey($0) != nil }
+            if left.count > 0 || skipped > 0 {
+                await notice(.joinIncomplete, JoinIncomplete(
+                    deferred: left.reasons, skippedSegments: skipped))
             }
-            try await store.endMaintenance()
+            if !report.differingData.isEmpty {
+                await notice(.joinConflict, JoinConflict(nodes: report.differingData))
+            }
             knownLastOwnSeq = nil
             return .clear
         }
@@ -639,10 +638,12 @@ public actor SyncEngine {
                 }
             }
             hasUncut = lastOwn > cut
-            hasUnuploaded = cut > uploaded
+            let joinBlobs = try await store.joinUploadsBlobs()
+            hasUnuploaded = cut > uploaded || joinBlobs
             guard hasUnuploaded else { return }
             if let retryAt = uploadRetryAt, now < retryAt, !forced { return }
-            try await upload(device, through: cut)
+            if cut > uploaded { try await upload(device, through: cut) }
+            if joinBlobs { try await uploadBlobsTheJoinedRemoteLacks() }
             hasUnuploaded = false
             uploadFailures = 0
             uploadRetryAt = nil
@@ -882,6 +883,17 @@ public actor SyncEngine {
             try await store.markUploaded(device: device, through: last.id.seq)
             uploaded = last.id.seq
         }
+    }
+
+    /// The last step of joining a re-seeded remote (whose re-seeding device
+    /// may have lacked blobs): uploads the referenced blobs this device has
+    /// that object storage lacks. Recorded in `sync_state`, so that a
+    /// restarted engine resumes it.
+    private func uploadBlobsTheJoinedRemoteLacks() async throws {
+        for blob in try await store.referencedBlobs() where store.blobs.contains(blob.hash) {
+            try await ensureUploaded(blob.hash)
+        }
+        try await store.endJoinBlobUploads()
     }
 
     /// Uploads a blob unless object storage has it, verifying its hash
