@@ -365,6 +365,31 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await a.store.uploadedSeq() == 1)
         #expect(await remote.count(.put) == puts)
         #expect(try await a.store.count(ownOperationsOf: a.store) == 0)
+        #expect(try await a.store.syncText(SyncStateKey.uploadedKey)
+            == remote.segmentKeys().first)
+    }
+
+    /// At a normal start (nothing pending, the remote as it was left) the
+    /// check fetches no segment, since the one ending at `uploaded_seq` is
+    /// the one this engine uploaded and recorded, and lists only from
+    /// `uploaded_seq` on, however many segments the device has.
+    @Test func aNormalStartFetchesNoSegment() async throws {
+        let remote = InMemoryObjectStore(pageSize: 10)
+        let a = try await makeDevices(1, remote: remote)[0]
+        for i in 0..<35 {
+            try await a.store.addNode(nid("n\(i)"))
+            try await a.engine.flush()
+        }
+        #expect(await remote.segmentKeys().count == 35)
+        await a.engine.simulateExit()
+        let (gets, lists) = (await remote.count(.get), await remote.count(.list))
+        let restarted = try await engine(a.store, remote)
+        try await restarted.flush()
+        #expect(await remote.count(.get) == gets)
+        // One page for the check; discovery lists devices, looks for a
+        // copy above the last own seq and lists the formats.
+        #expect(await remote.count(.list) == lists + 4)
+        #expect(try await a.store.uploadedSeq() == 35)
     }
 
     /// A copy of `store`'s directory whose copy marker matches it (as if the

@@ -56,7 +56,7 @@ func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async t
         try await store.insertEdge(edge("a", "l", "b"))  // seq 1
         try await store.insertEdge(edge("a", "m", "b"))  // seq 2: (old, 2, 0)
         let uploaded = try await ownOperations(store)
-        try await store.markUploaded(device: store.deviceID, through: 2)
+        try await store.markUploaded(device: store.deviceID, through: 2, key: nil)
         time.advance(by: 1)
         try await store.insertEdge(edge("b", "l", "c"))  // seq 3: add node c, add edge
         time.advance(by: 1)
@@ -196,7 +196,7 @@ func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async t
         let store = try await GraphStore.create(
             at: dir, mode: .synced, options: options(ManualTime(), Self.machineA))
         try await store.addNode(nid("kept"))
-        try await store.markUploaded(device: store.deviceID, through: 1)
+        try await store.markUploaded(device: store.deviceID, through: 1, key: nil)
         try await insertOwnOperation(store, seq: 2, .map([
             0: .unsigned(2), 1: .bytes(store.deviceID.bytes), 2: .unsigned(2),
         ]), fullyDecoded: false)
@@ -224,7 +224,7 @@ func whileWriteLocked<T>(_ directory: URL, _ body: () async throws -> T) async t
         try await store.addNode(nid("a"))  // seq 1, uploaded
         try await store.addNode(nid("b"))  // seq 2, not uploaded
         try await store.sql("UPDATE op SET fully_decoded = 0 WHERE seq = 1")
-        try await store.markUploaded(device: old, through: 1)
+        try await store.markUploaded(device: old, through: 1, key: nil)
         let copy = try await GraphStore.open(at: dir, options: options(ManualTime(), Self.machineB))
         #expect(copy.deviceID != old)
         #expect(try await copy.count("op", where: "fully_decoded = 0") == 1)

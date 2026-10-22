@@ -371,14 +371,16 @@ extension GraphStore {
 
     /// Records that `device`'s operations through `seq` are uploaded and
     /// discards them locally (they are in object storage now), in one
-    /// transaction. `device` is the id the upload started with: if another
-    /// program has given the database a new identity since, the operations
-    /// of the new id are not the ones uploaded, so nothing is recorded and
-    /// this throws `identityChanged`.
-    public func markUploaded(device: DeviceID, through seq: UInt64) throws {
+    /// transaction, with the key of the segment that ends at `seq` if it is
+    /// known (`uploaded_key`). `device` is the id the upload started with:
+    /// if another program has given the database a new identity since, the
+    /// operations of the new id are not the ones uploaded, so nothing is
+    /// recorded and this throws `identityChanged`.
+    public func markUploaded(device: DeviceID, through seq: UInt64, key: String?) throws {
         try transaction(.engine) {
             try checkIdentity(device)
             try tables.setSyncValue(SyncStateKey.uploadedSeq, .integer(Int64(clamping: seq)))
+            try tables.setSyncValue(SyncStateKey.uploadedKey, key.map(SQLValue.text))
             try db.run(
                 "DELETE FROM op WHERE device = ? AND seq <= ? AND fully_decoded = 1",
                 [deviceID, Int64(clamping: seq)])

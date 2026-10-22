@@ -97,6 +97,10 @@ enum PinReason {
 public enum SyncStateKey {
     public static let uploadedSeq = "uploaded_seq"
     public static let cutSeq = "cut_seq"
+    /// The key of the segment this engine uploaded that ends at
+    /// `uploaded_seq`, recorded with it (so it may name another device id
+    /// after a new identity, and then matches no key of this one).
+    public static let uploadedKey = "uploaded_key"
     public static let lastError = "last_error"
     public static let clockOffset = "clock_offset_ms"
     public static let invalidOperations = "invalid_ops"

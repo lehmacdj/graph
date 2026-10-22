@@ -698,16 +698,18 @@ public actor SyncEngine {
     /// own seq is below `uploaded_seq` stops syncing.
     private func checkOwnRemote(_ device: DeviceID) async throws {
         let uploaded = try await store.uploadedSeq()
-        let above = try await remote.listAll(
+        // One listing has the segments ending at `uploaded_seq` and above.
+        let listed = try await remote.listAll(
             prefix: layout.devicePrefix(device),
-            startAfter: layout.startAfter(device: device, seq: uploaded)
+            startAfter: layout.startAfter(device: device, seq: max(uploaded, 1) - 1)
         ).objects.compactMap { object in
             layout.parseSegmentKey(object.key).map { (object.key, $0) }
         }.filter { $0.1.device == device && !skippedKeys.contains($0.0) }
         var confirmed = uploaded
+        var confirmedKey: String?
         var isCopy = false
         var validAbove = false
-        segments: for (key, name) in above {
+        segments: for (key, name) in listed where name.seqEnd > uploaded {
             let segment: Segment
             do {
                 segment = try Segment.validated(
@@ -735,20 +737,22 @@ public actor SyncEngine {
                     break segments
                 }
                 confirmed = seq
+                confirmedKey = seq == segment.seqEnd ? key : nil
             }
         }
         if !validAbove, !isCopy, uploaded > 0 {
             // Judged on valid segments only: junk cannot hide a lost remote,
-            // even under a key that ends at uploaded_seq.
-            let below = try await remote.listAll(prefix: layout.devicePrefix(device)).objects
-                .compactMap { object in
-                    layout.parseSegmentKey(object.key).map { (object.key, $0) }
-                }.filter {
-                    $0.1.device == device && $0.1.seqEnd <= uploaded
-                        && !skippedKeys.contains($0.0)
-                }
+            // even under a key that ends at uploaded_seq. The segment this
+            // engine uploaded and recorded is not fetched: keys are
+            // content-hashed and objects immutable, so the object under its
+            // key is that upload.
+            let recorded = try await store.syncText(SyncStateKey.uploadedKey)
             var holdsUploaded = false
-            for (key, name) in below where name.seqEnd == uploaded {
+            for (key, name) in listed where name.seqEnd == uploaded {
+                if key == recorded {
+                    holdsUploaded = true
+                    break
+                }
                 do {
                     _ = try Segment.validated(
                         try await remote.get(key), key: key, name: name, graph: store.graphID)
@@ -762,8 +766,12 @@ public actor SyncEngine {
                 }
             }
             if !holdsUploaded {
-                let remoteLast = below.filter { !skippedKeys.contains($0.0) }
-                    .map(\.1.seqEnd).max() ?? 0
+                // Listed in full only now, for the report.
+                let remoteLast = try await remote.listAll(prefix: layout.devicePrefix(device))
+                    .objects.filter { !skippedKeys.contains($0.key) }
+                    .compactMap { layout.parseSegmentKey($0.key) }
+                    .filter { $0.device == device && $0.seqEnd <= uploaded }
+                    .map(\.seqEnd).max() ?? 0
                 // Wherever the check runs (at start, or for discovery):
                 // uploading would leave a gap no device can fill.
                 let behind = SyncEngineError.remoteBehind(
@@ -773,7 +781,7 @@ public actor SyncEngine {
             }
         }
         if confirmed > uploaded {
-            try await store.markUploaded(device: device, through: confirmed)
+            try await store.markUploaded(device: device, through: confirmed, key: confirmedKey)
         } else if !isCopy {
             // The check passes only for the id the database still has.
             try await verifyIdentity(device)
@@ -881,8 +889,9 @@ public actor SyncEngine {
                 graph: store.graphID, device: device, seqStart: first.id.seq,
                 seqEnd: last.id.seq, operations: chunk.map(\.bytes))
             let encoded = segment.encoded()
-            try await remote.put(layout.segmentKey(segment, encoded: encoded), data: encoded)
-            try await store.markUploaded(device: device, through: last.id.seq)
+            let key = layout.segmentKey(segment, encoded: encoded)
+            try await remote.put(key, data: encoded)
+            try await store.markUploaded(device: device, through: last.id.seq, key: key)
             uploaded = last.id.seq
         }
     }

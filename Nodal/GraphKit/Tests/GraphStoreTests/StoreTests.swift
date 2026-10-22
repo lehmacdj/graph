@@ -185,7 +185,7 @@ extension GraphStore {
         #expect(try await store.count("op") == 2)
 
         // Uploaded operations are discarded locally.
-        try await store.markUploaded(device: store.deviceID, through: 1)
+        try await store.markUploaded(device: store.deviceID, through: 1, key: nil)
         #expect(try await store.count("op") == 1)
         #expect(try await store.uploadedSeq() == 1)
     }
