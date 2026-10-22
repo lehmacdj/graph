@@ -11,9 +11,15 @@
 #                                  about N edges (labels padded to B bytes,
 #                                  to make its seed operations large)
 #
+# Each run of `ge` may take $GRAPH_SYNC_E2E_GE_SECONDS seconds (by default 60,
+# and with --large one more for each 1000 edges).
+#
 # It builds `ge` with stack and `graph-syncd` with xcodebuild (into its own
-# derived data, $GRAPH_SYNC_E2E_DERIVED_DATA, by default under $TMPDIR),
-# unless $GE and $GRAPH_SYNCD name built executables. It needs to run outside
+# derived data, $GRAPH_SYNC_E2E_DERIVED_DATA, by default under $TMPDIR, which
+# runs share: a lock on <derived data>.lock keeps two from building into it
+# at once), unless $GE and $GRAPH_SYNCD name built executables. Concurrent
+# runs must not build `ge` at once either (stack deadlocks): run them under
+# one lock, or give them $GE. It needs to run outside
 # the Claude Code sandbox (stack, xcodebuild, flock, Darwin notifications).
 # Everything it writes is in a new directory under $TMPDIR, which it prints
 # and leaves for inspection; it never touches the real graph-syncd
@@ -32,6 +38,8 @@ while (($#)); do
     *) echo "usage: $0 [--large <edges> [--label-bytes <bytes>]]" >&2; exit 2 ;;
   esac
 done
+
+ge_seconds=${GRAPH_SYNC_E2E_GE_SECONDS:-$((60 + ${large_edges:-0} / 1000))}
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/graph-sync-e2e.XXXXXX")
 echo "working in $work"
@@ -121,7 +129,7 @@ fi
 if [[ -z ${GRAPH_SYNCD:-} ]]; then
   step "building graph-syncd"
   derived=${GRAPH_SYNC_E2E_DERIVED_DATA:-${TMPDIR:-/tmp}/graph-sync-e2e-derived-data}
-  xcodebuild -project "$repo/Nodal/Nodal.xcodeproj" -scheme graph-syncd \
+  lockf "$derived.lock" xcodebuild -project "$repo/Nodal/Nodal.xcodeproj" -scheme graph-syncd \
     -destination 'platform=macOS' -derivedDataPath "$derived" build \
     >"$work/xcodebuild.log" 2>&1 ||
     { tail -n 30 "$work/xcodebuild.log" >&2; fail "xcodebuild"; }
@@ -129,6 +137,10 @@ if [[ -z ${GRAPH_SYNCD:-} ]]; then
 fi
 [[ -x $GE ]] || fail "ge is not at $GE"
 [[ -x $GRAPH_SYNCD ]] || fail "graph-syncd is not at $GRAPH_SYNCD"
+# GHC links with -undefined dynamic_lookup: a C function that a package calls
+# but doesn't compile is a call to NULL at run time (blake3's NEON code was)
+unresolved=$(nm -m "$GE" | grep 'dynamically looked up' || true)
+[[ -z $unresolved ]] || fail "ge has symbols that nothing defines: $unresolved"
 
 mkdir -p "$work/logs" "$work/a" "$work/b" "$work/c"
 remote="file://$work/remote"
@@ -141,7 +153,7 @@ cd "$work"
 ge_on() {
   local device=$1
   shift
-  (cd "$work/$device" && with_timeout 60 "$GE" "$@" </dev/null)
+  (cd "$work/$device" && with_timeout "$ge_seconds" "$GE" "$@" </dev/null)
 }
 
 syncd() {
@@ -240,6 +252,24 @@ make_editor() {
   chmod +x "$work/$name"
 }
 
+# An editor for `vi` that replaces the data with the file's content
+copying_in() {
+  printf '#!/bin/sh\ncat %q > "$1"\n' "$2" >"$work/$1"
+  chmod +x "$work/$1"
+}
+
+# An editor for `vi` that copies the data to the file
+copying_out() {
+  printf '#!/bin/sh\ncat "$1" > %q\n' "$2" >"$work/$1"
+  chmod +x "$work/$1"
+}
+
+device_id() { meta "$1" "hex(value)" device_id; }
+
+# Whether the graph's device id is not the given one (for `eventually`,
+# which runs it again each time)
+device_id_is_not() { [[ "$(device_id "$2")" != "$1" ]]; }
+
 # ---------------------------------------------------------------- scenarios
 
 a="$work/a/g1"
@@ -275,7 +305,9 @@ start_daemon a
 start_daemon b
 wait_converged "the imported graph reaches B" "$a" "$b"
 wait_converged "the created graph reaches B" "$a2" "$b2"
-has_fact "$b" "edge|0daCJjMrQel8|tags|pbYxBO6fzBQV" || fail "simple.g's edges on B"
+# edges of simple.g, which only A has (B added the system nodes itself)
+has_fact "$b" "edge|000000000000|a|pbYxBO6fzBQV" || fail "simple.g's edges on B"
+has_fact "$b" "edge|000000000000|b|mc1M1cIr8iVb" || fail "simple.g's edges on B"
 facts "$b" | grep -c '^data|000000000000|' >/dev/null || fail "simple.g's data on B"
 facts "$b2" | grep -c '^edge|000000000000|p|' >/dev/null || fail "the second graph's edge on B"
 
@@ -312,6 +344,47 @@ foo_file="$b/blobs/${foo_hash:0:2}/$foo_hash"
 out=$(VISUAL=cat ge_on b g1 -e 'cd foo; vi' 2>&1) || fail "reading foo on B: $out"
 [[ $out == *"hello from A"* ]] || fail "foo's data on B: $out"
 [[ -e $foo_file ]] || fail "foo's blob is stored on B"
+
+step "data of realistic sizes, written by ge on one device and read on the other"
+mkdir -p "$work/data"
+# up to 5 MiB, through BLAKE3's tree and the service's uploads and downloads
+for size in 3000 200000 1500000 5242880; do
+  head -c "$size" /dev/urandom >"$work/data/$size"
+done
+for size in 3000 1500000; do
+  copying_in "in-$size" "$work/data/$size"
+  VISUAL="$work/in-$size" ge_on a g1 -e "mk big$size; cd big$size; vi" >>"$work/logs/ge.log"
+done
+for size in 200000 5242880; do
+  copying_in "in-$size" "$work/data/$size"
+  VISUAL="$work/in-$size" ge_on b g1 -e "mk big$size; cd big$size; vi" >>"$work/logs/ge.log"
+done
+wait_converged "the large data values" "$a" "$b"
+for size in 3000 1500000; do
+  copying_out "out-$size" "$work/data/$size.b"
+  VISUAL="$work/out-$size" ge_on b g1 -e "cd big$size; vi" >>"$work/logs/ge.log" 2>&1 ||
+    fail "reading big$size on B"
+  cmp -s "$work/data/$size" "$work/data/$size.b" || fail "big$size on B differs"
+done
+for size in 200000 5242880; do
+  copying_out "out-$size" "$work/data/$size.a"
+  VISUAL="$work/out-$size" ge_on a g1 -e "cd big$size; vi" >>"$work/logs/ge.log" 2>&1 ||
+    fail "reading big$size on A"
+  cmp -s "$work/data/$size" "$work/data/$size.a" || fail "big$size on A differs"
+done
+
+step "a damaged blob on B is downloaded again through B's graph-syncd"
+big_hash=$(facts "$b" | awk -F'|' -v n="$(facts "$b" |
+  awk -F'|' '$2 == "000000000000" && $3 == "big1500000" { print $4 }')" \
+  '$1 == "data" && $2 == n { print tolower($3) }')
+big_file="$b/blobs/${big_hash:0:2}/$big_hash"
+[[ -e $big_file ]] || fail "big1500000's blob is on B"
+printf damaged >"$big_file"
+rm -f "$work/data/1500000.b"
+VISUAL="$work/out-1500000" ge_on b g1 -e "cd big1500000; vi" >>"$work/logs/ge.log" 2>&1 ||
+  fail "reading the damaged big1500000 on B"
+cmp -s "$work/data/1500000" "$work/data/1500000.b" || fail "big1500000 was repaired on B"
+cmp -s "$work/data/1500000" "$big_file" || fail "the blob file was replaced on B"
 
 step "without B's graph-syncd, reading missing data fails at once"
 stop_daemon b
@@ -399,8 +472,9 @@ for edge in beforecopy fromcopy fromoriginal; do
   facts "$b" | grep -c "^edge|000000000000|$edge|" >/dev/null || fail "$edge reached B"
 done
 
-step "a copy that graph-syncd opens first takes a new identity too"
+step "a copy that graph-syncd opens first takes exactly one new identity"
 stop_daemon b
+b_device=$(device_id "$b")
 cp -R "$b" "$work/c/g1b"
 cb="$work/c/g1b"
 stop_daemon c
@@ -409,10 +483,41 @@ syncd c add-graph "$cb" --endpoint "$remote" --bucket bucket --prefix graphs \
 start_daemon c
 start_daemon b
 eventually 20 "graph-syncd gave the copy a new device id" \
-  test "$(meta "$b" "hex(value)" device_id)" != "$(meta "$cb" "hex(value)" device_id)"
+  device_id_is_not "$b_device" "$cb"
+cb_device=$(device_id "$cb")
 ge_on c g1b -e 'mk fromcopyofb' >>"$work/logs/ge.log"
 ge_on b g1 -e 'mk fromb2' >>"$work/logs/ge.log"
+[[ "$(device_id "$cb")" == "$cb_device" ]] || fail "ge gave the copy another device id"
+[[ "$(device_id "$b")" == "$b_device" ]] || fail "the original took a new device id"
 wait_converged "both copies of B" "$a" "$b" "$c" "$cb"
+[[ "$(device_id "$cb")" == "$cb_device" ]] || fail "the copy's device id changed again"
+# each device writes under one id: B's operations under B's, the copy's
+# under the copy's
+versions=$(sqlite3 -cmd '.timeout 5000' "$a/graph.sqlite3" \
+  "SELECT hex(device) FROM version_vector ORDER BY device")
+grep -qx "$b_device" <<<"$versions" || fail "B's device is in A's version vector"
+grep -qx "$cb_device" <<<"$versions" || fail "the copy's device is in A's version vector"
+
+step "graph-syncd's notice of a restored backup is shown by ge, until dismissed"
+stop_daemon b
+sqlite3 "$b/graph.sqlite3" ".backup '$work/b-backup.sqlite3'"
+ge_on b g1 -e 'mk afterbackup' >>"$work/logs/ge.log"
+start_daemon b
+wait_converged "the edit after the backup" "$a" "$b"
+stop_daemon b
+# restored into the same file, which keeps its inode and so its copy marker:
+# only the remote shows that it is a copy
+sqlite3 "$b/graph.sqlite3" ".restore '$work/b-backup.sqlite3'"
+start_daemon b
+eventually 20 "graph-syncd gave the restored database a new device id" \
+  device_id_is_not "$b_device" "$b"
+out=$(ge_on b g1 -e nid 2>&1) || fail "ge on the restored graph: $out"
+[[ $out == *"the sync service noted: copy detected: "*"(sync-notice)"* ]] ||
+  fail "ge shows the notice: $out"
+syncd b dismiss "$b" >>"$work/logs/add-graph.log" 2>&1 || fail "graph-syncd dismiss"
+out=$(ge_on b g1 -e nid 2>&1) || fail "ge after dismissing: $out"
+[[ $out != *"(sync-notice)"* ]] || fail "the notice is gone: $out"
+wait_converged "the restored graph" "$a" "$b" "$c" "$cb"
 
 step "final state"
 wait_converged "every device" "$a" "$b" "$c" "$cb"
