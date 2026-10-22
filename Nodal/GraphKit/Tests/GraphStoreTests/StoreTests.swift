@@ -638,6 +638,25 @@ extension GraphStore {
         }
     }
 
+    /// Another process's check whether an engine runs takes the engine
+    /// lock for an instant; an engine starting just then still starts.
+    @Test func aLockProbeDoesNotKeepAnEngineFromStarting() async throws {
+        let directory = temporaryGraphDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let probe = Mutex(try EngineLock.tryAcquire(graph: directory))
+        #expect(probe.withLock { $0 } != nil)
+        #expect(try EngineLock.isHeld(graph: directory))
+        Thread.detachNewThread {
+            usleep(2000)
+            probe.withLock { $0 = nil }  // the probe releases the lock
+        }
+        let engine = try EngineLock.tryAcquire(graph: directory)
+        #expect(engine != nil)
+        // A lock that stays held is still reported as held.
+        #expect(try EngineLock.tryAcquire(graph: directory) == nil)
+        withExtendedLifetime(engine) {}
+    }
+
     @Test func fetchWithoutEngineFailsAtOnce() async throws {
         let store = try await makeDevices(1)[0]
         await #expect(throws: GraphStoreError.syncEngineNotRunning) {
