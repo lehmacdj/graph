@@ -1072,7 +1072,8 @@ public actor SyncEngine {
     /// downloads unless they are running. A want with a recorded error is
     /// retried with backoff (30 s doubling to an hour), or at once when a
     /// client wants it again (which clears the error). Wants that clients
-    /// wait on (unpinned) come first, the newest first, then pinned ones.
+    /// may wait on (bit 4, pinned or not) come first, the newest first, then
+    /// the other pinned ones, the oldest first.
     private func scheduleBlobDownloads(_ now: ContinuousClock.Instant) async {
         let missing: [BlobWant]
         do {
@@ -1087,8 +1088,8 @@ public actor SyncEngine {
             !blobsInFlight.contains(want.hash)
                 && (want.error == nil || (blobRetryAt[want.hash].map { now >= $0 } ?? true))
         }.sorted { a, b in
-            if a.pinned != b.pinned { return !a.pinned }
-            return a.pinned ? a.wantedAt < b.wantedAt : a.wantedAt > b.wantedAt
+            if a.wanted != b.wanted { return a.wanted }
+            return a.wanted ? a.wantedAt > b.wantedAt : a.wantedAt < b.wantedAt
         }
         if blobDownloads == nil, !blobQueue.isEmpty, !stopping {
             blobDownloads = Task { await self.downloadQueuedBlobs() }

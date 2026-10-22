@@ -783,6 +783,24 @@ extension GraphStore {
         #expect(try await store.blobWant(BlobHash(of: Data("b".utf8))) == nil)
     }
 
+    /// Whether a want is a client's (which the engine serves first) and
+    /// whether it is pinned, from the bits of `pinned`: a row without
+    /// reasons is a client's, as older writers recorded one.
+    @Test func wantsReadTheirReasons() async throws {
+        let store = try await makeDevices(1)[0]
+        let cases: [(bits: Int, pinned: Bool, wanted: Bool)] = [
+            (0, false, true), (4, false, true), (1, true, false), (2, true, false),
+            (5, true, true), (6, true, true),
+        ]
+        for (i, c) in cases.enumerated() {
+            let hash = BlobHash(of: Data([UInt8(i)]))
+            try await store.sql(
+                "INSERT INTO blob_want VALUES (x'\(hash.hex)', 0, \(c.bits), NULL, NULL, 0)")
+            let want = try #require(try await store.blobWant(hash))
+            #expect(want.pinned == c.pinned && want.wanted == c.wanted, "\(c.bits)")
+        }
+    }
+
     /// Unpinning, or turning the rule "all" off, keeps a want that a client
     /// waits for: a client's want is recorded as one (bit 4) until the blob
     /// is stored.

@@ -1200,6 +1200,43 @@ final class BlobGate: Sendable {
         await b.engine.blobDownloadsFinished()
         #expect(gate.started.withLock { $0 } == ["p0", "u2", "u1", "p1", "p2", "p3"].map(key))
     }
+
+    /// A client's want of a pinned blob (bit 4 set on a pinned row) is
+    /// served before the rest of a pin-all backlog: the client waits for
+    /// it.
+    @Test func aWaitedForPinnedBlobComesBeforeThePinBacklog() async throws {
+        let remote = HookedObjectStore()
+        let gate = BlobGate()
+        remote.beforeGet.withLock { $0 = gate.hook }
+        let a = try await makeDevices(1, remote: remote.inner)[0]
+        let names = (0..<6).map { "p\($0)" }
+        for name in names { try await a.store.setData(Data(name.utf8), for: nid(name)) }
+        try await a.engine.flush()
+        let time = ManualTime()
+        var policy = SyncPolicy()
+        policy.maxConcurrentBlobDownloads = 1
+        let b = try await device(a.store.graphID, remote, time: time, policy: policy)
+        await b.engine.runDueWork()
+        func key(_ name: String) -> String {
+            b.engine.layout.blobKey(BlobHash(of: Data(name.utf8)))
+        }
+        try await b.store.setPinAll(true)
+        await b.engine.runDueWork()  // one download starts and hangs
+        for _ in 0..<2000 where gate.started.withLock({ $0.isEmpty }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let first = try #require(gate.started.withLock { $0.first })
+        let waited = try #require(names.last { key($0) != first })
+        time.advance(by: 1)
+        try await b.store.want(BlobHash(of: Data(waited.utf8)))
+        await b.engine.runDueWork()
+        gate.open()
+        await b.engine.blobDownloadsFinished()
+        let started = gate.started.withLock { $0 }
+        #expect(started.count == names.count)
+        #expect(started.dropFirst().first == key(waited))
+        #expect(try await b.store.blobWant(BlobHash(of: Data(waited.utf8)))?.pinned == true)
+    }
 }
 
 @Suite struct EngineMaintenanceTests {

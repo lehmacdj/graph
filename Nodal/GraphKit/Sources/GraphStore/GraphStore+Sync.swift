@@ -42,6 +42,9 @@ public struct BlobWant: Sendable, Equatable {
     public var wantedAt: UInt64
     /// Whether it is pinned (kept downloaded for offline use).
     public var pinned: Bool
+    /// Whether a client asked for it and may be waiting for it (bit 4, or a
+    /// row without reasons, as older writers recorded a client's want).
+    public var wanted: Bool
     /// When a pinned blob was stored (ms since the Unix epoch).
     public var presentAt: UInt64?
     public var error: String?
@@ -558,10 +561,12 @@ extension GraphStore {
     }
 
     private func blobWant(_ row: SQLRow) -> BlobWant {
-        BlobWant(
+        let reasons = row.int(2)
+        return BlobWant(
             hash: BlobHash(uncheckedBytes: row.blob(0)), wantedAt: row.uint(1),
-            pinned: row.int(2) & PinReason.pins != 0, presentAt: row[3].uint64, error: row[4].text,
-            attempts: Int(row.int(5)))
+            pinned: reasons & PinReason.pins != 0,
+            wanted: reasons & PinReason.wanted != 0 || reasons & PinReason.pins == 0,
+            presentAt: row[3].uint64, error: row[4].text, attempts: Int(row.int(5)))
     }
 
     /// The blob's file, fetching it through the sync engine if it is not
