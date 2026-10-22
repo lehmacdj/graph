@@ -16,6 +16,11 @@ They are here, next to the shared vectors, because both implementations' tests l
 
 `ge` can't upload, receive or pin, so where a scenario needs that, the script does with `sqlite3` what the engine or the app does (as the CLI's own tests do): it records the upload and deletes the uploaded rows, writes the pins as GraphKit's `setPinAll` and `want(pinned:)` do, moves blob files away (as if they were evicted), and holds the engine lock while `ge` waits for a blob.
 
+`graphkit/`, written by GraphKit (with `generate-graphkit.sh`) and opened by the CLI's tests (`cli/src/DAL/SQLite/FixturesSpec.hs`):
+
+- `synced`: the database of a device A whose engine synced with four other devices through an in-memory remote, with a manual clock. It applied B's edges (the two `café`s), data (one value set by B and later by A, which wins; one node deleted with its data) and a blob that the remote lost after B uploaded it; D's operation, deferred for clock drift (two minutes ahead) and applied once real time caught up; and E's segment, written by hand: an operation with an action kind that version 1 doesn't know (kept in `op` as decoded in part, its known action applied), an invalid one (applied as nothing, counted in `invalid_ops`, with a notice), one of format version 2 and one behind it (both deferred). C's operation, an hour ahead, stays deferred. A uploaded its first operations (`uploaded_seq`, `cut_seq`, `uploaded_key`) and has three more to upload, measured a clock offset of 45 seconds, keeps every blob downloaded (`pin_all`), pinned one singly, and failed to download the lost blob, which a client wants.
+- `new-identity`: a copy of `synced` after GraphKit took a new identity in it (opening the copy).
+
 ## Using them
 
 A test copies a fixture before it opens it: opening writes (the WAL, the copy marker), and the fixture must stay as it is. The copy's `graph.sqlite3` has another inode than the one the fixture's copy marker records, so the copy is a copy, and takes a new identity before it writes. A test that wants the original rewrites the marker to this machine's and the copy's first (`Fixtures.original` in GraphKit).
@@ -28,8 +33,9 @@ Regenerate the fixtures of a side when its format or its writer changes (then ru
 
 ```
 docs/storage-sync-vectors/fixtures/generate-ge.sh
+docs/storage-sync-vectors/fixtures/generate-graphkit.sh
 ```
 
-It builds `ge` with stack unless `$GE` names a built one (concurrent stack builds deadlock, so run it under the lock other builds take, or give it `$GE`), and needs `sqlite3`, `lockf` and `notifyutil` (macOS); it runs outside the Claude Code sandbox. It works in a new directory under `$TMPDIR`, which it prints, and moves the previous fixtures there.
+`generate-ge.sh` builds `ge` with stack unless `$GE` names a built one (concurrent stack builds deadlock, so run it under the lock other builds take, or give it `$GE`), and needs `sqlite3`, `lockf` and `notifyutil` (macOS). Both run outside the Claude Code sandbox. `generate-graphkit.sh` runs the Swift test suite `GraphKitFixtureGeneration` (`Nodal/GraphKit/Tests/GraphSyncTests/GraphKitFixtureGeneration.swift`, skipped unless `GRAPHKIT_FIXTURES_OUT` names where to write), building with SwiftPM into `$GRAPHKIT_FIXTURES_BUILD` (by default under `$TMPDIR`). Both work in a new directory under `$TMPDIR`, which they print, and move the previous fixtures there.
 
 Each database is written as one file (`VACUUM INTO`, so no `-wal` or `-shm`), in rollback mode with pages of 512 bytes (`common.sh`), which keeps a fixture near 20 KB; both implementations switch it to WAL when they open it. The rows, the schema and `user_version` are as the program wrote them. Don't edit the fixtures by hand; change the scripts.

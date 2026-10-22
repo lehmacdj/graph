@@ -93,7 +93,8 @@ ge synced -e 'rmnf gone'
 ge --new --sqlite --enable-sync uploaded -e 'mk a/b'
 ge uploaded -e 'text note hello from ge'
 ge uploaded -e 'mk c'
-# the engine uploaded them, and deletes their rows but the last's
+# what the engine records once it uploaded them: uploaded_seq and cut_seq,
+# their rows deleted from op but the last one's, kept as decoded in part
 uploaded_seq=$(sql uploaded "SELECT value - 1 FROM meta WHERE key = 'next_seq'")
 sql uploaded "
   INSERT INTO sync_state (key, value) VALUES ('uploaded_seq', $uploaded_seq);

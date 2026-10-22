@@ -32,6 +32,8 @@ Inside the Claude Code sandbox, SwiftPM's build fails with "Operation not permit
 
 The tests include the shared cross-language vectors in `docs/storage-sync-vectors/` (loaded from the repository by path), the official BLAKE3 vectors, the AWS SigV4 test suite, and randomized convergence tests of the merge semantics at the store level and through the sync engine.
 
+`GeFixtureTests` open databases that `ge` wrote (`docs/storage-sync-vectors/fixtures/ge`): the schema, the version vector, its operations (which GraphKit encodes to the same bytes, its engine uploads as they are and another device applies to the same rows), data and wants, and a new identity taken in a copy, which must give what `ge` gave. `GraphKitFixtureGeneration` writes the fixtures that the CLI's tests open in turn; it runs only under `docs/storage-sync-vectors/fixtures/generate-graphkit.sh`. See that directory's README.
+
 The end-to-end test of `graph-syncd` is in `Nodal.xcodeproj` (target `graph-syncdTests`): it runs the built executable as two "devices" sharing a `file:` bucket and checks that edits and blobs cross in both directions, that SIGTERM flushes and stops it, and that a second instance waits for the engine lock. Run it with `xcodebuild -project ../Nodal.xcodeproj -scheme graph-syncd -destination 'platform=macOS' test` (outside the sandbox).
 
 `scripts/sync-e2e.sh` (in the repository root) tests GraphKit together with the CLI: graphs that `ge` creates, imports and edits, synced by two `graph-syncd` processes through a `file:` bucket, including blob downloads that `ge` asks for, concurrent edits, copied graph directories, and (`--large N`) the time it takes to switch and sync a large graph.

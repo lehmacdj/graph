@@ -47,6 +47,7 @@ library
       DAL.SQLite.CBOR
       DAL.SQLite.ChangeNotification
       DAL.SQLite.Database
+      DAL.SQLite.FixturesSpec
       DAL.SQLite.Import
       DAL.SQLite.Operation
       DAL.SQLite.OperationSpec
