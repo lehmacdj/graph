@@ -80,6 +80,9 @@ public enum SyncEngineError: Error, Equatable, CustomStringConvertible, Localize
     /// A blob referenced by an operation to upload is neither on this device
     /// (intact) nor in object storage. The operations are uploaded anyway.
     case blobUnavailable(BlobHash)
+    /// The same with the blob's file on this device damaged (its content
+    /// does not match its name).
+    case blobDamaged(BlobHash)
     /// An own operation is not valid; it is not uploaded, and uploads stop
     /// until it is fixed.
     case invalidOwnOperation(seq: UInt64, reason: String)
@@ -103,6 +106,10 @@ public enum SyncEngineError: Error, Equatable, CustomStringConvertible, Localize
             "The data \(hash.hex) is referenced by an operation to upload but is neither on "
                 + "this device nor in object storage: it was lost before it was uploaded; "
                 + "the operations are uploaded without it"
+        case .blobDamaged(let hash):
+            "The data \(hash.hex) is damaged on this device (its content does not match its "
+                + "name) and object storage does not have it, so it can't be uploaded; the "
+                + "operations that refer to it are uploaded without it"
         case .invalidOwnOperation(let seq, let reason):
             "This device's operation \(seq) is invalid, so it is not uploaded and uploads "
                 + "stop until it is fixed: \(reason)"
@@ -833,8 +840,11 @@ public actor SyncEngine {
             let content: Data
             do {
                 content = try store.blobs.read(hash, verify: true)
-            } catch .blobNotFound, .blobHashMismatch {
+            } catch .blobNotFound {
                 await notice(.dataLost, SyncEngineError.blobUnavailable(hash))
+                return
+            } catch .blobHashMismatch {
+                await notice(.dataLost, SyncEngineError.blobDamaged(hash))
                 return
             }
             try await remote.put(key, data: content)

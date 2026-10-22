@@ -548,6 +548,26 @@ import Testing
         #expect(try await b2.blobWant(hash)?.pinned == true)
     }
 
+    /// A blob damaged on this device when a join uploads the blobs the new
+    /// remote lacks is reported as damaged, not as never stored.
+    @Test func aJoinReportsADamagedBlobAsDamaged() async throws {
+        let b = try await makeDevices(1, remote: InMemoryObjectStore())[0]
+        try await b.store.setData(Data("b data".utf8), for: nid("n"))
+        try await b.engine.flush()
+        await b.engine.stop()
+        let hash = BlobHash(of: Data("b data".utf8))
+        try Data("bad".utf8).write(to: b.store.blobs.url(for: hash))
+
+        try await GraphStore.joinReseeded(at: b.store.directory, graphID: GraphID.random())
+        let b2 = try await GraphStore.open(at: b.store.directory)
+        await (try engine(b2, InMemoryObjectStore())).runDueWork()
+        #expect(try await b2.maintenance() == nil)
+        let notices = try await b2.notices().filter { $0.contains(hash.hex) }
+        #expect(notices.count == 1)
+        #expect(notices.first?.contains("damaged") == true)
+        #expect(notices.first?.contains("neither on this device") == false)
+    }
+
     /// A join interrupted after merging (step 4) and before the blobs are
     /// uploaded resumes at step 5: it uploads them and clears the
     /// maintenance, without merging again.

@@ -850,6 +850,8 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(notices.count == 1)
         #expect(notices.first?.contains(ref.hash.hex) == true)
         #expect(notices.first?.hasPrefix("data lost before upload: ") == true)
+        #expect(notices.first?.contains("damaged") == true)
+        #expect(notices.first?.contains("neither on this device") == false)
     }
 
     @Test func damagedBlobsAreDownloadedAgain() async throws {
