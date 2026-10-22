@@ -1296,16 +1296,25 @@ final class OfflineObjectStore: ObjectStore {
             store: store, remote: remote, prefix: "p"))
         try await store.insertEdge(edge("a", "l", "b"))
         await a.stop()  // flushes and releases the lock
-        #expect(await remote.segmentKeys().count == 1)
+        let segments = await remote.segmentKeys()
+        #expect(segments.count == 1)
+        // Another engine, syncing with another remote that has what was
+        // uploaded (so that it syncs, rather than stop for a lost remote).
+        let other = InMemoryObjectStore()
+        for key in segments { try await other.put(key, data: try #require(await remote.object(key))) }
         let b = try #require(try await SyncEngine.startIfLockAvailable(
-            store: store, remote: InMemoryObjectStore(), prefix: "p"))
+            store: store, remote: other, prefix: "p"))
         try await store.insertEdge(edge("b", "l", "c"))
         let requests = await remote.requestCounts
         await #expect(throws: SyncEngineError.stopped) { try await a.flush() }
         await a.runDueWork()
         await #expect(throws: SyncEngineError.stopped) { try await a.rebuild() }
         #expect(await remote.requestCounts == requests)
-        #expect(try await store.uploadedSeq() == 1)
+        try await b.flush()
+        #expect(try await b.status().stopped == nil)
+        #expect(try await store.uploadedSeq() == 2)
+        #expect(await other.segmentKeys().count == 2)
+        #expect(await remote.requestCounts == requests)
         await b.stop()
     }
 
