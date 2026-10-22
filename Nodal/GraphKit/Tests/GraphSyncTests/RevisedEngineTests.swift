@@ -584,6 +584,20 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await a.store.uploadedSeq() == 2)
         #expect(await remote.count(.get) == 1)
         #expect(try await a.store.syncText(SyncStateKey.lastError) == nil)
+
+        // The engine restarts against a remote that lost this device's
+        // segments and holds only the junk above uploaded_seq: the junk
+        // does not hide that the remote is behind.
+        await a.engine.simulateExit()
+        let lost = InMemoryObjectStore()
+        try await lost.put(junk, data: Data("not a segment".utf8))
+        let restarted = try engine(a.store, lost)
+        try await a.store.addNode(nid("c"))
+        await #expect(throws: SyncEngineError.remoteBehind(remoteLastSeq: 0, uploadedSeq: 2)) {
+            try await restarted.flush()
+        }
+        #expect(await lost.segmentKeys() == [junk])
+        #expect(try await restarted.status().stopped != nil)
     }
 
     @Test func aRemoteThatLostOperationsStopsSyncing() async throws {

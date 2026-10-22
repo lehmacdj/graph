@@ -651,18 +651,9 @@ public actor SyncEngine {
         ).objects.compactMap { object in
             layout.parseSegmentKey(object.key).map { (object.key, $0) }
         }.filter { $0.1.device == device && !skippedKeys.contains($0.0) }
-        if above.isEmpty {
-            guard uploaded > 0 else { return }
-            let all = try await remote.listAll(prefix: layout.devicePrefix(device)).objects
-                .compactMap { layout.parseSegmentKey($0.key) }
-            let remoteLast = all.map(\.seqEnd).max() ?? 0
-            if remoteLast < uploaded {
-                throw SyncEngineError.remoteBehind(remoteLastSeq: remoteLast, uploadedSeq: uploaded)
-            }
-            return
-        }
         var confirmed = uploaded
         var isCopy = false
+        var validAbove = false
         segments: for (key, name) in above {
             let segment: Segment
             do {
@@ -675,6 +666,7 @@ public actor SyncEngine {
                 await notice(.invalidSegment, InvalidOwnSegment(key: key, error: error))
                 continue
             }
+            validAbove = true
             for (i, bytes) in segment.operations.enumerated() {
                 let seq = segment.seqStart + UInt64(i)
                 guard seq > confirmed else { continue }
@@ -684,6 +676,16 @@ public actor SyncEngine {
                     break segments
                 }
                 confirmed = seq
+            }
+        }
+        if !validAbove, uploaded > 0 {
+            // Judged on valid segments only: junk cannot hide a lost remote.
+            let all = try await remote.listAll(prefix: layout.devicePrefix(device)).objects
+                .filter { !skippedKeys.contains($0.key) }
+                .compactMap { layout.parseSegmentKey($0.key) }
+            let remoteLast = all.map(\.seqEnd).max() ?? 0
+            if remoteLast < uploaded {
+                throw SyncEngineError.remoteBehind(remoteLastSeq: remoteLast, uploadedSeq: uploaded)
             }
         }
         if confirmed > uploaded {
