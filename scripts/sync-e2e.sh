@@ -266,6 +266,30 @@ copying_out() {
 
 device_id() { meta "$1" "hex(value)" device_id; }
 
+# The want of a blob (given as lowercase hex): its pinned bits, and whether
+# the engine recorded the blob present, as `pinned|present`; nothing without
+# a want
+want_of() {
+  sqlite3 -cmd '.timeout 5000' "$1/graph.sqlite3" \
+    "SELECT pinned || '|' || (present_at IS NOT NULL) FROM blob_want WHERE hash = X'$2'"
+}
+
+want_is() { [[ "$(want_of "$1" "$2")" == "$3" ]]; }
+
+# Pauses the service of a device (it keeps the engine lock, so that it
+# still counts as running), not in the middle of a write to the graph
+pause_daemon() {
+  local var="daemon_$1" dir=$2 i
+  for ((i = 0; i < 50; i++)); do
+    kill -STOP "${!var}"
+    sqlite3 -cmd '.timeout 0' "$dir/graph.sqlite3" "BEGIN IMMEDIATE; ROLLBACK" \
+      >/dev/null 2>&1 && return 0
+    kill -CONT "${!var}"
+    sleep 0.1
+  done
+  fail "the service of $1 kept writing the graph"
+}
+
 # Whether the graph's device id is not the given one (for `eventually`,
 # which runs it again each time)
 device_id_is_not() { [[ "$(device_id "$2")" != "$1" ]]; }
@@ -344,6 +368,29 @@ foo_file="$b/blobs/${foo_hash:0:2}/$foo_hash"
 out=$(VISUAL=cat ge_on b g1 -e 'cd foo; vi' 2>&1) || fail "reading foo on B: $out"
 [[ $out == *"hello from A"* ]] || fail "foo's data on B: $out"
 [[ -e $foo_file ]] || fail "foo's blob is stored on B"
+# ge's want, a client's (bit 4 of pinned), is gone once the blob is stored
+eventually 10 "foo's want is gone on B" want_is "$b" "$foo_hash" ""
+
+step "a pinned blob that ge reads on B: wanted by ge too, then only pinned"
+ge_on a g1 -e 'text kept pinned on B' >>"$work/logs/ge.log"
+wait_converged "kept reaches B" "$a" "$b"
+kept=$(facts "$b" | awk -F'|' '$2 == "000000000000" && $3 == "kept" { print $4 }')
+kept_hash=$(facts "$b" | awk -F'|' -v n="$kept" '$1 == "data" && $2 == n { print tolower($3) }')
+[[ -n $kept_hash ]] || fail "kept has data on B"
+[[ ! -e "$b/blobs/${kept_hash:0:2}/$kept_hash" ]] || fail "kept's blob was on B before it was wanted"
+# while B's service is paused, the blob is pinned singly (1), as the app
+# pins it, and ge asks for it (4) and waits
+pause_daemon b "$b"
+sqlite3 -cmd '.timeout 5000' "$b/graph.sqlite3" \
+  "INSERT INTO blob_want (hash, wanted_at, pinned, error, attempts) VALUES (X'$kept_hash', 0, 1, NULL, 0)"
+(VISUAL=cat ge_on b g1 -e 'cd kept; vi' >"$work/logs/kept.out" 2>&1) &
+reader=$!
+children+=("$reader")
+eventually 10 "ge wants kept's blob as a client on B" want_is "$b" "$kept_hash" "5|0"
+kill -CONT "$daemon_b"
+wait "$reader" || fail "reading kept on B: $(cat "$work/logs/kept.out")"
+grep -q "pinned on B" "$work/logs/kept.out" || fail "kept's data on B: $(cat "$work/logs/kept.out")"
+eventually 10 "kept's want keeps only its pin on B" want_is "$b" "$kept_hash" "1|1"
 
 step "data of realistic sizes, written by ge on one device and read on the other"
 mkdir -p "$work/data"
