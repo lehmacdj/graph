@@ -80,8 +80,13 @@ Notes: deferral is receiver policy, not format, so it could change later without
 
 **4.4 Times stored in the graph. Decided for now:** keep the date tree (creation times as edges under the timestamps system node) as the source of truth, and fix its performance with indexed queries. Eventually timestamps should get special handling: materialized explicitly in a typed, indexed table rather than found by matching weakly typed labels on shared nodes. That table is a materialized representation, so it can be added or changed later.
 - Built from the date tree: it can be rebuilt from local state at any time, cheaply.
-- Built from op timestamps (the HLC of a fact's earliest add): local edge and node rows don't record that HLC today, and adding it later requires a rebuild from the full history. *Recommendation: add an HLC column to edge and node rows now, before real databases exist; it is a local schema change, not a format change.*
-- **Open, decide before migrating real data:** seed operations (switching to synced, re-seeding, joining) re-add every fact stamped with the time of the seed, so op timestamps lose the original creation times of an imported graph. An optional "originally created at" field on add actions in seed ops would keep them. It is allowed later as an ignorable field, but any seed written before it exists loses those times for good. This matters only if the date tree is ever to be retired.
+- Built from op timestamps (the HLC of a fact's earliest add): local edge and node rows don't record that HLC today, and adding it later requires a rebuild from the full history. Edge and node rows get a column for this (below); it is a local schema change, not a format change.
+- **Decided 2026-10-22: seed operations carry original creation times.** Design to settle with the format changes:
+  - Every edge and node row records the timestamp of the add that created it, in local mode too (stamped from the local clock).
+  - Add actions get an optional "originally created at" field: the original add's timestamp. Seed operations always set it; ordinary adds leave it out.
+  - Applying an add records the field if it is present, and otherwise the operation's own timestamp. So a fact keeps its creation time through switching to synced, re-seeding and joining.
+  - The field is information about the fact, not the operation's clock, so consistent time cuts of operations are unaffected.
+  - For a graph imported from node files, node rows take their creation time from the date tree. Node files record no edge times, so edges take the import time unless a better source is found.
 
 ## Batch 5: devices (open)
 
