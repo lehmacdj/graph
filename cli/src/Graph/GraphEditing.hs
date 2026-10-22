@@ -6,6 +6,7 @@ module Graph.GraphEditing
   ( GraphEditing,
     HasGraph,
     deletingDataWithNodes,
+    copyingDataToNodesThatAreThere,
   )
 where
 
@@ -37,3 +38,19 @@ deletingDataWithNodes = interpose @GraphMetadataEditing \_ -> \case
   InsertEdge e -> insertEdge e
   DeleteEdge e -> deleteEdge e
   ListNodes -> listNodes @Text
+
+-- | Copy data only to a node that is there ('CopyRawData'), for a store of
+-- data that doesn't know which nodes are (the files of nodes' data)
+copyingDataToNodesThatAreThere ::
+  (Members GraphEditing r) =>
+  Eff r a ->
+  Eff r a
+copyingDataToNodesThatAreThere = interpose @GraphDataEditing \_ -> \case
+  CopyRawData source target ->
+    whenM (isJust <$> getNodeMetadata @Text target) (copyRawData source target)
+  GetRawData nid -> getRawData nid
+  WriteRawData nid d -> writeRawData nid d
+  DeleteRawData nid -> deleteRawData nid
+  GetRawDataSize nid -> getRawDataSize nid
+  EditingDataOutside nid -> editingDataOutside nid
+  PendingDataChanges -> pendingDataChanges

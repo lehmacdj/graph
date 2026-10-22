@@ -24,7 +24,7 @@ data GraphDataEditing :: Effect where
   GetRawDataSize :: NID -> GraphDataEditing m (Maybe Int)
   -- | Make the data of the second node the first one's (none if it has
   -- none), without reading it where the store refers to it (by its hash, in
-  -- a SQLite graph)
+  -- a SQLite graph). A node that isn't there gets nothing, in every store.
   CopyRawData :: NID -> NID -> GraphDataEditing m ()
   -- | The data of the node is about to be changed by something that doesn't
   -- go through this effect: the editor of @vi@, which works on the file.

@@ -61,8 +61,10 @@ runGraphEditingSQLite g access action = do
               DeleteRawData nid -> db (Store.setNodeData tx nid Nothing)
               GetRawDataSize nid ->
                 db (fmap (fromIntegral . snd) <$> Store.storedData tx nid)
+              -- only to a node that is there, as in every store
               CopyRawData source target ->
-                db (Store.storedData tx source >>= Store.setStoredData tx target)
+                db . whenM (Store.nodeExists tx target) $
+                  Store.storedData tx source >>= Store.setStoredData tx target
               -- vi edits a copy of the data, which it then sets
               -- through this effect
               EditingDataOutside _ -> pure ()

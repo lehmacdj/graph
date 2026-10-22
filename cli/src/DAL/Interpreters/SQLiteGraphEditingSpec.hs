@@ -89,7 +89,14 @@ data Step
     Write Int ByteString
   | -- | of a node that is there
     DeleteData Int
+  | -- | from a node to another, which need not be there
+    Copy Int Int
   | Read Int
+  | ReadSize Int
+  deriving stock (Eq, Show)
+
+-- | What a step read
+data Seen = SeenNode (Maybe (Node Text ())) | SeenSize (Maybe Int)
   deriving stock (Eq, Show)
 
 genStep :: Gen Step
@@ -101,14 +108,16 @@ genStep =
       (3, Remove <$> nodeNumber <*> label <*> nodeNumber),
       (2, Write <$> nodeNumber <*> elements ["", "x", "hello", "\0\255"]),
       (1, DeleteData <$> nodeNumber),
-      (2, Read <$> nodeNumber)
+      (2, Copy <$> nodeNumber <*> nodeNumber),
+      (2, Read <$> nodeNumber),
+      (1, ReadSize <$> nodeNumber)
     ]
   where
     nodeNumber = choose (0, 5)
     label = elements ["a", "b", "a b"]
 
 -- | Run a step; what it read
-runStep :: (Members [GraphMetadataEditing, GraphDataEditing] es) => Step -> Eff es [Maybe (Node Text ())]
+runStep :: (Members [GraphMetadataEditing, GraphDataEditing] es) => Step -> Eff es [Seen]
 runStep = \case
   Touch n -> touchNode @Text (smallNID n) $> []
   Delete n -> deleteNode @Text (smallNID n) $> []
@@ -116,7 +125,9 @@ runStep = \case
   Remove a l b -> deleteEdge (Edge (smallNID a) l (smallNID b)) $> []
   Write n d -> ifThere n (writeRawData (smallNID n) d) $> []
   DeleteData n -> ifThere n (deleteRawData (smallNID n)) $> []
-  Read n -> pure <$> getNodeMetadata @Text (smallNID n)
+  Copy a b -> copyRawData (smallNID a) (smallNID b) $> []
+  Read n -> pure . SeenNode <$> getNodeMetadata @Text (smallNID n)
+  ReadSize n -> pure . SeenSize <$> getRawDataSize (smallNID n)
   where
     ifThere n = whenM (isJust <$> getNodeMetadata @Text (smallNID n))
 
@@ -148,7 +159,7 @@ metadataOfGraphWithData = interpret \env -> \case
           g.nodeMap
 
 -- | The steps run in memory: what they read, and the graph that they leave
-inMemory :: [Step] -> ([[Maybe (Node Text ())]], GraphState)
+inMemory :: [Step] -> ([[Seen]], GraphState)
 inMemory steps =
   runPureEff
     . evalStateLocal (insertNode (emptyNode nilNID) emptyGraph :: Graph Text (Maybe ByteString))
@@ -157,7 +168,7 @@ inMemory steps =
     . runInMemoryGraphMetadataEditing @Text
     $ inject run'
   where
-    run' :: Eff '[GraphMetadataEditing, GraphDataEditing] ([[Maybe (Node Text ())]], GraphState)
+    run' :: Eff '[GraphMetadataEditing, GraphDataEditing] ([[Seen]], GraphState)
     run' = (,) <$> traverse runStep steps <*> graphState
 
 test_againstInMemory :: TestTree

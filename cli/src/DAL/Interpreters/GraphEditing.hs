@@ -42,3 +42,4 @@ runGraphEditingTransactionally =
     . runGraphMetadataEditingTransactionally
       (not . null <$> pendingDataChanges)
     . deletingDataWithNodes
+    . copyingDataToNodesThatAreThere
