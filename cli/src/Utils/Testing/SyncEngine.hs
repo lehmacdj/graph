@@ -83,8 +83,9 @@ servingBlobs dir answers action =
             present <- isJust <$> readBlob dir digest
             -- a want with a reason to keep the blob (pinned singly, 1,
             -- or by the rule "all", 2) stays, without the client's (4);
-            -- recorded before the blob is stored, so that a client that
-            -- finds the blob finds the want as the engine leaves it
+            -- recorded after the blob is stored, as GraphKit's engine
+            -- does, so that a client may find the blob before the want
+            -- is as the engine leaves it
             now <- floor . (* 1000) <$> getPOSIXTime
             let recordStored = do
                   execute
@@ -100,8 +101,8 @@ servingBlobs dir answers action =
               then recordStored >> postChange
               else for_ (lookup digest answers) \case
                 Right content -> do
-                  recordStored
                   _ <- writeBlob dir digest content
+                  recordStored
                   postChange
                 Left e -> do
                   execute

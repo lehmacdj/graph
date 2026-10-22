@@ -27,6 +27,7 @@ import Effectful.State.Dynamic
 import Error.Missing
 import Error.UserError
 import Error.Warn (ignoreWarnings)
+import GHC.Clock (getMonotonicTimeNSec)
 import Graph.FreshNID
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
@@ -93,6 +94,24 @@ setSyncState g key value =
     g.connection
     "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)"
     [SQLText key, value]
+
+-- | That the query comes to give these rows within 10 seconds: what the
+-- sync engine records once it has stored a blob, which it does after it
+-- stores it (as GraphKit's does), so that a client that has found the blob
+-- may read the row before. The engine announces it with the change
+-- notification, which this waits for.
+settlesTo :: SQLiteGraph -> Text -> [[SQLData]] -> IO ()
+settlesTo g sql expected = withChangeNotifications \waitForChange -> do
+  deadline <- (+ 10000000000) <$> getMonotonicTimeNSec
+  let checking = do
+        rows <- query g.connection sql []
+        now <- getMonotonicTimeNSec
+        if rows == expected || now >= deadline
+          then rows `shouldBe` expected
+          else do
+            waitForChange (fromIntegral ((deadline - now) `div` 1000))
+            checking
+  checking
 
 spec_enableSync :: Spec
 spec_enableSync = do
@@ -692,9 +711,9 @@ spec_fetchBlob = do
         -- what the transaction did before it read the data is done once
         runOnSQLite g (insertEdge @Text (Edge n2 "x" n3) >> getRawData n1)
           `shouldReturn` Just "remote"
+        settlesTo g "SELECT count(*) FROM blob_want" [[SQLInteger 0]]
       ops <- operations g
       length ops `shouldBe` length before + 1
-      query g.connection "SELECT count(*) FROM blob_want" [] `shouldReturn` [[SQLInteger 0]]
   it "wants a pinned blob as a client, which leaves the pin once it is stored" $
     withMissingBlob \g -> do
       -- pinned singly (1), as the app pins a blob
@@ -711,8 +730,10 @@ spec_fetchBlob = do
         `shouldReturn` [[SQLInteger 5]]
       servingBlobs g.directory (singletonMap (blobHash "remote") (Right "remote")) do
         runOnSQLite g (getRawData n1) `shouldReturn` Just "remote"
-      query g.connection "SELECT pinned, present_at IS NOT NULL FROM blob_want" []
-        `shouldReturn` [[SQLInteger 1, SQLInteger 1]]
+        settlesTo
+          g
+          "SELECT pinned, present_at IS NOT NULL FROM blob_want"
+          [[SQLInteger 1, SQLInteger 1]]
   it "takes a blob file that doesn't hold the blob for none, and has it replaced" $
     withSyncedGraph \g -> do
       runOnSQLite g (writeRawData n1 "remote")
