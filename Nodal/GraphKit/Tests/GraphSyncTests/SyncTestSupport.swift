@@ -95,6 +95,8 @@ final class HookedObjectStore: ObjectStore {
     let afterPut = Mutex<Hook?>(nil)
     /// Runs before a GET.
     let beforeGet = Mutex<Hook?>(nil)
+    /// Runs before a LIST, with its prefix.
+    let beforeList = Mutex<Hook?>(nil)
 
     init(_ inner: InMemoryObjectStore = InMemoryObjectStore()) { self.inner = inner }
 
@@ -116,7 +118,8 @@ final class HookedObjectStore: ObjectStore {
         prefix: String, delimiter: String?, startAfter: String?,
         continuationToken: String?, maxKeys: Int?
     ) async throws -> ListPage {
-        try await inner.list(
+        if let hook = beforeList.withLock({ $0 }) { try await hook(prefix) }
+        return try await inner.list(
             prefix: prefix, delimiter: delimiter, startAfter: startAfter,
             continuationToken: continuationToken, maxKeys: maxKeys)
     }

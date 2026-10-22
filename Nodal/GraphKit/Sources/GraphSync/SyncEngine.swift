@@ -569,7 +569,9 @@ public actor SyncEngine {
         do {
             let lastOwn = try await store.lastOwnSeq()
             let uploaded = try await store.uploadedSeq()
-            var cut = max(try await store.cutSeq(), uploaded)
+            // At most the last own seq, so that a cut recorded under an
+            // identity since replaced heals.
+            var cut = max(min(try await store.cutSeq(), lastOwn), uploaded)
             if lastOwn > cut {
                 if oldestUncutAt == nil { oldestUncutAt = now }
                 let pendingBytes = try await store.ownOperationSizes(after: cut)
@@ -579,7 +581,7 @@ public actor SyncEngine {
                 if forced || idle || old || pendingBytes >= policy.maxSegmentBytes {
                     cut = lastOwn
                     // Durable before anything up to it is uploaded.
-                    try await store.recordCut(cut)
+                    try await store.recordCut(cut, device: device)
                     oldestUncutAt = nil
                 }
             }
@@ -690,6 +692,9 @@ public actor SyncEngine {
         }
         if confirmed > uploaded {
             try await store.markUploaded(device: device, through: confirmed)
+        } else if !isCopy {
+            // The check passes only for the id the database still has.
+            try await verifyIdentity(device)
         }
         if isCopy {
             try await store.takeNewIdentity(replacing: device)
@@ -697,6 +702,15 @@ public actor SyncEngine {
             // The new id is fresh: object storage has nothing of it.
             checkedOwnRemote = true
             await notice(.copyDetected, CopyDetected(oldDevice: device, newDevice: store.deviceID))
+        }
+    }
+
+    /// Throws `identityChanged` unless the database still writes as
+    /// `device`.
+    private func verifyIdentity(_ device: DeviceID) async throws {
+        let current = try await store.refreshedDeviceID()
+        guard current == device else {
+            throw GraphStoreError.identityChanged(from: device, to: current)
         }
     }
 
@@ -720,6 +734,7 @@ public actor SyncEngine {
     /// `uploaded_seq` and `cut`, so a retry writes the same keys with the
     /// same content.
     private func upload(_ device: DeviceID, through cut: UInt64) async throws {
+        try await verifyIdentity(device)
         var uploaded = try await store.uploadedSeq()
         while uploaded < cut {
             let ops = try await store.operations(device: device, after: uploaded, through: cut)

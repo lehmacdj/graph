@@ -559,6 +559,68 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await store.uploadedSeq() == 2)
     }
 
+    /// The same while the check lists the remote and finds nothing to
+    /// compare: the check verifies the identity before it passes, and the
+    /// upload before it starts, so the operations of the new id are
+    /// uploaded at once, with no missing-operation failure.
+    @Test func aNewIdentityWhileTheCheckListsIsNoticed() async throws {
+        let remote = HookedObjectStore()
+        let store = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced,
+            options: .init(machineID: { Data(repeating: 0xaa, count: 16) }))
+        try await store.insertEdge(edge("a", "l", "b"))
+        let old = store.deviceID
+        remote.beforeList.withLock {
+            $0 = { prefix in
+                guard prefix.contains(old.hex) else { return }
+                remote.beforeList.withLock { $0 = nil }
+                _ = try await GraphStore.open(
+                    at: store.directory,
+                    options: .init(machineID: { Data(repeating: 0xbb, count: 16) }))
+            }
+        }
+        let a = try engine(store, remote)
+        try await a.flush()
+        #expect(store.deviceID != old)
+        #expect(try await a.status().pendingOperations == 0)
+        #expect(try await uploadedOperations(remote.inner, store.deviceID) == 1)
+        #expect(try await uploadedOperations(remote.inner, old) == 0)
+    }
+
+    /// A cut recorded under an old identity (above the new id's last seq)
+    /// heals: the engine cuts at most at the last own seq.
+    @Test func aStaleCutHeals() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("a"))
+        try await a.engine.flush()
+        try runSQL(
+            a.store.directory,
+            "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('cut_seq', 10)")
+        try await a.store.addNode(nid("b"))
+        try await a.engine.flush()
+        #expect(try await a.store.uploadedSeq() == 2)
+        #expect(try await a.store.syncText(SyncStateKey.lastError) == nil)
+    }
+
+    /// Recording a cut checks the identity in its transaction: a cut of the
+    /// old id's operations is not recorded under a new one.
+    @Test func aCutIsRecordedOnlyUnderItsIdentity() async throws {
+        let store = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced,
+            options: .init(machineID: { Data(repeating: 0xaa, count: 16) }))
+        try await store.addNode(nid("a"))
+        let old = store.deviceID
+        _ = try await GraphStore.open(
+            at: store.directory, options: .init(machineID: { Data(repeating: 0xbb, count: 16) }))
+        await #expect(throws: GraphStoreError.self) {
+            try await store.recordCut(1, device: old)
+        }
+        #expect(try await store.cutSeq() == 0)
+        try await store.recordCut(1, device: store.refreshedDeviceID())
+        #expect(try await store.cutSeq() == 1)
+    }
+
     /// An object under the own prefix that is not a valid segment cannot be
     /// one of this device's uploads (keys are content-hashed): it is
     /// skipped with a notice, and fetched once.

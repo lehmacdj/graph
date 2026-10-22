@@ -362,9 +362,13 @@ extension GraphStore {
     /// Records a cut (`cut_seq`) in a transaction committed with
     /// `synchronous = FULL` and `fullfsync = 1`, which makes it and every
     /// earlier commit (so every operation up to the cut) durable before any
-    /// of them is uploaded.
-    public func recordCut(_ seq: UInt64) throws {
+    /// of them is uploaded. `device` is the id whose operations were cut:
+    /// if another program has given the database a new identity since, the
+    /// cut counts the old id's operations, so nothing is recorded and this
+    /// throws `identityChanged`.
+    public func recordCut(_ seq: UInt64, device: DeviceID) throws {
         try transaction(.engine, durable: true) {
+            try checkIdentity(device)
             try tables.setSyncValue(SyncStateKey.cutSeq, .integer(Int64(clamping: seq)))
         }
     }
