@@ -22,7 +22,9 @@ computeSHA :: ByteString -> Text
 computeSHA = pack . showDigest . sha512 . fromStrict
 
 -- | Import what was fetched from the URL (fetched before the transaction
--- that this runs in, which may not wait for the network)
+-- that this runs in, which may not wait for the network). What was
+-- imported already, from this URL, changes nothing: the edge from the
+-- system node of imported URLs is only made sure of.
 importUrl ::
   (Members [FreshNID, Error Missing, GetTime] effs, HasGraph Text effs) =>
   URI ->
@@ -30,7 +32,8 @@ importUrl ::
   Eff effs NID
 importUrl url d = do
   nnid <- importData d
-  insertEdge (Edge importUrlsNID (renderURI url) nnid)
+  let imported = Edge importUrlsNID (renderURI url) nnid
+  unlessM (edgeExists imported) (insertEdge imported)
   pure nnid
 
 -- | Find the node for the data by its hash, or create one tagged with the

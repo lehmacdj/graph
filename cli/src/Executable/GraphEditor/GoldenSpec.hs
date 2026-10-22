@@ -1852,6 +1852,18 @@ spec_syncedGraph = do
       code'' `shouldBe` 0
       out `shouldSatisfy` contains "would add the edge"
       operationCount dir `shouldReturn` count
+  it "writes nothing to look at a URL that was imported" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      dir <- syncedWith scratch [] "mk a"
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      (code, _, err) <- ge dir ["-e", "mk a/" <> url]
+      (code, err) `shouldSatisfy` ((== 0) . fst)
+      before <- operationCount dir
+      -- and so neither does a rerun of the command that imported it
+      for_ ["ls " <> url, "cd " <> url, "mk a/" <> url] \command -> do
+        (code', _, err') <- ge dir ["-e", command]
+        (command, code', err') `shouldSatisfy` \(_, c, _) -> c == 0
+        operationCount dir `shouldReturn` before
   it "writes only what dedup changes: nothing for a label with one target" $
     inScratch \scratch -> do
       dir <- syncedWith scratch [] "mk d; mk f; cl f d; mk e"
