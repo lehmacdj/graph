@@ -1068,16 +1068,20 @@ construction (`mk`) does not. The engine never adds defaults itself.
 ## 4. Resolution
 
 **Load (effectful).** Starting from `Current`/`Fixed`, propagate candidate
-sets along pattern edges over `GraphMetadataReading`, reading and caching
-what it needs of each node once, until a fixpoint (with arc consistency
+sets along pattern edges over `GraphMetadataReading`, reading what it
+needs of each node and keeping it, until a fixpoint (with arc consistency
 pruning). Reads are local to neighbourhoods of candidates. There is never
 a whole-graph snapshot. How it reads is a `NodeReader`: commands and the
 augmentations of `ls` read the bound vertices whole and every other
 candidate with only the edges that the pattern edges from it can take (in
 their direction, with their label if it is literal, `GetNodeEdges`), so
 that a node with many edges of which a match takes few (the day that
-dates every node made on it, the system node of hashes) costs only those;
-`mk`'s planning reads whole nodes, each once.
+dates every node made on it, the system node of hashes) costs only those.
+Such a node is read once for each (direction, label) that it is needed
+with, not once in all: what was read is not read again (a node read
+whole, or with all of its edges in a direction, covers every label in
+that direction), but two literal labels, or both directions, are two
+reads. `mk`'s planning reads whole nodes, each once.
 
 **Match (pure).** Backtracking over the loaded thin graph. Matching is a
 **homomorphism**: distinct variables may bind the same node.
