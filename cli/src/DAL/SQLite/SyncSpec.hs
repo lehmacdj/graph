@@ -3,6 +3,7 @@
 -- identity, and what the CLI does as a client of the sync engine.
 module DAL.SQLite.SyncSpec where
 
+import Control.Concurrent (threadDelay)
 import DAL.Interpreters.SQLiteGraphEditing
 import DAL.Interpreters.SQLiteGraphEditingSpec
   ( OnSQLite,
@@ -696,6 +697,11 @@ spec_syncWarnings = do
                              <> " (invalid-operations 3)"
                          ]
 
+-- | Return once the blob is wanted (which is announced), and so the fetch
+-- that wants it waits
+untilWanted :: SQLiteGraph -> IO ()
+untilWanted g = settlesTo g "SELECT count(*) FROM blob_want" [[SQLInteger 1]]
+
 spec_fetchBlob :: Spec
 spec_fetchBlob = do
   let -- a synced graph where n1 has data whose blob isn't on this device
@@ -794,22 +800,16 @@ spec_fetchBlob = do
             <> missing
             <> ")"
         )
-  it "fails as soon as the sync service stops, without waiting for the time" $
+  it "fails once the sync service stops, without waiting for the time" $
     withMissingBlob \g -> do
       locked <- newEmptyMVar
       stop <- newEmptyMVar
       -- a sync service that wants nothing and stops while it is waited for
       withAsync (holdingEngineLock g.directory (putMVar locked () >> takeMVar stop)) \engine -> do
         readMVar locked
-        result <- withChangeNotifications \waitForChange ->
+        result <-
           withAsync (try (fetchBlobWithin 60000000 g n1 (blobHash "remote"))) \fetching -> do
-            -- until the want is written (which is announced), and the
-            -- fetch waits
-            let untilWanted =
-                  query g.connection "SELECT count(*) FROM blob_want" [] >>= \case
-                    [[SQLInteger 1]] -> pure ()
-                    _ -> waitForChange 1000000 >> untilWanted
-            untilWanted
+            untilWanted g
             putMVar stop ()
             wait engine
             timeout 10000000 (wait fetching)
@@ -822,6 +822,25 @@ spec_fetchBlob = do
                     <> ")"
                 )
             )
+  it "waits for a sync service that takes over from one that stops" $
+    withMissingBlob \g -> do
+      locked <- newEmptyMVar
+      stop <- newEmptyMVar
+      withAsync (holdingEngineLock g.directory (putMVar locked () >> takeMVar stop)) \engine -> do
+        readMVar locked
+        result <-
+          withAsync (try (fetchBlobWithin 60000000 g n1 (blobHash "remote"))) \fetching -> do
+            untilWanted g
+            putMVar stop ()
+            wait engine
+            -- another one takes over a moment later, as a service that
+            -- waited for the lock does: after the fetch was let share it
+            -- (the moment only orders the two)
+            threadDelay 200000
+            servingBlobs g.directory (singletonMap (blobHash "remote") (Right "remote")) $
+              timeout 10000000 (wait fetching)
+        fmap (left show) (result :: Maybe (Either UserError ()))
+          `shouldBe` Just (Right ())
   it "gives up when the sync service doesn't download it in time" $
     withMissingBlob \g -> do
       result <-

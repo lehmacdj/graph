@@ -264,9 +264,10 @@ fetchBlob = fetchBlobWithin blobFetchTimeout
 -- unless it is on this device: want it ('blob_want'), and wait, for at
 -- most the given number of microseconds, until its file is there, or the
 -- engine recorded that it failed (docs/storage-sync.md, "Processes on one
--- device"). Fails at once if no engine runs, and as soon as it stops
--- ('waitForEngineToStop'). Not in a transaction, which would keep the
--- engine from writing what it is waited for.
+-- device"). Fails at once if no engine runs, and once it stops
+-- ('waitForEngineToStop') unless another one takes over within a moment
+-- ('handOverTime'). Not in a transaction, which would keep the engine
+-- from writing what it is waited for.
 fetchBlobWithin :: Int -> SQLiteGraph -> NID -> BlobHash -> IO ()
 fetchBlobWithin limit g nid digest = unlessM present do
   unlessM (engineIsRunning g.directory) . throwIO . OtherError $
@@ -277,52 +278,77 @@ fetchBlobWithin limit g nid digest = unlessM present do
       <> ")"
   start <- getMonotonicTimeNSec
   -- registered before the want is written, so that the engine's answer
-  -- can't be missed; and watching the engine lock, which tells when the
-  -- engine stops
-  withChangeNotifications \waitForChange ->
-    withAsync (waitForEngineToStop g.directory) \engineStopped -> do
-      now <- floor . (* 1000) <$> getPOSIXTime
-      withEngineRequest g \conn ->
-        execute
-          conn
-          -- bit 4 of pinned: a client waits for it, which an unpin of
-          -- the same blob leaves (the engine clears it once it is stored)
-          "INSERT INTO blob_want (hash, wanted_at, pinned, error, attempts)\
-          \ VALUES (?1, ?2, 4, NULL, 0)\
-          \ ON CONFLICT (hash) DO UPDATE\
-          \ SET wanted_at = ?2, pinned = pinned | 4, error = NULL, attempts = 0"
-          [SQLBlob digest, SQLInteger now]
-      let waiting stopped = do
-            done <- present
-            unless done do
-              failure <-
-                query
-                  g.connection
-                  "SELECT error FROM blob_want WHERE hash = ?"
-                  [SQLBlob digest]
-              case failure of
-                [[SQLText e]] -> cantDownload (e <> " (blob-download-failed ")
-                _
-                  | stopped ->
-                      cantDownload
-                        "the sync service stopped before it downloaded it\
-                        \ (sync-service-stopped "
-                  | otherwise -> do
-                      elapsed <-
-                        (`div` 1000) . subtract start <$> getMonotonicTimeNSec
-                      let remaining = limit - fromIntegral elapsed
-                      when (remaining <= 0) . throwIO . OtherError $
-                        "the sync service didn't download the data of "
-                          <> tshow nid
-                          <> " within "
-                          <> tshow (limit `div` 1000000)
-                          <> " seconds; try again later\
-                             \ (blob-download-timeout "
-                          <> hashHex digest
-                          <> ")"
+  -- can't be missed
+  withChangeNotifications \waitForChange -> do
+    now <- floor . (* 1000) <$> getPOSIXTime
+    withEngineRequest g \conn ->
+      execute
+        conn
+        -- bit 4 of pinned: a client waits for it, which an unpin of the
+        -- same blob leaves (the engine clears it once it is stored)
+        "INSERT INTO blob_want (hash, wanted_at, pinned, error, attempts)\
+        \ VALUES (?1, ?2, 4, NULL, 0)\
+        \ ON CONFLICT (hash) DO UPDATE\
+        \ SET wanted_at = ?2, pinned = pinned | 4, error = NULL, attempts = 0"
+        [SQLBlob digest, SQLInteger now]
+    let -- whether the blob is there; failing with the error that the
+        -- engine recorded
+        downloaded = do
+          done <- present
+          unless done do
+            failure <-
+              query
+                g.connection
+                "SELECT error FROM blob_want WHERE hash = ?"
+                [SQLBlob digest]
+            case failure of
+              [[SQLText e]] -> cantDownload (e <> " (blob-download-failed ")
+              _ -> pure ()
+          pure done
+        -- the time left to wait, failing once there is none
+        remainingTime = do
+          elapsed <- (`div` 1000) . subtract start <$> getMonotonicTimeNSec
+          let remaining = limit - fromIntegral elapsed
+          when (remaining <= 0) . throwIO . OtherError $
+            "the sync service didn't download the data of "
+              <> tshow nid
+              <> " within "
+              <> tshow (limit `div` 1000000)
+              <> " seconds; try again later (blob-download-timeout "
+              <> hashHex digest
+              <> ")"
+          pure remaining
+        -- while an engine runs, watching the engine lock, which tells when
+        -- it stops: whether the blob came before it stopped
+        whileRunning =
+          withAsync (waitForEngineToStop g.directory) \engineStopped ->
+            let waiting =
+                  downloaded >>= \case
+                    True -> pure True
+                    False -> do
+                      remaining <- remainingTime
                       race (waitForChange remaining) (wait engineStopped)
-                        >>= waiting . isRight
-      waiting False
+                        >>= either (const waiting) (const (pure False))
+             in waiting
+        -- once the engine stopped (at the time given): another one may
+        -- take over, which is known when the next change is announced (the
+        -- blob, say), or else at the end of the moment that that takes
+        afterStop stopped =
+          downloaded >>= \done -> unless done do
+            engineIsRunning g.directory >>= \case
+              True -> whileRunning >>= \done' -> unless done' stopping
+              False -> do
+                now' <- getMonotonicTimeNSec
+                let moment = handOverTime - fromIntegral ((now' - stopped) `div` 1000)
+                when (moment <= 0) $
+                  cantDownload
+                    "the sync service stopped before it downloaded it\
+                    \ (sync-service-stopped "
+                remaining <- remainingTime
+                waitForChange (min moment remaining)
+                afterStop stopped
+        stopping = getMonotonicTimeNSec >>= afterStop
+    whileRunning >>= \done -> unless done stopping
   where
     present = isJust <$> readBlob g.directory digest
     -- given why, with the code and the opening parenthesis
@@ -334,3 +360,12 @@ fetchBlobWithin limit g nid digest = unlessM present do
           <> why
           <> hashHex digest
           <> ")"
+
+-- | For how long a client waits, once the engine has stopped, for another
+-- one to take over before it takes it to have stopped (in microseconds): a
+-- second. A service that waits for the engine lock takes it as soon as the
+-- kernel lets it go, within milliseconds; but a client that waits to share
+-- it may be let have it first, an instant before. (A service that launchd
+-- starts again only later has stopped.)
+handOverTime :: Int
+handOverTime = 1000000
