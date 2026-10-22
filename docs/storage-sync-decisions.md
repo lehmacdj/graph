@@ -74,11 +74,14 @@ Alternatives considered:
 
 Notes: deferral is receiver policy, not format, so it could change later without a format change. Last-writer-wins can be added for specific fields later without a format change, since "replaces" lists already order causally related versions and timestamps only break ties between concurrent ones. Joins keep waiting for drift deferrals.
 
-**4.2 Clock-skew warnings (open).** Under deferral, skew delays a fast device's edits on other devices, so the warning stays useful. *Recommendation: keep the object-storage `Date` comparison, and show it as a notice explaining that this device's edits will be delayed on other devices by the skew.*
+**4.2 Clock-skew warnings. Decided:** keep the object-storage `Date` comparison, and show it as a notice explaining that this device's edits will be delayed on other devices by the skew.
 
 **4.3 Format. Decided by 4.1:** keys 3 and 4 (HLC wall and counter) stay as they are.
 
-**4.4 Times stored in the graph (open).** `ge` records creation times as edges in the date tree under the timestamps system node; `ls` reads them, and they caused the quadratic `ls` on SQLite. They could in principle be derived from op timestamps, but ops are only kept locally until they are uploaded. *Recommendation: keep the date tree, fix its performance with indexed queries (under way), and revisit when snapshots or local history make op times cheap to read.*
+**4.4 Times stored in the graph. Decided for now:** keep the date tree (creation times as edges under the timestamps system node) as the source of truth, and fix its performance with indexed queries. Eventually timestamps should get special handling: materialized explicitly in a typed, indexed table rather than found by matching weakly typed labels on shared nodes. That table is a materialized representation, so it can be added or changed later.
+- Built from the date tree: it can be rebuilt from local state at any time, cheaply.
+- Built from op timestamps (the HLC of a fact's earliest add): local edge and node rows don't record that HLC today, and adding it later requires a rebuild from the full history. *Recommendation: add an HLC column to edge and node rows now, before real databases exist; it is a local schema change, not a format change.*
+- **Open, decide before migrating real data:** seed operations (switching to synced, re-seeding, joining) re-add every fact stamped with the time of the seed, so op timestamps lose the original creation times of an imported graph. An optional "originally created at" field on add actions in seed ops would keep them. It is allowed later as an ignorable field, but any seed written before it exists loses those times for good. This matters only if the date tree is ever to be retired.
 
 ## Batch 5: devices (open)
 
