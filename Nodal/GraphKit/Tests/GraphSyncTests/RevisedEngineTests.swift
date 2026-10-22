@@ -816,6 +816,43 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await restarted.status().stopped != nil)
     }
 
+    /// An own segment above `uploaded_seq` in a format this version does
+    /// not know was written by a newer program holding this device id (a
+    /// copy, most likely): the engine takes a new identity rather than
+    /// upload a second operation under the same seq.
+    @Test func aNewerFormatOwnSegmentMeansANewIdentity() async throws {
+        let remote = InMemoryObjectStore()
+        let a = try await makeDevices(1, remote: remote)[0]
+        try await a.store.addNode(nid("a"))
+        try await a.engine.flush()
+        // The other copy, on a newer version, uploaded its seq 2 in format 2.
+        let device = a.store.deviceID
+        let op = GraphOperation(
+            device: device, seq: 2, hlc: HLC(wall: 1_760_000_000_000, counter: 5),
+            actions: [.addNode(nid("copy"))]
+        ).encoded()
+        let v2 = CBOR.array([
+            .unsigned(2), .bytes(a.store.graphID.bytes), .bytes(device.bytes), .unsigned(2),
+            .unsigned(2), .array([.bytes(op)]),
+        ]).encoded()
+        let key = a.engine.layout.devicePrefix(device) + RemoteLayout.padded(2) + "-"
+            + RemoteLayout.padded(2) + "-" + RemoteLayout.contentHash(v2) + ".seg"
+        try await remote.put(key, data: v2)
+        await a.engine.simulateExit()
+        let restarted = try engine(a.store, remote)
+        try await a.store.addNode(nid("mine"))
+        try await restarted.flush()
+        #expect(a.store.deviceID != device)
+        #expect(await remote.segmentKeys().filter { $0.contains(device.hex) }.count == 2)
+        #expect(try await uploadedOperations(remote, a.store.deviceID) == 1)
+        await restarted.trigger()
+        await restarted.runDueWork()
+        let notices = try await a.store.notices()
+        #expect(notices.contains { $0.hasPrefix("copy detected: ") })
+        #expect(notices.contains { $0.hasPrefix("upgrade needed: ") })
+        #expect(!notices.contains { $0.hasPrefix("invalid segment: ") })
+    }
+
     @Test func aRemoteThatLostOperationsStopsSyncing() async throws {
         let oldRemote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: oldRemote)[0]

@@ -695,6 +695,15 @@ public actor SyncEngine {
             do {
                 segment = try Segment.validated(
                     try await remote.get(key), key: key, name: name, graph: store.graphID)
+            } catch SegmentError.unsupportedVersion(_) {
+                // A newer program holding this device id wrote it: a copy,
+                // or this database before a crash and a downgrade. A new
+                // identity is right for the copy, and costs the other only
+                // a new id and duplicates of facts (they add and remove the
+                // same things); stopping until an upgrade would hold back
+                // every edit of this device meanwhile.
+                isCopy = true
+                break segments
             } catch let error as SegmentError {
                 // Perhaps damaged in transit: the check is tried again.
                 if fetchesAgain(key, after: error) { throw error }
