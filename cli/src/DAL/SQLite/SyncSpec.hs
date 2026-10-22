@@ -800,19 +800,26 @@ spec_fetchBlob = do
             <> missing
             <> ")"
         )
-  it "fails once the sync service stops, without waiting for the time" $
+  it "fails once the sync service stops, after the hand-over time" $
     withMissingBlob \g -> do
       locked <- newEmptyMVar
       stop <- newEmptyMVar
       -- a sync service that wants nothing and stops while it is waited for
       withAsync (holdingEngineLock g.directory (putMVar locked () >> takeMVar stop)) \engine -> do
         readMVar locked
-        result <-
+        (result, waited) <-
           withAsync (try (fetchBlobWithin 60000000 g n1 (blobHash "remote"))) \fetching -> do
             untilWanted g
             putMVar stop ()
             wait engine
-            timeout 10000000 (wait fetching)
+            stopped <- getMonotonicTimeNSec
+            result <- timeout 10000000 (wait fetching)
+            failed <- getMonotonicTimeNSec
+            pure (result, fromIntegral ((failed - stopped) `div` 1000) :: Int)
+        -- a moment for another service to take over, and not much more
+        -- (the fetch may see the stop a little before this does)
+        waited
+          `shouldSatisfy` \w -> w >= handOverTime - 100000 && w < handOverTime + 1000000
         fmap (left show) (result :: Maybe (Either UserError ()))
           `shouldBe` Just
             ( Left

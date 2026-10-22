@@ -22,6 +22,7 @@ module DAL.SQLite.Sync
     fetchBlob,
     fetchBlobWithin,
     blobFetchTimeout,
+    handOverTime,
   )
 where
 
