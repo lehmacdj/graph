@@ -86,7 +86,7 @@ Notes: deferral is receiver policy, not format, so it could change later without
   - Add actions get an optional "originally created at" field: the original add's timestamp. Seed operations always set it; ordinary adds leave it out.
   - Applying an add records the field if it is present, and otherwise the operation's own timestamp. So a fact keeps its creation time through switching to synced, re-seeding and joining.
   - The field is information about the fact, not the operation's clock, so consistent time cuts of operations are unaffected.
-  - For a graph imported from node files, node rows take their creation time from the date tree. Node files record no edge times, so edges take the import time unless a better source is found.
+  - **Open:** whether importing node files migrates existing timestamps into the rows. Nodes could take their creation time from the date tree, but edges have no recorded time in node files. The owner is not yet sure whether to migrate timestamps at all. Until decided, imported facts get the import time, and the date tree stays as graph content either way.
 
 ## Batch 5: devices (open)
 
