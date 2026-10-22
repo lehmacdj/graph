@@ -543,9 +543,12 @@ public actor SyncEngine {
                 }
                 let report = try await store.finishJoining()
                 joinDifferingData = report.differingData
-                if deferred.count > 0 || !skippedKeys.isEmpty {
+                // Only skipped segments may have held operations: an
+                // object whose key is not a segment key held none.
+                let skipped = skippedKeys.count { layout.parseSegmentKey($0) != nil }
+                if deferred.count > 0 || skipped > 0 {
                     await notice(.joinIncomplete, JoinIncomplete(
-                        deferred: deferred.reasons, skippedSegments: skippedKeys.count))
+                        deferred: deferred.reasons, skippedSegments: skipped))
                 }
                 if !report.differingData.isEmpty {
                     await notice(.joinConflict, JoinConflict(nodes: report.differingData))

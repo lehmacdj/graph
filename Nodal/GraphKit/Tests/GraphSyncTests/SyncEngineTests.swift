@@ -481,10 +481,13 @@ import Testing
         let newGraph = GraphID.random()
         let reseeder = DeviceID.random()
         let layout = RemoteLayout(prefix: "graphs", graph: newGraph)
-        func put(_ data: Data, _ start: UInt64, _ end: UInt64) async throws {
+        func put(
+            _ data: Data, _ start: UInt64, _ end: UInt64, hash: String? = nil
+        ) async throws {
             try await newRemote.put(
                 layout.devicePrefix(reseeder) + RemoteLayout.padded(end) + "-"
-                    + RemoteLayout.padded(start) + "-" + RemoteLayout.contentHash(data) + ".seg",
+                    + RemoteLayout.padded(start) + "-"
+                    + (hash ?? RemoteLayout.contentHash(data)) + ".seg",
                 data: data)
         }
         func op(_ seq: UInt64, _ n: String) -> Data {
@@ -509,14 +512,26 @@ import Testing
             let v2 = try CBOR.decode(op(1, "r1")).setting(0, .unsigned(2)).encoded()
             try await put(segment([v2], from: 1), 1, 1)
         case .gap:
-            try await put(Data("not a segment".utf8), 1, 1)
+            // Not matching its key's hash, so fetched twice (the first
+            // mismatch may be damage in transit) before it counts as
+            // invalid.
+            try await put(
+                Data("not a segment".utf8), 1, 1, hash: String(repeating: "0", count: 32))
             try await put(segment([op(2, "r2")], from: 2), 2, 2)
         }
 
         try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
         let b2 = try await GraphStore.open(at: b.store.directory)
-        let engineB = try await engine(b2, newRemote)
+        let clock = ManualClock()
+        let engineB = try await engine(b2, newRemote, clock: clock)
         await engineB.runDueWork()
+        if what == .gap {
+            #expect(try await b2.isJoining())
+            #expect(try await b2.syncText(SyncStateKey.lastError)?.contains("content hash")
+                == true)
+            clock.advance(by: .seconds(2))
+            await engineB.runDueWork()
+        }
         #expect(try await b2.maintenance() == nil)
         #expect(try await !b2.isJoining())
         #expect(try await b2.edges() == [edge("a", "l", "b")])
@@ -526,6 +541,28 @@ import Testing
         }
         try await engineB.flush()
         #expect(try await engineB.status().pendingOperations == 0)
+    }
+
+    /// An object under a device's segments whose key is not a segment key
+    /// leaves nothing out of a join: it is reported as an invalid segment,
+    /// and the join is complete.
+    @Test func aStrayObjectDoesNotMakeAJoinIncomplete() async throws {
+        let b = try await makeDevices(1, remote: InMemoryObjectStore())[0]
+        try await b.store.addNode(nid("b"))
+        try await b.engine.flush()
+        await b.engine.stop()
+        let newRemote = InMemoryObjectStore()
+        let newGraph = GraphID.random()
+        let layout = RemoteLayout(prefix: "graphs", graph: newGraph)
+        try await newRemote.put(
+            layout.devicePrefix(DeviceID.random()) + "README.txt", data: Data("hello".utf8))
+        try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
+        let b2 = try await GraphStore.open(at: b.store.directory)
+        await (try await engine(b2, newRemote)).runDueWork()
+        #expect(try await b2.maintenance() == nil)
+        let notices = try await b2.notices()
+        #expect(notices.contains { $0.hasPrefix("invalid segment: ") })
+        #expect(!notices.contains { $0.hasPrefix("join incomplete: ") })
     }
 
     /// Under the rule "all", data that the join merges back is pinned.
