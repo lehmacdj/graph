@@ -261,41 +261,72 @@ public actor GraphStore {
     /// The sync engine's, when it starts (docs/storage-sync.md, Re-applying
     /// kept operations after an upgrade): applies every kept partially
     /// decoded operation again with this version's decoder, and retries the
-    /// deferred operations (this version may know their format), these in
-    /// transactions of bounded work (`retryDeferred`). Writes only if there
-    /// is something to apply.
+    /// deferred operations (this version may know their format), each in
+    /// transactions of bounded work: kept operations while a transaction's
+    /// budget of `applyBatchBytes` lasts (so at most one operation beyond
+    /// it), and the deferred ones as `retryDeferred` does. Writes only if
+    /// there is something to apply.
     public func applyKeptAndDeferredOperations() throws {
-        if try db.row("SELECT 1 FROM op WHERE fully_decoded = 0 LIMIT 1") != nil {
-            try transaction(.engine) { try reapplyKeptOperationsInTransaction() }
+        let kept = try keptOperations()
+        var next = kept.startIndex
+        while next < kept.endIndex {
+            try transaction(.engine) {
+                var budget = Self.applyBatchBytes
+                while next < kept.endIndex, budget > 0 {
+                    budget -= kept[next].size
+                    try reapplyKeptOperation(kept[next].id)
+                    next += 1
+                }
+            }
             DarwinNotification.post()
-            emit(.external)
         }
+        if !kept.isEmpty { emit(.external) }
         if try db.row("SELECT 1 FROM deferred LIMIT 1") != nil {
             try retryDeferred()
         }
     }
 
-    /// Applies every kept partially decoded operation again, without the seq
-    /// check and without changing the version vector (applying is
-    /// idempotent), and discards those it now decodes fully (or finds
-    /// invalid: they apply as nothing).
+    /// Applies every kept partially decoded operation again, in the current
+    /// transaction however long it takes (for rebuilding, which is one
+    /// transaction).
     func reapplyKeptOperationsInTransaction() throws {
-        for row in try db.rows(
-            "SELECT device, seq, bytes FROM op WHERE fully_decoded = 0 ORDER BY device, seq")
-        {
-            let arguments: [any SQLBindable] = [row[0], row[1]]
-            switch try? GraphOperation.decode(row.blob(2), knownKinds: options.knownActionKinds) {
-            case .v1(let op, let fullyDecoded):
-                try tables.apply(op)
-                try pinByRule(op.actions)
-                if fullyDecoded {
-                    try db.run("DELETE FROM op WHERE device = ? AND seq = ?", arguments)
-                }
-            case .unknownVersion:
-                continue
-            case nil:
+        for op in try keptOperations() { try reapplyKeptOperation(op.id) }
+    }
+
+    /// The kept partially decoded operations, in (device, seq) order, with
+    /// their sizes.
+    private func keptOperations() throws -> [(id: OperationID, size: Int)] {
+        try db.rows(
+            """
+            SELECT device, seq, length(bytes) FROM op WHERE fully_decoded = 0
+            ORDER BY device, seq
+            """
+        ).map {
+            (OperationID(device: DeviceID(uncheckedBytes: $0.blob(0)), seq: $0.uint(1)),
+             Int($0.int(2)))
+        }
+    }
+
+    /// Applies a kept partially decoded operation again, without the seq
+    /// check and without changing the version vector (applying is
+    /// idempotent), and discards it if it now decodes fully (or is invalid:
+    /// it applies as nothing).
+    private func reapplyKeptOperation(_ id: OperationID) throws {
+        let arguments: [any SQLBindable] = [id.device, id.seq]
+        guard let row = try db.row(
+            "SELECT bytes FROM op WHERE device = ? AND seq = ? AND fully_decoded = 0", arguments)
+        else { return }
+        switch try? GraphOperation.decode(row.blob(0), knownKinds: options.knownActionKinds) {
+        case .v1(let op, let fullyDecoded):
+            try tables.apply(op)
+            try pinByRule(op.actions)
+            if fullyDecoded {
                 try db.run("DELETE FROM op WHERE device = ? AND seq = ?", arguments)
             }
+        case .unknownVersion:
+            break
+        case nil:
+            try db.run("DELETE FROM op WHERE device = ? AND seq = ?", arguments)
         }
     }
 

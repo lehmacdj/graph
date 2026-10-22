@@ -502,23 +502,34 @@ extension GraphStore {
         #expect(try await store.count("deferred") == 1)
     }
 
-    /// When the engine starts it re-applies kept operations and retries the
-    /// deferred ones (perhaps a large backlog, if it was not running when
-    /// they became applicable) in transactions of bounded work too.
+    /// When the engine starts it re-applies kept operations (perhaps many,
+    /// after an upgrade) and retries the deferred ones (perhaps a large
+    /// backlog, if it was not running when they became applicable), each in
+    /// transactions of bounded work too.
     @Test func theStartUpRetryIsSplitIntoBoundedTransactions() async throws {
         let time = ManualTime()
-        let store = try await GraphStore.create(
-            at: temporaryGraphDirectory(), mode: .synced, options: .init(now: { time.now }))
-        // Stamped an hour ahead: the first waits for clock drift, the rest
-        // behind it.
-        let backlog = largeOperations(1, wall: time.now + 3600 * 1000)
-        #expect(try await store.applyRemote(backlog).deferred == 500)
+        let directory = temporaryGraphDirectory()
+        // An "old" reader that does not know add-edge keeps a large batch
+        // of operations; another device's batch, stamped an hour ahead,
+        // waits: the first for clock drift, the rest behind it.
+        let old = try await GraphStore.create(
+            at: directory, mode: .synced,
+            options: .init(now: { time.now }, knownActionKinds: [2, 3, 4, 5]))
+        let kept = largeOperations(1, wall: time.now)
+        #expect(try await old.applyRemote(kept).applied == 500)
+        let backlog = largeOperations(2, wall: time.now + 3600 * 1000)
+        #expect(try await old.applyRemote(backlog).deferred == 500)
         time.advance(by: 3600 * 1000)
+        let store = try await GraphStore.open(at: directory, options: .init(now: { time.now }))
+        #expect(try await store.count("op") == 500)
+        #expect(try await store.count("edge") == 0)
         let transactions = await store.writeTransactions
         try await store.applyKeptAndDeferredOperations()
+        #expect(try await store.count("op") == 0)
         #expect(try await store.count("deferred") == 0)
+        #expect(try await store.count("edge") == 1000)
         #expect(await store.writeTransactions - transactions
-            == boundedTransactions(backlog.map(\.count)))
+            == boundedTransactions(kept.map(\.count)) + boundedTransactions(backlog.map(\.count)))
     }
 
     /// A deferred head larger than a transaction's budget that cannot
