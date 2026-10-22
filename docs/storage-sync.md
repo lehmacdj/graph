@@ -353,15 +353,18 @@ The blobs a device wants are rows of `blob_want`:
 CREATE TABLE blob_want (
   hash BLOB PRIMARY KEY,
   wanted_at INTEGER NOT NULL,       -- ms since the Unix epoch
-  pinned INTEGER NOT NULL,          -- why it is kept downloaded for offline
-                                    -- use, as bits: 1 pinned singly, 2 by
-                                    -- the rule "all"; 0 if only wanted
+  pinned INTEGER NOT NULL,          -- why the row exists, as bits: 1 pinned
+                                    -- singly, 2 by the rule "all" (kept
+                                    -- downloaded for offline use), 4 a
+                                    -- client asked for it, until stored
+                                    -- (0, as older writers wrote a client's
+                                    -- want, means 4)
   present_at INTEGER,               -- ms; set when a pinned blob is stored
   error TEXT,                       -- last failure, readable with the raw code
   attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;
 ```
 
-A client reading data it does not have inserts an unpinned want, posts the notification, and waits up to 30 seconds, after each change notification checking whether the blob file exists or the want records an error (the CLI registers with `notify_register_file_descriptor`, so it can wait in GHC's IO manager). The engine removes an unpinned want once its blob is stored, and sets `present_at` on a pinned one. Wanting a blob again (an upsert that sets `wanted_at`, clears `error` and resets `attempts` to 0) is how a client retries after an error; the engine retries a want with an error itself only with backoff (doubling from 30 seconds to an hour; the schedule is the engine's memory, so a restarted engine tries once at once). Wanting is a write, so clients cannot want blobs while `maintenance` is set. If no engine is running the client fails at once ("can't download the data: the sync service isn't running"); a timeout or a recorded error fails with a readable message that keeps the underlying error. Keeping blobs downloaded for offline use (all of them, or those near a set of nodes) is the same table: the device pins wants for those blobs, and the engine adds pinned wants for blobs that later arrive under the same rule (the rule "all" is `meta.pin_all`). A pin records why it was made (the bits of `pinned`), so that turning a rule off or unpinning a blob removes only that reason, and a blob stays pinned while any reason remains.
+A client reading data it does not have wants it: it upserts the row with bit 4 set (`pinned = pinned | 4`), posts the notification, and waits up to 30 seconds, after each change notification checking whether the blob file exists or the want records an error (the CLI registers with `notify_register_file_descriptor`, so it can wait in GHC's IO manager). The engine removes a want with no pin reason (neither bit 1 nor 2) once its blob is stored, and on a pinned one sets `present_at` and clears bit 4. Wanting a blob again (an upsert that sets `wanted_at`, clears `error` and resets `attempts` to 0) is how a client retries after an error; the engine retries a want with an error itself only with backoff (doubling from 30 seconds to an hour; the schedule is the engine's memory, so a restarted engine tries once at once). Wanting is a write, so clients cannot want blobs while `maintenance` is set. If no engine is running the client fails at once ("can't download the data: the sync service isn't running"); a timeout or a recorded error fails with a readable message that keeps the underlying error. Keeping blobs downloaded for offline use (all of them, or those near a set of nodes) is the same table: the device pins wants for those blobs, and the engine adds pinned wants for blobs that later arrive under the same rule (the rule "all" is `meta.pin_all`). A pin records why it was made (the bits of `pinned`), so that turning a rule off or unpinning a blob removes only that reason, and a blob stays pinned while any reason remains. Removing a reason deletes the row only when no bit is left, so a want that a client waits for (bit 4) survives an unpin of the same blob.
 
 **Uploading after the iOS app leaves the foreground.** iOS runs the embedded engine only while the app runs. On going to the background the engine cuts a segment and finishes uploading inside a `beginBackgroundTask` extension of runtime, and a `BGAppRefreshTask` lets it upload anything still pending and look for remote changes later.
 
