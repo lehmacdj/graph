@@ -99,24 +99,27 @@ engineLockFile dir = dir </> "sync.lock"
 
 -- | Whether a sync engine runs for the graph in this directory: whether a
 -- process holds the lock on its @sync.lock@ (docs/storage-sync.md, "Is the
--- engine running?"). Tested without waiting; a lock that this takes is let
--- go at once.
+-- engine running?"). Tested without waiting, by sharing the lock, which
+-- only the engine's exclusive one keeps this from (another client that
+-- tests it at the same time doesn't); a lock that this takes is let go at
+-- once.
 engineIsRunning :: FilePath -> IO Bool
 engineIsRunning dir =
-  try (openFd (engineLockFile dir) ReadOnly defaultFileFlags) >>= \case
-    Left (e :: IOException)
-      -- no engine has ever run for it
-      | isDoesNotExistError e -> pure False
-      | otherwise -> lockFailed e
-    Right fd -> flip finally (closeFd fd) do
-      taken <- c_flock fd (lockExclusive .|. lockNonBlocking)
-      if taken == 0
-        then c_flock fd lockUnlock $> False
-        else do
-          errno <- getErrno
-          if errno == eWOULDBLOCK
-            then pure True
-            else throwErrno "flock" `catch` lockFailed
+  try (openFd (engineLockFile dir) ReadOnly defaultFileFlags {cloexec = True})
+    >>= \case
+      Left (e :: IOException)
+        -- no engine has ever run for it
+        | isDoesNotExistError e -> pure False
+        | otherwise -> lockFailed e
+      Right fd -> flip finally (closeFd fd) do
+        taken <- c_flock fd (lockShared .|. lockNonBlocking)
+        if taken == 0
+          then c_flock fd lockUnlock $> False
+          else do
+            errno <- getErrno
+            if errno == eWOULDBLOCK
+              then pure True
+              else throwErrno "flock" `catch` lockFailed
   where
     lockFailed :: IOException -> IO a
     lockFailed e =
@@ -152,8 +155,6 @@ foreign import capi interruptible "sys/file.h flock"
   c_flockWaiting :: Fd -> CInt -> IO CInt
 
 foreign import capi "sys/file.h value LOCK_SH" lockShared :: CInt
-
-foreign import capi "sys/file.h value LOCK_EX" lockExclusive :: CInt
 
 foreign import capi "sys/file.h value LOCK_NB" lockNonBlocking :: CInt
 

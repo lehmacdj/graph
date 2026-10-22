@@ -624,6 +624,12 @@ spec_syncWarnings = do
       child <- holdingEngineLock g.directory (startProcess (proc "sleep" ["5"]))
       (engineIsRunning g.directory `shouldReturn` False)
         `finally` stopProcess child
+  it "takes a lock that another client tests at the same time for no engine" $
+    withSyncedGraph \g -> do
+      sharingEngineLock g.directory (engineIsRunning g.directory)
+        `shouldReturn` False
+      holdingEngineLock g.directory (engineIsRunning g.directory)
+        `shouldReturn` True
   it "warns of a clock far off, and of what the sync service reported" $
     withSyncedGraph \g -> holdingEngineLock g.directory do
       setSyncState g "clock_offset_ms" (SQLInteger 30000)

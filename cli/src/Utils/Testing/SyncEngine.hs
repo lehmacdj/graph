@@ -4,6 +4,7 @@
 -- of its own, answering with the change notification.
 module Utils.Testing.SyncEngine
   ( holdingEngineLock,
+    sharingEngineLock,
     servingBlobs,
   )
 where
@@ -27,7 +28,16 @@ import System.Posix.Types (Fd (..))
 -- | Run an action while this process holds the engine lock of the graph in
 -- this directory, as a running sync engine does
 holdingEngineLock :: FilePath -> IO a -> IO a
-holdingEngineLock dir action = bracket lock closeFd (const action)
+holdingEngineLock = lockingWith lockExclusive
+
+-- | Run an action while this process shares the engine lock of the graph
+-- in this directory, as a client that tests whether an engine runs, or
+-- waits for it to stop, does for an instant
+sharingEngineLock :: FilePath -> IO a -> IO a
+sharingEngineLock = lockingWith lockShared
+
+lockingWith :: CInt -> FilePath -> IO a -> IO a
+lockingWith operation dir action = bracket lock closeFd (const action)
   where
     lock = do
       fd <-
@@ -37,13 +47,15 @@ holdingEngineLock dir action = bracket lock closeFd (const action)
           -- not inherited by the programs that other tests start, which
           -- would hold the lock until they exit
           defaultFileFlags {creat = Just 0o644, cloexec = True}
-      throwErrnoIfMinus1_ "flock" (c_flock fd lockExclusive)
+      throwErrnoIfMinus1_ "flock" (c_flock fd operation)
         `onException` closeFd fd
       pure fd
 
 foreign import capi unsafe "sys/file.h flock" c_flock :: Fd -> CInt -> IO CInt
 
 foreign import capi "sys/file.h value LOCK_EX" lockExclusive :: CInt
+
+foreign import capi "sys/file.h value LOCK_SH" lockShared :: CInt
 
 -- | Run an action while a sync engine runs for the graph in this directory
 -- that keeps every wanted blob in @blobs/@ as the engine does: a want whose
@@ -89,7 +101,7 @@ servingBlobs dir answers action =
               else for_ (lookup digest answers) \case
                 Right content -> do
                   recordStored
-                  writeBlob dir digest content
+                  _ <- writeBlob dir digest content
                   postChange
                 Left e -> do
                   execute
