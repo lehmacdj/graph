@@ -36,8 +36,8 @@ enum NodeSection {
 enum NodeSortOrder: CaseIterable {
     static let allCases: [NodeSortOrder] = [
         .transitionThenTimestamp(timestampOrder: .newerFirst),
-        .timestampThenTransition(timestampOrder: .olderFirst),
-        .transitionThenTimestamp(timestampOrder: .newerFirst),
+        .transitionThenTimestamp(timestampOrder: .olderFirst),
+        .timestampThenTransition(timestampOrder: .newerFirst),
         .timestampThenTransition(timestampOrder: .olderFirst),
     ]
 
