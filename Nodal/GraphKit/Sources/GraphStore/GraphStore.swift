@@ -261,18 +261,18 @@ public actor GraphStore {
     /// The sync engine's, when it starts (docs/storage-sync.md, Re-applying
     /// kept operations after an upgrade): applies every kept partially
     /// decoded operation again with this version's decoder, and retries the
-    /// deferred operations (this version may know their format). Writes
-    /// only if there is something to apply.
+    /// deferred operations (this version may know their format), these in
+    /// transactions of bounded work (`retryDeferred`). Writes only if there
+    /// is something to apply.
     public func applyKeptAndDeferredOperations() throws {
-        guard try db.row("SELECT 1 FROM op WHERE fully_decoded = 0 LIMIT 1") != nil
-            || db.row("SELECT 1 FROM deferred LIMIT 1") != nil
-        else { return }
-        try transaction(.engine) {
-            try reapplyKeptOperationsInTransaction()
-            try retryDeferredInTransaction()
+        if try db.row("SELECT 1 FROM op WHERE fully_decoded = 0 LIMIT 1") != nil {
+            try transaction(.engine) { try reapplyKeptOperationsInTransaction() }
+            DarwinNotification.post()
+            emit(.external)
         }
-        DarwinNotification.post()
-        emit(.external)
+        if try db.row("SELECT 1 FROM deferred LIMIT 1") != nil {
+            try retryDeferred()
+        }
     }
 
     /// Applies every kept partially decoded operation again, without the seq
