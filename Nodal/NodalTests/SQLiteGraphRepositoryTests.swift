@@ -545,6 +545,27 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     }
 }
 
+/// A local blob that can't be read (here: no permission; or an I/O error) after it was checked
+/// counts as not local, like a damaged one, so data wanted only if local still completes.
+@Test func unreadableLocalDataCountsAsRemote() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let node = NID.random()
+    let content = Data("unreadable".utf8)
+    try await store.setData(content, for: node.representation)
+    let url = store.blobs.url(for: BlobHash(of: content))
+    let availability = await Recorder(repository, computeValue: data(of: node, .needsAvailabilityOnly))
+    _ = try await availability.value("the data locally") {
+        if case .availabilityOnly(.availableLocally(url)) = $0 { true } else { false }
+    }
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
+    let local = await Recorder(repository, computeValue: data(of: node, .wantDataIfLocal))
+    _ = try await local.value("the data remotely") {
+        if case .dataIfLocal(.remoteDataExists(url)) = $0 { true } else { false }
+    }
+}
+
 /// The node screen shows the node's edges while its data is still to come.
 @MainActor @Test func theNodeShowsWhileItsDataIsPending() async throws {
     let content = Data("pending".utf8)

@@ -313,14 +313,13 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
             switch result {
             case .success(let data):
                 watch.data.publish(.content(data, url: url))
-            case .failure(.blobHashMismatch), .failure(.blobNotFound):
-                // the file changed since it was checked: check it again, and ask for it if needed
-                logWarn("the data of \(nid) changed while it was read; reading it again")
+            case .failure(let error):
+                // The file changed, or can't be read (no permission, an I/O error), since it was
+                // checked: check it again. A file that can't be read counts as absent, as a damaged
+                // one does (the engine replaces it), so data wanted only if local isn't left waiting.
+                logWarn("reading the data of \(nid) failed (\(error)); checking it again")
                 watch.checked = nil
                 await refresh(nid)
-            case .failure(let error):
-                logError("reading the data of \(nid) failed: \(error)")
-                watch.data.publish(.unavailable(url: url, DataProblem("Can't read the data: \(error)")))
             }
         }
     }
