@@ -689,22 +689,42 @@ extension GraphStore {
         }
     }
 
-    /// Another process's check whether an engine runs takes the engine
-    /// lock for an instant; an engine starting just then still starts.
+    /// A check whether an engine runs takes a shared lock for an instant,
+    /// so another check at the same time still finds no engine running.
+    @Test func lockProbesDoNotSeeEachOther() async throws {
+        let directory = temporaryGraphDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Another process's probe, caught while it holds its lock.
+        let fd = open(EngineLock.url(forGraph: directory).path, O_RDWR | O_CREAT, 0o644)
+        defer { close(fd) }
+        #expect(flock(fd, LOCK_SH | LOCK_NB) == 0)
+        #expect(try !EngineLock.isHeld(graph: directory))
+        flock(fd, LOCK_UN)
+        let engine = try #require(try await EngineLock.tryAcquire(graph: directory))
+        #expect(try EngineLock.isHeld(graph: directory))
+        withExtendedLifetime(engine) {}
+    }
+
+    /// An engine starting while a probe holds its shared lock for an
+    /// instant tries again, and starts once the probe lets go; a lock that
+    /// stays held is reported as held.
     @Test func aLockProbeDoesNotKeepAnEngineFromStarting() async throws {
         let directory = temporaryGraphDirectory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let probe = Mutex(try EngineLock.tryAcquire(graph: directory))
+        let probe = Mutex(try EngineLock.take(graph: directory, LOCK_SH))
         #expect(probe.withLock { $0 } != nil)
-        #expect(try EngineLock.isHeld(graph: directory))
-        Thread.detachNewThread {
-            usleep(2000)
-            probe.withLock { $0 = nil }  // the probe releases the lock
+        let pauses = Mutex(0)
+        let engine = try await EngineLock.tryAcquire(graph: directory) {
+            pauses.withLock { $0 += 1 }
+            probe.withLock { $0 = nil }  // the probe lets go
         }
-        let engine = try EngineLock.tryAcquire(graph: directory)
         #expect(engine != nil)
-        // A lock that stays held is still reported as held.
-        #expect(try EngineLock.tryAcquire(graph: directory) == nil)
+        #expect(pauses.withLock { $0 } == 1)
+        let tries = Mutex(0)
+        #expect(try await EngineLock.tryAcquire(graph: directory) {
+            tries.withLock { $0 += 1 }
+        } == nil)
+        #expect(tries.withLock { $0 } == EngineLock.probeRetries)
         withExtendedLifetime(engine) {}
     }
 
@@ -717,7 +737,7 @@ extension GraphStore {
 
     @Test func fetchWaitsForTheEngine() async throws {
         let store = try await makeDevices(1)[0]
-        let lock = try #require(try EngineLock.tryAcquire(graph: store.directory))
+        let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
         #expect(try EngineLock.isHeld(graph: store.directory))
         let content = Data("remote content".utf8)
         let hash = BlobHash(of: content)
@@ -748,7 +768,7 @@ extension GraphStore {
 
     @Test func fetchTimesOut() async throws {
         let store = try await makeDevices(1)[0]
-        let lock = try #require(try EngineLock.tryAcquire(graph: store.directory))
+        let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
         await #expect(throws: GraphStoreError.self) {
             _ = try await store.fetchBlob(BlobHash(of: Data("never".utf8)), timeout: .milliseconds(200))
         }

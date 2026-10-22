@@ -79,7 +79,7 @@ import Testing
             let store = try await GraphStore.create(
                 at: temporaryGraphDirectory("device\(i)"), mode: .synced, graphID: graph)
             let remote = FileSystemObjectStore(endpoint: remoteRoot, bucket: "b", pageSize: 1)!
-            let lock = try #require(try EngineLock.tryAcquire(graph: store.directory))
+            let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
             engines.append(SyncEngine(
                 store: store, remote: remote, prefix: "graphs", lock: lock, clock: ManualClock()))
         }

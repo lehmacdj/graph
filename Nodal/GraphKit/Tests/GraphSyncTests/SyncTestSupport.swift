@@ -60,7 +60,7 @@ func makeDevices(
         let store = try await GraphStore.create(
             at: temporaryGraphDirectory("device\(i)"), mode: .synced, graphID: graph,
             options: .init(now: { time.now }))
-        let lock = try EngineLock.tryAcquire(graph: store.directory)!
+        let lock = try await EngineLock.tryAcquire(graph: store.directory)!
         let engine = SyncEngine(
             store: store, remote: remote, prefix: prefix, lock: lock, clock: clock,
             policy: policy)

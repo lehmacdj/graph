@@ -2,8 +2,9 @@ import Darwin
 import Foundation
 
 /// The exclusive `flock` on `<graph>/sync.lock` that elects the one process
-/// running the sync engine for a database. Released when this value is
-/// released (or the process exits).
+/// running the sync engine for a database (or, for an instant, a shared one
+/// that tests whether an engine runs). Released when this value is released
+/// (or the process exits).
 public final class EngineLock: Sendable {
     public let url: URL
     private let fd: Int32
@@ -29,25 +30,38 @@ public final class EngineLock: Sendable {
     }
 
     /// Takes the lock if no other process (or other lock in this process)
-    /// holds it; nil if it is held. A lock held only for a few
-    /// milliseconds is waited for: another process may be checking whether
-    /// an engine runs (`isHeld`), which takes the lock for an instant.
-    public static func tryAcquire(graph directory: URL) throws(GraphStoreError) -> EngineLock? {
+    /// holds it; nil if it is held. A lock held for an instant is waited
+    /// for: another process may be checking whether an engine runs
+    /// (`isHeld`), which takes a shared lock for an instant.
+    public static func tryAcquire(graph directory: URL) async throws(GraphStoreError)
+        -> EngineLock?
+    {
+        try await tryAcquire(graph: directory) { try? await Task.sleep(for: .milliseconds(1)) }
+    }
+
+    /// The same, running `pause` between attempts.
+    static func tryAcquire(
+        graph directory: URL, pause: () async -> Void
+    ) async throws(GraphStoreError) -> EngineLock? {
         for _ in 0..<probeRetries {
-            if let lock = try attempt(directory) { return lock }
-            usleep(1000)
+            if let lock = try take(graph: directory, LOCK_EX) { return lock }
+            await pause()
         }
-        return try attempt(directory)
+        return try take(graph: directory, LOCK_EX)
     }
 
     /// How many times `tryAcquire` tries again, a millisecond apart, before
     /// it takes the lock to be held by an engine.
     static let probeRetries = 20
 
-    private static func attempt(_ directory: URL) throws(GraphStoreError) -> EngineLock? {
+    /// Takes the lock without blocking, exclusive or shared (`operation`);
+    /// nil if a conflicting lock is held.
+    static func take(
+        graph directory: URL, _ operation: Int32
+    ) throws(GraphStoreError) -> EngineLock? {
         let url = url(forGraph: directory)
         let fd = try open(url)
-        if flock(fd, LOCK_EX | LOCK_NB) == 0 {
+        if flock(fd, operation | LOCK_NB) == 0 {
             return EngineLock(url: url, fd: fd)
         }
         let code = errno
@@ -83,8 +97,10 @@ public final class EngineLock: Sendable {
     }
 
     /// Whether some process runs the sync engine: tests the lock without
-    /// blocking, releasing it at once if it was free.
+    /// blocking, releasing it at once if it was free. The test takes a
+    /// shared lock, so that two tests at once do not take each other for
+    /// an engine.
     public static func isHeld(graph directory: URL) throws(GraphStoreError) -> Bool {
-        try attempt(directory) == nil
+        try take(graph: directory, LOCK_SH) == nil
     }
 }

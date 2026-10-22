@@ -265,7 +265,7 @@ private extension UntypedDataValue {
     }
     #expect(try await store.blobWant(hash) == nil, "only needing the data wants it")
 
-    let lock = try #require(try EngineLock.tryAcquire(graph: directory))
+    let lock = try #require(try await EngineLock.tryAcquire(graph: directory))
     let engine = Task {
         // the stand-in engine: serve wants until cancelled
         while !Task.isCancelled {
@@ -341,8 +341,8 @@ private func eventually(
 }
 
 /// A stand-in engine (holding the engine lock) that serves wants for `content` until cancelled.
-private func serveWants(_ store: GraphStore, _ content: Data) throws -> Task<Void, Never> {
-    let lock = try EngineLock.tryAcquire(graph: store.directory)
+private func serveWants(_ store: GraphStore, _ content: Data) async throws -> Task<Void, Never> {
+    let lock = try await EngineLock.tryAcquire(graph: store.directory)
     let hash = BlobHash(of: content)
     return Task {
         withExtendedLifetime(lock) {}
@@ -379,7 +379,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
         } else { false }
     }
     #expect(try await store.blobWant(BlobHash(of: content)) != nil)
-    let engine = try serveWants(store, content)
+    let engine = try await serveWants(store, content)
     defer { engine.cancel() }
     _ = try await needed.value("the content") {
         if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
@@ -405,7 +405,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     try runSQL(store.directory, "UPDATE meta SET value = NULL WHERE key = 'maintenance'")
     DarwinNotification.post()
     try await eventually("the want after the maintenance") { try await store.blobWant(hash) != nil }
-    let engine = try serveWants(store, content)
+    let engine = try await serveWants(store, content)
     defer { engine.cancel() }
     _ = try await needed.value("the content") {
         if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
@@ -422,7 +422,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     try await store.setData(content, for: node.representation)
     try Data("damaged".utf8).write(to: store.blobs.url(for: BlobHash(of: content)))
     let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    let engine = try serveWants(store, content)
+    let engine = try await serveWants(store, content)
     defer { engine.cancel() }
     _ = try await needed.value("the intact content") {
         if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
@@ -467,7 +467,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     let hash = BlobHash(of: content)
     let url = store.blobs.url(for: hash)
     // an engine that never downloads anything
-    let lock = try #require(try EngineLock.tryAcquire(graph: store.directory))
+    let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
     let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
     _ = try await needed.value("pending") {
         if case .data(.pending(url)) = $0 { true } else { false }
@@ -573,7 +573,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     let url = repository.store.blobs.url(for: BlobHash(of: content))
     try await repository.insertEdge(from: node, to: NID.random(), via: "child")
     // an engine that never downloads anything
-    let lock = try #require(try EngineLock.tryAcquire(graph: repository.store.directory))
+    let lock = try #require(try await EngineLock.tryAcquire(graph: repository.store.directory))
     let vm = GraphRepositoryNodeVM(nid: node, graphRepository: repository)
     let subscription = Task { await vm.subscribe() }
     defer { subscription.cancel() }

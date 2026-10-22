@@ -32,10 +32,10 @@ func runSQL(_ directory: URL, _ sql: String, blob: Data? = nil) throws {
 
 func engine(
     _ store: GraphStore, _ remote: any ObjectStore, clock: ManualClock = ManualClock()
-) throws -> SyncEngine {
+) async throws -> SyncEngine {
     SyncEngine(
         store: store, remote: remote, prefix: "graphs",
-        lock: try #require(try EngineLock.tryAcquire(graph: store.directory)), clock: clock)
+        lock: try #require(try await EngineLock.tryAcquire(graph: store.directory)), clock: clock)
 }
 
 /// The operations of `device`'s segments in the remote.
@@ -176,7 +176,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         }
         let b = try await GraphStore.create(
             at: temporaryGraphDirectory(), mode: .synced, graphID: a.store.graphID)
-        let engineB = try engine(b, remote, clock: clock)
+        let engineB = try await engine(b, remote, clock: clock)
         await engineB.runDueWork()
         #expect(try await b.nodeExists(nid("c")))
         #expect(try await !b.nodeExists(nid("a")))
@@ -360,7 +360,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await a.store.uploadedSeq() == 0)
         let puts = await remote.count(.put)
         await a.engine.simulateExit()
-        let restarted = try engine(a.store, remote)
+        let restarted = try await engine(a.store, remote)
         try await restarted.flush()
         #expect(try await a.store.uploadedSeq() == 1)
         #expect(await remote.count(.put) == puts)
@@ -402,7 +402,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         try await a.store.addNode(nid("original"))
         try await a.engine.flush()
         try await copy.addNode(nid("copy"))
-        let copyEngine = try engine(copy, remote)
+        let copyEngine = try await engine(copy, remote)
         try await copyEngine.flush()
         #expect(copy.deviceID != a.store.deviceID)
         await copyEngine.trigger()
@@ -437,7 +437,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
 
         let time = ManualTime()
         let copy = try await GraphStore.open(at: copyDir, options: .init(now: { time.now }))
-        let copyEngine = try engine(copy, remote)
+        let copyEngine = try await engine(copy, remote)
         await copyEngine.runDueWork()
         #expect(copy.deviceID != a.store.deviceID)
         #expect(try await copy.lastOwnSeq() == 0)
@@ -472,7 +472,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         try await a.engine.flush()
 
         let clock = ManualClock()
-        let copyEngine = try engine(copy, remote, clock: clock)
+        let copyEngine = try await engine(copy, remote, clock: clock)
         await remote.inject(.init(.list, keyPrefix: copyEngine.layout.devicePrefix(copy.deviceID)))
         let gets = await remote.count(.get)
         await copyEngine.runDueWork()
@@ -504,7 +504,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         let copyDir = try missedCopy(of: a.store)
         let time = ManualTime()
         let copy = try await GraphStore.open(at: copyDir, options: .init(now: { time.now }))
-        let copyEngine = try engine(copy, remote)
+        let copyEngine = try await engine(copy, remote)
         await copyEngine.runDueWork()
         #expect(copy.deviceID == a.store.deviceID)
 
@@ -542,7 +542,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         let time = ManualTime()
         let copy = try await GraphStore.open(at: copyDir, options: .init(now: { time.now }))
         try await copy.addNode(nid("y"))  // seq 2, tag (original, 2, 0)
-        let copyEngine = try engine(copy, remote, clock: clock)
+        let copyEngine = try await engine(copy, remote, clock: clock)
         await copyEngine.runDueWork()  // the check passes: nothing above seq 1
         #expect(copy.deviceID == original)
 
@@ -613,7 +613,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
                 return copy
             }
         }
-        let restarted = try engine(a.store, remote, clock: clock)
+        let restarted = try await engine(a.store, remote, clock: clock)
         await restarted.runDueWork()
         #expect(try await a.store.uploadedSeq() == 0)
         #expect(try await a.store.syncText(SyncStateKey.lastError)?.contains("content hash")
@@ -634,7 +634,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         let store = try await GraphStore.create(
             at: temporaryGraphDirectory(), mode: .synced,
             options: .init(machineID: { Data(repeating: 0xaa, count: 16) }))
-        let a = try engine(store, remote)
+        let a = try await engine(store, remote)
         try await a.flush()
         let old = store.deviceID
         for (s, o) in [("a", "b"), ("b", "c"), ("c", "d")] {
@@ -680,7 +680,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         let store = try await GraphStore.create(
             at: temporaryGraphDirectory(), mode: .synced,
             options: .init(machineID: { Data(repeating: 0xaa, count: 16) }))
-        let a = try engine(store, remote)
+        let a = try await engine(store, remote)
         // Two segments (seq 1, then seq 1-2) are stored but their responses
         // are lost; the process ends.
         for n in ["a", "b"] {
@@ -702,7 +702,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
             }
         }
         let old = store.deviceID
-        let restarted = try engine(store, remote)
+        let restarted = try await engine(store, remote)
         try await restarted.flush()
         #expect(store.deviceID != old)
         #expect(try await uploadedOperations(remote.inner, store.deviceID) == 2)
@@ -729,7 +729,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
                     options: .init(machineID: { Data(repeating: 0xbb, count: 16) }))
             }
         }
-        let a = try engine(store, remote)
+        let a = try await engine(store, remote)
         try await a.flush()
         #expect(store.deviceID != old)
         #expect(try await a.status().pendingOperations == 0)
@@ -809,7 +809,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         await a.engine.simulateExit()
         let lost = InMemoryObjectStore()
         try await lost.put(junk, data: Data("not a segment".utf8))
-        let restarted = try engine(a.store, lost)
+        let restarted = try await engine(a.store, lost)
         try await a.store.addNode(nid("c"))
         await #expect(throws: SegmentError.self) { try await restarted.flush() }
         await #expect(throws: SyncEngineError.remoteBehind(remoteLastSeq: 0, uploadedSeq: 2)) {
@@ -842,7 +842,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
             + RemoteLayout.padded(2) + "-" + RemoteLayout.contentHash(v2) + ".seg"
         try await remote.put(key, data: v2)
         await a.engine.simulateExit()
-        let restarted = try engine(a.store, remote)
+        let restarted = try await engine(a.store, remote)
         try await a.store.addNode(nid("mine"))
         try await restarted.flush()
         #expect(a.store.deviceID != device)
@@ -871,7 +871,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
             + "00000000000000000002-00000000000000000002-"
             + String(repeating: "0", count: 32) + ".seg"
         try await lost.put(junk, data: Data("not a segment".utf8))
-        let restarted = try engine(a.store, lost)
+        let restarted = try await engine(a.store, lost)
         // Fetched twice, since the first mismatch may be damage in transit.
         await #expect(throws: SegmentError.self) { try await restarted.flush() }
         await #expect(throws: SyncEngineError.remoteBehind(remoteLastSeq: 0, uploadedSeq: 2)) {
@@ -892,7 +892,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         // The engine restarts against an empty remote.
         let empty = InMemoryObjectStore()
         await a.engine.simulateExit()
-        let restarted = try engine(a.store, empty)
+        let restarted = try await engine(a.store, empty)
         await #expect(throws: SyncEngineError.remoteBehind(remoteLastSeq: 0, uploadedSeq: 1)) {
             try await restarted.flush()
         }
@@ -1130,7 +1130,7 @@ final class BlobGate: Sendable {
             options: .init(now: { time.now }))
         let engine = SyncEngine(
             store: store, remote: remote, prefix: "graphs",
-            lock: try #require(try EngineLock.tryAcquire(graph: store.directory)),
+            lock: try #require(try await EngineLock.tryAcquire(graph: store.directory)),
             clock: ManualClock(), policy: policy)
         return Device(store: store, engine: engine)
     }
@@ -1256,7 +1256,7 @@ final class BlobGate: Sendable {
             try await b.store.addNode(nid("refused"))
         }
         await b.engine.simulateExit()
-        let restarted = try engine(b.store, remote)
+        let restarted = try await engine(b.store, remote)
         await restarted.runDueWork()
         #expect(try await b.store.maintenance() == nil)
         #expect(try await b.store.materializedSnapshot() == before)
@@ -1316,7 +1316,7 @@ final class OfflineObjectStore: ObjectStore {
         try runSQL(store.directory, "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
         let remote = OfflineObjectStore()
         let clock = ManualClock()
-        let engine = try engine(store, remote, clock: clock)
+        let engine = try await engine(store, remote, clock: clock)
         await engine.runDueWork()
         #expect(remote.requests.withLock { $0 } == 1)
         #expect(try await store.syncText(SyncStateKey.lastError)?.contains("offline") == true)
@@ -1395,14 +1395,14 @@ final class OfflineObjectStore: ObjectStore {
         let old = try await GraphStore.create(
             at: dir, mode: .synced, graphID: graph,
             options: .init(now: { time.now }, knownActionKinds: [1, 2, 3, 4]))
-        let oldEngine = try engine(old, remote)
+        let oldEngine = try await engine(old, remote)
         await oldEngine.runDueWork()
         #expect(try await old.data(of: nid("n")) == nil)
         await oldEngine.simulateExit()
         // After the upgrade, opening alone changes nothing; the engine does.
         let upgraded = try await GraphStore.open(at: dir, options: .init(now: { time.now }))
         #expect(try await upgraded.data(of: nid("n")) == nil)
-        await try engine(upgraded, remote).runDueWork()
+        try await engine(upgraded, remote).runDueWork()
         #expect(try await upgraded.data(of: nid("n")) == writer.store.data(of: nid("n")))
     }
 }
@@ -1424,7 +1424,7 @@ extension EngineMaintenanceTests {
         try await a.store.beginRebuild()
         await a.engine.simulateExit()
         let puts = await remote.count(.put)
-        let restarted = try engine(a.store, remote)
+        let restarted = try await engine(a.store, remote)
         try await restarted.flush()
         #expect(try await a.store.maintenance() == nil)
         #expect(a.store.deviceID == device)

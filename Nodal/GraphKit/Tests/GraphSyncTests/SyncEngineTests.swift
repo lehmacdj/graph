@@ -199,7 +199,7 @@ import Testing
             data: data)
         let engine = SyncEngine(
             store: other, remote: remote, prefix: "graphs",
-            lock: try #require(try EngineLock.tryAcquire(graph: other.directory)))
+            lock: try #require(try await EngineLock.tryAcquire(graph: other.directory)))
         await engine.runDueWork()
         #expect(try await other.notices().contains { $0.contains("wrong remote") })
         // Nothing of the other graph was applied.
@@ -376,7 +376,7 @@ import Testing
         await #expect(throws: GraphStoreError.inMaintenance(.newIdentity)) {
             try await b2.addNode(nid("refused"))
         }
-        let engineB = try engine(b2, newRemote)
+        let engineB = try await engine(b2, newRemote)
         await engineB.runDueWork()
         #expect(try await b2.maintenance() == nil)
         #expect(try await !b2.isJoining())
@@ -394,7 +394,7 @@ import Testing
         try await engineB.flush()
 
         let a3 = try await GraphStore.open(at: a.store.directory)
-        let engineA3 = try engine(a3, newRemote)
+        let engineA3 = try await engine(a3, newRemote)
         await engineA3.runDueWork()
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
     }
@@ -428,7 +428,7 @@ import Testing
             at: a.store.directory, options: .init(now: { timeA.now }))
         let a2 = try await GraphStore.open(
             at: a.store.directory, options: .init(now: { timeA.now }))
-        let engineA = try engine(a2, newRemote, clock: clock)
+        let engineA = try await engine(a2, newRemote, clock: clock)
         try await engineA.flush()
         await engineA.stop()
 
@@ -436,7 +436,7 @@ import Testing
             at: b.store.directory, graphID: newGraph, options: .init(now: { timeB.now }))
         let b2 = try await GraphStore.open(
             at: b.store.directory, options: .init(now: { timeB.now }))
-        let engineB = try engine(b2, newRemote, clock: clock)
+        let engineB = try await engine(b2, newRemote, clock: clock)
         await engineB.runDueWork()
         #expect(try await b2.deferredSummary().count > 0)
         #expect(try await b2.isJoining())
@@ -458,7 +458,7 @@ import Testing
 
         let a3 = try await GraphStore.open(
             at: a.store.directory, options: .init(now: { timeA.now }))
-        let engineA3 = try engine(a3, newRemote, clock: clock)
+        let engineA3 = try await engine(a3, newRemote, clock: clock)
         await engineA3.runDueWork()
         #expect(try await a3.edges().isEmpty)
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
@@ -515,7 +515,7 @@ import Testing
 
         try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
         let b2 = try await GraphStore.open(at: b.store.directory)
-        let engineB = try engine(b2, newRemote)
+        let engineB = try await engine(b2, newRemote)
         await engineB.runDueWork()
         #expect(try await b2.maintenance() == nil)
         #expect(try await !b2.isJoining())
@@ -542,7 +542,7 @@ import Testing
         let newGraph = GraphID.random()
         try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
         let b2 = try await GraphStore.open(at: b.store.directory)
-        await (try engine(b2, newRemote)).runDueWork()
+        await (try await engine(b2, newRemote)).runDueWork()
         #expect(try await b2.maintenance() == nil)
         #expect(try await b2.data(of: nid("n"))?.hash == hash)
         #expect(try await b2.blobWant(hash)?.pinned == true)
@@ -560,7 +560,7 @@ import Testing
 
         try await GraphStore.joinReseeded(at: b.store.directory, graphID: GraphID.random())
         let b2 = try await GraphStore.open(at: b.store.directory)
-        await (try engine(b2, InMemoryObjectStore())).runDueWork()
+        await (try await engine(b2, InMemoryObjectStore())).runDueWork()
         #expect(try await b2.maintenance() == nil)
         let notices = try await b2.notices().filter { $0.contains(hash.hex) }
         #expect(notices.count == 1)
@@ -588,7 +588,7 @@ import Testing
         let newRemote = InMemoryObjectStore()
         let newGraph = try await GraphStore.reseed(at: a.store.directory)
         let a2 = try await GraphStore.open(at: a.store.directory)
-        let engineA = try engine(a2, newRemote)
+        let engineA = try await engine(a2, newRemote)
         try await engineA.flush()
         await engineA.stop()
         let yBlob = RemoteLayout(prefix: "graphs", graph: newGraph)
@@ -599,7 +599,7 @@ import Testing
         let b2 = try await GraphStore.open(at: b.store.directory)
         // Uploading the blob fails, and the process ends.
         await newRemote.inject(.init(.put, keyPrefix: yBlob))
-        let engineB = try engine(b2, newRemote)
+        let engineB = try await engine(b2, newRemote)
         await engineB.runDueWork()
         #expect(try await !b2.isJoining())
         #expect(try await b2.maintenance() == .newIdentity)
@@ -607,14 +607,14 @@ import Testing
         #expect(merged == 1)  // the re-issued add of "pending"
         await engineB.simulateExit()
 
-        let restarted = try engine(b2, newRemote)
+        let restarted = try await engine(b2, newRemote)
         await restarted.runDueWork()
         #expect(try await b2.maintenance() == nil)
         #expect(await newRemote.object(yBlob) != nil)
         #expect(try await b2.lastOwnSeq() == merged)
         try await restarted.flush()
         let a3 = try await GraphStore.open(at: a.store.directory)
-        let engineA3 = try engine(a3, newRemote)
+        let engineA3 = try await engine(a3, newRemote)
         await engineA3.runDueWork()
         #expect(try await a3.nodeExists(nid("pending")))
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
@@ -656,7 +656,7 @@ import Testing
 
         try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
         let b2 = try await GraphStore.open(at: b.store.directory)
-        let engineB = try engine(b2, newRemote)
+        let engineB = try await engine(b2, newRemote)
         await engineB.runDueWork()
         #expect(try await b2.maintenance() == nil)
         try await engineB.flush()
@@ -671,7 +671,7 @@ import Testing
         #expect(try await b2.edges().count == 2500)
 
         let a3 = try await GraphStore.open(at: a.store.directory)
-        let engineA3 = try engine(a3, newRemote)
+        let engineA3 = try await engine(a3, newRemote)
         await engineA3.runDueWork()
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
     }

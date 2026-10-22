@@ -262,7 +262,7 @@ public actor SyncEngine {
         store: GraphStore, remote: any ObjectStore, prefix: String,
         clock: any SyncClock = SystemSyncClock(), policy: SyncPolicy = SyncPolicy()
     ) async throws -> SyncEngine? {
-        guard let lock = try EngineLock.tryAcquire(graph: store.directory) else { return nil }
+        guard let lock = try await EngineLock.tryAcquire(graph: store.directory) else { return nil }
         let engine = SyncEngine(
             store: store, remote: remote, prefix: prefix, lock: lock, clock: clock,
             policy: policy)
