@@ -70,9 +70,11 @@ servingBlobs dir answers action =
           [SQLBlob digest] -> do
             present <- isJust <$> readBlob dir digest
             -- a want with a reason to keep the blob (pinned singly, 1,
-            -- or by the rule "all", 2) stays, without the client's (4)
+            -- or by the rule "all", 2) stays, without the client's (4);
+            -- recorded before the blob is stored, so that a client that
+            -- finds the blob finds the want as the engine leaves it
             now <- floor . (* 1000) <$> getPOSIXTime
-            let stored = do
+            let recordStored = do
                   execute
                     conn
                     "UPDATE blob_want SET pinned = pinned & 3, present_at = ?\
@@ -82,11 +84,13 @@ servingBlobs dir answers action =
                     conn
                     "DELETE FROM blob_want WHERE hash = ? AND pinned = 0"
                     [SQLBlob digest]
-                  postChange
             if present
-              then stored
+              then recordStored >> postChange
               else for_ (lookup digest answers) \case
-                Right content -> writeBlob dir digest content >> stored
+                Right content -> do
+                  recordStored
+                  writeBlob dir digest content
+                  postChange
                 Left e -> do
                   execute
                     conn
