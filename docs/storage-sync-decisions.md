@@ -168,6 +168,15 @@ Open questions (section 10 of the draft gives the trade-off and a recommendation
 8. The standalone bundle used in place, or copied.
 9. The provisioning-profile cost, or staying with the file-based keychain.
 
+## App: favorite, worse and tag (built, questions open)
+
+Built 2026-10-22: favorite and worse put a child in the parent's `favorites`/`worse` note (an explicit add of note -""-> child; a note is created with a random id if there is none); taking it out removes the child from every note of that list. Tag works like the CLI's `tag #t x`, with the name normalized to NFC. Open questions:
+1. A favorites or worse note also shows as an ordinary child row labelled "favorites" or "worse". Should it be hidden?
+2. Reading counts a child linked from a note under any label; writing uses `""`. Should reading require `""`?
+3. Putting a child in a list creates a note even if the child isn't currently linked from the parent. Should it require an existing link?
+4. Should tag names be trimmed of leading and trailing spaces? Today only NFC is applied, and an empty name is refused.
+5. There is no way to remove a tag (the CLI has no untag either). Wanted?
+
 ## Later batches (requested, not yet written)
 
 - **Conflict syntax:** how `ge` refers to one version of a conflicted node, and whether a conflict is represented as a split into nodes with their own ids (from 2.3 and 2.4).
