@@ -63,7 +63,7 @@ commandPaths = \case
   Alias _ p q -> [p, q]
   Seq cs -> concatMap commandPaths (toList cs)
   Preview p -> [p]
-  Resolve p -> [p]
+  Resolve _ p -> [p]
   Dualize -> []
   Text _ _ -> []
   Describe _ -> []
@@ -237,8 +237,24 @@ pBack = Back <$> number
 pPreview :: Parser Command
 pPreview = Preview <$> option Wild path
 
+-- | @resolve [--mode query|raw] p@
 pResolve :: Parser Command
-pResolve = Resolve <$> path
+pResolve = Resolve <$> mode <*> path
+  where
+    mode =
+      optional (try (command "--mode")) >>= \case
+        Nothing -> pure ResolveAsQuery
+        Just _ -> do
+          offset <- getOffset
+          value <- ident <?> "query or raw"
+          case value of
+            "query" -> pure ResolveAsQuery
+            "raw" -> pure ResolveRaw
+            _ ->
+              parseError . FancyError offset . singletonSet . ErrorFail $
+                "Unknown value "
+                  <> unpack value
+                  <> " for --mode; resolve accepts query or raw"
 
 -- | Every command: the names it is written with, and the parser of what
 -- follows the name. 'pCommandTerm' tries them in this order; completion
@@ -479,7 +495,15 @@ test_parseCommand =
       parseFails "mv a b c",
       parseFails "ls foo~bar",
       "ls a " `parsesTo` Preview (Literal "a"),
-      "resolve a/b" `parsesTo` Resolve (Literal "a" :/ Literal "b"),
+      "resolve a/b"
+        `parsesTo` Resolve ResolveAsQuery (Literal "a" :/ Literal "b"),
+      "resolve --mode query a"
+        `parsesTo` Resolve ResolveAsQuery (Literal "a"),
+      "resolve --mode raw a" `parsesTo` Resolve ResolveRaw (Literal "a"),
+      "resolve --mode other a" `failsWith` "Unknown value other for --mode",
+      parseFails "resolve --mode",
+      parseFails "resolve a --mode raw",
+      "resolve \"--mode\"" `parsesTo` Resolve ResolveAsQuery (Literal "--mode"),
       parseFails "resolve",
       -- directives are kept in every command's paths
       "mk a/%targets(b)"

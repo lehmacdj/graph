@@ -1878,12 +1878,14 @@ runCommand' open = \case
                   else e <> OtherError (alreadyRan before)
     readIORef reports
       >>= traverse_ (throwError . sconcat) . NonEmpty.nonEmpty . reverse
-  Resolve p -> do
+  Resolve mode p -> do
     nid <- currentLocation
-    -- resolved as every query is, with its outputs joined
     description <- inOneOperation (urlsIn p) do
       p' <- expandDirectives p
-      let q = compilePath (p' Simple.:/ One)
+      let q = compilePath case mode of
+            -- as every query is, with its outputs joined
+            ResolveAsQuery -> p' Simple.:/ One
+            ResolveRaw -> p'
       readingGraph (describeResolvedPath q <$> resolveQuery nid q)
     say description
   Preview p -> do

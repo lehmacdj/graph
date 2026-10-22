@@ -75,8 +75,9 @@ data Command
     Seq (TwoElemList Command)
   | -- | preview, ls
     Preview ParsedPath
-  | -- | resolve: describe what the path resolves to, for debugging
-    Resolve ParsedPath
+  | -- | resolve [--mode query|raw]: describe what the path resolves to, for
+    -- debugging
+    Resolve ResolveMode ParsedPath
   deriving (Eq, Show, Ord, Generic)
 
 -- | The option @--max-repairs N@ of @mk@ and @tag@, if it was given: how
@@ -122,6 +123,14 @@ data FixMode
 data FixScope
   = AllDamage
   | DamageOf (Set NID)
+  deriving (Eq, Show, Ord, Generic)
+
+-- | How @resolve@ resolves its path: as every query does, with @/\@@ after
+-- it to join its outputs (@--mode query@, the default), or as it is written
+-- (@--mode raw@)
+data ResolveMode
+  = ResolveAsQuery
+  | ResolveRaw
   deriving (Eq, Show, Ord, Generic)
 
 -- | Whether @rm@/@rmnf@ delete what their path selects or only list what

@@ -12,6 +12,10 @@ resolve a/b & c
 resolve regex:"^[ac]$"
 resolve (a/b | c)/~*
 resolve @
+resolve a/(b & x)
+resolve --mode query a/(b & x)
+resolve --mode raw a/(b & x)
+resolve --mode bogus a
 resolve @000000000007/a
 resolve a/@000000000001/b
 resolve
@@ -67,6 +71,29 @@ g> alternative 1 of 1: matched at @0
   1 witness; targets: @0
 read whole: @0
 g> alternative 1 of 1: no match
+  current -e0 "a"-> $0 -e1 "b"-> $1
+  & current -e2 "a"-> $2 -e3 "x"-> $1
+read whole: @0
+g> alternative 1 of 1: no match
+  current -e0 "a"-> $0 -e1 "b"-> $1
+  & current -e2 "a"-> $2 -e3 "x"-> $1
+read whole: @0
+g> alternative 1 of 1: matched at @0
+  current -e0 "a"-> $0 -e1 "b"-> $1
+  & current -e2 "a"-> $2 -e3 "x"-> $3
+  component 1: variables $0, $1; edges e0, e1: 1 solution
+    $0 = @1, $1 = @2
+  component 2: variables $2, $3; edges e2, e3: 1 solution
+    $2 = @1, $3 = @5
+  1 witness; targets: @2, @5
+read whole: @0
+g> <interactive>:1:16:
+  |
+1 | resolve --mode bogus a
+  |                ^
+Unknown value bogus for --mode; resolve accepts query or raw
+
+g> alternative 1 of 1: no match
   @7 -e0 "a"-> $0
 nonexistent nodes: @7
 g> alternative 1 of 1: matched at @0
@@ -82,7 +109,7 @@ g> <interactive>:1:8:
 1 | resolve
   |        ^
 unexpected end of input
-expecting "!{", "%history(", "%last", "%never", "%override(", "%targets(", "%{", "http://", "https://", '#', '(', '*', '@', '~', <transition>, @<nid>, or regex:"<regex>"
+expecting "!{", "%history(", "%last", "%never", "%override(", "%targets(", "%{", "--mode", "http://", "https://", '#', '(', '*', '@', '~', <transition>, @<nid>, or regex:"<regex>"
 
 g> Goodbye!
 ==========stderr==========

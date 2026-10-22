@@ -57,7 +57,7 @@ not undone (section 6).
 | command | path arguments | `+` is | what the path is for |
 |---|---|---|---|
 | `ls [p]`, `preview [p]` | `p`, default `*` | `\|` | lists the targets (2.1) |
-| `resolve p` | `p` | `\|` | describes what `p` resolves to, for debugging (2.8) |
+| `resolve [--mode query\|raw] p` | `p` | `\|` | describes what `p` resolves to, for debugging (2.8) |
 | `cd p` | `p` | `\|` | moves to the one target (2.2) |
 | `mk [--max-repairs N] p` | `p` | `++` | creates what is missing for the path to hold (4) |
 | `rm [--dry-run] p` | `p` | `\|` | deletes the last edge of the first walk of each match (3) |
@@ -499,7 +499,26 @@ it again). A URL extends to the next space, so one followed by `;` or
 
 ### 2.8 `resolve`
 
-`resolve p` shows how `p` resolves at the current node, as every query resolves it (`ls`, `cd`, `at`, …): the route patterns it compiles to and what each matched, from `Graph.PathPattern.Resolve` ([path-route-ir.md](path-route-ir.md#4-resolution)). It changes nothing and is meant for debugging paths.
+`resolve p` shows how `p` resolves at the current node: the route patterns it compiles to and what each matched, from `Graph.PathPattern.Resolve` ([path-route-ir.md](path-route-ir.md#4-resolution)). It changes nothing and is meant for debugging paths. With `--mode query`, the default, the path is resolved as every query resolves it (`ls`, `cd`, `at`, …), with `/@` after it, which joins its outputs; with `--mode raw` it is resolved as written, so that the ends of the sides of a `&` need not meet:
+
+```ge
+graph: 0 -a-> 1, 1 -b-> 2, 1 -x-> 5
+$ resolve a/(b & x)
+alternative 1 of 1: no match
+  current -e0 "a"-> $0 -e1 "b"-> $1
+  & current -e2 "a"-> $2 -e3 "x"-> $1
+read whole: @0
+$ resolve --mode raw a/(b & x)
+alternative 1 of 1: matched at @0
+  current -e0 "a"-> $0 -e1 "b"-> $1
+  & current -e2 "a"-> $2 -e3 "x"-> $3
+  component 1: variables $0, $1; edges e0, e1: 1 solution
+    $0 = @1, $1 = @2
+  component 2: variables $2, $3; edges e2, e3: 1 solution
+    $2 = @1, $3 = @5
+  1 witness; targets: @2, @5
+read whole: @0
+```
 
 Each alternative of the path (a side of a union) gets a heading saying whether it matched. Those that matched come first, in the order that commands go through them, then those that did not. Under the heading are the routes of the pattern, joined by `&`: `current` is the node the path starts at, `$0`, `$1`, … are the nodes a match is free to choose, `@id` is a node the path names, and each step is a numbered pattern edge (`e0`, `e1`, …) with its label, `*` or regex. A `where` line gives the tests on vertices, if any. For a match, each component (the variables connected without passing a bound node, and their edges) lists its solutions: a node for each variable, and the label taken by each edge whose label the pattern does not spell out. The last line counts the witnesses (one solution of every component) and gives the targets. After the alternatives come the nodes that resolving read whole and the nodes it found missing. A list of more than 20 is cut short.
 
