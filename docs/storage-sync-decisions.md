@@ -96,17 +96,17 @@ Notes: deferral is receiver policy, not format, so it could change later without
 
 Independent of 2 to 4.
 
-**5.1 Publishing what each device has seen.** Each device periodically writes a small object to the bucket holding its version vector and last-active time. This feeds the device list on the sync page, retirement, and later compaction decisions. *Recommendation: yes; it is a new object type that old devices never read, so it can come with the sync page.*
+**5.1 Publishing what each device has seen.** Each device periodically writes a small object to the bucket holding its version vector and last-active time. This feeds the device list on the sync page, retirement, and later compaction decisions. *Recommendation: yes; it is a new object type that old devices never read, so it can come with the sync page.* **Decided in principle 2026-10-24: yes.** Open: the object layout (one object per device, overwritten in place, versus the rule that objects are immutable).
 
 **5.2 De-linking a device.** A device can be retired from the sync page by writing a retirement record to the bucket. What happens to edits the retired device makes afterwards, or made but had not uploaded?
 - (a) They are ignored by everyone.
 - (b) The device notices it is retired and rejoins as a new device, re-adding its unuploaded facts through the existing join procedure, so nothing is lost.
 
-*Recommendation: (b).*
+*Recommendation: (b).* **Decided in principle 2026-10-24: (b).** Open: since the device rejoins the same bucket, renumbering its unuploaded operations under a new id (as when it takes a new identity) may be enough instead of the full join of a re-seeded remote; and the edits it uploads around the moment it is retired need a rule, because some devices may already have applied them.
 
 **5.3 Automatic retirement.** Should devices silent for a period (for example 3 months) be retired automatically, or only by hand? Tombstone pruning does not need retirement: both compaction designs prune a tombstone once the local version vector covers its tag. *Recommendation: by hand only; show silent devices as inactive.*
 
-**5.4 Authenticity.** Anyone with the bucket credentials can write operations as any device. Should operations be signed per device? A signature can come with a new object version, as encryption will. **Deferred.**
+**5.4 Authenticity.** Anyone with the bucket credentials can write operations as any device. Should operations be signed per device? A signature can come with a new object version, as encryption will. **Deferred (owner, 2026-10-24):** the graph has a single user for now, so signing matters less than encryption.
 
 **5.5 A newer-format segment under the device's own prefix. *Made without the owner during the review rounds (2026-10-22); confirm or reverse.*** It is taken as evidence of a copy: a valid segment of a newer format version above `uploaded_seq` under this device's id can only come from a newer program holding the same id, so the device takes a new identity. The alternative, stopping uploads until an upgrade, would hold back every edit of the device.
 
@@ -116,7 +116,7 @@ Independent of 2 to 4.
 
 **6.2 Large blobs.** A blob is one object; today it is read whole into memory, and an R2 single upload is limited to 5 GB. Content-defined chunking (blobs as a manifest of chunks) would change what a data version refers to. *Recommendation: defer as a new kind; stream whole blobs instead of holding them in memory.*
 
-**6.3 Encryption.** Will come as a new object version (`ops/v2`, `blobs/v2`). **Decided earlier.**
+**6.3 Encryption.** Will come as a new object version (`ops/v2`, `blobs/v2`). **Decided earlier.** 2026-10-24: the owner is leaning towards encryption in an early version, because the objects sit with a third-party storage provider. Open: whether to include it before the format is frozen.
 
 **6.4 Limits (discussed 2026-10-22, open).** The 64 MiB limit means no single change larger than that is atomic across devices (roughly 300,000 to 600,000 edge actions; blobs don't count). Options: raise the limit, or add atomic groups later (a run of consecutive operations of one device marked as one change, applied together once all have arrived; older readers would apply the parts with brief partial visibility, so it can be added later as an optional field). **Decided 2026-10-22: design atomic groups now**, so that a change larger than one operation is atomic on every device. The design is in progress (two independent drafts). An operation is at most 64 MiB, a segment targets 4 MiB, and integers are below 2^63. *Recommendation: keep.* Also: state the largest segment a reader must accept (both compaction designs found this unstated).
 
