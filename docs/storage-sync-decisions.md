@@ -177,6 +177,28 @@ Built 2026-10-22: favorite and worse put a child in the parent's `favorites`/`wo
 4. Should tag names be trimmed of leading and trailing spaces? Today only NFC is applied, and an empty name is refused.
 5. There is no way to remove a tag (the CLI has no untag either). Wanted?
 
+## Calls made without the owner (confirm or reverse)
+
+Made during the review and fix rounds on 2026-10-22, when a decision was needed and the owner was away. Each can be reversed.
+
+1. **Joins wait only for clock drift, and at most 10 minutes.** A join of a re-seeded remote waits for drift deferrals, up to 10 minutes per engine run (`SyncPolicy.joinDriftWait`). For anything else that can't apply (a newer format, a gap behind an invalid segment, missing operations, drift beyond the bound) it proceeds and records a `join incomplete` notice. Reason: a joining device refuses writes until the merge, and waiting for an upgrade or a gap could block it for weeks. Cost: a removal it re-issues may miss facts that arrive later, which then come back; this fits the keep-too-many-edges bias. Writes are allowed again once the merge commits; uploading the blobs the new remote lacks happens afterwards as background work.
+2. **Failed commands may leave unreferenced blob files.** The CLI briefly deleted blobs that a failed command had stored. That was removed: GraphKit doesn't re-check a blob file inside its write transaction, so the deletion could remove a blob the app was about to reference. Orphans cost only space until blob garbage collection exists. `ge` checks whether it may write before reading or fetching anything, which avoids most orphans.
+3. **A newer-format segment under the device's own prefix means a copy.** A valid segment of a newer format version above `uploaded_seq` under this device's own id can only have been written by a newer program holding the same id, so the device takes a new identity. The alternative, stopping uploads until an upgrade, would hold back every edit of the device.
+4. **A content-hash mismatch is fetched once more, then treated as invalid for the rest of the engine run.** This allows for damage in transit without looping forever on junk.
+5. **An unreadable blob of the device's own data blocks its uploads, with an `upload blocked` notice, instead of being treated as lost.** Uploading without it would lose the data on every other device while it still exists here. The notice tells the user that deleting the file lets the operations go without it.
+6. **Waiting for a blob tolerates a 1-second hand-over.** When the sync service stops while a client (`ge` or the app) waits for a blob, the client waits 1 second for another engine to take over before failing with `sync-service-stopped`.
+7. **Probes for a running engine take the lock shared** (`LOCK_SH|LOCK_NB`), so that two probes don't make each other report a running engine.
+8. **`pin_all` moved from `sync_state` to `meta`, and `blob_want.pinned` became bits:** 1 = pinned singly, 2 = pinned by the rule "all", 4 = a client is waiting. Wants with bit 4 are served first, newest first.
+9. **URL imports on SQLite graphs are part of the command's single operation.** A failing command undoes its import; on node files, and for `at`, the import stays. This follows the spec's "one command, one operation" (see 3.4, held).
+
+## Other open items
+
+1. **Path language, separate from sync:** a JoinDoesNothing warning disappears when the path is in a `+` or `|` union with an absolute node or a URL. For example, `ls @000000000000 + (x/@ & b)/(c & d)` warns nothing. This happens on node files too. Is it intended, or should it be investigated?
+2. **App on node-file graphs:** a node never finishes loading if one of its children's node files is missing (for example, not yet downloaded from iCloud), because the app waits until every dependency has loaded. Left alone, since node-file code is being replaced. Should it be fixed anyway?
+3. **Upgrade notices** (with 6.5): GraphKit records `upgrade needed` when a segment has a newer format, but not when a single operation of an unknown format version is deferred. Should it?
+4. **Fixture churn:** regenerating the cross-implementation fixtures (`docs/storage-sync-vectors/fixtures/`) rewrites every byte, since ids and times are random, so each format change replaces them wholesale. That is why the decided format changes (NFC labels, creation times carried through seed operations, multi-value data) are waiting to be done together with the open ones (batch 3, atomic groups, conflict syntax).
+5. **Nothing is pushed.** The work sits above the `priv: header overrides` commit, and another session's `tag` change sits in its own workspace (`tmp/ws-tag`). It edits the `At` case of `cli/src/Graph/Command.hs`, which this work also changed, so merging the two needs a small manual merge.
+
 ## Later batches (requested, not yet written)
 
 - **Conflict syntax:** how `ge` refers to one version of a conflicted node, and whether a conflict is represented as a split into nodes with their own ids (from 2.3 and 2.4).
