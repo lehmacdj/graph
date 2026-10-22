@@ -143,7 +143,7 @@ retryingForBlobs g action = attempt [] mempty
           attempt fetched $! keysSet blobs <> stored
     runsAgain e = (Left <$> fromException e) <|> (Right <$> fromException e)
     storeBlob digest content =
-      liftIO (void (Store.storeBlob g digest content)) `catch` \(e :: IOException) ->
+      liftIO (Store.storeBlob g digest content) `catch` \(e :: IOException) ->
         throwError . OtherError $
           "the data can't be stored in "
             <> pack (blobsDirectory g.directory)

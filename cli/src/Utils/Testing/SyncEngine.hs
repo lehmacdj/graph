@@ -101,7 +101,7 @@ servingBlobs dir answers action =
               then recordStored >> postChange
               else for_ (lookup digest answers) \case
                 Right content -> do
-                  _ <- writeBlob dir digest content
+                  writeBlob dir digest content
                   recordStored
                   postChange
                 Left e -> do

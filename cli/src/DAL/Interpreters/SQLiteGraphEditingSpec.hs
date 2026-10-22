@@ -431,7 +431,7 @@ spec_runGraphEditingSQLite = do
   it "stores a blob again that was stored before and is gone" $ withGraph \g -> do
     let digest = blobHash "stored before"
     -- as what a command imports is stored before its transaction
-    _ <- Store.storeBlob g digest "stored before"
+    Store.storeBlob g digest "stored before"
     removeFile (blobPath g.directory digest)
     runOnSQLite g (writeRawData n1 "stored before")
     readBlob g.directory digest `shouldReturn` Just "stored before"

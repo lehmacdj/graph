@@ -71,13 +71,12 @@ blobPath graphDir digest =
 -- made), so that a blob's file is either absent or complete, also after a
 -- power loss. (A file that is there but does not hold the blob is
 -- replaced.) Blob files can be read by everyone, as GraphKit's are (mode
--- 0644). Whether it wrote the file: false if the blob was there.
-writeBlob :: FilePath -> BlobHash -> ByteString -> IO Bool
+-- 0644).
+writeBlob :: FilePath -> BlobHash -> ByteString -> IO ()
 writeBlob graphDir digest content = do
   let path = blobPath graphDir digest
       directory = takeDirectory path
-  there <- isJust <$> readBlob graphDir digest
-  unless there do
+  unlessM (isJust <$> readBlob graphDir digest) do
     made <- not <$> doesDirectoryExist directory
     createDirectoryIfMissing True directory
     (temporary, h) <- openBinaryTempFile (blobsDirectory graphDir) "blob.tmp"
@@ -90,7 +89,6 @@ writeBlob graphDir digest content = do
       renameFile temporary path
     syncDirectory directory
     when made $ syncDirectory (blobsDirectory graphDir)
-  pure (not there)
 
 -- | Flush a directory's entries to stable storage: a rename into it is
 -- durable once this returns
@@ -140,27 +138,27 @@ spec_blobs = do
   it "keeps a blob at blobs/<aa>/<hash>" $
     withSystemTempDirectory "blobs" \dir -> do
       let digest = blobHash "hello"
-      writeBlob dir digest "hello" `shouldReturn` True
+      writeBlob dir digest "hello"
       let hex = unpack (hashHex digest)
       doesFileExist (dir </> "blobs" </> take 2 hex </> hex) `shouldReturn` True
       readBlob dir digest `shouldReturn` Just "hello"
   it "writes a blob that is there already once" $
     withSystemTempDirectory "blobs" \dir -> do
-      writeBlob dir (blobHash "same") "same" `shouldReturn` True
-      writeBlob dir (blobHash "same") "same" `shouldReturn` False
+      writeBlob dir (blobHash "same") "same"
+      writeBlob dir (blobHash "same") "same"
       readBlob dir (blobHash "same") `shouldReturn` Just "same"
   it "takes a file that doesn't hold the blob for none, and replaces it" $
     withSystemTempDirectory "blobs" \dir -> do
       let digest = blobHash "right"
-      _ <- writeBlob dir digest "right"
+      writeBlob dir digest "right"
       writeFile (blobPath dir digest) ("wrong" :: ByteString)
       readBlob dir digest `shouldReturn` Nothing
-      writeBlob dir digest "right" `shouldReturn` True
+      writeBlob dir digest "right"
       readBlob dir digest `shouldReturn` Just "right"
   it "makes blob files that everyone can read, as GraphKit does" $
     withSystemTempDirectory "blobs" \dir -> do
       let digest = blobHash "readable"
-      _ <- writeBlob dir digest "readable"
+      writeBlob dir digest "readable"
       mode <- fileMode <$> getFileStatus (blobPath dir digest)
       intersectFileModes mode 0o777 `shouldBe` 0o644
   it "has nothing for a blob that is not there" $

@@ -5,7 +5,7 @@ import Control.Exception qualified as E
 import DAL.DTO (nodeToDTO)
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.DumpGraph
-import DAL.SQLite.Blobs (blobHash, blobPath, blobsDirectory, hashHex, writeBlob)
+import DAL.SQLite.Blobs (blobHash, blobPath, blobsDirectory, hashHex)
 import DAL.SQLite.Database
   ( Access (..),
     Connection,
@@ -1650,15 +1650,13 @@ spec_sqliteGraph = do
       (code, inMaintenance err) `shouldBe` (1, True)
       decodeUtf8 err `shouldNotSatisfy` (("(unreadable-files)" :: Text) `isInfixOf`)
       blobFiles dir `shouldReturn` []
-  it "removes the blobs that an :import refused in its transaction stored, and only those" $
+  it "leaves the blobs that an :import refused in its transaction stored" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
           files = scratch </> "files"
       _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
       createDirectory files
-      for_ ["new", "old"] \name -> writeFile (files </> name) (encodeUtf8 (pack name))
-      -- stored before, and the data of no node
-      _ <- writeBlob dir (blobHash "old") "old"
+      writeFile (files </> "new") ("new" :: ByteString)
       config <- geProcess scratch dir ["-e", ":import " <> files]
       withSQLiteGraph False dir \g -> do
         executeScript g.connection "BEGIN IMMEDIATE"
@@ -1671,7 +1669,9 @@ spec_sqliteGraph = do
           stored `shouldBe` True
           waitExitCode p `shouldReturn` ExitFailure 1
           atomically (getStderr p) >>= (`shouldSatisfy` inMaintenance) . toStrict
-      blobFiles dir `shouldReturn` hexes ["old"]
+      -- another program may have found the blob stored, and refer to it
+      -- without looking again; unreferenced, it only takes space
+      blobFiles dir `shouldReturn` hexes ["new"]
       dumpSQLiteData dir `shouldReturn` []
   it "stores what at imports from a URL before the transaction that imports it" $
     inScratch \scratch -> servingHttp "fetched" \port -> do

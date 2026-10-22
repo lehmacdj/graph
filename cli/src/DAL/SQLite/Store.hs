@@ -30,7 +30,6 @@ module DAL.SQLite.Store
     setHashedData,
     setStoredData,
     storeBlob,
-    removeUnreferencedBlobs,
     nodesWithPrefix,
     allEdges,
     nodesWithData,
@@ -49,7 +48,7 @@ import Models.Edge
 import Models.NID
 import Models.Node
 import MyPrelude
-import System.Directory (doesFileExist, removeFile)
+import System.Directory (doesFileExist)
 import Utils.Base62 (isBase62Char)
 
 conn :: Transaction -> Connection
@@ -312,38 +311,11 @@ blobDamaged graphDir (BlobNotDownloaded nid digest) =
       <> ")"
 
 -- | Store a blob of the graph, given with its hash, unless this program
--- stored it, or found it stored, and its file is there ('writeBlob').
--- Whether it wrote its file: false if the blob was there.
-storeBlob :: SQLiteGraph -> BlobHash -> ByteString -> IO Bool
-storeBlob g digest content =
-  storedHere g digest >>= \case
-    True -> pure False
-    False -> do
-      wrote <- writeBlob g.directory digest content
-      modifyIORef' g.storedBlobs (insertSet digest)
-      pure wrote
-
--- | Remove the files of the blobs with these hashes that no data refers
--- to: what a program stored for a transaction that then failed, which were
--- not there before. While this program holds the database for writing, so
--- that no other one commits data that refers to one of them meanwhile: one
--- that stored a blob, or found it stored, looks for its file in the
--- transaction that refers to it ('storedHere'), and stores it again if it
--- is gone.
-removeUnreferencedBlobs :: SQLiteGraph -> [BlobHash] -> IO ()
-removeUnreferencedBlobs g digests =
-  unless (null digests) . holdingForWriting g $ \connection ->
-    for_ digests \digest -> do
-      referenced <-
-        isTrue
-          <$> query
-            connection
-            "SELECT EXISTS (SELECT 1 FROM data WHERE hash = ?)"
-            [SQLBlob digest]
-      unless referenced do
-        modifyIORef' g.storedBlobs (deleteSet digest)
-        removeFile (blobPath g.directory digest) `catch` \e ->
-          unless (isDoesNotExistError e) (throwIO e)
+-- stored it, or found it stored, and its file is there ('writeBlob')
+storeBlob :: SQLiteGraph -> BlobHash -> ByteString -> IO ()
+storeBlob g digest content = unlessM (storedHere g digest) do
+  writeBlob g.directory digest content
+  modifyIORef' g.storedBlobs (insertSet digest)
 
 -- | Whether the blob is stored in the graph's directory: one that this
 -- program stored, or found stored, is if its file is there, and is not

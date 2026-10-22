@@ -63,7 +63,6 @@ module DAL.SQLite.Database
     keepPendingBlob,
     BlobsNotStored (..),
     withEngineRequest,
-    holdingForWriting,
     checkCanWrite,
 
     -- * Statements
@@ -904,24 +903,17 @@ withEngineRequest g request = do
   whenM (inTransaction g) . throwIO . OtherError $
     "a request to the sync service can't be made inside of a transaction"
       <> " (request-in-transaction)"
-  result <- holdingForWriting g \conn -> checkWritable conn >> request conn
+  result <- withMVar g.lock \() -> mask \restore -> do
+    executeScript conn "BEGIN IMMEDIATE"
+    let rollBack =
+          void (executeScript conn "ROLLBACK")
+            `catch` \(_ :: SQLError) -> pure ()
+    result <-
+      restore (checkWritable conn >> request conn)
+        `onException` rollBack
+    executeScript conn "COMMIT" `onException` rollBack
+    pure result
   postChange
-  pure result
-
--- | Run an action on the database while this program holds it for writing
--- (@BEGIN IMMEDIATE@, which waits for another writer), and commit what it
--- changed when it returns: not as a transaction of the graph, which is an
--- operation and checks first that the database can be written
--- ('withTransaction'), but for what is no change to the graph. It must not
--- run inside a transaction of the thread.
-holdingForWriting :: SQLiteGraph -> (Connection -> IO a) -> IO a
-holdingForWriting g action = withMVar g.lock \() -> mask \restore -> do
-  executeScript conn "BEGIN IMMEDIATE"
-  let rollBack =
-        void (executeScript conn "ROLLBACK")
-          `catch` \(_ :: SQLError) -> pure ()
-  result <- restore (action conn) `onException` rollBack
-  executeScript conn "COMMIT" `onException` rollBack
   pure result
   where
     conn = g.connection

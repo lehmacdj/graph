@@ -103,7 +103,7 @@ importNodeFiles source given = do
       catMaybes <$> for (keys nodes) \nid ->
         readDataFile (legacyNodeDataFile source nid) >>= traverse \d -> do
           let digest = blobHash d
-          _ <- writeBlob graphDir digest d
+          writeBlob graphDir digest d
           pure (nid, (digest, fromIntegral (length d)))
     imported <- withSQLiteGraph False graphDir \g ->
       withTransaction g Writing id \tx -> do
