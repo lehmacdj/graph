@@ -295,19 +295,21 @@ prefetchUrl g uri = do
 -- path.) On a graph of node files the import stays a change of its own.
 inOneOperation ::
   (CommandEffects effs, Members [State ImportedUrls, State ShownWarnings] effs) =>
-  Command ->
-  Eff effs () ->
-  Eff effs ()
-inOneOperation command action =
+  -- | the URLs of the command's paths
+  [URI] ->
+  Eff effs a ->
+  Eff effs a
+inOneOperation urls action =
   getGraphStore >>= \case
     SQLiteStore g
-      | urls@(_ : _) <- ordNub (commandUrls command) -> do
-          traverse_ (prefetchUrl g) urls
+      | urls'@(_ : _) <- ordNub urls -> do
+          traverse_ (prefetchUrl g) urls'
           editing (raise (raise action))
     _ -> action
 
 -- | The URLs of a command's paths, but those of @at@, whose command is
--- run at each target as a command of its own
+-- run at each target as a command of its own, and those of @ls@, which
+-- runs its transaction itself, to print once it has ended
 commandUrls :: Command -> [URI]
 commandUrls =
   concatMap urlsIn . \case
@@ -321,7 +323,6 @@ commandUrls =
     Rename _ p q -> [p, q]
     Copy p q -> [p, q]
     Alias _ p q -> [p, q]
-    Preview p -> [p]
     _ -> []
 
 -- | The URLs of a path, also inside of its @%targets(…)@
@@ -1084,7 +1085,8 @@ runCommand open c = evalStateLocal (EmptyTargets []) do
   -- it runs any command
   when (needsOpenGraph c) (raise (open EnsureOpen))
   result <-
-    tryError @UserError (deciding (inOneOperation c (runCommand' (raise . open) c)))
+    tryError @UserError $
+      deciding (inOneOperation (commandUrls c) (runCommand' (raise . open) c))
   EmptyTargets empties <- get
   case result of
     Right () -> pure ()
@@ -1781,10 +1783,13 @@ runCommand' open = \case
       >>= traverse_ (throwError . sconcat) . NonEmpty.nonEmpty . reverse
   Preview p -> do
     nid <- currentLocation
-    p' <- expandDirectives p
-    -- read in a transaction, and listed once it has ended, so that a slow
-    -- reader of the listing doesn't hold up the graph's other writers
-    (nonexistent, targets) <- readingGraph (listingOf nid p')
+    -- read in a transaction (with the import of the URLs in the path, as
+    -- one operation: 'inOneOperation'), and listed once it has ended, so
+    -- that a slow reader of the listing doesn't hold up the graph's other
+    -- writers
+    (nonexistent, targets) <- inOneOperation (urlsIn p) do
+      p' <- expandDirectives p
+      readingGraph (listingOf nid p')
     unless (null nonexistent) $
       say
         ( "nonexistent nodes: "

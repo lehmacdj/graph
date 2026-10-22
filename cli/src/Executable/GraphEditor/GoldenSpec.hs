@@ -1514,6 +1514,26 @@ spec_sqliteGraph = do
         listed <- BL.hGetContents (getStdout p)
         BL.length listed `shouldSatisfy` (> 100000)
         waitExitCode p `shouldReturn` ExitSuccess
+  it "lists a path with a URL after its transaction, holding up no writer" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      let dir = scratch </> "g"
+      -- what ls lists, about 300 KB, fills a pipe that isn't read
+      createSQLiteGraph dir
+      withSQLiteGraph False dir \g -> withTransaction g Writing id \tx ->
+        for_ [1 .. 2000 :: Int] \i ->
+          Store.insertEdge tx (Edge nilNID (tshow i <> replicate 100 'l') (smallNID i))
+      _ <- ge dir ["-e", "nid"]
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      config <- geProcess scratch dir ["-e", "ls " <> url <> " + *"]
+      withProcessWait (config & setStdout createPipe & setStderr nullStream) \p -> do
+        -- it has begun to print, and waits for the pipe to be read
+        _ <- B.hGetSome (getStdout p) 1
+        canWrite dir `shouldReturn` True
+        listed <- BL.hGetContents (getStdout p)
+        BL.length listed `shouldSatisfy` (> 200000)
+        waitExitCode p `shouldReturn` ExitSuccess
+      -- and imported the URL
+      (map snd <$> dumpSQLiteData dir) `shouldReturn` ["fetched"]
   it "fetches a URL before the transaction that imports it" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
