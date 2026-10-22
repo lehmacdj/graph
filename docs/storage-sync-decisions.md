@@ -59,16 +59,26 @@ Depends on batch 1.
 
 **3.4 Command atomicity.** One command is one operation, applied atomically everywhere. *Recommendation: keep.*
 
-## Batch 4: clocks (open)
+## Batch 4: clocks
 
-Depends on batch 2.
+Depends on batch 2. With data conflicts shown rather than resolved (batch 2), no state depends on the clock. The clock labels and orders data versions, and makes time cuts of the history consistent.
 
-**4.1 Is the HLC still needed?** Today the HLC decides last-writer-wins for data. That is its only effect on state, and it brings the `maxDrift` deferral machinery and clock-skew warnings with it. With data conflicts shown rather than resolved (batch 2), no state depends on the clock any more. Options:
-- keep the HLC as an ordering and display time;
-- replace it with the plain wall time at writing, used only for display, and drop deferral entirely;
-- keep a Lamport counter for causal display order plus wall time.
+**4.1 The clock. Decided 2026-10-22: keep the HLC and keep deferral.** Deferral is the only way to keep both properties wanted:
+- consistent time cuts: if one op could have seen another, its timestamp is larger, so the ops at or before any time T never include an effect without its cause; this matters for history browsing, since history is kept forever;
+- a guarantee against catastrophic damage from a misconfigured clock: a device far ahead can pull no one's clock more than `maxDrift` ahead.
 
-Dropping deferral removes a large piece of the implementation and spec. *Recommendation: plain wall time for display, no deferral, unless something in batches 3 or 5 needs an order.*
+Alternatives considered:
+- plain wall time: loses consistent cuts;
+- HLC without deferral: a bad clock drags every device's timestamps ahead;
+- HLC with the receive rule capped at `now + maxDrift`: breaks cuts around ops from bad clocks.
+
+Notes: deferral is receiver policy, not format, so it could change later without a format change. Last-writer-wins can be added for specific fields later without a format change, since "replaces" lists already order causally related versions and timestamps only break ties between concurrent ones. Joins keep waiting for drift deferrals.
+
+**4.2 Clock-skew warnings (open).** Under deferral, skew delays a fast device's edits on other devices, so the warning stays useful. *Recommendation: keep the object-storage `Date` comparison, and show it as a notice explaining that this device's edits will be delayed on other devices by the skew.*
+
+**4.3 Format. Decided by 4.1:** keys 3 and 4 (HLC wall and counter) stay as they are.
+
+**4.4 Times stored in the graph (open).** `ge` records creation times as edges in the date tree under the timestamps system node; `ls` reads them, and they caused the quadratic `ls` on SQLite. They could in principle be derived from op timestamps, but ops are only kept locally until they are uploaded. *Recommendation: keep the date tree, fix its performance with indexed queries (under way), and revisit when snapshots or local history make op times cheap to read.*
 
 ## Batch 5: devices (open)
 
