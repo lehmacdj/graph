@@ -7,8 +7,14 @@ import DAL.FileSystemOperations.Metadata
   )
 import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction)
 import DAL.RawGraph
-import DAL.SQLite.Blobs (blobsDirectory)
-import DAL.SQLite.Database (Access (..), SQLiteGraph (..), inTransaction)
+import DAL.SQLite.Blobs (BlobHash, blobsDirectory)
+import DAL.SQLite.Database
+  ( Access (..),
+    SQLiteGraph (..),
+    catchingDatabaseErrors,
+    checkCanWrite,
+    inTransaction,
+  )
 import DAL.SQLite.Store qualified as Store
 import DAL.Serialization (doesNodeExist)
 import Data.Foldable qualified as Foldable
@@ -228,14 +234,19 @@ importUrlOnce ::
   Eff effs NID
 importUrlOnce uri = do
   known <- get @ImportedUrls
+  let importing content =
+        editing (subsumeUserError @Missing (importUrl uri content))
   (nid, nodes') <-
     reuseOrImport
       (\nid -> readingGraph (isJust <$> getNodeMetadata @Text nid))
-      do
-        content <- case lookup uri known.fetched of
-          Just content -> pure content
-          Nothing -> guardDangerousDualizedOperation >> fetching uri
-        editing (subsumeUserError @Missing (importUrl uri content))
+      case lookup uri known.fetched of
+        Just content -> importing content
+        Nothing -> do
+          checkingWritable
+          guardDangerousDualizedOperation
+          content <- fetching uri
+          written <- storingBlobsFirst (fetchedFrom uri) [content]
+          removingBlobsIfFails written (importing content)
       uri
       known.nodes
   modify @ImportedUrls \i -> i {nodes = nodes'}
@@ -246,7 +257,7 @@ importUrlOnce uri = do
 -- the user first on a dualized graph, and store it as a blob of the SQLite
 -- graph (unless in a dry run): before the transaction of the command, which
 -- may wait for neither, and imports it with what it was fetched as
--- ('importUrlOnce').
+-- ('importUrlOnce'). The blobs whose files it wrote ('storingBlobsFirst').
 prefetchUrl ::
   ( Members
       [ ProviderList_ GraphEditing Access,
@@ -265,17 +276,24 @@ prefetchUrl ::
       effs
   ) =>
   URI ->
-  Eff effs ()
+  Eff effs [BlobHash]
 prefetchUrl uri = do
   known <- get @ImportedUrls
   reusable <- case lookup uri known.nodes of
     Just nid -> readingGraph (isJust <$> getNodeMetadata @Text nid)
     Nothing -> pure False
-  unless (reusable || member uri known.fetched) do
-    guardDangerousDualizedOperation
-    content <- fetching uri
-    storingBlobsFirst ("what was fetched from " <> renderURI uri) [content]
-    modify @ImportedUrls \i -> i {fetched = insertMap uri content i.fetched}
+  if reusable || member uri known.fetched
+    then pure []
+    else do
+      guardDangerousDualizedOperation
+      content <- fetching uri
+      written <- storingBlobsFirst (fetchedFrom uri) [content]
+      modify @ImportedUrls \i -> i {fetched = insertMap uri content i.fetched}
+      pure written
+
+-- | What was fetched from a URL, for an error
+fetchedFrom :: URI -> Text
+fetchedFrom uri = "what was fetched from " <> renderURI uri
 
 -- | Fetch a URL to import, and hash what it fetched
 fetching :: (Members [Web, Error UserError] effs) => URI -> Eff effs Imported
@@ -285,26 +303,64 @@ fetching uri = getHttp uri <&> imported >>= \i -> i.sha `seq` pure i
 -- before it, which may not wait for that, so that it doesn't have to run
 -- again to store them ('inOneTransaction'), and hash them (which it would
 -- otherwise do while it holds the database): not in a dry run, which
--- stores nothing. The first argument says what the data is, for an error.
+-- stores nothing, and not in a transaction, which stores what it lacks
+-- itself, between two runs. The blobs whose files it wrote, which were not
+-- there ('removingBlobsIfFails'). The first argument says what the data
+-- is, for an error.
 storingBlobsFirst ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
   Text ->
   [Imported] ->
-  Eff effs ()
+  Eff effs [BlobHash]
 storingBlobsFirst what contents =
   getGraphStore >>= \case
     SQLiteStore g -> do
       for_ contents \content -> liftIO (evaluate content.blob)
-      unless g.dryRun . for_ contents $ \content ->
-        liftIO (Store.storeBlob g content.blob content.content)
-          `catch` \(e :: IOException) ->
-            throwError . OtherError $
-              what
-                <> " can't be stored in "
-                <> pack (blobsDirectory g.directory)
-                <> " (blob-write-failed: "
-                <> tshow e
-                <> ")"
+      transacting <- liftIO (inTransaction g)
+      if g.dryRun || transacting
+        then pure []
+        else fmap catMaybes . for contents $ \content -> do
+          wrote <-
+            liftIO (Store.storeBlob g content.blob content.content)
+              `catch` \(e :: IOException) -> cantStore g e
+          pure (justIfTrue wrote content.blob)
+    NodeFiles -> pure []
+  where
+    cantStore g e =
+      throwError . OtherError $
+        what
+          <> " can't be stored in "
+          <> pack (blobsDirectory g.directory)
+          <> " (blob-write-failed: "
+          <> tshow e
+          <> ")"
+
+-- | Run the transaction that sets the data whose blobs were stored for it
+-- ('storingBlobsFirst'), given the blobs whose files that wrote: if it
+-- fails, they are removed but those that data refers to by then
+-- ('Store.removeUnreferencedBlobs'), so that what fails leaves no blob
+-- behind, also if it was refused when it began. They are left if that
+-- fails, which only takes space.
+removingBlobsIfFails ::
+  (Members [RawGraph, IOE] effs) => [BlobHash] -> Eff effs a -> Eff effs a
+removingBlobsIfFails written action =
+  getGraphStore >>= \case
+    SQLiteStore g
+      | not (null written) ->
+          action `onException` do
+            liftIO (Store.removeUnreferencedBlobs g written)
+              `catchAny` \_ -> pure ()
+    _ -> action
+
+-- | On a SQLite graph, refuse at once while the graph can't be written
+-- ('checkCanWrite'), as the transaction that is to write it would be when
+-- it begins: before the work that comes before that transaction (reading,
+-- hashing and storing files, asking the user, fetching), which would be
+-- for nothing
+checkingWritable :: (Members [RawGraph, IOE, Error UserError] effs) => Eff effs ()
+checkingWritable =
+  getGraphStore >>= \case
+    SQLiteStore g -> catchingDatabaseErrors (checkCanWrite g)
     NodeFiles -> pure ()
 
 -- | Run a command on a SQLite graph as one transaction, which is one
@@ -327,7 +383,10 @@ inOneOperation urls action =
   getGraphStore >>= \case
     SQLiteStore _
       | urls'@(_ : _) <- ordNub urls -> do
-          traverse_ prefetchUrl urls'
+          -- the command is refused in its transaction anyway, which
+          -- imports the URLs
+          checkingWritable
+          written <- concat <$> traverse prefetchUrl urls'
           -- a run that runs again (for blobs) prints nothing, and so is
           -- undone with what it noted of the command line: what it warned
           -- of, what it imported, which %targets(…) matched nothing
@@ -335,7 +394,8 @@ inOneOperation urls action =
             (,,) <$> get @ImportedUrls <*> get @ShownWarnings <*> get @EmptyTargets
           let fromNoted (urls'', warnings, empties) =
                 put urls'' >> put warnings >> put empties
-          editing (raise (raise (fromNoted noted >> action)))
+          removingBlobsIfFails written $
+            editing (raise (raise (fromNoted noted >> action)))
     _ -> action
 
 -- | The URLs of a command's paths, but those of @at@, whose command is
@@ -1688,6 +1748,8 @@ runCommand' open = \case
   -- it probably would make sense to factor these commands out into separate
   -- layers of commands that can be handled at different levels
   Import fp -> do
+    -- refused before it reads a file, if its transaction would be
+    checkingWritable
     guardDangerousDualizedOperation
     -- the path as the user writes it, with a ~ for the home directory
     expanded <- subsumeUserError @IOError (expandHome (untry homeDirectory) fp)
@@ -1695,8 +1757,9 @@ runCommand' open = \case
     -- read, hashed and stored before the transaction, which may wait for
     -- none of it
     tree <- readImport fp'
-    storingBlobsFirst ("a file of " <> pack fp') (Foldable.toList tree)
-    editing . subsumeUserError @Missing $ addDirectories tree nilNID
+    written <- storingBlobsFirst ("a file of " <> pack fp') (Foldable.toList tree)
+    removingBlobsIfFails written . editing . subsumeUserError @Missing $
+      addDirectories tree nilNID
     changeLocation nilNID
   Debug -> do
     echo "current node:"

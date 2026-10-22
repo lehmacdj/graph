@@ -1,12 +1,14 @@
 module Executable.GraphEditor.GoldenSpec where
 
+import Control.Concurrent (threadDelay)
 import Control.Exception qualified as E
 import DAL.DTO (nodeToDTO)
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.DumpGraph
-import DAL.SQLite.Blobs (blobHash, blobPath)
+import DAL.SQLite.Blobs (blobHash, blobPath, blobsDirectory, hashHex, writeBlob)
 import DAL.SQLite.Database
   ( Access (..),
+    Connection,
     SQLData (..),
     SQLiteGraph (..),
     createSQLiteGraph,
@@ -49,6 +51,8 @@ import System.Directory
     createDirectory,
     createDirectoryIfMissing,
     createFileLink,
+    doesDirectoryExist,
+    doesFileExist,
     doesPathExist,
     getPermissions,
     listDirectory,
@@ -1600,6 +1604,129 @@ spec_sqliteGraph = do
               putMVar respond ()
               waitExitCode p `shouldReturn` ExitSuccess
       (map snd <$> dumpSQLiteData dir) `shouldReturn` ["fetched"]
+  let -- the sync service begins to rebuild the graph from the remote
+      maintaining :: Connection -> IO ()
+      maintaining connection =
+        execute
+          connection
+          "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
+          []
+      inMaintenance :: ByteString -> Bool
+      inMaintenance =
+        (("(graph-in-maintenance: rebuilding)" :: Text) `isInfixOf`) . decodeUtf8
+      hexes :: [ByteString] -> [FilePath]
+      hexes = sort . map (unpack . hashHex . blobHash)
+  it "imports files, each content as one blob, and imports them again" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectoryIfMissing True (files </> "sub")
+      for_ [("a.txt", "one"), ("sub" </> "b.txt", "two"), ("sub" </> "dup.txt", "one")] \(file, content) ->
+        writeFile (files </> file) (content :: ByteString)
+      ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
+      blobFiles dir `shouldReturn` hexes ["one", "two"]
+      sort . map snd <$> dumpSQLiteData dir `shouldReturn` ["one", "two"]
+      graph <- builderToLazy <$> dumpSQLiteGraph dir
+      -- again: the same graph, and no other blob
+      ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
+      builderToLazy <$> dumpSQLiteGraph dir `shouldReturn` graph
+      blobFiles dir `shouldReturn` hexes ["one", "two"]
+      (_, listed, _) <- ge dir ["-e", "ls files/sub/*"]
+      decodeUtf8 listed
+        `shouldSatisfy` \l -> all (`isInfixOf` l) ["b.txt" :: Text, "dup.txt"]
+  it "refuses :import while the graph can't be written, before it reads a file" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectory files
+      writeFile (files </> "f") ("file" :: ByteString)
+      -- which it would warn of if it read the directory
+      writeFile (files </> "secret") ("secret" :: ByteString)
+      setFileMode (files </> "secret") 0o000
+      withSQLiteGraph False dir (maintaining . (.connection))
+      (code, _, err) <- ge dir ["-e", ":import " <> files]
+      (code, inMaintenance err) `shouldBe` (1, True)
+      decodeUtf8 err `shouldNotSatisfy` (("(unreadable-files)" :: Text) `isInfixOf`)
+      blobFiles dir `shouldReturn` []
+  it "removes the blobs that an :import refused in its transaction stored, and only those" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectory files
+      for_ ["new", "old"] \name -> writeFile (files </> name) (encodeUtf8 (pack name))
+      -- stored before, and the data of no node
+      _ <- writeBlob dir (blobHash "old") "old"
+      config <- geProcess scratch dir ["-e", ":import " <> files]
+      withSQLiteGraph False dir \g -> do
+        executeScript g.connection "BEGIN IMMEDIATE"
+        withProcessWait (config & setStdout nullStream & setStderr byteStringOutput) \p -> do
+          -- it has stored the blobs and waits for the database, which the
+          -- sync service then begins to rebuild
+          stored <- eventually (doesFileExist (blobPath dir (blobHash "new")))
+          maintaining g.connection
+          executeScript g.connection "COMMIT"
+          stored `shouldBe` True
+          waitExitCode p `shouldReturn` ExitFailure 1
+          atomically (getStderr p) >>= (`shouldSatisfy` inMaintenance) . toStrict
+      blobFiles dir `shouldReturn` hexes ["old"]
+      dumpSQLiteData dir `shouldReturn` []
+  it "stores what at imports from a URL before the transaction that imports it" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      let dir = scratch </> "g"
+          url = "http://127.0.0.1:" <> show port <> "/data"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      config <- geProcess scratch dir ["-e", "at " <> url <> " nid"]
+      withSQLiteGraph False dir \g -> do
+        executeScript g.connection "BEGIN IMMEDIATE"
+        withProcessWait (config & setStdout nullStream & setStderr nullStream) \p -> do
+          -- while another program writes the graph
+          stored <- eventually (doesFileExist (blobPath dir (blobHash "fetched")))
+          executeScript g.connection "ROLLBACK"
+          stored `shouldBe` True
+          waitExitCode p `shouldReturn` ExitSuccess
+      (map snd <$> dumpSQLiteData dir) `shouldReturn` ["fetched"]
+  it "refuses ls and cd of a path with a URL while the graph is maintained" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      let dir = scratch </> "g"
+          url = "http://127.0.0.1:" <> show port <> "/data"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      withSQLiteGraph False dir (maintaining . (.connection))
+      for_ ["ls " <> url, "cd " <> url] \command -> do
+        (code, _, err) <- ge dir ["-e", command]
+        (command, code, inMaintenance err) `shouldBe` (command, 1, True)
+      dumpSQLiteData dir `shouldReturn` []
+      blobFiles dir `shouldReturn` []
+  it "warns of a path once when the transaction of a command with URLs runs again" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      createSQLiteGraph dir
+      withSQLiteGraph False dir \g -> withTransaction g Writing id \tx ->
+        for_
+          [(0, "x", 1), (0, "x", 2), (1, "c", 9), (2, "d", 9), (0, "b", 3), (3, "c", 9), (3, "d", 9)]
+          \(a, l, b) -> Store.insertEdge tx (Edge (smallNID a) l (smallNID b))
+      _ <- ge dir ["-e", "nid"]
+      -- when the second URL is fetched, the blob of the first, stored
+      -- already, is gone: the transaction runs again, to store it
+      removed <- newIORef False
+      let first = blobPath dir (blobHash "first")
+          answering request
+            | "GET /second " `B.isPrefixOf` request = do
+                there <- doesFileExist first
+                when there (removeFile first)
+                writeIORef removed there
+                pure "second"
+            | otherwise = pure "first"
+      servingHttpWith answering \port -> do
+        let url name = "http://127.0.0.1:" <> show port <> "/" <> name
+        (code, _, err) <-
+          ge dir ["-e", "ls (x/@ & b)/(c & d) ++ " <> url "first" <> " ++ " <> url "second"]
+        code `shouldBe` 0
+        length (T.breakOnAll "(JoinDoesNothing)" (decodeUtf8 err)) `shouldBe` 1
+      readIORef removed `shouldReturn` True
+      sort . map snd <$> dumpSQLiteData dir `shouldReturn` ["first", "second"]
   it "reads a graph that the sync service maintains, saying it may be incomplete" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -1710,10 +1837,41 @@ spec_sqliteGraph = do
         `shouldSatisfy` (("(graph-in-maintenance: rebuilding)" :: Text) `isInfixOf`)
       doesPathExist (scratch </> "ran") `shouldReturn` False
 
+-- | The names of the blob files of the SQLite graph in this directory, in
+-- order
+blobFiles :: FilePath -> IO [FilePath]
+blobFiles dir = do
+  let blobs = blobsDirectory dir
+  parts <- listDirectory blobs
+  fmap (sort . concat) . for parts $ \part ->
+    doesDirectoryExist (blobs </> part) >>= \case
+      True -> listDirectory (blobs </> part)
+      -- a temporary file
+      False -> pure []
+
+-- | Whether the condition comes to hold within 4 seconds (less than a
+-- writer of a SQLite graph waits for another one), looking every 10
+-- milliseconds
+eventually :: IO Bool -> IO Bool
+eventually condition = go (400 :: Int)
+  where
+    go tries =
+      condition >>= \case
+        True -> pure True
+        False
+          | tries <= 0 -> pure False
+          | otherwise -> threadDelay 10000 >> go (tries - 1)
+
 -- | Run an action with a web server on 127.0.0.1 that answers every
 -- request with the body, given its port
 servingHttp :: ByteString -> (Socket.PortNumber -> IO a) -> IO a
-servingHttp body action =
+servingHttp body = servingHttpWith (const (pure body))
+
+-- | 'servingHttp' with a body for each request, given what was received of
+-- it
+servingHttpWith ::
+  (ByteString -> IO ByteString) -> (Socket.PortNumber -> IO a) -> IO a
+servingHttpWith answer action =
   bracket
     (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultProtocol)
     Socket.close
@@ -1724,7 +1882,7 @@ servingHttp body action =
       let serving = forever do
             (connection, _) <- Socket.accept server
             flip finally (Socket.close connection) do
-              _ <- Socket.recv connection 4096
+              body <- Socket.recv connection 4096 >>= answer
               Socket.sendAll connection $
                 "HTTP/1.1 200 OK\r\nContent-Length: "
                   <> encodeUtf8 (tshow (length body))
