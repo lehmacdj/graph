@@ -10,7 +10,7 @@ Status: **decided**, **open**, or **deferred** (can be added later without break
 - Identity: an operation is `(device, seq)`, a tag is `(device, seq, index)`.
 - Explicit re-adds always add (decided 2026-10-21): an add the user asks for writes a fresh tag even if the fact already exists, so it survives a concurrent removal that did not see it. Writes that only ensure a fact exists (system nodes, endpoints of an inserted edge) stay quiet.
 - Commands change only what changes: rearranging commands (merge, rename, move, dedup) never remove and re-add a fact that stays.
-- Conflicting data is shown with every version, never resolved silently by an arbitrary rule such as last-writer-wins (2026-10-21). Mechanism: a multi-value register. Each set-data lists the data versions it replaces, like Automerge's `pred`. See batch 2.
+- Conflicting data is shown with every version, never resolved silently by an arbitrary rule such as last-writer-wins (2026-10-21). Mechanism: a multi-value register. Each set-data lists the data versions it replaces, like Automerge's `pred`. Deleting against a concurrent edit is a conflict too. See batch 2.
 - Data and blobs are kept forever for now; this may be relaxed later.
 - The complete operation history is kept forever (it may move to colder storage later).
 - Automerge is not adopted; its `pred` idea and its storage ideas are borrowed. cr-sqlite was ruled out earlier.
@@ -27,19 +27,25 @@ Status: **decided**, **open**, or **deferred** (can be added later without break
 
 **1.5 Force removal. Decided: not now.** A removal kills only the tags its device saw. A "remove everything, including adds I did not see" action can be added later as a new action kind.
 
-## Batch 2: node data (open)
+## Batch 2: node data
 
-Depends on batch 1. The multi-value register is decided; these are its details.
+Depends on batch 1. The multi-value register is decided; these are its details. Answered 2026-10-22.
 
-**2.1 Delete against a concurrent edit.** With versions that list what they replace, deleting a node's data (or the node) replaces only the versions the deleting device saw. A concurrent edit elsewhere survives as a live version, which keeps the node by 1.3. Today a delete races the edit by last-writer-wins. *Recommendation: the edit survives (add-wins, consistent with edges).*
+**2.1 Deleting data, or the node, while another device edits it. Decided: a conflict.** The delete is one version (no data) and the concurrent edit another, and the user chooses to delete or keep the edit. Edges differ on purpose: they are lightweight, and an edge that survives a removal is easy to remove again, whereas data edited in conflicting ways points to a larger divergence. Mechanism: a delete is a set-data with no value that replaces the versions its device saw. A node whose data versions include an edit stays in existence (rule 1.3) and is conflicted.
 
-**2.2 What a data version carries.** Today: the blob hash and its size. Options: also a media type, a file name or extension (the node-file backend and `scripts/data-to-actual-extension.py` suggest extensions matter), or nothing more, with metadata modelled as nodes and edges (consistent with 1.1). Whatever is chosen is permanent for version 1. *Recommendation: open; decide whether the app or CLI needs a type to display data.*
+**2.2 What a data version carries. Decided: the hash and size only.** Media type and extension will be modelled as edges in the graph later, so that one file can deliberately be reached under several types or extensions. Today data is always accessed with the generic `.data` extension, so nothing is needed for the current work or the migration. Further questions about modelling types as edges go in a later batch.
 
-**2.3 How readers show a conflicted node.** The app shows every version and lets the user pick one or merge them. The CLI needs a rule for `cat`, `vi`, piping data out, and any command that reads data. For example, `cat` could print every version with a header for each, and `vi` could open the versions for merging and save a single resolution. This is not part of the format, but it shapes 2.4. *Recommendation: decide the CLI behaviour before building it.*
+**2.3 Reading a conflicted node in `ge`. Decided:** commands that access data (`si`, `cat`, `vi`, and so on) fail with an error message that lists the conflicting versions and shows how to refer to one of them. No conflict-marker editing in `vi`. The syntax for referring to a version is for a later batch.
 
-**2.4 Resolving a conflict.** A resolution is a set-data that replaces every version the user saw, so a version written concurrently with the resolution survives as a new conflict. Should "keep both" be possible as a lasting state, or must conflicts eventually be resolved? *Recommendation: conflicts may stay unresolved indefinitely; the app marks them.*
+**2.4 Resolving and keeping both. Decided:** a conflict is resolved by choosing a version, or the deletion. To keep both, the user explicitly splits the node into two nodes with different ids. Representing a conflict as such a split may also be the natural way to address a conflicted version; this is explored in the later syntax batch. No command lists every conflicted node. Conflicts show up when a conflicted node is accessed locally, or when an operation involves one.
 
-**2.5 Order and times of versions.** Versions are shown ordered by when they were written, with the time and the device. See batch 4 for which clock provides that.
+**2.5 Labelling versions. Decided:** each version is shown with the device's name and the time it was written. The name is the device's hostname, and it is updated when the hostname changes. Proposed mechanism, to be confirmed:
+- The name is not stored in operations. Each device keeps its current name in its device record in the bucket (batch 5.1), so a renamed device shows its new name on every version it ever wrote.
+- macOS: the computer name (`scutil --get ComputerName`, for example "Devin's MacBook Pro"), checked when the engine starts and on each pass. All programs on a Mac share the database and its device id, so they share the name.
+- iOS: since iOS 16 the device name API returns only "iPhone" or "iPad" unless Apple grants an entitlement (`com.apple.developer.device-information.user-assigned-device-name`). Without it, the name defaults to the model and can be changed on the sync page.
+- Two device ids with the same name, such as a reinstall or a copy, are told apart by a short id after the name.
+
+**2.6 Saving unchanged data. Decided: write nothing.**
 
 ## Batch 3: commands that rearrange facts (open)
 
