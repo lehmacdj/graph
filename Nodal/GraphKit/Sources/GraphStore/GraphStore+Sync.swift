@@ -563,11 +563,21 @@ extension GraphStore {
             presentAt: row[3].uint64, error: row[4].text, attempts: Int(row.int(5)))
     }
 
+    /// For how long a client waiting for a blob waits, once the engine has
+    /// stopped, for another one to take over before it takes it to have
+    /// stopped: a second, as the CLI waits. A service that waits for the
+    /// engine lock takes it as soon as the kernel lets it go, within
+    /// milliseconds, but a client that waits to share it may be let have it
+    /// first, an instant before.
+    public static let engineHandOverTime: Duration = .seconds(1)
+
     /// The blob's file, fetching it through the sync engine if it is not
     /// downloaded: registers for the change notification, wants the blob,
     /// checks once, then waits (up to `timeout`) until the file exists or the
     /// engine records an error, checking after each notification. Fails at
-    /// once if no engine is running.
+    /// once if no engine is running, and once it stops
+    /// (`EngineLock.waitUntilFree`) unless another one has taken over after
+    /// `engineHandOverTime`.
     public nonisolated func fetchBlob(
         _ hash: BlobHash, timeout: Duration = .seconds(30)
     ) async throws -> URL {
@@ -592,6 +602,18 @@ extension GraphStore {
                 throw GraphStoreError.blobFetchFailed(
                     hash, reason: "the sync service did not download it within "
                         + "\(timeout.components.seconds) seconds")
+            }
+            group.addTask { [directory] in
+                while true {
+                    try await EngineLock.waitUntilFree(graph: directory)
+                    try await Task.sleep(for: Self.engineHandOverTime)
+                    if let url = try await self.wantOutcome(hash) { return url }
+                    guard try EngineLock.isHeld(graph: directory) else {
+                        throw GraphStoreError.blobFetchFailed(
+                            hash, reason: "the sync service stopped before it downloaded it "
+                                + "(sync-service-stopped)")
+                    }
+                }
             }
             defer { group.cancelAll() }
             while let result = try await group.next() {

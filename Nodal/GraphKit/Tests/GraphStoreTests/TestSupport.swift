@@ -53,3 +53,14 @@ func nid(_ name: String) -> String {
 func edge(_ s: String, _ l: String, _ o: String) -> GraphEdge {
     GraphEdge(source: s.count == 12 ? s : nid(s), label: l, sink: o.count == 12 ? o : nid(o))
 }
+
+struct TimedOut: Error {}
+
+/// Waits until `condition` holds, checking every 5 ms for at most 10 s.
+func waitUntil(_ condition: () async throws -> Bool) async throws {
+    for _ in 0..<2000 {
+        if try await condition() { return }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    throw TimedOut()
+}

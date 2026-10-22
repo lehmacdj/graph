@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 /// The exclusive `flock` on `<graph>/sync.lock` that elects the one process
 /// running the sync engine for a database (or, for an instant, a shared one
@@ -93,6 +94,64 @@ public final class EngineLock: Sendable {
                     }
                 }
             }
+        }
+    }
+
+    /// Waits until no engine holds the lock (one may take it again at once),
+    /// as a client waiting for a blob does to learn that the engine
+    /// stopped: a blocking shared `flock` on a dedicated thread, let go as
+    /// soon as it is had. One thread per graph waits for every waiter in
+    /// this process. A cancelled waiter stops waiting at once, while the
+    /// thread waits on, for later waiters, until the engine stops.
+    public static func waitUntilFree(graph directory: URL) async throws {
+        let path = url(forGraph: directory).standardizedFileURL.path
+        let id = freeWaiters.withLock { state in
+            state.next += 1
+            return state.next
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let watches = freeWaiters.withLock { state in
+                    let watching = state.waiters[path] != nil
+                    state.waiters[path, default: [:]][id] = continuation
+                    return !watching
+                }
+                if watches { Thread.detachNewThread { waitUntilFree(path) } }
+                // Cancelled before the waiter was registered.
+                if Task.isCancelled { stopWaiting(path, id) }
+            }
+        } onCancel: {
+            stopWaiting(path, id)
+        }
+    }
+
+    /// The waiters of `waitUntilFree`, by lock file path, and the last
+    /// waiter id handed out.
+    private static let freeWaiters = Mutex<(
+        next: UInt64, waiters: [String: [UInt64: CheckedContinuation<Void, any Error>]]
+    )>((0, [:]))
+
+    private static func stopWaiting(_ path: String, _ id: UInt64) {
+        freeWaiters.withLock { $0.waiters[path]?.removeValue(forKey: id) }?
+            .resume(throwing: CancellationError())
+    }
+
+    /// The thread of `waitUntilFree`: takes and lets go a shared lock, then
+    /// resumes everyone waiting for the lock at `path` to be free.
+    private static func waitUntilFree(_ path: String) {
+        var failure: GraphStoreError?
+        let fd = Darwin.open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+        if fd < 0 {
+            failure = .fileSystem(path: path, errno: errno)
+        } else {
+            var rc: Int32
+            repeat { rc = flock(fd, LOCK_SH) } while rc != 0 && errno == EINTR
+            if rc != 0 { failure = .fileSystem(path: path, errno: errno) }
+            close(fd)  // lets the lock go
+        }
+        let waiters = freeWaiters.withLock { $0.waiters.removeValue(forKey: path) } ?? [:]
+        for waiter in waiters.values {
+            if let failure { waiter.resume(throwing: failure) } else { waiter.resume() }
         }
     }
 

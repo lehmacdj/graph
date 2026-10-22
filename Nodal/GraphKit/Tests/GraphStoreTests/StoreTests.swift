@@ -777,6 +777,56 @@ extension GraphStore {
         withExtendedLifetime(lock) {}
     }
 
+    /// A client waiting for a blob notices the engine stopping (without
+    /// polling) and fails a moment later, not at its timeout.
+    @Test func fetchFailsWhenTheEngineStops() async throws {
+        let store = try await makeDevices(1)[0]
+        let lock = Mutex(try await EngineLock.tryAcquire(graph: store.directory))
+        let hash = BlobHash(of: Data("never".utf8))
+        let fetch = Task { try await store.fetchBlob(hash, timeout: .seconds(30)) }
+        try await waitUntil { try await store.blobWant(hash) != nil }
+        lock.withLock { $0 = nil }  // the engine stops
+        let start = ContinuousClock.now
+        await #expect(throws: GraphStoreError.blobFetchFailed(
+            hash, reason: "the sync service stopped before it downloaded it "
+                + "(sync-service-stopped)")) { _ = try await fetch.value }
+        #expect(ContinuousClock.now - start < .seconds(10))
+    }
+
+    /// A client waiting for a blob goes on waiting when another engine
+    /// takes over within the hand-over time (a service that waited for the
+    /// lock), and gets the blob from it.
+    @Test func fetchWaitsForAnEngineThatTakesOver() async throws {
+        let store = try await makeDevices(1)[0]
+        let lock = Mutex(try await EngineLock.tryAcquire(graph: store.directory))
+        let content = Data("from the next engine".utf8)
+        let hash = BlobHash(of: content)
+        let fetch = Task { try await store.fetchBlob(hash, timeout: .seconds(30)) }
+        try await waitUntil { try await store.blobWant(hash) != nil }
+        lock.withLock { $0 = nil }
+        let next = try #require(try await EngineLock.tryAcquire(graph: store.directory))
+        try await Task.sleep(for: GraphStore.engineHandOverTime * 2)
+        try await store.storeDownloadedBlob(content, hash: hash)
+        #expect(try Data(contentsOf: try await fetch.value) == content)
+        withExtendedLifetime(next) {}
+    }
+
+    /// Waiting for the engine lock to be free ends when it is, or when the
+    /// waiter is cancelled.
+    @Test func waitingUntilTheEngineLockIsFree() async throws {
+        let directory = temporaryGraphDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let lock = Mutex(try await EngineLock.tryAcquire(graph: directory))
+        let cancelled = Task { try await EngineLock.waitUntilFree(graph: directory) }
+        let waiting = Task { try await EngineLock.waitUntilFree(graph: directory) }
+        cancelled.cancel()
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        lock.withLock { $0 = nil }
+        try await waiting.value
+        // Free already: at once.
+        try await EngineLock.waitUntilFree(graph: directory)
+    }
+
     @Test func fetchTimesOut() async throws {
         let store = try await makeDevices(1)[0]
         let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
