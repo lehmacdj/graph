@@ -789,8 +789,9 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await a.store.uploadedSeq() == 0)
         try await a.engine.flush()
         #expect(try await a.store.uploadedSeq() == 1)
+        // Naming the key once.
         #expect(try await a.engine.status().notices.contains {
-            $0.hasPrefix("invalid segment: ") && $0.contains(junk)
+            $0.hasPrefix("invalid segment: ") && $0.components(separatedBy: junk).count == 2
         })
         for _ in 0..<3 {
             await a.engine.trigger()

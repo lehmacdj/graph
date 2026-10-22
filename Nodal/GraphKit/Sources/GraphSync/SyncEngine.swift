@@ -776,7 +776,7 @@ public actor SyncEngine {
     private func skipInvalidOwnObject(_ key: String, after error: SegmentError) async throws {
         if fetchesAgain(key, after: error) { throw error }
         skippedKeys.insert(key)
-        await notice(.invalidSegment, InvalidOwnSegment(key: key, error: error))
+        await notice(.invalidSegment, InvalidOwnSegment(error: error))
     }
 
     /// Whether a segment that failed its checks with `error` is fetched
@@ -1269,14 +1269,13 @@ struct CopyDetected: Error, CustomStringConvertible {
 }
 
 /// Reported when an object under this device's own prefix is not a valid
-/// segment.
+/// segment. The error names the object.
 struct InvalidOwnSegment: Error, CustomStringConvertible {
-    let key: String
     let error: SegmentError
 
     var description: String {
-        "The object \(key) under this device's own segments is not a valid segment, so "
-            + "it was not uploaded by this device and was skipped: \(error)"
+        "An object under this device's own segments is not a valid segment, so this "
+            + "device did not upload it, and it was skipped: \(error)"
     }
 }
 
