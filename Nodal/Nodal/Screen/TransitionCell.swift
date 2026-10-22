@@ -30,12 +30,92 @@ struct LabelEditor: View {
     }
 }
 
+/// A write that the graph refused or that failed, shown until dismissed.
+struct WriteProblem {
+    let title: String
+    let message: String
+}
+
+extension View {
+    /// Shows `problem` until it is dismissed.
+    func writeProblemAlert(_ problem: Binding<WriteProblem?>) -> some View {
+        alert(
+            problem.wrappedValue?.title ?? "",
+            isPresented: Binding(
+                get: { problem.wrappedValue != nil },
+                set: { if !$0 { problem.wrappedValue = nil } }
+            ),
+            actions: { Button("OK") { problem.wrappedValue = nil } },
+            message: { Text(problem.wrappedValue?.message ?? "") }
+        )
+    }
+
+    /// While `isPresented`, asks for the name of a tag and adds it with `addTag`; a failure is
+    /// reported in `problem`.
+    func addTagAlert(
+        isPresented: Binding<Bool>,
+        problem: Binding<WriteProblem?>,
+        addTag: @escaping (String) async throws -> Void
+    ) -> some View {
+        modifier(AddTagAlert(isPresented: isPresented, problem: problem, addTag: addTag))
+    }
+}
+
+/// Runs a write, reporting a failure in `problem` under `title`.
+@MainActor
+func perform(
+    _ write: @escaping () async throws -> Void,
+    reportingTo problem: Binding<WriteProblem?>,
+    as title: String
+) {
+    Task {
+        do {
+            try await write()
+        } catch {
+            problem.wrappedValue = WriteProblem(title: title, message: describe(error))
+        }
+    }
+}
+
+private struct AddTagAlert: ViewModifier {
+    @Binding var isPresented: Bool
+    @Binding var problem: WriteProblem?
+    let addTag: (String) async throws -> Void
+    @State private var name = ""
+
+    func body(content: Content) -> some View {
+        content.alert("Add tag", isPresented: $isPresented) {
+            TextField("Tag", text: $name)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Cancel", role: .cancel) { name = "" }
+            Button("Add") {
+                let tag = name
+                name = ""
+                guard !tag.isEmpty else { return }
+                perform({ try await addTag(tag) }, reportingTo: $problem, as: "Can't add the tag")
+            }
+            .disabled(name.isEmpty)
+        }
+    }
+}
+
 @MainActor
 struct TransitionCell: View {
     @State var vm: AnyTransitionVM
+    @State var addingTag = false
+    @State var writeProblem: WriteProblem?
 
     init(_ transitionVM: AnyTransitionVM) {
         _vm = State(wrappedValue: transitionVM)
+    }
+
+    private func toggleFavorite() {
+        perform(vm.toggleFavorite, reportingTo: $writeProblem, as: "Can't change the favorites")
+    }
+
+    private func toggleWorse() {
+        perform(vm.toggleWorse, reportingTo: $writeProblem, as: "Can't change the worse links")
     }
 
     @ViewBuilder
@@ -136,11 +216,18 @@ struct TransitionCell: View {
                     dataURL: vm.dataURL.loaded ?? nil,
                     transition: vm.transition
                 )
+                if vm.direction == .forward {
+                    Button {
+                        addingTag = true
+                    } label: {
+                        Label("Add tag…", systemImage: "tag")
+                    }
+                }
             }
             .swipeActions(edge: .leading) {
                 if vm.direction == .forward && vm.isFavorite {
                     Button {
-                        vm.toggleFavorite()
+                        toggleFavorite()
                     } label: {
                         Label("Unfavorite", systemImage: "star.slash")
                     }
@@ -148,7 +235,7 @@ struct TransitionCell: View {
                 }
                 if vm.direction == .forward && !vm.isWorse {
                     Button {
-                        vm.toggleWorse()
+                        toggleWorse()
                     } label: {
                         Label("Worsen", systemImage: "xmark.bin.fill")
                     }
@@ -158,7 +245,7 @@ struct TransitionCell: View {
             .swipeActions(edge: .trailing) {
                 if vm.direction == .forward && vm.isWorse {
                     Button {
-                        vm.toggleWorse()
+                        toggleWorse()
                     } label: {
                         Label("Unworsen", systemImage: "xmark.bin.fill")
                     }
@@ -166,18 +253,20 @@ struct TransitionCell: View {
                 }
                 if vm.direction == .forward && !vm.isFavorite {
                     Button {
-                        vm.toggleFavorite()
+                        toggleFavorite()
                     } label: {
                         Label("Favorite", systemImage: "star")
                     }
                     .tint(.yellow)
                 }
             }
+            .addTagAlert(isPresented: $addingTag, problem: $writeProblem, addTag: vm.addTag)
+            .writeProblemAlert($writeProblem)
             .task { await vm.subscribe() }
     }
 }
 
-private extension View {
+extension View {
     func pillStyled() -> some View {
         self
             .font(.caption2)

@@ -96,6 +96,22 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
         logError("unimplemented")
     }
 
+    struct ReadOnly: LocalizedError, CustomStringConvertible {
+        var description: String {
+            "The app can't edit a graph stored as node files; edit it with the CLI (NodeFilesReadOnly)"
+        }
+
+        var errorDescription: String? { description }
+    }
+
+    func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws {
+        throw ReadOnly()
+    }
+
+    func addTag(_ tag: String, to nid: NID) async throws {
+        throw ReadOnly()
+    }
+
     // MARK: NodeUpdatesSource
 
     private var metadataCache: ConcurrentCache<NID, NodeMetadataPresenter>

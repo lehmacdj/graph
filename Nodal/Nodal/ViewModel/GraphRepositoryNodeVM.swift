@@ -147,14 +147,9 @@ final class GraphRepositoryNodeVM: NodeVM {
         }
     }
 
-    // MARK: these have been no-op-ed for now: how tags, favorites and worse links are written isn't
-    // settled yet (the CLI doesn't write tags either)
-
-    func set(tags: Set<String>) throws {}
-
-    func toggleFavorite(child _: NID) throws {}
-
-    func toggleWorse(child _: NID) throws {}
+    func addTag(_ tag: String) async throws {
+        try await graphRepository.addTag(tag, to: nid)
+    }
 }
 
 fileprivate struct NodeStateAugmentation: Sendable {
@@ -177,18 +172,17 @@ private extension NID {
         // avoid fetching data at first even though we unconditionally render it to start fetching metadata sooner
         let node = try dependencyManager.fetch(nid: self, dataNeed: .dataNotNeeded)
 
-        let favoritesNids = (node.outgoing["favorites"] ?? [])
-            // probably letting node render even if these aren't up to date/resolved is best
-            // if not, we could throw later after discovering as many dependencies as we can
-            .compactMap { try? dependencyManager.fetch(nid: $0, dataNeed: .dataNotNeeded) }
-            .flatMap { $0.outgoing.values }
-            .unioned()
-        let worseNids = (node.outgoing["worse"] ?? [])
-            // probably letting node render even if these aren't up to date/resolved is best
-            // if not, we could throw later after discovering as many dependencies as we can
-            .compactMap { try? dependencyManager.fetch(nid: $0, dataNeed: .dataNotNeeded) }
-            .flatMap { $0.outgoing.values }
-            .unioned()
+        // the union of what every note of the list links to (see ``ChildList``)
+        func members(of list: ChildList) -> Set<NID> {
+            (node.outgoing[list.label] ?? [])
+                // probably letting node render even if these aren't up to date/resolved is best
+                // if not, we could throw later after discovering as many dependencies as we can
+                .compactMap { try? dependencyManager.fetch(nid: $0, dataNeed: .dataNotNeeded) }
+                .flatMap { $0.outgoing.values }
+                .unioned()
+        }
+        let favoritesNids = members(of: .favorites)
+        let worseNids = members(of: .worse)
         let links = node
             .outgoingTransitions
             .map { transition in

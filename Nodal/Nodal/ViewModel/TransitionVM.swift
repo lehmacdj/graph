@@ -61,9 +61,15 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     func subscribe() async
 
-    func toggleFavorite()
+    /// Puts a child in the source's favorites, or takes it out. Throws if the graph refused it or
+    /// it failed.
+    func toggleFavorite() async throws
 
-    func toggleWorse()
+    /// Puts a child in the source's worse links, or takes it out.
+    func toggleWorse() async throws
+
+    /// Tags the destination, as the CLI's `tag #tag node` does.
+    func addTag(_ tag: String) async throws
 
     func fetchThumbnail()
 

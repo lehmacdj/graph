@@ -49,6 +49,12 @@ protocol GraphRepository: Actor {
     func insertEdge(from: NID, to: NID, via transition: String) async throws
     func deleteEdge(from: NID, to: NID, via transition: String) async throws
 
+    /// Puts `child` in `parent`'s `list` (`included`), or takes it out of every note of the list.
+    func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws
+
+    /// Tags the node with `tag` (normalized to NFC), as the CLI's `tag #tag node` does.
+    func addTag(_ tag: String, to nid: NID) async throws
+
     /// Asks again for the node's data after it was unavailable (``DataUpdate/unavailable(url:_:)``),
     /// for example after a download failed.
     func retryData(of nid: NID) async
@@ -56,4 +62,15 @@ protocol GraphRepository: Actor {
 
 extension GraphRepository {
     func retryData(of nid: NID) async {}
+}
+
+/// A list that sets some of a node's children apart. The node links to a note with the list's
+/// label, and the note links to each child in the list: with `""` when the app writes it, though
+/// any label counts. Two devices may each create a note for the same node, so a node may have
+/// several notes of one list: the list is the union of their links.
+enum ChildList: String, Sendable, CaseIterable {
+    case favorites
+    case worse
+
+    var label: EdgeLabel { EdgeLabel(rawValue) }
 }

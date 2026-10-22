@@ -89,17 +89,14 @@ protocol NodeVM: Observable {
 
     var sortOrder: NodeSortOrder { get set }
 
-    func set(tags: Set<String>) throws
+    /// Tags the node, as the CLI's `tag #tag node` does. Throws if the graph refused it or it failed.
+    func addTag(_ tag: String) async throws
 
     /// Asks again for the node's data after it was unavailable.
     func retryData() async
 
     /// Throws if the graph refused the deletion or it failed.
     func forceRemove() async throws
-
-    func toggleFavorite(child _: NID) throws
-
-    func toggleWorse(child _: NID) throws
 }
 
 /// Hacky struct for adopting NavigationStack

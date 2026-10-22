@@ -655,6 +655,226 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
         """)
 }
 
+// MARK: Lists and tags
+
+/// The sinks of the edges from `source` labelled exactly `label`.
+private func sinks(of source: NID, _ label: String, _ store: GraphStore) async throws -> Set<NID> {
+    Set(try await store.outgoingEdges(of: source.representation)
+        .filter { EdgeLabel($0.label) == EdgeLabel(label) }
+        .compactMap { NID(representation: $0.sink) })
+}
+
+/// The number of live tags (adds) of the edge.
+private func liveTags(of e: GraphEdge, _ directory: URL) throws -> Int {
+    var db: OpaquePointer?
+    var statement: OpaquePointer?
+    defer {
+        sqlite3_finalize(statement)
+        sqlite3_close(db)
+    }
+    let sql = "SELECT count(*) FROM edge WHERE s = ? AND l = ? AND o = ?"
+    guard sqlite3_open(directory.appending(path: GraphStore.databaseFileName).path, &db) == SQLITE_OK,
+          sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK
+    else {
+        throw TimedOut(description: "SQL failed: \(String(cString: sqlite3_errmsg(db)))")
+    }
+    let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    for (index, text) in [e.source, e.label, e.sink].enumerated() {
+        let bytes = text.utf8CString
+        _ = bytes.withUnsafeBufferPointer {
+            sqlite3_bind_text(statement, Int32(index + 1), $0.baseAddress, Int32($0.count - 1), transient)
+        }
+    }
+    guard sqlite3_step(statement) == SQLITE_ROW else {
+        throw TimedOut(description: "SQL failed: \(String(cString: sqlite3_errmsg(db)))")
+    }
+    return Int(sqlite3_column_int64(statement, 0))
+}
+
+private func inCodePointOrder(_ nids: [NID]) -> [NID] {
+    nids.sorted { precedesInCodePointOrder($0.representation, $1.representation) }
+}
+
+@MainActor
+private extension NodeState {
+    /// The links of a list's section, or of the other links' for nil.
+    func links(in list: ChildList?) -> [AnyTransitionVM] {
+        switch list {
+        case .favorites?: favoriteLinks ?? []
+        case .worse?: worseLinks ?? []
+        case nil: links
+        }
+    }
+
+    func destinations(in list: ChildList?) -> Set<NID> {
+        Set(links(in: list).map(\.destinationNid))
+    }
+
+    func link(to nid: NID, in list: ChildList?) -> AnyTransitionVM? {
+        links(in: list).first { $0.destinationNid == nid }
+    }
+}
+
+@MainActor
+private func toggle(_ link: AnyTransitionVM, in list: ChildList) async throws {
+    switch list {
+    case .favorites: try await link.toggleFavorite()
+    case .worse: try await link.toggleWorse()
+    }
+}
+
+/// Putting a child in a list links it through a note of the parent's, created with a new id when
+/// there is none; taking it out removes the link and keeps the note, which is used the next time.
+@MainActor @Test(arguments: ChildList.allCases)
+func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let parent = try await repository.createNewNode()
+    let child = try await repository.createNewNode()
+    try await repository.insertEdge(from: parent, to: child, via: "child")
+    let vm = GraphRepositoryNodeVM(nid: parent, graphRepository: repository)
+    let subscription = Task { await vm.subscribe() }
+    defer { subscription.cancel() }
+    // the note is a link of the parent's like any other
+    func shows(inList: Bool) -> Bool {
+        guard let state = vm.state.loaded else { return false }
+        return state.destinations(in: list) == (inList ? [child] : [])
+            && state.destinations(in: nil).contains(child) == !inList
+    }
+
+    try await eventually("the child among the other links") { shows(inList: false) }
+    try await toggle(try #require(vm.state.loaded?.link(to: child, in: nil)), in: list)
+    try await eventually("the child in the list") { shows(inList: true) }
+    let notes = try await sinks(of: parent, list.rawValue, store)
+    #expect(notes.count == 1)
+    let note = try #require(notes.first)
+    #expect(![parent, child].contains(note))
+    #expect(try await sinks(of: note, "", store) == [child])
+
+    try await toggle(try #require(vm.state.loaded?.link(to: child, in: list)), in: list)
+    try await eventually("the child back among the other links") { shows(inList: false) }
+    #expect(try await store.outgoingEdges(of: note.representation).isEmpty)
+    #expect(try await sinks(of: parent, list.rawValue, store) == [note])
+
+    try await toggle(try #require(vm.state.loaded?.link(to: child, in: nil)), in: list)
+    try await eventually("the child in the list again") { shows(inList: true) }
+    #expect(try await sinks(of: parent, list.rawValue, store) == [note])
+    #expect(try await sinks(of: note, "", store) == [child])
+}
+
+/// Two devices may each create a note of a list for the same node: the list is the union of what
+/// the notes link to, through any label; a child taken out is unlinked from every note, and a child
+/// put in is linked from the first note in code point order.
+@MainActor @Test func aListIsTheUnionOfItsNotes() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let parent = try await repository.createNewNode()
+    let (a, b, c, d) = (NID.random(), NID.random(), NID.random(), NID.random())
+    let notes = inCodePointOrder([NID.random(), NID.random()])
+    try await store.write { tx in
+        // labels that tell the links apart, so that they sort without timestamps
+        for (label, child) in zip(["a", "b", "c", "d"], [a, b, c, d]) {
+            try tx.insertEdge(edge(parent, label, child))
+        }
+        for note in notes {
+            try tx.insertEdge(edge(parent, "favorites", note))
+        }
+        try tx.insertEdge(edge(notes[0], "", a))
+        try tx.insertEdge(edge(notes[1], "", b))
+        try tx.insertEdge(edge(notes[0], "", c))
+        try tx.insertEdge(edge(notes[1], "any label", c))
+    }
+    let vm = GraphRepositoryNodeVM(nid: parent, graphRepository: repository)
+    let subscription = Task { await vm.subscribe() }
+    defer { subscription.cancel() }
+    func shows(favorites: Set<NID>, others: Set<NID>) -> Bool {
+        guard let state = vm.state.loaded else { return false }
+        return state.destinations(in: .favorites) == favorites
+            && state.destinations(in: nil) == others.union(notes)
+    }
+
+    try await eventually("the union of the notes") { shows(favorites: [a, b, c], others: [d]) }
+
+    try await repository.set(c, of: parent, in: .favorites, included: false)
+    try await eventually("the child taken out") { shows(favorites: [a, b], others: [c, d]) }
+    #expect(try await sinks(of: notes[0], "", store) == [a])
+    #expect(try await store.outgoingEdges(of: notes[1].representation) == [edge(notes[1], "", b)])
+
+    try await repository.set(d, of: parent, in: .favorites, included: true)
+    try await eventually("the child put in") { shows(favorites: [a, b, d], others: [c]) }
+    #expect(try await sinks(of: notes[0], "", store) == [a, d])
+    #expect(try await sinks(of: parent, "favorites", store) == Set(notes))
+}
+
+/// Putting a child in a list is an explicit add (docs/storage-sync.md, Explicit adds always add):
+/// it adds the link with a fresh tag even when the child is in the list already, so that the link
+/// survives a concurrent removal that did not see it. The note's edge is left alone.
+@Test func puttingAChildInAListAlwaysAdds() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let (parent, child) = (NID.random(), NID.random())
+    try await repository.set(child, of: parent, in: .worse, included: true)
+    let note = try #require(try await sinks(of: parent, "worse", store).first)
+    try await repository.set(child, of: parent, in: .worse, included: true)
+    #expect(try liveTags(of: edge(note, "", child), store.directory) == 2)
+    #expect(try liveTags(of: edge(parent, "worse", note), store.directory) == 1)
+}
+
+/// Tagging, as the CLI's `tag #todo x`: the tags node links to a new tag node (with a new id) with
+/// the tag's name, and the tag node links to the node with `""`. Another node tagged so is linked
+/// from the same tag node. The node screen tags the node it shows, and its links their children.
+@MainActor @Test func taggingWithANewTagAndThenAnExistingOne() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let parent = try await repository.createNewNode()
+    let child = try await repository.createNewNode()
+    try await repository.insertEdge(from: parent, to: child, via: "child")
+    let vm = GraphRepositoryNodeVM(nid: parent, graphRepository: repository)
+    let subscription = Task { await vm.subscribe() }
+    defer { subscription.cancel() }
+    try await eventually("the child") { vm.state.loaded?.links.count == 1 }
+
+    try await vm.addTag("todo")
+    try await eventually("the node's tag") { vm.state.loaded?.tags == ["todo"] }
+    let tagNodes = try await sinks(of: NID.tags, "todo", store)
+    #expect(tagNodes.count == 1)
+    let tagNode = try #require(tagNodes.first)
+    #expect(![parent, child, NID.tags].contains(tagNode))
+    #expect(try await store.outgoingEdges(of: tagNode.representation) == [edge(tagNode, "", parent)])
+
+    let link = try #require(vm.state.loaded?.links.first)
+    try await link.addTag("todo")
+    #expect(try await sinks(of: NID.tags, "todo", store) == [tagNode])
+    #expect(try await sinks(of: tagNode, "", store) == [parent, child])
+}
+
+/// A tag's name is normalized to NFC before it is written, and then compared exactly: a name typed
+/// decomposed finds the precomposed tag, never one written decomposed. Of several tag nodes with
+/// the name (created concurrently), the first in code point order is used, as the CLI's `tag`
+/// takes the first match.
+@Test func taggingNormalizesTheNameAndUsesTheFirstTagNode() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let decomposedTag = NID.random()
+    let tagNodes = inCodePointOrder([NID.random(), NID.random()])
+    try await store.write { tx in
+        try tx.insertEdge(edge(NID.tags, "cafe\u{301}", decomposedTag))
+        for tagNode in tagNodes {
+            try tx.insertEdge(edge(NID.tags, "caf\u{e9}", tagNode))
+        }
+    }
+    let node = NID.random()
+    try await repository.addTag("cafe\u{301}", to: node)
+    #expect(try await sinks(of: tagNodes[0], "", store) == [node])
+    #expect(try await store.outgoingEdges(of: tagNodes[1].representation).isEmpty)
+    #expect(try await store.outgoingEdges(of: decomposedTag.representation).isEmpty)
+
+    try await repository.addTag("nai\u{308}ve", to: node)
+    let labels = try await store.outgoingEdges(of: NID.tags.representation).map { EdgeLabel($0.label) }
+    #expect(Set(labels) == ["cafe\u{301}", "caf\u{e9}", "na\u{ef}ve"])
+    #expect(labels.count == 4)
+}
+
 // MARK: Sessions
 
 /// An object store whose calls wait while it is closed.

@@ -18,8 +18,9 @@ struct NodeScreen: View {
 
     @State var showingLinks: Bool = false
     @State var showingForceDeleteNodeConfirmation: Bool = false
+    @State var addingTag = false
     /// A write that the graph refused or that failed, shown until dismissed.
-    @State var writeProblem: String?
+    @State var writeProblem: WriteProblem?
 
     /// Where getting the node's data stands, while it can't be shown.
     @ViewBuilder
@@ -52,6 +53,17 @@ struct NodeScreen: View {
     func links(_ state: NodeState) -> some View {
         List {
             dataStatus(state.data)
+
+            if !state.tags.isEmpty {
+                Section("Tags") {
+                    FlowLayout(spacing: 4) {
+                        ForEach(state.tags) { tag in
+                            Text("#\(tag)")
+                                .pillStyled()
+                        }
+                    }
+                }
+            }
 
             if let favorites = state.favoriteLinks,
                favorites.count > 0
@@ -124,6 +136,11 @@ struct NodeScreen: View {
         }
         ToolbarItem(placement: .navigationBarTrailing) {
             Menu {
+                Button {
+                    addingTag = true
+                } label: {
+                    Label("Add tag…", systemImage: "tag")
+                }
                 Button("Force delete node", role: .destructive) {
                     showingForceDeleteNodeConfirmation = true
                 }
@@ -176,29 +193,15 @@ struct NodeScreen: View {
                 actions: {
                     Button("Delete", role: .destructive) {
                         // TODO: make state a state machine that transitions to a deleted state
-                        Task {
-                            do {
-                                try await vm.forceRemove()
-                            } catch {
-                                writeProblem = describe(error)
-                            }
-                        }
+                        perform(vm.forceRemove, reportingTo: $writeProblem, as: "Can't delete the node")
                     }
                 },
                 message: {
                     Text("Force deleting a node is not reversible.")
                 }
             )
-            .alert(
-                "Can't delete the node",
-                isPresented: Binding(get: { writeProblem != nil }, set: { if !$0 { writeProblem = nil } }),
-                actions: {
-                    Button("OK") { writeProblem = nil }
-                },
-                message: {
-                    Text(writeProblem ?? "")
-                }
-            )
+            .addTagAlert(isPresented: $addingTag, problem: $writeProblem, addTag: vm.addTag)
+            .writeProblemAlert($writeProblem)
     }
 
     var body: some View {

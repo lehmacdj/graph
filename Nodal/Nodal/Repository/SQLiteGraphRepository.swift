@@ -130,6 +130,64 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.removeEdge(GraphEdge(source: from.representation, label: transition, sink: to.representation))
     }
 
+    /// Putting a child in is an explicit add (docs/storage-sync.md, Explicit adds always add): it
+    /// links the child from the parent's first note of the list with a fresh tag, even when the
+    /// link is live, creating the note (with a new id) when the parent has none. Taking a child out
+    /// removes every link to it from every note of the list, as reading counts them all.
+    func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws {
+        let (child, parent) = (child.representation, parent.representation)
+        try await store.write { tx in
+            let notes = try Self.sinks(of: parent, list.rawValue, tx)
+            if included {
+                let note = try notes.first ?? Self.createNode(parent, list.rawValue, tx)
+                try tx.insertEdge(GraphEdge(source: note, label: "", sink: child))
+            } else {
+                for note in notes {
+                    for edge in try tx.outgoingEdges(of: note)
+                    where edge.sink.utf8.elementsEqual(child.utf8) {
+                        try tx.removeEdge(edge)
+                    }
+                }
+            }
+        }
+    }
+
+    /// As the CLI's `tag #tag node`: links the node with `""` from the first tag node with the tag's
+    /// name, creating the tag node (with a new id) when there is none. The link is an explicit add,
+    /// as in ``set(_:of:in:included:)``.
+    func addTag(_ tag: String, to nid: NID) async throws {
+        let (tag, nid) = (tag.precomposedStringWithCanonicalMapping, nid.representation)
+        let tags = NID.tags.representation
+        try await store.write { tx in
+            let tagNode = try Self.sinks(of: tags, tag, tx).first ?? Self.createNode(tags, tag, tx)
+            try tx.insertEdge(GraphEdge(source: tagNode, label: "", sink: nid))
+        }
+    }
+
+    /// The sinks of the edges from `source` labelled exactly `label`, in code point order.
+    private static func sinks(
+        of source: String,
+        _ label: String,
+        _ tx: WriteTransaction
+    ) throws -> [String] {
+        try tx.outgoingEdges(of: source)
+            .filter { EdgeLabel($0.label) == EdgeLabel(label) }
+            .map(\.sink)
+            .sorted(by: precedesInCodePointOrder)
+    }
+
+    /// Creates a node with a new id that `source` links to with `label`.
+    private static func createNode(
+        _ source: String,
+        _ label: String,
+        _ tx: WriteTransaction
+    ) throws -> String {
+        let node = try tx.createNode()
+        // the node is new, so this adds whether or not it is explicit
+        try tx.insertEdge(GraphEdge(source: source, label: label, sink: node))
+        return node
+    }
+
     /// Wants the data again (which clears an error the engine recorded) and reads it again.
     func retryData(of nid: NID) async {
         guard let watch = watches[nid] else { return }

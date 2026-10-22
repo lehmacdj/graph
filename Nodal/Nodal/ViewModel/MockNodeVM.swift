@@ -44,11 +44,9 @@ class MockNodeVM: NodeVM {
 
     func subscribe() async {}
     func reload() async {}
-    func set(tags: Set<String>) throws {}
+    func addTag(_ tag: String) async throws {}
     func retryData() async {}
     func forceRemove() async throws {}
-    func toggleFavorite(child: NID) throws {}
-    func toggleWorse(child: NID) throws {}
 }
 
 extension MockNodeVM {

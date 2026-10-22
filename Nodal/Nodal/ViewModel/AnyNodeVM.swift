@@ -36,8 +36,8 @@ import Foundation
         await underlying.reload()
     }
 
-    func set(tags: Set<String>) throws {
-        try underlying.set(tags: tags)
+    func addTag(_ tag: String) async throws {
+        try await underlying.addTag(tag)
     }
 
     func retryData() async {
@@ -46,14 +46,6 @@ import Foundation
 
     func forceRemove() async throws {
         try await underlying.forceRemove()
-    }
-
-    func toggleFavorite(child nid: NID) throws {
-        try underlying.toggleFavorite(child: nid)
-    }
-
-    func toggleWorse(child nid: NID) throws {
-        try underlying.toggleWorse(child: nid)
     }
 }
 

@@ -42,8 +42,9 @@ class MockTransitionVM: TransitionVM {
     }
 
     func subscribe() async {}
-    func toggleFavorite() {}
-    func toggleWorse() {}
+    func toggleFavorite() async throws {}
+    func toggleWorse() async throws {}
+    func addTag(_ tag: String) async throws {}
     func fetchThumbnail() {}
     func updateTransitionName(to newName: String) {}
     func removeTransition() {}

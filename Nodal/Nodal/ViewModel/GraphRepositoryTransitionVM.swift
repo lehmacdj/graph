@@ -234,11 +234,25 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         }
     }
 
+    func toggleFavorite() async throws {
+        assert(direction == .forward, "only children are in a node's favorites")
+        try await graphRepository.set(
+            destinationNid, of: sourceNid, in: .favorites, included: !isFavorite
+        )
+    }
+
+    func toggleWorse() async throws {
+        assert(direction == .forward, "only children are in a node's worse links")
+        try await graphRepository.set(
+            destinationNid, of: sourceNid, in: .worse, included: !isWorse
+        )
+    }
+
+    func addTag(_ tag: String) async throws {
+        try await graphRepository.addTag(tag, to: destinationNid)
+    }
+
     // MARK: unimplemented for now because I don't support mutation right now
-
-    func toggleFavorite() {}
-
-    func toggleWorse() {}
 
     func updateTransitionName(to newName: String) {}
 

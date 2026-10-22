@@ -67,12 +67,16 @@ import Foundation
         await underlying.subscribe()
     }
 
-    func toggleFavorite() {
-        underlying.toggleFavorite()
+    func toggleFavorite() async throws {
+        try await underlying.toggleFavorite()
     }
 
-    func toggleWorse() {
-        underlying.toggleWorse()
+    func toggleWorse() async throws {
+        try await underlying.toggleWorse()
+    }
+
+    func addTag(_ tag: String) async throws {
+        try await underlying.addTag(tag)
     }
 
     func fetchThumbnail() {
