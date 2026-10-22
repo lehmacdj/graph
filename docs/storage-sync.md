@@ -200,11 +200,11 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- notices (TEXT: one-off diagnostics that last_error would lose at the
 --   next clean pass, one per line, "<kind>: <readable text with the raw
 --   code>"; kinds: copy detected, data lost before upload, upgrade needed,
---   join conflict, invalid operation, invalid segment; the engine adds
---   each once, keeps the latest 50, drops upgrade notices when its format
---   check finds no newer format and it skipped no segment of an unknown
---   format version, and a user dismissing them deletes the key, a client
---   write),
+--   join conflict, join incomplete, invalid operation, invalid segment;
+--   the engine adds each once, keeps the latest 50, drops upgrade notices
+--   when its format check finds no newer format and it skipped no segment
+--   of an unknown format version, and a user dismissing them deletes the
+--   key, a client write),
 -- join_saved_state (BLOB, while joining a re-seeded remote)
 ```
 
@@ -266,10 +266,12 @@ An invalid operation is applied as an empty operation (see Invalid operations) a
 Every other device then joins the new remote rather than starting from it blindly, so that facts only it had survive:
 
 1. In one transaction with `maintenance = 'new-identity'`, it takes a fresh device id and the new graph id, keeps its materialized state aside (its edges, the nodes with node tags, its data, and its operations above `uploaded_seq`, as one CBOR value in `sync_state.join_saved_state`), and empties the live tables, version vector, tombstones, `op`, `deferred` and the rest of `sync_state`.
-2. It downloads the new remote, and goes on only when none of the downloaded operations is deferred (for clock drift, a gap or an unknown format version): the re-issued removals of step 4 remove only the tags live then, so an add applied later would bring back a fact the device removed. It retries when the deferral ends (at the known time for clock drift) or with the maintenance backoff.
+2. It downloads the new remote (a failed download is retried with the maintenance backoff). While a downloaded operation waits for clock drift, the join waits until it applies, at the known time (`wall − maxDrift`, so at most the other device's skew minus `maxDrift`): the re-issued removals of step 4 remove only the tags live then, so an add applied later would bring back a fact the device removed. Nothing else holds the join: operations that waiting cannot make applicable (those of an unknown format version, those in a skipped segment of an unknown format version, and those behind a gap that no listed segment fills, such as one left by an invalid segment) are left out, and the join goes on and adds a `join incomplete` notice saying what was left out and that removals it re-issued may not cover facts arriving later with those operations (after an upgrade), which then come back. Waiting for an upgrade would refuse every write on the device until it is upgraded, perhaps for weeks, while a device that is not joining goes on writing as it defers such operations; going on only risks keeping a fact the device removed, the safe side of add-wins. The operations left out stay in `deferred` like any others.
 3. Under its new device id, it re-adds every edge and node it had that the new state lacks, and sets data for nodes that have data in its old state and none in the new state. Nodes whose data differs between the two are reported, not merged: last-writer-wins order did not survive the re-seed.
 4. It re-issues its operations that were not uploaded to the old remote, by intent: an add re-adds its fact, a removal removes whatever tags of that fact are live now, a set-data sets the same value. Steps 3 and 4 are one run of seed operations (the re-adds first, then the re-issued actions in order), written in the transaction that deletes `join_saved_state`; the data reported in step 3 is compared after step 4, so that the device's own unuploaded edits are not reported as conflicts. A device that restarts during the join resumes it: with `join_saved_state` present from step 2, without it from step 5.
 5. It uploads referenced blobs it holds that are missing remotely, and clears `maintenance`.
+
+Clients refuse to write throughout the join, since `maintenance` is set until step 5. Until the merge, the live tables hold only what has been downloaded, without the device's own state: an edit would act on a partial graph (a removal would miss tags that are not back yet, a write that only makes sure a fact exists would add it again), and step 3 would take the edit for part of the new remote's state. This is also why the join waits only for what ends at a known time.
 
 History before the re-seed is lost. Facts survive if any device that joins still had them; differing data values need the user's attention.
 
