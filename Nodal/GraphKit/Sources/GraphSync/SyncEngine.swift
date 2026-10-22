@@ -952,7 +952,7 @@ public actor SyncEngine {
             where !listed.contains(layout.blobKey(blob.hash)) && store.blobs.contains(blob.hash)
             {
                 try Task.checkCancellation()
-                try await uploadBlob(blob.hash)
+                try await uploadBlob(blob.hash, holdsOperations: false)
             }
             try Task.checkCancellation()
             try await store.endJoinBlobUploads()
@@ -976,15 +976,19 @@ public actor SyncEngine {
     private func ensureUploaded(_ hash: BlobHash) async throws {
         if remoteBlobs.contains(hash) { return }
         if try await remote.head(layout.blobKey(hash)) == nil {
-            try await uploadBlob(hash)
+            try await uploadBlob(hash, holdsOperations: true)
         }
         remoteBlobs.insert(hash)
     }
 
     /// Uploads a blob, verifying its hash first. A blob missing here (or
     /// damaged) is recorded as an error, and the upload goes on without it.
-    /// Any other failure to read it fails the upload, which is retried.
-    private func uploadBlob(_ hash: BlobHash) async throws {
+    /// Any other failure to read it fails the upload, which is retried, with
+    /// a notice (`holdsOperations`: the operations that refer to it wait):
+    /// it may be passing (file protection while the device is locked) or
+    /// fixable (permissions), and once the operations are uploaded nothing
+    /// would upload it any more.
+    private func uploadBlob(_ hash: BlobHash, holdsOperations: Bool) async throws {
         let content: Data
         do {
             content = try store.blobs.read(hash, verify: true)
@@ -994,6 +998,10 @@ public actor SyncEngine {
         } catch .blobHashMismatch {
             await notice(.dataLost, SyncEngineError.blobDamaged(hash))
             return
+        } catch {
+            await notice(.uploadBlocked, BlobUnreadable(
+                hash: hash, error: error, holdsOperations: holdsOperations))
+            throw error
         }
         try await remote.put(layout.blobKey(hash), data: content)
         remoteBlobs.insert(hash)
@@ -1387,6 +1395,25 @@ struct InvalidOwnSegment: Error, CustomStringConvertible {
     var description: String {
         "An object under this device's own segments is not a valid segment, so this "
             + "device did not upload it, and it was skipped: \(error)"
+    }
+}
+
+/// Reported when a blob to upload can't be read (other than missing or
+/// damaged). The error names the file.
+struct BlobUnreadable: Error, CustomStringConvertible {
+    let hash: BlobHash
+    let error: GraphStoreError
+    /// Whether this device's operations that refer to it wait for it.
+    let holdsOperations: Bool
+
+    var description: String {
+        let waiting = holdsOperations
+            ? "this device's operations that refer to it, and the ones after them, wait to "
+                + "be uploaded until it can be read (deleting the file lets them go without "
+                + "it, as data lost before upload)"
+            : "uploading the data that the joined remote lacks waits until it can be read"
+        return "The data \(hash.hex) can't be read for uploading: \(error); it is tried "
+            + "again, and \(waiting)"
     }
 }
 

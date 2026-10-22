@@ -125,6 +125,7 @@ public enum NoticeKind: String, Sendable, CaseIterable {
     case joinIncomplete = "join incomplete"
     case invalidOperation = "invalid operation"
     case invalidSegment = "invalid segment"
+    case uploadBlocked = "upload blocked"
 }
 
 /// Reasons stored in `deferred.reason`.
