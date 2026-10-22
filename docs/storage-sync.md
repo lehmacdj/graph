@@ -343,7 +343,7 @@ The app on a Mac gets access to the graph directory the way it gets a folder tod
 
 The app, the embedded agent and the standalone agent are signed by the same team and share the R2 credentials through one Keychain access group. On iOS the graph directory is in the app's own Application Support, never in iCloud Drive.
 
-**Is the engine running?** A client tests the lock without blocking. If it can take the lock, no engine is running: it releases the lock at once, and a CLI in synced mode warns that its changes are not being uploaded and how many are pending (own operations above `uploaded_seq`). This check reads state that exists only while the engine runs, so it needs no heartbeat.
+**Is the engine running?** A client tests the lock without blocking, with a shared lock (`LOCK_SH | LOCK_NB`), so that two clients testing at once do not take each other for an engine. If it gets the shared lock, no engine is running: it releases it at once, and a CLI in synced mode warns that its changes are not being uploaded and how many are pending (own operations above `uploaded_seq`). This check reads state that exists only while the engine runs, so it needs no heartbeat.
 
 **The engine reconciles state; it does not answer requests.** It keeps two facts true: every own operation is uploaded (`uploaded_seq` reaches `next_seq − 1`), and every wanted blob is in `blobs/`. Whenever it wakes (on start, on the change notification, on its own timers) it closes whatever gap it finds. Clients only change state: writing an operation and wanting a blob are the same move, a commit followed by the change notification, and a client that cares about the result watches the database until the state it wants holds.
 
