@@ -63,6 +63,7 @@ commandPaths = \case
   Alias _ p q -> [p, q]
   Seq cs -> concatMap commandPaths (toList cs)
   Preview p -> [p]
+  Resolve p -> [p]
   Dualize -> []
   Text _ _ -> []
   Describe _ -> []
@@ -236,6 +237,9 @@ pBack = Back <$> number
 pPreview :: Parser Command
 pPreview = Preview <$> option Wild path
 
+pResolve :: Parser Command
+pResolve = Resolve <$> path
+
 -- | Every command: the names it is written with, and the parser of what
 -- follows the name. 'pCommandTerm' tries them in this order; completion
 -- offers their names ('commandNames').
@@ -243,6 +247,7 @@ commandSyntaxes :: [([Text], Parser Command)]
 commandSyntaxes =
   [ (["cd"], pChangeNode),
     (["preview", "ls"], pPreview),
+    (["resolve"], pResolve),
     (["d"], pDualize),
     (["mk"], pMake),
     (["mg"], pMerge),
@@ -474,6 +479,8 @@ test_parseCommand =
       parseFails "mv a b c",
       parseFails "ls foo~bar",
       "ls a " `parsesTo` Preview (Literal "a"),
+      "resolve a/b" `parsesTo` Resolve (Literal "a" :/ Literal "b"),
+      parseFails "resolve",
       -- directives are kept in every command's paths
       "mk a/%targets(b)"
         `parsesTo` Make Nothing (Literal "a" :/ directive (Targets (Literal "b"))),

@@ -75,6 +75,8 @@ data Command
     Seq (TwoElemList Command)
   | -- | preview, ls
     Preview ParsedPath
+  | -- | resolve: describe what the path resolves to, for debugging
+    Resolve ParsedPath
   deriving (Eq, Show, Ord, Generic)
 
 -- | The option @--max-repairs N@ of @mk@ and @tag@, if it was given: how

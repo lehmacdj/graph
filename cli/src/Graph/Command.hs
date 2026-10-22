@@ -46,7 +46,12 @@ import Graph.Import.ByteString
 import Graph.Import.FileSystem
 import Graph.NodeLocated
 import Graph.PathPattern.Execution qualified as Paths
-import Graph.PathPattern.Resolve (ResolvedPath (..), resolvePath)
+import Graph.PathPattern.Resolve
+  ( ResolvedPath (..),
+    describeResolvedPath,
+    resolvePath,
+    resolveQuery,
+  )
 import Graph.SystemNodes (systemNodeNIDs)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
 import Graph.Utils
@@ -71,6 +76,7 @@ import Models.PathPattern.Compile
     UnionReading (..),
     WalksAcross (..),
     checkCopies,
+    compilePath,
   )
 import Models.PathPattern.Match
   ( ConcreteHop (..),
@@ -1872,6 +1878,14 @@ runCommand' open = \case
                   else e <> OtherError (alreadyRan before)
     readIORef reports
       >>= traverse_ (throwError . sconcat) . NonEmpty.nonEmpty . reverse
+  Resolve p -> do
+    nid <- currentLocation
+    -- resolved as every query is, with its outputs joined
+    description <- inOneOperation (urlsIn p) do
+      p' <- expandDirectives p
+      let q = compilePath (p' Simple.:/ One)
+      readingGraph (describeResolvedPath q <$> resolveQuery nid q)
+    say description
   Preview p -> do
     nid <- currentLocation
     -- read in a transaction (with the import of the URLs in the path, as

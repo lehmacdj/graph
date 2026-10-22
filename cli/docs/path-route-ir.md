@@ -1138,6 +1138,8 @@ witnesses      :: Resolution -> [Witness]                -- lazy product
   components some has no solution. A `Resolution` without a component is
   a match: it is that of a path without a step, such as `ls @`.
 
+The command `resolve p` prints the `ResolvedPath` of a query, with its components and their solutions (`describeResolvedPath`; [commands.md](commands.md#28-resolve)).
+
 ## 5. Construction: what `mk` creates
 
 `mk p` makes `p` resolve by creating nodes and edges, in three modules:
