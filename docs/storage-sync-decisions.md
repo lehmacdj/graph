@@ -106,17 +106,17 @@ Independent of 2 to 4.
 
 ## Batch 6: evolution and blobs (open)
 
-**6.1 Hash agility.** Data versions refer to a raw 32-byte BLAKE3 hash. Switching algorithms later means a new field or action kind, or a self-describing hash now (an algorithm prefix). *Recommendation: no prefix; a new format version would handle it.*
+**6.1 Hash agility. Decided 2026-10-22: no algorithm prefix.** Data versions refer to a raw 32-byte BLAKE3 hash. Switching algorithms later means a new field or action kind, or a self-describing hash now (an algorithm prefix). *Recommendation: no prefix; a new format version would handle it.*
 
 **6.2 Large blobs.** A blob is one object; today it is read whole into memory, and an R2 single upload is limited to 5 GB. Content-defined chunking (blobs as a manifest of chunks) would change what a data version refers to. *Recommendation: defer as a new kind; stream whole blobs instead of holding them in memory.*
 
 **6.3 Encryption.** Will come as a new object version (`ops/v2`, `blobs/v2`). **Decided earlier.**
 
-**6.4 Limits.** An operation is at most 64 MiB, a segment targets 4 MiB, and integers are below 2^63. *Recommendation: keep.* Also: state the largest segment a reader must accept (both compaction designs found this unstated).
+**6.4 Limits (discussed 2026-10-22, open).** The 64 MiB limit means no single change larger than that is atomic across devices (roughly 300,000 to 600,000 edge actions; blobs don't count). Options: raise the limit, or add atomic groups later (a run of consecutive operations of one device marked as one change, applied together once all have arrived; older readers would apply the parts with brief partial visibility, so it can be added later as an optional field). Current recommendation: keep 64 MiB, add groups if needed. An operation is at most 64 MiB, a segment targets 4 MiB, and integers are below 2^63. *Recommendation: keep.* Also: state the largest segment a reader must accept (both compaction designs found this unstated).
 
-**6.5 Unknown and invalid operations.** Unknown kinds or keys are kept and re-applied after an upgrade, an unknown version is deferred, and an invalid operation applies as empty. *Recommendation: keep.*
+**6.5 Unknown and invalid operations (discussed 2026-10-22).** Consequences: before an upgrade, a partly understood operation shows part of a command, and an unknown-version operation holds back its device's later edits; at the upgrade, re-applying kept operations changes the graph without a new edit. Surfacing: a more specific upgrade notice ("N changes from <device> wait for an update; M applied only partly") and a one-time notice after the upgrade naming the devices; open whether to list the affected nodes. Unknown kinds or keys are kept and re-applied after an upgrade, an unknown version is deferred, and an invalid operation applies as empty. *Recommendation: keep.*
 
-**6.6 Compacting operations a device cannot decode.** The spec says a device never compacts an operation it could not fully decode, but also that compaction copies unknown data verbatim. Both compaction designs recommend allowing verbatim copies, including of invalid operations, since merging never interprets them. *Recommendation: allow.*
+**6.6 Compacting operations a device cannot decode. Tentatively decided: allow; the owner will revisit after understanding compaction better.** The spec says a device never compacts an operation it could not fully decode, but also that compaction copies unknown data verbatim. Both compaction designs recommend allowing verbatim copies, including of invalid operations, since merging never interprets them. *Recommendation: allow.*
 
 ## Later batches (requested, not yet written)
 
