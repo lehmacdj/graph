@@ -150,6 +150,47 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await b.store.notices().isEmpty)
     }
 
+    /// A segment whose content does not match its key's hash may have been
+    /// damaged in transit: it is not skipped for the run but fetched again
+    /// with the download backoff, and the other devices' segments are
+    /// applied meanwhile.
+    @Test func aContentHashMismatchIsRetriedWithBackoff() async throws {
+        let remote = HookedObjectStore()
+        let clock = ManualClock()
+        let devices = try await makeDevices(2, remote: remote.inner, clock: clock)
+        let (a, c) = (devices[0], devices[1])
+        try await a.store.addNode(nid("a"))
+        try await a.engine.flush()
+        try await c.store.addNode(nid("c"))
+        try await c.engine.flush()
+        let damaged = Mutex(1)
+        let aHex = a.store.deviceID.hex
+        remote.transformGet.withLock {
+            $0 = { key, data in
+                guard key.contains(aHex), damaged.withLock({ $0 -= 1; return $0 >= 0 })
+                else { return data }
+                var copy = data
+                copy[copy.count - 1] ^= 0xff
+                return copy
+            }
+        }
+        let b = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graphID: a.store.graphID)
+        let engineB = try engine(b, remote, clock: clock)
+        await engineB.runDueWork()
+        #expect(try await b.nodeExists(nid("c")))
+        #expect(try await !b.nodeExists(nid("a")))
+        #expect(try await b.syncText(SyncStateKey.lastError)?.contains("content hash") == true)
+        #expect(try await engineB.status().notices.isEmpty)
+        // Not before the backoff ends.
+        await engineB.runDueWork()
+        #expect(try await !b.nodeExists(nid("a")))
+        clock.advance(by: .seconds(2))
+        await engineB.runDueWork()
+        #expect(try await b.nodeExists(nid("a")))
+        #expect(try await b.syncText(SyncStateKey.lastError) == nil)
+    }
+
     @Test func malformedSegmentKeysAreSkippedAndRecorded() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]
@@ -285,9 +326,15 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         let graph = GraphID(hex: "6772617068206964206578616d706c65")!
         for v in vectors.invalidSegments {
             let remote = InMemoryObjectStore()
-            let a = try await makeDevices(1, remote: remote, graph: graph, prefix: "")[0]
+            let clock = ManualClock()
+            let a = try await makeDevices(
+                1, remote: remote, clock: clock, graph: graph, prefix: "")[0]
             try await remote.put(a.engine.layout.root + v.key, data: Data(hex: v.cbor)!)
-            await a.engine.runDueWork()
+            // A segment that does not match its hash is fetched again first.
+            for _ in 0..<SyncEngine.hashMismatchFetches {
+                await a.engine.runDueWork()
+                clock.advance(by: .seconds(600))
+            }
             #expect(try await a.store.versionVector().isEmpty, "\(v.name)")
             // A key ending at seq 0 sorts before every listing's start.
             let listed = !v.key.split(separator: "/").last!.hasPrefix(RemoteLayout.padded(0))
@@ -623,7 +670,8 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
 
     /// An object under the own prefix that is not a valid segment cannot be
     /// one of this device's uploads (keys are content-hashed): it is
-    /// skipped with a notice, and fetched once.
+    /// skipped with a notice, and fetched only as often as a segment
+    /// damaged in transit would be (it does not match its hash).
     @Test func aCorruptOwnObjectIsSkipped() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]
@@ -632,6 +680,8 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
             + String(repeating: "0", count: 32) + ".seg"
         try await remote.put(junk, data: Data("not a segment".utf8))
         try await a.store.addNode(nid("a"))
+        await #expect(throws: SegmentError.self) { try await a.engine.flush() }
+        #expect(try await a.store.uploadedSeq() == 0)
         try await a.engine.flush()
         #expect(try await a.store.uploadedSeq() == 1)
         #expect(try await a.engine.status().notices.contains {
@@ -644,7 +694,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         try await a.store.addNode(nid("b"))
         try await a.engine.flush()
         #expect(try await a.store.uploadedSeq() == 2)
-        #expect(await remote.count(.get) == 1)
+        #expect(await remote.count(.get) == SyncEngine.hashMismatchFetches)
         #expect(try await a.store.syncText(SyncStateKey.lastError) == nil)
 
         // The engine restarts against a remote that lost this device's
@@ -655,6 +705,7 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         try await lost.put(junk, data: Data("not a segment".utf8))
         let restarted = try engine(a.store, lost)
         try await a.store.addNode(nid("c"))
+        await #expect(throws: SegmentError.self) { try await restarted.flush() }
         await #expect(throws: SyncEngineError.remoteBehind(remoteLastSeq: 0, uploadedSeq: 2)) {
             try await restarted.flush()
         }

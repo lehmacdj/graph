@@ -97,6 +97,8 @@ final class HookedObjectStore: ObjectStore {
     let beforeGet = Mutex<Hook?>(nil)
     /// Runs before a LIST, with its prefix.
     let beforeList = Mutex<Hook?>(nil)
+    /// Changes what a GET returns (data damaged in transit).
+    let transformGet = Mutex<(@Sendable (String, Data) -> Data)?>(nil)
 
     init(_ inner: InMemoryObjectStore = InMemoryObjectStore()) { self.inner = inner }
 
@@ -107,7 +109,8 @@ final class HookedObjectStore: ObjectStore {
 
     func get(_ key: String) async throws -> Data {
         if let hook = beforeGet.withLock({ $0 }) { try await hook(key) }
-        return try await inner.get(key)
+        let data = try await inner.get(key)
+        return transformGet.withLock({ $0 })?(key, data) ?? data
     }
 
     func head(_ key: String) async throws -> ObjectInfo? { try await inner.head(key) }

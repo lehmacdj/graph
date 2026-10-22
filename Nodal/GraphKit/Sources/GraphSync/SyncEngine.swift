@@ -168,6 +168,12 @@ public actor SyncEngine {
     private var skippedKeys: Set<String> = []
     /// Whether this run skipped a segment of an unknown format version.
     private var skippedNewerFormat = false
+    /// Segments whose content did not match their key's hash, by how many
+    /// fetches in this run did not.
+    private var hashMismatches: [String: Int] = [:]
+    /// How many fetches of a segment must fail the content-hash check
+    /// before it counts as invalid rather than damaged in transit.
+    static let hashMismatchFetches = 2
 
     // Discovery
     private var discoveryRequested = true
@@ -672,6 +678,8 @@ public actor SyncEngine {
                 segment = try Segment.validated(
                     try await remote.get(key), key: key, name: name, graph: store.graphID)
             } catch let error as SegmentError {
+                // Perhaps damaged in transit: the check is tried again.
+                if fetchesAgain(key, after: error) { throw error }
                 // Keys are content-hashed, so this is not one of this
                 // device's uploads: it holds none of its operations.
                 skippedKeys.insert(key)
@@ -713,6 +721,17 @@ public actor SyncEngine {
             checkedOwnRemote = true
             await notice(.copyDetected, CopyDetected(oldDevice: device, newDevice: store.deviceID))
         }
+    }
+
+    /// Whether a segment that failed its checks with `error` is fetched
+    /// again: one whose content did not match its key's hash may have been
+    /// damaged in transit, and is fetched again (with the download or check
+    /// backoff) until `hashMismatchFetches` fetches failed so; then, and
+    /// for every other failure, it is invalid.
+    private func fetchesAgain(_ key: String, after error: SegmentError) -> Bool {
+        guard case .contentHashMismatch = error else { return false }
+        hashMismatches[key, default: 0] += 1
+        return hashMismatches[key]! < Self.hashMismatchFetches
     }
 
     /// Throws `identityChanged` unless the database still writes as
@@ -882,18 +901,29 @@ public actor SyncEngine {
         // The own device first, so that a copy takes its new identity before
         // anything is applied.
         let own = inMaintenance ? store.deviceID : self.device
+        // A segment that did not match its content hash (perhaps damaged in
+        // transit) fails this download, so that it is retried with the
+        // download backoff, after the other devices' segments are applied.
+        var damaged: SegmentError?
         for device in devices.filter({ $0 == own }) + devices.filter({ $0 != own }) {
-            if device == own {
-                if inMaintenance {
-                    applied += try await download(device, through: try await store.uploadedSeq())
-                    continue
+            do {
+                if device == own {
+                    if inMaintenance {
+                        applied += try await download(
+                            device, through: try await store.uploadedSeq())
+                        continue
+                    }
+                    try await lookForCopy()
+                    // After a new identity, the old id is another device.
+                    if device == self.device { continue }
                 }
-                try await lookForCopy()
-                // After a new identity, the old id is another device.
-                if device == self.device { continue }
+                applied += try await download(device)
+            } catch let error as SegmentError {
+                guard case .contentHashMismatch = error else { throw error }
+                damaged = error
             }
-            applied += try await download(device)
         }
+        if let damaged { throw damaged }
         return applied
     }
 
@@ -948,6 +978,7 @@ public actor SyncEngine {
         do {
             segment = try Segment.validated(data, key: key, name: name, graph: store.graphID)
         } catch let error as SegmentError {
+            if fetchesAgain(key, after: error) { throw error }
             skippedKeys.insert(key)
             if case .unsupportedVersion(let version) = error {
                 skippedNewerFormat = true
