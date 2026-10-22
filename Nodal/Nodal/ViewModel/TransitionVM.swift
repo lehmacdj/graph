@@ -49,7 +49,7 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     var timestamp: Loading<Date?> { get }
 
-    var tags: Loading<[String]> { get }
+    var tags: Loading<[EdgeLabel]> { get }
 
     var isFavorite: Bool { get set }
 

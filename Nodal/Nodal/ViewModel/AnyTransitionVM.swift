@@ -45,7 +45,7 @@ import Foundation
         get { underlying.timestamp }
     }
 
-    var tags: Loading<[String]> {
+    var tags: Loading<[EdgeLabel]> {
         get { underlying.tags }
     }
 

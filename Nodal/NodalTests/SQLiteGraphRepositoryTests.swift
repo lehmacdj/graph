@@ -875,6 +875,39 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     #expect(labels.count == 4)
 }
 
+/// A node's tags are told apart exactly (docs/storage-sync.md, Text is compared exactly): a tag
+/// named precomposed and one named decomposed (written by another client) are two tags, on the
+/// node screen and on its links, in code point order.
+@MainActor @Test func canonicallyEquivalentTagsStayApart() async throws {
+    let repository = try await makeRepository()
+    let parent = try await repository.createNewNode()
+    let child = NID.random()
+    let (precomposedTag, decomposedTag) = (NID.random(), NID.random())
+    try await repository.store.write { tx in
+        try tx.insertEdge(edge(parent, "child", child))
+        try tx.insertEdge(edge(NID.tags, "caf\u{e9}", precomposedTag))
+        try tx.insertEdge(edge(NID.tags, "cafe\u{301}", decomposedTag))
+        for tagNode in [precomposedTag, decomposedTag] {
+            try tx.insertEdge(edge(tagNode, "", parent))
+            try tx.insertEdge(edge(tagNode, "", child))
+        }
+    }
+    let bothTags: [EdgeLabel] = ["cafe\u{301}", "caf\u{e9}"]
+    let vm = GraphRepositoryNodeVM(nid: parent, graphRepository: repository)
+    let subscription = Task { await vm.subscribe() }
+    defer { subscription.cancel() }
+    try await eventually("both tags of the node") {
+        vm.state.loaded?.tags == bothTags
+    }
+
+    let link = try #require(vm.state.loaded?.links.first)
+    let linkSubscription = Task { await link.subscribe() }
+    defer { linkSubscription.cancel() }
+    try await eventually("both tags of the link") {
+        link.tags.loaded == bothTags
+    }
+}
+
 // MARK: Sessions
 
 /// An object store whose calls wait while it is closed.

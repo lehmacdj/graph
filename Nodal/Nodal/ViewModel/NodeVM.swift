@@ -14,7 +14,7 @@ struct NodeState {
     let links: [AnyTransitionVM]
     let worseLinks: [AnyTransitionVM]?
     let backlinks: [AnyTransitionVM]
-    let tags: [String]
+    let tags: [EdgeLabel]
 
     var dataURL: URL? { data.url }
 }

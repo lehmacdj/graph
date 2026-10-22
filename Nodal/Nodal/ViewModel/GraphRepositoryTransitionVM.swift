@@ -174,7 +174,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
 
     var timestamp: Loading<Date?>
 
-    var tags: Loading<[String]> = .idle
+    var tags: Loading<[EdgeLabel]> = .idle
 
     var dataURL: Loading<URL?> = .idle
 
@@ -197,7 +197,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         do {
             let tagUpdates = await graphRepository.updates(computeValue: destinationNid.computeNodeWithTags)
             for try await nodeWithTags in tagUpdates {
-                tags = .loaded(nodeWithTags.tags.sorted(by: precedesInCodePointOrder))
+                tags = .loaded(nodeWithTags.tags.sorted())
             }
         } catch {
             logError(error)

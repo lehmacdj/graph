@@ -23,7 +23,7 @@ class MockNodeVM: NodeVM {
         links: [TransitionTemplate] = [],
         worseLinks: [TransitionTemplate]? = nil,
         backlinks: [TransitionTemplate] = [],
-        tags: [String] = []
+        tags: [EdgeLabel] = []
     ) {
         self.init(
             nid: nid,

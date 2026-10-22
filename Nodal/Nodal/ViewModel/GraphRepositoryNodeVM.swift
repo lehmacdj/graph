@@ -158,7 +158,7 @@ fileprivate struct NodeStateAugmentation: Sendable {
     let worseLinks: [(NodeTransition, Loading<Date?>)]
     let backlinks: [(NodeTransition, Loading<Date?>)]
     let otherLinks: [(NodeTransition, Loading<Date?>)]
-    let tags: [String]
+    let tags: [EdgeLabel]
 }
 
 private extension NID {
@@ -199,7 +199,7 @@ private extension NID {
 
         let tags = try self.computeNodeWithTags(dependencyManager: dependencyManager)
             .tags
-            .sorted(by: precedesInCodePointOrder)
+            .sorted()
         let data = try dependencyManager
             .fetch(nid: self, dataNeed: .needDataEvenIfRemote)
             .data

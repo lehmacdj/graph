@@ -14,7 +14,7 @@ class MockTransitionVM: TransitionVM {
     let direction: Direction
     let thumbnail: Loading<ThumbnailValue>
     let timestamp: Loading<Date?>
-    let tags: Loading<[String]>
+    let tags: Loading<[EdgeLabel]>
     var isFavorite: Bool
     var isWorse: Bool
     let destination: AnyNodeVM
@@ -25,7 +25,7 @@ class MockTransitionVM: TransitionVM {
         section: NodeSection = .other,
         thumbnail: Loading<ThumbnailValue> = .loaded(.noThumbnail),
         timestamp: Loading<Date?> = .loaded(nil),
-        tags: Loading<[String]> = .loaded([]),
+        tags: Loading<[EdgeLabel]> = .loaded([]),
         dataURL: Loading<URL?> = .loaded(nil),
         destination: AnyNodeVM? = nil
     ) {

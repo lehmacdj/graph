@@ -155,8 +155,8 @@ struct TransitionCell: View {
     @ViewBuilder
     var tags: some View {
         Suspense(vm.tags) { tags in
-            ForEach(tags) { tag in
-                Text("#\(tag)")
+            ForEach(tags, id: \.self) { tag in
+                Text("#\(tag.text)")
                     .pillStyled()
             }
         }

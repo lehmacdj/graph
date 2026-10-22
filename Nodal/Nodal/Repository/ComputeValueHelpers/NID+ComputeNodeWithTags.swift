@@ -9,7 +9,8 @@ import Algorithms
 import Foundation
 
 struct TagsAugmentation {
-    let tags: Set<String>
+    /// The names of the node's tags, compared exactly (see ``EdgeLabel``).
+    let tags: Set<EdgeLabel>
 }
 
 extension NID {
@@ -42,8 +43,8 @@ extension NID {
         let tags = tagsNode
             .outgoingTransitions
             .filter { transition in incomingNids.contains(transition.nid) }
-            // if there are two transitions with the same name but different nids this will collapse them
-            .map { transition in transition.transition }
+            // tag nodes with the same name (created concurrently) are one tag
+            .map { transition in EdgeLabel(transition.transition) }
             .to(Set.init)
 
         return node.withAugmentation(TagsAugmentation(tags: tags))

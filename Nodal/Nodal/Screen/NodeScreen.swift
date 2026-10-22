@@ -57,8 +57,8 @@ struct NodeScreen: View {
             if !state.tags.isEmpty {
                 Section("Tags") {
                     FlowLayout(spacing: 4) {
-                        ForEach(state.tags) { tag in
-                            Text("#\(tag)")
+                        ForEach(state.tags, id: \.self) { tag in
+                            Text("#\(tag.text)")
                                 .pillStyled()
                         }
                     }
