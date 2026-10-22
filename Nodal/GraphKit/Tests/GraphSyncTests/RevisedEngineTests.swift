@@ -526,6 +526,106 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         }
     }
 
+    /// A fetch of an own segment damaged in transit while discovery looks
+    /// for a copy fails the discovery before anything of another device
+    /// applies: otherwise another device's removal of the original's tag
+    /// would kill the copy's pending add, which has the same tag until the
+    /// copy takes its new identity.
+    @Test func aDamagedOwnFetchFailsDiscoveryFirst() async throws {
+        let remote = HookedObjectStore()
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote.inner, clock: clock)[0]
+        let original = a.store.deviceID
+        try await a.store.addNode(nid("base"))
+        try await a.engine.flush()
+        let copyDir = try missedCopy(of: a.store)
+        let time = ManualTime()
+        let copy = try await GraphStore.open(at: copyDir, options: .init(now: { time.now }))
+        try await copy.addNode(nid("y"))  // seq 2, tag (original, 2, 0)
+        let copyEngine = try engine(copy, remote, clock: clock)
+        await copyEngine.runDueWork()  // the check passes: nothing above seq 1
+        #expect(copy.deviceID == original)
+
+        // The original writes seq 2 (the same tag) and 3; another device
+        // removes the original's node, listing that tag.
+        try await a.store.addNode(nid("x"))
+        try await a.store.addNode(nid("z"))
+        try await a.engine.flush()
+        let c = try await makeDevices(
+            1, remote: remote.inner, clock: clock, graph: a.store.graphID)[0]
+        await c.engine.runDueWork()
+        try await c.store.write { tx in _ = try tx.removeNodeTags(nid("x")) }
+        try await c.engine.flush()
+
+        // The first fetch of the original's segment is damaged in transit.
+        let damaged = Mutex(1)
+        let hex = original.hex
+        remote.transformGet.withLock {
+            $0 = { key, data in
+                guard key.contains(hex), damaged.withLock({ $0 -= 1; return $0 >= 0 })
+                else { return data }
+                var copy = data
+                copy[copy.count - 1] ^= 0xff
+                return copy
+            }
+        }
+        await copyEngine.trigger()
+        await copyEngine.runDueWork()
+        #expect(copy.deviceID == original)
+        #expect(try await copy.versionVector()[c.store.deviceID] == nil)
+        #expect(try await copy.nodeExists(nid("y")))
+        // Retried with the download backoff: now the copy is found first.
+        clock.advance(by: .seconds(2))
+        await copyEngine.runDueWork()
+        #expect(copy.deviceID != original)
+        #expect(try await copy.versionVector()[c.store.deviceID] == 1)
+        #expect(try await copy.nodeExists(nid("y")))
+        #expect(try await !copy.nodeExists(nid("x")))
+        try await copyEngine.flush()
+        for device in [a, c] {
+            await device.engine.trigger()
+            await device.engine.runDueWork()
+            #expect(try await device.store.materializedSnapshot()
+                == copy.materializedSnapshot())
+        }
+    }
+
+    /// A fetch damaged in transit during the own-remote check fails the
+    /// check, which is retried with its backoff; the second fetch heals it
+    /// (a crash between uploading and recording, here), with no notice.
+    @Test func anOwnCheckMismatchHealsOnTheSecondFetch() async throws {
+        let remote = HookedObjectStore()
+        let clock = ManualClock()
+        let a = try await makeDevices(1, remote: remote.inner, clock: clock)[0]
+        try await a.store.addNode(nid("a"))
+        // The segment is stored but the response is lost; the process ends.
+        await remote.inner.inject(.init(.put, keyPrefix: "graphs/", afterApplying: true))
+        await #expect(throws: (any Error).self) { try await a.engine.flush() }
+        await a.engine.simulateExit()
+        let puts = await remote.inner.count(.put)
+        let damaged = Mutex(1)
+        remote.transformGet.withLock {
+            $0 = { key, data in
+                guard key.hasSuffix(".seg"), damaged.withLock({ $0 -= 1; return $0 >= 0 })
+                else { return data }
+                var copy = data
+                copy[copy.count - 1] ^= 0xff
+                return copy
+            }
+        }
+        let restarted = try engine(a.store, remote, clock: clock)
+        await restarted.runDueWork()
+        #expect(try await a.store.uploadedSeq() == 0)
+        #expect(try await a.store.syncText(SyncStateKey.lastError)?.contains("content hash")
+            == true)
+        clock.advance(by: .seconds(2))
+        await restarted.runDueWork()
+        #expect(try await a.store.uploadedSeq() == 1)
+        #expect(await remote.inner.count(.put) == puts)
+        #expect(try await a.store.notices().isEmpty)
+        #expect(try await a.store.syncText(SyncStateKey.lastError) == nil)
+    }
+
     /// Another program takes a new identity while a segment is being
     /// uploaded: the upload records nothing for the new id (whose seqs name
     /// other operations), and the renumbered operations are uploaded too.

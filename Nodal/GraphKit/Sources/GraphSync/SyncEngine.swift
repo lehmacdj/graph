@@ -919,12 +919,15 @@ public actor SyncEngine {
         var applied = 0
         let devices = try await remote.listAll(prefix: layout.opsPrefix, delimiter: "/")
             .commonPrefixes.compactMap(layout.parseDevicePrefix)
-        // The own device first, so that a copy takes its new identity before
-        // anything is applied.
         let own = inMaintenance ? store.deviceID : self.device
-        // A segment that did not match its content hash (perhaps damaged in
-        // transit) fails this download, so that it is retried with the
-        // download backoff, after the other devices' segments are applied.
+        // Before anything is applied, so that a copy takes its new identity
+        // first. Any failure here (a segment damaged in transit included)
+        // fails the discovery before another device's segment applies.
+        if !inMaintenance, devices.contains(own) { try await lookForCopy() }
+        // A segment downloaded below that did not match its content hash
+        // (perhaps damaged in transit) fails this download, so that it is
+        // retried with the download backoff, after the other devices'
+        // segments are applied.
         var damaged: SegmentError?
         for device in devices.filter({ $0 == own }) + devices.filter({ $0 != own }) {
             do {
@@ -934,7 +937,6 @@ public actor SyncEngine {
                             device, through: try await store.uploadedSeq())
                         continue
                     }
-                    try await lookForCopy()
                     // After a new identity, the old id is another device.
                     if device == self.device { continue }
                 }
