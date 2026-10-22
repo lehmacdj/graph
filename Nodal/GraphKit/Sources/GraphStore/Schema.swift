@@ -109,6 +109,7 @@ public enum NoticeKind: String, Sendable, CaseIterable {
     case dataLost = "data lost before upload"
     case upgradeNeeded = "upgrade needed"
     case joinConflict = "join conflict"
+    case joinIncomplete = "join incomplete"
     case invalidOperation = "invalid operation"
     case invalidSegment = "invalid segment"
 }

@@ -441,6 +441,11 @@ import Testing
         #expect(try await b2.deferredSummary().count > 0)
         #expect(try await b2.isJoining())
         #expect(try await b2.maintenance() == .newIdentity)
+        // Clients can't write meanwhile, and a flush uploads nothing.
+        await #expect(throws: GraphStoreError.inMaintenance(.newIdentity)) {
+            try await b2.addNode(nid("refused"))
+        }
+        await #expect(throws: JoinWaitsForClockDrift.self) { try await engineB.flush() }
         // Retried when the deferral ends, not before.
         let deadline = try #require(await engineB.nextDeadline())
         #expect(deadline >= clock.now + .seconds(59))
@@ -457,6 +462,70 @@ import Testing
         await engineA3.runDueWork()
         #expect(try await a3.edges().isEmpty)
         #expect(try await a3.materializedSnapshot() == b2.materializedSnapshot())
+    }
+
+    /// What waiting cannot make applicable does not hold a join (only clock
+    /// drift does): a segment of a newer format, an operation of a newer
+    /// format, and operations behind a gap that an invalid segment left.
+    /// The join goes on, keeps the device's facts, and says what it left out.
+    enum Unarrivable: CaseIterable { case newerFormatSegment, newerFormatOperation, gap }
+
+    @Test(arguments: Unarrivable.allCases)
+    func aJoinGoesOnWithoutWhatCannotArrive(_ what: Unarrivable) async throws {
+        let b = try await makeDevices(1, remote: InMemoryObjectStore())[0]
+        try await b.store.insertEdge(edge("a", "l", "b"))
+        try await b.engine.flush()
+        await b.engine.stop()
+
+        let newRemote = InMemoryObjectStore()
+        let newGraph = GraphID.random()
+        let reseeder = DeviceID.random()
+        let layout = RemoteLayout(prefix: "graphs", graph: newGraph)
+        func put(_ data: Data, _ start: UInt64, _ end: UInt64) async throws {
+            try await newRemote.put(
+                layout.devicePrefix(reseeder) + RemoteLayout.padded(end) + "-"
+                    + RemoteLayout.padded(start) + "-" + RemoteLayout.contentHash(data) + ".seg",
+                data: data)
+        }
+        func op(_ seq: UInt64, _ n: String) -> Data {
+            GraphOperation(
+                device: reseeder, seq: seq, hlc: HLC(wall: 1_760_000_000_000, counter: 0),
+                actions: [.addNode(nid(n))]
+            ).encoded()
+        }
+        func segment(_ ops: [Data], from start: UInt64) -> Data {
+            Segment(
+                graph: newGraph, device: reseeder, seqStart: start,
+                seqEnd: start + UInt64(ops.count) - 1, operations: ops
+            ).encoded()
+        }
+        switch what {
+        case .newerFormatSegment:
+            try await put(CBOR.array([
+                .unsigned(2), .bytes(newGraph.bytes), .bytes(reseeder.bytes), .unsigned(1),
+                .unsigned(1), .array([.bytes(op(1, "r1"))]),
+            ]).encoded(), 1, 1)
+        case .newerFormatOperation:
+            let v2 = try CBOR.decode(op(1, "r1")).setting(0, .unsigned(2)).encoded()
+            try await put(segment([v2], from: 1), 1, 1)
+        case .gap:
+            try await put(Data("not a segment".utf8), 1, 1)
+            try await put(segment([op(2, "r2")], from: 2), 2, 2)
+        }
+
+        try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
+        let b2 = try await GraphStore.open(at: b.store.directory)
+        let engineB = try engine(b2, newRemote)
+        await engineB.runDueWork()
+        #expect(try await b2.maintenance() == nil)
+        #expect(try await !b2.isJoining())
+        #expect(try await b2.edges() == [edge("a", "l", "b")])
+        #expect(try await b2.notices().contains { $0.hasPrefix("join incomplete: ") })
+        if what != .newerFormatSegment {
+            #expect(try await b2.deferredSummary().count == 1)
+        }
+        try await engineB.flush()
+        #expect(try await engineB.status().pendingOperations == 0)
     }
 
     /// A join interrupted after merging (step 4) and before the blobs are

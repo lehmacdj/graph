@@ -91,6 +91,8 @@ public enum SyncEngineError: Error, Equatable, CustomStringConvertible, Localize
     /// A segment kept disappearing between listing and fetching.
     case listingUnstable(device: DeviceID)
     case stopped
+    /// Another program's maintenance (a migration) holds up syncing.
+    case waitingForMaintenance
 
     public var description: String {
         switch self {
@@ -114,6 +116,9 @@ public enum SyncEngineError: Error, Equatable, CustomStringConvertible, Localize
             "The segments of device \(device.hex) kept disappearing between listing and "
                 + "fetching"
         case .stopped: "The sync engine has stopped"
+        case .waitingForMaintenance:
+            "Another program is changing the database (maintenance); syncing waits for it "
+                + "to finish"
         }
     }
 
@@ -328,6 +333,10 @@ public actor SyncEngine {
         // Stopped while the pass waited for earlier work: it did nothing.
         guard isRunning else { throw SyncEngineError.stopped }
         if let stoppedError { throw stoppedError }
+        // Nothing is uploaded during maintenance (a join that waits, say).
+        if maintenancePhase != .clear {
+            throw maintenanceError ?? SyncEngineError.waitingForMaintenance
+        }
         if !checkedOwnRemote, let ownCheckError { throw ownCheckError }
         if let uploadError, hasUnuploaded { throw uploadError }
     }
@@ -480,11 +489,9 @@ public actor SyncEngine {
             await record(GraphStoreError.unknownMaintenance(value))
         } catch GraphStoreError.inMaintenance(.migrating) {
             phase = .waitingForAnotherProgram
-        } catch let waiting as JoinWaitsForDeferred {
-            // Retried when the deferral ends (clock drift), or with backoff.
-            maintenanceFailures += 1
-            maintenanceRetryAt = waiting.retryAt.map(instant(atWall:))
-                ?? now + backoff(maintenanceFailures)
+        } catch let waiting as JoinWaitsForClockDrift {
+            // Retried when the deferral ends, a known time.
+            maintenanceRetryAt = instant(atWall: waiting.retryAt)
             maintenanceError = waiting
             phase = .inProgress
             await record(waiting)
@@ -519,16 +526,20 @@ public actor SyncEngine {
                 _ = try await download(inMaintenance: true)
                 // The re-issued edits must see every operation of the new
                 // remote (a removal removes only the tags live then), so the
-                // join waits while any is deferred.
+                // join waits for those deferred for clock drift, which apply
+                // at a known time. What waiting cannot bring (a newer format,
+                // a gap no segment fills) is left out, with a notice.
                 try await store.retryDeferred()
                 let deferred = try await store.deferredSummary()
-                if deferred.count > 0 {
-                    throw JoinWaitsForDeferred(
-                        count: deferred.count, reasons: deferred.reasons,
-                        retryAt: deferred.nextRetryAt)
+                if let retryAt = deferred.nextRetryAt {
+                    throw JoinWaitsForClockDrift(retryAt: retryAt)
                 }
                 let report = try await store.finishJoining()
                 joinDifferingData = report.differingData
+                if deferred.count > 0 || !skippedKeys.isEmpty {
+                    await notice(.joinIncomplete, JoinIncomplete(
+                        deferred: deferred.reasons, skippedSegments: skippedKeys.count))
+                }
                 if !report.differingData.isEmpty {
                     await notice(.joinConflict, JoinConflict(nodes: report.differingData))
                 }
@@ -1220,18 +1231,45 @@ struct InvalidOwnSegment: Error, CustomStringConvertible {
 }
 
 /// Joining a re-seeded remote waits while operations of the new remote are
-/// deferred.
-struct JoinWaitsForDeferred: Error, CustomStringConvertible {
-    let count: Int
-    let reasons: [String: Int]
-    /// When the earliest operation deferred for clock drift applies (ms).
-    let retryAt: UInt64?
+/// deferred for clock drift.
+struct JoinWaitsForClockDrift: Error, CustomStringConvertible {
+    /// When the earliest operation deferred for clock drift applies (ms
+    /// since the Unix epoch).
+    let retryAt: UInt64
 
     var description: String {
-        let why = reasons.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
-            .map { "\($0.value) \($0.key)" }.joined(separator: ", ")
-        return "Joining the re-seeded remote waits for \(count) deferred operations "
-            + "(\(why)) to apply before it merges this device's state"
+        let at = Date(timeIntervalSince1970: Double(retryAt) / 1000)
+        return "Joining the re-seeded remote waits until operations that another device "
+            + "stamped ahead of this device's clock apply (at \(at.formatted(.iso8601))), "
+            + "before it merges this device's state (join-waits: clock drift)"
+    }
+}
+
+/// Reported when a join went ahead without operations of the new remote
+/// that waiting could not make applicable.
+struct JoinIncomplete: Error, CustomStringConvertible {
+    /// Deferred operations, by reason.
+    let deferred: [String: Int]
+    /// Segments skipped as invalid or of an unknown format version.
+    let skippedSegments: Int
+
+    var description: String {
+        var parts: [String] = []
+        let count = deferred.values.reduce(0, +)
+        if count > 0 {
+            let why = deferred.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
+                .map { "\($0.value) \($0.key)" }.joined(separator: ", ")
+            parts.append("\(count) operations that can't apply yet (\(why))")
+        }
+        if skippedSegments > 0 {
+            parts.append(
+                "\(skippedSegments) segments that were skipped (see the invalid segment and "
+                    + "upgrade needed notices)")
+        }
+        return "Joined the re-seeded remote without "
+            + parts.joined(separator: " and ")
+            + ": removals this device re-issued may not cover facts that arrive later with "
+            + "them (after an upgrade), and those facts then come back"
     }
 }
 
