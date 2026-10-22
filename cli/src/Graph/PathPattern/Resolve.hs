@@ -16,7 +16,7 @@ where
 import Effectful.State.Dynamic
 import Graph.GraphMetadataEditing
 import Models.Augmentation.IsThin
-import Models.Graph (Graph, emptyGraph, nidSet)
+import Models.Graph (Graph, emptyGraph)
 import Models.NID
 import Models.Node
 import Models.Path.Simple (Path)
@@ -77,18 +77,15 @@ resolveQueryWith reader cur q =
 -- | What a query resolved to, for @resolve@: each alternative that matched,
 -- in the order that commands take them, with its routes, the solutions of
 -- each of its components and its targets; then the alternatives that
--- matched nothing, and the nodes that resolving read whole or found
--- missing. Pattern edges are numbered as @e0@, @e1@, …, the label that a
--- solution took for an edge shown only where the pattern does not spell it
--- out. Long lists are cut short at 'shownAtMost'.
+-- matched nothing, and the nodes that resolving found missing. Pattern
+-- edges are numbered as @e0@, @e1@, …, the label that a solution took for an
+-- edge shown only where the pattern does not spell it out. Long lists are
+-- cut short at 'shownAtMost'.
 describeResolvedPath :: PathQuery -> ResolvedPath -> Text
 describeResolvedPath q rp =
   intercalate "\n" $
     concat (zipWith matched [1 ..] rp.resolutions)
       <> concat (zipWith unmatched [length rp.resolutions + 1 ..] missed)
-      <> [ "read whole: " <> nodeList (toList (nidSet rp.graph))
-         | not (null (nidSet rp.graph))
-         ]
       <> [ "nonexistent nodes: " <> nodeList (toList rp.nonexistentNodes)
          | not (null rp.nonexistentNodes)
          ]

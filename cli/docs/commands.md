@@ -507,7 +507,6 @@ $ resolve a/(b & x)
 alternative 1 of 1: no match
   current -e0 "a"-> $0 -e1 "b"-> $1
   & current -e2 "a"-> $2 -e3 "x"-> $1
-read whole: @0
 $ resolve --mode raw a/(b & x)
 alternative 1 of 1: matched at @0
   current -e0 "a"-> $0 -e1 "b"-> $1
@@ -517,10 +516,9 @@ alternative 1 of 1: matched at @0
   component 2: variables $2, $3; edges e2, e3: 1 solution
     $2 = @1, $3 = @5
   1 witness; targets: @2, @5
-read whole: @0
 ```
 
-Each alternative of the path (a side of a union) gets a heading saying whether it matched. Those that matched come first, in the order that commands go through them, then those that did not. Under the heading are the routes of the pattern, joined by `&`: `current` is the node the path starts at, `$0`, `$1`, … are the nodes a match is free to choose, `@id` is a node the path names, and each step is a numbered pattern edge (`e0`, `e1`, …) with its label, `*` or regex. A `where` line gives the tests on vertices, if any. For a match, each component (the variables connected without passing a bound node, and their edges) lists its solutions: a node for each variable, and the label taken by each edge whose label the pattern does not spell out. The last line counts the witnesses (one solution of every component) and gives the targets. After the alternatives come the nodes that resolving read whole and the nodes it found missing. A list of more than 20 is cut short.
+Each alternative of the path (a side of a union) gets a heading saying whether it matched. Those that matched come first, in the order that commands go through them, then those that did not. Under the heading are the routes of the pattern, joined by `&`: `current` is the node the path starts at, `$0`, `$1`, … are the nodes a match is free to choose, `@id` is a node the path names, and each step is a numbered pattern edge (`e0`, `e1`, …) with its label, `*` or regex. A `where` line gives the tests on vertices, if any. For a match, each component (the variables connected without passing a bound node, and their edges) lists its solutions: a node for each variable, and the label taken by each edge whose label the pattern does not spell out. The last line counts the witnesses (one solution of every component) and gives the targets. After the alternatives come the nodes that resolving found missing. A list of more than 20 is cut short.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 1 -x-> 5, 0 -c-> 3, 0 -c-> 4
@@ -533,7 +531,6 @@ alternative 1 of 2: matched at @0
   2 witnesses; targets: @2, @5
 alternative 2 of 2: no match
   current -e0 "zz"-> $0
-read whole: @0
 $ resolve a/@000000000001/b
 alternative 1 of 1: matched at @0
   current -e0 "a"-> @1 -e1 "b"-> $0
@@ -542,7 +539,6 @@ alternative 1 of 1: matched at @0
   component 2: variables $0; edges e1: 1 solution
     $0 = @2
   1 witness; targets: @2
-read whole: @0, @1
 ```
 
 ## 3. The edge commands: `rm`, `mv`, `cp`, `rn`, `cl`
