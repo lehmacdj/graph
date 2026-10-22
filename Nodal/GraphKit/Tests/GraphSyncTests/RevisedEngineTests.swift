@@ -1163,8 +1163,9 @@ final class OfflineObjectStore: ObjectStore {
             let remote = InMemoryObjectStore()
             let engine = try #require(
                 try await SyncEngine.startIfLockAvailable(store: store, remote: remote, prefix: "p"))
-            try await Task.sleep(for: .milliseconds(200))
-            // Nothing to do until the notification.
+            // After a pass (serialized with the loop's), nothing to do until
+            // the notification.
+            await engine.runDueWork()
             #expect(await engine.nextDeadline() == nil, "\(value)")
             #expect(await remote.count(.list) == 0, "\(value)")
             // The program that set it clears it and posts the notification.

@@ -440,16 +440,20 @@ extension GraphStore {
     }
 
     /// Applying many operations, and the deferred ones they make applicable,
-    /// is split into transactions of bounded work.
+    /// is split into transactions of bounded work, so that another writer
+    /// (the CLI) gets the write lock in between; deferred heads that cannot
+    /// apply count for nothing.
     @Test func largeAppliesAreSplitIntoBoundedTransactions() async throws {
+        let now: UInt64 = 1_760_000_000_000
+        let directory = temporaryGraphDirectory()
         let store = try await GraphStore.create(
-            at: temporaryGraphDirectory(), mode: .synced, options: .init(now: { 1_760_000_000_000 }))
+            at: directory, mode: .synced, options: .init(now: { now }))
         let padding = String(repeating: "p", count: 4000)
         func operations(_ device: UInt8) -> [Data] {
             (1...500).map { i in
                 GraphOperation(
                     device: DeviceID(uncheckedBytes: Data(repeating: device, count: 16)),
-                    seq: UInt64(i), hlc: HLC(wall: 1_760_000_000_000, counter: UInt32(i)),
+                    seq: UInt64(i), hlc: HLC(wall: now, counter: UInt32(i)),
                     actions: [.addEdge(edge("s", "\(i)\(padding)", "o"))]
                 ).encoded()
             }
@@ -458,16 +462,36 @@ extension GraphStore {
         let batches = batch.reduce(0) { $0 + $1.count } / GraphStore.applyBatchBytes
         #expect(batches >= 3)
         var transactions = await store.writeTransactions
-        #expect(try await store.applyRemote(batch).applied == 500)
+        // Another connection writes once the apply has committed its first
+        // transaction: it gets the lock before the apply ends.
+        let writer = try await GraphStore.open(at: directory, options: .init(now: { now }))
+        let device1 = DeviceID(uncheckedBytes: Data(repeating: 1, count: 16))
+        let apply = Task { try await store.applyRemote(batch) }
+        while try await writer.versionVector()[device1] == nil {}
+        let seenByWriter = try await writer.write { tx in
+            try tx.addNode(nid("w"))
+            return try tx.outgoingEdges(of: nid("s")).count
+        }
+        #expect(try await apply.value.applied == 500)
+        #expect(seenByWriter < 500)
         #expect(await store.writeTransactions - transactions >= batches)
         // The same through deferred operations: all but the first wait for
-        // it, and then apply.
+        // it, and then apply. Ahead of them (in device order) waits a head
+        // larger than a transaction's budget that can't apply (clock drift).
+        let stuck = GraphOperation(
+            device: DeviceID(uncheckedBytes: Data(repeating: 0, count: 16)), seq: 1,
+            hlc: HLC(wall: now + 3600 * 1000, counter: 0),
+            actions: [.addEdge(edge("s", String(repeating: "x", count: 600 << 10), "o"))]
+        ).encoded()
+        #expect(stuck.count > GraphStore.applyBatchBytes)
+        #expect(try await store.applyRemote([stuck]).deferred == 1)
         let deferred = operations(2)
         #expect(try await store.applyRemote(Array(deferred.dropFirst())).deferred == 499)
         transactions = await store.writeTransactions
         #expect(try await store.applyRemote([deferred[0]]).applied == 500)
-        #expect(await store.writeTransactions - transactions >= batches)
-        #expect(try await store.count("deferred") == 0)
+        let used = await store.writeTransactions - transactions
+        #expect(used >= batches && used <= batches + 2)
+        #expect(try await store.count("deferred") == 1)
     }
 
     /// A deferred head larger than a transaction's budget that cannot
