@@ -482,8 +482,13 @@ $ cd a; back 1; cd %history(-1); nid
 
 A URL (`https://…`, `http://…`) in a path imports the resource and
 becomes the node made for it. The import happens while the path is
-expanded, before the path is checked and before the command runs, so it
-stays even if the path is then refused or the command fails. Each
+expanded, before the path is checked and before the command runs. On a
+graph of node files it stays even if the path is then refused or the
+command fails. On a SQLite graph it is part of the command's one change
+(one operation of a synced graph): the resource is fetched before the
+command starts, and the import goes with the rest of the command if
+that fails (for `at`, whose command is a change of its own at each
+target, the import of a URL in its path is a change of its own). Each
 distinct URL is fetched at most once per command line, however often it
 is written or expanded (repeated across `;` or at each target of an
 `at`), and later uses take the node of the first
@@ -1836,7 +1841,8 @@ command that runs long:
     that an `at` inside it has named already;
   - `Note: the command that was interrupted had already changed the
     graph; what it did stays.`, also for an `ls` or `at` of a URL,
-    which imports it (2.7);
+    which imports it (2.7; an interrupted `ls` on a SQLite graph undoes
+    its import with it);
   - `fix stopped part way: it was interrupted. What was written before
     it stays; run fix again for the rest.`
 
@@ -2205,9 +2211,10 @@ These are bugs. They are known, and they are not being fixed now.
 (That `text`, `desc` and `:i` take the rest of the line, a `;` too,
 section 1, is meant, and no bug.)
 
-- **A dry run of `mk` with a URL in its path fails.** The import of
-  the URL is a change of its own, which a dry run lists and does not
-  write, so the `mk` after it finds no node for the URL:
+- **A dry run of `mk` with a URL in its path fails on a graph of node
+  files.** The import of the URL is a change of its own there, which a
+  dry run lists and does not write, so the `mk` after it finds no node
+  for the URL (on a SQLite graph it is part of the `mk`, 2.7):
   `ge --dry-run -e 'mk x/http://…'` ends with `MissingNodes` where the
   real run succeeds. A dry run after the URL's content is already in the
   graph works.

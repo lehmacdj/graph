@@ -1656,6 +1656,28 @@ spec_sqliteGraph = do
         `shouldSatisfy` (("(graph-in-maintenance: rebuilding)" :: Text) `isInfixOf`)
       doesPathExist (scratch </> "ran") `shouldReturn` False
 
+-- | Run an action with a web server on 127.0.0.1 that answers every
+-- request with the body, given its port
+servingHttp :: ByteString -> (Socket.PortNumber -> IO a) -> IO a
+servingHttp body action =
+  bracket
+    (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultProtocol)
+    Socket.close
+    \server -> do
+      Socket.bind server (Socket.SockAddrInet 0 (Socket.tupleToHostAddress (127, 0, 0, 1)))
+      Socket.listen server 5
+      port <- Socket.socketPort server
+      let serving = forever do
+            (connection, _) <- Socket.accept server
+            flip finally (Socket.close connection) do
+              _ <- Socket.recv connection 4096
+              Socket.sendAll connection $
+                "HTTP/1.1 200 OK\r\nContent-Length: "
+                  <> encodeUtf8 (tshow (length body))
+                  <> "\r\nConnection: close\r\n\r\n"
+                  <> body
+      withAsync serving \_ -> action port
+
 -- | What only a synced SQLite graph does (docs/storage-sync.md), run
 -- through @ge@
 spec_syncedGraph :: Spec
@@ -1807,6 +1829,29 @@ spec_syncedGraph = do
                      (c, Nothing)
                    ]
       [n | RemoveNode n _ <- actions] `shouldBe` [c]
+  it "imports a URL in the operation of the command that has it" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      dir <- syncedWith scratch [] "mk a; mk b/c"
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      before <- operationCount dir
+      (code, _, err) <- ge dir ["-e", "mk a/" <> url]
+      (code, err) `shouldSatisfy` ((== 0) . fst)
+      (count, actions) <- lastOperation dir
+      count `shouldBe` before + 1
+      -- the import: the node with the data, which the URL leads to from
+      -- the system node of imported URLs
+      [imported] <- pure [n | SetData n (Just _) <- actions]
+      [e.sink | AddEdge e <- actions, e.transition == pack url]
+        `shouldBe` [imported]
+      -- a command that fails undoes the import with the rest of it
+      (code', _, err') <- ge dir ["-e", "mv b/" <> url <> " nowhere"]
+      (code', err') `shouldSatisfy` ((== 1) . fst)
+      operationCount dir `shouldReturn` count
+      -- and a dry run sees what it would import
+      (code'', out, _) <- ge dir ["--dry-run", "-e", "mk b/" <> url]
+      code'' `shouldBe` 0
+      out `shouldSatisfy` contains "would add the edge"
+      operationCount dir `shouldReturn` count
   it "writes only what dedup changes: nothing for a label with one target" $
     inScratch \scratch -> do
       dir <- syncedWith scratch [] "mk d; mk f; cl f d; mk e"

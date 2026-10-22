@@ -7,7 +7,8 @@ import DAL.FileSystemOperations.Metadata
   )
 import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction)
 import DAL.RawGraph
-import DAL.SQLite.Database (Access (..), SQLiteGraph, inTransaction)
+import DAL.SQLite.Blobs (blobsDirectory, writeBlob)
+import DAL.SQLite.Database (Access (..), SQLiteGraph (..), inTransaction)
 import DAL.Serialization (doesNodeExist)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence qualified as Seq
@@ -120,8 +121,16 @@ guardDangerousDualizedOperation = do
 
 -- | URLs already imported by the current command line, so that a URL
 -- (e.g. inside @at@ or repeated in a @;@ sequence) is fetched at most once
--- per command line.
-newtype ImportedUrls = ImportedUrls (Map URI NID)
+-- per command line: the nodes that they became, and what was fetched of
+-- them (which a SQLite graph imports in the transaction of a command, after
+-- fetching it before: 'inOneOperation').
+data ImportedUrls = ImportedUrls
+  { nodes :: Map URI NID,
+    fetched :: Map URI ByteString
+  }
+
+noImportedUrls :: ImportedUrls
+noImportedUrls = ImportedUrls mempty mempty
 
 -- | The @%targets(…)@ directives the current command expanded to nothing,
 -- rendered with their position (newest first); mentioned if it fails.
@@ -174,7 +183,7 @@ interpretDirective sourceRange = \case
   -- imported before the transaction that expands the path
   -- ('expandDirectivesAs')
   HttpResource uri ->
-    gets (\(ImportedUrls imported) -> lookup uri imported) >>= \case
+    gets (\(imported :: ImportedUrls) -> lookup uri imported.nodes) >>= \case
       Just nid -> pure (Absolute nid)
       Nothing ->
         throwError . OtherError $
@@ -192,9 +201,10 @@ interpretDirective sourceRange = \case
   Override settings p -> pure (Directive sourceRange (Override settings p))
 
 -- | Import a URL unless this command line already imported it (and that
--- node still exists: @mk x/URL ; rmnf x ; mk y/URL@ imports it again). Not
--- in a transaction: it asks the user (on a dualized graph) and fetches the
--- URL before the transaction that adds what it fetched.
+-- node still exists: @mk x/URL ; rmnf x ; mk y/URL@ imports it again). It
+-- asks the user (on a dualized graph) and fetches the URL before the
+-- transaction that adds what it fetched, unless 'prefetchUrl' did both
+-- before the transaction of the command that this is part of.
 importUrlOnce ::
   ( Members
       [ ProviderList_ GraphEditing Access,
@@ -215,18 +225,104 @@ importUrlOnce ::
   URI ->
   Eff effs NID
 importUrlOnce uri = do
-  ImportedUrls imported <- get
-  (nid, imported') <-
+  imported <- get @ImportedUrls
+  (nid, nodes') <-
     reuseOrImport
       (\nid -> readingGraph (isJust <$> getNodeMetadata @Text nid))
       do
-        guardDangerousDualizedOperation
-        fetched <- getHttp uri
-        editing (subsumeUserError @Missing (importUrl uri fetched))
+        content <- case lookup uri imported.fetched of
+          Just content -> pure content
+          Nothing -> guardDangerousDualizedOperation >> getHttp uri
+        editing (subsumeUserError @Missing (importUrl uri content))
       uri
-      imported
-  put (ImportedUrls imported')
+      imported.nodes
+  modify @ImportedUrls \i -> i {nodes = nodes'}
   pure nid
+
+-- | Fetch a URL that a command will import, unless this command line has
+-- imported it (and that node still exists) or fetched it already, asking
+-- the user first on a dualized graph, and store it as a blob of the SQLite
+-- graph (unless in a dry run): before the transaction of the command, which
+-- may wait for neither, and imports it with what it was fetched as
+-- ('importUrlOnce').
+prefetchUrl ::
+  ( Members
+      [ ProviderList_ GraphEditing Access,
+        RawGraph,
+        Echo,
+        Warn UserError,
+        IOE,
+        State ImportedUrls,
+        Error UserError,
+        GetTime,
+        Web,
+        FreshNID,
+        Dualizeable,
+        Readline
+      ]
+      effs
+  ) =>
+  SQLiteGraph ->
+  URI ->
+  Eff effs ()
+prefetchUrl g uri = do
+  imported <- get @ImportedUrls
+  reusable <- case lookup uri imported.nodes of
+    Just nid -> readingGraph (isJust <$> getNodeMetadata @Text nid)
+    Nothing -> pure False
+  unless (reusable || member uri imported.fetched) do
+    guardDangerousDualizedOperation
+    content <- getHttp uri
+    unless g.dryRun $
+      liftIO (void (writeBlob g.directory content)) `catch` \(e :: IOException) ->
+        throwError . OtherError $
+          "what was fetched from "
+            <> renderURI uri
+            <> " can't be stored in "
+            <> pack (blobsDirectory g.directory)
+            <> " (blob-write-failed: "
+            <> tshow e
+            <> ")"
+    modify @ImportedUrls \i -> i {fetched = insertMap uri content i.fetched}
+
+-- | Run a command on a SQLite graph as one transaction, which is one
+-- operation of a synced graph (docs/storage-sync.md, "Each command is one
+-- transaction"), also when its paths have URLs: they are fetched (and the
+-- user asked) before it ('prefetchUrl'), and imported in it, where the
+-- path is expanded. Without URLs a command's transactions are one already,
+-- since all but one of them only read. (@at@ is not: what it runs at each
+-- target is a change of its own, and so is the import of a URL in its
+-- path.) On a graph of node files the import stays a change of its own.
+inOneOperation ::
+  (CommandEffects effs, Members [State ImportedUrls, State ShownWarnings] effs) =>
+  Command ->
+  Eff effs () ->
+  Eff effs ()
+inOneOperation command action =
+  getGraphStore >>= \case
+    SQLiteStore g
+      | urls@(_ : _) <- ordNub (commandUrls command) -> do
+          traverse_ (prefetchUrl g) urls
+          editing (raise (raise action))
+    _ -> action
+
+-- | The URLs of a command's paths, but those of @at@, whose command is
+-- run at each target as a command of its own
+commandUrls :: Command -> [URI]
+commandUrls =
+  concatMap urlsIn . \case
+    ChangeNode p -> [p]
+    Make _ p -> [p]
+    Merge args -> map mergeArgumentPath (toList args)
+    Tag _ p q -> [p, q]
+    Remove _ p -> [p]
+    RemoveNode _ p -> [p]
+    Move p q -> [p, q]
+    Rename _ p q -> [p, q]
+    Copy p q -> [p, q]
+    Alias _ p q -> [p, q]
+    Preview p -> [p]
+    _ -> []
 
 -- | The URLs of a path, also inside of its @%targets(…)@
 urlsIn :: ParsedPath -> [URI]
@@ -939,7 +1035,7 @@ interpretCommand ::
   (CommandEffects effs) => (Opening -> Eff effs ()) -> Command -> Eff effs ()
 interpretCommand open command =
   warningOfDamageReadPast
-    . evalStateLocal (ImportedUrls mempty)
+    . evalStateLocal noImportedUrls
     . evalStateLocal (ShownWarnings mempty)
     $ do
       -- An interrupt is no error and says nothing by itself: when it stops
@@ -987,7 +1083,8 @@ runCommand open c = evalStateLocal (EmptyTargets []) do
   -- no part of the command's decision: the REPL has opened the graph before
   -- it runs any command
   when (needsOpenGraph c) (raise (open EnsureOpen))
-  result <- tryError @UserError (deciding (runCommand' (raise . open) c))
+  result <-
+    tryError @UserError (deciding (inOneOperation c (runCommand' (raise . open) c)))
   EmptyTargets empties <- get
   case result of
     Right () -> pure ()
