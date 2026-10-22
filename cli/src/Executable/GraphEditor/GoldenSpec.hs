@@ -1534,6 +1534,19 @@ spec_sqliteGraph = do
         waitExitCode p `shouldReturn` ExitSuccess
       -- and imported the URL
       (map snd <$> dumpSQLiteData dir) `shouldReturn` ["fetched"]
+  it "stores no blob in a dry run, of an import or a URL" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectory files
+      writeFile (files </> "f") ("file" :: ByteString)
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      for_ [":import " <> files, "mk x/" <> url, "ls " <> url] \command -> do
+        (code, out, _) <- ge dir ["--dry-run", "-e", command]
+        (command, code, decodeUtf8 out)
+          `shouldSatisfy` \(_, c, o) -> c == 0 && ("would set the data" :: Text) `isInfixOf` o
+      listDirectory (dir </> "blobs") `shouldReturn` []
   it "fetches a URL before the transaction that imports it" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

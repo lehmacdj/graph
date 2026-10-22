@@ -21,6 +21,17 @@ import Utils.Testing
 computeSHA :: ByteString -> Text
 computeSHA = pack . showDigest . sha512 . fromStrict
 
+-- | Data to import, with the hash that the graph finds it by (its edge
+-- from the system node of hashes), which is computed once the data is,
+-- before the transaction that imports it
+data Imported = Imported
+  { content :: ByteString,
+    sha :: !Text
+  }
+
+imported :: ByteString -> Imported
+imported content = Imported content (computeSHA content)
+
 -- | Import what was fetched from the URL (fetched before the transaction
 -- that this runs in, which may not wait for the network). What was
 -- imported already, from this URL, changes nothing: the edge from the
@@ -28,7 +39,7 @@ computeSHA = pack . showDigest . sha512 . fromStrict
 importUrl ::
   (Members [FreshNID, Error Missing, GetTime] effs, HasGraph Text effs) =>
   URI ->
-  ByteString ->
+  Imported ->
   Eff effs NID
 importUrl url d = do
   nnid <- importData d
@@ -41,12 +52,11 @@ importUrl url d = do
 -- imported.
 importData ::
   (Members [FreshNID, Error Missing, GetTime] effs, HasGraph Text effs) =>
-  ByteString ->
+  Imported ->
   Eff effs NID
 importData d = do
-  nnid <-
-    taggingFreshNodesWithTime $ fileHashesNID `transitionsVia` computeSHA d
-  writeRawData nnid d
+  nnid <- taggingFreshNodesWithTime $ fileHashesNID `transitionsVia` d.sha
+  writeRawData nnid d.content
   pure nnid
 
 test_importData :: TestTree
@@ -73,4 +83,4 @@ test_importData =
         . interpretTimeAsMonotonicIncreasingUnixTime
         $ do
           traverse_ (touchNode @Text) [fileHashesNID, importDatesNID]
-          traverse_ importData ds
+          traverse_ (importData . imported) ds

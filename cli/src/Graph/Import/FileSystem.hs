@@ -6,7 +6,6 @@
 --   from their place in the directory tree.
 module Graph.Import.FileSystem where
 
-import Data.Digest.Pure.SHA
 import Data.List.NonEmpty qualified as NonEmpty
 import Effect.IOWrapper.FileSystem
 import Effect.IOWrapper.GetTime
@@ -25,30 +24,23 @@ import MyPrelude
 import System.Directory.Tree hiding (readDirectory)
 import System.FilePath qualified as FilePath
 
-computeSHA :: ByteString -> Text
-computeSHA = pack . showDigest . sha512 . fromStrict
-
--- | Import the directory under the node. A directory that can't be read
--- imports nothing and fails; the parts of it that can't be read are
--- skipped, with a warning that names them.
-importDirectory ::
-  ( Members
-      [GetTime, FreshNID, FileSystem, Warn UserError, Error UserError]
-      effs,
-    Error Missing :> effs,
-    HasGraph Text effs
-  ) =>
+-- | Read the directory to import, before the transaction that imports it
+-- ('addDirectories'): every file, with its hash. A directory that can't be
+-- read fails; the parts of it that can't be read are skipped, with a
+-- warning that names them.
+readImport ::
+  (Members [FileSystem, Warn UserError, Error UserError] effs) =>
   FilePath ->
-  NID ->
-  Eff effs ()
-importDirectory base nid = do
+  Eff effs (DirTree Imported)
+readImport base = do
   fileTree <- readDirectory base
   case fileTree of
     Failed _ e -> throwError (UnreadableDirectory base e)
     _ -> do
       for_ (NonEmpty.nonEmpty (unreadableParts fileTree)) $
         warn . UnreadablePartsSkipped base
-      addDirectories fileTree nid
+      -- each file is read, and hashed, now
+      traverse (\d -> let i = imported d in i.sha `seq` pure i) fileTree
 
 -- | The parts of a directory tree that could not be read, each by its path
 -- below the root of the tree, with why.
@@ -62,9 +54,10 @@ unreadableParts = \case
       Dir name children -> concatMap (go (above FilePath.</> name)) children
       File _ _ -> []
 
+-- | Import the directory read by 'readImport' under the node
 addDirectories ::
   (Members [FreshNID, Error Missing, GetTime] effs, HasGraph Text effs) =>
-  DirTree ByteString ->
+  DirTree Imported ->
   NID ->
   Eff effs ()
 addDirectories dt' root = do

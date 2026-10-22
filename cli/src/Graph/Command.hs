@@ -7,9 +7,11 @@ import DAL.FileSystemOperations.Metadata
   )
 import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction)
 import DAL.RawGraph
-import DAL.SQLite.Blobs (blobsDirectory, writeBlob)
+import DAL.SQLite.Blobs (blobHash, blobsDirectory)
 import DAL.SQLite.Database (Access (..), SQLiteGraph (..), inTransaction)
+import DAL.SQLite.Store qualified as Store
 import DAL.Serialization (doesNodeExist)
+import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence qualified as Seq
 import Effect.IOWrapper.DisplayImage
@@ -126,7 +128,7 @@ guardDangerousDualizedOperation = do
 -- fetching it before: 'inOneOperation').
 data ImportedUrls = ImportedUrls
   { nodes :: Map URI NID,
-    fetched :: Map URI ByteString
+    fetched :: Map URI Imported
   }
 
 noImportedUrls :: ImportedUrls
@@ -225,17 +227,17 @@ importUrlOnce ::
   URI ->
   Eff effs NID
 importUrlOnce uri = do
-  imported <- get @ImportedUrls
+  known <- get @ImportedUrls
   (nid, nodes') <-
     reuseOrImport
       (\nid -> readingGraph (isJust <$> getNodeMetadata @Text nid))
       do
-        content <- case lookup uri imported.fetched of
+        content <- case lookup uri known.fetched of
           Just content -> pure content
-          Nothing -> guardDangerousDualizedOperation >> getHttp uri
+          Nothing -> guardDangerousDualizedOperation >> fetching uri
         editing (subsumeUserError @Missing (importUrl uri content))
       uri
-      imported.nodes
+      known.nodes
   modify @ImportedUrls \i -> i {nodes = nodes'}
   pure nid
 
@@ -262,28 +264,47 @@ prefetchUrl ::
       ]
       effs
   ) =>
-  SQLiteGraph ->
   URI ->
   Eff effs ()
-prefetchUrl g uri = do
-  imported <- get @ImportedUrls
-  reusable <- case lookup uri imported.nodes of
+prefetchUrl uri = do
+  known <- get @ImportedUrls
+  reusable <- case lookup uri known.nodes of
     Just nid -> readingGraph (isJust <$> getNodeMetadata @Text nid)
     Nothing -> pure False
-  unless (reusable || member uri imported.fetched) do
+  unless (reusable || member uri known.fetched) do
     guardDangerousDualizedOperation
-    content <- getHttp uri
-    unless g.dryRun $
-      liftIO (void (writeBlob g.directory content)) `catch` \(e :: IOException) ->
-        throwError . OtherError $
-          "what was fetched from "
-            <> renderURI uri
-            <> " can't be stored in "
-            <> pack (blobsDirectory g.directory)
-            <> " (blob-write-failed: "
-            <> tshow e
-            <> ")"
+    content <- fetching uri
+    storingBlobsFirst ("what was fetched from " <> renderURI uri) [content.content]
     modify @ImportedUrls \i -> i {fetched = insertMap uri content i.fetched}
+
+-- | Fetch a URL to import, and hash what it fetched
+fetching :: (Members [Web, Error UserError] effs) => URI -> Eff effs Imported
+fetching uri = getHttp uri <&> imported >>= \i -> i.sha `seq` pure i
+
+-- | On a SQLite graph, store the blobs of data that a transaction will set
+-- before it, which may not wait for that, so that it doesn't have to run
+-- again to store them ('inOneTransaction'): not in a dry run, which stores
+-- nothing. The first argument says what the data is, for an error.
+storingBlobsFirst ::
+  (Members [RawGraph, IOE, Error UserError] effs) =>
+  Text ->
+  [ByteString] ->
+  Eff effs ()
+storingBlobsFirst what contents =
+  getGraphStore >>= \case
+    SQLiteStore g
+      | not g.dryRun ->
+          for_ contents \content ->
+            liftIO (Store.storeBlob g (blobHash content) content)
+              `catch` \(e :: IOException) ->
+                throwError . OtherError $
+                  what
+                    <> " can't be stored in "
+                    <> pack (blobsDirectory g.directory)
+                    <> " (blob-write-failed: "
+                    <> tshow e
+                    <> ")"
+    _ -> pure ()
 
 -- | Run a command on a SQLite graph as one transaction, which is one
 -- operation of a synced graph (docs/storage-sync.md, "Each command is one
@@ -294,17 +315,26 @@ prefetchUrl g uri = do
 -- target is a change of its own, and so is the import of a URL in its
 -- path.) On a graph of node files the import stays a change of its own.
 inOneOperation ::
-  (CommandEffects effs, Members [State ImportedUrls, State ShownWarnings] effs) =>
+  ( CommandEffects effs,
+    Members [State ImportedUrls, State ShownWarnings, State EmptyTargets] effs
+  ) =>
   -- | the URLs of the command's paths
   [URI] ->
   Eff effs a ->
   Eff effs a
 inOneOperation urls action =
   getGraphStore >>= \case
-    SQLiteStore g
+    SQLiteStore _
       | urls'@(_ : _) <- ordNub urls -> do
-          traverse_ (prefetchUrl g) urls'
-          editing (raise (raise action))
+          traverse_ prefetchUrl urls'
+          -- a run that runs again (for blobs) prints nothing, and so is
+          -- undone with what it noted of the command line: what it warned
+          -- of, what it imported, which %targets(…) matched nothing
+          noted <-
+            (,,) <$> get @ImportedUrls <*> get @ShownWarnings <*> get @EmptyTargets
+          let fromNoted (urls'', warnings, empties) =
+                put urls'' >> put warnings >> put empties
+          editing (raise (raise (fromNoted noted >> action)))
     _ -> action
 
 -- | The URLs of a command's paths, but those of @at@, whose command is
@@ -1661,7 +1691,13 @@ runCommand' open = \case
     -- the path as the user writes it, with a ~ for the home directory
     expanded <- subsumeUserError @IOError (expandHome (untry homeDirectory) fp)
     fp' <- subsumeUserError @IOError . untry $ canonicalizePath expanded
-    editing . subsumeUserError @Missing $ importDirectory fp' nilNID
+    -- read, hashed and stored before the transaction, which may wait for
+    -- none of it
+    tree <- readImport fp'
+    storingBlobsFirst
+      ("a file of " <> pack fp')
+      [d.content | d <- Foldable.toList tree]
+    editing . subsumeUserError @Missing $ addDirectories tree nilNID
     changeLocation nilNID
   Debug -> do
     echo "current node:"

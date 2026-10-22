@@ -15,7 +15,7 @@ import Graph.Command (listingOf)
 import Graph.FreshNID
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
-import Graph.Import.ByteString (importData)
+import Graph.Import.ByteString (importData, imported)
 import Graph.SystemNodes (fileHashesNID, importDatesNID)
 import Models.Augmentation.Bundled (lookupA)
 import Models.Augmentation.Timestamps (Timestamps (..))
@@ -26,6 +26,7 @@ import Models.NID
 import Models.Node
 import Models.Path.TH (path)
 import MyPrelude
+import System.Directory (removeFile)
 import System.Posix.Files (setFileMode)
 import System.Random (mkStdGen)
 import Utils.Testing
@@ -267,7 +268,7 @@ spec_degree = describe "reading a node with many edges" do
             . runErrorNoCallStack @Missing
             . runFreshNIDRandom
             . interpretTimeAsMonotonicIncreasingUnixTime
-            $ for_ [1 .. size] \i -> importData (encodeUtf8 (tshow i))
+            $ for_ [1 .. size] \i -> importData (imported (encodeUtf8 (tshow i)))
     growth <- doublingSize (edgesReadFor systemNodes importing)
     growth `shouldSatisfy` (< 3)
 
@@ -353,6 +354,26 @@ spec_runGraphEditingSQLite = do
         modifyIORef runs (stored :)
       reverse <$> readIORef runs `shouldReturn` [False, True]
       runOnSQLite g (getRawData n1) `shouldReturn` Just "stored outside"
+  it "stores a blob again that was stored before and is gone" $ withGraph \g -> do
+    let digest = blobHash "stored before"
+    -- as what a command imports is stored before its transaction
+    Store.storeBlob g digest "stored before"
+    removeFile (blobPath g.directory digest)
+    runOnSQLite g (writeRawData n1 "stored before")
+    readBlob g.directory digest `shouldReturn` Just "stored before"
+    runOnSQLite g (getRawData n1) `shouldReturn` Just "stored before"
+  it "fails, changing nothing, when a blob that it stored is gone again" $
+    withGraph \g -> do
+      let digest = blobHash "gone again"
+      runs <- newIORef (0 :: Int)
+      result <- runOnSQLiteEither g do
+        run <- liftIO (atomicModifyIORef' runs \n -> (n + 1, n))
+        -- after the blob was stored for the second run, it is gone
+        when (run == 1) $ liftIO (removeFile (blobPath g.directory digest))
+        writeRawData n1 "gone again"
+      left show (void result)
+        `shouldSatisfy` either ("(blob-gone " `isInfixOf`) (const False)
+      runOnSQLite g (listNodes @Text) `shouldReturn` singletonSet nilNID
   it "changes nothing when the blob can't be stored" $ withGraph \g -> do
     let blobs = blobsDirectory g.directory
     setFileMode blobs 0o555

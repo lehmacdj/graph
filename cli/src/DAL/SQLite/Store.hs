@@ -28,6 +28,7 @@ module DAL.SQLite.Store
     storedData,
     setNodeData,
     setStoredData,
+    storeBlob,
     nodesWithPrefix,
     allEdges,
     nodesWithData,
@@ -46,6 +47,7 @@ import Models.Edge
 import Models.NID
 import Models.Node
 import MyPrelude
+import System.Directory (doesFileExist)
 import Utils.Base62 (isBase62Char)
 
 conn :: Transaction -> Connection
@@ -307,6 +309,32 @@ blobDamaged graphDir (BlobNotDownloaded nid digest) =
       <> hashHex digest
       <> ")"
 
+-- | Store a blob of the graph, given with its hash, unless this program
+-- stored it, or found it stored, and its file is there ('writeBlob')
+storeBlob :: SQLiteGraph -> BlobHash -> ByteString -> IO ()
+storeBlob g digest content = unlessM (storedHere g digest) do
+  writeBlob g.directory digest content
+  modifyIORef' g.storedBlobs (insertSet digest)
+
+-- | Whether the blob is stored in the graph's directory: one that this
+-- program stored, or found stored, is if its file is there, and is not
+-- read again; another one is if its file holds it
+blobIsStored :: SQLiteGraph -> BlobHash -> IO Bool
+blobIsStored g digest =
+  storedHere g digest >>= \case
+    True -> pure True
+    False -> do
+      found <- isJust <$> readBlob g.directory digest
+      when found $ modifyIORef' g.storedBlobs (insertSet digest)
+      pure found
+
+storedHere :: SQLiteGraph -> BlobHash -> IO Bool
+storedHere g digest =
+  readIORef g.storedBlobs >>= \stored ->
+    if digest `member` stored
+      then doesFileExist (blobPath g.directory digest)
+      else pure False
+
 -- | Set the node's data, or remove it, unless that is what it has. A blob
 -- that is not stored is kept with the transaction, which then stores it
 -- before it commits ('BlobsNotStored').
@@ -318,9 +346,7 @@ setNodeData tx nid = \case
     old <- storedData tx nid
     unless (fmap fst old == Just digest) do
       stored <-
-        if tx.graph.dryRun
-          then pure False
-          else isJust <$> readBlob tx.graph.directory digest
+        if tx.graph.dryRun then pure False else blobIsStored tx.graph digest
       unless stored $ keepPendingBlob tx digest content
       setStoredData tx nid (Just (digest, fromIntegral (length content)))
 

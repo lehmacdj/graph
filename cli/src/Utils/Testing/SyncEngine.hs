@@ -86,7 +86,7 @@ servingBlobs dir answers action =
             if present
               then stored
               else for_ (lookup digest answers) \case
-                Right content -> writeBlob dir content >> stored
+                Right content -> writeBlob dir digest content >> stored
                 Left e -> do
                   execute
                     conn

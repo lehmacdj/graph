@@ -118,7 +118,11 @@ data SQLiteGraph = SQLiteGraph
     current :: IORef (Maybe (ThreadId, Transaction)),
     -- | whether the copy marker was found to be the database's own, so
     -- that it needs no new identity ('takeNewIdentity')
-    identityChecked :: IORef Bool
+    identityChecked :: IORef Bool,
+    -- | the blobs that this program stored, or found stored, in the
+    -- graph's directory, which it doesn't read again to know that they are
+    -- ("DAL.SQLite.Store")
+    storedBlobs :: IORef (Set BlobHash)
   }
 
 -- | The name of the database in the directory of a SQLite graph
@@ -282,6 +286,7 @@ openSQLiteGraph dry dir = do
       <$> newMVar ()
       <*> newIORef Nothing
       <*> newIORef False
+      <*> newIORef mempty
 
 -- | Refuse a database whose schema is newer than this program knows
 checkVersion :: Connection -> IO ()

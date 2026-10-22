@@ -11,7 +11,7 @@ where
 
 import Control.Exception (fromException)
 import DAL.RawGraph
-import DAL.SQLite.Blobs (blobPath, blobsDirectory, hashHex, writeBlob)
+import DAL.SQLite.Blobs (blobPath, blobsDirectory, hashHex)
 import DAL.SQLite.Database
 import DAL.SQLite.Store (BlobNotDownloaded (..), blobDamaged, blobNotOnDevice)
 import DAL.SQLite.Store qualified as Store
@@ -109,7 +109,7 @@ retryingForBlobs ::
   SQLiteGraph ->
   Eff r a ->
   Eff r a
-retryingForBlobs g action = attempt [] []
+retryingForBlobs g action = attempt [] mempty
   where
     attempt fetched stored =
       tryJust runsAgain action >>= \case
@@ -129,18 +129,19 @@ retryingForBlobs g action = attempt [] []
         Left (Right (BlobsNotStored blobs)) -> do
           -- one that was stored already and is gone again is not stored
           -- for good
-          for_ (find (`elem` stored) (keys blobs)) \digest ->
+          for_ (find (`member` stored) (keys blobs)) \digest ->
             throwError . OtherError $
               "a blob that was stored in "
                 <> pack (blobsDirectory g.directory)
                 <> " is gone again; try again (blob-gone "
                 <> hashHex digest
                 <> ")"
-          for_ blobs storeBlob
-          attempt fetched (keys blobs <> stored)
+          for_ (mapToList blobs) (uncurry storeBlob)
+          -- only their hashes are kept: the run again has the blobs anew
+          attempt fetched $! keysSet blobs <> stored
     runsAgain e = (Left <$> fromException e) <|> (Right <$> fromException e)
-    storeBlob content =
-      liftIO (void (writeBlob g.directory content)) `catch` \(e :: IOException) ->
+    storeBlob digest content =
+      liftIO (Store.storeBlob g digest content) `catch` \(e :: IOException) ->
         throwError . OtherError $
           "the data can't be stored in "
             <> pack (blobsDirectory g.directory)

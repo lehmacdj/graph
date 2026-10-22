@@ -10,7 +10,7 @@ where
 
 import DAL.DirectoryFormat (legacyNodeDataFile)
 import DAL.RawGraph
-import DAL.SQLite.Blobs (writeBlob)
+import DAL.SQLite.Blobs (blobHash, writeBlob)
 import DAL.SQLite.Database
 import DAL.SQLite.Store qualified as Store
 import DAL.Serialization (readGraph)
@@ -102,7 +102,8 @@ importNodeFiles source given = do
     values <-
       catMaybes <$> for (keys nodes) \nid ->
         readDataFile (legacyNodeDataFile source nid) >>= traverse \d -> do
-          digest <- writeBlob graphDir d
+          let digest = blobHash d
+          writeBlob graphDir digest d
           pure (nid, (digest, fromIntegral (length d)))
     imported <- withSQLiteGraph False graphDir \g ->
       withTransaction g Writing id \tx -> do
