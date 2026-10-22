@@ -1027,6 +1027,28 @@ final class OfflineObjectStore: ObjectStore {
 /// The engine's real run loop (not `runDueWork`) while maintenance cannot
 /// finish.
 @Suite struct EngineLoopTests {
+    /// A stopped engine (its lock released) does no more work when asked:
+    /// another engine, with other settings, may hold the lock by then.
+    @Test func aStoppedEngineDoesNothing() async throws {
+        let store = try await GraphStore.create(at: temporaryGraphDirectory(), mode: .synced)
+        let remote = InMemoryObjectStore()
+        let a = try #require(try await SyncEngine.startIfLockAvailable(
+            store: store, remote: remote, prefix: "p"))
+        try await store.insertEdge(edge("a", "l", "b"))
+        await a.stop()  // flushes and releases the lock
+        #expect(await remote.segmentKeys().count == 1)
+        let b = try #require(try await SyncEngine.startIfLockAvailable(
+            store: store, remote: InMemoryObjectStore(), prefix: "p"))
+        try await store.insertEdge(edge("b", "l", "c"))
+        let requests = await remote.requestCounts
+        await #expect(throws: SyncEngineError.stopped) { try await a.flush() }
+        await a.runDueWork()
+        await #expect(throws: SyncEngineError.stopped) { try await a.rebuild() }
+        #expect(await remote.requestCounts == requests)
+        #expect(try await store.uploadedSeq() == 1)
+        await b.stop()
+    }
+
     @Test func failingMaintenanceBacksOff() async throws {
         let store = try await GraphStore.create(at: temporaryGraphDirectory(), mode: .synced)
         try await store.addNode(nid("a"))

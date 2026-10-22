@@ -313,11 +313,14 @@ public actor SyncEngine {
     /// going to the background, the service stopping). Throws the upload's
     /// error if it failed.
     public func flush() async throws {
+        guard isRunning else { throw SyncEngineError.stopped }
         await flushPass()
         // A pass that found a new identity under it starts again under it.
         for _ in 0..<3 where identityChangedDuringPass {
             await flushPass()
         }
+        // Stopped while the pass waited for earlier work: it did nothing.
+        guard isRunning else { throw SyncEngineError.stopped }
         if let stoppedError { throw stoppedError }
         if !checkedOwnRemote, let ownCheckError { throw ownCheckError }
         if let uploadError, hasUnuploaded { throw uploadError }
@@ -328,6 +331,7 @@ public actor SyncEngine {
     /// it is interrupted, the engine resumes it when it next runs.
     public func rebuild() async throws {
         try await serialized {
+            guard await self.isRunning else { throw SyncEngineError.stopped }
             try await self.store.beginRebuild()
             await self.forgetRemoteBlobs()
             _ = try await self.download(inMaintenance: true)
@@ -336,6 +340,11 @@ public actor SyncEngine {
     }
 
     private func forgetRemoteBlobs() { remoteBlobs = [] }
+
+    /// Whether the engine may work: it holds the lock and is not stopping.
+    /// Once stopped, another engine (with other settings) may run, so a
+    /// stopped engine refuses every pass.
+    private var isRunning: Bool { lock != nil && !stopping }
 
     /// Ends this engine as if its process had exited: it releases the lock
     /// without uploading anything. For tests.
@@ -405,6 +414,7 @@ public actor SyncEngine {
     /// A flush only adds uploading, and must be quick (the iOS app has
     /// seconds): it does not look at blob wants.
     private func reconcile(flushing: Bool) async {
+        guard isRunning else { return }
         passHadError = false
         identityChangedDuringPass = false
         let now = clock.now
