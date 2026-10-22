@@ -376,10 +376,10 @@ spec_takeNewIdentity = do
         runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
         runOnSQLite g (deleteEdge @Text (Edge n1 "x" n2) >> insertEdge @Text (Edge n2 "y" n3))
         runOnSQLite g (writeRawData n3 "three")
-        -- the engine uploaded the first one (and kept its row, which it
-        -- doesn't, but which taking a new identity deletes)
+        -- the engine uploaded the first one, and deleted its row
         setSyncState g "uploaded_seq" (SQLInteger 1)
         setSyncState g "cut_seq" (SQLInteger 1)
+        execute g.connection "DELETE FROM op WHERE seq = 1" []
         deviceOf g
       copied dir
       withSQLiteGraph False dir \g -> do
@@ -420,6 +420,33 @@ spec_takeNewIdentity = do
         map (\op -> (op.device, op.seqNumber))
           <$> operations g
             `shouldReturn` [(new, s) | s <- [1 .. 4]]
+  it "keeps the old device's rows up to uploaded_seq, as GraphKit does" $
+    withEmptySQLiteGraph \dir -> do
+      let ownRows g =
+            query
+              g.connection
+              "SELECT device, seq, bytes, fully_decoded FROM op ORDER BY seq"
+              []
+      (old, kept) <- withSQLiteGraph False dir \g -> do
+        _ <- enableSync g
+        runOnSQLite g (insertEdge @Text (Edge n1 "x" n2))
+        runOnSQLite g (insertEdge @Text (Edge n2 "y" n3))
+        -- the engine uploaded the first two, and keeps the second's row
+        -- as one that it decoded only in part (with an action kind that a
+        -- later version knows), to apply it again after an upgrade
+        setSyncState g "uploaded_seq" (SQLInteger 2)
+        execute g.connection "DELETE FROM op WHERE seq = 1" []
+        execute g.connection "UPDATE op SET fully_decoded = 0 WHERE seq = 2" []
+        (,) <$> deviceOf g <*> ownRows g
+      copied dir
+      withSQLiteGraph False dir \g -> do
+        runOnSQLite g (insertEdge @Text (Edge n3 "z" n1))
+        new <- deviceOf g
+        new `shouldNotBe` old
+        rows <- ownRows g
+        filter ((== [SQLBlob old]) . take 1) rows `shouldBe` kept
+        map (take 2) rows
+          `shouldBe` [[SQLBlob new, SQLInteger 1], [SQLBlob old, SQLInteger 2]]
   it "renumbers by position, and rewrites only the tags that those operations created" $
     withEmptySQLiteGraph \dir -> do
       let n4 = smallNID 4
