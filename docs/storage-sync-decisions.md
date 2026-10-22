@@ -118,6 +118,36 @@ Independent of 2 to 4.
 
 **6.6 Compacting operations a device cannot decode. Tentatively decided: allow; the owner will revisit after understanding compaction better.** The spec says a device never compacts an operation it could not fully decode, but also that compaction copies unknown data verbatim. Both compaction designs recommend allowing verbatim copies, including of invalid operations, since merging never interprets them. *Recommendation: allow.*
 
+## Atomic groups (designs ready, questions open)
+
+Two independent designs: [groups-fable.md](storage-sync-drafts/groups-fable.md) and [groups-opus.md](storage-sync-drafts/groups-opus.md).
+
+**Where they agree:**
+- A change too big for one operation is a group: consecutive operations of one device, each at most 4 MiB, marked in a new operation key 6.
+- Every change is cut at 4 MiB. The 64 MiB limit stays as a per-operation bound on decoding memory, no longer a limit on a change.
+- Readers hold a group's parts until all have arrived, then apply the whole group in one transaction, so no device sees or edits on part of a change. Other processes keep reading the previous state until it commits, through WAL.
+- The 1-second transaction rule cannot hold for a large change. Both make long transactions announced: a writer that outwaits the 5 s busy timeout learns that a large change is being applied, and waits with a message instead of failing. Measured on this Mac: about 1 s per 2 to 4 MiB of operations. Deleting a node with 300k edges took 4.4 s; a 1M-edge import would take about 30 s.
+- A partly uploaded group keeps its parts locally until its last part is uploaded. Taking a new identity, joining and rebuilding use "the end of the last change uploaded whole" instead of `uploaded_seq`.
+- Compaction is unchanged, since it copies bytes. Snapshots and version vectors always stand between changes.
+- Seed writes should be groups. Both found that today's seed runs are not harmless: a join's merge re-issues unuploaded commands inside a seed run, so other devices can see half a command, and a device joining during a switch can edit a partial graph.
+
+**Where they differ:**
+- **The marker.** Fable: `continues` on every part but the last (2 bytes). Opus: `[first seq, last seq]` on every part (up to 20 bytes), self-describing and showing progress.
+- **Timestamps.** Fable: one timestamp per group, so time cuts never split a change; data rows then record seq too. Opus: a clock step per part, as seed runs do today, and the group waits for drift until its largest timestamp.
+- **Announcing a long transaction.** Fable: a `sync_state.applying` row. Opus: a flock on `<graph>/long-write.lock`. Opus also adds `journal_size_limit`, since the WAL grew to about 12 times the change, and a separate read connection in GraphKit, so the app can read while the engine applies.
+
+**Open questions for the owner:**
+1. One long transaction per group (both recommend), or staged visibility: shorter transactions, but a second representation of state that every query must filter.
+2. Writers blocked by a long apply: wait indefinitely with a message, or fail readably after a bound.
+3. Cut every change at 4 MiB (both recommend), or only group changes over 64 MiB.
+4. One timestamp per group, or one per part.
+5. Marker: `continues` or `[first, last]`.
+6. Partial groups stranded by a writer lost mid-upload: accept them until device retirement drops them, or other handling. Also: a notice for groups incomplete longer than a day; whether a join waits a bounded time for a group still uploading.
+7. A size limit on changes: none, with a CLI confirmation above about 256 MiB, or a hard cap. Possibly lower the 64 MiB operation limit, now that only one huge action needs it.
+8. iOS: apply big groups only in the foreground or a `BGProcessingTask`, or retry in the background after each kill.
+
+Problems both found in the existing spec: the 1 s rule is already broken by single 64 MiB operations; "seeing part of a seed is harmless" is false; no maximum segment size for readers; timestamp uniqueness and "validity depends only on an operation's bytes" need rewording; decision 3.4 should read "one command is one change".
+
 ## Later batches (requested, not yet written)
 
 - **Conflict syntax:** how `ge` refers to one version of a conflicted node, and whether a conflict is represented as a split into nodes with their own ids (from 2.3 and 2.4).
