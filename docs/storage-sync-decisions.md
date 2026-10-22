@@ -100,6 +100,11 @@ Independent of 2 to 4.
 
 **6.6 Compacting operations a device cannot decode.** The spec says a device never compacts an operation it could not fully decode, but also that compaction copies unknown data verbatim. Both compaction designs recommend allowing verbatim copies, including of invalid operations, since merging never interprets them. *Recommendation: allow.*
 
+## Later batches (requested, not yet written)
+
+- **Conflict syntax:** how `ge` refers to one version of a conflicted node, and whether a conflict is represented as a split into nodes with their own ids (from 2.3 and 2.4).
+- **Types and extensions as edges:** modelling media types and file extensions as edges, so that one file can be reached under several (from 2.2).
+
 ## Compaction and snapshot design questions (open)
 
 There are two independent designs, [compaction-fable.md](storage-sync-drafts/compaction-fable.md) and [compaction-opus.md](storage-sync-drafts/compaction-opus.md); they will be merged into one proposal. These questions are about policy rather than the operation format:
