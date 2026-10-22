@@ -284,10 +284,12 @@ fetchBlobWithin limit g nid digest = unlessM present do
       withEngineRequest g \conn ->
         execute
           conn
+          -- bit 4 of pinned: a client waits for it, which an unpin of
+          -- the same blob leaves (the engine clears it once it is stored)
           "INSERT INTO blob_want (hash, wanted_at, pinned, error, attempts)\
-          \ VALUES (?1, ?2, 0, NULL, 0)\
+          \ VALUES (?1, ?2, 4, NULL, 0)\
           \ ON CONFLICT (hash) DO UPDATE\
-          \ SET wanted_at = ?2, error = NULL, attempts = 0"
+          \ SET wanted_at = ?2, pinned = pinned | 4, error = NULL, attempts = 0"
           [SQLBlob digest, SQLInteger now]
       let waiting stopped = do
             done <- present

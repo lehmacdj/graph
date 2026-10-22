@@ -689,6 +689,24 @@ spec_fetchBlob = do
       ops <- operations g
       length ops `shouldBe` length before + 1
       query g.connection "SELECT count(*) FROM blob_want" [] `shouldReturn` [[SQLInteger 0]]
+  it "wants a pinned blob as a client, which leaves the pin once it is stored" $
+    withMissingBlob \g -> do
+      -- pinned singly (1), as the app pins a blob
+      execute
+        g.connection
+        "INSERT INTO blob_want (hash, wanted_at, pinned, error, attempts)\
+        \ VALUES (?, 0, 1, NULL, 0)"
+        [SQLBlob (blobHash "remote")]
+      -- while it waits, the want has the bit of a client's want (4) too
+      _ <-
+        holdingEngineLock g.directory . try @_ @UserError $
+          fetchBlobWithin 300000 g n1 (blobHash "remote")
+      query g.connection "SELECT pinned FROM blob_want" []
+        `shouldReturn` [[SQLInteger 5]]
+      servingBlobs g.directory (singletonMap (blobHash "remote") (Right "remote")) do
+        runOnSQLite g (getRawData n1) `shouldReturn` Just "remote"
+      query g.connection "SELECT pinned, present_at IS NOT NULL FROM blob_want" []
+        `shouldReturn` [[SQLInteger 1, SQLInteger 1]]
   it "takes a blob file that doesn't hold the blob for none, and has it replaced" $
     withSyncedGraph \g -> do
       runOnSQLite g (writeRawData n1 "remote")
@@ -789,9 +807,9 @@ spec_fetchBlob = do
               <> missing
               <> ")"
           )
-      -- the want stays for the engine, without an error
+      -- the want stays for the engine, without an error, as a client's
       query g.connection "SELECT error, attempts, pinned FROM blob_want" []
-        `shouldReturn` [[SQLNull, SQLInteger 0, SQLInteger 0]]
+        `shouldReturn` [[SQLNull, SQLInteger 0, SQLInteger 4]]
   it "says that the data is not on this device in local mode" $ withGraph \g -> do
     runOnSQLite g (writeRawData n1 "local")
     renameFile (blobPath g.directory (blobHash "local")) (g.directory </> "elsewhere")

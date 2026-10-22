@@ -11,6 +11,7 @@ where
 import DAL.SQLite.Blobs
 import DAL.SQLite.ChangeNotification
 import DAL.SQLite.Database
+import Data.Time.Clock.POSIX (getPOSIXTime)
 import Foreign.C.Error (throwErrnoIfMinus1_)
 import Foreign.C.Types (CInt (..))
 import MyPrelude
@@ -50,7 +51,10 @@ foreign import capi "sys/file.h value LOCK_EX" lockExclusive :: CInt
 -- file is not (or holds something else, which counts as absent) is
 -- answered from the given map: with the blob's content, which it stores
 -- (replacing what is there) and then removes the want, or with an error,
--- which it records on the want. Wants of other blobs it leaves alone.
+-- which it records on the want. Wants of other blobs it leaves alone. A
+-- want that is pinned stays once its blob is stored (docs/storage-sync.md,
+-- "Blobs"): it loses only the bit of a client's want (4), and records when
+-- the blob was there.
 servingBlobs :: FilePath -> Map BlobHash (Either Text ByteString) -> IO a -> IO a
 servingBlobs dir answers action =
   holdingEngineLock dir . withSQLiteGraph False dir $ \engine -> do
@@ -65,9 +69,20 @@ servingBlobs dir answers action =
         for_ wanted \case
           [SQLBlob digest] -> do
             present <- isJust <$> readBlob dir digest
-            let stored =
-                  execute conn "DELETE FROM blob_want WHERE hash = ?" [SQLBlob digest]
-                    >> postChange
+            -- a want with a reason to keep the blob (pinned singly, 1,
+            -- or by the rule "all", 2) stays, without the client's (4)
+            now <- floor . (* 1000) <$> getPOSIXTime
+            let stored = do
+                  execute
+                    conn
+                    "UPDATE blob_want SET pinned = pinned & 3, present_at = ?\
+                    \ WHERE hash = ?"
+                    [SQLInteger now, SQLBlob digest]
+                  execute
+                    conn
+                    "DELETE FROM blob_want WHERE hash = ? AND pinned = 0"
+                    [SQLBlob digest]
+                  postChange
             if present
               then stored
               else for_ (lookup digest answers) \case
