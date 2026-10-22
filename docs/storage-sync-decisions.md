@@ -148,6 +148,26 @@ Two independent designs: [groups-fable.md](storage-sync-drafts/groups-fable.md) 
 
 Problems both found in the existing spec: the 1 s rule is already broken by single 64 MiB operations; "seeing part of a seed is harmless" is false; no maximum segment size for readers; timestamp uniqueness and "validity depends only on an operation's bytes" need rewording; decision 3.4 should read "one command is one change".
 
+## Setting up sync from `ge`, credentials, recovery commands (draft ready, questions open)
+
+Draft: [setup-and-credentials.md](storage-sync-drafts/setup-and-credentials.md); nothing has been built from it. Its proposal:
+- **One namespace in `ge`:** every setup action on a Mac becomes a `ge sync <command>`: install, uninstall, set-credentials, add, remove, join, status, dismiss, rebuild, reseed. `ge` hands the work to the graph-syncd executable, so the logic stays in one Swift implementation shared with the app.
+- **Credentials in one shared Keychain item:** a single item in the data-protection keychain, in an access group shared by Nodal (iOS and Mac) and graph-syncd. graph-syncd becomes an app-like bundle with its own provisioning profile so that it can join the group, and `ge` asks graph-syncd to store credentials instead of touching the Keychain itself. Verified from documentation, SDK headers, a Catalyst compile check and an experiment on a temporary keychain. The no-prompt sharing between the app and graph-syncd still needs a test on a provisioned build.
+- **One settings screen:** the Mac app gets the iOS settings screen, including a Recovery section.
+- **Reloading without a restart:** graph-syncd rereads its configuration and credentials on a Darwin notification instead of being restarted.
+- **Recovery:** pause the graph's engine, hold its lock while making the change, and the engine finishes the work when it resumes.
+
+Open questions (section 10 of the draft gives the trade-off and a recommendation for each):
+1. The `ge sync` namespace, at the cost of writing `./sync` for a graph folder named `sync`.
+2. Whether `--enable-sync` becomes internal.
+3. Whether `join --merge` may merge a local graph.
+4. Pausing one graph or the whole service during recovery.
+5. The whole settings screen on the Mac, or credentials only.
+6. Re-entering credentials, or migration code.
+7. Whether recovery commands wait for the outcome.
+8. The standalone bundle used in place, or copied.
+9. The provisioning-profile cost, or staying with the file-based keychain.
+
 ## Later batches (requested, not yet written)
 
 - **Conflict syntax:** how `ge` refers to one version of a conflicted node, and whether a conflict is represented as a split into nodes with their own ids (from 2.3 and 2.4).
