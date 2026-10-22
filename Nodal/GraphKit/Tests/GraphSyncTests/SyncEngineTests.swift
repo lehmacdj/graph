@@ -528,6 +528,26 @@ import Testing
         #expect(try await engineB.status().pendingOperations == 0)
     }
 
+    /// Under the rule "all", data that the join merges back is pinned.
+    @Test func aJoinPinsMergedDataUnderPinAll() async throws {
+        let b = try await makeDevices(1, remote: InMemoryObjectStore())[0]
+        try await b.store.setPinAll(true)
+        try await b.store.setData(Data("b data".utf8), for: nid("n"))
+        try await b.engine.flush()
+        await b.engine.stop()
+        let hash = BlobHash(of: Data("b data".utf8))
+        #expect(try await b.store.blobWant(hash) == nil)  // written here
+
+        let newRemote = InMemoryObjectStore()
+        let newGraph = GraphID.random()
+        try await GraphStore.joinReseeded(at: b.store.directory, graphID: newGraph)
+        let b2 = try await GraphStore.open(at: b.store.directory)
+        await (try engine(b2, newRemote)).runDueWork()
+        #expect(try await b2.maintenance() == nil)
+        #expect(try await b2.data(of: nid("n"))?.hash == hash)
+        #expect(try await b2.blobWant(hash)?.pinned == true)
+    }
+
     /// A join interrupted after merging (step 4) and before the blobs are
     /// uploaded resumes at step 5: it uploads them and clears the
     /// maintenance, without merging again.

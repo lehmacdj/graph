@@ -732,6 +732,23 @@ extension GraphStore {
         #expect(try await store.blobWant(BlobHash(of: Data("b".utf8))) == nil)
     }
 
+    /// Under the rule "all", data that a kept operation sets when it is
+    /// applied again after an upgrade is pinned too.
+    @Test func pinAllWantsDataOfReappliedOperations() async throws {
+        let dir = temporaryGraphDirectory()
+        let old = try await GraphStore.create(
+            at: dir, mode: .synced, options: .init(knownActionKinds: [1, 2, 3, 4]))
+        let writer = try await GraphStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graphID: old.graphID)
+        try await writer.setData(Data("pin me".utf8), for: nid("n"))
+        try await old.applyRemote(ownOperations(writer))
+        try await old.setPinAll(true)
+        #expect(try await old.count("blob_want") == 0)
+        let upgraded = try await GraphStore.open(at: dir)
+        try await upgraded.applyKeptAndDeferredOperations()
+        #expect(try await upgraded.blobWant(BlobHash(of: Data("pin me".utf8)))?.pinned == true)
+    }
+
     @Test func pinAllWantsArrivingData() async throws {
         let devices = try await makeDevices(2)
         try await devices[1].setPinAll(true)

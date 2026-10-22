@@ -234,11 +234,7 @@ extension GraphStore {
             if !fullyDecoded { try keepOp(valid, bytes: bytes, fullyDecoded: false) }
             try tables.apply(valid)
             try tables.setClock(clock)
-            if try tables.meta(MetaKey.pinAll)?.int64 == 1 {
-                for case .setData(_, let blob?) in valid.actions {
-                    try pinByRule(blob.hash)
-                }
-            }
+            try pinByRule(valid.actions)
             op = valid
         }
         try tables.setVersionVector(id.device, id.seq)
@@ -493,6 +489,16 @@ extension GraphStore {
                 [hash, options.now(), pinned ? PinReason.single : 0])
         }
         DarwinNotification.post()
+    }
+
+    /// Under the rule "all" (`meta.pin_all`), pins the blobs that these
+    /// actions set: those of received operations, of kept ones applied
+    /// again, and of a join's merge.
+    func pinByRule(_ actions: [GraphAction]) throws {
+        guard try tables.meta(MetaKey.pinAll)?.int64 == 1 else { return }
+        for case .setData(_, let blob?) in actions {
+            try pinByRule(blob.hash)
+        }
     }
 
     /// Pins a blob under the rule "all" (`meta.pin_all`), keeping an

@@ -169,6 +169,7 @@ extension GraphStore {
                     report.differingData.append(n)
                 }
             }
+            try pinByRule(tx.allActions)
             try tables.setSyncValue(SyncStateKey.joinSavedState, nil)
         }
         return report

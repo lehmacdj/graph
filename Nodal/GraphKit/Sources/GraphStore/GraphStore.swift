@@ -287,6 +287,7 @@ public actor GraphStore {
             switch try? GraphOperation.decode(row.blob(2), knownKinds: options.knownActionKinds) {
             case .v1(let op, let fullyDecoded):
                 try tables.apply(op)
+                try pinByRule(op.actions)
                 if fullyDecoded {
                     try db.run("DELETE FROM op WHERE device = ? AND seq = ?", arguments)
                 }
