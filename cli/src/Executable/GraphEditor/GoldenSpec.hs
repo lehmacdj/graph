@@ -1688,17 +1688,21 @@ spec_sqliteGraph = do
           stored `shouldBe` True
           waitExitCode p `shouldReturn` ExitSuccess
       (map snd <$> dumpSQLiteData dir) `shouldReturn` ["fetched"]
-  it "refuses ls and cd of a path with a URL while the graph is maintained" $
-    inScratch \scratch -> servingHttp "fetched" \port -> do
-      let dir = scratch </> "g"
-          url = "http://127.0.0.1:" <> show port <> "/data"
-      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
-      withSQLiteGraph False dir (maintaining . (.connection))
-      for_ ["ls " <> url, "cd " <> url] \command -> do
-        (code, _, err) <- ge dir ["-e", command]
-        (command, code, inMaintenance err) `shouldBe` (command, 1, True)
-      dumpSQLiteData dir `shouldReturn` []
-      blobFiles dir `shouldReturn` []
+  it "refuses ls and cd of a path with a URL while the graph is maintained, before it fetches" $
+    inScratch \scratch -> do
+      requests <- newIORef (0 :: Int)
+      let answering _ = atomicModifyIORef' requests (\n -> (n + 1, ())) $> "fetched"
+      servingHttpWith answering \port -> do
+        let dir = scratch </> "g"
+            url = "http://127.0.0.1:" <> show port <> "/data"
+        _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+        withSQLiteGraph False dir (maintaining . (.connection))
+        for_ ["ls " <> url, "cd " <> url] \command -> do
+          (code, _, err) <- ge dir ["-e", command]
+          (command, code, inMaintenance err) `shouldBe` (command, 1, True)
+        readIORef requests `shouldReturn` 0
+        dumpSQLiteData dir `shouldReturn` []
+        blobFiles dir `shouldReturn` []
   it "warns of a path once when the transaction of a command with URLs runs again" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
