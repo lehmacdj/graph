@@ -24,12 +24,17 @@ extension NID {
             guard let updatedBuilder = parse(timeBuilder, transition.text) else {
                 return [(GraphTimestampBuilder, Node<NoAugmentation>)?]()
             }
-            // For each subsequent NID, try fetching the node and pair it with the updated builder
-            return nids
-                .map { try? dependencyManager.fetch(nid: $0, dataNeed: .dataNotNeeded) }
-                .map { maybeNodeValue in
-                    maybeNodeValue.map { (updatedBuilder, $0) }
+            // For each subsequent NID, try fetching the node and pair it with the updated builder:
+            // nil while it is loading, left out if it can't be read (no update will come for it)
+            return nids.compactMap { nid -> (GraphTimestampBuilder, Node<NoAugmentation>)?? in
+                do {
+                    return .some((updatedBuilder, try dependencyManager.fetch(nid: nid, dataNeed: .dataNotNeeded)))
+                } catch FetchDependencyError.unavailable {
+                    return nil
+                } catch {
+                    return .some(nil)
                 }
+            }
         }
     }
 

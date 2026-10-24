@@ -13,6 +13,22 @@ enum FetchDependencyError: Error {
     /// This error isn't thrown by the closure passed to computeValue ever, but may be thrown by the computeValue closure to indicate that it doesn't have enough information to compute its value
     /// We could consider adding more info to this error or separating it from cacheMiss to make the types a bit stronger, this mostly exists so that you never have to write `throw .cacheMiss` in the implementation of a `computeValue` closure.
     case missingDependencies
+    /// The node can't be read (its node file is missing or damaged, say), and no update will come
+    /// for it. A `computeValue` closure may catch it to go on without the node; if it doesn't,
+    /// the sequence throws ``DependencyUnavailable``.
+    case unavailable(NID)
+}
+
+/// A node that a value depends on can't be read.
+struct DependencyUnavailable: LocalizedError, CustomStringConvertible {
+    let nid: NID
+    let underlying: (any Error)?
+
+    var description: String {
+        "The node \(nid) can't be read" + (underlying.map { ": \($0)" } ?? "") + " (DependencyUnavailable)"
+    }
+
+    var errorDescription: String? { description }
 }
 
 protocol DependencyManager {
@@ -49,10 +65,12 @@ protocol GraphRepository: Actor {
     func insertEdge(from: NID, to: NID, via transition: String) async throws
     func deleteEdge(from: NID, to: NID, via transition: String) async throws
 
-    /// Puts `child` in `parent`'s `list` (`included`), or takes it out of every note of the list.
+    /// Puts `child` in `parent`'s `list` (`included`), or takes it out of every list node of the
+    /// list. Only a child of `parent` is put in: debug builds assert it.
     func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws
 
-    /// Tags the node with `tag` (normalized to NFC), as the CLI's `tag #tag node` does.
+    /// Tags the node with `tag` (without leading and trailing white space, normalized to NFC), as
+    /// the CLI's `tag #tag node` does.
     func addTag(_ tag: String, to nid: NID) async throws
 
     /// Asks again for the node's data after it was unavailable (``DataUpdate/unavailable(url:_:)``),
@@ -64,10 +82,10 @@ extension GraphRepository {
     func retryData(of nid: NID) async {}
 }
 
-/// A list that sets some of a node's children apart. The node links to a note with the list's
-/// label, and the note links to each child in the list: with `""` when the app writes it, though
-/// any label counts. Two devices may each create a note for the same node, so a node may have
-/// several notes of one list: the list is the union of their links.
+/// A list that sets some of a node's children apart. The node links to a list node with the
+/// list's label, and the list node links to each child in the list: with `""` when the app writes
+/// it, though any label counts. Two devices may each create a list node for the same node, so a
+/// node may have several list nodes of one list: the list is the union of their links.
 enum ChildList: String, Sendable, CaseIterable {
     case favorites
     case worse

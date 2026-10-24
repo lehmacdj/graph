@@ -172,7 +172,7 @@ private extension NID {
         // avoid fetching data at first even though we unconditionally render it to start fetching metadata sooner
         let node = try dependencyManager.fetch(nid: self, dataNeed: .dataNotNeeded)
 
-        // the union of what every note of the list links to (see ``ChildList``)
+        // the union of what every list node of the list links to (see ``ChildList``)
         func members(of list: ChildList) -> Set<NID> {
             (node.outgoing[list.label] ?? [])
                 // probably letting node render even if these aren't up to date/resolved is best
@@ -183,18 +183,23 @@ private extension NID {
         }
         let favoritesNids = members(of: .favorites)
         let worseNids = members(of: .worse)
+        // a node that can't be read (its node file is missing, say) has no timestamp: waiting for
+        // it would never end
+        func timestamp(of nid: NID) -> Loading<Date?> {
+            do {
+                return .loaded(try nid.computeNodeWithTimestamp(dependencyManager: dependencyManager).timestamp)
+            } catch FetchDependencyError.unavailable {
+                return .loaded(nil)
+            } catch {
+                return .loading
+            }
+        }
         let links = node
             .outgoingTransitions
-            .map { transition in
-                let timestamped = try? transition.nid.computeNodeWithTimestamp(dependencyManager: dependencyManager)
-                return (transition, Loading.loading(timestamped.map { $0.timestamp }))
-            }
+            .map { transition in (transition, timestamp(of: transition.nid)) }
         let backlinks = node
             .incomingTransitions
-            .map { transition in
-                let timestamped = try? transition.nid.computeNodeWithTimestamp(dependencyManager: dependencyManager)
-                return (transition, Loading.loading(timestamped.map { $0.timestamp }))
-            }
+            .map { transition in (transition, timestamp(of: transition.nid)) }
 
 
         let tags = try self.computeNodeWithTags(dependencyManager: dependencyManager)

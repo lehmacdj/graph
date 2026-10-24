@@ -61,7 +61,12 @@ final class NodeMetadataPresenter: NSObject, NSFilePresenter, @unchecked Sendabl
                 }
                 if let queue_mostRecentMetadata {
                     streamContinuation.yield(queue_mostRecentMetadata)
-                } else {
+                }
+                if let queue_terminalError {
+                    // publishing ended before this subscriber came (the file is missing, say):
+                    // without this it would wait for a value that never comes
+                    streamContinuation.finish(throwing: queue_terminalError)
+                } else if queue_mostRecentMetadata == nil {
                     logWarn("no most recent metadata when setting up a new update stream for \(queue_url)")
                 }
                 continuation.resume(returning: stream.mapFailure { $0 as! FileError })
@@ -70,9 +75,12 @@ final class NodeMetadataPresenter: NSObject, NSFilePresenter, @unchecked Sendabl
     }
 
     private var queue_mostRecentMetadata: Node<NoAugmentation>?
+    /// Why publishing ended, until the file can be read again.
+    private var queue_terminalError: FileError?
     private var queue_streamContinuations = [UUID: AsyncThrowingStream<Node<NoAugmentation>, any Error>.Continuation]()
 
     private func queue_publish(metadata newMetadata: Node<NoAugmentation>) {
+        queue_terminalError = nil
         guard newMetadata != queue_mostRecentMetadata else {
             // this is common: presentedItemDidChange is called too often
             logVerbose("no change to metadata for \(queue_url)")
@@ -88,6 +96,7 @@ final class NodeMetadataPresenter: NSObject, NSFilePresenter, @unchecked Sendabl
 
     private func queue_terminatePublishing(with error: FileError) {
         logDebug("terminating publishing for \(queue_url)")
+        queue_terminalError = error
         for continuation in queue_streamContinuations.values {
             continuation.finish(throwing: error)
         }

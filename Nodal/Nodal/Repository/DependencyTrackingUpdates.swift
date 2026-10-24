@@ -81,7 +81,7 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
             }
 
             // waitUntilSomethingChanges only works because all of this executes without any suspend points
-            if let value = computeNextValue() {
+            if let value = try computeNextValue() {
                 hasDependencyChangedSinceLastNextResult = false
                 return value
             } else {
@@ -106,11 +106,14 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
         }
     }
 
-    private func computeNextValue() -> T? {
+    private func computeNextValue() throws(DependencyUnavailable) -> T? {
         do {
             let value = try computeValue(DM(untypedGet: trackedGetDependency(_:dataNeed:)))
             commitLargestNewRequests()
             return value
+        } catch FetchDependencyError.unavailable(let nid) {
+            // nothing will change it: waiting would never end
+            throw DependencyUnavailable(nid: nid, underlying: dependencyEntries[nid]?.metadataFailure)
         } catch FetchDependencyError.cacheMiss {
             clearLargestNewRequests()
             return nil
@@ -156,6 +159,11 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
         /// Cached value from the most recent update we received from the source.
         var mostRecentValue: Node<NoAugmentation>?
 
+        /// Why the node's metadata subscription ended before it gave a value (its node file is
+        /// missing, say). The entry then counts as complete, so that a value that can do without
+        /// the node is computed instead of waiting for it forever.
+        var metadataFailure: (any Error)?
+
         var dataAvailabilitySubscription: AnyCancellable?
 
         /// Cached value from the most recent update we received from the source.
@@ -200,8 +208,14 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
                     }
                     _ = updates.keepAlive // needs to live until here so that updates doesn't get deallocated
                     logVerbose("metadata subscription for \(nid) finishing")
+                    if !Task.isCancelled {
+                        await iterator?.recordMetadataFailure(for: nid, MetadataEnded())
+                    }
                 } catch {
                     logError(error)
+                    if !Task.isCancelled {
+                        await iterator?.recordMetadataFailure(for: nid, error)
+                    }
                 }
             }
             return AnyCancellable { task.cancel() }
@@ -267,6 +281,7 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
 
         enum IncompleteValueReason: Error {
             case missingMetadata
+            case metadataUnavailable
             case needDataAvailability
             case needData
         }
@@ -278,7 +293,9 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
 
         private func _completeValue(withDataNeed dataNeed: DataNeed) throws -> Node<UntypedDataValue> {
             guard let mostRecentValue else {
-                throw IncompleteValueReason.missingMetadata
+                throw metadataFailure == nil
+                    ? IncompleteValueReason.missingMetadata
+                    : IncompleteValueReason.metadataUnavailable
             }
 
             switch (dataNeed, mostRecentDataAvailability) {
@@ -327,8 +344,8 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
         }
 
         var isValueComplete: Bool {
-            Result { try _completeValue(withDataNeed: dataNeed) }
-                .isSuccess
+            (mostRecentValue == nil && metadataFailure != nil)
+                || Result { try _completeValue(withDataNeed: dataNeed) }.isSuccess
         }
 
         mutating func completeValue(withDataNeed dataNeed: DataNeed) throws -> Node<UntypedDataValue> {
@@ -388,6 +405,8 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
 
         do {
             return try entry.completeValue(withDataNeed: dataNeed)
+        } catch DependencyEntry.IncompleteValueReason.metadataUnavailable {
+            throw FetchDependencyError.unavailable(nid)
         } catch {
             logDebug("failed to get complete value for \(nid) for reason \(error)")
             throw FetchDependencyError.cacheMiss
@@ -395,6 +414,20 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
     }
 
     var hasDependencyChangedSinceLastNextResult = true
+
+    /// The source's metadata stream for a node ended (`MetadataEnded`) or failed before giving a
+    /// value; once it has given one, the last value stays.
+    private func recordMetadataFailure(for nid: NID, _ error: any Error) {
+        updateEntry(for: nid) { entry in
+            guard entry.mostRecentValue == nil, entry.metadataFailure == nil else { return false }
+            entry.metadataFailure = error
+            return true
+        }
+    }
+
+    private struct MetadataEnded: Error, CustomStringConvertible {
+        var description: String { "its updates ended before it was read" }
+    }
 
     private func updateEntry(for nid: NID, change: (inout DependencyEntry) -> Bool) {
         guard var entry = dependencyEntries[nid] else {
