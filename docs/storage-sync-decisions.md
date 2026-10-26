@@ -222,6 +222,12 @@ Two drafts: [labels-fable.md](storage-sync-drafts/labels-fable.md) and [labels-o
 - **A bare text in a query.** Opus: plain labels only. Fable: both tiers, so paths keep working after a label is promoted.
 - **Format.** Opus: a label-node key on the existing edge actions. Fable: two new action kinds, following the spec's rule that new behaviour gets a new kind.
 
+**Owner's feedback on the drafts (2026-10-27), to rethink the questions:**
+- Labels of both kinds should be represented as edges somehow; perhaps a `<plain labels>` system node pointing to nodes whose data is just a string, which an edge then uses as a plain label (behaving as plain labels do). A concise way to include node data in the format without a BLAKE3-hashed blob is acceptable if it saves something.
+- Naming by an edge from `@labels` (Fable's (B)): the owner wants to understand its reasoning before dismissing it.
+- Special labels: the `""` that `tag` adds becomes a special system label, distinct from the text `""`; so do `favorites`, `worse` and the label used for names. The date tree stays plain for now, but gets a redesign batch of its own (much of its data is repeated in the operation history).
+- Adopting semantic labels on an existing graph should work with `rn`, renaming a plain label into a semantic one like any other edit, rather than needing a separate `promote`.
+
 
 
 **Export compliance (researched 2026-10-26).** Apple's table ("Export compliance documentation for encryption"): encryption limited to that within the Apple operating system needs no documentation in App Store Connect; an industry-standard algorithm not provided by the OS needs a French encryption declaration (only when distributed in France); a proprietary algorithm also needs a US CCATS. Both drafts derive keys and object names with the vendored BLAKE3, which is not part of the OS. **Requirement for the merged design: every cryptographic function of the encryption layer comes from CryptoKit** (ChaChaPoly; HKDF and HMAC with SHA-256 instead of BLAKE3's derive and keyed modes), so that the app's encryption is limited to the OS's. BLAKE3 stays as the content hash that names data, which is not encryption.
@@ -265,6 +271,7 @@ Built 2026-10-22: favorite and worse put a child in a list node that the parent 
 ## Later batches (requested, not yet written)
 
 - **Conflict syntax:** how `ge` refers to one version of a conflicted node, and whether a conflict is represented as a split into nodes with their own ids (from 2.3 and 2.4).
+- **Date tree redesign** (requested 2026-10-27): the date tree's labels stay plain under labels as nodes, but much of its data repeats what the operation history already records.
 - **Types and extensions as edges:** modelling media types and file extensions as edges, so that one file can be reached under several (from 2.2).
 
 Outside sync, noticed along the way: in the path language, a JoinDoesNothing warning disappears when the path is in a `+` or `|` union with an absolute node or a URL (`ls @000000000000 + (x/@ & b)/(c & d)` warns nothing, on node files too). Intended, or worth investigating?
