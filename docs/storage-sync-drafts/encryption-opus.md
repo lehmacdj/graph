@@ -1,0 +1,372 @@
+# Client-side encryption of object storage: design (opus)
+
+This proposes encrypting everything the sync protocol stores in object storage, as part of the first frozen format. Part 1 is the threat model. Part 2 is specification text for `docs/storage-sync.md` (normative, one source line per paragraph), including the amendments to existing sections. Parts 3 to 8 are the case for it: key lifecycle, costs with numbers, failure and concurrency analysis, alternatives considered, open questions for the owner, and problems found in the specification and drafts.
+
+## Summary
+
+Every object is one **envelope**: a 53-byte cleartext header (magic, kind, key id, salt) followed by the plaintext encrypted with ChaCha20-Poly1305 in 64 KiB chunks (the STREAM construction that `age` uses), under a key derived per object. Encryption is **deterministic**: the salt, which selects the per-object key, is a keyed BLAKE3 hash of the object's plaintext (for a blob, of its content hash), so the same object is the same bytes whoever writes it, and object names are built from that keyed hash instead of a plain content hash. That keeps every protocol property that rests on names and bytes (idempotent retries, content-addressed segment keys, HEAD before uploading a blob, identical merged segments) while showing the provider nothing it could check a guess against.
+
+There is one secret per graph, the **graph key** (32 random bytes), held in the Keychain of each device's engine and nowhere else, and written down by the user as a recovery code. It can be shared by several graphs. Key records in the bucket, encrypted under the key they describe, let a device check that it holds the right key and, after a rotation, find older keys from the newest one, so a device only ever needs the current key. Rotation is forward-only: objects written afterwards are unreadable with the old key; nothing old is rewritten. The CLI never sees the key.
+
+## Part 1: threat model
+
+**Adversaries designed for:**
+
+- **The storage provider** (Cloudflare), its staff, and anyone who compels or breaches it: sees every object, every request (key, size, time, client address, which access token made it) and may keep copies of everything forever.
+- **Anyone holding a bucket access token** (leaked from a device backup, a shell history, a lost device): can list, read, write and delete objects.
+- **A lost or stolen device**: holds the graph key, a bucket token and the whole local database.
+
+**Guarantees.** Without the graph key, these adversaries cannot learn any label, NID, edge, data content, blob content hash, device name or the structure of the graph, and cannot write an object that any device accepts: every object is authenticated, bound to its graph, its kind and its name, so objects cannot be forged, altered, truncated, moved between names or between graphs, or mixed between keys. A device that holds the key detects every such object and treats it as junk under the existing rules.
+
+**Not guaranteed (and visible to the provider):**
+
+- Availability: an adversary with a token can delete objects or the bucket. Detection is the existing rule (an engine whose remote is behind its `uploaded_seq` stops); recovery is re-seeding. A second copy of the bucket is the only protection, as today.
+- Metadata in names and requests: the graph id; each device id (random) and the seq ranges of its segments, so the number of operations each device writes and when; the number of blobs and of key rotations; object sizes, rounded up by padding (at most 12%, typically under 3%); upload and access times; which blob objects are fetched when, and from which address and token; the correlation in time between a blob upload and the segment after it.
+- Data on a device: the local database and blob files are plaintext, protected by the platform (Data Protection on iOS, FileVault on macOS). A stolen unlocked device yields the whole current graph and the key; key rotation protects only what is written after it.
+- Authenticity between devices: every device holds the same key, so a device (or a thief holding one) can write operations as any device id. Per-device signatures stay deferred (decision 5.4); the response to a stolen device is to revoke its bucket token, which stops it reading or writing anything.
+- Traffic analysis and replay of mutable objects beyond what is stated below.
+
+Out of scope: multiple users, sharing, per-device keys or signatures, protecting the local database, hiding which device uploads what.
+
+## Part 2: specification text
+
+### Scope (replaces the fourth bullet)
+
+- Everything stored in object storage is encrypted and authenticated on the device with a key the provider never sees (see Encryption). The local database and blob files are not encrypted by the protocol.
+
+### Encryption (new section, after Blobs and before Object storage)
+
+**The graph key.** A graph's objects are encrypted with a **graph key**: 32 random bytes generated by a device's cryptographic random number generator. Its **key id** is the first 16 bytes of `BLAKE3-derive("io.github.lehmacdj.graph 2026-10-24 key id", K)`, where `BLAKE3-derive(context, material)` is BLAKE3's key-derivation mode with a context string that is part of this specification. Several graphs may use the same graph key; every derivation below binds the graph id, so their objects stay independent. A graph may have several keys over time (see Rotating the key); every object names the key it was written with.
+
+From each graph key `K` two keys are derived:
+
+- the **name key** `N = BLAKE3-derive("io.github.lehmacdj.graph 2026-10-24 object name", K)`, 32 bytes;
+- the **encryption key** `E = BLAKE3-derive("io.github.lehmacdj.graph 2026-10-24 object encryption", K)`, 32 bytes.
+
+`keyed(k, x)` below is BLAKE3's keyed-hash mode with the 32-byte key `k`, producing 32 bytes. In every input, the graph id (16 bytes) and the kind (1 byte) come first, so inputs of different graphs and kinds never coincide.
+
+**Who holds it.** The graph key is held only by sync engines, in the Keychain of their device (see Sync configuration); it is never in the database, in a backup of the graph directory, in the sync configuration or in any object in plaintext. The CLI never reads it. The apps read it only to show it to the user as the recovery code.
+
+**Object kinds.** Every object under the graph's prefix is an envelope of one of these kinds:
+
+| Kind | Object | Salt |
+|---|---|---|
+| 1 | segment | content salt |
+| 2 | blob | blob salt |
+| 3 | snapshot (manifest, or the whole snapshot if it has no parts) | content salt |
+| 4 | snapshot part | content salt |
+| 5 | device record (per-device status, batch 5) | random |
+| 6 | key record | content salt |
+| 7 | supersession record | content salt |
+
+- The **content salt** of an object with plaintext content `C` is `keyed(N, graph id ‖ kind ‖ C)`.
+- The **blob salt** of the blob whose content hash is `H` (the 32-byte BLAKE3 hash that set-data actions name) is `keyed(N, graph id ‖ 2 ‖ H)`. It depends on the content only through `H`, so a device that wants a blob can compute its name from the operation alone.
+- A **random** salt is 32 bytes from the random number generator, chosen anew for every write.
+
+**Envelope.** An envelope is a 53-byte header followed by the encrypted body:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 3 | magic: the ASCII bytes `gso` |
+| 3 | 1 | envelope version, `1` |
+| 4 | 1 | kind |
+| 5 | 16 | key id of the graph key `K` used |
+| 21 | 32 | salt |
+
+The **framed plaintext** is the content length `L` as an 8-byte big-endian unsigned integer, then the content (`L` bytes), then zero bytes up to the padded length `P = padmé(L + 8)` (below). It is cut into chunks of 65,536 bytes; the last chunk holds the remaining 1 to 65,536 bytes. Chunk `i` (from 0) is sealed with ChaCha20-Poly1305 (RFC 8439) under the **object key** `keyed(E, graph id ‖ kind ‖ salt)`, with the 12-byte nonce made of `i` as an 11-byte big-endian integer followed by the byte `1` for the last chunk and `0` for every other, and with the 53 header bytes as associated data. The body is the sealed chunks in order, each its ciphertext followed by its 16-byte tag. An envelope is therefore `53 + P + 16 · ⌈P / 65536⌉` bytes long.
+
+**Padding** (normative, not writer policy, because encryption is deterministic): `padmé(n)` for `n ≥ 2` is `n` rounded up to a multiple of `2^(e − s)`, where `e = ⌊log2 n⌋` and `s = ⌊log2 e⌋ + 1` (Padmé, Nikitin et al. 2019); it adds at most 12% and hides all but about `log2 log2 n` bits of a length. Two writers of one object must produce the same framed plaintext, since they use the same object key and nonces.
+
+**Opening an envelope.** A reader opens an envelope against the kind its name implies and checks, in order:
+
+1. the magic, and that the length is at least 53 + 8 + 16; else the object is **junk**;
+2. the envelope version; an unknown version means the object was written by a newer program: it is not applied and the engine reports that an upgrade is needed, as for an unknown format version;
+3. the kind is the one its name implies; else junk;
+4. the key id is one the reader holds (directly or through key records, see Finding the keys); else the object **needs a key** (below);
+5. each chunk opens (its tag verifies), the chunk whose nonce ends in `1` is the last one and the object ends right after it, the length `L` fits, the padded length is exactly `padmé(L + 8)` and the padding is zero; else junk;
+6. the salt matches the object's name and content: a content salt equals `keyed(N, graph id ‖ kind ‖ content)`, a blob salt equals the salt computed from the wanted `H` and the content's BLAKE3 hash is `H`; and the name agrees with the salt (see Object storage); else junk.
+
+Junk is handled as a content-hash mismatch is today: an object that fails steps 1, 3, 5 or 6 is fetched once more in the same run (it may have been damaged in transit), and is invalid only if the second fetch fails too. Steps 5 and 6 together mean that whoever wrote the object held the graph key, wrote it for this graph, this kind and this name, and that nothing was cut off, reordered or swapped between objects.
+
+**An object that needs a key** is neither junk nor applied: the reader holds no key with that id. A segment that needs a key is skipped like a segment of an unknown format version: its device's operations from that segment on wait (the version vector cannot pass it), the engine fetches it once per run (again whenever the keys it holds change), and adds a `key needed` notice naming the key id. It never counts as invalid and never triggers taking a new identity except in the own-remote check (see Copies of a database).
+
+**Determinism.** For content-salted objects the salt, and so the object key and every nonce, is a function of the content; for blobs, of `H`, and so of the content. The same object written twice, by any device holding the same graph key, is the same bytes, and a key and nonce are never used for two different chunks except with negligible probability (a 256-bit keyed-hash collision, or a BLAKE3 collision for blobs). The only thing an observer learns from that is when two objects are identical, which their names already show.
+
+**Implementations.** Swift: ChaCha20-Poly1305 from CryptoKit (`ChaChaPoly`), BLAKE3 keyed and derive modes from the vendored BLAKE3 C library already in GraphKit (`blake3_hasher_init_keyed`, `blake3_hasher_init_derive_key`), random bytes from `SecRandomCopyBytes`. Haskell (needed only for the shared test vectors, since the CLI never talks to object storage): `Crypto.Cipher.ChaChaPoly1305` from `crypton` and `BLAKE3.hash (Just key)` and `BLAKE3.derive` from `blake3`, both already dependencies of the CLI. The shared test vectors in `docs/storage-sync-vectors/` pin the derivations, salts, names, padding and whole envelopes, including a multi-chunk one and each kind of junk.
+
+#### Key records
+
+For every graph key a graph uses, the bucket holds its **key record** at `keys/v1/<key id hex>.key`: an envelope of kind 6 encrypted with that key, whose content is a deterministically encoded CBOR array:
+
+| Index | Field | Type |
+|---|---|---|
+| 0 | format version, `1` | uint |
+| 1 | graph id | bytes(16) |
+| 2 | key id | bytes(16) |
+| 3 | the older keys of the graph this key replaces: `[key id, graph key]`, ascending by key id | array of `[bytes(16), bytes(32)]` |
+
+A device writes a key's record when it starts using that key for the graph (switching to synced, re-seeding, rotating), before writing any other object with it; the record is a function of the key and its older keys, so writing it again gives identical bytes. The record of a graph's first key lists no older keys. A key record is how a device checks a key it was given: it belongs to the graph exactly when its record is in the graph's `keys/v1/` and opens.
+
+When a key `K'` replaces a key `K`, the bucket also holds a **supersession record** at `keys/v1/<K id hex>.next-<K' id hex>`: an envelope of kind 7 encrypted with the old key `K`, whose content is `[1, graph id, K id, K' id]`. It carries no key material: it tells a device that holds only `K`, authentically, that `K` has been replaced and by which key.
+
+#### Finding the keys
+
+An engine finds the keys of its graph from the graph keys in its Keychain and the graph's `keys/v1/` listing, when it starts (before its first discovery and first upload, beside the own-remote check), during the occasional format check, and whenever an object names a key id it does not hold:
+
+1. The graph's **held keys** are the keys in the Keychain whose key record is listed and opens. An engine with no held key does not sync the graph: it uploads and downloads nothing, its operations wait locally, and it records `key needed` ("this device needs the graph's key; enter the recovery code") in `last_error` and `notices`.
+2. From each held key it reads the key records transitively (each record lists older keys, whose records it reads in turn) and keeps every key it finds in memory for this run. Those are the keys it can read with.
+3. A held key is **superseded** when a supersession record for it is listed and opens with it. The **current key** is the held key that is not superseded; if several are not (two rotations made at once, see below), the one with the largest key id. The engine writes every new object with the current key.
+4. If every held key is superseded and the newer key is not in the Keychain, the device has been rotated out: it stops uploading (its own operations wait in `op`, nothing is lost), keeps downloading and applying what it can read, and records `key needed` naming the new key id, until the user enters the new key.
+
+Records that fail to open, or are not well formed, are junk (an `invalid segment`-style notice, kind `invalid key record`), and are otherwise ignored: an unauthenticated supersession record can neither stop uploads nor change the current key.
+
+#### Rotating the key
+
+Rotation makes objects written from then on unreadable with the old key. It never rewrites existing objects; objects written with older keys stay readable to every device, through the key records.
+
+A device rotates in this order, each step idempotent, and the rotation command repeats them until all have succeeded:
+
+1. generate the new key `K'` and store it in the Keychain;
+2. upload the key record of `K'`, listing every key of the graph the device knows (from Finding the keys), so that `K'` alone reaches all of them;
+3. upload a supersession record from each held key that is not superseded to `K'`;
+4. from then on write with `K'` (it is now the current key by the rule above).
+
+Until step 2 succeeds, `K'` has no key record, so no engine treats it as a key of this graph. Every other device keeps writing with the old key until it sees the supersession record, then stops uploading until the user gives it `K'` (step 4 of Finding the keys). Objects written with the old key in that window are valid and are applied by every device.
+
+Rotation is a user action on one device. If two devices rotate at once, both new keys are valid and both supersede the old one; a device holding one of them cannot read objects written with the other (they need a key) until the user enters the other key on it, after which it holds both and the next rotation folds both into one key.
+
+### Object storage (replaces the layout, the key paragraph, the segment format paragraph and the first sentence of the checks)
+
+Everything for a graph lives under `<prefix>/<graph id hex>/`, where the prefix is chosen in the sync configuration, has no leading or trailing `/`, and may be empty (then keys start with the graph id). All hex is lowercase. Every object is an envelope (see Encryption).
+
+```
+ops/v1/<device hex>/<seq end>-<seq start>-<name hash>.seg    kind 1
+blobs/v1/<blob salt hex>                                     kind 2
+keys/v1/<key id hex>.key                                     kind 6
+keys/v1/<old key id hex>.next-<new key id hex>               kind 7
+devices/v1/<device hex>.dev                                  kind 5 (batch 5)
+snapshots/v1/...                                             kinds 3 and 4
+```
+
+Segment keys start with the last seq they contain, zero-padded to 20 digits, so that every segment holding operations above some seq sorts after that seq. `<name hash>` is the first 16 bytes (32 hex digits) of the segment's content salt, so a retried upload writes the same key with the same bytes and the name reveals nothing about the content to anyone without the key. A blob's key is its full blob salt (64 hex digits). Object keys are immutable: an object is written once and never rewritten in place (device records, if batch 5 makes them mutable, are the one exception). The `v1` path component is the object format version; a new envelope version or a new plaintext format would use a new one.
+
+The plaintext of a **segment** is a CBOR array `[ 1 (format version), graph id (bytes16), device (bytes16), seq start, seq end, [ op bytes ... ] ]`, deterministically encoded, where each operation is embedded as a CBOR byte string holding its original encoding. The plaintext of a blob object is the blob's content.
+
+A reader checks a segment before applying anything from it: it opens the envelope (see Opening an envelope; the salt's first 16 bytes must equal the key's name hash), then checks that the plaintext's graph id is the remote's, its device and range match its key, and it holds exactly the operations from seq start to seq end of that device, in order, each with that device and seq (read from keys 1 and 2). A segment that fails is not applied, and the engine adds an `invalid segment` notice; a segment of an unknown envelope or format version is not applied and the engine reports that an upgrade is needed; a segment that needs a key waits as described in Encryption. (The rest of the paragraph stands, with "a content hash that does not match" read as "junk under Opening an envelope".)
+
+### Discovery (amendments)
+
+In "The engine also lists `ops/` with delimiter `/` occasionally", add: "and lists `keys/v1/` (see Finding the keys)".
+
+Add: "A segment that needs a key is listed again at every discovery but fetched only once per run, or again after the engine's keys change."
+
+### Upload (amendments)
+
+Replace "For each segment it first uploads every referenced blob that is missing remotely (checking with HEAD), then the segment" with: "Uploads wait until the engine has a current key that is not superseded (see Finding the keys). For each segment it first uploads every referenced blob that is missing remotely, checking with HEAD for the blob's key under the current key, then the segment, both encrypted with the current key".
+
+Add: "A segment is cut from the plaintext operations in `op`, encrypted only when it is uploaded, so operations written while a device lacks the current key are uploaded under the right key once it has it."
+
+### Blobs (amendments)
+
+Replace "The engine verifies a blob's hash before uploading it and after downloading it" with: "The engine verifies a blob's hash before uploading it and after downloading and decrypting it (step 6 of Opening an envelope)."
+
+Add: "**Fetching a blob.** A device that wants the blob `H` computes its blob salt under each key it can read with and fetches the current key's name first, then the others, newest first (by the order of key records), until one exists; a blob absent under every name is missing remotely. Before the first rotation there is one name. Blob objects are encrypted and decrypted in 64 KiB chunks, so a blob is streamed between its file and the network without being held in memory."
+
+### Copies of a database (amendments to The engine double-checks against the remote)
+
+Replace "If a segment there holds exactly the local operations" with "If a segment there holds exactly the local operations (compared after decrypting: the same operation bytes)". Replace "If it holds different bytes" with "If it holds different operation bytes".
+
+Add after the sentence on segments of an unknown format version: "A segment there that needs a key the engine does not hold was written with a key this database never had, so by another database holding this device id: the engine takes a new identity, as for an unknown format version."
+
+Add: "The graph key is not part of the database, so restoring a backup or copying the graph directory to another device does not copy it: on a device whose Keychain does not hold it, the engine reports `key needed` until it is entered."
+
+### Modes (amendment to Switching a local graph to synced)
+
+Add: "Before uploading anything for a newly synced graph, the engine uploads the key record of its graph key: a new key the switching program generated and stored in the Keychain, or a key the device already holds for other graphs if the user chose to reuse it. The user is shown the key's recovery code (see Sync configuration)."
+
+### Re-seeding a lost remote (amendments)
+
+In the first paragraph, add: "The re-seed keeps the graph key (the new graph id makes all derived names and keys different) unless the user asks for a new one; its first upload is the key record."
+
+In step 5 of joining, replace "It lists `blobs/v1/` once rather than checking each blob with HEAD" with "It lists `blobs/v1/` once rather than checking each blob with HEAD, and compares the listing with the blob keys of the referenced blobs under every key it can read with".
+
+Add: "A device can join only with a key whose record is in the new remote's `keys/v1/`; joining checks this before changing anything."
+
+### Compaction (amendments, for whichever compaction design is adopted)
+
+Merging decrypts its inputs and encrypts the merged segment with the compactor's current key. It compares and copies the operations' plaintext bytes, which stay byte for byte; the merged segment is the same object whoever writes it with the same key. A compactor needs the keys of every input it merges.
+
+In the deletion rule, a segment also counts as justified by a checked segment of **equal** span holding the same operations when that segment is encrypted with a key that supersedes, directly or through other records, the key of the segment deleted; otherwise a block merged by two compactors on either side of a rotation would stay twice forever. Superseding is a strict order, so this cannot cycle.
+
+Snapshot objects are envelopes of kinds 3 and 4; the content hash in a snapshot's key is the first 16 bytes of its content salt.
+
+### Sync configuration (amendments)
+
+Add: "**Graph keys** are generic password items in the Keychain, in the same access group as the bucket credentials, with service `io.github.lehmacdj.graph.key`, the key id in hex as the account, the 32 key bytes as the data, and accessible after first unlock on this device only (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), so that an engine started at login or in a background refresh can read them and no backup or migration carries them. The configuration does not name a key: an engine finds its graph's keys from the Keychain and the bucket (see Finding the keys). On a Mac, `graph-syncd` stores and reads them; `ge sync key …` runs it, as `ge sync set-credentials` does."
+
+Add: "**The recovery code** of a graph key is its 32 bytes followed by the first 2 bytes of their BLAKE3 hash (a check for typing errors), in Crockford base32 (55 characters), written in groups of five after the prefix `gk1-`. It is the only form in which a key is shown to the user or typed, and the QR code a device shows to another encodes the same text. `ge sync key show <dir>` prints it on a terminal, `ge sync key enter` reads one from the terminal or standard input and stores the key, and `ge sync key rotate <dir>` rotates the graph's key; the app's sync settings do the same, showing the code only after the device owner authenticates."
+
+### Processes on one device (amendment to the table)
+
+The rows for engines read "engine; holds the graph keys"; the CLI row reads "client only; it never reads credentials or graph keys".
+
+## Part 3: key lifecycle
+
+**First setup.** `ge sync add <dir>` (or the app's "Enable sync") switches the graph to synced. `graph-syncd` (on iOS the app) generates a key, or reuses one it already holds if the user picks that, and stores it in the Keychain. It shows the recovery code and asks the user to save it, in a password manager or on paper. The engine uploads the key record before the first segment. On the terminal: `Saved graph key 5e0c1f2a in this Mac's Keychain. Its recovery code is gk1-…; store it somewhere safe: without it and without a device that holds the key, nothing in the bucket can be read.`
+
+**Adding a device.** The new device needs the remote settings, a bucket token (preferably its own; see Q9) and the key. On an existing device the user shows the recovery code as text or a QR code; the new device scans or types it (`ge sync key enter` on a Mac, or the app's "Enter graph key"). `ge sync join` and the app's join check that the key's record is in the graph's `keys/v1/` before creating anything, so a mistyped code or a code for another graph fails at once (`wrong-graph-key`). The check digits catch most typing errors earlier (`invalid-recovery-code`).
+
+**Recovery.** If one device remains, the key is in its Keychain: show the code there. If none remains, the recovery code is the key. If the Keychain lost the key (an iOS device restored to new hardware, a reset Keychain), the engine reports `key needed` and waits, with its own operations queued locally. If the key is lost everywhere, the bucket cannot be read by anyone. A device that still has its database can then re-seed under a new key: its current state survives, and the history is lost as in Re-seeding a lost remote. Without a database either, the graph is gone. This is the price of the provider not being able to read the graph, and the setup screen says so.
+
+**Rotation** (`ge sync key rotate`, or the app's "Replace graph key"). It covers two cases: a key that may have leaked, and a device that was lost or stolen. The rotating device creates the new key and its records. Every other device stops uploading when it sees the supersession record, until the user enters the new code on it. That is one code entry per remaining device: with a Mac, an iPhone and an iPad, two entries. Afterwards the user replaces the saved recovery code. Rotation protects objects written after it from whoever holds the old key. It cannot protect what was uploaded before, since the provider may already have copied it, nor the stolen device's own database.
+
+**A lost or stolen device**, in order of importance:
+
+1. Revoke that device's bucket token in the Cloudflare dashboard (one token per device, Q9). This stops it from reading, writing or deleting anything at once, and is the only step that stops forged writes.
+2. Rotate the key if the thief might later get the bucket's contents another way (a leak at the provider, another token). Without rotation, the stolen key reads everything the bucket will ever hold.
+3. Retire its device id (decision 5.2), once that exists.
+
+**Loss of the key by a single device** is the recovery case above; nothing in the bucket changes.
+
+## Part 4: costs
+
+Measured on this Mac (Apple silicon, Xcode 27 beta 6 SDK; programs in `bench/` next to this file). iPhones are probably 1.5 to 2 times slower; that was not measured.
+
+| Operation | Rate or time |
+|---|---|
+| ChaCha20-Poly1305, CryptoKit, 64 KiB chunks | 980 MB/s sealing, 990 MB/s opening |
+| AES-256-GCM, CryptoKit, 64 KiB chunks (for comparison, Q10) | 7.8 GB/s |
+| Keyed BLAKE3, the vendored C (NEON), 64 KiB updates | 2.3 GB/s |
+| Sealing one 300-byte segment | 1.3 µs, plus 0.25 µs for its keyed hash |
+| A 4 MiB segment | about 4 ms to encrypt, 2 ms for the name |
+| A 1 GB blob | about 1 s to encrypt (its plain hash is already computed when it is stored) |
+
+The CPU cost is under 1% of the transfer time at any realistic bandwidth: 4 MiB takes 3 s to upload at 10 Mbit/s and 4 ms to encrypt.
+
+**Size.** Each object gains 53 bytes of header, 8 bytes of length and 16 bytes per 64 KiB chunk, plus Padmé padding: 77 bytes plus padding for a small object. Padding is at most 16 bytes for objects up to 511 bytes and at most about 3% from 64 KiB up (2 KiB of rounding at 100 KB, 128 KiB at 4 MiB). Compaction-opus's reference year (72,926 uncompacted segments of 127 to 337 bytes, 23.6 MB) gains about 85 bytes per segment, 6.2 MB (26%), while the segments are uncompacted. Once compacted into 145 objects it gains under 1%. A 6 MB snapshot gains about 1.5 KB of tags plus at most 3%. Blobs gain at most about 3% from 64 KiB up. At R2's $0.015 per GB-month above the free 10 GB, none of this costs anything measurable.
+
+**Requests.** No extra request per object. New ones: one `keys/v1/` listing at start and with each occasional format check (Class A, a few a day per device), and one GET per key record at start (one for each key the graph has had, usually one). After a rotation, a blob written before it costs one extra 404 per newer key when it is first fetched (Class B, $0.36 per million). Joining step 5 compares one listing against the names of each key.
+
+**Memory.** Chunks are 64 KiB, so blobs stream through a 64 KiB buffer, and the encryption is no obstacle to fixing decision 6.2's whole-blob-in-memory problem (the `ObjectStore` interface must stream for that). A segment is decrypted into memory. The peak is ciphertext plus plaintext (8 MiB for a 4 MiB segment, 128 MiB for a 64 MiB single-operation segment), or plaintext plus 64 KiB if it is first downloaded to a temporary file.
+
+**Complexity.**
+
+- Swift: one envelope module (seal, open, padding, salts, names; about 250 lines), key records and Finding the keys in the engine (about 200), the Keychain item (beside the credentials item), and UI to show, scan, enter and rotate the key.
+- No new dependency: CryptoKit and the vendored BLAKE3 are already linked.
+- Haskell: about 150 lines for the test vectors only, with existing dependencies.
+- New notices and errors: `key needed`, `invalid key record`, `wrong-graph-key`, `invalid-recovery-code`.
+- One new user-visible concept, the recovery code, which the user must not lose.
+
+**Format.** One new cleartext header, the key directory, and three object kinds beyond segments and blobs. The segment plaintext and the operation format are unchanged.
+
+## Part 5: failure and concurrency analysis
+
+**Retried uploads** write the same key and the same bytes, as today, because both are functions of the plaintext and the key. **The own-remote check** compares decrypted operations; a segment under `uploaded_key` is still not fetched, since its name commits to its content.
+
+**A crash between uploading a blob and its segment, or between segments**, leaves the same states as today. The objects are complete or absent (PUT is atomic).
+
+**A crash during rotation.** After step 1, the new key is in the Keychain without a record, so it is ignored. After step 2, it is a key of the graph that nothing yet supersedes the old one with. Two unsuperseded keys exist, and the device's current key becomes whichever id is larger, which is harmless because both are readable by this device; other devices go on with the old key. After step 3 the rotation is in force. Re-running the command finishes it: every step writes deterministic objects.
+
+**Uploads by other devices during a rotation.** They write with the old key until their next look at `keys/v1/` (at start, at each format check, and whenever they meet an object under an unknown key id; a device that downloads anything the rotating device wrote with the new key sees it at once). Those objects are applied normally. Afterwards they stop uploading until the new key is entered. Their operations queue in `op`, and are encrypted under the new key when uploaded.
+
+**Two rotations at once.** Both new keys are valid. Each device reads objects of the key it holds and reports `key needed` for the other's, so changes look delayed, never lost. Entering the second code on each device resolves it, and the next rotation merges them. Rotation is a rare manual act, and the UI can warn if a key record newer than the device's current key appears during a rotation.
+
+**Two compactors with the same key** produce identical objects. With different keys (one not yet aware of a rotation), they produce two segments of the same range under different names. Both are valid, and the equal-span rule in Compaction lets any compactor holding the newer key delete the older one.
+
+**A device that lacks the key** (new hardware, a wiped Keychain, a restored backup): its engine syncs nothing and reports `key needed`. Restored databases also take a new identity through the copy marker, independently. Nothing is lost: own operations wait in `op`.
+
+**A wrong key.** It has no key record in the graph, so joining refuses, and an engine with only wrong keys reports `key needed` and does nothing. In particular it never takes objects it cannot open for junk, never counts them as invalid, and never takes a new identity because of them. Only an own segment written with a key whose record exists in the graph, but which this device lacks, triggers a new identity, as a newer-format own segment does (decision 5.5).
+
+**An adversary with a token but no key.**
+
+- A junk segment under a device's prefix fails to open and is handled by the existing junk rule: fetched twice, then skipped, and the own-remote check judges by valid segments only.
+- Junk key or supersession records are ignored, and an unauthenticated supersession cannot stop uploads.
+- A real object copied to another name fails step 6.
+- A real object copied to another graph's prefix fails to open, because the object key binds the graph id.
+- Deleting objects is detected as today and cannot be prevented.
+- Re-uploading an object that was deleted restores it unchanged.
+
+**Replay of a mutable device record** (if batch 5 makes them mutable): an old record is authentic, so its content must be monotonic. It carries the version vector and a last-active time, and readers keep the larger. A replayed old record can only make a device look staler than it is.
+
+**Thief with the key and a still-valid token.** It can read everything and write operations that every device accepts, as any device id, until the token is revoked. After revocation it can do nothing to the bucket. Key rotation alone does not stop it while the token is valid: it then holds the old key and can still write old-key objects that devices accept. This is why revocation comes first in Part 3. A cutoff that refused old-key objects written after a rotation is possible (Q8), at a real complexity cost.
+
+**iOS background limits.** The key is readable after first unlock, like the credentials, so background refresh tasks can sync. Encryption adds milliseconds per segment and does not change how much fits in a 30-second refresh.
+
+**Clock and ordering.** Encryption uses no clock and changes no ordering rule.
+
+## Part 6: alternatives considered
+
+- **Random nonces (non-deterministic encryption)**, with names still from keyed hashes. This is workable: a retried upload or a second compactor overwrites a key with different bytes that decrypt to the same plaintext. Rejected because the spec relies on "same key, same bytes" in several places (the object under `uploaded_key` is not fetched, compactors compare against an existing merged segment), and determinism costs nothing extra, since the name requires hashing the plaintext anyway.
+- **AES-GCM-SIV (RFC 8452)** as the deterministic AEAD. `crypton` has it, but CryptoKit does not; swift-crypto has it only as an underscored API. It also does not stream. The keyed-hash salt plus STREAM gives the same misuse-resistant determinism with CryptoKit's ChaChaPoly.
+- **Encrypting each operation separately inside a plaintext segment.** Compaction could then copy ciphertext without the key. Rejected: about 80 bytes per operation forever (10 MB a year on the reference workload, half again its size), and it shows each command's size. Every engine has the key anyway.
+- **Hiding seq ranges and device ids in names.** Discovery's `start-after` needs them sortable, so hiding them requires a manifest, which the spec rejected for the hot path.
+- **A passphrase-derived key (Argon2id).** Weak passphrases can be attacked offline by the provider, who holds all the ciphertext. CryptoKit has no Argon2, so Swift would need a vendored reference implementation or libsodium. Kept as Q1.
+- **Per-device key pairs with the graph key wrapped to each** (CryptoKit HPKE). Adding a device would be an approval from another device, and rotation would need no re-entry on the remaining devices. Rejected for version 1 as more machinery than one user needs. The key-record format could gain wrapped entries later as a new key-record version.
+- **Re-encrypting history on rotation.** It protects only against a future leak of the bucket's contents, not against the provider, who may have kept the old ciphertext, and it rewrites every object, including gigabytes of blobs. Forward-only rotation, plus merged segments naturally moving to the current key, is enough.
+
+## Part 7: open questions for the owner
+
+**Q1. How the user holds the key.** This decides between convenience and recovering without Apple versus trusting Apple.
+
+- A random key with a recovery code (recommended): strongest, no new dependency, but losing every device and the code loses the bucket.
+- A passphrase: memorable, but open to offline guessing, and it needs Argon2 in Swift.
+- iCloud Keychain sync (`kSecAttrSynchronizable`): new Apple devices get the key with no code entry, and Apple account recovery recovers it. The cost is trusting Apple's end-to-end encrypted Keychain with the key that protects the graph from Cloudflare, and synchronizable items cannot be `ThisDeviceOnly`. These combine: a recovery code always, with iCloud sync optional.
+
+**Q2. One key per graph, or one per user.** Derivations allow sharing.
+
+- Reusing one key by default (recommended): one recovery code for everything. A rotation then covers only the graph it is run on, unless it is run on each graph.
+- A fresh key per graph: isolation between graphs, with one code each.
+
+**Q3. Padding.**
+
+- Padmé on every object (recommended): at most 12%, typically under 3%, and it hides exact sizes that could identify known files.
+- No padding: saves the bytes but shows exact blob sizes.
+- Coarser buckets (powers of two): hide more but cost up to 100%.
+
+The choice is fixed in the format either way, because encryption is deterministic.
+
+**Q4. Always encrypted, or optional.** Recommended: always. One code path, and `file:` test endpoints use a fixed test key. Optional encryption would keep a second, plaintext format alive forever.
+
+**Q5. Rotation semantics.** Forward-only (recommended); a re-encryption pass that rewrites history; or no rotation at all, re-seeding under a new key instead, which loses history and so contradicts "history forever".
+
+**Q6. What a rotated-out device does.**
+
+- Stop uploading until the new key is entered (recommended): the old key stops covering new data, at the cost of that device's edits waiting.
+- Keep uploading with the old key: no waiting, but new data stays readable with the stolen key until every device is updated.
+
+**Q7. Whether the apps may read the key to show its code.** The setup draft's rule is that only engines read secrets.
+
+- The app shows the code behind device authentication (recommended): the only way to add a device from an iPhone or iPad.
+- Only `ge sync key show`: keeps the rule, but iOS users could never see their code again after setup.
+
+**Q8. Refusing old-key objects after a rotation.** Recommended: no; rely on revoking the stolen device's token. A cutoff would stop a thief who keeps a valid token, but it needs the rotation to record a version vector, and devices that uploaded with the old key just after the rotation would leave gaps that block their devices until they re-upload.
+
+**Q9. One bucket token per device.** Recommended. R2 tokens are free and can be scoped to one bucket, and losing a device then means revoking one token without re-entering credentials elsewhere. It costs one token creation per device at setup. This also decides whether the setup draft's "one access key per device" stays.
+
+**Q10. ChaCha20-Poly1305 or AES-256-GCM.**
+
+- ChaCha20-Poly1305 (recommended): constant-time everywhere, including `crypton`'s software AES, which is not.
+- AES-256-GCM: 8 times faster on Apple hardware (7.8 GB/s against 980 MB/s here), irrelevant at network speeds.
+
+**Q11. A join code.** One QR code or link carrying the remote, the graph id and the key would make adding a device a single scan. Including the bucket token in it is more convenient but puts every secret in one image. Recommended: remote, graph id and key; the token separately.
+
+**Q12. The path version.** Recommended: keep `ops/v1/`, `blobs/v1/`. Nothing real was written, and the first frozen format should be `v1`; development buckets written by current builds must then be discarded, since current builds would read encrypted objects as invalid segments. The alternative, `v2`, makes current builds report "upgrade needed" instead, at the cost of a frozen format that starts at 2.
+
+## Part 8: problems found in the specification and drafts
+
+1. **The plan to add encryption later as `ops/v2` could not have worked cleanly.** Blob keys are `blobs/v1/<plain BLAKE3 hash>`, so the provider can test whether the bucket holds any file it can guess, and that stays true forever for every blob stored before a later encryption version. Every old object would also stay readable. The scope bullet should be replaced, as above.
+2. **Blob names are plaintext hashes in three places:** the layout, the HEAD check before uploading, and join step 5's listing comparison. All three must use derived names, and the engine's `remoteBlobs` cache must be keyed by object name rather than by `H`.
+3. **"So a retried upload writes the same key with the same content"** holds after encryption only because the design makes encryption deterministic. The spec should say that this property is load-bearing; random-nonce encryption would quietly break the `uploaded_key` shortcut and the compactors' comparisons.
+4. **The own-remote check and compaction compare "bytes".** Under encryption they must compare operation bytes after decrypting, which are still preserved byte for byte.
+5. **Every object that fails the checks is treated as junk or a newer format.** Encryption adds a third case, an object that needs a key, which must neither count as invalid nor trigger a new identity, except in the own-remote check. Without that rule, a device given a wrong key would report every segment as invalid, and could take a new identity because of the device's own segments.
+6. **Both compaction drafts say a compactor needs nothing locally and copies bytes.** With encryption it needs the keys and re-encrypts. "The same bytes whoever writes it" holds only between holders of the same key. The deletion rule, which requires a strictly larger span, would leave equal blocks under two keys forever without the equal-span rule above.
+7. **Snapshot drafts name snapshots by a plain content hash of their content.** That must become the content salt's prefix. compaction-fable's snapshot carries the writer's clock, and compaction-opus's carries the largest timestamp; both are fine inside the encryption.
+8. **The batch 5 device record** would hold the device's name and its activity in the clear, so it must be an envelope too. As the first mutable object it needs a random salt and monotonic content (5.1's open point on mutability).
+9. **The setup draft is a dependency.**
+   - The graph key must be readable by `graph-syncd` and writable by the Mac app, which requires the shared access group and `graph-syncd.app` with its own provisioning profile (that draft's Q9). With the file-based-keychain alternative, the Catalyst app could not store the key for `graph-syncd`.
+   - The draft's rule that only engines read secrets needs the exception in Q7.
+   - Its `join` check that `ops/v1/` is non-empty should become the key-record check, which also catches a wrong key.
+   - Its "one access key per device" should become the recommended per-device token (Q9).
+10. **The `ObjectStore` interface moves whole objects as `Data`** (`put(_:data:)`, `get(_:)`). Streaming blobs, which decision 6.2 recommends and which chunked encryption makes possible, needs a streaming interface. Until then a large blob is held in memory twice (ciphertext and plaintext).
+11. **Re-seeding only tells the user the new graph id.** Joining devices now also need the key. By default it is unchanged, but if the re-seed was prompted by a leaked key, it should rotate too; the re-seed command should ask.
+12. **The spec's maximum segment size for readers is still unstated** (both compaction drafts and the groups drafts noted this). Encryption makes it matter for memory: decrypting doubles the segment held at once unless the segment is downloaded to a file first.

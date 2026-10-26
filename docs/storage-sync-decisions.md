@@ -162,6 +162,41 @@ Two independent designs: [groups-fable.md](storage-sync-drafts/groups-fable.md) 
 
 Problems both found in the existing spec: the 1 s rule is already broken by single 64 MiB operations; "seeing part of a seed is harmless" is false; no maximum segment size for readers; timestamp uniqueness and "validity depends only on an operation's bytes" need rewording; decision 3.4 should read "one command is one change".
 
+## Encryption (designs ready, questions open)
+
+Decided 2026-10-24: encryption is in version 1 (6.3). Two independent designs: [encryption-fable.md](storage-sync-drafts/encryption-fable.md) and [encryption-opus.md](storage-sync-drafts/encryption-opus.md).
+
+**Where they agree:**
+- Every object in the bucket is encrypted and authenticated: segments, blobs, snapshots, device records, key records. The provider still sees the graph id, device ids, seq ranges, object sizes, counts and timing, but no label, node id, edge, data, blob hash or device name.
+- ChaCha20-Poly1305 (CryptoKit in Swift, `crypton` in Haskell, only for the shared vectors) over fixed-size chunks, with the chunk index and a last-chunk flag in the nonce, so an object can't be cut, reordered or spliced; BLAKE3 keyed and derive modes for everything else. No new Swift dependency.
+- Encryption is deterministic (the per-object key comes from a keyed hash of the content), so a retried upload, a second compactor and the own-remote check meet the same bytes, and every protocol rule that relies on names and bytes keeps working.
+- Blob names become a keyed hash of the blob's hash, so the provider can no longer test whether it holds a file it can guess.
+- One random 32-byte graph key, held only by sync engines in the Keychain (the access group shared by the app and graph-syncd); never in the database, and `ge` never sees it. The user keeps it as a recovery code (base32 with a check), typed or scanned on a new device. No passphrase: the provider holds all the ciphertext and could guess offline, and CryptoKit has no Argon2.
+- Objects in the bucket name the key they were written with; a small key object in the bucket lets a device holding the newest key read everything older.
+- Rotation is forward-only: new objects use the new key and nothing old is rewritten. A device that learns the key was replaced stops uploading until the user gives it the new key; its edits wait locally.
+- Losing the key on every device makes the bucket unreadable; a surviving device can re-seed under a new key, losing history.
+- Always encrypted, tests included (with a fixed test key); keep the `v1` path names and discard development buckets.
+
+**Where they differ:**
+- **A flaw in the Fable draft:** its per-object key is derived from the plaintext's hash, which a reader of a segment doesn't have until it has decrypted it (blobs work, since their hash is known from the operation). The Opus design stores the salt (the keyed hash) in each object's 53-byte header, which fixes this; the merged design takes that.
+- **Blob names after a rotation.** Fable names blobs with a separate name key that never changes, so a rotation renames nothing. Opus derives names from the current key, so after a rotation a blob may be uploaded again under a new name and readers try each key's name. Fable's is simpler; the merged design takes it.
+- **Chunk size:** Fable 1 MiB, Opus 64 KiB. Both stream blobs; 64 KiB costs 16 bytes per 64 KiB (0.02%).
+- **Padding:** Fable none; Opus pads every object to the Padmé size rule (at most 12%, about 3% from 64 KiB up). Fixed in the format either way, since encryption is deterministic.
+- **One key per graph** (Fable) **or one shared key by default** (Opus).
+- **Rotation records.** Fable numbers key generations, with one key object per generation; two devices rotating at once race and the loser stops until the user enters the winner's code. Opus names keys by id and writes a "superseded by" record per old key; two simultaneous rotations both stand until the user enters both keys on a device.
+- Opus also proposes one bucket token per device, and a join QR code carrying the remote, graph id and key (the bucket token kept separate).
+
+**Open questions for the owner:**
+1. How the key is kept: the recovery code (both), and whether iCloud Keychain may also carry it to new Apple devices.
+2. One key per graph, or one key shared by all graphs.
+3. Padding object sizes (Padmé) or not.
+4. Rotation as described (forward-only; a rotated-out device stops uploading until it gets the new key), or no rotation in version 1.
+5. Whether the apps may show the key (behind device authentication), as an exception to "only engines read secrets".
+6. One bucket token per device.
+7. A join code that carries the remote, graph id and key in one QR code, with the bucket token separate.
+
+Problems both found in the existing spec and drafts: the own-remote check must compare decrypted operations, not bytes; compaction needs the key and re-encrypts; device records must be encrypted (they hold device names); join step 5 and the setup draft's join must read the key object first; the spec's "encrypted objects will use `ops/v2`" goes; blobs must be streamed; the lost-device procedure must start with revoking the bucket token.
+
 ## Setting up sync from `ge`, credentials, recovery commands (draft ready, questions open)
 
 Draft: [setup-and-credentials.md](storage-sync-drafts/setup-and-credentials.md); nothing has been built from it. Its proposal:
