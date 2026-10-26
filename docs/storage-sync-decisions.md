@@ -186,14 +186,16 @@ Decided 2026-10-24: encryption is in version 1 (6.3). Two independent designs: [
 - **Rotation records.** Fable numbers key generations, with one key object per generation; two devices rotating at once race and the loser stops until the user enters the winner's code. Opus names keys by id and writes a "superseded by" record per old key; two simultaneous rotations both stand until the user enters both keys on a device.
 - Opus also proposes one bucket token per device, and a join QR code carrying the remote, graph id and key (the bucket token kept separate).
 
-**Open questions for the owner:**
-1. How the key is kept: the recovery code (both), and whether iCloud Keychain may also carry it to new Apple devices.
-2. One key per graph, or one key shared by all graphs.
-3. Padding object sizes (Padmé) or not.
-4. Rotation as described (forward-only; a rotated-out device stops uploading until it gets the new key), or no rotation in version 1.
-5. Whether the apps may show the key (behind device authentication), as an exception to "only engines read secrets".
-6. One bucket token per device.
-7. A join code that carries the remote, graph id and key in one QR code, with the bucket token separate.
+**Answers (2026-10-26):**
+1. **The key travels between devices through iCloud Keychain** (a synchronizable item in the shared access group), and that may be the only way for now. The protocol must keep another way possible (a recovery code or a join code typed or scanned), since the owner would want it if the app is ever released to others.
+2. One key per graph or one shared key: **open** (asked again, more clearly).
+3. **Pad (Padmé): decided.**
+4. **Include rotation**, but the owner wants to understand it better before the format is frozen.
+5. **The apps may show the key, behind device authentication: decided.**
+6. **One bucket token per device: decided.** Tokens are access credentials only, not encryption keys: every device decrypts with the same graph key, so nothing is encrypted more than once.
+7. **No join code**; iCloud Keychain is the conveyance.
+
+**Export compliance (researched 2026-10-26).** Apple's table ("Export compliance documentation for encryption"): encryption limited to that within the Apple operating system needs no documentation in App Store Connect; an industry-standard algorithm not provided by the OS needs a French encryption declaration (only when distributed in France); a proprietary algorithm also needs a US CCATS. Both drafts derive keys and object names with the vendored BLAKE3, which is not part of the OS. **Requirement for the merged design: every cryptographic function of the encryption layer comes from CryptoKit** (ChaChaPoly; HKDF and HMAC with SHA-256 instead of BLAKE3's derive and keyed modes), so that the app's encryption is limited to the OS's. BLAKE3 stays as the content hash that names data, which is not encryption.
 
 Problems both found in the existing spec and drafts: the own-remote check must compare decrypted operations, not bytes; compaction needs the key and re-encrypts; device records must be encrypted (they hold device names); join step 5 and the setup draft's join must read the key object first; the spec's "encrypted objects will use `ops/v2`" goes; blobs must be streamed; the lost-device procedure must start with revoking the bucket token.
 
