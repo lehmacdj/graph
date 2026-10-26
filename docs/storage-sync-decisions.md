@@ -171,16 +171,16 @@ Draft: [setup-and-credentials.md](storage-sync-drafts/setup-and-credentials.md);
 - **Reloading without a restart:** graph-syncd rereads its configuration and credentials on a Darwin notification instead of being restarted.
 - **Recovery:** pause the graph's engine, hold its lock while making the change, and the engine finishes the work when it resumes.
 
-Open questions (section 10 of the draft gives the trade-off and a recommendation for each):
-1. The `ge sync` namespace, at the cost of writing `./sync` for a graph folder named `sync`.
-2. Whether `--enable-sync` becomes internal.
-3. Whether `join --merge` may merge a local graph.
-4. Pausing one graph or the whole service during recovery.
-5. The whole settings screen on the Mac, or credentials only.
-6. Re-entering credentials, or migration code.
-7. Whether recovery commands wait for the outcome.
-8. The standalone bundle used in place, or copied.
-9. The provisioning-profile cost, or staying with the file-based keychain.
+Answers (2026-10-25) to the draft's section 10:
+1. **`ge sync <command>`: decided.**
+2. **`ge --enable-sync`: decided, remove the flag**; the tests and fixture generators that use it change to another way of writing synced databases.
+3. **`join --merge` of a local graph: decided, allow.**
+4. **Recovery pauses just that graph: decided** (graph-syncd reloads its configuration on a notification).
+5. **The whole settings screen on the Mac: decided.**
+6. **Re-enter credentials: decided**; only test credentials exist so far.
+7. **Recovery commands wait with progress: decided.**
+8. **Where a standalone graph-syncd lives: open.** The owner sees a standalone service as exceptional: graph-syncd should normally come with the app, with the CLI, or both. Open: how it comes with the CLI (an install that builds `graph-syncd.app` next to `ge`), and which copy runs when both are installed.
+9. **graph-syncd becomes a small app bundle with its own provisioning profile: decided.**
 
 Related behaviour already built, made without the owner during the review rounds (2026-10-22); confirm or reverse:
 - **Waiting for a blob tolerates a 1-second hand-over.** When the sync service stops while a client (`ge` or the app) waits for a blob, the client waits 1 second for another engine to take over before failing with `sync-service-stopped`.
