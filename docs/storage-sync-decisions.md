@@ -207,7 +207,7 @@ Requirements (owner, 2026-10-26), given to two independent design drafts (in pro
 5. Multilingual labels are out of scope for the first version; the drafts sketch them only to check the design leaves room.
 6. A lighter inline form for label text is acceptable if it doesn't complicate the format more than necessary; the graph behaves as though the name node has data either way.
 7. Renaming a label node renames every edge using it, where the label is used semantically.
-8. `favorites`, `worse`, the empty label and the date tree stay special; tag names become ordinary named edges.
+8. `favorites`, `worse`, the empty label and the date tree's labels are system label nodes whose display text comes from the program (a table from the system node to its localized string), not from a name node with data. Tag names become ordinary label nodes with names.
 9. Migration: open.
 10. Every label's text is stored on every device; acceptable.
 
