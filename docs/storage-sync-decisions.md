@@ -186,16 +186,15 @@ Related behaviour already built, made without the owner during the review rounds
 - **Waiting for a blob tolerates a 1-second hand-over.** When the sync service stops while a client (`ge` or the app) waits for a blob, the client waits 1 second for another engine to take over before failing with `sync-service-stopped`.
 - **Probes for a running engine take the lock shared** (`LOCK_SH|LOCK_NB`), so that two probes don't make each other report a running engine.
 
-## App (favorite, worse and tag built; questions open)
+## App (favorite, worse and tag built; answered)
 
-Built 2026-10-22: favorite and worse put a child in the parent's `favorites`/`worse` note (an explicit add of note -""-> child; a note is created with a random id if there is none); taking it out removes the child from every note of that list. Tag works like the CLI's `tag #t x`, with the name normalized to NFC. Open questions:
-1. A favorites or worse note also shows as an ordinary child row labelled "favorites" or "worse". Should it be hidden?
-2. Reading counts a child linked from a note under any label; writing uses `""`. Should reading require `""`?
-3. Putting a child in a list creates a note even if the child isn't currently linked from the parent. Should it require an existing link?
-4. Should tag names be trimmed of leading and trailing spaces? Today only NFC is applied, and an empty name is refused.
-5. There is no way to remove a tag (the CLI has no untag either). Wanted?
-
-6. **Node-file graphs:** a node never finishes loading if one of its children's node files is missing (for example, not yet downloaded from iCloud), because the app waits until every dependency has loaded. Left alone, since node-file code is being replaced. Should it be fixed anyway?
+Built 2026-10-22: favorite and worse put a child in a list node that the parent links to with `favorites`/`worse` (an explicit add of list node -""-> child; the list node is created with a random id if there is none); taking it out removes the child from every list node of that list. Tag works like the CLI's `tag #t x`, with the name normalized to NFC. Answered 2026-10-25 (the owner prefers "list node" to "note"):
+1. The favorites and worse list nodes show as ordinary child rows. **Decided: keep showing them.**
+2. Reading counts a child linked from a list node under any label (the app's behaviour before this work); writing uses `""`. **Decided: any label.**
+3. Putting a child in a list requires it to be a child of the parent. **Decided:** callers only do this for a child; debug builds assert it in `SQLiteGraphRepository.set` (another device removing the link at that moment would trip it, which is rare enough for a debug-only check).
+4. **Decided: trim** leading and trailing white space from tag names in the app (built).
+5. Removing a tag: **decided: no dedicated flow**; deleting the edge from the tag node is enough. (The app has no edge deletion yet; `ge` does.)
+6. **Decided: fix** the node-file loading hang (built): a node whose file can't be read now counts as unavailable, so a screen that can do without it is shown, and a missing child has no timestamp instead of one that never loads.
 
 ## Later batches (requested, not yet written)
 

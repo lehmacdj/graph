@@ -723,8 +723,8 @@ private func toggle(_ link: AnyTransitionVM, in list: ChildList) async throws {
     }
 }
 
-/// Putting a child in a list links it through a note of the parent's, created with a new id when
-/// there is none; taking it out removes the link and keeps the note, which is used the next time.
+/// Putting a child in a list links it through a list node of the parent's, created with a new id when
+/// there is none; taking it out removes the link and keeps the list node, which is used the next time.
 @MainActor @Test(arguments: ChildList.allCases)
 func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     let repository = try await makeRepository()
@@ -735,7 +735,7 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     let vm = GraphRepositoryNodeVM(nid: parent, graphRepository: repository)
     let subscription = Task { await vm.subscribe() }
     defer { subscription.cancel() }
-    // the note is a link of the parent's like any other
+    // the list node is a link of the parent's like any other
     func shows(inList: Bool) -> Bool {
         guard let state = vm.state.loaded else { return false }
         return state.destinations(in: list) == (inList ? [child] : [])
@@ -745,44 +745,44 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     try await eventually("the child among the other links") { shows(inList: false) }
     try await toggle(try #require(vm.state.loaded?.link(to: child, in: nil)), in: list)
     try await eventually("the child in the list") { shows(inList: true) }
-    let notes = try await sinks(of: parent, list.rawValue, store)
-    #expect(notes.count == 1)
-    let note = try #require(notes.first)
-    #expect(![parent, child].contains(note))
-    #expect(try await sinks(of: note, "", store) == [child])
+    let listNodes = try await sinks(of: parent, list.rawValue, store)
+    #expect(listNodes.count == 1)
+    let listNode = try #require(listNodes.first)
+    #expect(![parent, child].contains(listNode))
+    #expect(try await sinks(of: listNode, "", store) == [child])
 
     try await toggle(try #require(vm.state.loaded?.link(to: child, in: list)), in: list)
     try await eventually("the child back among the other links") { shows(inList: false) }
-    #expect(try await store.outgoingEdges(of: note.representation).isEmpty)
-    #expect(try await sinks(of: parent, list.rawValue, store) == [note])
+    #expect(try await store.outgoingEdges(of: listNode.representation).isEmpty)
+    #expect(try await sinks(of: parent, list.rawValue, store) == [listNode])
 
     try await toggle(try #require(vm.state.loaded?.link(to: child, in: nil)), in: list)
     try await eventually("the child in the list again") { shows(inList: true) }
-    #expect(try await sinks(of: parent, list.rawValue, store) == [note])
-    #expect(try await sinks(of: note, "", store) == [child])
+    #expect(try await sinks(of: parent, list.rawValue, store) == [listNode])
+    #expect(try await sinks(of: listNode, "", store) == [child])
 }
 
-/// Two devices may each create a note of a list for the same node: the list is the union of what
-/// the notes link to, through any label; a child taken out is unlinked from every note, and a child
-/// put in is linked from the first note in code point order.
-@MainActor @Test func aListIsTheUnionOfItsNotes() async throws {
+/// Two devices may each create a list node of a list for the same node: the list is the union of what
+/// the list nodes link to, through any label; a child taken out is unlinked from every list node, and a child
+/// put in is linked from the first list node in code point order.
+@MainActor @Test func aListIsTheUnionOfItsListNodes() async throws {
     let repository = try await makeRepository()
     let store = repository.store
     let parent = try await repository.createNewNode()
     let (a, b, c, d) = (NID.random(), NID.random(), NID.random(), NID.random())
-    let notes = inCodePointOrder([NID.random(), NID.random()])
+    let listNodes = inCodePointOrder([NID.random(), NID.random()])
     try await store.write { tx in
         // labels that tell the links apart, so that they sort without timestamps
         for (label, child) in zip(["a", "b", "c", "d"], [a, b, c, d]) {
             try tx.insertEdge(edge(parent, label, child))
         }
-        for note in notes {
-            try tx.insertEdge(edge(parent, "favorites", note))
+        for listNode in listNodes {
+            try tx.insertEdge(edge(parent, "favorites", listNode))
         }
-        try tx.insertEdge(edge(notes[0], "", a))
-        try tx.insertEdge(edge(notes[1], "", b))
-        try tx.insertEdge(edge(notes[0], "", c))
-        try tx.insertEdge(edge(notes[1], "any label", c))
+        try tx.insertEdge(edge(listNodes[0], "", a))
+        try tx.insertEdge(edge(listNodes[1], "", b))
+        try tx.insertEdge(edge(listNodes[0], "", c))
+        try tx.insertEdge(edge(listNodes[1], "any label", c))
     }
     let vm = GraphRepositoryNodeVM(nid: parent, graphRepository: repository)
     let subscription = Task { await vm.subscribe() }
@@ -790,34 +790,35 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     func shows(favorites: Set<NID>, others: Set<NID>) -> Bool {
         guard let state = vm.state.loaded else { return false }
         return state.destinations(in: .favorites) == favorites
-            && state.destinations(in: nil) == others.union(notes)
+            && state.destinations(in: nil) == others.union(listNodes)
     }
 
-    try await eventually("the union of the notes") { shows(favorites: [a, b, c], others: [d]) }
+    try await eventually("the union of the list nodes") { shows(favorites: [a, b, c], others: [d]) }
 
     try await repository.set(c, of: parent, in: .favorites, included: false)
     try await eventually("the child taken out") { shows(favorites: [a, b], others: [c, d]) }
-    #expect(try await sinks(of: notes[0], "", store) == [a])
-    #expect(try await store.outgoingEdges(of: notes[1].representation) == [edge(notes[1], "", b)])
+    #expect(try await sinks(of: listNodes[0], "", store) == [a])
+    #expect(try await store.outgoingEdges(of: listNodes[1].representation) == [edge(listNodes[1], "", b)])
 
     try await repository.set(d, of: parent, in: .favorites, included: true)
     try await eventually("the child put in") { shows(favorites: [a, b, d], others: [c]) }
-    #expect(try await sinks(of: notes[0], "", store) == [a, d])
-    #expect(try await sinks(of: parent, "favorites", store) == Set(notes))
+    #expect(try await sinks(of: listNodes[0], "", store) == [a, d])
+    #expect(try await sinks(of: parent, "favorites", store) == Set(listNodes))
 }
 
 /// Putting a child in a list is an explicit add (docs/storage-sync.md, Explicit adds always add):
 /// it adds the link with a fresh tag even when the child is in the list already, so that the link
-/// survives a concurrent removal that did not see it. The note's edge is left alone.
+/// survives a concurrent removal that did not see it. The list node's edge is left alone.
 @Test func puttingAChildInAListAlwaysAdds() async throws {
     let repository = try await makeRepository()
     let store = repository.store
     let (parent, child) = (NID.random(), NID.random())
+    try await repository.insertEdge(from: parent, to: child, via: "child")
     try await repository.set(child, of: parent, in: .worse, included: true)
-    let note = try #require(try await sinks(of: parent, "worse", store).first)
+    let listNode = try #require(try await sinks(of: parent, "worse", store).first)
     try await repository.set(child, of: parent, in: .worse, included: true)
-    #expect(try liveTags(of: edge(note, "", child), store.directory) == 2)
-    #expect(try liveTags(of: edge(parent, "worse", note), store.directory) == 1)
+    #expect(try liveTags(of: edge(listNode, "", child), store.directory) == 2)
+    #expect(try liveTags(of: edge(parent, "worse", listNode), store.directory) == 1)
 }
 
 /// Tagging, as the CLI's `tag #todo x`: the tags node links to a new tag node (with a new id) with
@@ -873,6 +874,16 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     let labels = try await store.outgoingEdges(of: NID.tags.representation).map { EdgeLabel($0.label) }
     #expect(Set(labels) == ["cafe\u{301}", "caf\u{e9}", "na\u{ef}ve"])
     #expect(labels.count == 4)
+}
+
+/// A tag's name loses its leading and trailing white space, so that a stray space doesn't make a
+/// second tag that looks the same.
+@Test func taggingTrimsTheName() async throws {
+    let repository = try await makeRepository()
+    let node = NID.random()
+    try await repository.addTag(" todo\n", to: node)
+    let labels = try await repository.store.outgoingEdges(of: NID.tags.representation).map(\.label)
+    #expect(labels == ["todo"])
 }
 
 /// A node's tags are told apart exactly (docs/storage-sync.md, Text is compared exactly): a tag

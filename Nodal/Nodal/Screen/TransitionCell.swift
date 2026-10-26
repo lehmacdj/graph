@@ -90,12 +90,12 @@ private struct AddTagAlert: ViewModifier {
                 .autocorrectionDisabled()
             Button("Cancel", role: .cancel) { name = "" }
             Button("Add") {
-                let tag = name
+                let tag = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 name = ""
                 guard !tag.isEmpty else { return }
                 perform({ try await addTag(tag) }, reportingTo: $problem, as: "Can't add the tag")
             }
-            .disabled(name.isEmpty)
+            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 }

@@ -131,19 +131,28 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     /// Putting a child in is an explicit add (docs/storage-sync.md, Explicit adds always add): it
-    /// links the child from the parent's first note of the list with a fresh tag, even when the
-    /// link is live, creating the note (with a new id) when the parent has none. Taking a child out
-    /// removes every link to it from every note of the list, as reading counts them all.
+    /// links the child from the parent's first list node of the list with a fresh tag, even when
+    /// the link is live, creating the list node (with a new id) when the parent has none. Taking a
+    /// child out removes every link to it from every list node of the list, as reading counts them
+    /// all.
     func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws {
         let (child, parent) = (child.representation, parent.representation)
         try await store.write { tx in
-            let notes = try Self.sinks(of: parent, list.rawValue, tx)
+            let listNodes = try Self.sinks(of: parent, list.rawValue, tx)
             if included {
-                let note = try notes.first ?? Self.createNode(parent, list.rawValue, tx)
-                try tx.insertEdge(GraphEdge(source: note, label: "", sink: child))
+                #if DEBUG
+                // the app offers this only on a child's row (another device may just have removed
+                // the link, which is rare enough to ignore in debug builds)
+                let isChild = try tx.outgoingEdges(of: parent).contains {
+                    $0.sink.utf8.elementsEqual(child.utf8)
+                }
+                assert(isChild, "\(child) is put in a list of \(parent) without being its child")
+                #endif
+                let listNode = try listNodes.first ?? Self.createNode(parent, list.rawValue, tx)
+                try tx.insertEdge(GraphEdge(source: listNode, label: "", sink: child))
             } else {
-                for note in notes {
-                    for edge in try tx.outgoingEdges(of: note)
+                for listNode in listNodes {
+                    for edge in try tx.outgoingEdges(of: listNode)
                     where edge.sink.utf8.elementsEqual(child.utf8) {
                         try tx.removeEdge(edge)
                     }
@@ -156,7 +165,8 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     /// name, creating the tag node (with a new id) when there is none. The link is an explicit add,
     /// as in ``set(_:of:in:included:)``.
     func addTag(_ tag: String, to nid: NID) async throws {
-        let (tag, nid) = (tag.precomposedStringWithCanonicalMapping, nid.representation)
+        let tag = tag.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        let nid = nid.representation
         let tags = NID.tags.representation
         try await store.write { tx in
             let tagNode = try Self.sinks(of: tags, tag, tx).first ?? Self.createNode(tags, tag, tx)
