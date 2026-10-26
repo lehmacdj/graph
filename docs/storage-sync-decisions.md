@@ -199,6 +199,18 @@ Decided 2026-10-24: encryption is in version 1 (6.3). Two independent designs: [
 
 **Labels as nodes (raised by the owner 2026-10-26, under consideration for its own sake: multilingual labels, labels with semantic content through the graph; it changes the edge format, so it must be settled before the freeze).** Edges labelled by nodes, whose label text is the data of a name node (`@1 -@2-> @3`, `@2 -<name>-> @4`, `@4` holding the text), so that with blobs-only encryption only structure would leak. Finding: with blobs-only as drafted, set-data actions name each blob's BLAKE3 hash and exact size in the clear, and label texts are short and guessable, so the provider could recover most labels by hashing candidate words. Hiding them needs operations to name blobs by something other than a plain content hash: a random blob id (content hashes kept only locally), or a keyed hash, which `ge` cannot compute since it never holds the key. It also exposes which edges share a label.
 
+Requirements (owner, 2026-10-26), given to two independent design drafts (in progress):
+1. A label node is an ordinary node.
+2. Where a label is used semantically, many edges share one label node; at the first migration, edges with the same label text get the same label node.
+3. Typing a label text in `ge`: none with that name, one is created; exactly one, it is used; several, the command refuses as ambiguous.
+4. Two label nodes with one name created concurrently: leaning towards merging by hand, depending on the rest of the design. (Tags today: the app reads same-name tag nodes as one tag, and writers use the first in code point order, as the CLI's `tag` takes the first match.)
+5. Multilingual labels are out of scope for the first version; the drafts sketch them only to check the design leaves room.
+6. A lighter inline form for label text is acceptable if it doesn't complicate the format more than necessary; the graph behaves as though the name node has data either way.
+7. Renaming a label node renames every edge using it, where the label is used semantically.
+8. `favorites`, `worse`, the empty label and the date tree stay special; tag names become ordinary named edges.
+9. Migration: open.
+10. Every label's text is stored on every device; acceptable.
+
 **Export compliance (researched 2026-10-26).** Apple's table ("Export compliance documentation for encryption"): encryption limited to that within the Apple operating system needs no documentation in App Store Connect; an industry-standard algorithm not provided by the OS needs a French encryption declaration (only when distributed in France); a proprietary algorithm also needs a US CCATS. Both drafts derive keys and object names with the vendored BLAKE3, which is not part of the OS. **Requirement for the merged design: every cryptographic function of the encryption layer comes from CryptoKit** (ChaChaPoly; HKDF and HMAC with SHA-256 instead of BLAKE3's derive and keyed modes), so that the app's encryption is limited to the OS's. BLAKE3 stays as the content hash that names data, which is not encryption.
 
 Problems both found in the existing spec and drafts: the own-remote check must compare decrypted operations, not bytes; compaction needs the key and re-encrypts; device records must be encrypted (they hold device names); join step 5 and the setup draft's join must read the key object first; the spec's "encrypted objects will use `ops/v2`" goes; blobs must be streamed; the lost-device procedure must start with revoking the bucket token.
