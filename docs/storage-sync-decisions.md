@@ -179,7 +179,7 @@ Answers (2026-10-25) to the draft's section 10:
 5. **The whole settings screen on the Mac: decided.**
 6. **Re-enter credentials: decided**; only test credentials exist so far.
 7. **Recovery commands wait with progress: decided.**
-8. **Where a standalone graph-syncd lives: open.** The owner sees a standalone service as exceptional: graph-syncd should normally come with the app, with the CLI, or both. Open: how it comes with the CLI (an install that builds `graph-syncd.app` next to `ge`), and which copy runs when both are installed.
+8. **The service ships only with the app: decided.** This reverses the 2026-10-21 requirement that graph-syncd also install standalone: the owner always has the app installed, and `ge` may sync only while the app's service is installed. So `ge sync install`/`uninstall` and `graph-syncd install`/`uninstall` go away, and the spec's standalone install section with them, when the setup work is built (the current code still has `graph-syncd install`). Later, outside this migration: perhaps a one-shot sync run from the CLI (like rsync) without the service.
 9. **graph-syncd becomes a small app bundle with its own provisioning profile: decided.**
 
 Related behaviour already built, made without the owner during the review rounds (2026-10-22); confirm or reverse:
