@@ -188,7 +188,7 @@ Decided 2026-10-24: encryption is in version 1 (6.3). Two independent designs: [
 
 **Answers (2026-10-26):**
 1. **The key travels between devices through iCloud Keychain** (a synchronizable item in the shared access group), and that may be the only way for now. The protocol must keep another way possible (a recovery code or a join code typed or scanned), since the owner would want it if the app is ever released to others.
-2. One key per graph or one shared key: **open** (asked again, more clearly).
+2. **One key per graph: decided.** Rotating or re-seeding one graph never touches another; iCloud Keychain carries the keys, so their number costs the user nothing.
 3. **Pad (Padmé): decided.**
 4. **Include rotation**, but the owner wants to understand it better before the format is frozen.
 5. **The apps may show the key, behind device authentication: decided.**
