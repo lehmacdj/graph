@@ -212,15 +212,7 @@ Requirements (owner, 2026-10-26), given to two independent design drafts (in pro
 10. Every label's text is stored on every device; acceptable.
 11. Two tiers (later, overriding 2, 3 and 7 where they conflict): plain labels, the default, behave as labels do today (renaming one edge renames only it); semantic labels are label nodes created explicitly, shared by many edges and renamed together. (The owner mused that plain labels might be interned, perhaps already for free through content-addressed blobs; not a requirement.)
 
-Two drafts: [labels-fable.md](storage-sync-drafts/labels-fable.md) and [labels-opus.md](storage-sync-drafts/labels-opus.md).
-
-**Where they agree:** an edge's label is either a plain text (the default, behaving exactly as labels do today) or a semantic label, which is an ordinary node; the kind is part of the edge's identity. `[author]` in a path means the semantic label named `author`, `[@N]` the label node N; in constructions (`mk`, `tag`, the destination of `rn`/`cl`) `[author]` creates the label when none has the name, uses the one, refuses with `use:` lines when several do. Merge rules are unchanged; node existence gains "labels a live edge"; `mg` must also move the edges a merged label node labels. Every existing label migrates as plain, so requirement 2's same-text merging happens only by an explicit promote; a version-1 database migrates in place with one new column. Node-file graphs refuse semantic edges. Plain labels cost nothing new; semantic labels add at most a few ms to listing 3,000 children (measured), so no extra label cache is needed. Content-addressed blobs don't intern plain labels.
-
-**Where they differ:**
-- **Naming a semantic label.** Opus: the owner's sketch, a name node `L -<name>-> N` whose data is the text, with a new inline form for short data (data of at most T bytes is always inline). Fable: a plain naming edge from a new system node, `labels -author-> L`, as tags are named; renaming is `rn` at `@labels`, concurrent renames give two names (aliases), and nothing new is needed in the format for names.
-- **Special labels.** Opus: `<name>`, `favorites` and `worse` become system label nodes with a display table; `""` and the date tree stay plain (their labels are unbounded). Fable: all of them stay plain, since nothing a program writes is semantic; the app can localize known plain texts.
-- **A bare text in a query.** Opus: plain labels only. Fable: both tiers, so paths keep working after a label is promoted.
-- **Format.** Opus: a label-node key on the existing edge actions. Fable: two new action kinds, following the spec's rule that new behaviour gets a new kind.
+First drafts (superseded by the revision below): [labels-fable.md](storage-sync-drafts/labels-fable.md) and [labels-opus.md](storage-sync-drafts/labels-opus.md); they kept text labels as a second kind beside label nodes.
 
 **Owner's feedback on the drafts (2026-10-27), to rethink the questions:**
 - Labels of both kinds should be represented as edges somehow; perhaps a `<plain labels>` system node pointing to nodes whose data is just a string, which an edge then uses as a plain label (behaving as plain labels do). A concise way to include node data in the format without a BLAKE3-hashed blob is acceptable if it saves something.
@@ -238,6 +230,42 @@ Two drafts: [labels-fable.md](storage-sync-drafts/labels-fable.md) and [labels-o
   - R4. Existing `favorites`, `worse` and `description` edges are migrated onto their system labels (in the owner's data, probably none means anything else); `""` edges are not.
   - R5. A compact inline form applies to any small data, not only label text. Evaluate whether it is needed at all: avoid it if that costs little, but avoiding a large caching layer is reason enough to have it.
   - R6. Semantic labels are shown and matched by their name in ordinary use; where a name is ambiguous, something like `"author"@NID` could point out which; open to other syntax. The operation format should be agnostic to system nodes: they are ordinary nodes with ids that clients know, and their hierarchy is ordinary graph data.
+
+**Revised drafts (2026-10-28):** [labels-fable-v2.md](storage-sync-drafts/labels-fable-v2.md) and [labels-opus-v2.md](storage-sync-drafts/labels-opus-v2.md).
+
+Where they agree:
+- One kind of edge: every label is a node, so an edge is three node ids; the operation format has no label kinds and knows nothing of system nodes.
+- A plain label node hangs from a `plain-labels` system node and its data is its text, which never changes (setting it is refused); `rn` of an edge moves it to another plain label node, as today. A semantic label is any other node used as a label; it is its id, and is named by name nodes (`L -<name>-> N`, the text in `N`'s data), so a rename is a set-data and concurrent renames are a data conflict. Several names leave room for languages (`N -<language>-> …`).
+- Plain label nodes with the same text count as one label everywhere (queries, listings, `rm`/`rn`); writers use the first by code point order or create one with a random id; a `dedup` command merges duplicates by hand; and `ge sync join --merge` matches plain labels by text, so importing one graph on two Macs and joining doesn't double every listing.
+- System labels with fixed ids and display text from a table in the program: the tag label (replacing `""`), `name`, `description`, `favorites`, `worse`. The date tree stays plain, adding one plain label node per created node until its own redesign.
+- Semantic labels are made explicitly (`label new author`), and adopted with `rn x/author author@L` (or `at … rn` for several).
+- Syntax: a bare text matches labels of every kind by text or name; `author@N` picks out one label node (its name must match), `*@N` any node by id; `ls` shows the id only where one listing has two labels with one text.
+- Inline data is needed: set-data gains an inline form for content of at most 4 KiB, used for any small data, one form per content. Without it every distinct label text would be its own blob, downloaded before anything could be listed, which is the caching layer to avoid.
+- Deleting a label node that edges still use is refused unless asked to delete those edges too.
+- Costs (measured): resolving the label texts of 3,000 children adds 0.1 to 10 ms, against about 1.1 s for today's `ls`, which goes to timestamps and tags; no derived label table is needed. Plain label nodes intern texts by construction.
+- Migration: one plain label node per distinct text; `favorites`, `worse` and `description` edges move onto their system labels; `""` edges stay; SQLite graphs migrate in place; development buckets are discarded.
+- `mg` must also move the edges a merged node labels, and node existence must count being a label, in both implementations.
+
+Where they differ:
+- **Typing system labels:** Fable writes them `<member>`, `<name>`, `<description>`, `<favorites>`, `<worse>`, angle brackets so they never collide with user text. Opus asks whether the tag label is typed `tagged` or `""`.
+- **The system node hierarchy:** Opus regroups (`system-nodes` → `labels` holding `plain-labels` and `system-labels`, `tags`, `imports` holding the date tree, URLs and file hashes, `file-types`, `historical`). Fable keeps today's nodes under `system-nodes`, adds `labels` and `plain-labels`, and labels each hierarchy edge by its sink, so `ls @system-nodes` reads names with no name nodes.
+- **Homonyms by design:** Opus allows several semantic labels with one name. Fable has `label new` refuse a name a semantic label already has, so homonyms arise only from concurrent creation.
+- **A bare text in a construction that matches one semantic label and no plain one:** Fable uses the semantic label; Opus leaves open whether a command may create or use one in passing.
+- Fable adds: one `<member>` label for every "contains" relation, or one per relation; and batch 2 should not show two concurrent versions with the same content as a conflict.
+
+Open questions for the owner (both drafts list them with trade-offs):
+1. Duplicate plain label nodes: count them as one by text (both drafts), or compare by node and merge by hand (the owner's lean). Fable also raises ids derived from the text again: the rename objection doesn't apply to texts that never change.
+2. Homonyms: may `label new` create a second semantic label with an existing name?
+3. A bare text in a construction that matches only a semantic label: use it, or always mean plain.
+4. Deleting a label in use: refuse unless asked (both), cascade, or leave the uses nameless.
+5. Inline data: 4 KiB for any small data; must writers refuse longer label texts, and what happens to longer existing labels at import?
+6. Bulk adoption: `rn`/`at` only, or also a `label promote` that converts every use.
+7. How system labels are typed (`<member>` or names), and one "contains" label for tags, list nodes, plain labels and labels, or one each.
+8. The hierarchy's shape, and whether the old flat edges from `system-nodes` go.
+9. Unused plain label nodes (a typo whose edge was renamed): collect them later, or keep them.
+10. Node-file graphs: import only, or still editable with plain labels.
+11. Merge forwarding (3.3): it matters more now; it goes to batch 3.
+12. Batch 2: collapse concurrent data versions with equal content.
 
 
 
