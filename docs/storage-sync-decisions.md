@@ -227,6 +227,7 @@ Two drafts: [labels-fable.md](storage-sync-drafts/labels-fable.md) and [labels-o
 - Naming by an edge from `@labels` (Fable's (B)): the owner wants to understand its reasoning before dismissing it.
 - Special labels: the `""` that `tag` adds becomes a special system label, distinct from the text `""`; so do `favorites`, `worse` and the label used for names. The date tree stays plain for now, but gets a redesign batch of its own (much of its data is repeated in the operation history).
 - Adopting semantic labels on an existing graph should work with `rn`, renaming a plain label into a semantic one like any other edit, rather than needing a separate `promote`.
+- A semantic label is primarily its node id, not its name: several semantic labels may share a name ("author") with different meanings in different contexts, so a name need not pick out one label. Its meaning is defined by the clients that know that label, or by a textual description attached to the label node documenting how it is meant to be used.
 
 
 
