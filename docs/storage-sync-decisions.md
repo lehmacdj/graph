@@ -293,7 +293,7 @@ New open questions:
 18. `label rename` with no known name node: refuse unless `--add-name`, or write a second name node.
 19. The app's display of a label whose text is missing: a short id styled as remote data, or a placeholder.
 
-Completion (owner, 2026-10-29): it may scan the labels of the node's edges, without an index on label texts; nodes rarely have more than about 1,000 edges, and larger ones may be slower. Long label texts not on the device are left out until fetched.
+Completion (owner, 2026-10-29): it may scan the labels of the node's edges, without an index on label texts; nodes rarely have more than about 1,000 edges, and larger ones may be slower. Long label texts not on the device are left out until fetched. Regex steps (owner, 2026-10-29): by default they don't download missing label texts (they skip them, saying how many); a query can ask to download the missing texts and wait for them, so that its regex steps test every label.
 
 Questions 1 to 12 above stand, except that 5 (inline limit) now only sets where inline ends, since nothing is refused. Question 1 (duplicate plain label nodes) gains a fact: with matching by hash, an id derived from the text would be its hash, and the gap could not produce duplicates at all.
 
