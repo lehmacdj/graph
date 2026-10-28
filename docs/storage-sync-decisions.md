@@ -267,6 +267,8 @@ Open questions for the owner (both drafts list them with trade-offs):
 11. Merge forwarding (3.3): it matters more now; it goes to batch 3.
 12. Batch 2: collapse concurrent data versions with equal content.
 
+Not yet specified by either draft: an edge whose plain label node's text hasn't arrived yet (another device's operation that uses the label can arrive before the creating device's operation that set the text). It should show as `*@N` and match no text until the text arrives, as a nameless label does; a construction typed meanwhile may create a second plain label node with that text, which then counts as one with the first. Label text is otherwise never fetched: writers refuse label texts above the inline limit, so text travels with the structure.
+
 
 
 **Export compliance (researched 2026-10-26).** Apple's table ("Export compliance documentation for encryption"): encryption limited to that within the Apple operating system needs no documentation in App Store Connect; an industry-standard algorithm not provided by the OS needs a French encryption declaration (only when distributed in France); a proprietary algorithm also needs a US CCATS. Both drafts derive keys and object names with the vendored BLAKE3, which is not part of the OS. **Requirement for the merged design: every cryptographic function of the encryption layer comes from CryptoKit** (ChaChaPoly; HKDF and HMAC with SHA-256 instead of BLAKE3's derive and keyed modes), so that the app's encryption is limited to the OS's. BLAKE3 stays as the content hash that names data, which is not encryption.
