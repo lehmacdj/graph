@@ -269,6 +269,32 @@ Open questions for the owner (both drafts list them with trade-offs):
 
 Not yet specified by either draft: an edge whose plain label node's text hasn't arrived yet (another device's operation that uses the label can arrive before the creating device's operation that set the text). It should show as `*@N` and match no text until the text arrives, as a nameless label does; a construction typed meanwhile may create a second plain label node with that text, which then counts as one with the first. Label text is otherwise never fetched: writers refuse label texts above the inline limit, so text travels with the structure. **Owner (2026-10-28):** larger label texts must work, and labels must degrade gracefully, a missing text being fetched when needed as node data is; the drafters are exploring this and the gap above in a second revision.
 
+**Second revision (2026-10-29), addenda to v2:** [labels-fable-v3.md](storage-sync-drafts/labels-fable-v3.md) and [labels-opus-v3.md](storage-sync-drafts/labels-opus-v3.md).
+
+Where they agree:
+- Every set-data carries the version's BLAKE3 hash and size; content of at most T (4 KiB) rides along inline as an optional field, which compaction may later drop for superseded versions; the format says so now, and the own-remote check ignores that field. About 34 bytes more per set-data.
+- Label texts of any length work: longer than T, the text is a blob, encrypted, stored and fetched as node data is.
+- A typed text is matched by its hash through the existing `data_hash` index, so a label is found, used and not duplicated even while its long text isn't downloaded; only displaying it needs the content. Plain labels with one text are the plain label nodes whose data has one hash. The join of a merged graph matches by hash too. v2's index on inline text goes.
+- Inline data is still worth having: without it every tag name and every created node's date-tree label would be its own object, uploaded before each segment and downloaded one by one before a new device could list anything.
+- The gap (a label whose creating operation, or whose text, hasn't arrived) degrades to the label's id: shown as `*@N` in `ge` (with a note) and a short id in the app, matching no typed text, usable by id in every command, and nothing ever waits. A construction typed meanwhile may create a second plain label node with the text, which then counts as one with the first. A label's kind and text are re-read from the current state on every read, so nothing needs repair when the text arrives. Both walk through every reader and writer, joins, rebuilds and snapshots.
+
+Where they differ:
+- **Label text blobs:** Opus pins them all automatically, so every device holds every label text once caught up. Fable fetches them when used, with no pin (pin-all covers offline use).
+- **Making the gap rare:** Opus has the engine apply each pass's operations from all devices in timestamp order, so a label's creating operation is applied before any operation using it, except in rare cases (a listing race, an operation it can't read yet). Fable leaves arrival order as it is.
+- **System labels a program doesn't know** (from a newer program): Opus names them by the plain label on their edge in the system-node hierarchy. Fable gives system labels fixed-id name nodes, which needs batch 2 to not treat equal concurrent versions as a conflict.
+- Fable refuses `label rename` when no name node is known yet, unless `--add-name` is given.
+
+New open questions:
+13. Pin label text blobs automatically, or fetch them when used.
+14. Apply received operations in timestamp order across devices to make the gap rare, or leave arrival order.
+15. Queries never wait for label texts (both), or a waiting option (`ls --wait`).
+16. Names of unknown system labels: a hierarchy edge, fixed-id name nodes, or ids until an upgrade.
+17. `mk` on a node with labels not yet known: go ahead with a note (both), or refuse.
+18. `label rename` with no known name node: refuse unless `--add-name`, or write a second name node.
+19. The app's display of a label whose text is missing: a short id styled as remote data, or a placeholder.
+
+Questions 1 to 12 above stand, except that 5 (inline limit) now only sets where inline ends, since nothing is refused. Question 1 (duplicate plain label nodes) gains a fact: with matching by hash, an id derived from the text would be its hash, and the gap could not produce duplicates at all.
+
 
 
 **Export compliance (researched 2026-10-26).** Apple's table ("Export compliance documentation for encryption"): encryption limited to that within the Apple operating system needs no documentation in App Store Connect; an industry-standard algorithm not provided by the OS needs a French encryption declaration (only when distributed in France); a proprietary algorithm also needs a US CCATS. Both drafts derive keys and object names with the vendored BLAKE3, which is not part of the OS. **Requirement for the merged design: every cryptographic function of the encryption layer comes from CryptoKit** (ChaChaPoly; HKDF and HMAC with SHA-256 instead of BLAKE3's derive and keyed modes), so that the app's encryption is limited to the OS's. BLAKE3 stays as the content hash that names data, which is not encryption.
