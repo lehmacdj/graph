@@ -151,7 +151,7 @@ Two independent designs: [groups-fable.md](storage-sync-drafts/groups-fable.md) 
 - **Announcing a long transaction.** Fable: a `sync_state.applying` row. Opus: a flock on `<graph>/long-write.lock`. Opus also adds `journal_size_limit`, since the WAL grew to about 12 times the change, and a separate read connection in GraphKit, so the app can read while the engine applies.
 
 **Open questions for the owner:**
-1. One long transaction per group (both recommend), or staged visibility: shorter transactions, but a second representation of state that every query must filter.
+1. One long transaction per group (both recommend), or staged visibility: shorter transactions, but a second representation of state that every query must filter. **Decided 2026-10-29: one long transaction.**
 2. Writers blocked by a long apply: wait indefinitely with a message, or fail readably after a bound.
 3. Cut every change at 4 MiB (both recommend), or only group changes over 64 MiB.
 4. One timestamp per group, or one per part.
