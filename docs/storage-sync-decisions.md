@@ -228,6 +228,8 @@ Two drafts: [labels-fable.md](storage-sync-drafts/labels-fable.md) and [labels-o
 - Special labels: the `""` that `tag` adds becomes a special system label, distinct from the text `""`; so do `favorites`, `worse` and the label used for names. The date tree stays plain for now, but gets a redesign batch of its own (much of its data is repeated in the operation history).
 - Adopting semantic labels on an existing graph should work with `rn`, renaming a plain label into a semantic one like any other edit, rather than needing a separate `promote`.
 - A semantic label is primarily its node id, not its name: several semantic labels may share a name ("author") with different meanings in different contexts, so a name need not pick out one label. Its meaning is defined by the clients that know that label, or by a textual description attached to the label node documenting how it is meant to be used.
+- Clients find the labels they know by a table of node ids, as they find system nodes today; such labels are system nodes themselves. System nodes should be arranged in a hierarchy that makes them human-interpretable (today `system-nodes` links to each one directly, a flat list).
+- Descriptions work like today's `desc` command, but the edge becomes a system label marking the description instead of the literal text `description`.
 
 
 
