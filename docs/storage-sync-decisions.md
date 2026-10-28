@@ -230,7 +230,7 @@ Two drafts: [labels-fable.md](storage-sync-drafts/labels-fable.md) and [labels-o
 - A semantic label is primarily its node id, not its name: several semantic labels may share a name ("author") with different meanings in different contexts, so a name need not pick out one label. Its meaning is defined by the clients that know that label, or by a textual description attached to the label node documenting how it is meant to be used.
 - Clients find the labels they know by a table of node ids, as they find system nodes today; such labels are system nodes themselves. System nodes should be arranged in a hierarchy that makes them human-interpretable (today `system-nodes` links to each one directly, a flat list).
 - Descriptions work like today's `desc` command, but the edge becomes a system label marking the description instead of the literal text `description`.
-- Migration need not move every `""` edge onto the tag system label. The operation format should be agnostic to system nodes: they are ordinary nodes with ids that clients know, and their hierarchy is ordinary graph data.
+- No `""` edge is migrated: existing ones stay as they are, and new tags use the tag system label from then on. The operation format should be agnostic to system nodes: they are ordinary nodes with ids that clients know, and their hierarchy is ordinary graph data.
 
 
 
