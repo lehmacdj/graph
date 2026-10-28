@@ -4,18 +4,28 @@ This is the specification for the second storage backend of a graph: metadata in
 
 Both implementations follow this document: the Haskell CLI (`cli/`) and the Swift package shared by the iOS app and the macOS sync service (`Nodal/GraphKit/`). Anything here marked **permanent** is embedded in every operation or object and can only change by adding a new format version, which old readers keep but do not apply until they are upgraded.
 
+**Decided, not yet in this text or the code.** This document describes what both implementations do today. The format is not frozen, and these changes are decided ([storage-sync-decisions.md](storage-sync-decisions.md)) and will be built together, after which this document is rewritten:
+
+- labels are normalized to NFC when written, and compared exactly after that (decision 1.2);
+- node data becomes a multi-value register: a set-data lists the data versions it replaces, and concurrent edits are all kept and shown, never resolved by last-writer-wins (batch 2);
+- seed operations carry original creation times (batch 4);
+- everything stored in object storage is encrypted and authenticated in version 1, using only CryptoKit's primitives (the encryption section; this replaces "encryption as a later version");
+- the sync service ships only with the app (setup section).
+
+Still being designed, and expected to change this text: labels as nodes, atomic groups for changes larger than one operation, and batch 3 (rename, move, merge).
+
 ## Scope
 
 - Single user, several devices. No multi-user permissions, no sharing.
 - All structure and metadata replicate to every device. Only blob payloads are partial: a device downloads a blob when it is needed, or on request for offline use (everything, or everything near a set of nodes).
 - No embedded graph database and no off-the-shelf sync engine: none expose a change feed that fits, and the sync engines assume a canonical server database.
-- No client-side encryption yet. Every object format and key layout is versioned so that encryption can be added as a new version without migrating old data.
+- No client-side encryption yet in this text; it is decided for version 1 (see above). Every object format and key layout is versioned.
 
 ## Data model
 
 A graph is a set of nodes and a set of labeled edges `(source, label, sink)`, exactly as in the node-file backend. A node may have one data blob. Nodes are identified by the existing NIDs: 12 base62 characters, random, with the origin `000000000000` and the fixed system-node NIDs. Every node field in an operation (source, sink, node) must be a NID; an operation with any other text there is invalid.
 
-**Text is compared exactly.** Labels are any Unicode text except U+0000, and they and NIDs are compared as sequences of code points (equivalently, as UTF-8 bytes), never normalized: `café` written with a combining accent and `café` written precomposed are two different labels. Implementations must not use comparisons that apply canonical equivalence (Swift's `String ==` and `Hashable` do; compare `unicodeScalars` or `utf8` instead) and must bind text to SQLite with its explicit byte length.
+**Text is compared exactly.** Labels are any Unicode text except U+0000, and they and NIDs are compared as sequences of code points (equivalently, as UTF-8 bytes), never normalized: `café` written with a combining accent and `café` written precomposed are two different labels. Implementations must not use comparisons that apply canonical equivalence (Swift's `String ==` and `Hashable` do; compare `unicodeScalars` or `utf8` instead) and must bind text to SQLite with its explicit byte length. (Decided, not built: labels are normalized to NFC when written; see the note at the top.)
 
 Each edge is stored once, as a triple. Incoming edges of a node come from an index on the sink, not from a second copy, so the damage that the node-file backend checks for (records of one edge that disagree) cannot exist here. Per-node records, if useful, are a view of the triples.
 
@@ -113,7 +123,7 @@ Deleting a node is one operation with a remove-edge action for every live incide
 
 The fixed system nodes are ordinary nodes: the CLI creates any that are missing when it creates or opens a graph (writing an operation in synced mode), so deleting one from the app is repaired the next time the CLI opens the graph.
 
-**Node data is a last-writer-wins register** per node, ordered by `(HLC of the operation, device, action index)`. A `null` hash means the node has no data.
+**Node data is a last-writer-wins register** per node, ordered by `(HLC of the operation, device, action index)`. A `null` hash means the node has no data. (Decided, not built: a multi-value register that keeps concurrent edits; see the note at the top.)
 
 **Removals before adds.** Operations from different devices may arrive in any order, so a remove may arrive before the add it kills. Every killed tag is recorded as a tombstone, and an add whose tag is tombstoned is not made live. A removal kills each listed tag wherever it is (edge or node table). Tombstones are never pruned in format version 1.
 
@@ -304,7 +314,7 @@ ops/v1/<device hex>/<seq end>-<seq start>-<content hash>.seg
 blobs/v1/<blob hash hex>
 ```
 
-Segment keys start with the last seq they contain, zero-padded to 20 digits, so that every segment holding operations above some seq sorts after that seq. This is what lets discovery find a merged segment after compaction, whose range starts below what a reader already has, and segments that were uploaded out of order; `<content hash>` is the first 16 bytes (32 hex digits) of the BLAKE3 hash of the segment, so a retried upload writes the same key with the same content. Segment and blob keys are immutable: such an object is written once and never rewritten in place. (Objects the protocol keeps for its own bookkeeping, such as a device's status, may be overwritten.) The `v1` path component is the object format version; encrypted objects will use a new version.
+Segment keys start with the last seq they contain, zero-padded to 20 digits, so that every segment holding operations above some seq sorts after that seq. This is what lets discovery find a merged segment after compaction, whose range starts below what a reader already has, and segments that were uploaded out of order; `<content hash>` is the first 16 bytes (32 hex digits) of the BLAKE3 hash of the segment, so a retried upload writes the same key with the same content. Segment and blob keys are immutable: such an object is written once and never rewritten in place. (Objects the protocol keeps for its own bookkeeping, such as a device's status, may be overwritten.) The `v1` path component is the object format version. (Encryption is decided for version 1 itself, not a later version; see the note at the top.)
 
 A **segment** is a CBOR array `[ 1 (format version), graph id (bytes16), device (bytes16), seq start, seq end, [ op bytes ... ] ]`, deterministically encoded, where each operation is embedded as a CBOR byte string holding its original encoding. A blob object holds the raw content.
 
