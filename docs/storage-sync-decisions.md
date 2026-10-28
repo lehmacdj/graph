@@ -258,7 +258,7 @@ Open questions for the owner (both drafts list them with trade-offs):
 2. Homonyms: may `label new` create a second semantic label with an existing name?
 3. A bare text in a construction that matches only a semantic label: use it, or always mean plain.
 4. Deleting a label in use: refuse unless asked (both), cascade, or leave the uses nameless.
-5. Inline data: 4 KiB for any small data; must writers refuse longer label texts, and what happens to longer existing labels at import?
+5. Inline data: 4 KiB for any small data; must writers refuse longer label texts, and what happens to longer existing labels at import? Long-term costs (2026-10-28): inline content is in the operations, which are history kept forever, so unlike blobs it could not be garbage-collected later; every device stores all current inline data (blobs replicate partially); identical content is not shared. Keeping trimming possible: if a set-data always carries the version's hash and size, with inline content as an optional extra field, a later trimming pass (compaction rewrites segments anyway) could drop the content of superseded versions without changing what the operation means; the format would need to say now that an operation may be stored with that field dropped.
 6. Bulk adoption: `rn`/`at` only, or also a `label promote` that converts every use.
 7. How system labels are typed (`<member>` or names), and one "contains" label for tags, list nodes, plain labels and labels, or one each.
 8. The hierarchy's shape, and whether the old flat edges from `system-nodes` go.
