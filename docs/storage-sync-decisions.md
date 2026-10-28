@@ -267,7 +267,7 @@ Open questions for the owner (both drafts list them with trade-offs):
 11. Merge forwarding (3.3): it matters more now; it goes to batch 3.
 12. Batch 2: collapse concurrent data versions with equal content.
 
-Not yet specified by either draft: an edge whose plain label node's text hasn't arrived yet (another device's operation that uses the label can arrive before the creating device's operation that set the text). It should show as `*@N` and match no text until the text arrives, as a nameless label does; a construction typed meanwhile may create a second plain label node with that text, which then counts as one with the first. Label text is otherwise never fetched: writers refuse label texts above the inline limit, so text travels with the structure.
+Not yet specified by either draft: an edge whose plain label node's text hasn't arrived yet (another device's operation that uses the label can arrive before the creating device's operation that set the text). It should show as `*@N` and match no text until the text arrives, as a nameless label does; a construction typed meanwhile may create a second plain label node with that text, which then counts as one with the first. Label text is otherwise never fetched: writers refuse label texts above the inline limit, so text travels with the structure. **Owner (2026-10-28):** larger label texts must work, and labels must degrade gracefully, a missing text being fetched when needed as node data is; the drafters are exploring this and the gap above in a second revision.
 
 
 
