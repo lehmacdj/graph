@@ -230,7 +230,14 @@ Two drafts: [labels-fable.md](storage-sync-drafts/labels-fable.md) and [labels-o
 - A semantic label is primarily its node id, not its name: several semantic labels may share a name ("author") with different meanings in different contexts, so a name need not pick out one label. Its meaning is defined by the clients that know that label, or by a textual description attached to the label node documenting how it is meant to be used.
 - Clients find the labels they know by a table of node ids, as they find system nodes today; such labels are system nodes themselves. System nodes should be arranged in a hierarchy that makes them human-interpretable (today `system-nodes` links to each one directly, a flat list).
 - Descriptions work like today's `desc` command, but the edge becomes a system label marking the description instead of the literal text `description`.
-- No `""` edge is migrated: existing ones stay as they are, and new tags use the tag system label from then on. The operation format should be agnostic to system nodes: they are ordinary nodes with ids that clients know, and their hierarchy is ordinary graph data.
+- No `""` edge is migrated: existing ones stay as they are, and new tags use the tag system label from then on.
+- Answers of 2026-10-28:
+  - R1. Plain label nodes created with the same text: leaning towards random ids and merging by hand; ids derived from text are disliked. Migration from node files has a single writer, and a node-file format kept in future would itself need an overhaul for the new kinds of edges.
+  - R2. Plain label nodes are ordinary nodes (for example, a plain label could carry a disambiguation pointing to the different semantic labels that might be meant).
+  - R3. A semantic label's name is not a plain label node: that would not be enough for multilingual labels, and would couple names to plain labels that may have other things attached.
+  - R4. Existing `favorites`, `worse` and `description` edges are migrated onto their system labels (in the owner's data, probably none means anything else); `""` edges are not.
+  - R5. A compact inline form applies to any small data, not only label text. Evaluate whether it is needed at all: avoid it if that costs little, but avoiding a large caching layer is reason enough to have it.
+  - R6. Semantic labels are shown and matched by their name in ordinary use; where a name is ambiguous, something like `"author"@NID` could point out which; open to other syntax. The operation format should be agnostic to system nodes: they are ordinary nodes with ids that clients know, and their hierarchy is ordinary graph data.
 
 
 
