@@ -265,7 +265,7 @@ Where they differ:
 - Fable adds: one `<member>` label for every "contains" relation, or one per relation; and batch 2 should not show two concurrent versions with the same content as a conflict.
 
 Open questions for the owner (both drafts list them with trade-offs):
-1. Duplicate plain label nodes: count them as one by text (both drafts), or compare by node and merge by hand (the owner's lean). **Decided 2026-10-29: count them as one** (matched by hash), as tags already do: read together, written to one of them, never merged automatically; a dedup command folds them by hand. Fable also raises ids derived from the text again: the rename objection doesn't apply to texts that never change.
+1. Duplicate plain label nodes: count them as one by text (both drafts), or compare by node and merge by hand (the owner's lean). **Decided 2026-10-29: count them as one** (matched by hash), as tags already do: read together, written to one of them, never merged automatically; `mg` folds them by hand (owner: no separate dedup command). Fable also raises ids derived from the text again: the rename objection doesn't apply to texts that never change.
 2. Homonyms: may `label new` create a second semantic label with an existing name?
 3. A bare text in a construction that matches only a semantic label: use it, or always mean plain.
 4. Deleting a label in use: refuse unless asked (both), cascade, or leave the uses nameless.
