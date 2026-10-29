@@ -1320,6 +1320,14 @@ unionPlaces path = IntMap.fromList (go [] 0 False path)
 -- they go through; and whether an @\@@ that joins nothing can change
 -- that order is not known. So a path with such a union gets no warning
 -- about an @\@@ that does nothing: a warning has to be certain.
+--
+-- One such union anywhere silences every such warning of the path,
+-- however unrelated: @\@000000000000 + (x/\@ & b)/(c & d)@ warns nothing
+-- in @ls@, where @(x/\@ & b)/(c & d)@ alone warns (an @\@N@ is a join,
+-- and so is a URL, which becomes its node's @\@N@). Accepted, and not
+-- worth trying to improve for now: narrowing this would first need a
+-- proof that an @\@@ that joins nothing never changes the order of
+-- routes, and a missed warning costs little.
 reordersRoutes :: Chain -> Bool
 reordersRoutes = any \case
   SGroup _ cs -> any reordersRoutes cs
