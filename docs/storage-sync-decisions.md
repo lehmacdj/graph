@@ -318,6 +318,22 @@ Completion (owner, 2026-10-29): it may scan the labels of the node's edges, with
 
 Questions 1 to 12 above stand, except that 5 (inline limit) now only sets where inline ends, since nothing is refused. Question 1 (duplicate plain label nodes) gains a fact: with matching by hash, an id derived from the text would be its hash, and the gap could not produce duplicates at all.
 
+**Answers of 2026-10-29 (questions 2, 3, 4, 6 to 10):**
+- **2. Homonyms: nothing blocks creating one on purpose, and there is no `label new` command.** Semantic labels are lightweight and made by hand from ordinary commands; finding and reusing them matters more than making them.
+- **3. A bare text in a path that matches a semantic label uses the semantic label**, in constructions too. In queries a bare text matches every label with that text or name, of every kind, not only plain ones.
+- **4. `rmnf` of a label node also removes the edges it labels.** `rmnf` is already "remove node, force", meant only when certain; no `--and-uses`, no refusal.
+- **6. No `label promote`.**
+- **7. No special syntax for system labels.** The member relation is common enough to need a spelling: `.` (a label written literally `.` is then written `"."`). System nodes, system labels among them, are referred to by the names they have in the system node hierarchy: the plain-labelled edges from the hierarchy's root system node, which are there for description.
+- **8. Keep today's hierarchy.** Reorganizing it is worthwhile but waits until the semantically load-bearing parts are designed; the exact shape is "syntax". The hierarchy's own edges use plain labels, and the plain label nodes for those particular texts get hard-coded ids, counted as system nodes. The owner is less sure of this answer than of the others and expects to revisit it. (Opus's `system-labels` node was only a grouping node linking each system label, for browsing; it goes with the reorganization.)
+- **9. Unused plain label nodes: keep them for now.**
+- **10. Node-file graphs: open.** The CLI needs both label models while migrating anyway. The owner wants to see the data types first and make sure they don't duplicate much, using the existing type parameter for labels: labels on edges treated like augmentations, carrying more or less detail depending on the layer. Draft requested: [label-types.md](storage-sync-drafts/label-types.md) (in progress).
+
+Follow-ups raised by these answers:
+- How a semantic label is made by hand without `label new`: which edges make a node a semantic label (a name node through the `name` system label; whether it must also hang from a `labels` node, or any named node used as a label counts).
+- A construction whose bare text matches several semantic labels (homonyms), or a semantic and a system label: refuse as ambiguous listing `text@N`, or pick one.
+- Whether `.` in a query also matches the `""` edges that tags and lists used before migration (readers of tags and lists already count any label).
+- Whether the hierarchy names replace the program's table of display texts in `ge` (the app still localizes).
+
 
 
 **Export compliance (researched 2026-10-26).** Apple's table ("Export compliance documentation for encryption"): encryption limited to that within the Apple operating system needs no documentation in App Store Connect; an industry-standard algorithm not provided by the OS needs a French encryption declaration (only when distributed in France); a proprietary algorithm also needs a US CCATS. Both drafts derive keys and object names with the vendored BLAKE3, which is not part of the OS. **Requirement for the merged design: every cryptographic function of the encryption layer comes from CryptoKit** (ChaChaPoly; HKDF and HMAC with SHA-256 instead of BLAKE3's derive and keyed modes), so that the app's encryption is limited to the OS's. BLAKE3 stays as the content hash that names data, which is not encryption.
