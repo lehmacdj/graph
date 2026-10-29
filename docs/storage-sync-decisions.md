@@ -324,7 +324,9 @@ Questions 1 to 12 above stand, except that 5 (inline limit) now only sets where 
 
 Problems both found in the existing spec and drafts: the own-remote check must compare decrypted operations, not bytes; compaction needs the key and re-encrypts; device records must be encrypted (they hold device names); join step 5 and the setup draft's join must read the key object first; the spec's "encrypted objects will use `ops/v2`" goes; blobs must be streamed; the lost-device procedure must start with revoking the bucket token.
 
-## Setting up sync from `ge`, credentials, recovery commands (draft ready, questions open)
+## Setting up sync from `ge`, credentials, recovery commands (answered; built 2026-10-29)
+
+Built to the answers below: `ge sync`, `--enable-sync` removed, graph-syncd as `graph-syncd.app` in the shared Keychain group, reloading on a notification, pausing one graph, the recovery procedure with progress, the Mac settings screen. Tests and builds pass unsigned; the owner still has to add an Apple ID in Xcode and build once with automatic signing (profile for `io.github.lehmacdj.graph-syncd`, Nodal's Keychain Sharing group), then try by hand: no Keychain prompt between the app and graph-syncd, `SMAppService` running the service from `Contents/Helpers`, `set-credentials` over SSH.
 
 Draft: [setup-and-credentials.md](storage-sync-drafts/setup-and-credentials.md); nothing has been built from it. Its proposal:
 - **One namespace in `ge`:** every setup action on a Mac becomes a `ge sync <command>`: install, uninstall, set-credentials, add, remove, join, status, dismiss, rebuild, reseed. `ge` hands the work to the graph-syncd executable, so the logic stays in one Swift implementation shared with the app.
