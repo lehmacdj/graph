@@ -22,7 +22,9 @@ them. A `$` line is typed at the prompt of the REPL (`ge GRAPH`); one
 written `$ ge -e '…'` is the command line given to `ge GRAPH -e '…'`
 instead, which runs it and exits, and `[exit code 1]` after its output
 is the exit code when it is not 0. In a few places `↵` separates two
-lines typed one after the other in the same REPL session.
+lines typed one after the other in the same REPL session. (`ge sync
+<command>` is not a graph and its commands are not these: it sets up
+syncing, see [sqlite-graphs.md](sqlite-graphs.md#synced-graphs).)
 
 A few words of [path-language.md](path-language.md) are used
 throughout. A path multiplies out to a list of *walks*, each a sequence

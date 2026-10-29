@@ -72,6 +72,7 @@ library
       Executable.GraphEditor.Completion
       Executable.GraphEditor.GoldenSpec
       Executable.GraphEditor.Options
+      Executable.GraphEditor.SyncCommand
       Graph.AppInterpreters
       Graph.Augmentation
       Graph.Command

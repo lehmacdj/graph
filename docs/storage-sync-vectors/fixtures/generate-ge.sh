@@ -7,8 +7,12 @@
 #
 # It builds ge with stack unless $GE names a built one (concurrent stack
 # builds deadlock: run it under the lock that other builds take, or give it
-# $GE). It runs outside the Claude Code sandbox (flock, Darwin
-# notifications). Everything it writes is in a new directory under $TMPDIR,
+# $GE), and graph-syncd with xcodebuild unless $GRAPH_SYNCD names the
+# executable in a built graph-syncd.app (into $GRAPH_SYNC_E2E_DERIVED_DATA,
+# which scripts/sync-e2e.sh uses too). Graphs become synced as users make
+# them so, with `ge sync add`, which runs graph-syncd; its configuration is a
+# file in the working directory, and no service runs. It runs outside the
+# Claude Code sandbox (flock, Darwin notifications). Everything it writes is in a new directory under $TMPDIR,
 # which it prints; the fixtures it replaces are kept there too.
 #
 # ge can't upload, receive or pin: where a fixture needs what the sync engine
@@ -32,12 +36,32 @@ if [[ -z ${GE:-} ]]; then
     { tail -n 30 "$work/stack-build.log" >&2; exit 1; }
   GE="$(cd "$repo/cli" && stack path --local-install-root)/bin/ge"
 fi
+if [[ -z ${GRAPH_SYNCD:-} ]]; then
+  derived=${GRAPH_SYNC_E2E_DERIVED_DATA:-${TMPDIR:-/tmp}/graph-sync-e2e-derived-data}
+  lockf "$derived.lock" xcodebuild -project "$repo/Nodal/Nodal.xcodeproj" \
+    -scheme graph-syncd -destination 'platform=macOS' \
+    -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build \
+    >"$work/xcodebuild.log" 2>&1 ||
+    { tail -n 30 "$work/xcodebuild.log" >&2; exit 1; }
+  GRAPH_SYNCD="$derived/Build/Products/Debug/graph-syncd.app/Contents/MacOS/graph-syncd"
+fi
+# what `ge sync` runs
+export GRAPH_SYNCD
 
 graphs="$work/graphs"
 mkdir -p "$graphs" "$work/evicted" "$work/out/ge"
 cd "$graphs"
 
 ge() { "$GE" "$@" </dev/null >>"$work/ge.log" 2>&1; }
+
+# Switches the local graph in $1 to synced, as `ge sync add` does for users:
+# graph-syncd writes the seed operations and a configuration entry with a
+# `file:` remote that nothing uploads to
+ge_sync_add() {
+  ge sync add "$1" --endpoint "file://$work/remote" --bucket bucket \
+    --prefix graphs --config "$work/graph-syncd.json" --no-launchctl \
+    --credentials-file "$work/credentials.json"
+}
 
 sql() { sqlite3 -cmd '.timeout 5000' "$1/graph.sqlite3" "$2"; }
 
@@ -70,9 +94,11 @@ ge local -e 'rm gone'
 # ---------------------------------------------------------------- synced
 
 # A synced graph whose operations are all waiting to be uploaded: the
-# switch's seed operation, edges, data set and set again, a removed edge,
-# and a node deleted with its data (a set-data action with null)
-ge --new --sqlite --enable-sync synced -e 'mk a/b'
+# switch's seed operation (written by graph-syncd), edges, data set and set
+# again, a removed edge, and a node deleted with its data (a set-data action
+# with null)
+ge --new --sqlite synced -e 'mk a/b'
+ge_sync_add synced
 ge synced -e 'text note hello from ge'
 make_editor changed "changed by ge"
 VISUAL="$work/changed" ge synced -e 'cd note; vi'
@@ -90,7 +116,8 @@ ge synced -e 'rmnf gone'
 # an upgrade. The operations after them remove a tag of an uploaded one and
 # tags of their own, and set data. This is the original whose copy
 # new-identity/ is.
-ge --new --sqlite --enable-sync uploaded -e 'mk a/b'
+ge --new --sqlite uploaded -e 'mk a/b'
+ge_sync_add uploaded
 ge uploaded -e 'text note hello from ge'
 ge uploaded -e 'mk c'
 # what the engine records once it uploaded them: uploaded_seq and cut_seq,
@@ -127,7 +154,8 @@ ge new-identity -e 'mk c'
 # script moves the files away, as if they were evicted), which it wants
 # (bit 4) from a stand-in engine that stops, or records an error, before
 # it downloads anything
-ge --new --sqlite --enable-sync wants -e 'text pinned pinned by the app'
+ge --new --sqlite wants -e 'text pinned pinned by the app'
+ge_sync_add wants
 ge wants -e 'text ruled pinned by the rule'
 ge wants -e 'text kept kept downloaded'
 sql wants "

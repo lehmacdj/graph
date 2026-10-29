@@ -2,7 +2,7 @@
 
 -- | What the CLI does for a synced graph (docs/storage-sync.md), as a client
 -- of the sync engine, which runs in another process: switching a graph to
--- synced, telling whether the engine runs and what it reported, and asking
+-- synced (for the tests: the sync service does it for users), telling whether the engine runs and what it reported, and asking
 -- it for blobs that are not on this device.
 --
 -- The CLI never talks to object storage. Everything it tells the engine is
@@ -12,7 +12,6 @@ module DAL.SQLite.Sync
   ( -- * Switching to synced
     Enabled (..),
     enableSync,
-    describeEnabled,
 
     -- * The sync engine
     engineIsRunning,
@@ -73,25 +72,6 @@ enableSync g = withTransaction g Writing id \tx -> do
   writeSeedOperations tx
   (nodes, edges, withData) <- reAddEverything tx
   pure Enabled {nodes, edges, withData}
-
-describeEnabled :: FilePath -> Enabled -> Text
-describeEnabled dir enabled =
-  "the graph at "
-    <> pack dir
-    <> " is synced now: the sync service uploads its changes"
-    <> ( if enabled == Enabled 0 0 0
-           then ""
-           else
-             ", starting with "
-               <> counted enabled.nodes "node"
-               <> ", "
-               <> counted enabled.edges "edge"
-               <> " and the data of "
-               <> counted enabled.withData "node"
-       )
-    <> " once it syncs the graph"
-  where
-    counted n what = tshow n <> " " <> what <> (if n == 1 then "" else "s")
 
 -- | The lock that the sync engine of the graph in this directory holds
 -- while it runs
@@ -167,7 +147,7 @@ foreign import capi "sys/file.h value LOCK_UN" lockUnlock :: CInt
 -- the engine reported as failed; and the engine's notices
 -- (@sync_state.notices@: one-off diagnostics, such as an operation it
 -- received and couldn't read, which it keeps until the user dismisses them
--- with @graph-syncd dismiss@ or in the app). Operations that it couldn't
+-- with @ge sync dismiss@ or in the app). Operations that it couldn't
 -- read are warned of while there is a notice of one, with how many it has
 -- counted. Nothing for a local graph.
 syncWarnings :: SQLiteGraph -> IO [Text]
@@ -218,10 +198,12 @@ syncWarnings g =
     notRunning pending =
       "warning: the sync service isn't running, so changes to this graph"
         <> " aren't uploaded (sync-service-not-running); "
-        <> case pending of
-          0 -> "none is waiting to be uploaded yet"
-          1 -> "1 change is waiting to be uploaded"
-          n -> tshow n <> " changes are waiting to be uploaded"
+        <> ( case pending of
+               0 -> "none is waiting to be uploaded yet"
+               1 -> "1 change is waiting to be uploaded"
+               n -> tshow n <> " changes are waiting to be uploaded"
+           )
+        <> "; ge sync status says why"
     skewed ms =
       "warning: this device's clock is "
         <> tshow (abs ms `div` 1000)
@@ -243,7 +225,7 @@ syncWarnings g =
     noticed notice =
       "warning: the sync service noted: " <> notice <> " (sync-notice)"
     dismissing =
-      "warning: graph-syncd dismiss "
+      "warning: ge sync dismiss "
         <> pack g.directory
         <> " dismisses the notes of the sync service"
 

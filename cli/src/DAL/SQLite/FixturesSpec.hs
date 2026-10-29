@@ -207,7 +207,8 @@ spec_graphKitSynced = do
       take 3 warnings
         `shouldBe` [ "warning: the sync service isn't running, so changes to this"
                        <> " graph aren't uploaded (sync-service-not-running); 3"
-                       <> " changes are waiting to be uploaded",
+                       <> " changes are waiting to be uploaded; ge sync status"
+                       <> " says why",
                      "warning: this device's clock is 45 seconds ahead of the sync"
                        <> " storage's, so changes made here and elsewhere may be"
                        <> " ordered wrongly or wait until the clocks agree; check"
@@ -221,7 +222,7 @@ spec_graphKitSynced = do
           "warning: the sync service noted: invalid operation: " `isPrefixOf` notice
             && "is not a NID; it was applied as an empty operation (sync-notice)"
               `isSuffixOf` notice
-            && "warning: graph-syncd dismiss " `isPrefixOf` dismiss
+            && "warning: ge sync dismiss " `isPrefixOf` dismiss
         _ -> False
 
   it "writes its operations after the engine's, under the device's id" $

@@ -23,10 +23,9 @@ import DAL.SQLite.Database
     graphMaintenance,
     isSQLiteGraph,
     openSQLiteGraph,
-    withSQLiteGraph,
   )
 import DAL.SQLite.Import (describeImported, importNodeFiles)
-import DAL.SQLite.Sync (describeEnabled, enableSync, syncWarnings)
+import DAL.SQLite.Sync (syncWarnings)
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
 import Data.Time (getCurrentTime, getCurrentTimeZone)
 import Effect.IOWrapper.DisplayImage
@@ -45,6 +44,7 @@ import Error.Warn
 import Executable.GraphEditor.Completion
 import Executable.GraphEditor.GoldenSpec (geEnvironment)
 import Executable.GraphEditor.Options
+import Executable.GraphEditor.SyncCommand (runSyncCommand)
 import Foreign (Ptr, allocaBytes, castPtr, peek)
 import Foreign.C.Error (throwErrnoIfMinus1_)
 import Foreign.C.Types (CInt (..), CULong (..))
@@ -78,6 +78,7 @@ import System.Directory
     listDirectory,
   )
 import System.Environment (getEnvironment)
+import System.Environment qualified as Environment
 import System.Environment.XDG.BaseDir (getUserDataDir)
 import System.Exit (ExitCode (..), exitWith)
 import System.Posix.Files (ownerModes, setFileMode)
@@ -373,14 +374,16 @@ repl opened = withInterrupt . mask $ \restore ->
 -- | Ensures that the graph directory exists, emitting an error if it doesn't
 -- or creates it if the --new option is passed in (a SQLite graph with
 -- --sqlite, where nothing is), or imports a graph of node files into it with
--- --import-node-files; and then switches it to synced with --enable-sync
+-- --import-node-files
 graphDirInitialization :: FilePath -> Options -> IO ()
 graphDirInitialization graphDir options = do
   let failWith message = eputStr message >> exitWith (ExitFailure 1)
   when (options.sqlite && not options.createNew) $
     failWith "--sqlite only goes with --new, which creates the graph"
-  when (options.enableSync && options.dryRun) $
-    failWith "--dry-run doesn't go with --enable-sync, which writes"
+  when (graphDir == "sync") $
+    failWith
+      "a graph directory called sync is written ./sync, since ge sync\
+      \ <command> sets up syncing (graph-named-sync)"
   for_ options.importNodeFiles \source -> do
     when options.dryRun $
       failWith "--dry-run doesn't go with --import-node-files, which writes"
@@ -414,17 +417,6 @@ graphDirInitialization graphDir options = do
         unless graphDirExists do
           eputStr =<< noGraphDirectory graphDir
           exitWith (ExitFailure 1)
-  when options.enableSync do
-    unlessM (isSQLiteGraph graphDir) . failWith $
-      graphDir
-        <> " is a graph of node files, which can't be synced"
-        <> " (not-a-sqlite-graph); ge --import-node-files "
-        <> graphDir
-        <> " <dir> makes a SQLite graph of it"
-    enabled <-
-      withSQLiteGraph False graphDir enableSync `catch` \(e :: UserError) ->
-        failWith (show e)
-    say (describeEnabled graphDir enabled)
 
 -- | What @ge@ says when the directory of the graph it was given is not
 -- there, or is not a directory.
@@ -537,8 +529,14 @@ foreign import capi unsafe "sys/ioctl.h ioctl"
 
 foreign import capi unsafe "sys/ioctl.h value TIOCSCTTY" c_TIOCSCTTY :: CULong
 
+-- | @ge@: @ge sync <command>@ runs the sync service's executable in its
+-- place ("Executable.GraphEditor.SyncCommand"), before anything else;
+-- otherwise @ge@ with its options.
 geMain :: IO ()
-geMain = withOptions geWith
+geMain =
+  Environment.getArgs >>= \case
+    "sync" : arguments -> runSyncCommand arguments
+    _ -> withOptions geWith
 
 -- | @ge@ with its options.
 geWith :: Options -> IO ()

@@ -18,8 +18,6 @@ data Options = Options
     -- | a graph of node files to import into a new SQLite graph at
     -- 'graphLocation'
     importNodeFiles :: Maybe FilePath,
-    -- | switch the SQLite graph at 'graphLocation' to synced mode
-    enableSync :: Bool,
     testOnlyNidGenerationSeed :: Maybe Int,
     testOnlyMonotonicIncreasingDeterministicTime :: Bool,
     -- | for how long each part of the end at SIGTERM or SIGHUP may take, in
@@ -62,10 +60,6 @@ optionsP =
               <> metavar "<source>"
           )
       )
-    <*> switch
-      ( long "enable-sync"
-          <> help "switch the SQLite graph to synced mode, in which the sync service uploads its changes and downloads those of other devices"
-      )
     <*> optional
       ( option
           auto
@@ -106,6 +100,9 @@ optionsPI =
     ( fullDesc
         <> progDesc "Manipulate information graphs."
         <> header "ge - graph editor"
+        <> footer
+          "ge sync <command> sets up syncing on this Mac; ge sync help lists\
+          \ the commands."
     )
 
 withOptions :: (Options -> IO a) -> IO a

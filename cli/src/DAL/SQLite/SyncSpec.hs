@@ -608,6 +608,7 @@ spec_syncWarnings = do
             "warning: the sync service isn't running, so changes to this"
               <> " graph aren't uploaded (sync-service-not-running); "
               <> waiting
+              <> "; ge sync status says why"
       warningsOf g `shouldReturn` [warning "2 changes are waiting to be uploaded"]
       setSyncState g "uploaded_seq" (SQLInteger 1)
       warningsOf g `shouldReturn` [warning "1 change is waiting to be uploaded"]
@@ -631,7 +632,8 @@ spec_syncWarnings = do
         let waiting =
               [ "warning: the sync service isn't running, so changes to this"
                   <> " graph aren't uploaded (sync-service-not-running); 3"
-                  <> " changes are waiting to be uploaded"
+                  <> " changes are waiting to be uploaded; ge sync status"
+                  <> " says why"
               ]
         warningsOf g `shouldReturn` waiting
         old <- deviceOf g
@@ -672,7 +674,7 @@ spec_syncWarnings = do
                          "warning: the sync service noted: invalid operation:"
                            <> " seq 5 of a device is no map (invalid-operation)"
                            <> " (sync-notice)",
-                         "warning: graph-syncd dismiss "
+                         "warning: ge sync dismiss "
                            <> pack g.directory
                            <> " dismisses the notes of the sync service"
                        ]
@@ -685,7 +687,7 @@ spec_syncWarnings = do
       warningsOf g
         `shouldReturn` [ "warning: the sync service noted: copy detected: took a"
                            <> " new device id (copy-detected) (sync-notice)",
-                         "warning: graph-syncd dismiss "
+                         "warning: ge sync dismiss "
                            <> pack g.directory
                            <> " dismisses the notes of the sync service"
                        ]

@@ -2,12 +2,15 @@
 # End-to-end test of the two implementations of SQLite graphs and their sync
 # (docs/storage-sync.md): the Haskell CLI `ge` writes graphs, the macOS sync
 # service `graph-syncd` (GraphKit) syncs them, as two devices (two graph
-# directories, two services) sharing one `file:` bucket.
+# directories, two services) sharing one `file:` bucket. Every setup step goes
+# through `ge sync`, which runs $GRAPH_SYNCD, with each device's configuration
+# in its own file (`--config`); the services are started directly, never as
+# launch agents.
 #
 #   scripts/sync-e2e.sh            run the scenarios
 #   scripts/sync-e2e.sh --large N [--label-bytes B]
 #                                  also time importing, switching to synced
-#                                  and first syncing a generated graph of
+#                                  (ge sync add) and first syncing a graph of
 #                                  about N edges (labels padded to B bytes,
 #                                  to make its seed operations large)
 #
@@ -17,7 +20,8 @@
 # It builds `ge` with stack and `graph-syncd` with xcodebuild (into its own
 # derived data, $GRAPH_SYNC_E2E_DERIVED_DATA, by default under $TMPDIR, which
 # runs share: a lock on <derived data>.lock keeps two from building into it
-# at once), unless $GE and $GRAPH_SYNCD name built executables. Concurrent
+# at once), unless $GE and $GRAPH_SYNCD name built executables ($GRAPH_SYNCD
+# the executable inside graph-syncd.app). Concurrent
 # runs must not build `ge` at once either (stack deadlocks): run them under
 # one lock, or give them $GE. It needs to run outside
 # the Claude Code sandbox (stack, xcodebuild, flock, Darwin notifications).
@@ -130,11 +134,13 @@ if [[ -z ${GRAPH_SYNCD:-} ]]; then
   step "building graph-syncd"
   derived=${GRAPH_SYNC_E2E_DERIVED_DATA:-${TMPDIR:-/tmp}/graph-sync-e2e-derived-data}
   lockf "$derived.lock" xcodebuild -project "$repo/Nodal/Nodal.xcodeproj" -scheme graph-syncd \
-    -destination 'platform=macOS' -derivedDataPath "$derived" build \
-    >"$work/xcodebuild.log" 2>&1 ||
+    -destination 'platform=macOS' -derivedDataPath "$derived" \
+    CODE_SIGNING_ALLOWED=NO build >"$work/xcodebuild.log" 2>&1 ||
     { tail -n 30 "$work/xcodebuild.log" >&2; fail "xcodebuild"; }
-  GRAPH_SYNCD="$derived/Build/Products/Debug/graph-syncd"
+  GRAPH_SYNCD="$derived/Build/Products/Debug/graph-syncd.app/Contents/MacOS/graph-syncd"
 fi
+# what `ge sync` runs
+export GRAPH_SYNCD
 [[ -x $GE ]] || fail "ge is not at $GE"
 [[ -x $GRAPH_SYNCD ]] || fail "graph-syncd is not at $GRAPH_SYNCD"
 # GHC links with -undefined dynamic_lookup: a C function that a package calls
@@ -156,16 +162,21 @@ ge_on() {
   (cd "$work/$device" && with_timeout "$ge_seconds" "$GE" "$@" </dev/null)
 }
 
-syncd() {
+# `ge sync <command>` with the configuration of a device:
+# `ge_sync a add <dir> ...`
+ge_sync() {
   local device=$1
   shift
-  "$GRAPH_SYNCD" --config "$work/$device/config.json" --no-launchctl "$@"
+  with_timeout "$ge_seconds" "$GE" sync "$@" \
+    --config "$work/$device/config.json" --no-launchctl \
+    --credentials-file "$work/$device/credentials.json" </dev/null
 }
 
 # The service of a device, whose pid is in $daemon_<device>
 start_daemon() {
   local device=$1
-  "$GRAPH_SYNCD" --config "$work/$device/config.json" run \
+  "$GRAPH_SYNCD" --config "$work/$device/config.json" \
+    --credentials-file "$work/$device/credentials.json" run \
     >>"$work/logs/syncd-$device.log" 2>&1 </dev/null &
   printf -v "daemon_$device" %s "$!"
   children+=("$!")
@@ -226,6 +237,8 @@ pending() {
       - coalesce((SELECT value FROM sync_state WHERE key = 'uploaded_seq'), 0)")
   ((n > 0))
 }
+
+uploaded() { ! pending "$1"; }
 
 wait_converged() {
   local description=$1
@@ -299,33 +312,36 @@ device_id_is_not() { [[ "$(device_id "$2")" != "$1" ]]; }
 a="$work/a/g1"
 b="$work/b/g1"
 
-step "device A: import simple.g, switch it with graph-syncd add-graph"
+step "device A: import simple.g, switch it with ge sync add"
 ge_on a g1 --import-node-files "$repo/examples/simple.g" -e ls >"$work/logs/import.log"
 [[ "$(meta "$a" value mode)" == local ]] || fail "an imported graph is local"
 # as a database written before blob_want was part of the schema
 sqlite3 "$a/graph.sqlite3" "DROP TABLE IF EXISTS blob_want"
-syncd a add-graph "$a" --endpoint "$remote" --bucket bucket --prefix graphs \
-  >>"$work/logs/add-graph.log" 2>&1 || fail "add-graph of a local graph"
-[[ "$(meta "$a" value mode)" == synced ]] || fail "add-graph switched A to synced"
+ge_sync a add "$a" --endpoint "$remote" --bucket bucket --prefix graphs \
+  >>"$work/logs/ge-sync.log" 2>&1 || fail "ge sync add of a local graph"
+[[ "$(meta "$a" value mode)" == synced ]] || fail "ge sync add switched A to synced"
 graph1=$(meta "$a" "lower(hex(value))" graph_id)
 
-step "device A: a second graph created with ge --new --sqlite --enable-sync"
+step "device A: a second graph created with ge --new --sqlite, then ge sync add"
 a2="$work/a/g2"
 b2="$work/b/g2"
-ge_on a g2 --new --sqlite --enable-sync -e 'mk p/q' >>"$work/logs/ge.log"
-[[ "$(meta "$a2" value mode)" == synced ]] || fail "--enable-sync switched to synced"
-syncd a add-graph "$a2" --endpoint "$remote" --bucket bucket --prefix graphs \
-  >>"$work/logs/add-graph.log" 2>&1 || fail "add-graph of a graph that ge switched"
+ge_on a g2 --new --sqlite -e 'mk p/q' >>"$work/logs/ge.log"
+ge_sync a add "$a2" --endpoint "$remote" --bucket bucket --prefix graphs \
+  >>"$work/logs/ge-sync.log" 2>&1 || fail "ge sync add of a new graph"
+[[ "$(meta "$a2" value mode)" == synced ]] || fail "ge sync add switched it to synced"
 graph2=$(meta "$a2" "lower(hex(value))" graph_id)
 
-step "device B joins both graphs"
-syncd b add-graph "$b" --endpoint "$remote" --bucket bucket --prefix graphs \
-  --join "$graph1" >>"$work/logs/add-graph.log" 2>&1 || fail "add-graph --join"
-syncd b add-graph "$b2" --endpoint "$remote" --bucket bucket --prefix graphs \
-  --join "$graph2" >>"$work/logs/add-graph.log" 2>&1 || fail "add-graph --join"
+step "device B joins both graphs, once A has uploaded them"
+# a join refuses a graph id that has nothing on the remote
+start_daemon a
+eventually 40 "A uploads the imported graph" uploaded "$a"
+eventually 40 "A uploads the created graph" uploaded "$a2"
+ge_sync b join "$b" "$graph1" --endpoint "$remote" --bucket bucket \
+  --prefix graphs >>"$work/logs/ge-sync.log" 2>&1 || fail "ge sync join"
+ge_sync b join "$b2" "$graph2" --endpoint "$remote" --bucket bucket \
+  --prefix graphs >>"$work/logs/ge-sync.log" 2>&1 || fail "ge sync join"
 # ge on B before anything is downloaded: it adds the system nodes
 ge_on b g1 -e ls >>"$work/logs/ge.log" 2>&1
-start_daemon a
 start_daemon b
 wait_converged "the imported graph reaches B" "$a" "$b"
 wait_converged "the created graph reaches B" "$a2" "$b2"
@@ -510,8 +526,8 @@ ge_on c g1 -e 'mk fromcopy' >>"$work/logs/ge.log"
 [[ "$(meta "$a" "hex(value)" device_id)" != "$(meta "$c" "hex(value)" device_id)" ]] ||
   fail "the copy took a new device id"
 ge_on a g1 -e 'mk fromoriginal' >>"$work/logs/ge.log"
-syncd c add-graph "$c" --endpoint "$remote" --bucket bucket --prefix graphs \
-  >>"$work/logs/add-graph.log" 2>&1 || fail "add-graph of a copied synced graph"
+ge_sync c add "$c" --endpoint "$remote" --bucket bucket --prefix graphs \
+  >>"$work/logs/ge-sync.log" 2>&1 || fail "ge sync add of a copied synced graph"
 start_daemon a
 start_daemon c
 wait_converged "the original, the copy and B" "$a" "$b" "$c"
@@ -525,8 +541,8 @@ b_device=$(device_id "$b")
 cp -R "$b" "$work/c/g1b"
 cb="$work/c/g1b"
 stop_daemon c
-syncd c add-graph "$cb" --endpoint "$remote" --bucket bucket --prefix graphs \
-  >>"$work/logs/add-graph.log" 2>&1 || fail "add-graph of a copy"
+ge_sync c add "$cb" --endpoint "$remote" --bucket bucket --prefix graphs \
+  >>"$work/logs/ge-sync.log" 2>&1 || fail "ge sync add of a copy"
 start_daemon c
 start_daemon b
 eventually 20 "graph-syncd gave the copy a new device id" \
@@ -561,7 +577,7 @@ eventually 20 "graph-syncd gave the restored database a new device id" \
 out=$(ge_on b g1 -e nid 2>&1) || fail "ge on the restored graph: $out"
 [[ $out == *"the sync service noted: copy detected: "*"(sync-notice)"* ]] ||
   fail "ge shows the notice: $out"
-syncd b dismiss "$b" >>"$work/logs/add-graph.log" 2>&1 || fail "graph-syncd dismiss"
+ge_sync b dismiss "$b" >>"$work/logs/ge-sync.log" 2>&1 || fail "ge sync dismiss"
 out=$(ge_on b g1 -e nid 2>&1) || fail "ge after dismissing: $out"
 [[ $out != *"(sync-notice)"* ]] || fail "the notice is gone: $out"
 wait_converged "the restored graph" "$a" "$b" "$c" "$cb"
@@ -578,10 +594,10 @@ for dir in "$a" "$b" "$c" "$cb" "$a2" "$b2"; do
   [[ $n == "0 0 0 " ]] || fail "$dir has deferred/invalid/errors: $n $(
     sqlite3 -cmd '.timeout 5000' "$dir/graph.sqlite3" "SELECT value FROM sync_state WHERE key = 'last_error'")"
 done
-out=$(syncd a status 2>&1) || fail "graph-syncd status: $out"
+out=$(ge_sync a status 2>&1) || fail "ge sync status: $out"
 [[ $out == *"graph id: $graph1"* && $out == *"engine: running"* ]] ||
-  fail "graph-syncd status: $out"
-[[ $out == *"pending own operations: 0"* ]] || fail "graph-syncd status: $out"
+  fail "ge sync status: $out"
+[[ $out == *"pending own operations: 0"* ]] || fail "ge sync status: $out"
 echo "   $(facts "$a" | grep -c '^edge') edges, $(facts "$a" | grep -c '^node') nodes," \
   "$(facts "$a" | grep -c '^data') data values on every device"
 
@@ -592,7 +608,7 @@ if [[ -n $large_edges ]]; then
   for device in a b c; do stop_daemon "$device"; done
   python3 -I "$repo/scripts/generate-node-files.py" "$work/large.g" "$large_edges" \
     --label-bytes "$label_bytes" >"$work/logs/generate.log"
-  mkdir -p "$work/la" "$work/lb" "$work/lc"
+  mkdir -p "$work/la" "$work/lb"
   time_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
   # seed operations take at most 4 MiB
   check_seed() {
@@ -605,25 +621,18 @@ if [[ -n $large_edges ]]; then
   t0=$(time_ms)
   ge_on la big --import-node-files "$work/large.g" -e nid >"$work/logs/large-import.log"
   t1=$(time_ms)
-  # the same graph switched by graph-syncd, which is not synced further
-  cp -R "$work/la/big" "$work/lc/big"
-  ge_on la big --enable-sync -e nid >>"$work/logs/large-import.log"
+  ge_sync la add "$work/la/big" --endpoint "file://$work/large-remote" \
+    --bucket bucket --prefix graphs >/dev/null
   t2=$(time_ms)
-  "$GRAPH_SYNCD" --config "$work/lc/config.json" --no-launchctl add-graph "$work/lc/big" \
-    --endpoint "file://$work/unused-remote" --bucket bucket --prefix graphs >/dev/null
-  t3=$(time_ms)
-  ge_seed=$(check_seed "$work/la/big")
-  syncd_seed=$(check_seed "$work/lc/big")
-  "$GRAPH_SYNCD" --config "$work/la/config.json" --no-launchctl add-graph "$work/la/big" \
-    --endpoint "file://$work/large-remote" --bucket bucket --prefix graphs >/dev/null
+  seed=$(check_seed "$work/la/big")
   big=$(meta "$work/la/big" "lower(hex(value))" graph_id)
-  "$GRAPH_SYNCD" --config "$work/lb/config.json" --no-launchctl add-graph "$work/lb/big" \
-    --endpoint "file://$work/large-remote" --bucket bucket --prefix graphs --join "$big" >/dev/null
   t4=$(time_ms)
   start_daemon la
-  eventually 300 "the large graph is uploaded" bash -c \
-    "$(declare -f pending); ! pending '$work/la/big'"
+  eventually 300 "the large graph is uploaded" uploaded "$work/la/big"
   t5=$(time_ms)
+  # a join refuses a graph id that has nothing on the remote
+  ge_sync lb join "$work/lb/big" "$big" --endpoint "file://$work/large-remote" \
+    --bucket bucket --prefix graphs >/dev/null
   start_daemon lb
   eventually 300 "the large graph reaches B" bash -c \
     "$(declare -f dump); [[ \"\$(dump '$work/la/big')\" == \"\$(dump '$work/lb/big')\" ]]"
@@ -633,8 +642,7 @@ if [[ -n $large_edges ]]; then
   edges=$(sqlite3 -cmd '.timeout 5000' "$work/lb/big/graph.sqlite3" "SELECT count(*) FROM edge")
   echo "   $(head -n 1 "$work/logs/large-import.log")"
   echo "   import: $((t1 - t0)) ms"
-  echo "   ge --enable-sync: $((t2 - t1)) ms; $ge_seed"
-  echo "   graph-syncd add-graph switching it: $((t3 - t2)) ms; $syncd_seed"
+  echo "   ge sync add switching it: $((t2 - t1)) ms; $seed"
   echo "   upload by A's graph-syncd: $((t5 - t4)) ms; $segments segments, $segbytes bytes"
   echo "   download and apply by B's graph-syncd: $((t6 - t5)) ms; $edges edge tags on B"
 fi
