@@ -261,7 +261,7 @@ private struct JoinGraphSheet: View {
                 }
             }
             .task {
-                savedAccessKeyID = try? KeychainCredentialStore.app.load()?.accessKeyID
+                savedAccessKeyID = try? KeychainCredentialStore.shared.accessKeyID()
             }
             .navigationTitle("Join a graph")
             .navigationBarTitleDisplayMode(.inline)

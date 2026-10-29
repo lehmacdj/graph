@@ -10,6 +10,12 @@ import SwiftUI
 
 @main
 struct NodalApp: App {
+    init() {
+        #if targetEnvironment(macCatalyst)
+        SyncServiceAgent.registerOnLaunch()
+        #endif
+    }
+
     var body: some Scene {
         FilePresenterBackgroundingScene()
             .environment(\.dateProvider, LiveDateProvider())

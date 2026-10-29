@@ -80,7 +80,7 @@ enum AppGraphs {
         secretAccessKey: String = "",
         in directory: URL = directory,
         defaults: UserDefaults = .standard,
-        credentials: any CredentialStore = KeychainCredentialStore.app
+        credentials: any CredentialStore = KeychainCredentialStore.shared
     ) async throws -> URL {
         let url = try validated(name, in: directory)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

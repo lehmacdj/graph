@@ -7,7 +7,6 @@
 
 import Foundation
 import GraphSync
-import Security
 import SyncService
 
 /// Where one of the app's own graphs syncs (iOS, where the app runs the sync engine): the fields of
@@ -52,14 +51,7 @@ struct SyncSettings: Codable, Equatable, Sendable {
     /// The object store these settings name, with credentials from `credentials` when the endpoint
     /// needs them.
     func objectStore(forGraph directory: URL, credentials: any CredentialStore) throws -> any ObjectStore {
-        let configuration = GraphConfiguration(
-            directory: directory.path,
-            endpoint: endpoint.trimmingCharacters(in: .whitespaces),
-            bucket: bucket.trimmingCharacters(in: .whitespaces),
-            region: region.trimmingCharacters(in: .whitespaces),
-            prefix: prefix.trimmingCharacters(in: .whitespaces)
-        )
-        return try configuration.objectStore {
+        try configuration(forGraph: directory).objectStore {
             guard let stored = try credentials.load() else { throw MissingCredentials() }
             return stored
         }
@@ -68,11 +60,27 @@ struct SyncSettings: Codable, Equatable, Sendable {
     var trimmedPrefix: String { prefix.trimmingCharacters(in: .whitespaces) }
 }
 
-extension KeychainCredentialStore {
-    /// The app's object storage credentials (one set for every graph, like `graph-syncd`'s): kept on
-    /// this device only, and readable after the first unlock so that background refresh can sync
-    /// while the device is locked.
-    static let app = KeychainCredentialStore(
-        accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
-    )
+extension SyncSettings {
+    /// The fields of a configuration entry (a graph synced by `graph-syncd` on a Mac).
+    init(_ graph: GraphConfiguration) {
+        self.init(endpoint: graph.endpoint, bucket: graph.bucket, region: graph.region, prefix: graph.prefix)
+    }
+
+    /// These settings as a configuration entry of the graph in `directory`.
+    func configuration(forGraph directory: URL) -> GraphConfiguration {
+        let region = region.trimmingCharacters(in: .whitespaces)
+        var path = directory.standardizedFileURL.path(percentEncoded: false)
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        return GraphConfiguration(
+            directory: path,
+            endpoint: endpoint.trimmingCharacters(in: .whitespaces),
+            bucket: bucket.trimmingCharacters(in: .whitespaces),
+            region: region.isEmpty ? "auto" : region,
+            prefix: trimmedPrefix
+        )
+    }
+
+    var remoteOptions: RemoteOptions {
+        configuration(forGraph: URL(filePath: "/")).remoteOptions
+    }
 }

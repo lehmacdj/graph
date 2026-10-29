@@ -253,6 +253,13 @@ public actor GraphStore {
         try refreshIdentity()
     }
 
+    /// Reads the graph and device ids again, for a program that keeps the
+    /// store open while another one (a recovery) gives the database a new
+    /// identity: `graphID` and `deviceID` then name the new one.
+    public func reloadIdentity() throws {
+        try refreshIdentity()
+    }
+
     func refreshIdentity() throws {
         let current = Identity(graph: try tables.graphID(), device: try tables.deviceID())
         identity.withLock { $0 = current }

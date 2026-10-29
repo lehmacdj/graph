@@ -47,7 +47,7 @@ final class GraphSession {
         runsEngine: Bool,
         defaults: UserDefaults = .standard,
         makeRemote: @escaping RemoteMaker = { settings, directory in
-            try settings.objectStore(forGraph: directory, credentials: KeychainCredentialStore.app)
+            try settings.objectStore(forGraph: directory, credentials: KeychainCredentialStore.shared)
         }
     ) {
         self.directory = directory
@@ -144,6 +144,72 @@ final class GraphSession {
 
     func status() async -> GraphSyncStatus {
         await GraphSyncStatus.read(store: store, engine: engine)
+    }
+
+    func saveSettings(_ settings: SyncSettings) throws {
+        try settings.save(forGraph: directory, defaults: defaults)
+    }
+
+    /// The object store that `settings` name.
+    func remote(for settings: SyncSettings) throws -> any ObjectStore {
+        try makeRemote(settings, directory)
+    }
+
+    /// After a recovery gave the graph a new identity (a new graph id, say): reads it again, so that
+    /// the engine syncs under it, and starts the engine.
+    func reopen() async {
+        do {
+            try await store.reloadIdentity()
+        } catch {
+            logError("can't read the graph's identity again: \(error)")
+        }
+        await startEngine()
+    }
+
+    /// Runs a recovery with this app as the host (iOS: docs/storage-sync.md, Running a recovery) and
+    /// waits for the outcome; false if no engine ran to finish it.
+    func recover(
+        _ step: Recovery.Step,
+        progress: @escaping @Sendable (String) -> Void
+    ) async throws -> (outcome: Recovery.Outcome, finished: Bool) {
+        let recovery = Recovery(
+            directory: directory,
+            host: AppRecoveryHost(session: self),
+            options: store.options,
+            progress: progress
+        )
+        let outcome = try await recovery.run(step)
+        return (outcome, try await recovery.waitForOutcome(outcome))
+    }
+}
+
+/// The iOS app as the host of a recovery: it lets go of the graph by stopping its embedded engine,
+/// and afterwards reads the graph's identity again and starts the engine.
+struct AppRecoveryHost: RecoveryHost {
+    let session: GraphSession
+
+    func configuredRemote(_ directory: URL) async throws -> GraphConfiguration? {
+        await MainActor.run {
+            guard let settings = session.settings, settings.isComplete else { return nil }
+            return settings.configuration(forGraph: directory)
+        }
+    }
+
+    func objectStore(_ remote: GraphConfiguration) async throws -> any ObjectStore {
+        try await MainActor.run { try session.remote(for: SyncSettings(remote)) }
+    }
+
+    func letGo(_ directory: URL, remote: GraphConfiguration) async throws {
+        await session.stopEngine()
+    }
+
+    func resume(_ directory: URL, remote: GraphConfiguration?) async throws {
+        guard let remote else { return }
+        try await MainActor.run { try session.saveSettings(SyncSettings(remote)) }
+    }
+
+    func resumed(_ directory: URL) async {
+        await session.reopen()
     }
 }
 

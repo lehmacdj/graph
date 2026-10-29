@@ -643,18 +643,6 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     #expect(sorted.map(\.unicodeScalars.count) == [2, 1])
 }
 
-/// The `add-graph` command shown on a Mac can be pasted into a shell, whatever the paths contain.
-@Test func addGraphCommandQuotesItsWords() {
-    let command = addGraphCommand(
-        executable: "/Applications/Nodal.app/Contents/MacOS/graph-syncd",
-        directory: "/Users/me/My Graphs/it's $HOME"
-    )
-    #expect(command == """
-        '/Applications/Nodal.app/Contents/MacOS/graph-syncd' add-graph '/Users/me/My Graphs/it'\\''s $HOME' \
-        --endpoint '<url>' --bucket '<bucket>' --prefix '<prefix>'
-        """)
-}
-
 // MARK: Lists and tags
 
 /// The sinks of the edges from `source` labelled exactly `label`.
@@ -1052,5 +1040,26 @@ private func syncedSession(remote: any ObjectStore) async throws -> GraphSession
     sync.cancel()
     try await eventually("background sync returning") { returned.withLock { $0 } }
     remote.open()
+    await session.stopEngine()
+}
+
+/// A recovery through the iOS app (docs/storage-sync.md, Running a recovery): the engine is stopped
+/// for the local step, and afterwards the session syncs under the graph's new id.
+@MainActor @Test func aRecoveryThroughTheAppSyncsUnderTheNewID() async throws {
+    let remote = InMemoryObjectStore()
+    let session = try await syncedSession(remote: remote)
+    try await session.store.addNode("a00000000000")
+    await session.startEngine()
+    let first = try #require(session.engine)
+    let old = session.store.graphID
+    let (outcome, finished) = try await session.recover(.reseed(nil)) { _ in }
+    #expect(finished)
+    #expect(outcome.graphID != old)
+    #expect(session.store.graphID == outcome.graphID)
+    let engine = try #require(session.engine)
+    #expect(engine !== first)
+    #expect(engine.layout == RemoteLayout(prefix: "", graph: outcome.graphID))
+    let keys = await remote.keys
+    #expect(keys.contains { $0.hasPrefix("\(outcome.graphID.hex)/ops/v1/") })
     await session.stopEngine()
 }

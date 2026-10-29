@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>BundleProgram</key>
-	<string>Contents/MacOS/graph-syncd</string>
+	<string>Contents/Helpers/graph-syncd.app/Contents/MacOS/graph-syncd</string>
 	<key>KeepAlive</key>
 	<dict>
 		<key>SuccessfulExit</key>

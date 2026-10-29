@@ -5,14 +5,14 @@ import Testing
 /// Locates this test bundle, next to which Xcode builds `graph-syncd`.
 private final class BundleMarker {}
 
-/// The built `graph-syncd`: `$GRAPH_SYNCD_EXECUTABLE`, or the one beside this
-/// test bundle.
+/// The built `graph-syncd`: `$GRAPH_SYNCD_EXECUTABLE`, or the executable of
+/// the `graph-syncd.app` beside this test bundle.
 private let executable: URL = {
     if let path = ProcessInfo.processInfo.environment["GRAPH_SYNCD_EXECUTABLE"] {
         return URL(filePath: path)
     }
     return Bundle(for: BundleMarker.self).bundleURL.deletingLastPathComponent()
-        .appending(path: "graph-syncd")
+        .appending(path: "graph-syncd.app/Contents/MacOS/graph-syncd")
 }()
 
 /// Waits until `condition` holds, checking every 100 ms; false after
@@ -117,7 +117,7 @@ private final class Children {
         }
         for (name, store) in [("a", a), ("b", b)] {
             let (status, output) = try await children.run("add-\(name)", config(name) + [
-                "add-graph", store.directory.path, "--endpoint", remote.absoluteString,
+                "add", store.directory.path, "--endpoint", remote.absoluteString,
                 "--bucket", "bucket", "--prefix", "graphs",
             ])
             #expect(status == 0, "\(output)")

@@ -10,61 +10,71 @@ import Foundation
 import ServiceManagement
 import SyncService
 
-/// The `graph-syncd` launch agent embedded in the Mac Catalyst build
-/// (`Contents/Library/LaunchAgents/io.github.lehmacdj.graph-syncd.plist`, running
-/// `Contents/MacOS/graph-syncd`), registered with `SMAppService` (docs/storage-sync.md, Installing
-/// the service).
+/// The sync service embedded in the Mac Catalyst build: `graph-syncd.app` at
+/// `Contents/Helpers/graph-syncd.app` and its launch agent plist in `Contents/Library/LaunchAgents`,
+/// registered with `SMAppService` (docs/storage-sync.md, Installing the service). The service comes
+/// only with the app; the app keeps the `program` link, through which `ge sync` runs it, pointing at
+/// its embedded copy.
 enum SyncServiceAgent {
     static var service: SMAppService {
         SMAppService.agent(plistName: LaunchAgent.plistName)
     }
 
-    /// The executable embedded in the app, for configuring the service from a terminal.
+    /// The embedded executable.
     static var executable: URL {
-        Bundle.main.bundleURL.appending(path: "Contents/MacOS/graph-syncd")
+        Bundle.main.bundleURL.appending(path: LaunchAgent.embeddedProgram)
     }
 
-    /// The plist of a standalone install (`graph-syncd install`); with it the app doesn't register
-    /// its own copy, since both use the same launchd label.
-    static var standalonePlist: URL {
-        LaunchAgent.userAgentsDirectory.appending(path: LaunchAgent.plistName)
+    /// The service's configuration and credentials, as `graph-syncd` uses them.
+    static var context: ServiceContext {
+        .system()
     }
 
-    static var isInstalledStandalone: Bool {
-        FileManager.default.fileExists(atPath: standalonePlist.path)
-    }
+    /// Whether the user turned the service off in the app; it then isn't registered on launch.
+    private static let turnedOffKey = "syncService.turnedOff"
 
     static var statusDescription: String {
-        if isInstalledStandalone {
-            return "installed separately (\(standalonePlist.path))"
-        }
         switch service.status {
-        case .notRegistered: return "not registered"
-        case .enabled: return "registered"
-        case .requiresApproval: return "waiting for approval in System Settings › General › Login Items"
-        case .notFound: return "not found in the app (\(LaunchAgent.plistName))"
-        @unknown default: return "unknown (\(service.status.rawValue))"
+        case .notRegistered: return "Off"
+        case .enabled: return "On"
+        case .requiresApproval: return "Waiting for approval in System Settings › General › Login Items"
+        case .notFound: return "Not found in the app (\(LaunchAgent.plistName))"
+        @unknown default: return "Unknown (\(service.status.rawValue))"
         }
     }
 
-    struct InstalledStandalone: Error, CustomStringConvertible {
-        var description: String {
-            "graph-syncd is already installed separately (\(SyncServiceAgent.standalonePlist.path)); "
-                + "run `graph-syncd uninstall` first to use the copy in the app"
+    /// At launch: registers the agent unless the user turned it off, and points the `program` link
+    /// at the embedded copy while it is registered.
+    static func registerOnLaunch() {
+        // not as the host of unit tests, which must never install an agent or touch the link
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        guard !UserDefaults.standard.bool(forKey: turnedOffKey) else { return }
+        do {
+            if service.status == .notRegistered {
+                try service.register()
+            }
+            guard [.enabled, .requiresApproval].contains(service.status) else { return }
+            try ProgramLink.point(ProgramLink.defaultURL, at: executable)
+        } catch {
+            logError("can't register the sync service: \(error)")
         }
     }
 
     /// Registers the embedded agent; macOS then asks the user to allow it under Login Items.
-    static func register() throws {
-        guard !isInstalledStandalone else { throw InstalledStandalone() }
+    static func turnOn() throws {
+        UserDefaults.standard.set(false, forKey: turnedOffKey)
         try service.register()
+        try ProgramLink.point(ProgramLink.defaultURL, at: executable)
         if service.status == .requiresApproval {
             SMAppService.openSystemSettingsLoginItems()
         }
     }
 
-    static func unregister() async throws {
+    /// Unregisters the agent and removes the `program` link if it points into this app.
+    static func turnOff() async throws {
+        UserDefaults.standard.set(true, forKey: turnedOffKey)
         try await service.unregister()
+        try ProgramLink.remove(ProgramLink.defaultURL, ifInside: Bundle.main.bundleURL)
     }
 }
 #endif

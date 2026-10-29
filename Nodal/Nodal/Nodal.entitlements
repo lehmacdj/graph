@@ -14,5 +14,9 @@
 	<array>
 		<string>iCloud.io.github.lehmacdj.view</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)io.github.lehmacdj.graph</string>
+	</array>
 </dict>
 </plist>

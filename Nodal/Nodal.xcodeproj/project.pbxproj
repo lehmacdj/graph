@@ -105,7 +105,7 @@
 		03F38390308900000000B1 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B2 /* GraphStore */; };
 		03F38390308900000000B3 /* GraphSync in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B4 /* GraphSync */; };
 		03F38390308900000000B5 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B6 /* SyncService */; };
-		03F38390308900000000C001 /* graph-syncd in Embed graph-syncd */ = {isa = PBXBuildFile; fileRef = 03F3837230889A4900DBCBA9 /* graph-syncd */; platformFilter = maccatalyst; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		03F38390308900000000C001 /* graph-syncd.app in Embed graph-syncd */ = {isa = PBXBuildFile; fileRef = 03F3837230889A4900DBCBA9 /* graph-syncd.app */; platformFilter = maccatalyst; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		03F38390308900000000C002 /* io.github.lehmacdj.graph-syncd.plist in Embed launch agent */ = {isa = PBXBuildFile; fileRef = 03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */; platformFilter = maccatalyst; };
 		03F383913088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */; };
 		03F383943088A6F600DBCBA9 /* SyncSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383933088A6F600DBCBA9 /* SyncSettings.swift */; };
@@ -148,22 +148,13 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		03F3837030889A4900DBCBA9 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = /usr/share/man/man1/;
-			dstSubfolderSpec = 0;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 1;
-		};
 		03F38390308900000000C006 /* Embed graph-syncd */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
 			files = (
-				03F38390308900000000C001 /* graph-syncd in Embed graph-syncd */,
+				03F38390308900000000C001 /* graph-syncd.app in Embed graph-syncd */,
 			);
 			name = "Embed graph-syncd";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -263,7 +254,7 @@
 		03DFE0AF2A642F2900370692 /* Geometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geometry.swift; sourceTree = "<group>"; };
 		03E36F3A2D46F32600496D7F /* FlowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowLayout.swift; sourceTree = "<group>"; };
 		03EB93032A62158E0014BBF8 /* ZoomableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomableView.swift; sourceTree = "<group>"; };
-		03F3837230889A4900DBCBA9 /* graph-syncd */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "graph-syncd"; sourceTree = BUILT_PRODUCTS_DIR; };
+		03F3837230889A4900DBCBA9 /* graph-syncd.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "graph-syncd.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "graph-syncdTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyTrackingUpdates.swift; sourceTree = "<group>"; };
 		03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepository.swift; sourceTree = "<group>"; };
@@ -398,7 +389,7 @@
 				031367DF2713FCF200E69F83 /* Nodal.app */,
 				031367F22713FCF400E69F83 /* NodalTests.xctest */,
 				031367FD2713FCF400E69F83 /* NodalUITests.xctest */,
-				03F3837230889A4900DBCBA9 /* graph-syncd */,
+				03F3837230889A4900DBCBA9 /* graph-syncd.app */,
 				03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */,
 			);
 			name = Products;
@@ -679,7 +670,6 @@
 			buildPhases = (
 				03F3836E30889A4900DBCBA9 /* Sources */,
 				03F3836F30889A4900DBCBA9 /* Frameworks */,
-				03F3837030889A4900DBCBA9 /* CopyFiles */,
 			);
 			buildRules = (
 			);
@@ -693,8 +683,8 @@
 				03F3839030890000000000A2 /* SyncService */,
 			);
 			productName = "graph-syncd";
-			productReference = 03F3837230889A4900DBCBA9 /* graph-syncd */;
-			productType = "com.apple.product-type.tool";
+			productReference = 03F3837230889A4900DBCBA9 /* graph-syncd.app */;
+			productType = "com.apple.product-type.application";
 		};
 		03F3837C30889A6B00DBCBA9 /* graph-syncdTests */ = {
 			isa = PBXNativeTarget;
@@ -1267,14 +1257,24 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = "graph-syncd/graph-syncd.entitlements";
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = YJTZ9H869C;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "graph-syncd";
+				INFOPLIST_KEY_LSUIElement = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.lehmacdj.graph-syncd";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
@@ -1286,14 +1286,24 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = "graph-syncd/graph-syncd.entitlements";
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = YJTZ9H869C;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "graph-syncd";
+				INFOPLIST_KEY_LSUIElement = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.lehmacdj.graph-syncd";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;

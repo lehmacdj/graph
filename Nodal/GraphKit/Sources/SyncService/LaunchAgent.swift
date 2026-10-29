@@ -1,49 +1,52 @@
 import Foundation
 
-/// The service's launchd agent (docs/storage-sync.md, Installing the
-/// service).
+/// The service's launchd agent, which the Mac Catalyst build of Nodal embeds
+/// and registers (docs/storage-sync.md, Installing the service).
 public enum LaunchAgent {
     public static let label = "io.github.lehmacdj.graph-syncd"
     public static let plistName = "\(label).plist"
 
-    /// `~/Library/LaunchAgents`.
-    public static var userAgentsDirectory: URL {
-        URL.libraryDirectory.appending(path: "LaunchAgents")
-    }
+    /// Where the app embeds the service's bundle, relative to the app's
+    /// bundle.
+    public static let embeddedBundle = "Contents/Helpers/graph-syncd.app"
+    /// The executable launchd runs, relative to the app's bundle.
+    public static let embeddedProgram = "\(embeddedBundle)/Contents/MacOS/graph-syncd"
 
-    /// How launchd finds the executable.
-    public enum Program: Sendable, Equatable {
-        /// An absolute path (the standalone install).
-        case path(String)
-        /// A path relative to the enclosing app bundle, for a plist embedded
-        /// in `Contents/Library/LaunchAgents` and registered with
-        /// `SMAppService.agent(plistName:)`, e.g. `Contents/MacOS/graph-syncd`.
-        case bundleProgram(String)
-    }
-
-    /// The agent's property list: run at login, and restarted if it exits
+    /// The agent's property list, for a plist embedded in
+    /// `Contents/Library/LaunchAgents` and registered with
+    /// `SMAppService.agent(plistName:)`: `BundleProgram` is relative to the
+    /// app bundle. It runs at login and is restarted if it exits
     /// unsuccessfully (a crash), not after a clean exit. `arguments` come
     /// before `run`, e.g. `--config <path>`.
-    public static func plist(program: Program, arguments: [String] = []) throws -> Data {
-        var plist: [String: Any] = [
+    public static func plist(
+        bundleProgram: String = embeddedProgram, arguments: [String] = []
+    ) throws -> Data {
+        let plist: [String: Any] = [
             "Label": label,
             "RunAtLoad": true,
             "KeepAlive": ["SuccessfulExit": false],
+            "BundleProgram": bundleProgram,
+            "ProgramArguments": [(bundleProgram as NSString).lastPathComponent] + arguments
+                + ["run"],
         ]
-        switch program {
-        case .path(let path):
-            plist["ProgramArguments"] = [path] + arguments + ["run"]
-        case .bundleProgram(let path):
-            plist["BundleProgram"] = path
-            plist["ProgramArguments"] = [(path as NSString).lastPathComponent] + arguments
-                + ["run"]
-        }
         return try PropertyListSerialization.data(
             fromPropertyList: plist, format: .xml, options: 0)
     }
+
+    /// Whether launchd has the agent loaded in the user's GUI domain.
+    public static func isLoaded(launchctl: any Launchctl, userID: uid_t = getuid()) throws -> Bool {
+        let arguments = ["print", "gui/\(userID)/\(label)"]
+        let (status, output) = try launchctl.run(arguments)
+        if status == 0 { return true }
+        if status == notLoadedStatus { return false }
+        throw ServiceError.launchctl(arguments: arguments, status: status, output: output)
+    }
+
+    /// `launchctl print` exits with this when the service is not loaded.
+    static let notLoadedStatus: Int32 = 113
 }
 
-/// Runs `launchctl`; tests substitute a recorder.
+/// Runs `launchctl`; tests substitute a fake.
 public protocol Launchctl: Sendable {
     /// Runs `launchctl <arguments>`, returning its exit status and combined
     /// output.
@@ -69,82 +72,76 @@ public struct SystemLaunchctl: Launchctl {
 }
 #endif
 
-/// Installing, uninstalling and restarting the agent in the user's GUI
-/// domain. With no `launchctl` only the plist is written or removed.
-public struct LaunchAgentInstaller: Sendable {
-    public var agentsDirectory: URL
-    public var launchctl: (any Launchctl)?
-    public var userID: uid_t
-
-    public init(agentsDirectory: URL, launchctl: (any Launchctl)?, userID: uid_t = getuid()) {
-        self.agentsDirectory = agentsDirectory
-        self.launchctl = launchctl
-        self.userID = userID
+/// The symbolic link `program` next to the configuration
+/// (`~/Library/Application Support/graph-syncd/program`), which the app
+/// points at its embedded `graph-syncd` and `ge sync` runs.
+public enum ProgramLink {
+    /// The link beside a configuration file.
+    public static func url(besideConfiguration configURL: URL) -> URL {
+        configURL.deletingLastPathComponent().appending(path: "program")
     }
 
-    public var plistURL: URL { agentsDirectory.appending(path: LaunchAgent.plistName) }
-    var domain: String { "gui/\(userID)" }
-    var service: String { "\(domain)/\(LaunchAgent.label)" }
+    public static var defaultURL: URL {
+        url(besideConfiguration: ServiceConfiguration.defaultURL)
+    }
 
-    /// `launchctl print` exits with this when the service is not loaded.
-    static let notLoadedStatus: Int32 = 113
+    /// The link's target; nil if there is no link.
+    public static func target(_ link: URL) -> String? {
+        try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)
+    }
 
-    /// Writes the plist (replacing an earlier one) and loads it, unloading
-    /// an earlier copy first.
-    public func install(executable: URL, arguments: [String] = []) throws {
-        let data = try LaunchAgent.plist(program: .path(executable.path), arguments: arguments)
+    /// Points the link at `executable`, replacing an earlier link.
+    public static func point(_ link: URL, at executable: URL) throws {
+        if target(link) == executable.path { return }
+        let manager = FileManager.default
+        let temporary = link.deletingLastPathComponent()
+            .appending(path: ".program-\(UUID().uuidString)")
         do {
-            try FileManager.default.createDirectory(
-                at: agentsDirectory, withIntermediateDirectories: true)
-            try data.write(to: plistURL, options: .atomic)
+            try manager.createDirectory(
+                at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try manager.createSymbolicLink(
+                atPath: temporary.path, withDestinationPath: executable.path)
+            // rename(2) replaces the link atomically.
+            guard rename(temporary.path, link.path) == 0 else {
+                let code = errno
+                try? manager.removeItem(at: temporary)
+                throw ServiceError.programLink(
+                    path: link.path, reason: "\(String(cString: strerror(code))) (errno \(code))")
+            }
+        } catch let error as ServiceError {
+            throw error
         } catch {
-            throw ServiceError.launchAgent(path: plistURL.path, reason: describe(error))
+            throw ServiceError.programLink(path: link.path, reason: describe(error))
         }
-        guard let launchctl else { return }
-        if try isLoaded() { try check(launchctl, ["bootout", service]) }
-        try check(launchctl, ["bootstrap", domain, plistURL.path])
     }
 
-    /// Unloads the agent if it is loaded and removes the plist. Returns
-    /// false if there was nothing to remove.
-    @discardableResult
-    public func uninstall() throws -> Bool {
-        var removed = false
-        if let launchctl, try isLoaded() {
-            try check(launchctl, ["bootout", service])
-            removed = true
-        }
+    /// Removes the link if it points into `bundle`; another program's link
+    /// stays.
+    public static func remove(_ link: URL, ifInside bundle: URL) throws {
+        guard let target = target(link) else { return }
+        let prefix = bundle.standardizedFileURL.path(percentEncoded: false)
+        let inside = prefix.hasSuffix("/") ? prefix : prefix + "/"
+        guard target.hasPrefix(inside) else { return }
         do {
-            try FileManager.default.removeItem(at: plistURL)
-            removed = true
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            try FileManager.default.removeItem(at: link)
         } catch {
-            throw ServiceError.launchAgent(path: plistURL.path, reason: describe(error))
+            throw ServiceError.programLink(path: link.path, reason: describe(error))
         }
-        return removed
     }
 
-    /// Restarts the agent so that it reads its configuration again; false
-    /// if it is not loaded (nothing to restart).
-    @discardableResult
-    public func restartIfLoaded() throws -> Bool {
-        guard let launchctl, try isLoaded() else { return false }
-        try check(launchctl, ["kickstart", "-k", service])
-        return true
-    }
-
-    public func isLoaded() throws -> Bool {
-        guard let launchctl else { return false }
-        let (status, output) = try launchctl.run(["print", service])
-        if status == 0 { return true }
-        if status == Self.notLoadedStatus { return false }
-        throw ServiceError.launchctl(arguments: ["print", service], status: status, output: output)
-    }
-
-    private func check(_ launchctl: any Launchctl, _ arguments: [String]) throws {
-        let (status, output) = try launchctl.run(arguments)
-        guard status == 0 else {
-            throw ServiceError.launchctl(arguments: arguments, status: status, output: output)
+    /// How the service is installed, from the link: for status.
+    static func installation(link: URL) -> String {
+        guard let target = target(link) else {
+            return "not installed (the Nodal app installs it when syncing is turned on in a "
+                + "graph's sync settings)"
         }
+        guard FileManager.default.isExecutableFile(atPath: target) else {
+            return "not installed: \(link.path) points at \(target), which is gone "
+                + "(sync-service-not-found); open the Nodal app to repair it"
+        }
+        if let range = target.range(of: "/\(LaunchAgent.embeddedProgram)") {
+            return "installed by the Nodal app at \(target[..<range.lowerBound])"
+        }
+        return "installed at \(target)"
     }
 }

@@ -266,8 +266,10 @@ extension GraphStore {
     /// `maintenance = 'rebuilding'` and empties the materialized tables, the
     /// version vector and `deferred`, keeping the `op` rows. The engine then
     /// downloads every segment and calls `finishRebuild()`.
+    /// Refused while other maintenance is in progress: a rebuild started
+    /// during a join would drop the state the join keeps aside.
     public func beginRebuild() throws {
-        try transaction(.engine) {
+        try transaction(.client) {
             guard try tables.mode() == .synced else { throw GraphStoreError.notSynced }
             try tables.setMaintenance(.rebuilding)
             try tables.clearMaterialized()

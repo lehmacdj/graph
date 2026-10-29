@@ -13,13 +13,63 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// `auto` for R2.
     public var region: String
     public var prefix: String
+    /// Set by a recovery while it runs (docs/storage-sync.md, Running a
+    /// recovery): the service doesn't sync a paused graph. Absent in the
+    /// file when false, and older files read as not paused.
+    public var paused: Bool
 
-    public init(directory: String, endpoint: String, bucket: String, region: String, prefix: String) {
+    public init(
+        directory: String, endpoint: String, bucket: String, region: String, prefix: String,
+        paused: Bool = false
+    ) {
         self.directory = directory
         self.endpoint = endpoint
         self.bucket = bucket
         self.region = region
         self.prefix = prefix
+        self.paused = paused
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case directory, endpoint, bucket, region, prefix, paused
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        directory = try container.decode(String.self, forKey: .directory)
+        endpoint = try container.decode(String.self, forKey: .endpoint)
+        bucket = try container.decode(String.self, forKey: .bucket)
+        region = try container.decode(String.self, forKey: .region)
+        prefix = try container.decode(String.self, forKey: .prefix)
+        paused = try container.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(directory, forKey: .directory)
+        try container.encode(endpoint, forKey: .endpoint)
+        try container.encode(bucket, forKey: .bucket)
+        try container.encode(region, forKey: .region)
+        try container.encode(prefix, forKey: .prefix)
+        if paused { try container.encode(true, forKey: .paused) }
+    }
+
+    /// The remote, for messages.
+    public var remoteDescription: String {
+        "\(endpoint) bucket \(bucket) prefix \(prefix)"
+            + (region == "auto" ? "" : " region \(region)")
+    }
+
+    /// The same entry, paused or not.
+    public func with(paused: Bool) -> GraphConfiguration {
+        var copy = self
+        copy.paused = paused
+        return copy
+    }
+
+    /// The command-line options naming this remote.
+    public var remoteOptions: RemoteOptions {
+        RemoteOptions(endpoint: endpoint, bucket: bucket, prefix: prefix, region: region)
     }
 
     public var directoryURL: URL { URL(filePath: directory, directoryHint: .isDirectory) }
@@ -55,6 +105,10 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
     public init(graphs: [GraphConfiguration] = []) {
         self.graphs = graphs
     }
+
+    /// The Darwin notification that every program posts after changing the
+    /// configuration or the credentials; the service then reads both again.
+    public static let changedNotification = "io.github.lehmacdj.graph-syncd.configuration-changed"
 
     /// `~/Library/Application Support/graph-syncd/config.json`.
     public static var defaultURL: URL {
@@ -94,6 +148,11 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
     public mutating func add(_ graph: GraphConfiguration) {
         graphs.removeAll { $0.directory == graph.directory }
         graphs.append(graph)
+    }
+
+    /// The entry of the graph in `directory`.
+    public func graph(directory: String) -> GraphConfiguration? {
+        graphs.first { $0.directory == directory }
     }
 
     /// Removes the graph in `directory`; false if it was not configured.

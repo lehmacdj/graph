@@ -10,16 +10,20 @@ import SyncService
 import Testing
 
 /// The Mac Catalyst build embeds `Nodal/LaunchAgents/io.github.lehmacdj.graph-syncd.plist` for
-/// `SMAppService`; it must be what `graph-syncd print-plist --bundle-program
-/// Contents/MacOS/graph-syncd` prints.
+/// `SMAppService`; it must be what `graph-syncd print-plist` prints: `BundleProgram` is the
+/// executable of `graph-syncd.app`, which the app embeds at `Contents/Helpers/graph-syncd.app`.
 @Test func embeddedLaunchAgentPlistMatchesTheService() throws {
     let url = URL(filePath: #filePath)
         .deletingLastPathComponent()
         .appending(path: "../Nodal/LaunchAgents/\(LaunchAgent.plistName)")
     let embedded = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
     let expected = try PropertyListSerialization.propertyList(
-        from: LaunchAgent.plist(program: .bundleProgram("Contents/MacOS/graph-syncd")),
+        from: LaunchAgent.plist(),
         format: nil
     )
     #expect((embedded as? NSDictionary) == (expected as? NSDictionary))
+    #expect(
+        (embedded as? NSDictionary)?["BundleProgram"] as? String
+            == "Contents/Helpers/graph-syncd.app/Contents/MacOS/graph-syncd"
+    )
 }

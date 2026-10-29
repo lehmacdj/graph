@@ -97,6 +97,32 @@ public final class EngineLock: Sendable {
         }
     }
 
+    /// Waits until the lock is free and takes it, like `acquire`, but stops
+    /// waiting when the task is cancelled (throwing `CancellationError`):
+    /// for a service that may stop wanting the graph while it waits.
+    public static func acquireCancellably(graph directory: URL) async throws -> EngineLock {
+        while true {
+            try Task.checkCancellation()
+            if let lock = try await tryAcquire(graph: directory) { return lock }
+            try await waitUntilFree(graph: directory)
+        }
+    }
+
+    /// The same, giving up after `timeout`: nil then.
+    public static func acquire(
+        graph directory: URL, timeout: Duration
+    ) async throws -> EngineLock? {
+        try await withThrowingTaskGroup(of: EngineLock?.self) { group in
+            group.addTask { try await acquireCancellably(graph: directory) }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                return nil
+            }
+            defer { group.cancelAll() }
+            return try await group.next() ?? nil
+        }
+    }
+
     /// Waits until no engine holds the lock (one may take it again at once),
     /// as a client waiting for a blob does to learn that the engine
     /// stopped: a blocking shared `flock` on a dedicated thread, let go as

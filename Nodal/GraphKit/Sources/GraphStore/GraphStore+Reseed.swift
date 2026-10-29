@@ -61,8 +61,9 @@ extension GraphStore {
     /// live tables, version vector and tombstones. Once the engine has
     /// downloaded the new remote it merges the kept state back and clears
     /// the maintenance (`finishJoining`), then uploads referenced blobs
-    /// that the remote lacks. Stop the engine first; reopen the graph
-    /// afterwards.
+    /// that the remote lacks. A local graph is merged the same way (it has
+    /// no operations to keep) and becomes synced. Stop the engine first;
+    /// reopen the graph afterwards.
     public static func joinReseeded(
         at directory: URL, graphID: GraphID, options: Options = Options()
     ) async throws {
@@ -73,7 +74,8 @@ extension GraphStore {
     private func beginJoining(_ newGraphID: GraphID) throws {
         let marker = try currentCopyMarker()
         try transaction(.client) {
-            guard try tables.mode() == .synced else { throw GraphStoreError.notSynced }
+            // A local graph is merged the same way, and becomes synced.
+            let wasLocal = try tables.mode() == .local
             let pending = try db.rows(
                 "SELECT bytes FROM op WHERE device = ? AND seq > ? ORDER BY seq",
                 [deviceID, try tables.uploadedSeq()]
@@ -92,6 +94,10 @@ extension GraphStore {
             try tables.setMeta("copy_marker", marker)
             try tables.setMeta("next_seq", UInt64(1))
             try tables.setMaintenance(.newIdentity)
+            if wasLocal {
+                try db.execute(Schema.blobWant)
+                try tables.setMeta("mode", Mode.synced.rawValue)
+            }
             try tables.setSyncValue(SyncStateKey.joinSavedState, .blob(saved.encoded()))
             try refreshIdentity()
         }
