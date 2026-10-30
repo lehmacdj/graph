@@ -314,6 +314,15 @@ New open questions:
 18. `label rename` with no known name node: refuse unless `--add-name`, or write a second name node.
 19. The app's display of a label whose text is missing: a short id styled as remote data, or a placeholder.
 
+**Answers of 2026-10-30:**
+- **5 (the inline limit): 1 KiB.** Measured on the owner's `pictures` graph (node files, 111,480 distinct labels on 180,445 edges): no label is over 1 KiB; the longest are URLs of 706 to 724 bytes, 37 labels exceed 512 bytes, 153 exceed 256. Of its 25,464 data files, 1,915 are at most 1 KiB and only 5 more are at most 4 KiB.
+- **13: fetch label texts on use**, no automatic pin.
+- **15: no waiting by default; the opt-in that lets regex steps download missing texts and wait also covers display**, so a listing with it shows every text.
+- **17: `mk` next to labels whose text isn't known goes ahead with a note.**
+- **Trimming (Fable's F, Opus's N8): stated in the format now**, off in version 1: a stored operation may lack inline content (key 4), and two encodings are the same operation if equal once inline content is removed.
+- 16 follows from answer 8 (hierarchy edges with plain labels of fixed ids name an unknown system label). 18 is moot: there is no `label rename`; renaming is editing a name node by hand, and a name added while the first hasn't arrived gives the label two names.
+- Open: 14 (apply order; the owner asked how it relates to the sync protocol) and 19 (the app's display; the owner asked to see it).
+
 Completion (owner, 2026-10-29): it may scan the labels of the node's edges, without an index on label texts; nodes rarely have more than about 1,000 edges, and larger ones may be slower. Long label texts not on the device are left out until fetched. Regex steps (owner, 2026-10-29): by default they don't download missing label texts (they skip them, saying how many); a query can ask to download the missing texts and wait for them, so that its regex steps test every label.
 
 Questions 1 to 12 above stand, except that 5 (inline limit) now only sets where inline ends, since nothing is refused. Question 1 (duplicate plain label nodes) gains a fact: with matching by hash, an id derived from the text would be its hash, and the gap could not produce duplicates at all.
