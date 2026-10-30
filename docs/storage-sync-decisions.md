@@ -328,11 +328,11 @@ Questions 1 to 12 above stand, except that 5 (inline limit) now only sets where 
 - **9. Unused plain label nodes: keep them for now.**
 - **10. Node-file graphs: open.** The CLI needs both label models while migrating anyway. The owner wants to see the data types first and make sure they don't duplicate much, using the existing type parameter for labels: labels on edges treated like augmentations, carrying more or less detail depending on the layer. Draft (2026-10-29): [label-types.md](storage-sync-drafts/label-types.md): one `Label a = Label {node :: NID, info :: a}`, `Label ()` at the store and the effect interface, `Label LabelInfo` (plain text by hash, semantic names, system) for matching, construction and display, resolved by a `LabelReading` effect as `getNodeWith` does for augmentations; node-file graphs keep `Text` below the interface behind one adapter with virtual ids from the text (about 150 lines, deleted with node files). Its eight open questions are in its section 4. It was briefed before answers 3 and 7, so its closed `SystemLabel` enum and reading `""` back as the tag label need checking against `.` and names from the hierarchy.
 
-Follow-ups raised by these answers:
-- How a semantic label is made by hand without `label new`: which edges make a node a semantic label (a name node through the `name` system label; whether it must also hang from a `labels` node, or any named node used as a label counts).
-- A construction whose bare text matches several semantic labels (homonyms), or a semantic and a system label: refuse as ambiguous listing `text@N`, or pick one.
-- Whether `.` in a query also matches the `""` edges that tags and lists used before migration (readers of tags and lists already count any label).
-- Whether the hierarchy names replace the program's table of display texts in `ge` (the app still localizes).
+Follow-ups raised by these answers, answered 2026-10-29:
+- **What makes a node a semantic label: being used as one.** Any node may label an edge, even one without a name; a label node that is not a plain label (under `plain-labels`) or a system label is semantic.
+- **`text@N` is mainly for choosing a plain label explicitly** where the bare text would resolve to a semantic label (answer 3). What a construction does when its bare text matches several semantic labels (homonyms) is still open.
+- **Queries mostly use `*`; `.` is for constructions**, creating or naming a child as a member. Both spellings stay for now; the owner wonders whether `*` should later be the construction spelling of member, with no syntax of its own.
+- **The hierarchy names are how `ge` refers to system nodes; the table stays**, since `ge` and the app both need it to create the system nodes in the first place (and the app localizes from it).
 
 
 
