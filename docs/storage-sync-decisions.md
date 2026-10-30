@@ -321,7 +321,8 @@ New open questions:
 - **17: `mk` next to labels whose text isn't known goes ahead with a note.**
 - **Trimming (Fable's F, Opus's N8): stated in the format now**, off in version 1: a stored operation may lack inline content (key 4), and two encodings are the same operation if equal once inline content is removed.
 - 16 follows from answer 8 (hierarchy edges with plain labels of fixed ids name an unknown system label). 18 is moot: there is no `label rename`; renaming is editing a name node by hand, and a name added while the first hasn't arrived gives the label two names.
-- Open: 14 (apply order; the owner asked how it relates to the sync protocol) and 19 (the app's display; the owner asked to see it).
+- **14 (apply order): deferred as engine work, a medium-priority concern.** Applying each sync round's downloaded operations merged by timestamp keeps every guarantee (per-device seq order, since a device's timestamps grow with its seq; the same final state, since actions are order-independent, spec line 129) and makes a label's use rarely arrive before the label. It is engine policy, not format, so it needs no decision before the freeze. Conditions when it is built: an operation that can't apply yet is skipped, not waited on (else one device's stall spreads to all); a round downloads before it applies, so a slow device's download must not hold back the rest; atomic groups still apply whole.
+- Open: 19 (the app's display of a missing text).
 
 Completion (owner, 2026-10-29): it may scan the labels of the node's edges, without an index on label texts; nodes rarely have more than about 1,000 edges, and larger ones may be slower. Long label texts not on the device are left out until fetched. Regex steps (owner, 2026-10-29): by default they don't download missing label texts (they skip them, saying how many); a query can ask to download the missing texts and wait for them, so that its regex steps test every label.
 
