@@ -333,6 +333,7 @@ Follow-ups raised by these answers, answered 2026-10-29:
 - **`text@N` is mainly for choosing a plain label explicitly** where the bare text would resolve to a semantic label (answer 3). **A construction whose bare text matches several semantic labels (homonyms) is refused as ambiguous** (2026-10-29), listing each as `text@N` to choose from.
 - **Queries mostly use `*`; `.` is for constructions**, creating or naming a child as a member. Both spellings stay for now; the owner wonders whether `*` should later be the construction spelling of member, with no syntax of its own.
 - **The hierarchy names are how `ge` refers to system nodes; the table stays**, since `ge` and the app both need it to create the system nodes in the first place (and the app localizes from it).
+- **`*@N` is the spelling of a label by id** (2026-10-29): `text@N` with no text to check, since `@N` alone in a step is already a node test; `ls` shows it for a label whose text is missing, and it can be typed back. Its cost is that `*@N` (labelled by `N`) and `*/@N` (any edge to `N`) differ by one character; `[@N]`, `?@N`, `id:N` and `%label(@N)` were considered.
 
 
 
