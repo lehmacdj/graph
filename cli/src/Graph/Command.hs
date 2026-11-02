@@ -111,27 +111,73 @@ printTransitions = mapM_ (echo . dtransition)
   where
     dtransition (Connect t nid) = show t ++ " at " ++ show nid
 
-promptYesNo ::
-  (Readline :> r) =>
-  String ->
-  Eff r Bool
-promptYesNo prompt = do
-  line <- getInputLine prompt
-  let result
-        | line `elem` map Just ["yes", "y", "Y"] = pure True
-        | line `elem` map Just ["n", "no", "N"] = pure False
-        | otherwise = promptYesNo "please enter (y/n): "
-  result
+-- | Print the lines that say what is about to happen, then ask whether to
+-- proceed until answered: no, or the end of the input, cancels the command
+-- with 'OperationCancelled'.
+confirmOrCancel ::
+  (Members [Readline, Error UserError] r) =>
+  [String] ->
+  Eff r ()
+confirmOrCancel message = do
+  mapM_ outputStrLn message
+  asking "proceed (y/n): "
+  where
+    asking prompt =
+      getInputLine prompt >>= \case
+        Just answer
+          | answer `elem` ["yes", "y", "Y"] -> pure ()
+          | answer `elem` ["n", "no", "N"] -> throwError OperationCancelled
+          | otherwise -> asking "please enter (y/n): "
+        Nothing -> throwError OperationCancelled
+
+spec_confirmOrCancel :: Spec
+spec_confirmOrCancel = do
+  -- the prompts asked and whether the command went on, answering them from
+  -- a script (Nothing for the end of the input); a prompt after the script
+  -- fails the test instead of hanging it
+  let confirming :: [Maybe String] -> IO ([String], Either String ())
+      confirming answers = do
+        script <- newIORef answers
+        said <- newIORef []
+        let scripted :: (IOE :> r) => Eff (Readline : r) a -> Eff r a
+            scripted = interpret \_ -> \case
+              GetInputLine prompt -> liftIO do
+                modifyIORef said (prompt :)
+                readIORef script >>= \case
+                  [] -> fail "asked again after the script"
+                  next : rest -> writeIORef script rest $> next
+              OutputStr s -> modifyIORef said (s :)
+              _ -> error "unused"
+        result <-
+          runEff . runErrorNoCallStack @UserError . scripted $
+            confirmOrCancel ["about to do something"]
+        (,first show result) . reverse <$> readIORef said
+      cancelled = Left "cancelled!"
+      asked n =
+        "about to do something\n"
+          : "proceed (y/n): "
+          : replicate n "please enter (y/n): "
+  it "proceeds on yes" $
+    confirming [Just "y"] `shouldReturn` (asked 0, Right ())
+  it "cancels on no" $
+    confirming [Just "no"] `shouldReturn` (asked 0, cancelled)
+  it "asks again after another answer" do
+    confirming [Just "maybe", Just "Y"] `shouldReturn` (asked 1, Right ())
+    confirming [Just "", Just "N"] `shouldReturn` (asked 1, cancelled)
+  it "cancels at the end of the input" do
+    confirming [Nothing] `shouldReturn` (asked 0, cancelled)
+    confirming [Just "maybe", Nothing] `shouldReturn` (asked 1, cancelled)
 
 -- | Check to make sure that the current state of the graph is not dualized
 guardDangerousDualizedOperation ::
   (Members [Readline, Error UserError, Dualizeable] r) => Eff r ()
 guardDangerousDualizedOperation = do
   isDual' <- view #isDual <$> get @IsDual
-  when isDual' do
-    outputStrLn "the graph is currently dualized"
-    outputStrLn "the operation you are attempting may be dangerous in that state"
-    promptYesNo "proceed (y/n): " >>= bool (throwError OperationCancelled) (pure ())
+  when isDual' $
+    confirmOrCancel
+      [ "the graph is currently dualized",
+        "the operation you are attempting may be dangerous in that state"
+      ]
 
 -- | URLs already imported by the current command line, so that a URL
 -- (e.g. inside @at@ or repeated in a @;@ sequence) is fetched at most once
