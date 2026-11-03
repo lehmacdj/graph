@@ -428,7 +428,11 @@ Built 2026-10-22: favorite and worse put a child in a list node that the parent 
     - **T7, finding by date:** `%created(…)` and `%modified(…)` with ranges, local time (`Z` for UTC), app sort orders by both, times for nodes made in the app. Ideally dates are parsed from natural language like `~/src/wiki-lsp` (`Utils/DateTimeParsing.hs`, Duckling), with shared code; a copy with a note is fine until the projects converge.
     - **T9:** node-file graphs keep writing the date tree while they stay editable.
     - **T10:** the owner leans towards the survivor of `mg` taking the earlier creation time.
-    - Still open: T2 (removals as modifications), T3 (showing that the modification time differs from the creation time), T4/T5 (the creation-time field), T8.
+    - **T2:** removals count as modifications of both endpoints (not the label). The modification time is a stored column, raised by every applied action touching the node; snapshots and seeds carry it.
+    - **T3:** listings show the modification time, with a marker when it differs from the creation time (the node was not just created), replacing `[+N]`; not both times by default. The marker is open (owner likes `^`).
+    - **T4:** edges need no times of their own: the operation's clock is enough (owner). This replaces 4.4's edge creation times and the 2026-11-01 "copied edges keep their original creation time". The owner proposes a dedicated action that adds a time to a node, instead of an optional field on add actions, since only seeds and merges (and imports) need it. **T5:** a time later than its operation is clamped (guard accepted).
+    - **T8:** the `import-dates` node is removed completely, not moved. With the dedicated action, the import writes one time for every instant in the tree, not only the creation time.
+    - **T7:** exploring whether a Swift parser can share Duckling's rules, and whether a statically compiled Haskell library can be used from Swift on iOS (agent running 2026-11-02).
   - Open questions: what a node's time means (creation, creation plus touches, or also a modification time); whether `vi` touches; unknown times; the field's shape and whether set-data carries it; clamp or invalid; seeds re-adding every tag; one or two directives; an app sort by creation; keeping or dropping the converted tree.
 - **Types and extensions as edges:** modelling media types and file extensions as edges, so that one file can be reached under several (from 2.2).
 
