@@ -198,6 +198,8 @@ Problems both found in the existing spec: the 1 s rule is already broken by sing
 
 ## Encryption (designs ready, questions open)
 
+**Updated draft (2026-11-04):** [encryption-v2.md](storage-sync-drafts/encryption-v2.md), consistent with the decisions through 2026-11-04 (no re-seed or join; restore is the third step that makes a key; a lost key loses only blobs no device holds when a Mac keeps the full log; heads; kinds 5 to 8 assigned). Its Part 3 lays out where the design relies on deterministic names and bytes, for the owner's revisit. Nine open questions; none of the old seven was settled since 2026-10-29. It supersedes the combined design below.
+
 Decided 2026-10-24: encryption is in version 1 (6.3). Two independent designs: [encryption-fable.md](storage-sync-drafts/encryption-fable.md) and [encryption-opus.md](storage-sync-drafts/encryption-opus.md).
 
 **Where they agree:**
