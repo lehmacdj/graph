@@ -242,7 +242,7 @@ Each command is one transaction and one change: one operation, or a group when i
 
 **Purges inside a group.** A purge redacts actions in place and keeps every operation's identity, key 6 and action count, so the change keeps its parts and its boundaries. The rest of the change still applies whole. A later part's removal of a tag whose add was redacted records a harmless tombstone. Redacting every action of every part purges a whole change. The one gap is validity: an invalid part's redacted form can be valid, and then devices holding different forms disagree on whether the whole group applies (open question 7).
 
-**Taking a new identity on a full log.** A local imported graph that is copied re-numbers its 24 MB log: the device bytes change in every operation and in about 360,000 rows, a few seconds (oplog-fable 3.6). It is announced as a long write.
+**Taking a new identity on a full log.** A copied local graph re-numbers nothing (decided 2026-11-04), so this costs nothing; oplog-fable 3.6's estimate of re-encoding the 24 MB log (about 360,000 rows, a few seconds) applies only to the rejected option. (Corrected 2026-11-04.)
 
 **Retirement and pause.** A retirement's conditional write freezes the head at the last announced head, which is at a change end. `ge sync retire --force` leaves the device's unannounced changes in its database; a later rejoin re-numbers them, key 6 included. A paused device stops mid-cut only between segments; its unannounced segments are invisible until it resumes and announces.
 
