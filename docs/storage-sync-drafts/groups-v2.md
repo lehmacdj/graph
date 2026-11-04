@@ -89,7 +89,7 @@ A transaction holds the write lock for at most about a second, with one exceptio
 - applying another device's group, including groups that a union or a restore brings in;
 - replaying a group from the local log during a rebuild;
 - re-applying a kept group after an upgrade;
-- taking a new identity when many own operations must be re-numbered (a local graph renumbers its whole log).
+- taking a new identity when many own operations must be re-numbered (a synced graph with a large backlog not yet announced).
 
 Everything else that takes long is split: changes of one operation are applied in batches of about a second; received parts are stored in short transactions; snapshot loads and backfill insert in batches. The node-file import writes its graph in a directory that no other process opens until it is complete, so its long transaction blocks no one.
 
@@ -146,7 +146,7 @@ Nothing leaves `op` before it is announced (devices draft), so a group's parts n
 - The own operations in `op` above `uploaded_seq` have not been announced from this copy. Re-number them by position, in seq order, as seq 1, 2, … under the new device id, and rewrite key 6 of each part to its group's new first and last seq, so a change is never torn into one half under each id. Rewrite every reference to a tag or a data version one of them created, in their own encodings (removal lists, replaces lists) and in the local tables, and no other. Timestamps are unchanged. The new id's version vector entry is the number of re-numbered operations, and `next_seq` follows it.
 - Set the version vector entry of the old device id to `uploaded_seq`. It stands at the end of a change, since heads do.
 
-A local graph has announced nothing (`uploaded_seq` is 0), so it re-numbers its whole log. The seqs do not change, so key 6 does not either; only the device bytes do. For an imported graph this is a long transaction (see Local database).
+A local graph re-numbers nothing (decided 2026-11-04, copies of a local graph): the copy keeps the old device id's operations as shared history, sets the old id's version vector entry to the last seq it holds, and writes new operations under the new id from seq 1. Groups are untouched. (Corrected 2026-11-04 after the spec audit: an earlier version of this draft re-numbered the whole log, against the decision.)
 
 Rejoining after a retirement (D2, D5) is taking a new identity, so it follows the same rules.
 
