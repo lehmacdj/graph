@@ -2,7 +2,9 @@
 
 Draft, 2026-11-04. It answers the item "Types and extensions as edges" in the later batches of [the decision log](../storage-sync-decisions.md), which follows from decision 2.2: a data version carries only its hash and size, and "media type and extension will be modelled as edges in the graph later, so that one file can deliberately be reached under several types or extensions".
 
-The decisions this draft treats as requirements: labels are nodes (plain labels, semantic labels, the index `labels -K-> L`, system labels with fixed ids, the member label written `.`); node times are cached from operations, and adding an edge into a node counts as modifying it (T2); the node-file import writes its operations with the flag that says their clock counts for no node's times (2026-11-03); `@file-hashes` goes and an import reuses a node whose current data has the same hash (2026-11-04); `@import-urls` becomes `@import-urls/https/<domain>/<rest>`; `mg` is copy plus stub (3.3); conflicting data is a multi-value register (batch 2), resolved by `set ^v`; explicit adds always add, writes that only make sure a fact exists stay quiet.
+The decisions this draft treats as requirements: labels are nodes (plain labels, semantic labels, the index `labels -K-> L`, system labels with fixed ids, the member label written `.`); node times are cached from operations, and adding an edge into a node counts as modifying it (T2); the node-file import writes its operations with the flag that says their clock counts for no node's times (2026-11-03); `@file-hashes` goes and an import reuses a node whose current data has the same hash (2026-11-04); `@import-urls` becomes `@import-urls/https/<domain>/<rest>`; `mg` is copy plus stub (3.3); conflicting data is a multi-value register (batch 2), resolved by `sd ^v`; explicit adds always add, writes that only make sure a fact exists stay quiet.
+
+Reconciled 2026-11-04: the command that resolves a conflict was renamed `set-data` / `sd` on 2026-11-04 (conflicts answer X2), with `swap-data` / `swd` beside it. This draft said `set`; it now says `sd`, and counts `swd` among the commands that write no type. [groups-v2.md](groups-v2.md) (Importing) proposes that the import 2.6 describes be one change, written as an atomic group; typing it as question 4 (a) proposes adds about 2.3 MB to that group.
 
 ## 1. How it works today
 
@@ -96,7 +98,7 @@ Only programs that bring data in from outside detect a type, and they write it i
 - **Directory import** (`:i dir`): the type from the content as above; the extension from the file's name when it agrees with the type, else the usual one.
 - **Node-file import** (the migration): see 2.6.
 - **The app**, once it imports anything (share sheet, photo picker): the type from the item's `UTType` (its `preferredMIMEType`), the extension from the file name or `preferredFilenameExtension`.
-- **Not**: `vi`, `set`, `mg`, `split`, writing a label, a name or a description, and sync. These write no type. Readers never write (opening a graph never writes), so sniffing at read time never stores its answer.
+- **Not**: `vi`, `sd`, `swd`, `mg`, `split`, writing a label, a name or a description, and sync. These write no type. Readers never write (opening a graph never writes), so sniffing at read time never stores its answer.
 
 Detection writes are quiet "make sure" writes: if the node already has that type, nothing is written. An import that finds an existing node with the same data (the hash index) adds only the types and extensions the node lacks, so importing a file already in the graph under a new URL ending in `.jpeg` makes it reachable under `jpg` and `jpeg`. Typing by hand is an explicit add: `tag @mime-types/text/markdown @N` (the existing `tag` command creates the path if needed and adds the member edge); removing a type is `rm` of that edge.
 
@@ -118,7 +120,7 @@ What stored types buy, concretely: the app on an iPhone that holds no blobs can 
 ### 2.5 Concurrency, conflicts and rearranging commands
 
 - **Concurrent typing** is ordinary add-wins edges. Two devices adding different types give a node with both, which 2.4 handles; there is no type conflict. A removal of a type concurrent with an add of it keeps it.
-- **Data conflicts.** Types belong to the node, not to a data version (2.2 of the log). If one device sets a PNG and another a JPEG concurrently, each in an import that types it, the node ends with both versions and both types. `set ^v` resolves the data and leaves both types; the reader rule in 2.4 keeps display right when the content is local. `split` copies every edge, types included, so each new node may carry the other version's type too.
+- **Data conflicts.** Types belong to the node, not to a data version (2.2 of the log). If one device sets a PNG and another a JPEG concurrently, each in an import that types it, the node ends with both versions and both types. `sd ^v` resolves the data and leaves both types; the reader rule in 2.4 keeps display right when the content is local. `split` copies every edge, types included, so each new node may carry the other version's type too.
 - **`mg`.** The merged node's type edges move to the survivor like any other edge. With `--keep` and data on both sides, the discarded data's types stay on the survivor. Question 7 asks whether `mg` should instead leave them behind.
 - **`rmnf`** removes the membership edges with every other edge. Deleting a type node (`rmnf @mime-types/image/png`) only un-types files; the files stay.
 - **Stubs.** A stub left by `mg` loses its type edges with its other edges, so stubs never show up in type listings.
@@ -187,7 +189,7 @@ Policy, changeable at any time: which commands detect; which source wins; the us
 
 **Q8. Several types.** Background: 2.4. Example: a file typed `text/plain` and `text/markdown`. Options: (a) each program picks the first type it can show in its own preference order, ties by code point order; (b) a stored "preferred" mark (a further edge). Recommendation: (a); (b) can be added later as ordinary edges if wanted.
 
-**Q9. Editing data.** Background: `vi` and `set` replace data without knowing its type. Example: `vi` on a node typed `text/plain` saving Markdown. Options: (a) write no type; (b) re-sniff after the edit and add the new type, or replace the old one. (b) would undo a type set by hand, and replacing needs a rule for which types were detected. Recommendation: (a).
+**Q9. Editing data.** Background: `vi`, `sd` and `swd` replace data without knowing its type. Example: `vi` on a node typed `text/plain` saving Markdown. Options: (a) write no type; (b) re-sniff after the edit and add the new type, or replace the old one. (b) would undo a type set by hand, and replacing needs a rule for which types were detected. Recommendation: (a).
 
 **Q10. Detection on two platforms.** Background: `ge` sniffs with `file(1)`; the app would use `UTType` and ImageIO. They name a few types differently (`file` says `text/xml` where the old heuristic said `application/xml`). Options: (a) accept that one file imported on both may get two names for one type; (b) a shared alias table in `docs/storage-sync-vectors/` that both normalize through. Recommendation: (a) now, adding aliases if duplicates appear; the app imports nothing yet.
 
@@ -201,5 +203,5 @@ Policy, changeable at any time: which commands detect; which source wins; the us
 6. `si` displays any data as an image without checking.
 7. `Nodal/Model/SystemNodes.swift` still lacks `mime-types` and `file-extensions` and spells `system-node` (found before by the labels drafts; still true), and `SQLiteGraphRepository.systemEdges` copies the CLI's list by hand.
 8. Decision 2.2 says data "is always accessed with the generic `.data` extension" today. That holds for node files; on SQLite graphs a blob has no extension at all (`blobs/<aa>/<hash>`), and the app's "Copy data URL" hands out that path.
-9. Types live on the node and data versions don't carry them, so after a conflict between versions of different kinds, `set ^v` and `split` leave the other version's type in place. The conflict decisions don't mention it; 2.4's reader rule covers display, and listings by type may include the stale type.
+9. Types live on the node and data versions don't carry them, so after a conflict between versions of different kinds, `sd ^v` and `split` leave the other version's type in place. The conflict decisions don't mention it; 2.4's reader rule covers display, and listings by type may include the stale type.
 10. The spec's merge semantics still describe node data as last-writer-wins and a delete against a concurrent set-data as decided by last-writer-wins (`docs/storage-sync.md`, Merge semantics), against batch 2; known, noted for completeness, since type edges written with a set-data rely on the multi-value register for their data to survive.
