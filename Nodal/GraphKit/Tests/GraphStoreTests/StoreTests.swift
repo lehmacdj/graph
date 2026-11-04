@@ -866,13 +866,12 @@ extension GraphStore {
     }
 
     /// Whether a want is a client's (which the engine serves first) and
-    /// whether it is pinned, from the bits of `pinned`: a row without
-    /// reasons is a client's, as older writers recorded one.
+    /// whether it is pinned, from the bits of `pinned`.
     @Test func wantsReadTheirReasons() async throws {
         let store = try await makeDevices(1)[0]
         let cases: [(bits: Int, pinned: Bool, wanted: Bool)] = [
-            (0, false, true), (4, false, true), (1, true, false), (2, true, false),
-            (5, true, true), (6, true, true),
+            (4, false, true), (1, true, false), (2, true, false), (3, true, false),
+            (5, true, true), (6, true, true), (7, true, true),
         ]
         for (i, c) in cases.enumerated() {
             let hash = BlobHash(of: Data([UInt8(i)]))

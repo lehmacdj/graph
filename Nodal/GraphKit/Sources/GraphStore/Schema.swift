@@ -79,8 +79,9 @@ enum MetaKey {
     static let pinAll = "pin_all"
 }
 
-/// Why a `blob_want` row exists: bits of `blob_want.pinned`. Removing a
-/// reason deletes the row only when no other bit is left.
+/// Why a `blob_want` row exists: bits of `blob_want.pinned`, at least one
+/// of which every row has. Removing a reason deletes the row only when no
+/// other bit is left.
 enum PinReason {
     /// The device pinned this blob.
     static let single: Int64 = 1
@@ -89,8 +90,7 @@ enum PinReason {
     /// The reasons that keep a blob downloaded for offline use.
     static let pins: Int64 = 3
     /// A client asked for the blob (and may be waiting for it); the engine
-    /// clears it when the blob is stored. A row without pin reasons is a
-    /// client's too (older writers recorded one as 0).
+    /// clears it when the blob is stored.
     static let wanted: Int64 = 4
 }
 
