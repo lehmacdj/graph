@@ -1869,6 +1869,35 @@ runCommand' open = \case
         let file = legacyNodeDataFile path n
         changingGraphFileOutside writes file (invokeEditor [file])
       SQLiteStore g -> editingCopyOfData g n
+  SetData source -> do
+    nid <- currentLocation
+    case source of
+      NoData -> editing do
+        _ <- subsumeUserError @Missing (getNodeSem @Text nid)
+        deleteRawData nid
+      DataOfNode p0 -> do
+        p <- expandDirectives p0
+        editing do
+          _ <- subsumeUserError @Missing (getNodeSem @Text nid)
+          other <-
+            the' (singleErr "set-data") =<< Paths.queryTargets nid p
+          -- the size, not the data, which may not be on this device
+          size <- getRawDataSize other
+          when (isNothing size) . throwError . OtherError $
+            "set-data: "
+              ++ tshow other
+              -- the path too, unless it is that id
+              ++ (if tshow p0 == tshow other then "" else " (" ++ tshow p0 ++ ")")
+              ++ " has no data to copy\n"
+              ++ "to remove the current node's data, write set-data ^deleted"
+          when (other /= nid) (copyRawData other nid)
+  SwapData p0 -> do
+    p <- expandDirectives p0
+    nid <- currentLocation
+    editing do
+      _ <- subsumeUserError @Missing (getNodeSem @Text nid)
+      other <- the' (singleErr "swap-data") =<< Paths.queryTargets nid p
+      when (other /= nid) (swapRawData nid other)
   Back n -> do
     history <- get @History
     let (_, history') = backInTime n history

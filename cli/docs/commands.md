@@ -71,7 +71,7 @@ not undone (section 6).
 | `mg [--keep] p1 [--keep] p2 …` | each at least one node; a `--keep` one exactly one | `\|` | merges every node they reach (2.5) |
 | `%targets(p)` in any path | `p`, a query of its own | `\|`, whatever surrounds it, unless an `%override({plus = …}, …)` is written inside `p` | the nodes `p` reaches, as a union (2.6) |
 
-`dd l` (`dedup`) and `text l …` (`mkt`) take a label, not a path, and `desc …` (`describe`) takes free text. The other commands (`nid`, `d`, `back n`, `vi`, `si` (`show-image`), `fsck`, `fix [--dry-run] [@id …]` (whole node ids, not paths), `:i dir` (`:import`), `:d` (`:debug`)) take no path.
+`sd p` (`set-data`) and `swd p` (`swap-data`) take a path that must reach one node, and `sd ^deleted` takes none. `dd l` (`dedup`) and `text l …` (`mkt`) take a label, not a path, and `desc …` (`describe`) takes free text. The other commands (`nid`, `d`, `back n`, `vi`, `si` (`show-image`), `fsck`, `fix [--dry-run] [@id …]` (whole node ids, not paths), `:i dir` (`:import`), `:d` (`:debug`)) take no path.
 
 `vi` edits the current node's data with the editor that `$VISUAL`, or
 `$EDITOR`, names (`vim` when neither is set), as Ctrl-G at the prompt
@@ -80,6 +80,8 @@ quotes (`EDITOR="code --wait"`). An editor that cannot be started, or that
 fails, is reported with its exit status (`editor-failed`), and what it
 saved to the data before that stays. `vi` at a current node whose file
 is gone is refused, as `cd` and `text` are, and starts no editor.
+
+`sd p` (`set-data`) sets the current node's data to the data of the one node that `p` reaches, and refuses a node without data, so that a mistyped path cannot remove data. `sd ^deleted` removes the current node's data; `^` names a version of the data rather than a node, and `^deleted` is the only one so far. `swd p` (`swap-data`) exchanges the current node's data with that of the one node `p` reaches; either may have none. Neither reads the data on a SQLite graph (it refers to the blob by its hash), so they work on data that is not on the device, and there setting the data a node already has writes nothing. To change another node's data, use `at`: `at p sd q`.
 
 `:i dir` imports the directory `dir` of the file system under the
 origin, and moves there (`dir` is relative to the working directory, and

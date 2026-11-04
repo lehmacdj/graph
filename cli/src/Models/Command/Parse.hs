@@ -75,6 +75,9 @@ commandPaths = \case
   Check -> []
   Fix _ _ -> []
   Edit -> []
+  SetData (DataOfNode p) -> [p]
+  SetData NoData -> []
+  SwapData p -> [p]
   Back _ -> []
 
 pChangeNode :: Parser Command
@@ -236,6 +239,26 @@ pAlias = Alias <$> pDestinationParents <*> path <*> path
 pEdit :: Parser Command
 pEdit = pure Edit
 
+-- | @set-data p@ or @set-data ^deleted@. A @^@ names a version of the data
+-- rather than a node (no path contains one); @^deleted@ is the only one so
+-- far.
+pSetData :: Parser Command
+pSetData = SetData <$> (version <|> DataOfNode <$> path)
+  where
+    version = do
+      offset <- getOffset
+      _ <- char '^'
+      optional ident >>= \case
+        Just "deleted" -> pure NoData
+        _ ->
+          (parseError . FancyError offset . singletonSet . ErrorFail)
+            ( "set-data takes ^deleted, which removes the data; naming a"
+                <> " version of the data with ^ isn't supported yet"
+            )
+
+pSwapData :: Parser Command
+pSwapData = SwapData <$> path
+
 pBack :: Parser Command
 pBack = Back <$> number
 
@@ -290,6 +313,8 @@ commandSyntaxes =
     (["cp"], pCopy),
     (["alias", "clone", "cl"], pAlias),
     (["vi"], pEdit),
+    (["set-data", "sd"], pSetData),
+    (["swap-data", "swd"], pSwapData),
     (["back"], pBack)
   ]
 
@@ -454,6 +479,15 @@ test_parseCommand =
       parseFails "fix 000000000001.txt",
       parseFails "fix @000000000001 --dry-run",
       "mk a" `parsesTo` Make Nothing (Literal "a"),
+      "sd a/b" `parsesTo` SetData (DataOfNode (Literal "a" :/ Literal "b")),
+      "set-data @" `parsesTo` SetData (DataOfNode One),
+      "sd ^deleted" `parsesTo` SetData NoData,
+      "sd ^deleted; vi" `parsesTo` Seq (twoElemList (SetData NoData) Edit []),
+      "sd ^3fa2c1" `failsWith` "naming a version of the data",
+      "sd ^deletedx" `failsWith` "naming a version of the data",
+      "swd a" `parsesTo` SwapData (Literal "a"),
+      "swap-data a" `parsesTo` SwapData (Literal "a"),
+      parseFails "swd ^deleted",
       "mk --allow-orphans a" `failsWith` "no --allow-orphans any more",
       "mk --max-repairs 2 x/c & d"
         `parsesTo` Make

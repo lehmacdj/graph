@@ -125,6 +125,17 @@ spec_runGraphEditingTransactionally = do
       runOnDisk dir (listNodes @Text) `shouldReturn` setFromList [nilNID, n1]
       _ <- runOnDisk dir $ touchNode @Text n2 >> copyRawData n1 n2
       runOnDisk dir (getRawData n2) `shouldReturn` Just "data"
+  it "swaps data only between nodes that are there, as every store does" do
+    withEmptyTempGraph \dir -> do
+      _ <- runOnDisk dir do
+        touchNode @Text n1
+        writeRawData n1 "data"
+      _ <- runOnDisk dir $ swapRawData n1 n2
+      runOnDisk dir (getRawData n1) `shouldReturn` Just "data"
+      doesFileExist (legacyNodeDataFile dir n2) `shouldReturn` False
+      _ <- runOnDisk dir $ touchNode @Text n2 >> swapRawData n1 n2
+      runOnDisk dir ((,) <$> getRawData n1 <*> getRawData n2)
+        `shouldReturn` (Nothing, Just "data")
   it "deletes a node's data with the node" do
     withEmptyTempGraph \dir -> do
       _ <- runOnDisk dir do

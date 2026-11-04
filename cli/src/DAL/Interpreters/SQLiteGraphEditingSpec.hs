@@ -103,6 +103,8 @@ data Step
     DeleteData Int
   | -- | from a node to another, which need not be there
     Copy Int Int
+  | -- | between two nodes, which need not be there
+    Swap Int Int
   | Read Int
   | -- | of a node's edges in a direction, with a label if one is given
     ReadEdges Int Direction (Maybe Text)
@@ -123,6 +125,7 @@ genStep =
       (2, Write <$> nodeNumber <*> elements ["", "x", "hello", "\0\255"]),
       (1, DeleteData <$> nodeNumber),
       (2, Copy <$> nodeNumber <*> nodeNumber),
+      (2, Swap <$> nodeNumber <*> nodeNumber),
       (2, Read <$> nodeNumber),
       (3, ReadEdges <$> nodeNumber <*> elements [Out, In] <*> maybeOf label),
       (1, ReadSize <$> nodeNumber)
@@ -142,6 +145,7 @@ runStep = \case
   Write n d -> ifThere n (writeRawData (smallNID n) d) $> []
   DeleteData n -> ifThere n (deleteRawData (smallNID n)) $> []
   Copy a b -> copyRawData (smallNID a) (smallNID b) $> []
+  Swap a b -> swapRawData (smallNID a) (smallNID b) $> []
   Read n -> pure . SeenNode <$> getNodeMetadata @Text (smallNID n)
   ReadEdges n direction label ->
     pure . SeenNode <$> getNodeEdges @Text (smallNID n) direction label

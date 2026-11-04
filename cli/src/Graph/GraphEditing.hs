@@ -40,7 +40,8 @@ deletingDataWithNodes = interpose @GraphMetadataEditing \_ -> \case
   DeleteEdge e -> deleteEdge e
   ListNodes -> listNodes @Text
 
--- | Copy data only to a node that is there ('CopyRawData'), for a store of
+-- | Copy data only to a node that is there ('CopyRawData'), and swap it only
+-- between nodes that are there ('SwapRawData'), for a store of
 -- data that doesn't know which nodes are (the files of nodes' data)
 copyingDataToNodesThatAreThere ::
   (Members GraphEditing r) =>
@@ -49,6 +50,9 @@ copyingDataToNodesThatAreThere ::
 copyingDataToNodesThatAreThere = interpose @GraphDataEditing \_ -> \case
   CopyRawData source target ->
     whenM (isJust <$> getNodeMetadata @Text target) (copyRawData source target)
+  SwapRawData a b -> do
+    let there n = isJust <$> getNodeMetadata @Text n
+    whenM ((&&) <$> there a <*> there b) (swapRawData a b)
   GetRawData nid -> getRawData nid
   WriteRawData nid d -> writeRawData nid d
   WriteHashedData nid digest d -> writeHashedData nid digest d

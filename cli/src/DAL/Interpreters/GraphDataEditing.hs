@@ -30,6 +30,14 @@ runGraphDataEditing = interpret \_ -> \case
     readNodeData source legacyDataExtension >>= \case
       Just d -> writeNodeData target legacyDataExtension d
       Nothing -> deleteNodeData target legacyDataExtension
+  SwapRawData a b -> do
+    da <- readNodeData a legacyDataExtension
+    db <- readNodeData b legacyDataExtension
+    let setData n = \case
+          Just d -> writeNodeData n legacyDataExtension d
+          Nothing -> deleteNodeData n legacyDataExtension
+    setData a db
+    setData b da
   EditingDataOutside _ -> pure ()
   PendingDataChanges -> pure mempty
 
@@ -60,6 +68,11 @@ runGraphDataEditingTransactionally action = do
                 GetRawDataSize nid -> fmap length <$> current nid
                 CopyRawData source target ->
                   current source >>= modify @(Map NID (Maybe ByteString)) . insertMap target
+                SwapRawData a b -> do
+                  da <- current a
+                  db <- current b
+                  modify @(Map NID (Maybe ByteString)) $
+                    insertMap a db . insertMap b da
                 WriteRawData nid d ->
                   modify @(Map NID (Maybe ByteString)) $ insertMap nid (Just d)
                 WriteHashedData nid _ d ->

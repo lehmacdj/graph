@@ -67,6 +67,11 @@ data Command
     Alias DestinationParents ParsedPath ParsedPath
   | -- | vi
     Edit
+  | -- | sd, set-data: set the current node's data
+    SetData DataSource
+  | -- | swd, swap-data: exchange the current node's data with that of the
+    -- single node the path reaches
+    SwapData ParsedPath
   | -- | back: Go back in history by a certain number of steps. Greater number
     -- than amount of history goes maximum amount backwards. Negative number
     -- attempts to go forward in history if there is any recorded.
@@ -84,6 +89,15 @@ data Command
 -- many walks the command may make of its path. Without it the limit is
 -- 'Models.PathPattern.Residuate.defaultMaxRepairs'.
 type MaxRepairs = Maybe RepairsLimit
+
+-- | What @set-data@ sets the current node's data to
+data DataSource
+  = -- | @set-data p@: the data of the single node that the path reaches,
+    -- which must have data
+    DataOfNode ParsedPath
+  | -- | @set-data ^deleted@: none
+    NoData
+  deriving (Eq, Show, Ord, Generic)
 
 -- | An argument of @mg@: a path that must reach at least one node; every
 -- node it reaches is merged. A 'Kept' path must reach a single node, which

@@ -69,6 +69,12 @@ runGraphEditingSQLite g access action = do
               CopyRawData source target ->
                 db . whenM (Store.nodeExists tx target) $
                   Store.storedData tx source >>= Store.setStoredData tx target
+              SwapRawData a b ->
+                db . whenM ((&&) <$> Store.nodeExists tx a <*> Store.nodeExists tx b) $ do
+                  da <- Store.storedData tx a
+                  db' <- Store.storedData tx b
+                  Store.setStoredData tx a db'
+                  Store.setStoredData tx b da
               -- vi edits a copy of the data, which it then sets
               -- through this effect
               EditingDataOutside _ -> pure ()

@@ -32,6 +32,10 @@ data GraphDataEditing :: Effect where
   -- none), without reading it where the store refers to it (by its hash, in
   -- a SQLite graph). A node that isn't there gets nothing, in every store.
   CopyRawData :: NID -> NID -> GraphDataEditing m ()
+  -- | Exchange the data of two nodes (either may have none), without
+  -- reading it where the store refers to it by its hash. Unless both nodes
+  -- are there it does nothing, in every store.
+  SwapRawData :: NID -> NID -> GraphDataEditing m ()
   -- | The data of the node is about to be changed by something that doesn't
   -- go through this effect: the editor of @vi@, which works on the file.
   -- Nothing is written for it, but it counts among the 'PendingDataChanges',
@@ -69,5 +73,13 @@ runInMemoryGraphDataEditing = interpret \_ -> \case
   CopyRawData source target -> do
     d <- gets @(Graph t (Maybe ByteString)) $ view (at source . _Just . #augmentation)
     modify @(Graph t (Maybe ByteString)) $ at target . _Just . #augmentation .~ d
+  SwapRawData a b -> do
+    let dataOf n = preview (at n . _Just . #augmentation)
+    g <- get @(Graph t (Maybe ByteString))
+    for_ ((,) <$> dataOf a g <*> dataOf b g) \(da, db) ->
+      put @(Graph t (Maybe ByteString)) $
+        g
+          & at a . _Just . #augmentation .~ db
+          & at b . _Just . #augmentation .~ da
   EditingDataOutside _ -> pure ()
   PendingDataChanges -> pure mempty
