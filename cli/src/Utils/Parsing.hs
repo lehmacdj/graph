@@ -15,8 +15,10 @@ import Text.Megaparsec.Char.Lexer qualified as L
 import Utils.Parsing.Common as X
 import Utils.Testing
 
+-- | Space between tokens. A newline is not: in a command line it ends a
+-- command, like @;@ ('Models.Command.Parse.pCommand').
 s :: Parser ()
-s = L.space space1 empty empty
+s = L.space hspace1 empty empty
 
 whitespace :: Parser ()
 whitespace = s

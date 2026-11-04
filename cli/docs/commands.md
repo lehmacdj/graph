@@ -91,11 +91,18 @@ and fails, saying why with what the system said
 (`unreadable-directory`); the parts of it that can't be read are
 skipped, and a warning names each with why (`unreadable-files`).
 
-Commands can be sequenced with `;` and grouped with `{ … }`, with one
-exception: `text`, `desc` and `:i` take the rest of the line, as the
-text or the directory, so a `;` or a `}` after them is part of it.
-`desc hello; nid` describes the node as "hello; nid" and runs no
-`nid`, and none of the three can stand inside braces or before a `;`:
+Commands can be sequenced with `;` or a line break and grouped with
+`{ … }`. A line break ends a command like `;` does, so the input given
+to `ge -e` can hold one command per line. Blank lines and indentation
+are ignored, including before a `}` and after a `{` or a `;`, but a `;`
+still needs a command after it (`nid;` and `{nid; }` are errors). A
+line break can't stand inside a command: `at a` and its command, or a
+path such as `(a & b)`, are on one line. The exception to sequencing is
+`text`, `desc` and `:i`: they take the rest of the line, as the text or
+the directory, so a `;` or a `}` after them is part of it.
+`desc hello; nid` describes the node as "hello; nid" and runs no `nid`
+(on a line of its own after it, a `nid` runs), and none of the three can
+stand inside braces or before a `;`:
 
 ```ge
 graph: 0 -a-> 1
@@ -110,7 +117,7 @@ $ at a {desc foo}
 1 | at a {desc foo}
   |                ^
 unexpected end of input
-expecting "++", '&', '+', '/', ';', '|', or '}'
+expecting "++", '&', '+', '/', ';', '|', '}', or end of line
 ```
 
 TAB completion reads the path before the cursor too. It offers nothing
@@ -2024,7 +2031,7 @@ $ ls --max-repairs 1 x
 1 | ls --max-repairs 1 x
   |                  ^
 unexpected '1'
-expecting "++", '&', '+', '/', ';', '|', or end of input
+expecting "++", '&', '+', '/', ';', '|', end of input, or end of line
 ```
 
 ### 5.3 `%override({plus = …}, p)`
@@ -2113,7 +2120,7 @@ option -e: <interactive>:1:6:
 1 | ls a b
   |      ^
 unexpected 'b'
-expecting "++", '&', '+', '/', ';', '|', or end of input
+expecting "++", '&', '+', '/', ';', '|', end of input, or end of line
 Usage: ge <graph directory> [-e|--expression <command>] [--new] [--dry-run]
   Manipulate information graphs.
 [exit code 1]

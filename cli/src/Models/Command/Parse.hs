@@ -18,7 +18,7 @@ import Models.Path.Parse
 import Models.Path.ParsedPath
 import MyPrelude hiding (some, try)
 import Text.Megaparsec (try)
-import Text.Megaparsec.Char (char)
+import Text.Megaparsec.Char (char, eol)
 import Utils.Base62 (isBase62Char)
 import Utils.Parsing
 import Utils.Testing
@@ -148,10 +148,15 @@ pTag :: Parser Command
 pTag = Tag <$> pMaxRepairs "tag" <*> path <*> path
 
 pText :: Parser Command
-pText = Text <$> pTransition <*> (pack <$> some anySingle)
+pText = Text <$> pTransition <*> restOfLine
 
 pDescribe :: Parser Command
-pDescribe = Describe . pack <$> some anySingle
+pDescribe = Describe <$> restOfLine
+
+-- | The rest of the line, @;@ and @}@ included: what @text@, @desc@ and
+-- @:i@ take.
+restOfLine :: Parser Text
+restOfLine = takeWhile1P Nothing (`notElem` ['\n', '\r']) <?> "text"
 
 -- | @--dry-run@ before the path of @rm@ or @rmnf@: list what would be
 -- deleted and delete nothing.
@@ -181,7 +186,7 @@ pShowImage :: Parser Command
 pShowImage = pure ShowImage
 
 pImport :: Parser Command
-pImport = Import <$> some anySingle
+pImport = Import . unpack <$> restOfLine
 
 pCheck :: Parser Command
 pCheck = pure Check
@@ -302,29 +307,52 @@ pCommandTerm =
   choice [try (commandFrom names *> rest) | (names, rest) <- commandSyntaxes]
     <|> try (braces pCommand)
 
--- | One command, or several separated by @;@. A command that can't be
--- parsed is reported where it is: after a @;@ nothing goes back to read the
--- line as only the commands before it.
+-- | One command, or several separated by @;@ or by newlines. Blank lines
+-- are ignored, including at the start and end and inside braces, but
+-- every @;@ must be followed by a command. A command that can't be parsed
+-- is reported where it is: after a separator nothing goes back to read the
+-- input as only the commands before it.
 pCommand :: Parser Command
 pCommand =
-  (pCommandTerm `sepBy1` symbol ";") <&> \case
+  (s *> newlines *> terms) <&> \case
     [c] -> c
     c1 : c2 : cs -> Seq (twoElemList c1 c2 cs)
-    [] -> error "pCommand: sepBy1 gave no command"
+    [] -> error "pCommand: terms gave no command"
+  where
+    terms = (:) <$> pCommandTerm <*> moreTerms
+    moreTerms =
+      (symbol ";" *> newlines *> terms)
+        <|> (some lineBreak *> (ended $> [] <|> terms))
+        <|> pure []
+    ended = lookAhead (eof <|> void (char '}'))
+
+-- | A line break and the space after it.
+lineBreak :: Parser ()
+lineBreak = void eol *> s
+
+-- | Blank lines where a command is to come. Hidden, so that an error in
+-- the command doesn't say a line break was expected.
+newlines :: Parser ()
+newlines = hidden (skipMany lineBreak)
+
+-- | What separates two commands: a @;@ or a line break, either one followed
+-- by any number of blank lines.
+separator :: Parser ()
+separator = (void (symbol ";") <|> lineBreak) *> newlines
 
 -- | Whether a command can begin where this text ends: the text is empty,
--- or it ends in a @;@ or @{@ that the whole commands before it allow, or
--- in an @at@ and its path, as the command parser reads them (spaces
--- aside).
+-- or it ends in a @;@, line break or @{@ that the whole commands before it
+-- allow, or in an @at@ and its path, as the command parser reads them
+-- (spaces aside).
 startsCommand :: Text -> Bool
 startsCommand =
-  isRight . runParser (s *> before) "<completion>"
+  isRight . runParser (s *> newlines *> before) "<completion>"
   where
     before :: Parser ()
     before =
       eof
-        <|> try (pCommandTerm *> symbol ";" *> before)
-        <|> try (symbol "{" *> before)
+        <|> try (pCommandTerm *> separator *> before)
+        <|> try (symbol "{" *> newlines *> before)
         <|> try (command "at" *> path *> before)
 
 -- | Parse a whole command line; trailing input is an error rather than
@@ -357,6 +385,12 @@ test_startsCommand =
       doesNotStart "mk a; ls ",
       doesNotStart "ls %override({",
       doesNotStart "ls \"a; ",
+      starts "nid\n",
+      starts "nid\n\n  ",
+      starts "{\n",
+      starts "\n",
+      doesNotStart "nid;\n;",
+      doesNotStart "desc a\nls ",
       -- the text of these is the rest of the line, ; and all
       doesNotStart "desc a; ",
       doesNotStart "text a; "
@@ -592,7 +626,33 @@ test_parseCommand =
       "{nid; back}" `failsWith` "<interactive>:1:11:",
       "cd a;" `failsWith` "<interactive>:1:6:",
       -- and one after a whole line is still an error there
-      "nid; rm a b" `failsWith` "<interactive>:1:11:"
+      "nid; rm a b" `failsWith` "<interactive>:1:11:",
+      -- a line break separates commands like ;
+      "nid\nsi" `parsesTo` Seq (twoElemList NodeId ShowImage []),
+      "nid\r\nsi" `parsesTo` Seq (twoElemList NodeId ShowImage []),
+      "mk a\nsi"
+        `parsesTo` Seq (twoElemList (Make Nothing (Literal "a")) ShowImage []),
+      -- blank lines, indentation and line breaks around a whole input or
+      -- inside braces are ignored
+      "\n  nid\n\n  si  \n\n"
+        `parsesTo` Seq (twoElemList NodeId ShowImage []),
+      "at * {\n  nid\n  si\n}"
+        `parsesTo` At Wild (Seq (twoElemList NodeId ShowImage [])),
+      "{nid}\nsi" `parsesTo` Seq (twoElemList NodeId ShowImage []),
+      "nid;\n\nsi" `parsesTo` Seq (twoElemList NodeId ShowImage []),
+      -- a ; still needs a command after it
+      parseFails "nid;\n",
+      parseFails "{nid;\n}",
+      -- a line break can't stand inside a command
+      parseFails "at *\nnid",
+      parseFails "tag a\nb",
+      parseFails "ls (a &\nb)",
+      -- the rest of the line is the text, not the rest of the input
+      "desc hello; nid\nsi"
+        `parsesTo` Seq (twoElemList (Describe "hello; nid") ShowImage []),
+      "text t a}\nnid"
+        `parsesTo` Seq (twoElemList (Text "t" "a}") NodeId []),
+      "nid\nmk a\nls (" `failsWith` "<interactive>:3:5:"
     ]
   where
     directive = Directive testRange

@@ -60,8 +60,11 @@ listed from the one that binds tightest to the loosest.
 The three union operators have the lowest precedence. A chain of one of
 them associates to the left; two different ones cannot be mixed without
 parentheses (`a + b | c` is a parse error, 3.3; write `(a + b) | c`).
-Whitespace is allowed around every operator and inside `!{…}`; two paths
-side by side (`ls a b`) are a parse error. So `~a/b & c | d` is
+Whitespace (spaces and tabs, not line breaks: a line break ends a
+command, [commands.md](commands.md#1-which-commands-take-paths)) is allowed around every
+operator and inside `!{…}`; two paths side by side (`ls a b`) are a
+parse error. The `[path|…|]` quasi-quoter in the Haskell code joins its
+lines into one. So `~a/b & c | d` is
 `((~a)/b & c) | d`: reversal binds to the step, `/` before `&`, `&`
 before the union.
 
@@ -127,15 +130,15 @@ $ ls regex:"["
 1 | ls regex:"["
   |         ^
 unexpected ':'
-expecting "++", '&', '+', '/', ';', '|', alphanumeric character, or end of
-    input
+expecting "++", '&', '+', '/', ';', '|', alphanumeric character, end of
+    input, or end of line
 $ ls @abcdefghijklm
 <interactive>:1:5:
   |
 1 | ls @abcdefghijklm
   |     ^
 unexpected 'a'
-expecting "++", '&', '+', '/', ';', '|', or end of input
+expecting "++", '&', '+', '/', ';', '|', end of input, or end of line
 ```
 
 ```ge

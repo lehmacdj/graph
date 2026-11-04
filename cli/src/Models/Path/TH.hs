@@ -17,12 +17,16 @@ path =
       quoteDec = const $ fail "path quasi-quoter only supports expressions"
     }
 
+-- | A path is one line (a line break in a command line ends the command),
+-- so the lines of a quasi-quoted path are joined, with a space for each
+-- line break.
 pathExp :: String -> Q Exp
-pathExp s = case parsePath (pack s) of
+pathExp s = case parsePath (pack (map unbreak s)) of
   Left err ->
     fail $ "Parse error in path quasi-quoter: " ++ errorBundlePretty err
   Right result -> handleDirectivesQ rejectPlus interpretSplice result
   where
+    unbreak c = if c `elem` ['\n', '\r'] then ' ' else c
     -- which union @+@ means depends on the command, and a quasiquoted path
     -- has none, so it must say which one it means
     rejectPlus =
