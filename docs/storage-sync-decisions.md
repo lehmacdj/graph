@@ -166,6 +166,8 @@ Independent of 2 to 4.
 
 ## Atomic groups (designs ready, questions open)
 
+**Updated draft (2026-11-04):** [groups-v2.md](storage-sync-drafts/groups-v2.md), consistent with the decisions through 2026-11-04. Heads (D1) make stranded groups and the "end of the last change uploaded whole" boundary moot (old question 6); seeds and joins are gone, and the import is the one large writer. Seven open questions; old questions 2, 4, 5 and 8 remain in updated form, 3 and 7 are reshaped. It supersedes the combined proposal below.
+
 Two independent designs: [groups-fable.md](storage-sync-drafts/groups-fable.md) and [groups-opus.md](storage-sync-drafts/groups-opus.md).
 
 **Where they agree:**
