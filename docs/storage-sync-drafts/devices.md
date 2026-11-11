@@ -10,6 +10,7 @@ Design for batch 5 of `docs/storage-sync-decisions.md`. Sections 2 to 8 are writ
 - **Section 6, retiring the device itself, and question 5:** `ge sync remove` is gone. Leaving for good is `ge sync retire [--force]`; `--force` leaves without uploading and keeps the pending changes in this database for a later `rejoin` (D5). Stopping for a while is `ge sync pause` / `ge sync resume`, which keep the device's id and membership. Section 8's command list and the status lines gain `pause`, `resume` and "paused since <date>".
 - **Section 6, segments above a retired head, and question 8:** D8 decided on a later compaction cleanup; [compaction-v2.md](compaction-v2.md) question 1 asks to revisit it.
 - **Sections 1, 4 and 9, re-seeding and joins:** re-seeding and the join of a re-seeded remote are gone (the operation-log decisions of 2026-11-02 to 2026-11-04). A lost remote is restored with `ge sync restore`, and merging graphs is a union of logs. Devices that keep the full log keep their operations in `op` after announcing them, so section 4's "deletes the uploaded operations from `op`" applies only to devices that do not.
+- **Section 5, the macOS name:** it is the hostname, not the computer name (owner, 2026-11-10).
 - **Section 5 and question 9:** D9 labels the own device with its name followed by `(this device)`. Question 6 is answered by D6 (user-set names on iOS, the entitlement if granted).
 - **Section 12:** questions 1 to 9 are answered by D1 to D9.
 

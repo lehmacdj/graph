@@ -359,7 +359,7 @@ No new measurements were made for this draft.
 | 9 | Compacting undecodable operations (6.6) | Still open (6.6 is tentative), sharpened by the redaction rule: question 7 |
 | 10 | Delete rights and a second copy | **Moot**: backups are `ge log export` or a copy of the remote, Macs keep the full log, and `ge sync restore` repairs a remote (2026-11-02 to 2026-11-04). Delete rights remain needed and are no longer the only risk to the history |
 | 11 | Re-encrypting old segments after a rotation | Still open, tied to encryption question 1: question 10. Encryption question 2 (c) would also change the deletion rule (Part 1) |
-| 12 | The largest segment a reader must accept | **Folded** into groups question 7: the bound is the operation limit plus 1 KiB, whichever limit that question picks |
+| 12 | The largest segment a reader must accept | **Folded** into groups-v2 question 1 (the old groups question 7): the bound is the operation limit plus 1 KiB, whichever limit that question picks |
 | 13 | Rollout of the reader side first | Still open, small: question 11 |
 
 ## Part 7: open questions for the owner
