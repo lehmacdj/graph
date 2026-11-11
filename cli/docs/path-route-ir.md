@@ -1007,6 +1007,24 @@ expanded path is then checked (`checkPath`).
   fails, its error ends with a note naming the empty `%targets(…)` and
   its position. Many targets before a conjunction multiply like the
   sides of any `|` (`test/golden/ge/directives/targets-many.golden`).
+- `%all(p)` is expanded before every other directive, by a pass over
+  the path as typed (`Graph.PathPattern.AllOf`, `expandAllOf`), since
+  what it becomes depends on the walk before it and not only on where
+  the command runs. The pass keeps with each part the walk so far, as
+  a path. At a `%all(p)` it queries that walk for its ends and `p` from
+  each end for its concrete routes, and writes a `++` over the ends of
+  `@N/(r1 & r2 & …)`; at the start of a path there is no walk, and it
+  writes the fork of the routes. So that the walk so far is one walk,
+  it writes what follows a fork after each conjunct (and what follows a
+  union with a fork in a side after each side) where a `%all` follows,
+  under the conditions of left distribution
+  ([path-language.md](path-language.md#47-left-distribution-holds-without-joins-and-)),
+  and refuses the path otherwise (`AllAfterFork`). A path without
+  `%all` is returned as it is. The rewritten path takes the place of
+  the path as typed for everything after it (`expandTyped`): the places
+  of `+` unions and `%targets(…)`, and the `use:` lines, are those of
+  the rewritten path. Directives in the walk before a `%all` are
+  expanded once to query it and again with the whole path.
 - A URL imports the resource and becomes its `@N`, at most once per
   command line for each distinct URL.
 - `%{…}` splices only work in the path quasiquoter. A command line
@@ -1611,6 +1629,8 @@ path `p` and the target `T` (a `Construction`): it estimates the size of
 - `Graph.PathPattern.Execution`: the command policy on top of all of
   these (what a query appends, which edge a command selects, `mk` and
   `tag`).
+- `Graph.PathPattern.AllOf`: expands `%all(…)`, over what the command
+  gives it to query the graph with.
 - `Graph.Command`: expands directives, lowers `+`, runs the check and
   prints its error or warnings.
 - `Models.LegacyPartialPath`: the parser for TAB completion. It is not

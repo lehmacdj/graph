@@ -23,7 +23,7 @@ g> g> g> g> g> <interactive>:1:5:
 1 | rm (
   |     ^
 unexpected end of input
-expecting "!{", "%history(", "%last", "%never", "%override(", "%targets(", "%{", "http://", "https://", '#', '(', '*', '@', '~', <transition>, @<nid>, or regex:"<regex>"
+expecting "!{", "%all(", "%history(", "%last", "%never", "%override(", "%targets(", "%{", "http://", "https://", '#', '(', '*', '@', '~', <transition>, @<nid>, or regex:"<regex>"
 
 g> g> g> g> g> g> g> g> g> g> Goodbye!
 ==========stderr==========

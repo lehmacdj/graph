@@ -91,6 +91,7 @@ library
       Graph.Import.ByteString
       Graph.Import.FileSystem
       Graph.NodeLocated
+      Graph.PathPattern.AllOf
       Graph.PathPattern.Execution
       Graph.PathPattern.ExecutionSpec
       Graph.PathPattern.Resolve

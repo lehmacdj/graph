@@ -1,0 +1,61 @@
+==========graph==========
+0 -g-> 1
+1 -m-> 2
+2 -x-> 3
+2 -y-> 4
+0 -h-> 5
+5 -m-> 6
+6 -z-> 7
+0 -t-> 9
+0 -u-> 10
+==========input==========
+tag g/m/%all(*) t
+ls g/m/*/""
+tag (g & h)/m/%all(*) u
+ls (g | h)/m/*/""
+ls %all(g/m/*)/""
+ls g/m/%all(*)
+mk g/m/%all(*)/k
+ls g/m/*/k
+==========stdout==========
+g> g> [0mg/m/x/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
+[0mg/m/y/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
+g> g> [0mg/m/x/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
+[0mg/m/x/[0;1m""[0m[0m [0;34m@00000000000A[0m [0m[0m[0;33mnow[0m
+[0mg/m/y/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
+[0mg/m/y/[0;1m""[0m[0m [0;34m@00000000000A[0m [0m[0m[0;33mnow[0m
+[0mh/m/z/[0;1m""[0m[0m [0;34m@00000000000A[0m [0m[0m[0;33mnow[0m
+g> [0mg/m/x/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
+[0mg/m/x/[0;1m""[0m[0m [0;34m@00000000000A[0m [0m[0m[0;33mnow[0m
+g> no targets
+g> created 2 new nodes and 2 new edges
+g> [0mg/m/x/[0;1mk[0m[0m [0;34m@sYumkceKpoAh[0m [0m[0m[0;33mnow[0m
+[0mg/m/y/[0;1mk[0m[0m [0;34m@w4VxcgSm0Js6[0m [0m[0m[0;33mnow[0m
+g> Goodbye!
+==========stderr==========
+==========graph-dump==========
+@000000000000{out=[@000000000001 via "g", @000000000005 via "h", @000000000009 via "t", @00000000000A via "u"], in=[@0daCJjMrQel8 via "origin"]}
+@000000000001{out=[@000000000002 via "m"], in=[@000000000000 via "g"]}
+@000000000002{out=[@000000000003 via "x", @000000000004 via "y"], in=[@000000000001 via "m"]}
+@000000000003{out=[@000000000009 via "", @00000000000A via "", @sYumkceKpoAh via "k"], in=[@000000000002 via "x"]}
+@000000000004{out=[@000000000009 via "", @00000000000A via "", @w4VxcgSm0Js6 via "k"], in=[@000000000002 via "y"]}
+@000000000005{out=[@000000000006 via "m"], in=[@000000000000 via "h"]}
+@000000000006{out=[@000000000007 via "z"], in=[@000000000005 via "m"]}
+@000000000007{out=[@00000000000A via ""], in=[@000000000006 via "z"]}
+@000000000009{out=[], in=[@000000000003 via "", @000000000004 via "", @DQ1KCJgauHiV via "00:00:00.000000000000", @000000000000 via "t"]}
+@00000000000A{out=[], in=[@000000000003 via "", @000000000004 via "", @000000000007 via "", @DQ1KCJgauHiV via "00:00:02.000000000000", @000000000000 via "u"]}
+@0daCJjMrQel8{out=[@zsBuPkn5mh8F via "file-extensions", @AhQufiPzgyRf via "file-hashes", @3JJvxFUHGAA1 via "historical-special-nodes", @S00KkOYoVpFu via "import-dates", @a0fVkm0kR7KE via "import-urls", @927u9Xyky2pC via "mime-types", @000000000000 via "origin", @pbYxBO6fzBQV via "tags"], in=[]}
+@3JJvxFUHGAA1{out=[@VEfLhuTgZ88Z via "sequence-ids"], in=[@0daCJjMrQel8 via "historical-special-nodes"]}
+@927u9Xyky2pC{out=[], in=[@0daCJjMrQel8 via "mime-types"]}
+@AhQufiPzgyRf{out=[], in=[@0daCJjMrQel8 via "file-hashes"]}
+@DQ1KCJgauHiV{out=[@000000000009 via "00:00:00.000000000000", @00000000000A via "00:00:02.000000000000", @sYumkceKpoAh via "00:00:06.000000000000", @w4VxcgSm0Js6 via "00:00:06.000000000000"], in=[@Pqf7kGOdKJIr via "01"]}
+@O8OhMSVtjevt{out=[@Pqf7kGOdKJIr via "01"], in=[@S00KkOYoVpFu via "1970"]}
+@Pqf7kGOdKJIr{out=[@DQ1KCJgauHiV via "01"], in=[@O8OhMSVtjevt via "01"]}
+@S00KkOYoVpFu{out=[@O8OhMSVtjevt via "1970"], in=[@0daCJjMrQel8 via "import-dates"]}
+@VEfLhuTgZ88Z{out=[], in=[@3JJvxFUHGAA1 via "sequence-ids"]}
+@a0fVkm0kR7KE{out=[], in=[@0daCJjMrQel8 via "import-urls"]}
+@pbYxBO6fzBQV{out=[], in=[@0daCJjMrQel8 via "tags"]}
+@sYumkceKpoAh{out=[], in=[@DQ1KCJgauHiV via "00:00:06.000000000000", @000000000003 via "k"]}
+@w4VxcgSm0Js6{out=[], in=[@DQ1KCJgauHiV via "00:00:06.000000000000", @000000000004 via "k"]}
+@zsBuPkn5mh8F{out=[], in=[@0daCJjMrQel8 via "file-extensions"]}
+==========data==========

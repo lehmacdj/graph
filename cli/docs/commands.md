@@ -552,6 +552,42 @@ alternative 1 of 1: matched at @0
   1 witness; targets: @2
 ```
 
+### 2.9 `%all(p)`
+
+`%all(p)` is the fork of every match of `p` from the node the walk is
+at ([path-language.md](path-language.md#211-allp-every-match)), for a
+command that is to act on all of them: `tag #group/members/%all(*) q`
+tags `q` with every member, where `tag #group/members/* q` asks which
+one. It is expanded before the other directives of the path, and every
+command takes it; in a query it is a fork, whose routes have to end at
+one node.
+
+What a command says about the path afterwards is about the path with
+its `%all(…)` expanded: the `use:` lines of an ambiguous `mk` or `tag`
+write the routes out, and so does a refusal that quotes the path. The
+size of the path that `mk` and `tag` estimate (4.8) is that of the
+expanded path too: every match is a route of its own, counted with the
+steps before it, so a `%all(…)` with `n` matches after `k` steps counts
+about `n × (k + 1)` of the 256.
+
+```ge
+graph: 0 -a-> 1, 0 -a-> 2, 1 -x-> 3, 1 -w-> 5, 2 -y-> 4, 0 -t-> 9
+$ tag a/%all(*) t
+This path can be created in 2 ways; nothing was changed. To choose one, write
+    @N after a step for the node it should go to, or !{@N} for nodes it should
+    not, or keep one side of a +.
+  1. @0 -"a"-> @2 -"y"-> @4 -""-> @9
+    creates: @4 -""-> @9
+    use: tag a/@2/y/@4 @9
+  2. @0 -"a"-> @1 -"w"-> @5 -""-> @9 & @0 -"a"-> @1 -"x"-> @3 -""-> @9
+    creates: @3 -""-> @9, @5 -""-> @9
+    use: tag (a/@1/(w/@5 & x/@3)) @9
+$ tag %all(a/*) t
++ 3 -""-> 9
++ 4 -""-> 9
++ 5 -""-> 9
+```
+
 ## 3. The edge commands: `rm`, `mv`, `cp`, `rn`, `cl`
 
 These commands act on an edge found by a query. The edge is the *last
@@ -1426,7 +1462,7 @@ mk has no --allow-orphans any more: every node that mk creates is connected to
 
 ### 4.6 `tag`
 
-`tag p q` (or `t p q`) is `mk p/""/@T`, where `T` is the one node that `q` reaches (none or several is an error, section 2): it creates what is missing for `p` followed by an edge labelled `""` into `T` to hold. It reads `+` in `p` as `++`, takes `--max-repairs N` before `p` as `mk` does (5.2), estimates the size of `p` as typed (4.8), and refuses and fails as `mk` does (4.8, and for a written node that does not exist, 4.5), each message saying `tag` where `mk`'s says `mk`. So when some match of `p` already has every end linked to `T`, `tag` changes nothing. Otherwise it does not choose: when `p` matches in several ways, or matches one way but could also be created another way (with `0 -a-> 1`, `0 -a-> 3` and `1 -x-> 8`, `tag a/x t` could link `8` or create an `x` edge from `3`), or has a way that creates what another creates and more (4.2 leaves that way out for `mk p`, but with the `""` edges of each, neither contains the other, so `tag (a/b ++ a/b/c) t` asks), nothing is changed and the ways are listed as `mk`'s are (4.3), each with the `""` edges it creates and a `use: tag … @T` line. `#t` is `@<tags>/t`, so `tag #todo a/b` tags the target of `a/b` with `todo`, creating the tag node if needed. `tag` does not say how much it created. When it creates something, the target and the nodes it created get the same timestamp; when it changes nothing, no timestamp is added. If `T` has no node file, the edge into it is not written ([damaged-graphs.md](damaged-graphs.md)).
+`tag p q` (or `t p q`) is `mk p/""/@T`, where `T` is the one node that `q` reaches (none or several is an error, section 2): it creates what is missing for `p` followed by an edge labelled `""` into `T` to hold. It reads `+` in `p` as `++`, takes `--max-repairs N` before `p` as `mk` does (5.2), estimates the size of `p` as typed (4.8), and refuses and fails as `mk` does (4.8, and for a written node that does not exist, 4.5), each message saying `tag` where `mk`'s says `mk`. So when some match of `p` already has every end linked to `T`, `tag` changes nothing. Otherwise it does not choose: when `p` matches in several ways, or matches one way but could also be created another way (with `0 -a-> 1`, `0 -a-> 3` and `1 -x-> 8`, `tag a/x t` could link `8` or create an `x` edge from `3`), or has a way that creates what another creates and more (4.2 leaves that way out for `mk p`, but with the `""` edges of each, neither contains the other, so `tag (a/b ++ a/b/c) t` asks), nothing is changed and the ways are listed as `mk`'s are (4.3), each with the `""` edges it creates and a `use: tag … @T` line. `#t` is `@<tags>/t`, so `tag #todo a/b` tags the target of `a/b` with `todo`, creating the tag node if needed. To tag with every match of a path, where `tag` would ask which one, write `%all(…)`: `tag #group/members/%all(*) q` (2.9). `tag` does not say how much it created. When it creates something, the target and the nodes it created get the same timestamp; when it changes nothing, no timestamp is added. If `T` has no node file, the edge into it is not written ([damaged-graphs.md](damaged-graphs.md)).
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2

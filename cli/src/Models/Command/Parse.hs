@@ -44,6 +44,7 @@ rejectSplices c = case concatMap splices (commandPaths c) of
       l :& r -> splices l ++ splices r
       Directive range (Splice expr) -> [(range, expr)]
       Directive _ (Targets q) -> splices q
+      Directive _ (AllOf q) -> splices q
       Directive _ (Override _ q) -> splices q
       _ -> []
 

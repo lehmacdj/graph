@@ -643,7 +643,7 @@ spec_complete = do
         `shouldBe` Completions
           1
           [ candidate t False
-          | t <- ["%never", "%history(", "%last", "%targets(", "%override("]
+          | t <- ["%never", "%history(", "%last", "%targets(", "%all(", "%override("]
           ]
       completeWithoutGraph "ls a/%ta"
         `shouldBe` Completions 3 [candidate "%targets(" False]

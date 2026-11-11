@@ -45,6 +45,7 @@ import Graph.GraphMetadataEditing
 import Graph.Import.ByteString
 import Graph.Import.FileSystem
 import Graph.NodeLocated
+import Graph.PathPattern.AllOf
 import Graph.PathPattern.Execution qualified as Paths
 import Graph.PathPattern.Resolve
   ( ResolvedPath (..),
@@ -81,8 +82,10 @@ import Models.PathPattern.Compile
 import Models.PathPattern.Match
   ( ConcreteHop (..),
     ConcreteRoute (..),
+    concreteRoutes,
     routeLastEdges,
     selectedRoutes,
+    witnesses,
   )
 import Models.PathPattern.Suggest (renderSurfacePath)
 import MyPrelude
@@ -192,8 +195,9 @@ data ImportedUrls = ImportedUrls
 noImportedUrls :: ImportedUrls
 noImportedUrls = ImportedUrls mempty mempty
 
--- | The @%targets(…)@ directives the current command expanded to nothing,
--- rendered with their position (newest first); mentioned if it fails.
+-- | The @%targets(…)@ and @%all(…)@ directives the current command expanded
+-- to nothing, rendered with their position (newest first); mentioned if it
+-- fails.
 newtype EmptyTargets = EmptyTargets [Text]
 
 -- | The warnings about paths that the current command line has shown, so
@@ -225,15 +229,16 @@ interpretDirective ::
   Eff effs ParsedPath
 interpretDirective sourceRange = \case
   LocationFromHistory i -> gets @History (Absolute . fst . backInTime i)
-  Targets p -> do
+  Targets p0 -> do
     currentNid <- currentLocation
+    p <- expandAllDirectives Relational Nothing p0
     p' <- handleDirectivesWith (pure Relational) interpretDirective p
     checkPath (plusWrittenInTargets p) p'
     targets <- Paths.queryTargets currentNid p'
     when (null targets) $
       let shown =
             "%targets("
-              ++ tshow p
+              ++ tshow p0
               ++ ") at "
               ++ pack (showSpan sourceRange.startPos sourceRange.endPos)
        in modify \(EmptyTargets xs) -> EmptyTargets (shown : xs)
@@ -259,6 +264,83 @@ interpretDirective sourceRange = \case
           ++ "."
   -- 'handleDirectivesWith' lowers these itself
   Override settings p -> pure (Directive sourceRange (Override settings p))
+  -- 'expandAllDirectives' expands these before the path comes here
+  AllOf _ ->
+    throwError . OtherError $
+      "the %all(…) at "
+        <> pack (showSpan sourceRange.startPos sourceRange.endPos)
+        <> " was not expanded (all-not-expanded)"
+
+-- | Expand the @%all(…)@ of a path, before its other directives
+-- ('expandAllOf'): for a command that reads a @+@ as the given kind of
+-- union, and a path that starts at the current node or continues a walk
+-- that is at the given node. What it gives is the path as typed for what
+-- comes after: it has the places that the expanded path has. A path
+-- without @%all(…)@ is given back as it is.
+expandAllDirectives ::
+  ( Members
+      [ GraphMetadataReading,
+        State History,
+        State ImportedUrls,
+        State EmptyTargets,
+        State ShownWarnings,
+        Warn UserError,
+        GetLocation,
+        Error UserError,
+        GetTime,
+        Web,
+        FreshNID,
+        Dualizeable,
+        Readline
+      ]
+      effs,
+    HasGraph Text effs
+  ) =>
+  UnionKind ->
+  Maybe NID ->
+  ParsedPath ->
+  Eff effs ParsedPath
+expandAllDirectives plus start p0
+  | not (hasAllOf p0) = pure p0
+  | otherwise = do
+      current <- currentLocation
+      let lowered kind = handleDirectivesWith (pure kind) interpretDirective
+          ctx =
+            AllOfContext
+              { ends = \walk -> do
+                  -- the walk is expanded again with the path it is part of
+                  noted <- get @EmptyTargets
+                  walk' <- lowered plus walk
+                  put noted
+                  -- a walk that no command runs ends nowhere; the path it
+                  -- is part of is refused once it is expanded
+                  case checkCopies walk' of
+                    Left _ -> pure mempty
+                    Right _ -> Paths.queryTargets current walk',
+                matches = \at q0 -> do
+                  q <- expandAllDirectives Relational at q0
+                  q' <- lowered Relational q
+                  checkPath (plusWrittenInTargets q) q'
+                  resolutions <-
+                    Paths.resolveCommandQuery current $
+                      maybe q' (\n -> Simple.Absolute n Simple.:/ q') at
+                  pure . ordNub $
+                    [ route
+                    | r <- resolutions,
+                      w <- witnesses r,
+                      route <- concreteRoutes r w
+                    ],
+                current,
+                refuse = throwError . OtherError,
+                noteEmpty = \range q ->
+                  let shown =
+                        "%all("
+                          ++ tshow q
+                          ++ ") at "
+                          ++ pack (showSpan range.startPos range.endPos)
+                   in modify \(EmptyTargets xs) -> EmptyTargets (shown : xs)
+              }
+      expandAllOf ctx plus start p0
 
 -- | Import a URL unless this command line already imported it (and that
 -- node still exists: @mk x/URL ; rmnf x ; mk y/URL@ imports it again). It
@@ -449,6 +531,7 @@ urlsIn =
   concatMap snd . placesIn \_ -> \case
     Directive _ (HttpResource uri) -> Just [uri]
     Directive _ (Targets q) -> Just (urlsIn q)
+    Directive _ (AllOf q) -> Just (urlsIn q)
     _ -> Nothing
 
 -- | The cache logic of 'importUrlOnce': reuse a cached node if it still
@@ -580,13 +663,44 @@ expandDirectivesAs ::
   UnionKind ->
   ParsedPath ->
   Eff effs Path
-expandDirectivesAs plus p0 = do
+expandDirectivesAs plus p0 = snd <$> expandTyped plus p0
+
+-- | 'expandDirectivesAs', also giving the path as typed with its
+-- @%all(…)@ expanded ('expandAllDirectives'): the path that the places of
+-- the expanded path are places of.
+expandTyped ::
+  ( Members
+      [ ProviderList_ GraphEditing Access,
+        RawGraph,
+        Echo,
+        IOE,
+        State History,
+        State ImportedUrls,
+        State EmptyTargets,
+        State ShownWarnings,
+        Warn UserError,
+        GetLocation,
+        Error UserError,
+        GetTime,
+        Web,
+        FreshNID,
+        Dualizeable,
+        Readline
+      ]
+      effs
+  ) =>
+  UnionKind ->
+  ParsedPath ->
+  Eff effs (ParsedPath, Path)
+expandTyped plus p0 = do
   -- what the path imports is fetched (and asked for) first, since the
   -- transaction that expands the path may wait for neither
   traverse_ importUrlOnce (urlsIn p0)
-  p <- readingGraph (handleDirectivesWith (pure plus) interpretDirective p0)
-  checkPath (plusWritten p0) p
-  pure p
+  (typed, p) <- readingGraph do
+    typed <- expandAllDirectives plus Nothing p0
+    (typed,) <$> handleDirectivesWith (pure plus) interpretDirective typed
+  checkPath (plusWritten typed) p
+  pure (typed, p)
 
 -- | Edit the graph as one transaction: the edits are written to the graph
 -- when the action finishes, and not at all if it fails. On a SQLite graph
@@ -1205,7 +1319,8 @@ runCommand open c = evalStateLocal (EmptyTargets []) do
   result <-
     tryError @UserError $
       deciding (inOneOperation (commandUrls c) (runCommand' (raise . open) c))
-  EmptyTargets empties <- get
+  -- a %all(…) is expanded once for each walk that comes to it
+  EmptyTargets empties <- gets \(EmptyTargets noted) -> EmptyTargets (ordNub noted)
   case result of
     Right () -> pure ()
     Left (_, e)
@@ -1629,11 +1744,11 @@ runCommand' open = \case
   NodeId -> currentLocation >>= echo . show
   Dualize -> dualize
   Make maxRepairs p0 -> do
-    p <- expandConstruction p0
+    (typed, p) <- expandTyped Shared p0
     nid <- currentLocation
     prompt <- gets @History (view #now)
     made <- editing do
-      made <- Paths.constructPath maxRepairs prompt nid (asTyped p0) p
+      made <- Paths.constructPath maxRepairs prompt nid (asTyped typed) p
       made <$ subsumeUserError @Missing (tagNodesWithTime made.nodes)
     reportConstructed made
   Merge args -> do
@@ -1687,7 +1802,7 @@ runCommand' open = \case
           traverse_ (echo . wouldDeleteEdge) . setToList @(Set (Edge Text)) $
             foldMap nodeEdges nodes
   Tag maxRepairs p0 q0 -> do
-    p <- expandConstruction p0
+    (typed, p) <- expandTyped Shared p0
     q <- expandDirectives q0
     nid <- currentLocation
     let err = singleErr "the last argument of tag"
@@ -1699,7 +1814,7 @@ runCommand' open = \case
     for_ (NonEmpty.nonEmpty (foldMap (concatMap snd) missing)) $
       throwError . DamagedGraph
     editing do
-      made <- Paths.constructTag maxRepairs prompt nid (asTyped p0) p target
+      made <- Paths.constructTag maxRepairs prompt nid (asTyped typed) p target
       -- the target and the created nodes share one timestamp, if anything
       -- was created
       when (made.edges > 0) . subsumeUserError @Missing $

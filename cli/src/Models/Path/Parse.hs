@@ -143,6 +143,7 @@ namedDirectives =
   [ ("history", DirectiveArguments (LocationFromHistory <$> number)),
     ("last", BareDirective (LocationFromHistory 1)),
     ("targets", DirectiveArguments (Targets <$> pPartialPath)),
+    ("all", DirectiveArguments (AllOf <$> pPartialPath)),
     ("override", DirectiveArguments pOverride)
   ]
 

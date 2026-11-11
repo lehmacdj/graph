@@ -180,6 +180,11 @@ data Directive (p :: PathPhase)
     -- in a path e.g. `*/%targets(@)` resolves only transitions from the
     -- current location to itself.
     Targets (Path' p)
+  | -- | @%all(q)@: the fork of every match of @q@ from the node the walk
+    -- is at, each as a route with its nodes written. It is expanded before
+    -- the other directives, for each walk that comes to it
+    -- (@Graph.PathPattern.AllOf@).
+    AllOf (Path' p)
   | -- | A splice of a Haskell expression that resolves to a Path
     -- This is used by the QuasiQuoter, the CLI does not support this
     Splice String
@@ -211,6 +216,7 @@ showsDirective = \case
   HttpResource uri -> renderURIShowS uri
   LocationFromHistory i -> showString "%history(" . shows i . showString ")"
   Targets p -> showString "%targets(" . shows p . showString ")"
+  AllOf p -> showString "%all(" . shows p . showString ")"
   Splice expr -> showString "%{" . showString expr . showString "}"
   Override settings p ->
     showString "%override({"
@@ -381,6 +387,7 @@ parsedFromPartial = (.either) . go
       HttpResource uri -> pure (HttpResource uri)
       LocationFromHistory i -> pure (LocationFromHistory i)
       Targets p -> Targets <$> go p
+      AllOf p -> AllOf <$> go p
       Splice s -> pure (Splice s)
       Override settings p -> Override settings <$> go p
 

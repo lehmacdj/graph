@@ -1,0 +1,46 @@
+==========graph==========
+0 -a-> 1
+1 -x-> 2
+1 -y-> 3
+2 -b-> 4
+3 -b-> 5
+4 -p-> 6
+5 -q-> 7
+5 -r-> 8
+0 -t-> 9
+==========input==========
+tag a/%all(*)/b/%all(*) t
+ls a/*/b/*/""
+tag %all(*)/x/%all(*) t
+==========stdout==========
+g> g> [0ma/x/b/p/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
+[0ma/y/b/q/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
+[0ma/y/b/r/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
+g> g> Goodbye!
+==========stderr==========
+This path cannot be constructed: each of its alternatives has a test that a node already there fails (such as an @N naming another node, or %never, which no node passes), and creating nodes and edges cannot change that. Nothing was changed. (Unsatisfiable)
+Note: %all(*) at line 1, columns 15-22 matched no nodes, so it expanded to %never.
+==========graph-dump==========
+@000000000000{out=[@000000000001 via "a", @000000000009 via "t"], in=[@0daCJjMrQel8 via "origin"]}
+@000000000001{out=[@000000000002 via "x", @000000000003 via "y"], in=[@000000000000 via "a"]}
+@000000000002{out=[@000000000004 via "b"], in=[@000000000001 via "x"]}
+@000000000003{out=[@000000000005 via "b"], in=[@000000000001 via "y"]}
+@000000000004{out=[@000000000006 via "p"], in=[@000000000002 via "b"]}
+@000000000005{out=[@000000000007 via "q", @000000000008 via "r"], in=[@000000000003 via "b"]}
+@000000000006{out=[@000000000009 via ""], in=[@000000000004 via "p"]}
+@000000000007{out=[@000000000009 via ""], in=[@000000000005 via "q"]}
+@000000000008{out=[@000000000009 via ""], in=[@000000000005 via "r"]}
+@000000000009{out=[], in=[@000000000006 via "", @000000000007 via "", @000000000008 via "", @DQ1KCJgauHiV via "00:00:00.000000000000", @000000000000 via "t"]}
+@0daCJjMrQel8{out=[@zsBuPkn5mh8F via "file-extensions", @AhQufiPzgyRf via "file-hashes", @3JJvxFUHGAA1 via "historical-special-nodes", @S00KkOYoVpFu via "import-dates", @a0fVkm0kR7KE via "import-urls", @927u9Xyky2pC via "mime-types", @000000000000 via "origin", @pbYxBO6fzBQV via "tags"], in=[]}
+@3JJvxFUHGAA1{out=[@VEfLhuTgZ88Z via "sequence-ids"], in=[@0daCJjMrQel8 via "historical-special-nodes"]}
+@927u9Xyky2pC{out=[], in=[@0daCJjMrQel8 via "mime-types"]}
+@AhQufiPzgyRf{out=[], in=[@0daCJjMrQel8 via "file-hashes"]}
+@DQ1KCJgauHiV{out=[@000000000009 via "00:00:00.000000000000"], in=[@Pqf7kGOdKJIr via "01"]}
+@O8OhMSVtjevt{out=[@Pqf7kGOdKJIr via "01"], in=[@S00KkOYoVpFu via "1970"]}
+@Pqf7kGOdKJIr{out=[@DQ1KCJgauHiV via "01"], in=[@O8OhMSVtjevt via "01"]}
+@S00KkOYoVpFu{out=[@O8OhMSVtjevt via "1970"], in=[@0daCJjMrQel8 via "import-dates"]}
+@VEfLhuTgZ88Z{out=[], in=[@3JJvxFUHGAA1 via "sequence-ids"]}
+@a0fVkm0kR7KE{out=[], in=[@0daCJjMrQel8 via "import-urls"]}
+@pbYxBO6fzBQV{out=[], in=[@0daCJjMrQel8 via "tags"]}
+@zsBuPkn5mh8F{out=[], in=[@0daCJjMrQel8 via "file-extensions"]}
+==========data==========

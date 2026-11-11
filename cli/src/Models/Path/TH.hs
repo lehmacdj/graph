@@ -42,6 +42,7 @@ pathExp s = case parsePath (pack (map unbreak s)) of
       LocationFromHistory _ ->
         fail "LocationFromHistory directive cannot be used in path quasi-quoter"
       Targets _ -> fail "Targets directive cannot be used in path quasi-quoter"
+      AllOf _ -> fail "The %all directive cannot be used in path quasi-quoter"
       Splice expr -> do
         extensions <- extsEnabled
         case parseExpWithExts extensions expr of

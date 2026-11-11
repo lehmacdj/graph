@@ -74,6 +74,7 @@ the history at that moment:
 | form | expands to |
 |---|---|
 | `%targets(p)` | the nodes `ls p` finds, as a `+` union of `@N` (`%never` when there are none; if the command then fails, its error says so). `p` is a query of its own: a `+` in it is `\|` unless an `%override` written inside `p` says otherwise (2.9) |
+| `%all(p)` | the fork of every match of `p` from the node the walk is at, each match written as a route with its nodes: `l1/@N1 & l2/@N2 & …` (2.11). `p` is a query of its own, as the argument of a `%targets(…)` is |
 | `%override({key = value, …}, p)` | `p` with these settings changed inside it; the one setting is `plus = shared` or `plus = relational`, how `+` is read ([commands.md](commands.md#5-settings-and-limits)). `%override({}, p)` is `p` |
 | `%history(n)` | `@N` for the node `n` steps back in the history; `%history(0)` is the current node, a negative `n` goes forward (after `back`), and an `n` beyond either end of the history gives the node at that end |
 | `%last` | `%history(1)` |
@@ -121,9 +122,9 @@ $ ls ~~a
 1 | ls ~~a
   |     ^^
 unexpected "~a"
-expecting "!{", "%history(", "%last", "%never", "%override(", "%targets(",
-    "%{", "http://", "https://", '#', '(', '*', '@', <transition>, @<nid>, or
-    regex:"<regex>"
+expecting "!{", "%all(", "%history(", "%last", "%never", "%override(",
+    "%targets(", "%{", "http://", "https://", '#', '(', '*', '@', <transition>,
+    @<nid>, or regex:"<regex>"
 $ ls regex:"["
 <interactive>:1:9:
   |
@@ -890,6 +891,173 @@ no targets
 ```
 
 The two implicit joins are what the reversal law is about (4.12).
+
+### 2.11 `%all(p)`: every match
+
+A `*` is the `|` of all labels (4.5): a walk through it takes one edge.
+So where a step has several edges to follow, `mk` and `tag` ask which
+([commands.md](commands.md#42-when-a-step-has-several-edges-to-follow)).
+`%all(p)` is for meaning all of them: it is the fork of every match of
+the query `p`, from the node the walk is at.
+
+```ge
+graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -t-> 9
+$ tag g/m/* t
+This path can be created in 2 ways; nothing was changed. To choose one, write
+    @N after a step for the node it should go to, or !{@N} for nodes it should
+    not, or keep one side of a +.
+  1. @0 -"g"-> @1 -"m"-> @2 -"x"-> @3 -""-> @9
+    creates: @3 -""-> @9
+    use: tag g/m/*/@3 @9
+  2. @0 -"g"-> @1 -"m"-> @2 -"y"-> @4 -""-> @9
+    creates: @4 -""-> @9
+    use: tag g/m/*/@4 @9
+$ tag g/m/%all(*) t
++ 3 -""-> 9
++ 4 -""-> 9
+$ tag g/m/@2/(x/@3 & y/@4) t
++ 3 -""-> 9
++ 4 -""-> 9
+```
+
+The third command is what the second is expanded to before anything
+else is done with the path. The rule:
+
+- A `%all(p)` is expanded when the command runs, before the other
+  directives, from the graph as it is then. The path with every
+  `%all(…)` expanded is from then on the path that was typed: it is what
+  a refusal quotes and what a `use:` line is made of.
+- After a walk, `w/%all(p)` is, for each node `N` that `w` ends at as a
+  query, `w/@N/(r1 & r2 & …)`, where the `r` are the matches of `p` from
+  `N`, each a route with the node after every step written. With one
+  such node that is the path; with several it is the `++` of them, so a
+  command that creates asks which, as it does for any step with several
+  edges to follow. A node at which `p` matches nothing is left out.
+- At the start of a path, of a conjunct or of a union side that stands
+  there, `%all(p)` is the fork of the matches of `p` as `ls p` finds
+  them, each from its own root.
+- Where nothing matches at all, it is `%never`, and if the command then
+  fails, its error says so.
+- `p` is a query of its own, as the argument of a `%targets(…)` is: a
+  `+` in it is `|`, and a `%all(…)` in it is expanded from the node that
+  `p` is matched from.
+
+So where the `%all` stands decides what "every" ranges over.
+`g/m/%all(*)` is every edge of the one node that `g/m` ends at, and
+asks when `g/m` ends at two; `%all(g/m/*)` is every match of `g/m/*`,
+whatever nodes they pass through:
+
+```ge
+graph: 0 -a-> 1, 0 -a-> 2, 1 -x-> 3, 1 -w-> 5, 2 -y-> 4, 0 -t-> 9
+$ tag a/%all(*) t
+This path can be created in 2 ways; nothing was changed. To choose one, write
+    @N after a step for the node it should go to, or !{@N} for nodes it should
+    not, or keep one side of a +.
+  1. @0 -"a"-> @2 -"y"-> @4 -""-> @9
+    creates: @4 -""-> @9
+    use: tag a/@2/y/@4 @9
+  2. @0 -"a"-> @1 -"w"-> @5 -""-> @9 & @0 -"a"-> @1 -"x"-> @3 -""-> @9
+    creates: @3 -""-> @9, @5 -""-> @9
+    use: tag (a/@1/(w/@5 & x/@3)) @9
+$ tag a/@1/%all(*) t
++ 3 -""-> 9
++ 5 -""-> 9
+$ tag %all(a/*) t
++ 3 -""-> 9
++ 4 -""-> 9
++ 5 -""-> 9
+$ tag a/%all(zz) t
+This path cannot be constructed: each of its alternatives has a test that a
+    node already there fails (such as an @N naming another node, or %never,
+    which no node passes), and creating nodes and edges cannot change that.
+    Nothing was changed. (Unsatisfiable)
+Note: %all("zz") at line 1, columns 7-15 matched no nodes, so it expanded to
+    %never.
+```
+
+**The product rule copies a `%all(…)` as it copies a step, and each
+copy is expanded for the walk it stands in.** `(g & h)/m/%all(*)` is
+`g/m/%all(*) & h/m/%all(*)`, each expanded at its own `m` node; and what
+follows a `%all(…)` continues every route of it, so a second `%all(…)`
+is expanded once for each route of the first:
+
+```ge
+graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -t-> 9
+$ tag (g & h)/m/%all(*) t
++ 3 -""-> 9
++ 4 -""-> 9
++ 7 -""-> 9
+$ tag %all((g | h)/m/*) t
++ 3 -""-> 9
++ 4 -""-> 9
++ 7 -""-> 9
+$ mk g/m/%all(*)/k
+created 2 new nodes and 2 new edges
++ 3 -k-> O8OhMSVtjevt
++ 4 -k-> Pqf7kGOdKJIr
+```
+
+```ge
+graph: 0 -a-> 1, 1 -x-> 2, 1 -y-> 3, 2 -b-> 4, 3 -b-> 5, 4 -p-> 6, 5 -q-> 7, 0 -t-> 9
+$ tag a/%all(*)/b/%all(*) t
++ 6 -""-> 9
++ 7 -""-> 9
+```
+
+A walk at which an inner `%all(…)` matches nothing makes the whole path
+`%never`: with a child of `a` that has no `b`, the last command fails
+and changes nothing.
+
+In a query a `%all(…)` is a fork like any other, so all its routes have
+to end at one node (2.10). `ls g/m/%all(*)` finds nothing where `x` and
+`y` end apart, and `ls g/m/%all(*)/""` finds what every one of them is
+tagged with:
+
+```ge
+graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -t-> 9
+$ ls g/m/%all(*)
+no targets
+$ tag g/m/%all(*) t ; ls g/m/%all(*)/""
++ 3 -""-> 9
++ 4 -""-> 9
+g/m/x/"" @9
+```
+
+**Where it is refused.** To expand each copy for its own walk, the path
+is rewritten with what follows a fork written after each of its
+conjuncts, which means the same only where left distribution holds
+(4.7). Where it does not, the path is refused, whatever the graph
+holds, and nothing is changed (`AllAfterFork`):
+
+- an `@` or `!{…}` stands between a fork and a `%all(…)` after it, but
+  not right after the fork: `(a & b)/c/@/%all(*)`. (Right after the
+  fork it joins its walks, and the `%all(…)` is expanded for the node
+  where they meet: `(a & b)/@/%all(*)`.)
+- a `++`, or a `+` that is one, stands after a fork with a `%all(…)`
+  after it: `(a & b)/(c ++ d)/%all(*)`.
+- a conjunct of the fork has an `@` or `!{…}` and another fork stands
+  between it and the `%all(…)`: `(a/@ & b)/(c & d)/%all(*)`.
+- a `|` union with a fork in a side is followed by another fork and
+  then a `%all(…)`: `(a & b | c)/(d & e)/%all(*)`.
+- a `~(…)` or an `%override(…)` with a fork in it is followed by a
+  `%all(…)`.
+
+Write the `%all(…)` once for each walk instead: after each conjunct, or
+after each side. A `%all(…)` under a `~` is refused too
+(`AllUnderReversal`): write the `~` on the steps.
+
+```ge
+graph: 0 -a-> 1, 0 -a-> 2, 1 -x-> 3, 1 -w-> 5, 2 -y-> 4, 0 -t-> 9
+$ mk (a & t)/c/@/%all(*)
+A %all(…) is expanded for each walk that comes to it, and here it follows a
+    fork, with an @ or !{…} between the two, where the walks cannot be told
+    apart by writing what follows after each of them. Write the %all(…) once
+    for each walk: after each conjunct of the fork, or after each side of the
+    union. (AllAfterFork)
+$ mk ~(a/%all(*))
+A %all(…) cannot stand under a ~: write the ~ on the steps before it and
+    inside of it instead. (AllUnderReversal)
+```
 
 ## 3. Refused and warned paths
 
@@ -2444,6 +2612,15 @@ no path on one side only.
 
 Each item says what the build does, and where the designer has not
 decided, that.
+
+- **`%all(…)` reads the graph as it is.** The walk before a `%all(…)`
+  is looked up as a query, so a `%all(…)` after a step that the command
+  would create matches nothing (`mk new/%all(*)` is `%never`, not a
+  path that creates `new`). An inner `%all(…)` that matches nothing at
+  one walk fails the whole path, where it might be read as nothing to
+  do for that walk. And a path is refused for where its `%all(…)`
+  stands (2.11) in some cases that could be expanded by writing the
+  unions of the path out first.
 
 - **A side written twice.** Every written side is a side of its own
   (2.9), which has consequences that may surprise: writing a side again
