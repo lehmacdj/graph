@@ -76,6 +76,48 @@ spec_compileAlternatives =
       P.Backwards p -> hasUnion p
       _ -> False
 
+-- | What expanding @%all(…)@ relies on (Graph.PathPattern.AllOf): the
+-- alternatives written apart are the alternatives, and in each of them
+-- the product rule copies nothing, so that what is written before a step
+-- is the walk before the one copy of it.
+spec_alternativesApart :: Spec
+spec_alternativesApart =
+  describe "each alternative written apart" do
+    forM_ corpusCompileQueries \surface -> it (show surface) do
+      for_ (alternativesApart id surface) \apart -> do
+        setFromList (concatMap (toList . (.alternatives) . compilePath) apart)
+          `shouldBe` (compilePath surface).alternatives
+        for_ apart \choice ->
+          for_ (compilePath choice).alternatives \alternative ->
+            (show choice, length (ordNub (edgesOf alternative)))
+              `shouldBe` (show choice, steps choice)
+    it "copies of a step are written once each" do
+      alternativesApart id [path| (a & b)/c/(d & e) |]
+        `shouldBe` Just [[path| a/c/d & a/c/e & b/c/d & b/c/e |]]
+      (setFromList <$> alternativesApart id [path| (a & b)/c/@/(d | e) |])
+        `shouldBe` Just
+          (setFromList [[path| (a/c & b/c)/@/d |], [path| (a/c & b/c)/@/e |]] :: Set P.Path)
+    it "has nothing for an alternative that is no path without unions" do
+      alternativesApart id [path| (a/@ | b)/((a & b)/@/a & b) |] `shouldBe` Nothing
+    it "a step right after a starting @ that is left out is told from one that starts" do
+      let told = \case "c" -> "told"; l -> l
+      (setFromList <$> alternativesApart told [path| (@ | x)/((c & y)/@ & d) |])
+        `shouldSatisfy` \(found :: Maybe (Set P.Path)) ->
+          maybe False (member [path| (told & x/y)/@ & d |]) found
+      (sort <$> alternativesApart told [path| @/c | c |])
+        `shouldBe` Just (sort [[path| @/c |], [path| c |]])
+  where
+    edgesOf alternative = [h.edge | r <- toList alternative.routes, h <- r.hops]
+    steps = \case
+      l P.:/ r -> steps l + steps r
+      l P.:& r -> steps l + steps r
+      P.Union _ l r -> steps l + steps r
+      P.Backwards p -> steps p
+      P.Literal _ -> 1
+      P.Wild -> 1
+      P.RegexMatch _ -> 1
+      _ -> 0 :: Int
+
 spec_compileEquivalences :: Spec
 spec_compileEquivalences = describe "equivalent paths" do
   forM_ (corpusEquivalences ++ corpusLargeEquivalences) \(a, b) ->

@@ -21,6 +21,7 @@
 module Models.PathPattern.Compile
   ( compilePath,
     compileAlternatives,
+    alternativesApart,
     checkCopies,
     asRead,
     alternativeRoutes,
@@ -2010,6 +2011,40 @@ compileAlternatives p =
           (compilePath choice).alternatives == singletonSet pattern'
         ]
 
+-- | Each alternative of a path as a path without unions that compiles to
+-- it, routes in order, and in which the product rule copies nothing: its
+-- routes written out ('writtenOut'), so that every step and join that is
+-- written is one copy, and what is written before it is the walk that
+-- copy stands in. 'Nothing' if an alternative has no such path (see
+-- 'compileAlternatives'). The alternatives are in no order that means
+-- anything, each once.
+--
+-- An @\@@ that a route starts with may be left out of what is written
+-- ('withoutStarts'). That means the same before a step, but not before
+-- something that a step stands for and that may start with an @\@N@,
+-- which is a test after the @\@@ and a root without it. So a literal step
+-- right after an @\@@ that is left out gets the label that the first
+-- argument makes of its own; and of a step that this gives another label,
+-- the alternatives with an @\@@ before it and without one are both given.
+alternativesApart :: (TypedLabel -> TypedLabel) -> Path -> Maybe [Path]
+alternativesApart afterStart p =
+  for (distinctOn told (alternatives p)) \(routes, pattern') ->
+    headMay
+      [ choice
+      | (asCompiled, asGiven) <-
+          [ (routes, routes),
+            (withoutStarts id routes, withoutStarts afterStart routes)
+          ],
+        Just compiled <- [writtenAs asCompiled],
+        (compilePath compiled).alternatives == singletonSet pattern',
+        Just choice <- [writtenAs asGiven]
+      ]
+  where
+    told (routes, pattern') = (pattern', map startsTold routes)
+    startsTold = \case
+      Meet {} : Along _ _ (MLiteral l) : _ -> afterStart l /= l
+      _ -> False
+
 -- | Paths without unions that have the given routes, if they are those
 -- of one: a single route is its steps and joins; routes that all go
 -- through one join are those up to it, the join, and those from it on;
@@ -2022,15 +2057,23 @@ compileAlternatives p =
 -- ('norm'), which the routes may or may not be: so the routes are tried
 -- as they are and without it.
 writtenOut :: [[Item Int]] -> [Path]
-writtenOut routes0 =
-  ordNub (mapMaybe writtenAs [routes0, map withoutStart routes0])
+writtenOut routes =
+  ordNub (mapMaybe writtenAs [routes, withoutStarts id routes])
+
+-- | Routes without an @\@@ that they start with and that merges nothing,
+-- with the label of a literal step right after it changed.
+withoutStarts :: (TypedLabel -> TypedLabel) -> [[Item Int]] -> [[Item Int]]
+withoutStarts afterStart routes = map withoutStart routes
   where
     withoutStart = \case
       Meet k test False : rest@(_ : _)
-        | test == anyNode, k `notMember` later -> rest
+        | test == anyNode, k `notMember` later -> relabelled rest
       r -> r
+    relabelled = \case
+      Along k d (MLiteral l) : rest -> Along k d (MLiteral (afterStart l)) : rest
+      rest -> rest
     later :: Set Int
-    later = setFromList [k | r <- routes0, Meet k _ _ <- drop 1 r]
+    later = setFromList [k | r <- routes, Meet k _ _ <- drop 1 r]
 
 writtenAs :: [[Item Int]] -> Maybe Path
 writtenAs = \case

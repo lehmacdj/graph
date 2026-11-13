@@ -821,13 +821,9 @@ differingGoldens :: Map Text Text
 differingGoldens =
   mapFromList
     [ ("mg", "lists the edges from the tree of dates, which SQLite graphs don't have"),
-      ("all-ambiguous", allOrder),
-      ("all-tag", allOrder),
       ("import-twice", "an import reuses only the node that the same edge leads to"),
       ("origin-survives", "the origin's data can't be changed")
     ]
-  where
-    allOrder = "%all orders its matches by the ids of labels, which are random"
 
 mkSQLiteGoldenTest :: FilePath -> TestTree
 mkSQLiteGoldenTest path = testCase (takeBaseName path) do

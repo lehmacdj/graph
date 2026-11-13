@@ -10,6 +10,7 @@ module Graph.PathPattern.Execution
     Constructed (..),
     AsTyped (..),
     plainlyTyped,
+    renderRefusal,
     constructPath,
     constructTag,
     relabelPath,

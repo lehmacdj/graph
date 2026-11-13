@@ -10,10 +10,12 @@ tag a/%all(*) t
 tag (a | t)/%all(zz) t
 mk (a & t)/c/@/%all(*)
 mk ~(a/%all(*))
+ls (a/@ | t)/((x & w)/@/%all(*) & y)
+mk (a & t)/(c/@/%all(*)/(e & f) & d)
 tag a/@000000000002/%all(*) t
 ls a/*/""
 ==========stdout==========
-g> g> g> g> g> g> [0ma/y/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
+g> g> g> g> g> g> g> g> [0ma/y/[0;1m""[0m[0m [0;34m@000000000009[0m [0m[0m[0;33mnow[0m
 g> Goodbye!
 ==========stderr==========
 This path can be created in 2 ways; nothing was changed. To choose one, write @N after a step for the node it should go to, or !{@N} for nodes it should not, or keep one side of a +.
@@ -26,8 +28,11 @@ This path can be created in 2 ways; nothing was changed. To choose one, write @N
 
 This path cannot be constructed: each of its alternatives has a test that a node already there fails (such as an @N naming another node, or %never, which no node passes), and creating nodes and edges cannot change that. Nothing was changed. (Unsatisfiable)
 Note: %all("zz") at line 1, columns 13-21 matched no nodes, so it expanded to %never.
-A %all(…) is expanded for each walk that comes to it, and here it follows a fork, with an @ or !{…} between the two, where the walks cannot be told apart by writing what follows after each of them. Write the %all(…) once for each walk: after each conjunct of the fork, or after each side of the union. (AllAfterFork)
+This path cannot be constructed: each of its alternatives has a test that a node already there fails (such as an @N naming another node, or %never, which no node passes), and creating nodes and edges cannot change that. Nothing was changed. (Unsatisfiable)
+Note: %all(*) at line 1, columns 16-22 matched no nodes, so it expanded to %never.
 A %all(…) cannot stand under a ~: write the ~ on the steps before it and inside of it instead. (AllUnderReversal)
+A %all(…) is expanded for each walk that comes to it, and no path without unions was found for an alternative of this path, to tell its walks apart by: a | union in it has a side with an @ or !{…}, and walks that take different sides of it share a step. Write ++ for that union, or write the %all(…) inside each of its sides. (AllNotWrittenApart)
+This path would copy a meeting point, which has no clear meaning, so the command was not run. In `c/@/%all(*)/(e & f)` several walks meet at the `@` or leave it, and `(a & t)` would copy it, once for each of its conjuncts: it stands next to the group `(c/@/%all(*)/(e & f) & d)` with no join of their chain between the two. If the walks should come together between the two groups, put a join between them: `(a & t)/@/(c/@/%all(*)/(e & f) & d)`. Otherwise write the copies out, one conjunct for each pair: `a/c/@/%all(*)/(e & f) & a/d & t/c/@/%all(*)/(e & f) & t/d`. (CopiedMeetingPoint)
 ==========graph-dump==========
 @000000000000{out=[@000000000001 via "a", @000000000002 via "a", @000000000009 via "t"], in=[@0daCJjMrQel8 via "origin"]}
 @000000000001{out=[@000000000005 via "w", @000000000003 via "x"], in=[@000000000000 via "a"]}

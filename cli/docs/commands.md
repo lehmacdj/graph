@@ -558,17 +558,29 @@ alternative 1 of 1: matched at @0
 at ([path-language.md](path-language.md#211-allp-every-match)), for a
 command that is to act on all of them: `tag #group/members/%all(*) q`
 tags `q` with every member, where `tag #group/members/* q` asks which
-one. It is expanded before the other directives of the path, and every
-command takes it; in a query it is a fork, whose routes have to end at
-one node.
+one. It is expanded after the other directives of the path, for each
+walk that the product rule copies it into, and every command takes it;
+in a query it is a fork, whose routes have to end at one node.
 
 What a command says about the path afterwards is about the path with
-its `%all(…)` expanded: the `use:` lines of an ambiguous `mk` or `tag`
-write the routes out, and so does a refusal that quotes the path. The
-size of the path that `mk` and `tag` estimate (4.8) is that of the
-expanded path too: every match is a route of its own, counted with the
-steps before it, so a `%all(…)` with `n` matches after `k` steps counts
-about `n × (k + 1)` of the 256.
+its `%all(…)` expanded, which is written apart: a `++` of its
+alternatives, each with its walks written out and no `+`,
+`%targets(…)` or `%override(…)` left. The `use:` lines of an ambiguous
+`mk` or `tag` are made of that path, and so is a refusal that quotes
+the path. The size that `mk` and `tag` estimate (4.8) is estimated of
+the path as typed with each `%all(…)` counted as one step, before
+anything is looked up, and again of the path that each round of
+expanding leaves: the first `%all(…)` of every walk is expanded before
+one that follows it, which counts as one step until then, also if what
+it matches has none. In the expanded path every match is a route of its
+own, counted with the steps before it, so a `%all(…)` with `n` matches
+after `k` steps counts about `n × (k + 1)` of the 256.
+
+When a command fails and a `%all(…)` of its path matched nothing in
+every alternative that had one left to expand, so that nothing of the
+path is left, the error ends with a note naming that `%all(…)`, as it
+does for an empty `%targets(…)` (2.6). When some alternative is left,
+the failure is about that one and there is no note.
 
 ```ge
 graph: 0 -a-> 1, 0 -a-> 2, 1 -x-> 3, 1 -w-> 5, 2 -y-> 4, 0 -t-> 9

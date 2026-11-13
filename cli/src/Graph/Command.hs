@@ -69,6 +69,7 @@ import Models.Path.Parse (pPath)
 import Models.Path.ParsedPath
 import Models.Path.Simple (Path)
 import Models.Path.Simple qualified as Simple
+import Models.PathPattern.Admit (checkExpansion)
 import Models.PathPattern.Compile
   ( CopiedMeetingPoint (..),
     IdleJoin (..),
@@ -222,9 +223,8 @@ interpretDirective sourceRange = \case
   LocationFromHistory i -> gets @History (Absolute . fst . backInTime i)
   Targets p0 -> do
     currentNid <- currentLocation
-    p <- expandAllDirectives Relational Nothing p0
-    p' <- handleDirectivesWith (pure Relational) interpretDirective p
-    checkPath (plusWrittenInTargets p) p'
+    (p, p') <- expandWith (InArgument "%targets(…)") p0
+    checkPath (plusWrittenIn "%targets(…)" p) p'
     targets <- Paths.queryTargets currentNid p'
     when (null targets) $
       let shown =
@@ -255,20 +255,29 @@ interpretDirective sourceRange = \case
           ++ "."
   -- 'handleDirectivesWith' lowers these itself
   Override settings p -> pure (Directive sourceRange (Override settings p))
-  -- 'expandAllDirectives' expands these before the path comes here
+  -- 'expandWith' makes these steps before the path comes here
   AllOf _ ->
     throwError . OtherError $
       "the %all(…) at "
         <> pack (showSpan sourceRange.startPos sourceRange.endPos)
         <> " was not expanded (all-not-expanded)"
 
--- | Expand the @%all(…)@ of a path, before its other directives
--- ('expandAllOf'): for a command that reads a @+@ as the given kind of
--- union, and a path that starts at the current node or continues a walk
--- that is at the given node. What it gives is the path as typed for what
--- comes after: it has the places that the expanded path has. A path
--- without @%all(…)@ is given back as it is.
-expandAllDirectives ::
+-- | What a path is expanded for: a query, the argument of a @%targets(…)@
+-- or a @%all(…)@, whichever is given (a query in which a @+@ cannot be
+-- made a @++@), or a command of the given name that creates what the path
+-- describes.
+data PathUse = Queried | InArgument Text | Built Text
+
+-- | A path with its directives expanded, and the path as typed that the
+-- places of the expanded path are places of: the path itself, or, for a
+-- path with a @%all(…)@, the expanded path.
+--
+-- A @%all(…)@ is made a step first ('markAllOf'), and the path with those
+-- steps is checked as a command checks its path, since the path that
+-- 'expandAllOf' makes of it has every meeting point written apart
+-- already. Each copy that the compiler makes of such a step is then
+-- expanded for the walk it stands in.
+expandWith ::
   ( Members
       [ GraphMetadataReading,
         Labels,
@@ -288,34 +297,30 @@ expandAllDirectives ::
       effs,
     HasGraph LabelRef effs
   ) =>
-  UnionKind ->
-  Maybe NID ->
+  PathUse ->
   ParsedPath ->
-  Eff effs ParsedPath
-expandAllDirectives plus start p0
-  | not (hasAllOf p0) = pure p0
-  | otherwise = do
+  Eff effs (ParsedPath, Path)
+expandWith use p0 = do
+  let (marked, marks) = markAllOf p0
+      (plus, written) = case use of
+        Queried -> (Relational, plusWritten)
+        InArgument directive -> (Relational, plusWrittenIn directive)
+        Built _ -> (Shared, plusWritten)
+  p <- handleDirectivesWith (pure plus) interpretDirective marked
+  if null marks
+    then pure (p0, p)
+    else do
+      checkPathWith (unmarked marks) (not . anyMarked marks) (written marked) p
       current <- currentLocation
-      let lowered kind = handleDirectivesWith (pure kind) interpretDirective
-          ctx =
+      notes <- get @EmptyTargets
+      let ctx =
             AllOfContext
-              { ends = \walk -> do
-                  -- the walk is expanded again with the path it is part of
-                  noted <- get @EmptyTargets
-                  walk' <- lowered plus walk
-                  put noted
-                  -- a walk that no command runs ends nowhere; the path it
-                  -- is part of is refused once it is expanded
-                  case checkCopies walk' of
-                    Left _ -> pure mempty
-                    Right _ -> Paths.queryTargets current walk',
+              { ends = Paths.queryTargets current,
                 matches = \at q0 -> do
-                  q <- expandAllDirectives Relational at q0
-                  q' <- lowered Relational q
-                  checkPath (plusWrittenInTargets q) q'
-                  resolutions <-
-                    Paths.resolveCommandQuery current $
-                      maybe q' (\n -> Simple.Absolute n Simple.:/ q') at
+                  (q, q') <-
+                    expandWith (InArgument "%all(…)") (maybe q0 (\n -> Absolute n :/ q0) at)
+                  checkPath (plusWrittenIn "%all(…)" q) q'
+                  resolutions <- Paths.resolveCommandQuery current q'
                   pure . ordNub $
                     [ route
                     | r <- resolutions,
@@ -323,16 +328,45 @@ expandAllDirectives plus start p0
                       route <- concreteRoutes r w
                     ],
                 current,
+                admit = \q -> case use of
+                  Built name ->
+                    for_ (checkExpansion q) $
+                      throwError
+                        . OtherError
+                        . unmarked marks
+                        . Paths.renderRefusal name Just (asTyped marked) current q
+                  _ -> pure (),
                 refuse = throwError . OtherError,
-                noteEmpty = \range q ->
-                  let shown =
-                        "%all("
-                          ++ tshow q
-                          ++ ") at "
-                          ++ pack (showSpan range.startPos range.endPos)
-                   in modify \(EmptyTargets xs) -> EmptyTargets (shown : xs)
+                noteEmpty = \case
+                  -- nor what was noted for the argument of a %all, which
+                  -- is expanded at each node
+                  [] -> put notes
+                  empties -> for_ empties \(range, q) ->
+                    let shown =
+                          "%all("
+                            ++ tshow q
+                            ++ ") at "
+                            ++ pack (showSpan range.startPos range.endPos)
+                     in modify \(EmptyTargets xs) ->
+                          EmptyTargets (if shown `elem` xs then xs else shown : xs)
               }
-      expandAllOf ctx plus start p0
+      expanded <- expandAllOf ctx marks p
+      pure (typedAs expanded, expanded)
+
+-- | A path without directives as a path that was typed.
+typedAs :: Path -> ParsedPath
+typedAs = \case
+  Simple.One -> One
+  Simple.Zero -> Zero
+  Simple.Wild -> Wild
+  Simple.RegexMatch r -> RegexMatch r
+  Simple.Literal t -> Literal t
+  Simple.Absolute n -> Absolute n
+  Simple.ExcludingNIDs ns -> ExcludingNIDs ns
+  Simple.Backwards q -> Backwards (typedAs q)
+  l Simple.:/ r -> typedAs l :/ typedAs r
+  l Simple.:& r -> typedAs l :& typedAs r
+  Simple.Union k l r -> Union k (typedAs l) (typedAs r)
 
 -- | Import a URL unless this command line already imported it (and that
 -- node still exists: @mk x/URL ; rmnf x ; mk y/URL@ imports it again). It
@@ -605,33 +639,7 @@ expandDirectives ::
   ) =>
   ParsedPath ->
   Eff effs Path
-expandDirectives = expandDirectivesAs Relational
-
--- | 'expandDirectives' for a path that is constructed: @+@ is @++@.
-expandConstruction ::
-  ( Members
-      [ ProviderList_ GraphEditing Access,
-        RawGraph,
-        Echo,
-        IOE,
-        State History,
-        State ImportedUrls,
-        State EmptyTargets,
-        State ShownWarnings,
-        Warn UserError,
-        GetLocation,
-        Error UserError,
-        GetTime,
-        Web,
-        FreshNID,
-        Dualizeable,
-        Readline
-      ]
-      effs
-  ) =>
-  ParsedPath ->
-  Eff effs Path
-expandConstruction = expandDirectivesAs Shared
+expandDirectives = expandDirectivesAs Queried
 
 expandDirectivesAs ::
   ( Members
@@ -654,14 +662,13 @@ expandDirectivesAs ::
       ]
       effs
   ) =>
-  UnionKind ->
+  PathUse ->
   ParsedPath ->
   Eff effs Path
-expandDirectivesAs plus p0 = snd <$> expandTyped plus p0
+expandDirectivesAs use p0 = snd <$> expandTyped use p0
 
--- | 'expandDirectivesAs', also giving the path as typed with its
--- @%all(…)@ expanded ('expandAllDirectives'): the path that the places of
--- the expanded path are places of.
+-- | 'expandDirectivesAs', also giving the path as typed that the places
+-- of the expanded path are places of ('expandWith').
 expandTyped ::
   ( Members
       [ ProviderList_ GraphEditing Access,
@@ -683,16 +690,14 @@ expandTyped ::
       ]
       effs
   ) =>
-  UnionKind ->
+  PathUse ->
   ParsedPath ->
   Eff effs (ParsedPath, Path)
-expandTyped plus p0 = do
+expandTyped use p0 = do
   -- what the path imports is fetched (and asked for) first, since the
   -- transaction that expands the path may wait for neither
   traverse_ importUrlOnce (urlsIn p0)
-  (typed, p) <- readingGraph do
-    typed <- expandAllDirectives plus Nothing p0
-    (typed,) <$> handleDirectivesWith (pure plus) interpretDirective typed
+  (typed, p) <- readingGraph (expandWith use p0)
   checkPath (plusWritten typed) p
   pure (typed, p)
 
@@ -776,9 +781,9 @@ sameInEveryRun = do
 data PlusWritten = PlusWritten
   { unions :: [(Place, Maybe SourceRange)],
     targets :: [(Place, Maybe SourceRange)],
-    -- | whether the path is the argument of a @%targets(…)@, where a @+@
-    -- is a @|@ whatever the command
-    insideTargets :: Bool
+    -- | the directive that the path is the argument of, a @%targets(…)@ or
+    -- a @%all(…)@, where a @+@ is a @|@ whatever the command
+    insideArgument :: Maybe Text
   }
 
 plusWritten :: ParsedPath -> PlusWritten
@@ -786,12 +791,13 @@ plusWritten p =
   PlusWritten
     { unions = placesIn (\overridden -> \case DefaultUnion {} -> Just overridden; _ -> Nothing) p,
       targets = placesIn (\overridden -> \case Directive _ (Targets _) -> Just overridden; _ -> Nothing) p,
-      insideTargets = False
+      insideArgument = Nothing
     }
 
--- | 'plusWritten' for the argument of a @%targets(…)@.
-plusWrittenInTargets :: ParsedPath -> PlusWritten
-plusWrittenInTargets p = (plusWritten p) {insideTargets = True}
+-- | 'plusWritten' for the argument of this directive.
+plusWrittenIn :: Text -> ParsedPath -> PlusWritten
+plusWrittenIn directive p =
+  (plusWritten p) {insideArgument = Just directive}
 
 -- | For a union shown in an error, at a place of the path as expanded:
 -- whether it was written with @+@ (typed so, or inside what a
@@ -876,7 +882,7 @@ plusPlusThere written p here =
 -- it, or the command.
 plusAdvisable :: PlusWritten -> Path -> Place -> Maybe (Maybe SourceRange)
 plusAdvisable written p here
-  | written.insideTargets || besideTargets written p here = Nothing
+  | isJust written.insideArgument || besideTargets written p here = Nothing
   | otherwise =
       case traverse (`lookup` written.unions) (fst (readUnionAt p here)) of
         Just (source : others) | all (== source) others -> Just source
@@ -961,11 +967,25 @@ checkPath ::
   PlusWritten ->
   Path ->
   Eff effs ()
-checkPath written p = case checkCopies p of
+checkPath = checkPathWith id (const True)
+
+-- | 'checkPath', with what is said about the path changed by the first
+-- argument: a path that has steps standing for something else is quoted
+-- as it was typed.
+checkPathWith ::
+  (Members [Error UserError, Warn UserError, State ShownWarnings] effs) =>
+  -- | what the messages are changed by
+  (Text -> Text) ->
+  -- | the conjuncts in which an \@ may be said to do nothing
+  (Path -> Bool) ->
+  PlusWritten ->
+  Path ->
+  Eff effs ()
+checkPathWith saying known written p = case checkCopies p of
   Left refusal ->
-    throwError . OtherError $ renderCopiedMeetingPoint written p refusal
+    throwError . OtherError . saying $ renderCopiedMeetingPoint written p refusal
   Right idle ->
-    for_ (renderIdleJoins idle) \warning -> do
+    for_ (saying <$> renderIdleJoins (filter (known . (.conjunct)) idle)) \warning -> do
       ShownWarnings shown <- get
       unless (warning `member` shown) do
         put (ShownWarnings (insertSet warning shown))
@@ -1076,7 +1096,7 @@ renderCopiedMeetingPoint written p r =
     -- what makes a + the kind of union it is
     plusFrom here
       | plusOverridden written here = "by the %override({plus = …}, …) around it"
-      | written.insideTargets = "inside %targets(…)"
+      | Just directive <- written.insideArgument = "inside " ++ directive
       | otherwise = "in this command"
     isShared = \case
       Union Shared _ _ -> True
@@ -1166,7 +1186,7 @@ spec_renderCopiedMeetingPoint = do
     message (twoGroups "((x/@ | y/@) + w/@)")
       `shouldReturn` Just "This path would copy a meeting point, which has no clear meaning, so the command was not run. In `(c & y)/@/e` several walks meet at the `@` or leave it, and `(a & b)` would copy it, once for each of its conjuncts: it stands next to the group `((c & y)/@/e & d)` with no join of their chain between the two. Routes that take different sides of `(x/@ | y/@ | w/@)` (written with +, which is | in this command) pass it as one step, so it keeps the two groups apart for none of them; write ++ there to choose one side for the whole path. If the walks should come together between the two groups, put a join between them (/@). Otherwise write the copies out, one conjunct for each pair. (CopiedMeetingPoint)"
   it "says that a + is | inside %targets(…), and advises nothing for it there" do
-    said <- messageWith plusWrittenInTargets (twoGroups "(x/@ + w/@)")
+    said <- messageWith (plusWrittenIn "%targets(…)") (twoGroups "(x/@ + w/@)")
     fmap (isInfixOf "(written with +, which is | inside %targets(…))") said `shouldBe` Just True
     fmap (isInfixOf "For that +") said `shouldBe` Just False
   it "finds a union inside an & under ~" do
@@ -1771,7 +1791,7 @@ runCommand' open = \case
   NodeId -> currentLocation >>= echo . show
   Dualize -> dualize
   Make maxRepairs p0 -> do
-    (typed, p) <- expandTyped Shared p0
+    (typed, p) <- expandTyped (Built "mk") p0
     nid <- currentLocation
     prompt <- gets @History (view #now)
     (made, labels) <- editing do
@@ -1832,7 +1852,7 @@ runCommand' open = \case
           traverse_ (echo . wouldDeleteEdge) . setToList @(Set (Edge KnownLabel)) $
             foldMap nodeEdges nodes
   Tag maxRepairs p0 q0 -> do
-    (typed, p) <- expandTyped Shared p0
+    (typed, p) <- expandTyped (Built "tag") p0
     q <- expandDirectives q0
     nid <- currentLocation
     let err = singleErr "the last argument of tag"

@@ -987,7 +987,7 @@ above.)
 and [commands.md](commands.md#26-targetsp) (2.6, 2.7 and 5). For the
 compiler: a command keeps its paths unexpanded until it runs, then
 expands each one (`Graph.Command.expandDirectives` for a query,
-`expandConstruction` for a constructed path, both through
+`expandTyped` for a constructed path, both through `expandWith` and
 `Models.Path.handleDirectivesWith`), left to right, before it does
 anything else; expanding also lowers `+` (*Unions* above), and the
 expanded path is then checked (`checkPath`).
@@ -1007,24 +1007,67 @@ expanded path is then checked (`checkPath`).
   fails, its error ends with a note naming the empty `%targets(…)` and
   its position. Many targets before a conjunction multiply like the
   sides of any `|` (`test/golden/ge/directives/targets-many.golden`).
-- `%all(p)` is expanded before every other directive, by a pass over
-  the path as typed (`Graph.PathPattern.AllOf`, `expandAllOf`), since
-  what it becomes depends on the walk before it and not only on where
-  the command runs. The pass keeps with each part the walk so far, as
-  a path. At a `%all(p)` it queries that walk for its ends and `p` from
-  each end for its concrete routes, and writes a `++` over the ends of
-  `@N/(r1 & r2 & …)`; at the start of a path there is no walk, and it
-  writes the fork of the routes. So that the walk so far is one walk,
-  it writes what follows a fork after each conjunct (and what follows a
-  union with a fork in a side after each side) where a `%all` follows,
-  under the conditions of left distribution
-  ([path-language.md](path-language.md#47-left-distribution-holds-without-joins-and-)),
-  and refuses the path otherwise (`AllAfterFork`). A path without
-  `%all` is returned as it is. The rewritten path takes the place of
-  the path as typed for everything after it (`expandTyped`): the places
-  of `+` unions and `%targets(…)`, and the `use:` lines, are those of
-  the rewritten path. Directives in the walk before a `%all` are
-  expanded once to query it and again with the whole path.
+- `%all(p)` is expanded by the compiler's own product, after the other
+  directives of the path (`Graph.Command.expandWith`,
+  `Graph.PathPattern.AllOf`). Each `%all(p)` is first made a step with
+  a label of its own that no typed step has (`markAllOf`; the label
+  starts with a NUL character, as the tags of `Models.PathPattern.Suggest`
+  do), so the compiler copies it as it copies a step. The path with
+  those steps is checked as a command checks its path (`checkPath`: the
+  refusal and the warnings quote the step as the `%all(…)` it stands
+  for, `unmarked`), and for `mk` and `tag` its size is estimated
+  (`checkExpansion`, a `%all` counting as one step), before it is
+  compiled. `Models.PathPattern.Compile.alternativesApart` then gives
+  each alternative as a path without unions that compiles to it,
+  routes in order, in which no step is copied: the routes written out
+  (`writtenOut`, which `compileAlternatives` uses for the `use:` lines
+  of `mk`). In such a path every written step is one copy, a group has
+  a join right before it or starts its chain, and what is written
+  before a step is the walk before it (a test,
+  `spec_alternativesApart`). `expandAllOf` goes through each of these
+  paths and, at the first marked step of each walk, queries what is
+  written before it for its ends and `p` from each end for its
+  concrete routes, and writes a `++` over the ends of
+  `@N/(r1 & r2 & …)` in place of the step; with nothing written before
+  it, it writes the fork of the routes. A marked step after one that
+  was just expanded is left: the fork before it copies it, so the `++`
+  of the paths is written apart again, with that step still a step,
+  until none is left. An `@` that a route starts with may be left out of
+  what is written apart (`withoutStarts`), which means the same before a
+  step, but not before a `%all(@N/…)`: its `@N` is a test after the `@`
+  and a root without it. So `alternativesApart` gives a marked step there
+  a second label (`afterStart`), and it is expanded from the current
+  node, as after an `@` that is written. For the same reason the warning
+  that an `@` does nothing is not given for a conjunct with a `%all`. That takes at most as many rounds as the path
+  has `%all`: in each round the walks with the most marked steps on
+  them have one fewer (the first marked step of a walk is expanded
+  unless a walk that meets it before that step had one expanded, and
+  that walk then had one more). `expandAllOf` counts the rounds and
+  fails with `AllNotExpanded` if there were more, which would be a bug.
+  What a `%all` became after a walk is kept for the command
+  (`Expanding`), since the same walk is written in many alternatives
+  of a path with unions, and the `++` of the alternatives is grouped
+  evenly (`unionOf`): written as one long chain of `++`, 19,683
+  alternatives took over five minutes to read where they now take ten
+  seconds ([path-cost-limits.md](path-cost-limits.md) has what a query
+  may cost; nothing bounds this either).
+  An alternative in which a copy matched nothing is `%never`; it is
+  kept in the path as that and not written apart again, and the
+  `%all` that matched nothing are noted (`EmptyTargets`, for the note
+  of a failing command) only if no alternative is left without one. A
+  marked step takes a label that no step written in the path has
+  (`markAllOf` makes it longer until that is so), and a match with an
+  edge of that label, which would be read as a marked step in the next
+  round, is refused (`AllLabelClash`). A marked step under a `~` is refused
+  (`AllUnderReversal`), and so is a path with an alternative that
+  `writtenOut` finds no path for (`AllNotWrittenApart`; *Unions*, 7,
+  says which those are). A path without `%all` does not go through
+  any of this. What comes out takes the place of the path as typed for
+  everything after it (`expandTyped`): it has no `+` and no
+  `%targets(…)` left, so every union in it is quoted as written, and
+  the `use:` lines are made of it. The argument `p` is expanded as
+  `@N/p` (or as `p` at the start of a path) by the same function, as a
+  query.
 - A URL imports the resource and becomes its `@N`, at most once per
   command line for each distinct URL.
 - `%{…}` splices only work in the path quasiquoter. A command line
@@ -1647,8 +1690,9 @@ path `p` and the target `T` (a `Construction`): it estimates the size of
 - `Graph.PathPattern.Execution`: the command policy on top of all of
   these (what a query appends, which edge a command selects, `mk` and
   `tag`).
-- `Graph.PathPattern.AllOf`: expands `%all(…)`, over what the command
-  gives it to query the graph with.
+- `Graph.PathPattern.AllOf`: expands `%all(…)` in the path as the
+  compiler writes it apart, over what the command gives it to query
+  the graph with.
 - `Graph.Command`: expands directives, lowers `+`, runs the check and
   prints its error or warnings.
 - `Models.LegacyPartialPath`: the parser for TAB completion. It is not
