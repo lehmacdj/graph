@@ -469,6 +469,8 @@ All in [oplog-v2.md](storage-sync-drafts/oplog-v2.md) Part 4 (refined 2026-11-14
 
 Three reviews checked Part 1 against the spec, the drafts, the archive log and the code (reviewed 2026-11-14 to 2026-11-16). One line per finding, ordered by severity across the three; a finding two reviews made is listed once with both links. Each names what is to be decided; none is decided here. Part 1 entries that a finding of the first two severities applies to carry "(see review finding N)". The reviews also list what they examined and found sound.
 
+Findings 1 to 29 are turned into 19 decidable questions, with options and recommendations, in [review-findings-questions.md](storage-sync-drafts/review-findings-questions.md) (2026-11-16); findings already covered by a draft's open question point there instead. That pass also judged finding 29 not real as the drafts stand (only 5.3's short wording is wrong).
+
 Breaks convergence or loses data:
 
 1. **D10's 412 rule** lets a live device rewrite its status over a lower restore-written head, announcing operations that no segment holds; new devices and rebuilds from the remote stop at the gap for that device. To decide: the 412 path runs the lost-own-operations check and re-uploads first, and what a device does that no longer holds them ([sync-storage 1](storage-sync-drafts/decided-review-sync-storage.md#1-d10-a-live-device-rewrites-its-own-status-over-a-lower-restore-written-head-announcing-operations-no-segment-holds); operation log questions 2 and 12).
