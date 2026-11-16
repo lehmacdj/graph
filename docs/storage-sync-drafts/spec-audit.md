@@ -307,3 +307,15 @@ The rewrite needs these as new sections (or, for the CLI-facing ones, a separate
 25. **Setup section**: headed "answered; built 2026-10-29", then "Draft …; nothing has been built from it", and its proposal still lists `install`, `uninstall`, `remove` and `reseed`, three of which later answers removed.
 26. **Compaction section** still lists "Discovery without listing" (`heads/v1`), "Listing cost: deferred" and "whether a damage-repair rebuild starts from a snapshot" as open; D1 and the rebuilding answer (2026-11-04) settled them. The combined proposal's "readers accept segments up to 64 MiB + 1 KiB" is listed as permanent while the operation limit is open (groups-v2 Q1).
 27. **App answer 2** (2026-10-25: list membership "writing uses `""`") predates the labels decisions (new tags use the tag system label; the member relation is spelled `.`); whether the app's favorites and worse writing changes with them is not said.
+
+## Code not matching decisions (2026-11-14 reviews)
+
+Found by the reviews of 2026-11-14 and the refined drafts; nothing here was changed. Each is either a decision not built yet or code that contradicts one.
+
+1. **`inOneOperation`** (`cli/src/Graph/Command.hs`): its comment says that inside `at` the import of a URL is a change of its own, which U2 (2026-11-04) replaced: the import belongs to the target's command (groups-v2 Part 8 item 15).
+2. **`fetchFileType`** (`cli/src/Models/Augmentation/FileType.hs`) throws "file type found but no file extension" for a node with a type and no extension, a normal state under types-extensions 2.1; it and `fetchFileExtension` also count an edge with any label from a type node as membership (types-extensions section 5 items 1 and 11, Q11).
+3. **The `@name` spellings of system nodes** (`@mime-types`, `@file-extensions`, `@plain-labels`, `@labels`, `@import-urls`) used in the decision log and the drafts do not parse: `ge` accepts only an id after `@` (`cli/src/Models/Path/Parse.hs`, `pFullNID`); only `#t` is a shorthand, for `tags` (types-extensions section 5 item 12).
+4. **`Nodal/Nodal/Model/SystemNodes.swift`** lacks `mime-types` and `file-extensions` and spells `system-node`; `SQLiteGraphRepository.systemEdges` copies the CLI's list by hand (types-extensions section 5 item 7).
+5. **`Nodal/GraphKit/Sources/SyncService/Arguments.swift`** still has `remove` and `reseed` and lacks `retire`, `pause`, `resume`, `rejoin` and `restore` (decided 2026-11-04, not built; decided-review-sync-storage, Examined and found sound, Setup).
+6. **`ObjectStore`** (`Nodal/GraphKit/Sources/GraphSync/ObjectStore.swift`): `put` takes no precondition and returns no ETag, so the conditional status and directory writes of D1 and 5.2 cannot be built on it; there is no batch delete for compaction; `ObjectInfo` lacks `LastModified` (compaction-v2 Part 8; devices.md section 13; decided-review-sync-storage, Coverage).
+7. **The 64 MiB operation limit** (`maximumOperationSize` in `cli/src/DAL/SQLite/Operation.hs`) stays until groups-v2 Q1 is answered (4 MiB recommended); it is not a contradiction yet.
