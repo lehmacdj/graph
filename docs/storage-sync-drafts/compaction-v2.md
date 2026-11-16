@@ -14,6 +14,18 @@ Part 1 is specification text, normative, for `docs/storage-sync.md`. Each subsec
 - A union must not write a retired status over a device id that already has a status. Added to Devices.
 - New question 12: statuses a restore writes for devices that are gone. Question 7 now points to groups-v2 question 7 (a redaction can make an invalid operation valid), and question 3 to groups-v2's point on the first snapshot.
 
+**Refined 2026-11-14** after a review against the decision log, the spec, the code and the sibling drafts. Each change is marked "Refined 2026-11-14" where it is made, and Part 8 lists the problems behind them:
+
+- Specification text corrected: a block may be merged again when an input holds a more reduced form (the old conditions forbade the repair Part 4 describes); the 4 MiB of a segment counts its whole plaintext; snapshots are built, loaded and pruned by whether an engine can use them, not by whether they are complete; a rule for format-1 snapshots built by later programs; own rows below a loaded snapshot are not pending; a builder with a complete log never starts from another builder's snapshot, and the scratch database is discarded when the program changes; a single-device graph is compacted; comparing two redacted actions, and operations whose actions cannot be read; a reader that meets a block ending above the head it knows.
+- Question 1 separates its two decisions, says what it does not cover, and names the oplog-v2 questions that depend on it. Exports no longer need to record heads (oplog-v2 section 1.14).
+- Question 5: the recommendation's rider is now option (d), with its weak spot.
+- Question 6: option (b) contradicts the permanent segment bound unless that bound is 16 MiB.
+- Question 9 is split: the digest's input (forced, to confirm) and whether a trimmed form must be kept (the real choice). Option (c) is marked as reversing a decision.
+- Question 10: the recommendation changed from (a) to (b).
+- Question 11 separates reading, merging and snapshot building.
+- Question 12: a new option (d), and how (b) and (c) differ.
+- Examples added to the forms of an operation, the deletion rule and the snapshot load.
+
 ## Summary
 
 The history in the bucket is never thinned, so compaction still only re-packs. It merges a device's small segments into aligned blocks of 16, 256 and 4,096 seqs, each at most 4 MiB. It deletes a segment only when segments it has written or opened in the same pass hold all of that segment's operations and outrank it. What is new is the frozen rule "never un-redact". It forces two changes. A merge writes the most redacted form of each operation it has seen. A segment may be deleted only on the strength of a segment that holds every one of its operations in a form at least as redacted. Without that second change, a compactor working from a stale input could delete the only redacted copy (Part 4). Blocks end at or below the device's announced head. Compactors find devices in the directory, and they list a device's prefix only when its head has moved.
@@ -36,13 +48,15 @@ Three of the old draft's questions are settled by decisions and two are moot or 
 
 This states the purge rules frozen on 2026-11-04 together with trimming (decided 2026-10-30) as one rule. Compaction, unions, restores, backfill and the own-remote check all use it.
 
-**Action kind 0 is a redacted action (permanent).** In every format version, an action map `{0: 0, 1: d}`, where `d` is a bytes(32) value, is a redacted action. `d` is the BLAKE3 hash of the deterministic encoding of the trimmed form (below) of the action it replaces. Every reader applies it as nothing, counts it as a known kind, and treats an operation holding it as valid and fully decoded. It keeps its position in the action array, so the tags of later actions are unchanged. A tag that names a redacted action is a tag whose add never happened. A removal that lists it records a tombstone, which is harmless.
+**Action kind 0 is a redacted action (permanent).** In every format version, an action map `{0: 0, 1: d}`, where `d` is a bytes(32) value, is a redacted action. `d` is the BLAKE3 hash of the deterministic encoding of the trimmed form (below) of the action it replaces. (Refined 2026-11-14: the decision of 2026-11-04 says "the hash of the original action's deterministic encoding". Taking it over the trimmed form is this draft's reading, and the owner is asked to confirm it in open question 9.) Every reader applies it as nothing, counts it as a known kind, and treats an operation holding it as valid and fully decoded. It keeps its position in the action array, so the tags of later actions are unchanged. A tag that names a redacted action is a tag whose add never happened. A removal that lists it records a tombstone, which is harmless.
 
 **Trimmed form (permanent).** The trimmed form of an action of kind 5 (set data) that carries key 4 (inline content) consistent with it is that action with key 4 removed. Consistent means the content's BLAKE3 hash is the action's key 2 and its length is key 3. Every other action is its own trimmed form. Removing a map entry from a deterministic encoding only removes its bytes and lowers the count in the map's header, so the trimmed form is a function of the bytes.
 
-**Reduction.** One form `a` of an action is **at least as reduced** as another form `b` when any of the following holds: `a = b`; `a` is the trimmed form of `b`; or `a` is redacted and its digest is the hash of the trimmed form of `b` (or of `a`'s own trimmed form, when `b` is redacted too). Each action's forms are thus ordered original, trimmed, redacted. For an action that has no inline content, the first two coincide.
+**Reduction.** One form `a` of an action is **at least as reduced** as another form `b` when any of the following holds: `a = b`; `a` is the trimmed form of `b`; or `a` is redacted, `b` is not, and `a`'s digest is the hash of the trimmed form of `b`. Two redacted actions are comparable only when they are equal. (Refined 2026-11-14: this had a clause for two redacted actions that could never hold.) Each action's forms are thus ordered original, trimmed, redacted. For an action that has no inline content, the first two coincide.
 
-**The same operation (permanent).** Two encodings of one `(device, seq)` are the same operation when three things hold: their operation maps are equal outside key 5; their action arrays have equal length; and at each index one action is at least as reduced as the other. One encoding is **at least as reduced** as the other when that holds at every index in the same direction. **The most reduced form** of a set of encodings of the same operation is obtained by taking, at each index, the most reduced action among them. It is itself the same operation as each of them. Wherever this specification compares operations of one `(device, seq)`, it compares them by this rule, after decrypting. That covers the own-remote check, compaction, unions, restores, backfill, and readers that meet two segments holding one seq.
+Example. A set-data of 40 bytes of inline text has three forms: the original with key 4; the trimmed form without key 4; and `{0: 0, 1: d}` with `d` the hash of the trimmed form. A device that holds the original and receives the redacted form trims its own copy, hashes it, finds `d`, and so knows that the two are one action.
+
+**The same operation (permanent).** Two encodings of one `(device, seq)` are the same operation when three things hold: their operation maps are equal outside key 5; their action arrays have equal length; and at each index one action is at least as reduced as the other. One encoding is **at least as reduced** as the other when that holds at every index in the same direction. **The most reduced form** of a set of encodings of the same operation is obtained by taking, at each index, the most reduced action among them. It is itself the same operation as each of them. Two encodings in which this rule cannot be read (key 5 is not an array, or an element of it is not a map) are the same operation only when their bytes are equal (Refined 2026-11-14: the rule did not say what to do with such invalid operations, which a compactor still merges). Wherever this specification compares operations of one `(device, seq)`, it compares them by this rule, after decrypting. That covers the own-remote check, compaction, unions, restores, backfill, and readers that meet two segments holding one seq.
 
 **Never un-redact (permanent).** A device that holds two encodings of the same operation keeps, uploads and merges their most reduced form. That applies to its `op` row, to a merged segment, to a restore and to a union. Replacing a stored row with a more reduced form is the only re-encoding of a received operation besides taking a new identity. Trimming is not enabled in version 1 (see Trimming), so in version 1 the only reduction a device can meet is a redaction written by a later program.
 
@@ -54,7 +68,7 @@ Compaction reduces the number of objects a device lists and fetches. Snapshots l
 
 **History is complete (permanent).** For every device `D` with announced head `h` (its status, see Devices), and every seq `s` from 1 to `h`, some segment under `ops/v1/<D>/` holds operation `(D, s)` as the same operation as was uploaded. Nothing ever deletes the last segment holding an announced operation. Some segment of `D` ends exactly at `h`. Segments above a head are not history: no reader applies them (see Discovery).
 
-**Segment size a reader must accept (permanent).** A segment's plaintext is at most the operation limit plus 1 KiB, which is what a segment holding one operation of the maximum size needs. A larger segment is invalid. With the 4 MiB operation limit proposed by the groups design, that is 4 MiB plus 1 KiB. Writers and compactors keep every segment within 4 MiB of operations.
+**Segment size a reader must accept (permanent).** A segment's plaintext is at most the operation limit plus 1 KiB. A larger segment is invalid. With the 4 MiB operation limit proposed by the groups design (groups-v2 question 1), that is 4 MiB plus 1 KiB. The 1 KiB is for the framing of a segment that holds one operation of the maximum size, which is about 60 bytes. Writers and compactors keep the plaintext of every segment that holds more than one operation within 4 MiB, framing included. (Refined 2026-11-14: this said "within 4 MiB of operations". Each operation in a segment has a length prefix of 1 to 5 bytes, so 4 MiB of small operations would have passed the reader's bound: 40,000 operations of 100 bytes carry about 80 KiB of prefixes.)
 
 #### Merging segments
 
@@ -63,10 +77,15 @@ Compaction reduces the number of objects a device lists and fetches. Snapshots l
 **Building a block.** A compactor may write the merged segment of a level-`k` block of device `D` when all of the following hold:
 
 1. the block's last seq is at or below `D`'s announced head, as the compactor last read it;
-2. the segments of `D` it listed that overlap the block together hold every seq of the block, and each has a span below `16^k`;
+2. the segments of `D` it listed that overlap the block together hold every seq of the block, and each has a span of at most `16^k`. One with exactly that span and the block's range is an earlier merged segment of the same block, and is an input like the others;
 3. it has fetched and opened each of them in this pass, and each passed the checks a reader makes before applying a segment;
 4. wherever two of them hold the same seq, they hold the same operation. Otherwise two databases wrote under one device id: the compactor writes nothing for the block, deletes none of those segments, and adds a `copy diverged` notice naming the device and seq (Reconciled 2026-11-04: renamed from `copy detected`, since a union reports the same case under that name, decision log 2026-11-04);
-5. the merged segment's plaintext is at most 4 MiB. A block that would be larger is never merged, and neither is any block containing it. A compactor may skip a block early only when the plaintext sizes implied by the listed envelope sizes already exceed the limit.
+5. the merged segment's plaintext is at most 4 MiB. A block that would be larger is never merged, and neither is any block containing it. A compactor may skip a block early only when the plaintext sizes implied by the listed envelope sizes already exceed the limit;
+6. the merged segment differs from every input: it holds more operations than each input, or it holds some operation in a strictly more reduced form than an input of the block's own range does. (Re-sealing an unchanged block under a newer key is open question 10.)
+
+Refined 2026-11-14: condition 2 said "a span below `16^k`", and condition 6 is new. As written, a block that already had a merged segment could never be written again, so the repair that Part 4 relies on (a merged segment holding a less redacted form is replaced by one holding the most reduced form) was not allowed. A larger segment overlapping the block still stops the merge, so no block is built underneath a larger one.
+
+A compactor may build a block of any level directly from smaller segments. It need not build the levels between.
 
 The merged segment holds, for each seq, the most reduced form among the inputs that hold it (see Forms of an operation). A compactor that keeps the full log also takes its own `op` row into account when that row is more reduced than every input. Apart from that, operations are copied byte for byte.
 
@@ -78,23 +97,28 @@ The merged segment holds, for each seq, the most reduced form among the inputs t
 - `Y`'s object name differs from `X`'s;
 - `Y` **outranks** `X`. That means `Y`'s span is larger than `X`'s; or `Y` has the same seq range and holds some operation in a strictly more reduced form; or `Y` has the same seq range and the same forms, and `Y` is sealed with a key that replaces `X`'s, directly or through other replacements (see Encryption).
 
-Outranking is a strict order with no infinite descending chains. Spans are bounded, forms are finite, and replacement has no cycles. So a segment that justified a deletion, if later deleted, was itself outranked by one that exists. At every instant some segment holds every announced operation, in a form at least as reduced as any form that has been deleted. When the name key never changes (encryption open question 1), a rewrite of the same plaintext under a new key has the same name and replaces the object in place. The name condition keeps such a rewrite from being deleted as its own predecessor.
+Outranking is a strict order with no infinite descending chains. Spans are bounded, forms are finite, and replacement has no cycles. So a segment that justified a deletion, if later deleted, was itself outranked by one that exists. At every instant some segment holds every announced operation, in a form at least as reduced as any form that has been deleted. This holds even when another compactor deletes `Y` between this pass's fetch of `Y` and its deletion of `X`: whatever justified deleting `Y` outranks `Y`, so it outranks `X` and is not `X`, and it holds `X`'s operations in forms at least as reduced.
 
-Reconciled 2026-11-04 (from encryption-v2 Part 9 item 6): under a name key fixed for a key chain, the last outranking clause decides something in one case only. That is two segments of one range and forms on either side of a restore under a new key, which have different name keys, once a lost key is found again so that one compactor can open both. In every other case equal plaintexts have one name, and the name condition excludes them. The clause is kept for that case and for encryption question 1 (b), per-key name keys, under which it decides after every rotation. If encryption question 2 (c) gives segments random names, this rule needs a tiebreak as well (Part 8). So the shape of this rule depends on encryption questions 1 and 2. Nothing under `ops/` other than segments a pass has justified is deleted. Nothing other than merged segments is written there by compaction. Deleting a key that is already gone succeeds.
+Example. A device's seqs 1 to 16 are in upload segments 1–5, 6–12 and 13–16. A pass fetches the three, writes the merged segment 1–16, and deletes the three: the merged segment holds all their operations and has the larger span. A second compactor that fetched the three a moment earlier writes the same merged segment (the same name and plaintext) and finds the three already gone, which is a success.
+
+Nothing under `ops/` other than segments a pass has justified is deleted. Nothing other than merged segments is written there by compaction. Deleting a key that is already gone succeeds.
+
+Note on names and keys (Reconciled 2026-11-04, from encryption-v2 Part 9 item 6; reworded 2026-11-14). When the name key never changes (encryption question 1 (a), recommended there), two segments with equal plaintexts have one name, so the name condition excludes them, and the last outranking clause ("a key that replaces") decides something in one case only: two segments of one range and forms on either side of a restore under a new key, which have different name keys, once a lost key is found again so that one compactor can open both. Under encryption question 1 (b), per-key name keys, the clause decides after every rotation. If encryption question 2 (c) gives segments random names, this rule needs a tiebreak as well (Part 8). So the shape of this rule depends on encryption questions 1 and 2.
 
 **Operations a compactor cannot decode.** Merging needs each operation's device and seq (keys 1 and 2), and comparing needs the rule of Forms of an operation. So a compactor merges every operation whose identity it can read, including operations of unknown kinds and invalid operations. For operations of an unknown format version, see open question 7. A compactor never trims an operation it cannot fully decode, and a snapshot never covers one. (This replaces "A device never compacts an operation it could not fully decode".)
 
 **Changes larger than one operation.** A merged segment may hold any parts of any changes. Heads stand at change boundaries, and a block ends at or below the head, so compaction never makes part of a change visible.
 
-**Running compaction.** Only sync engines compact. Any engine may compact any device's segments, including its own and those of retired and paused devices. A **pass** reads the directory and the statuses, as discovery does. For each device whose head has moved since this engine last left that device's prefix fully merged (it records that head locally, as a cache), the pass lists every key under the prefix, with no start position. It ignores keys that are not segment keys and builds blocks level by level from 1 upwards. After its merges for a device, it deletes every segment of that device that the rule allows. Where the provider has a batch delete (`DeleteObjects` on R2 and S3, up to 1,000 keys), it uses it, so that readers see keys disappear at one moment. Elsewhere it deletes key by key. A pass has a time budget and stops between steps when the budget is spent, first deleting what it has justified. A prefix that has no status is never compacted.
+**Running compaction.** Only sync engines compact. Any engine may compact any device's segments, including its own and those of retired and paused devices. A **pass** reads the directory and the statuses, as discovery does. For each device whose head has moved since this engine last finished that device's prefix, with nothing left that it could merge or delete (it records that head locally, as a cache), the pass lists every key under the prefix, with no start position. It ignores keys that are not segment keys and builds the blocks the conditions allow. After its merges for a device, it deletes every segment of that device that the rule allows. Where the provider has a batch delete (`DeleteObjects` on R2 and S3, up to 1,000 keys), it uses it, so that readers see the keys disappear close together. Elsewhere it deletes key by key. An engine that uploads history into a prefix (a restore, a union, a repair) forgets its recorded head for that prefix, so its next pass lists it. Refined 2026-11-14: segments that another engine adds below an unchanged head (such uploads, or a merge by a compactor that worked from an old listing) are found by other engines only when the head next moves, and under a retired head never. They cost a few objects and are otherwise harmless, with one exception that concerns the later purge design (Part 4, the stale compactor). A pass has a time budget and stops between steps when the budget is spent, first deleting what it has justified. A prefix that has no status is never compacted.
 
 An engine does not compact:
 
 - while `meta.maintenance` is set;
 - while the engine is paused or retired;
+- while it lacks the graph's current key (see Keys);
 - on a constrained network (iOS Low Data Mode or an expensive network).
 
-The Mac service runs a pass at most once an hour, after a discovery that applied operations. The iOS app runs one only in a `BGProcessingTask` that requires network connectivity. Compaction never touches `blobs/`. These are policy.
+The Mac service runs a pass at most once an hour, after a discovery that applied operations or an upload of its own. (Refined 2026-11-14: without "or an upload of its own", a graph with one device would never be compacted.) The iOS app runs one only in a `BGProcessingTask` that requires network connectivity. Compaction never touches `blobs/`. These are policy.
 
 **Uploads of history.** An engine cuts its own upload segments at level-1 block boundaries: an uploaded segment never holds both seq `16·n` and seq `16·n + 1`. Uploads of operations that are already history are cut at the boundaries of the largest blocks the 4 MiB cap allows, so that they need no merging. These are a restore, a union, and re-uploading own operations the remote lacks (`remote repaired`). This is upload policy and changes no format.
 
@@ -121,7 +145,9 @@ A **snapshot** is the state at a version vector `V`: what applying exactly the o
 - the node times the local tables cache (creation and modification time; see open question 2 for which nodes);
 - the **uncovered tombstones** only: those of tags whose operation `V` does not cover. That includes the tags of data versions replaced before they arrived.
 
-A tag that `V` covers and that is not live was removed, so covered tombstones carry no information.
+A tag that `V` covers and that is not live was removed or never added, and its operation is never applied again by a device that starts from the snapshot. So covered tombstones carry no information.
+
+**What a format-1 snapshot may cover (Refined 2026-11-14).** A device that loads a snapshot treats every operation `V` covers as fully applied (see Starting from a snapshot). So a snapshot must hold the whole effect of the operations it covers. Two rules follow. A builder never covers an operation it cannot fully decode. And a later program that knows action kinds or fields with an effect that format 1 cannot hold builds a format-1 snapshot only at a `V` that covers no operation using them; beyond that it builds its own format. Otherwise a device running an older program would load the snapshot, and after its upgrade it would never learn the effect of those operations.
 
 **Layout.**
 
@@ -130,7 +156,7 @@ snapshots/v1/<total>-<vv name>/manifest-<name hash>.snap
 snapshots/v1/<total>-<vv name>/<part>-<name hash>.part
 ```
 
-`<total>` is the sum of `V`'s entries, zero-padded to 20 digits. `<vv name>` is the first 16 bytes (32 hex digits) of the content salt of the encoded `V` under the kind "snapshot version vector" (see Encryption). `<part>` is the part's index, zero-padded to 6 digits. `<name hash>` is the first 16 bytes of the object's content salt. Manifests and parts are envelopes of their own kinds. A snapshot is **complete** when its directory holds a manifest whose parts are all present. Snapshot formats are not permanent. A format that holds more state goes under `snapshots/v<N>/`, which readers that do not know it never list.
+`<total>` is the sum of `V`'s entries, zero-padded to 20 digits. `<vv name>` is the first 16 bytes (32 hex digits) of the name tag of the encoded `V` (encryption-v2: a keyed hash under domain byte 9). `<part>` is the part's index, zero-padded to 6 digits. `<name hash>` is the first 16 bytes of the object's content salt. Manifests and parts are envelopes of their own kinds (7 and 8 in encryption-v2). A snapshot is **complete** when its directory holds a manifest whose parts are all present. An engine can **use** a snapshot when it is complete, the engine can open its manifest, and the manifest passes the checks that need no part: its graph id, its `V` against the directory name, and its `V` against the heads. (Refined 2026-11-14: "usable" is new. Building and pruning below went by "complete" alone, so a snapshot that no engine can use, for example one whose `V` is above heads that a restore wrote too low, or one sealed with a lost key, would have stopped every later build and pushed usable snapshots out.) A directory may hold two manifests, or two objects for one part index, when two builders disagreed about the state at `V`. A reader then tries each manifest, and takes for each index the object with the hash that manifest lists. Snapshot formats are not permanent. A format that holds more state goes under `snapshots/v<N>/`, which readers that do not know it never list.
 
 **Format 1.** Every object is one deterministically encoded CBOR item using only version-1 types. Integers are below 2^63. `V` is an array of `[device (bytes16), seq (uint ≥ 1)]`, ascending by device bytes.
 
@@ -155,33 +181,35 @@ Node, source, label and sink are node ids. The rows of all parts together are in
 - every listed part exists, opens, and has the listed hash and size;
 - each part names the same graph and vv name, and its own index;
 - rows are of known kinds, well typed and strictly ordered, with device indexes in range, and node fields are NIDs;
-- tombstone rows are uncovered by `V`, and every tag row is covered;
+- tombstone rows are uncovered by `V`, and every tag row and data-version row is covered;
 - size is present exactly when the hash is; inline content appears only with a hash, matches it, and is at most the inline limit;
 - the row counts match;
 - for every device, `V`'s entry is at or below the head the reader has read for it. A reader that finds an entry above the head reads that device's status again before judging. Heads never decrease, so a snapshot built correctly never fails this.
 
 A snapshot that fails a check is not used: the reader records the error and tries the next one. A snapshot whose largest timestamp is more than `maxDrift` ahead of the reader's clock is not used either.
 
-**Building.** A builder computes a snapshot from a log, never from the tables of the database it syncs. It works in a **scratch database**: a database with the same schema, outside every graph directory (in the engine's caches), which no client opens and nothing syncs, and which it may keep between builds.
+**Building.** A builder computes a snapshot from a log, never from the tables of the database it syncs. It works in a **scratch database**: a database with the same schema, outside every graph directory (in the engine's caches), which no client opens and nothing syncs, and which it may keep between builds. It discards the scratch database when its program changes, so that a fixed materialization bug does not live on in it (Refined 2026-11-14).
 
-1. **Base.** The scratch database starts from what it held after the builder's previous build, or else from the newest complete snapshot it can read, or else empty.
+1. **Base.** The scratch database starts from what it held after the builder's previous build. Failing that, a builder whose local log is complete starts empty, and any other builder starts from the newest snapshot it can use and that passes its checks, or else empty. (Refined 2026-11-14: a builder with a complete log no longer starts from another builder's snapshot. It needs no download, and a replay from empty does not inherit that builder's mistakes.)
 2. **Catch up.** It applies operations above the scratch database's version vector by the ordinary rules, up to each device's announced head (its own up to its `uploaded_seq`). A builder whose local log is complete (see Backfill) takes them from its `op` rows. Any other builder takes them from the segments it lists. For each device it stops before the first change that holds an operation it cannot fully decode, that the drift rule would defer, that a gap or an incomplete change leaves unapplied, or whose seq it holds in two forms that are not the same operation. `V` is the scratch database's version vector when it stops.
 3. **Export.** In one read transaction it encodes the rows, the largest covered timestamp and the manifest.
-4. **Upload.** If the directory already holds a complete snapshot, it is done. Otherwise it uploads every part not present (checking with HEAD), then lists `snapshots/v1/`. It abandons the build if a complete snapshot with a larger total exists, and otherwise uploads the manifest.
+4. **Upload.** If the directory already holds a snapshot it can use, it is done. Otherwise it uploads every part not present (checking with HEAD), then lists `snapshots/v1/`. It abandons the build if a snapshot it can use with a larger total exists, and otherwise uploads the manifest.
 
-**When to build.** An engine checks at most once a day, outside maintenance, after a successful discovery. A snapshot is due when there is no complete snapshot and the log holds at least 1 MiB. It is also due when the operations above the newest complete snapshot's `V` amount to at least the larger of 1 MiB and a quarter of that snapshot's size. A builder with a complete local log measures from its `op` rows; any other builder measures by listed segment sizes. Who builds is open question 5. The user can ask for a snapshot with `ge sync snapshot`. These are policy.
+**When to build.** An engine checks at most once a day, outside maintenance, after a successful discovery. A snapshot is due when there is no snapshot the engine can use and the log holds at least 1 MiB. It is also due when the operations above the `V` of the newest snapshot it can use amount to at least the larger of 1 MiB and a quarter of that snapshot's size. A builder with a complete local log measures from its `op` rows; any other builder measures by listed segment sizes. Who builds is open question 5. The user can ask for a snapshot with `ge sync snapshot`. These are policy.
 
-**Pruning.** For each snapshot format version, an engine keeps the two complete snapshots with the largest totals (ties broken by directory name) and deletes the others, manifest first and then its parts. It deletes a directory without a complete manifest once a complete snapshot with a larger total exists. Builders prune after uploading, and a compaction pass may.
+**Pruning.** For each snapshot format version it knows, an engine keeps the two snapshots it can use with the largest totals (ties broken by directory name). It deletes every other directory whose total is smaller than the larger of those two, manifest first and then its parts. That removes older snapshots, abandoned builds, and snapshots it cannot use that a usable one has passed. A directory with a larger total stays: it may be a build in progress. Builders prune after uploading, and a compaction pass may. A device that is loading a snapshot when it is pruned starts its load again (see below). Keeping two makes that rare, since the newest snapshot is pruned only after two more builds.
 
 **Starting from a snapshot.** Three kinds of device start from a snapshot: a new device, whether or not it will keep the full log; a device that does not keep the full log and rebuilds; and a device that keeps the full log and rebuilds before its log is complete. A device joining a graph is created as an empty synced store with `meta.maintenance = 'rebuilding'`, so its first sync is such a rebuild. A device that keeps the full log and whose log is complete rebuilds by replaying its own `op` rows (see Rebuilding). A rebuild of any device from the remote's segments alone stays possible on request (`ge sync rebuild --from-remote`).
 
 1. In one transaction, set `maintenance = 'rebuilding'`, and empty the materialized tables, the version vector and `deferred`, keeping `op`.
-2. Read the directory and the statuses. List `snapshots/v1/` and take the complete snapshots in descending order of total, using the first that passes its checks. If none does, replay the log from the segments.
+2. Read the directory and the statuses. List `snapshots/v1/` and take the snapshots it can use in descending order of total, using the first that passes its checks. If none does, replay the log from the segments.
 3. Load the parts in order, in transactions of about a second each. A tombstone row is inserted and its tag deleted from the tag tables. A tag row or data-version row is inserted unless it is tombstoned. A node-times row is inserted. If `meta.pin_all` is set, the engine adds pinned wants for the blob-backed versions.
-4. The transaction that loads the last rows does three things. It sets the version vector to `V`. It advances the clock by the receive rule from the snapshot's largest timestamp. And it stops treating every `op` row of another device that `V` covers as pending re-application after an upgrade. The builder fully decoded those operations, so the snapshot holds their whole effect, and applying them again could bring back tags whose removal the snapshot does not record. A device that does not keep the full log deletes those rows. A device that keeps the full log keeps them as history, marked as having nothing to re-apply.
-5. The rebuild goes on as it would without snapshots. It downloads the segments above `V` through the heads, applies the pending `op` rows, and clears `maintenance`.
+4. The transaction that loads the last rows does three things. It sets the version vector to `V`. It advances the clock by the receive rule from the snapshot's largest timestamp. And it stops treating every `op` row that `V` covers as pending re-application after an upgrade. The builder fully decoded those operations, so the snapshot holds their whole effect, and applying them again could bring back tags whose removal the snapshot does not record. A device that does not keep the full log deletes those rows. A device that keeps the full log keeps them as history, marked as having nothing to re-apply. (Refined 2026-11-14: this said "of another device". Own rows that `V` covers are announced, since `V` is at or below every head, and one of them can be pending when a newer `ge` on the same Mac wrote it. It must not be applied again either.)
+5. The rebuild goes on as it would without snapshots. It downloads and applies the segments above `V` through the heads, its own device's included; then it applies from `op` its own operations that are not yet announced, and clears `maintenance`.
 
-An engine that finds `maintenance = 'rebuilding'` when it starts begins again from step 1. The rows of two snapshots must never be combined. An engine may keep downloaded parts in its caches, by name.
+An engine that finds `maintenance = 'rebuilding'` when it starts begins again from step 1. So does an engine that finds a part gone in the middle of a load (the snapshot was pruned). The rows of two snapshots must never be combined. An engine may keep downloaded parts in its caches, by name.
+
+Example of the hazard in step 4. Device A adds an edge in its operation 7 and removes it in operation 9. A snapshot at a `V` that covers both holds neither the edge nor a tombstone for it. A phone that had kept A's operation 7 in `op`, because its older program did not know one of the operation's fields, loads the snapshot. If the row stayed pending, the phone's next upgrade would apply operation 7 again, find no tombstone, and bring the edge back on that phone only.
 
 #### Backfill (new)
 
@@ -206,7 +234,7 @@ On a device that does not keep the full log, every `op` row is such an operation
 
 #### Discovery after compaction (amendment to Discovery)
 
-A listed segment that answers 404 has been merged and deleted. The engine lists that device again and goes on. It gives up on the device for that discovery only after 30 seconds of relisting, and records `listingUnstable` then. Suppose a device's version vector entry `v` falls inside a merged block. Discovery then lists the merged segment, since its seq end is above `v`. The engine downloads it whole and skips the operations up to `v`. Blocks of one level are disjoint, so this wastes at most one merged segment per level per device. Nothing in discovery or compaction depends on whether a provider's listing start position is inclusive. Discovery starts after `<v>.`, which is never a key. Compaction lists from the start of a prefix.
+A listed segment that answers 404 has been merged and deleted. The engine lists that device again and goes on. It gives up on the device for that discovery only after 30 seconds of relisting, and records `listingUnstable` then. Suppose a device's version vector entry `v` falls inside a merged block. Discovery then lists the merged segment, since its seq end is above `v`. The engine downloads it whole and skips the operations up to `v`. Blocks of one level are disjoint, so this wastes at most one merged segment per level per device. A compactor may have read a newer head than the reader has, and merged the segment that ended at the reader's head into a block that ends above it. The reader does not fetch a segment that ends above the head it knows (devices design). It reads that device's status again and goes on; the block ends at or below the head it then reads (Refined 2026-11-14). Nothing in discovery or compaction depends on whether a provider's listing start position is inclusive. Discovery starts after `<v>.`, which is never a key. Compaction lists from the start of a prefix.
 
 The occasional format check also lists `snapshots/` with delimiter `/`. A snapshot format newer than the engine knows is reported as an available upgrade.
 
@@ -225,7 +253,7 @@ A status written by a restore or a union (decision D10) is used like any other.
 Reconciled 2026-11-04 (two requirements on D10, from groups-v2 and Part 8 of this draft):
 
 - Every head a restore or a union writes for another device stands at the end of a change (groups-v2, A head never splits a change).
-- A union writes a status only for a device id that has no status in the remote. A graph that shares history with the remote (a copy of it, or of a graph synced to it) holds device ids that are live there, and marking them retired would retire live devices. D10's "the other graph's device ids" is read as the ids the remote does not know. The decision log does not say this; the owner should confirm it.
+- A union writes a status only for a device id that has no status in the remote. A graph that shares history with the remote (a copy of it, or of a graph synced to it) holds device ids that are live there, and marking them retired would retire live devices. D10's "the other graph's device ids" is read as the ids the remote does not know. The decision log does not say this. Refined 2026-11-14: the owner is now asked in [oplog-v2.md](oplog-v2.md) question 8, which also covers the merging device's own id.
 
 #### Blobs (replaces the paragraph on garbage collection in Blobs)
 
@@ -239,7 +267,7 @@ The history stays under `ops/v1/` and is never moved to other keys. It may be mo
 
 - **Unknown data is preserved:** "a device never re-encodes an operation it received" gains "except to replace it with a more reduced form (see Forms of an operation)". The sentence "A device never compacts an operation it could not fully decode" goes.
 - **Merge semantics:** "Tombstones are never pruned in format version 1" goes (see Tombstones).
-- **The engine double-checks against the remote:** "holds exactly the local operations" and "holds different bytes" compare by the same-operation rule, after decrypting. The segment under `uploaded_key` may have been merged away. The check then fetches the segment that ends at `uploaded_seq`, which always exists (see History is complete).
+- **The engine double-checks against the remote:** "holds exactly the local operations" and "holds different bytes" compare by the same-operation rule, after decrypting. The segment under `uploaded_key` may have been merged away. The check then fetches the listed segments that end at or above `uploaded_seq` and judges by the operations they hold. When the device's head is `uploaded_seq`, which is the usual case, one of them ends exactly there (see History is complete). (Refined 2026-11-14: this said that a segment ending at `uploaded_seq` always exists. After a crash between the status write and recording `uploaded_seq`, the head is higher, and a block may have absorbed that segment.)
 - **Rebuilding:** as decided on 2026-11-04. A device that keeps the full log and has a complete log replays its `op` rows. Any other device follows Starting from a snapshot.
 - **Schema, `op`:** a row carries whether it is pending re-application after an upgrade. Today that is `fully_decoded = 0`. Rows below a loaded snapshot and backfilled rows are not pending, whatever this reader can decode.
 - **Sync configuration:** `ge sync join` creates the store with `maintenance = 'rebuilding'`. `ge sync snapshot` and `ge sync rebuild --from-remote` are added.
@@ -289,7 +317,7 @@ The history stays under `ops/v1/` and is never moved to other keys. It may be mo
 
 **Policy** (local, changeable without migration):
 
-- fan-in, levels, the 4 MiB merge cap, block-aligned cuts;
+- fan-in, levels, the 4 MiB merge cap, block-aligned cuts. Compactors with different fan-ins work beside each other: the deletion rule goes by spans and forms, not by levels, so a disagreement costs only extra objects. The cap can be lowered freely, and raised only as far as the permanent bound on a segment allows (Refined 2026-11-14);
 - pass cadence, budgets, who compacts, constrained networks, the recorded "merged through head" cache;
 - whether trimming runs (off in version 1);
 - snapshot cadence, who builds, how many are kept, the scratch database;
@@ -302,7 +330,9 @@ The history stays under `ops/v1/` and is never moved to other keys. It may be mo
 
 The old draft's analyses stand. Crashes mid-pass leave valid states, since a PUT is atomic and deletes come after the outranking segment exists. Two compactors with one key write identical objects. A reader that meets a deleted segment relists. Rotation and trimming races are as described there. What the new decisions add:
 
-**The stale compactor and a redaction (why deletion needs "at least as reduced").** A later program redacts an operation `(D, 40)` held in level-1 segment `A` (seqs 33 to 48). It writes `A'`, of the same range with the action redacted. `A'` outranks `A`, and `A` is deleted. An older compactor `C` had fetched `A` before the deletion, with its siblings for the level-2 block 1 to 256, and writes the merged segment `B`, which holds the unredacted form. Then `C` lists, opens `A'`, and asks whether it may delete it. Under the old rule `B` outranks `A'` (larger span, and the same operation), so `C` would delete the only redacted copy, and the purge would be undone in the bucket. Under the new rule `B` is not at least as reduced as `A'`, so `A'` stays. The next pass that opens both writes the level-2 segment in the most reduced form and deletes `B` and `A'`. The window in which a reader may fetch the unredacted form is the time until that next pass. That is accepted, since only content whose effect is already dead is redacted. Version-1 compactors must follow this, which is why the rule is in Part 1 now and not with the purge feature.
+**The stale compactor and a redaction (why deletion needs "at least as reduced").** A later program redacts an operation `(D, 40)` held in level-1 segment `A` (seqs 33 to 48). It writes `A'`, of the same range with the action redacted. `A'` outranks `A`, and `A` is deleted. An older compactor `C` had fetched `A` before the deletion, with its siblings for the level-2 block 1 to 256, and writes the merged segment `B`, which holds the unredacted form. Then `C` lists, opens `A'`, and asks whether it may delete it. Under the old rule `B` outranks `A'` (larger span, and the same operation), so `C` would delete the only redacted copy, and the purge would be undone in the bucket. Under the new rule `B` is not at least as reduced as `A'`, so `A'` stays. The next pass that opens both writes the level-2 segment again, in the most reduced form (building conditions 2 and 6), and deletes `B` and `A'`. Until then a reader may fetch the unredacted form from `B`. Version-1 compactors must follow this, which is why the rule is in Part 1 now and not with the purge feature.
+
+Refined 2026-11-14, two limits of this repair, both for the later purge design and neither changing a version-1 rule. First, "the next pass" lists the prefix only when the device's head has moved, and the head of a retired or idle device does not move. So `B` can stay for as long as that. A purge has to make compactors look again, for example by having the purging device compact the prefixes it redacted in, after waiting out passes that started earlier. Second, the storage provider keeps what was deleted in any case (encryption-v2's adversaries), so a purge only reaches the bucket's current contents and the devices, as the decision says.
 
 **Building merged segments from a local log saves nothing.** Oplog-fable suggested that a compactor holding a complete log could build merged segments from `op` instead of fetching inputs. But deleting an input needs that input opened, to know that it is not more reduced than the merged one. So every input is fetched anyway, and the optimization only changes where the merged plaintext comes from. Not adopted.
 
@@ -310,7 +340,7 @@ The old draft's analyses stand. Crashes mid-pass leave valid states, since a PUT
 
 **Paused devices.** A paused device's engine neither compacts nor builds. Its head is frozen, its prefix is merged by others, and its stale version vector holds back trimming (decided). When it resumes, it catches up from segments like any absent device. Its `uploaded_key` may have been merged away, which costs one GET in the own-remote check.
 
-**Restores and unions.** A restore uploads operations the remote lacks. A union uploads the other graph's operations. Both write statuses (D10). Either may overlap existing segments, which the deletion rule handles. A device that already holds operations of a union's device ids (a copy that shares history) meets the same operation, or `copy diverged`. Compaction's `copy diverged` (Reconciled 2026-11-04: formerly `copy detected`) is the same case in the bucket. A restore from a copy of the remote brings back old snapshots. They pass the checks if their `V` is at or below the restored heads, and are otherwise skipped. A restore under a new key, when every key is lost, leaves old snapshots that need a key: they are skipped and pruned once a new one exists. Restores can write a head below operations that some device holds applied, which interacts with the D8 cleanup (open question 1).
+**Restores and unions.** A restore uploads operations the remote lacks. A union uploads the other graph's operations. Both write statuses (D10). Either may overlap existing segments, which the deletion rule handles. A device that already holds operations of a union's device ids (a copy that shares history) meets the same operation, or `copy diverged`. Compaction's `copy diverged` (Reconciled 2026-11-04: formerly `copy detected`) is the same case in the bucket. A restore from a copy of the remote brings back old snapshots. They pass the checks if their `V` is at or below the restored heads, and are otherwise skipped. A restore under a new key, when every key is lost, leaves old snapshots that need a key. No engine can use either kind, so they do not hold back a new build, and they are pruned once a usable snapshot has a larger total (Refined 2026-11-14; see "use" under Layout). Restores can write a head below operations that some device holds applied, which interacts with the D8 cleanup (open question 1).
 
 **Union and snapshots.** After a union, the newest snapshot covers none of the added device ids. A new device loads it and then applies the whole merged-in log above it (for the owner's graph, about 24 MB, oplog-fable section 2). The quarter rule then makes the next build due at once.
 
@@ -320,7 +350,7 @@ The old draft's analyses stand. Crashes mid-pass leave valid states, since a PUT
 
 **Delete rights.** Every engine still needs delete rights for compaction and pruning, so a bug or a stolen token can delete history in the bucket. The remote is no longer the only complete copy. Every Mac keeps the full log by default, and `ge log export` and copies of the remote are backups, so `ge sync restore` repairs such a loss. Blobs are the exception: the log holds only their hashes, and a deleted blob survives only where a device holds the file.
 
-**Azure.** The native backend lists by opaque markers and deletes key by key (deletes are free, according to the decision log). Without a batch delete, readers meet 404s spread over a pass instead of at one moment, which the relist rule absorbs. Conditional writes are needed only for statuses and the directory, not by compaction.
+**Azure.** The native backend lists by opaque markers and deletes key by key (deletes are free, according to the decision log). Without a batch delete, readers meet 404s spread over a pass instead of close together, which the relist rule absorbs. Conditional writes are needed only for statuses and the directory, not by compaction.
 
 ## Part 5: numbers
 
@@ -332,7 +362,7 @@ From compaction-opus's scripts. These are exact encodings. The reference graph h
 | Catching up after 1 / 7 / 30 days | 342 / 1,543 / 5,783 requests | 27 / 54 / 62 requests (0.1 / 0.7 / 1.9 MB) |
 | Merging, whole fleet | | about 19 merged segments a day, about 460 requests a day; Class A about 600 PUTs and 2,200 listings a month |
 
-On the owner's `pictures` graph after import, according to oplog-fable section 2 (measured on the node files, 2026-11-02), the log is about 24 MB, in 6 parts of 4 MiB. A snapshot is about the same size, since every imported fact is live: about 6 parts. That is larger than the old draft's 6 MB reference snapshot, and already past 16 MiB, which supports parts over a single object. The 6 import parts are about 4 MiB each and are never merged.
+On the owner's `pictures` graph after import, according to oplog-fable section 2 (measured on the node files, 2026-11-02), the log is about 24 MB, in 6 parts of 4 MiB. A snapshot is about the same size, since every imported fact is live: about 6 parts. That is larger than the old draft's 6 MB reference snapshot. It is also past 16 MiB, the size at which the earlier drafts judged a single object too large to decode in memory on iOS (compaction-fable: perhaps three times its size in memory while decoding), which supports parts over a single object. The 6 import parts are about 4 MiB each and are never merged. The 24 MB was measured before `@file-hashes` was dropped, so the real figure is somewhat smaller (decision log, Compaction and snapshots).
 
 Derived figures:
 
@@ -372,13 +402,22 @@ Each question is self-contained. "Lasting" is the complexity the finished system
 
 **The problem.** A restore can write a head that is lower than history other devices hold. Example: the bucket is lost. A Mac that was offline for two weeks restores first. It holds R's operations through 450, while R had announced through 500 before R died, so it writes R's status at head 450. The main Mac, which applied R through 500, then restores too. It uploads 451 to 500, but R's status already exists, so D10 does not rewrite it, and 451 to 500 stay unannounced. New devices never apply them while the main Mac has. Their states differ for good. If anyone then retires R (it is dead), the D8 cleanup deletes 451 to 500, which are history some device applied. The same holds for a retired status a restore writes from its `device` table if its log holds less than the recorded head.
 
+**Two decisions in one (Refined 2026-11-14).** The question holds two choices that the options combine. The first is whether a restore may raise a head that an earlier restore wrote too low. Without that, the devices in the example never agree again, whatever happens to the cleanup. The second is whether the cleanup stays. The cleanup saves little: the segments of at most one interrupted upload per retirement race, usually one object. A raise and an immediate cleanup cannot be combined safely: a pass could delete 451 to 500 between the second restorer's upload and its status write, and the raised head would then announce operations no segment holds. That is why (c) needs a waiting time.
+
 **Options.**
 
-- **(a) Keep D8 as decided and D10 as worded.** Lasting: no new rule. Effort: none. Runtime: none. But it accepts the divergence above, and the cleanup can delete announced history.
-- **(b) Drop the cleanup, and let a restore raise any status's head, retired ones included, to the end of the last whole change of that device that the restorer's own log holds without a gap** (conditional write). Raising is safe because a restorer's log holds other devices' operations only if it applied them, and so only if they were announced. Reconciled 2026-11-04: this option first said "the highest seq present without a gap in the bucket after its upload". That was wrong in two ways. The bucket may hold the first segments of a cut whose upload was interrupted, so the head could fall inside a change (groups-v2 Part 8 item 1). And the bucket may hold segments above a retired head that the retired device has since re-issued under a new id at its rejoin, so raising to them would apply those operations twice. The safety argument above only covers what the restorer holds, so the option now says that. The recommendation is unchanged. A restore from an export would need the export to record heads for the same reason. Lasting: one exception to "retired is terminal" (restores may raise a head); one rule fewer (no cleanup). Effort: small, in the restore path. Runtime: a few orphaned objects forever, at most one cut's segments per retirement race.
-- **(c) Keep the cleanup and add the raise of (b), with a grace period:** delete only segments above a retired head that are older than, say, 30 days, by `LastModified`. Lasting: both rules, plus a clock-based condition. A restore that raises a head after the grace period has passed races with the cleanup and can lose operations.
+- **(a) Keep D8 as decided and D10 as worded.** Lasting: no new rule. Effort: none. Runtime: none. But it accepts the divergence above, and the cleanup can delete history that some device applied.
+- **(b) Drop the cleanup, and let a restore raise any status's head, retired ones included, to the end of the last whole change of that device that the restorer's own log holds without a gap** (conditional write). Raising is safe because a restorer's log holds other devices' operations only if it applied them, and so only if they were announced. Reconciled 2026-11-04: this option first said "the highest seq present without a gap in the bucket after its upload". That was wrong in two ways. The bucket may hold the first segments of a cut whose upload was interrupted, so the head could fall inside a change (groups-v2 Part 8 item 1). And the bucket may hold segments above a retired head that the retired device has since re-issued under a new id at its rejoin, so raising to them would apply those operations twice. The safety argument above only covers what the restorer holds, so the option now says that. The recommendation is unchanged. A restore from an export is safe for the same reason (Refined 2026-11-14: this said the export would need to record heads): [oplog-v2.md](oplog-v2.md) section 1.14 now has an export of a synced graph leave out own operations not yet announced, so the end of the last whole change an export holds for a device is a safe head. Lasting: a retired status stays retired, but its head may still be raised by a restore, which is one more writer of a retired status than D10 has; one rule fewer (no cleanup). Effort: small, in the restore path. Runtime: a few orphaned objects forever, at most one interrupted upload's segments per retirement race. The second restore still has to be run by hand on the device that holds more, since other devices' operations are uploaded only by `ge sync restore` (decided).
+- **(c) Keep the cleanup and add the raise of (b), with a grace period:** delete only segments above a retired head that are older than, say, 30 days, by `LastModified`. Lasting: both rules, plus a clock-based condition. Effort: the raise, the cleanup and its test of the race. Runtime: no orphaned objects after the grace period. A restore that raises a head after the grace period has passed races with the cleanup and can lose operations, so the hazard of (a) is made rare, not removed.
 
-**Recommendation: (b).** The cleanup saves almost nothing and is the only rule that deletes operations some device may have applied. Raising heads in restores is needed for convergence whatever is decided about the cleanup.
+**Recommendation: (b).** The cleanup saves almost nothing and is the only rule that deletes operations some device may have applied. Raising heads in restores is needed for the devices to agree again, whatever is decided about the cleanup. This reverses D8 and extends D10, both owner decisions of 2026-11-04, so it needs the owner's explicit answer.
+
+**What this question does not cover, and what depends on it** (Refined 2026-11-14).
+
+- The raise only helps where some log still holds the operations. Where none does (the example's 451 to 500, if the main Mac were gone too), nothing brings them back under any option; [oplog-v2.md](oplog-v2.md) question 12 asks what is done with such a hole.
+- A live device whose head a restore wrote too low is a separate problem: D10 has it write its own status again, which announces operations that no segment holds unless it uploads them first. That is oplog-v2 question 2 and section 1.15, and [decided-review-sync-storage.md](decided-review-sync-storage.md) finding 1. This question is about devices that cannot repair their own head: dead and retired ones.
+- The same raise repairs heads that fell back because an old copy of the remote was copied over newer statuses (decided-review finding 3), provided a restore is run afterwards.
+- Oplog-v2 question 2 (d) and question 8 (d) are written on the assumption that restores raise heads, retired ones included. Under (a) here they lose their repair path: an old id retired at a low head could never get its lost operations back.
 
 ### 2. Node times for nodes that no longer exist (new; from T2 and the snapshot)
 
@@ -389,9 +428,13 @@ Each question is self-contained. "Lasting" is the complexity the finished system
 **Options.**
 
 - **(a) Keep a times row for every node any covered operation touched,** existing or not. Lasting: one statement ("times are a function of all operations") that holds on every device and in every snapshot. Runtime: one row per node ever created, not only per live node, in the tables and in snapshots.
-- **(b) Drop times with the node.** Lasting: a reappearing node's times depend on how each device reached its state. Runtime: rows only for live nodes.
+- **(b) Drop times with the node.** Lasting: a reappearing node's times depend on how each device reached its state. That is true even without snapshots: a device that applied the late edge before the deletion never saw N go, and keeps Monday; a device that applied them the other way round dropped the row. So under (b) node times are not a function of the operations at all, against T1's "found from the operations". Runtime: rows only for live nodes.
 
-**Recommendation: (a).** Times are displayed everywhere, and a value that differs between devices looks like a bug. The cost is one small row per deleted node. This belongs to the times design; the snapshot only mirrors whatever the table holds.
+Effort is the same for both. (Refined 2026-11-14: the order-of-arrival point is new.)
+
+**Recommendation: (a).** Times are displayed everywhere, and a value that differs between devices looks like a bug. The cost is one small row (a node id and two times, about 40 bytes) per deleted node. This belongs to the times design; the snapshot only mirrors whatever the table holds.
+
+One limit holds under both options (Refined 2026-11-14): a redacted action no longer names its node, so a device that replays a log holding the redacted form computes times without it, while a device that applied the original keeps them. That is for the later purge design (Part 8).
 
 ### 3. Snapshot cadence (old question 1)
 
@@ -399,7 +442,7 @@ Each question is self-contained. "Lasting" is the complexity the finished system
 
 **Options.**
 
-- **(a) Weekly.** Lasting: simplest to explain. Runtime: about 1.2 GB of uploads a year, whether or not anything changed.
+- **(a) Weekly.** Lasting: simplest to explain. Runtime: about 1.2 GB of uploads a year on the owner's graph, since a week in which anything at all changed uploads the whole snapshot again. (Refined 2026-11-14: this said "whether or not anything changed". A week with no change gives the same version vector, and nothing is uploaded.)
 - **(b) When the log above the newest snapshot reaches a quarter of its size (at least 1 MiB), checked daily.** Lasting: one ratio. Runtime: a new device downloads at most about 1.25 times the snapshot. Builds come every three to four months on the reference workload, and at once after a union or an import.
 
 Effort is the same for both.
@@ -410,12 +453,12 @@ Related (Reconciled 2026-11-04): groups-v2 Part 8 item 12 points out that until 
 
 ### 4. Snapshot shape and compression (old question 2)
 
-**Background.** A snapshot can be one object or a manifest with parts of at most 4 MiB. The owner's graph gives about 24 MB, which is past 16 MiB already.
+**Background.** A snapshot can be one object or a manifest with parts of at most 4 MiB. The owner's graph gives about 24 MB. The earlier drafts took 16 MiB as the size above which decoding one object in memory on iOS becomes a concern.
 
 **Options.**
 
 - **(a) Parts, uncompressed.** Lasting: a manifest, and greedy part cuts. Runtime: a reader's memory is bounded by 4 MiB, parts load in transactions of about a second, and a retried build, or a second builder of the same `V`, skips parts already present by HEAD. (Reconciled 2026-11-04: this said "unchanged parts are skipped by HEAD". Parts of snapshots at different version vectors are never shared, since each part names its `V`; encryption-v2 Part 9 item 7. The recommendation does not rest on it.)
-- **(b) One object.** Lasting: less format. Runtime: about 24 MB held at once on iOS, and loaded as one unit.
+- **(b) One object.** Lasting: less format (no manifest, no part names, no rule for a part that is missing). Runtime: about 24 MB held at once on iOS, or a decoder that reads the object as a stream; an interrupted download starts again from the beginning.
 - **Compression with zlib** (6.0 MB became 3.3 MB on the reference graph, compaction-opus). Lasting: a codec in the snapshot format; Apple's Compression framework has zlib, and the Haskell vectors would need one. Runtime: about half the download. Snapshot formats are not permanent, so compression can come later.
 
 **Recommendation: (a), uncompressed for now.**
@@ -426,17 +469,20 @@ Related (Reconciled 2026-11-04): groups-v2 Part 8 item 12 points out that until 
 
 **Options.**
 
-- **(a) From a log, by any engine:** the local log when complete, else the remote. Lasting: two sources for one replay. The remote source is the same code as a rebuild from a snapshot, so it adds little. Runtime: iOS downloads for each build if it builds.
+- **(a) From a log, by any engine:** the local log when complete, else the remote. Lasting: two sources for one replay. The remote source is the same code as a rebuild from a snapshot, so it adds little. Runtime: a device without the full log either keeps the scratch database between builds, which is a second copy of the graph's tables on the phone, and downloads again the segments since its last build; or it downloads the base snapshot (about 24 MB) for each build. Several engines may build the same snapshot at once; they write the same objects.
 - **(b) From a log, by devices whose log is complete only.** If no such device exists (the status says so, and `ge sync status` warns), no snapshots are built. Lasting: one source. Runtime: no iOS downloads. A graph with only iOS devices has no new snapshots, so new devices replay the history.
-- **(c) From the builder's own tables.** Lasting: no scratch database. But every new device inherits the builder's damage. Runtime: a build is one read transaction.
+- **(c) From the builder's own tables.** Lasting: no scratch database. But every new device inherits the builder's damage, which is the reason the rebuilding decision gave for not rebuilding a full-log device from a snapshot. Runtime: a build is one read transaction.
+- **(d) As (a), but a device whose log is not complete builds only when no device in the directory that is neither retired nor paused keeps the full log** (Refined 2026-11-14: this was the recommendation's rider, now an option of its own). Lasting: (a) plus one condition read from the statuses. Runtime: iOS builds only in graphs without a Mac. Weak spot: a Mac that is in the directory but switched off for months stops snapshots from being built, so new devices replay more of the log until it returns or is paused or retired.
 
-**Recommendation: (a), with iOS building only when no device in the directory keeps the full log.** Every graph then gets snapshots, and iOS does the work only when it must. This reverses the earlier "iOS builds" only in the common case where a full-log Mac exists.
+Effort: (b) is the least; (a) and (d) add the remote source; (c) is separate code from every rebuild.
+
+**Recommendation: (d).** Every graph then gets snapshots, and iOS does the work only when it must. Against the recorded decision ("iOS compacts and builds snapshots in a `BGProcessingTask`"), this changes only snapshot building, and only where a full-log Mac exists; iOS still compacts.
 
 ### 6. Fan-in and cap (old question 3)
 
 **Background.** Compaction merges blocks of 16, 256 and 4,096 seqs, each at most 4 MiB.
 
-**Options.** (a) 16 with a 4 MiB cap; or (b) 64 with 16 MiB. Lasting: identical; both are policy. Runtime: 16 halves catch-up and new-device requests (54 against 104 for a week; 145 against 322 objects after a year) for four times as many merge PUTs (6,785 against 1,573 a year, all inside the free tier; compaction-opus). With a 4 MiB cap, no multi-operation segment is ever larger than an upload, which matters with the 4 MiB operation limit proposed for groups. If `ge log export` aligns files to compaction's blocks (oplog-opus C2), the fan-in also fixes the export's file layout.
+**Options.** (a) 16 with a 4 MiB cap; or (b) 64 with 16 MiB. Lasting: the fan-in is policy either way, and compactors with different fan-ins can work beside each other. The cap is not free (Refined 2026-11-14: this said "identical; both are policy"): Part 1 makes the largest segment a reader must accept permanent at the operation limit plus 1 KiB, so (b) needs that bound to be 16 MiB plus 1 KiB for good, and every reader, iOS included, must then decode 16 MiB segments. Effort: the same. Runtime: 16 halves catch-up and new-device requests (54 against 104 for a week; 145 against 322 objects after a year) for four times as many merge PUTs (6,785 against 1,573 a year, all inside the free tier; compaction-opus). With a 4 MiB cap, no multi-operation segment is ever larger than an upload, which matters with the 4 MiB operation limit proposed for groups. If `ge log export` aligns files to compaction's blocks (oplog-opus C2), the fan-in also fixes the export's file layout.
 
 **Recommendation: (a).**
 
@@ -448,7 +494,9 @@ Related (Reconciled 2026-11-04): groups-v2 Part 8 item 12 points out that until 
 
 - **(a) Allow merging every operation, and make the structure the rule reads permanent:** key 5 is the action array; each action is a map whose key 0 is its kind; kind 0 is redaction; kind 5's key 4 is inline content consistent with keys 2 and 3. Lasting: four more permanent facts about future versions, which a new format version must respect. Effort: none beyond the rule. Runtime: every block merges.
 - **(b) Allow merging, but compare operations of unknown versions by bytes only.** Two differing forms of such an operation then make the block unmergeable, with no notice; neither form is deleted. Lasting: one exception in the comparison. Runtime: a redaction by a newer program leaves those blocks unmerged on older compactors until they upgrade.
-- **(c) The strict rule:** never merge what the compactor cannot fully decode. Lasting: simplest rule. Runtime: blocks with newer or invalid operations stay unmerged.
+- **(c) The strict rule:** never merge what the compactor cannot fully decode. Lasting: simplest rule. Runtime: blocks with newer operations stay unmerged until an upgraded device compacts them, and blocks with an invalid operation stay unmerged forever. One invalid operation keeps its level-1, level-2 and level-3 blocks from being built, so its range of 4,096 seqs stays as up to about 45 objects instead of one.
+
+Effort is the same for all three.
 
 **Recommendation: (a).** Version 1 already depends on these keys staying put (the redaction rule is frozen), and stating it makes compaction indifferent to future versions.
 
@@ -463,35 +511,54 @@ Related (Reconciled 2026-11-04): [groups-v2.md](groups-v2.md) question 7 asks ab
 - **(a) Prune now with the sweep in Part 1.** Lasting: one statement in each implementation; tests compare uncovered tombstones only. Runtime: the table holds only removals in flight.
 - **(b) Later.** Lasting: none now. Runtime: about 11,000 rows a year on the reference workload. Adding pruning later needs no migration, since devices that prune and devices that do not mix freely.
 
-**Recommendation: (a).** The condition is now written correctly for full-log devices before any code exists.
+**Recommendation: (a).** The condition is now written correctly for full-log devices before any code exists. Waiting also buys no simpler reasoning (Refined 2026-11-14): a device that starts from a snapshot holds only uncovered tombstones from its first day, so the rules that make pruning safe (a covered operation is applied again only when its row is pending) must hold in version 1 under either option. Under (a) every device is in that state, and the tests exercise it.
 
 ### 9. Trimming's place beside redaction (new; old question 8 settled)
 
-**Background.** Trimming (decided 2026-10-30, off in version 1) drops inline content (at most 1 KiB) from superseded set-data actions. Redaction (frozen 2026-11-04) replaces a whole action with `{0: 0, 1: digest}`. The decision says that whoever holds two forms keeps "the more redacted one". It does not say whether a trimmed form counts as more reduced than an untrimmed one. Nor does it say whether the digest is taken over the original or the trimmed form. That matters for an action that is trimmed on one device and redacted on another: with the digest over the original, the redaction of a trimmed action does not match the untrimmed one.
+**Background.** Trimming (decided 2026-10-30, off in version 1) drops inline content (at most 1 KiB) from superseded set-data actions. Redaction (frozen 2026-11-04) replaces a whole action with `{0: 0, 1: digest}`. The decision says that whoever holds two forms keeps "the more redacted one". Two things are left unsaid (Refined 2026-11-14: the question is now split into these two).
 
-**Options.**
+**Part 1: what the digest is taken over.** The decision says the digest is the hash "of the original action's deterministic encoding", and also that two encodings are the same operation when, "after trimming, each action is equal or one is the redaction of the other". For a set-data with inline content these two sentences do not fit together. Example: a set-data with inline text is redacted on one device, with the digest over the original. Another device holds the trimmed form. It cannot check the digest, because it no longer has the inline text, so it sees two different operations under one `(device, seq)` and reports a copy. Only a digest over the trimmed form can be checked by every holder. There is no real choice here once trimming is in the format; the owner is asked to confirm the reading, since it changes the decision's words. Part 1 of this draft assumes it.
 
-- **(a) One order, original < trimmed < redacted, with the digest over the trimmed form (Part 1).** Lasting: one rule covering both. Every device that receives a trimmed form keeps it, so trimming, once enabled, also removes inline history from full-log devices' local logs. Runtime: none in version 1.
-- **(b) Trimming outside the order:** a holder keeps whichever trimmed state it has, and only redaction is "never undo". Lasting: two rules. A version-1 compactor would re-publish untrimmed forms, so trimming could never stick while version-1 compactors run. Since trimming only saves space, that is a nuisance, not a leak.
-- **(c) Drop trimming from the format** before the freeze. Lasting: one fewer form and no key-4 exception. Runtime: superseded inline contents stay. On the owner's graph that is 1,915 values of at most 1 KiB, 91 KB in all (oplog-fable section 2). It is the plain-label texts, 5.2 MB, that would be trimmed after edits. Enabling it later would need a new format version.
+**Part 2: whether a trimmed form counts as "more redacted".** That is, whether a device that holds an untrimmed form and meets the trimmed one must keep and pass on the trimmed one.
 
-**Recommendation: (a).** It is the reading of "more redacted" with the fewest rules. The digest over the trimmed form is needed in any case where trimming exists.
+**Options for part 2.**
+
+- **(a) One order, original < trimmed < redacted (Part 1).** Lasting: one rule covering both. Every device that receives a trimmed form keeps it, so trimming, once enabled, also removes superseded inline content from full-log devices' local logs. Runtime: none in version 1.
+- **(b) Trimming outside the order:** a holder keeps whichever trimmed state it has, and only redaction is "never undo". Lasting: two rules. A version-1 compactor that holds the untrimmed form may publish it again, so trimming could never be relied on to stick. Since trimming only saves space, that is a nuisance, not a leak. Full-log devices keep superseded inline content unless they trim it themselves.
+- **(c) Drop trimming from the format** before the freeze. This would reverse the decision of 2026-10-30 (trimming is stated in the format now), and is listed only because it removes both parts of this question. Lasting: one fewer form and no key-4 exception. Runtime: superseded inline contents stay for good. On the owner's graph today that is little: 1,915 data values of at most 1 KiB, 91 KB in all, and 5.2 MB of plain-label texts, of which only edited ones would ever be trimmed (oplog-fable section 2). Enabling it later would need a new format version.
+
+Effort: (a) and (b) are the same in version 1, where nothing trims; (c) is less.
+
+**Recommendation: confirm part 1, and (a) for part 2.** It is the reading of "more redacted" with the fewest rules.
 
 ### 10. Re-encrypting old segments after a rotation (old question 11)
 
 **Background.** After a key rotation, compaction can rewrite blocks under the new key, so that the history eventually holds only new-key segments. That protects against a future leak of the bucket's contents, not against copies already taken. If the name key never changes (encryption question 1, recommended there), a rewrite has the same name and replaces the object in place. If names come from the current key, the old-key segment is deleted by the "key replaces" clause. Compaction never touches `blobs/`, so blobs are never re-encrypted under either option: every blob stays sealed with the key that was current when it was first uploaded, and a holder of an old key can read every blob uploaded before the rotation for as long as it exists (Reconciled 2026-11-04, from encryption-v2 Part 9 item 8).
 
-**Options.** (a) Allow as low-priority policy: rewrite top-level blocks after a rotation, once. Runtime: rewriting the history once per rotation, about 20 MB a year of history on the reference workload, or 24 MB plus growth on the owner's graph. (b) Never; old-key segments stay. Lasting: identical either way, since the "key replaces" clause stays for straddling and lagging compactors.
+**What it protects against (Refined 2026-11-14).** Only someone who gets an old key and, separately and later, the bucket's contents, without having had them before. It does nothing against the storage provider, who can keep every old object (encryption-v2's adversaries). It does nothing against a lost device, which holds the graph in plaintext and whose token is revoked first. And it leaves the blobs, which are nearly all of the content (about 49 GB against about 225 MB of log after ten years, oplog-v2), under the old key.
 
-**Recommendation: (a)**, decided together with rotation.
+**Options.**
+
+- **(a) Allow as low-priority policy:** rewrite every segment once after a rotation. Lasting: under a fixed name key, a rewrite puts different bytes under an existing segment name. That is an exception to "segment keys are written once and never rewritten in place" (spec, Object storage) and to the recorded intent that objects holding the graph's content are immutable (decision 5.1); it also needs an exception to building condition 6, which otherwise forbids writing a block that holds nothing new. Under per-key name keys there is no overwrite: the rewrite has a new name and the old object is deleted. It also departs from "rotation is forward-only: nothing old is rewritten" (assumed, awaiting confirmation). Effort: a policy for when, and the test of in-place rewrites. Runtime: uploading the whole log once per rotation: 24 MB plus growth on the owner's graph.
+- **(b) Never;** old-key segments stay until an ordinary merge happens to rewrite them. Lasting: nothing. Effort: none. Runtime: none.
+
+The "key replaces" clause of the deletion rule stays under either option.
+
+**Recommendation: (b)** (Refined 2026-11-14: this was (a)). The protection is narrow and leaves the blobs out, and (a) is the only thing in the design that would overwrite a content object in place. It can still be added later as policy, without a format change, if rotation turns out to need it. Decided together with rotation.
 
 ### 11. Rollout (old question 13)
 
 **Background.** Readers must tolerate compaction: 404s with a time-bounded relist, overlapping segments, merged segments that straddle their version vector, snapshot loading, and joining as a rebuild.
 
-**Options.** Build the reader side in the first version that syncs real data, before any engine compacts; or build both together. Effort: the same code either way.
+This is a question of order, not of design, and needs only a yes. There are three pieces (Refined 2026-11-14: the question did not separate them):
 
-**Recommendation: reader side first.** No released reader then ever meets compaction unprepared.
+- **Reading:** everything in the list above. It must be in the first version that syncs real data, under either option, because a reader that lacks it breaks when any later engine compacts.
+- **Merging and deleting.** Until it exists, object counts grow as in Part 5's "without compaction" column.
+- **Building snapshots.** Until it exists, every new device and every rebuild of a device without the full log replays the whole log from segments. For the owner's graph that means applying the import as one large change, which on iOS needs a foreground session (groups-v2 question 6).
+
+**Options.** (a) Build reading in the first version that syncs real data, and merging and snapshot building after it. (b) Build all three together. Effort: the same code either way; (a) lets the first version ship sooner.
+
+**Recommendation: (a), reader side first,** with snapshot building next, before merging. No released reader then ever meets compaction unprepared.
 
 ### 12. Statuses a restore writes for devices that are gone (new, Reconciled 2026-11-04; from Part 8)
 
@@ -502,12 +569,13 @@ Related (Reconciled 2026-11-04): [groups-v2.md](groups-v2.md) question 7 asks ab
 **Options.**
 
 - **(a) Accept it.** The user retires such devices again by hand. Lasting: nothing new. Runtime: none in version 1, since trimming is off and gc does not exist yet. But the device list shows a misleading "last synced" date.
-- **(b) Mark restore-written statuses in their display text.** The restorer writes element 6, the program text, as "restored by <restorer's name> on <date>" for every status it writes for another device. `ge sync status` and the sync page show that text, so the user sees which entries came from a restore and may need retiring. A live device replaces it at its next write. Lasting: one display convention, no new status element and no format change. Effort: small.
-- **(c) A new status element** that records the writer when it is not the device itself. Lasting: an appended status element, which readers of version 1 ignore. Effort: small, and slightly more than (b).
+- **(b) Mark restore-written statuses in their display text.** The restorer writes element 6, the program text, as "restored by <restorer's name> on <date>" for every status it writes for another device. `ge sync status` and the sync page show that text, so the user sees which entries came from a restore and may need retiring. A live device replaces it at its next write. Lasting: one display convention, no new status element and no format change; element 6 then holds something other than a program for such statuses, which is harmless while it is display text only (D3) and in the way if it is ever read by programs. Effort: small.
+- **(c) A new status element** that records the writer when it is not the device itself. Lasting: an appended status element, which the devices design allows for (readers ignore elements after the permanent ones); each element keeps one meaning, and a program can tell such statuses apart. Effort: small, and slightly more than (b), since readers must show it.
+- **(d) Accept it, and have the restore say so** (Refined 2026-11-14). `ge sync restore` ends by listing the statuses it wrote for other devices, with the command to retire each. The user who runs a restore usually knows which devices are gone. Lasting: one message, nothing stored. Weak spot: nothing marks the entries afterwards. It can be combined with (b) or (c).
 
-Writing such statuses as retired is not an option: a live device that found itself retired would stop syncing.
+Writing such statuses as retired is not an option: a live device that found itself retired would stop syncing. ([oplog-v2.md](oplog-v2.md) question 5 does propose retired statuses for ids that a restore from an export does not know at all, which is a different case: there is no `device` row to say they are live.)
 
-**Recommendation: (b).** It costs nothing in the format and shows the user exactly the entries to check.
+**Recommendation: (b), with the message of (d).** It costs nothing in the format and shows the user the entries to check, at the restore and afterwards. If the owner would rather keep element 6 for programs only, (c) is the same idea at the cost of one element.
 
 ## Part 8: problems found in the specification and other drafts
 
@@ -528,3 +596,21 @@ Writing such statuses as retired is not an option: a live device that found itse
 - **Two notice kinds named one case:** compaction's `copy detected` (in the bucket) and the union's `copy diverged` (in a log). Reconciled 2026-11-04: Part 1 now uses `copy diverged`, the decision log's name. How a union should treat the diverged seqs themselves is groups-v2 question 8.
 - **`ObjectStore` has no batch delete and no conditional put** (`Nodal/GraphKit/Sources/GraphSync/ObjectStore.swift`). Compaction needs the first, or per-key deletes on Azure. The devices design needs the second.
 - **The spec's Schema still calls `op` "operations in transit only"** and Rebuilding still downloads everything. The 2026-11-04 decisions change both. That is the op-log rewrite, which this draft assumes.
+
+Found in the review of 2026-11-14 (each fixed in this draft unless it says otherwise):
+
+- **A block that had a merged segment could never be merged again** ("each input has a span below `16^k`"), so the repair of the stale compactor in Part 4 was not allowed by Part 1. Fixed by building conditions 2 and 6.
+- **The reader's segment bound and the writers' 4 MiB did not fit:** 4 MiB "of operations" plus their length prefixes can exceed the operation limit plus 1 KiB. The 4 MiB now counts the whole plaintext.
+- **"Complete" was not enough for building and pruning snapshots.** A complete snapshot that nobody can use (its `V` above the heads, or sealed with a lost key) had the largest total, so it stopped every new build and survived pruning. Both now go by snapshots the engine can use.
+- **A format-1 snapshot built by a later program** could cover operations whose effect format 1 cannot hold. A device loading it treats them as fully applied and never learns the rest after its upgrade. Stated as a rule for later programs.
+- **Own `op` rows below a loaded snapshot** stayed pending re-application ("of another device"), which could bring back a removed tag after an upgrade.
+- **A builder with a complete local log started from another builder's snapshot** when it had no scratch database, against the Summary ("it downloads nothing") and against the reason for building from a log.
+- **The scratch database was kept across program upgrades,** so a fixed materialization bug would have lived on in every later snapshot.
+- **A single-device graph was never compacted** (a pass ran only after a discovery that applied operations).
+- **Two redacted actions with different digests** were given a comparison that could never hold; and operations whose action array cannot be read had no comparison at all (now bytes).
+- **"A segment ending at `uploaded_seq` always exists"** fails after a crash between the status write and recording `uploaded_seq`. The own-remote check judges by operations, so only the sentence was wrong.
+- **Leftover segments under a head that no longer moves are never found,** because a pass lists a prefix only when its head moved. Harmless in version 1. Not fixed: the later purge design has to make compactors look again after a redaction (Part 4).
+- **Node times are not a function of the reduced log.** A redacted action names no node, so a replay or a snapshot build from a log holding the redacted form gives other node times than the devices that applied the original, and a redacted add-node loses a creation time, against T1. Not fixed here: it needs a rule on what may be redacted, which belongs with the frozen purge rules ([decided-review-sync-storage.md](decided-review-sync-storage.md) finding 4; groups-v2 question 7 asks a related question about validity). It also means "the snapshot at a given `V` is the same plaintext whoever builds it" holds only among builders that hold the same forms; two that differ leave two manifests in one directory, which readers now handle.
+- **Question 6 (b) and the permanent segment bound contradict each other:** a 16 MiB merge cap needs a 16 MiB reader bound. Said in the question.
+- **Question 10 (a) under a fixed name key overwrites a segment object in place,** against the spec's "never rewritten in place" and the intent recorded with decision 5.1. Said in the question, and the recommendation changed to (b).
+- **D10's 412 rule for a live device** can announce operations that no segment holds (decided-review finding 1, oplog-v2 question 2). Question 1 here does not repair that case and now says so.
