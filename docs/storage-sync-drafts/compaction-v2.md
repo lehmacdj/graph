@@ -26,6 +26,8 @@ Part 1 is specification text, normative, for `docs/storage-sync.md`. Each subsec
 - Question 12: a new option (d), and how (b) and (c) differ.
 - Examples added to the forms of an operation, the deletion rule and the snapshot load.
 
+**Reconciled 2026-11-16:** the deletion rule's "a key that replaces" now points to encryption-v2's Key records, where the relation is defined. Marked where made.
+
 ## Summary
 
 The history in the bucket is never thinned, so compaction still only re-packs. It merges a device's small segments into aligned blocks of 16, 256 and 4,096 seqs, each at most 4 MiB. It deletes a segment only when segments it has written or opened in the same pass hold all of that segment's operations and outrank it. What is new is the frozen rule "never un-redact". It forces two changes. A merge writes the most redacted form of each operation it has seen. A segment may be deleted only on the strength of a segment that holds every one of its operations in a form at least as redacted. Without that second change, a compactor working from a stale input could delete the only redacted copy (Part 4). Blocks end at or below the device's announced head. Compactors find devices in the directory, and they list a device's prefix only when its head has moved.
@@ -95,7 +97,7 @@ The merged segment holds, for each seq, the most reduced form among the inputs t
 
 - `Y` holds the operation in a form at least as reduced as `X`'s;
 - `Y`'s object name differs from `X`'s;
-- `Y` **outranks** `X`. That means `Y`'s span is larger than `X`'s; or `Y` has the same seq range and holds some operation in a strictly more reduced form; or `Y` has the same seq range and the same forms, and `Y` is sealed with a key that replaces `X`'s, directly or through other replacements (see Encryption).
+- `Y` **outranks** `X`. That means `Y`'s span is larger than `X`'s; or `Y` has the same seq range and holds some operation in a strictly more reduced form; or `Y` has the same seq range and the same forms, and `Y` is sealed with a key that replaces `X`'s, directly or through other replacements (see Encryption; "replaces" is defined under Key records in [encryption-v2.md](encryption-v2.md#keys-in-the-bucket-new-section-after-encryption). Reconciled 2026-11-16: this pointed to Encryption only, where the relation was not defined; encryption-v2 Part 9 item 18).
 
 Outranking is a strict order with no infinite descending chains. Spans are bounded, forms are finite, and replacement has no cycles. So a segment that justified a deletion, if later deleted, was itself outranked by one that exists. At every instant some segment holds every announced operation, in a form at least as reduced as any form that has been deleted. This holds even when another compactor deletes `Y` between this pass's fetch of `Y` and its deletion of `X`: whatever justified deleting `Y` outranks `Y`, so it outranks `X` and is not `X`, and it holds `X`'s operations in forms at least as reduced.
 

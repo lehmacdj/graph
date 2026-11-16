@@ -34,6 +34,8 @@ Thirteen questions remain open (Part 4). Twenty-eight problems were found (Part 
 - Question 4: option (a) did not work together with question 3's recommendation, and missed blobs lost while their segments survive.
 - Question 5: a new option (a) needs no device files (ids the restorer does not know are published as retired, as a union does), and is now the recommendation.
 
+**Reconciled 2026-11-16** with the refined sibling drafts: the `fully_decoded` comment (section 1.5) says which rows are never pending; section 1.7's `remote lost its keys` notes its dependence on encryption-v2 question 10; Part 5 item 26 notes that groups-v2 now points here. Part 5 items 8 and 9 were checked and are already resolved in encryption-v2 and groups-v2. Marked where made.
+
 ## Part 1: specification text
 
 ### 1.1 Opening paragraphs and Scope
@@ -114,12 +116,16 @@ CREATE TABLE op (                   -- the log (see The log)
   bytes BLOB NOT NULL,              -- as written or received, or a more
                                     --   reduced form (Forms of an operation)
   fully_decoded INTEGER NOT NULL,   -- 0: pending re-application after an
-                                    --   upgrade (compaction-v2, Schema)
+                                    --   upgrade (compaction-v2, Schema);
+                                    --   rows at or below a loaded snapshot,
+                                    --   and backfilled rows, are not
+                                    --   pending for any device, own
+                                    --   included
   grp_first INTEGER, grp_last INTEGER,   -- groups-v2, Schema
   PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
 ```
 
-The table keeps its name, as decided on 2026-11-04.
+The table keeps its name, as decided on 2026-11-04. (Reconciled 2026-11-16: the `fully_decoded` comment gains the rows that are never pending, as compaction-v2 states them in its Amendments, Schema; it did not cover own rows below a loaded snapshot.)
 
 `sync_state` loses `join_saved_state` and `join_uploading_blobs`. It gains `history_upload` (TEXT: `restore`, `restore <export directory>` or `union` while the engine uploads a restore's or a union's operations; written by the local step of the recovery, cleared by the engine when the upload ends; see Running a recovery). The notice kinds lose `join conflict`, `join incomplete` and `copy detected`. They gain `copy diverged` (the case compaction called `copy detected`, and a union meeting two different operations under one `(device, seq)`) and `remote repaired`. The notices from the other drafts (`deleted node kept`, the encryption notices, `invalid device status`) are listed by those drafts.
 
@@ -159,7 +165,7 @@ The following paragraph is added after it:
 >
 > A device that keeps the full log holds every own operation, so it can always repair its own prefix. A device that does not keep it no longer holds its own announced operations, so it cannot. What it does then is open question 2. The recommendation (Refined 2026-11-14): it writes no status for its id, takes a new identity (see Taking a new identity) so that its edits go on reaching every device, retires the old id if that id's status exists, and adds a notice: "the remote lost 301 of this device's changes (seqs 600 to 900), which this device no longer holds; run `ge sync restore` on a device that keeps the full history". The lost operations come back only if a restore uploads them from a log that holds them.
 >
-> If the remote has lost its key records too, the engine has no usable key and uploads nothing. It reports `remote lost its keys` (see encryption-v2, Schema), and only a restore makes a new key. The engine never uploads another device's operations on its own: that is what `ge sync restore` is for (see Restoring a remote).
+> If the remote has lost its key records too, the engine has no usable key and uploads nothing. It reports `remote lost its keys` (see encryption-v2, Schema), and only a restore makes a new key. (Reconciled 2026-11-16: when engines report `remote lost its keys` depends on encryption-v2 question 10. As drafted it is only when `keys/v1/` lists nothing; its recommendation (b) also covers a remote that lost the record of the key the engine last wrote with.) The engine never uploads another device's operations on its own: that is what `ge sync restore` is for (see Restoring a remote).
 >
 > When the checks run: at start, as before. A device that keeps the full log also lists its whole own prefix then (one request per 1,000 keys), so it finds lost segments below `uploaded_seq` too; that is policy. The checks also run when a status write fails its precondition and the status read back has a head at or below `uploaded_seq` (see Devices). The comparisons use the same-operation rule after decrypting (encryption-v2, Copies of a database; compaction-v2, Amendments).
 
@@ -605,6 +611,6 @@ Found in the review of 2026-11-14 (Refined 2026-11-14):
 23. **A resumed rebuild could not tell its source.** Completeness of the log is defined against the version vector, which a rebuild empties. Section 1.9 records the source.
 24. **An export held unannounced own operations.** A later new identity renumbers them, and a restore from the export would bring them back under the old id beside their renumbered forms. Section 1.14 stops a synced graph's export at `uploaded_seq`. This also removes the need for an export to record heads (compaction-v2 question 1 (b) said it would need to).
 25. **A merge kept `uploaded_seq` from the source's old remote.** The engine would then find the target "behind" and report a repair. Section 1.11 resets it.
-26. **A union left out operations of a known id above the target's head** although the source had applied them, so the source differed from every device silently. Section 1.11 and question 8, second case. Groups-v2 question 8 ("When it can arise") describes the first draft's rule and needs updating once question 8 here is answered.
+26. **A union left out operations of a known id above the target's head** although the source had applied them, so the source differed from every device silently. Section 1.11 and question 8, second case. Groups-v2 question 8 ("When it can arise") describes the first draft's rule and needs updating once question 8 here is answered. (Reconciled 2026-11-16: groups-v2 now notes this and points to the second case of question 8.)
 27. **Question 4 (a) and question 3's recommendation excluded each other,** and a restore's blob step missed blobs lost while their segments survived.
 28. **A restore from an export "reported" ids it had no status for.** Their operations would have been uploaded and never applied, since readers apply only through a head. Section 1.10 and question 5 (a) now publish them as retired.
