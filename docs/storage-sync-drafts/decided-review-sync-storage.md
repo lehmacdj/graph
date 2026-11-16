@@ -2,7 +2,7 @@
 
 Reviewed 2026-11-14 to 2026-11-16 against `docs/storage-sync-decisions.md` Part 1. The subject is what Part 1 records as decided, not the drafts' open questions. Where a draft has already seen a problem, the finding says so; it is still listed when the decided entry, taken as written, is wrong.
 
-**Coverage.** Read in full: the decision log, the spec, `devices.md`, `oplog-v2.md`, `compaction-v2.md`. Read in part: `groups-v2.md` (to line 382, through open question 6) and `encryption-v2.md` (to line 366, through Part 6). Provider documentation checked: Cloudflare R2 consistency and limits pages, AWS S3 conditional writes, Azure List Blobs. Code: only `Nodal/GraphKit/Sources/GraphSync/ObjectStore.swift` (its `put` takes no precondition and returns no ETag, as devices.md section 13 says; nothing of heads or statuses is built). **Not reviewed against code:** the App section, the setup section's built items, 6.7, 6.10. Nothing was run. The archive log was not consulted.
+**Coverage.** Read in full: the decision log, the spec, `devices.md`, `oplog-v2.md`, `compaction-v2.md`, `groups-v2.md`, `encryption-v2.md`; the archive log for the devices answers (D1 to D10, retire and pause) and the operation-log answers of 2026-11-04. Provider documentation checked: Cloudflare R2's S3 API compatibility, consistency and limits pages, AWS S3 conditional writes, Azure List Blobs. Code read: `GraphSync/ObjectStore.swift` (its `put` takes no precondition and returns no ETag; nothing of heads or statuses is built), `GraphSync/SyncEngine.swift` (hash mismatches, blob queue order), `GraphStore/GraphStore+Sync.swift` and `Schema.swift` (pins), `GraphStore/EngineLock.swift`, `SyncService/Arguments.swift`, `Recovery.swift`, `ServiceRunner.swift`, the app's `Repository/SQLiteGraphRepository.swift`, and the CLI's `DAL/SQLite/Sync.hs` and `Utils/Testing/SyncEngine.hs`. Nothing was run or built.
 
 ## Findings that break convergence or lose data
 
@@ -12,7 +12,7 @@ Reviewed 2026-11-14 to 2026-11-16 against `docs/storage-sync-decisions.md` Part 
 
 **Problem.** A restore writes a device's head as "the highest seq it holds without a gap". When that is below the device's own `uploaded_seq`, the bucket lacks the device's segments between the two. Rewriting the status raises the head over that range without putting the segments back. Example: the iPhone announced seqs 1 to 900 and, keeping only operations in transit, deleted them. The bucket is lost. A Mac that was offline restores with the iPhone's operations through 600 and writes head 600. The iPhone's next status write gets 412, sees head 600 ≤ 900, and writes head 900 (or higher). Seqs 601 to 900 are now announced and held by no segment and by no log the iPhone has. Every new device, every rebuild from the remote and every snapshot builder stops at 600 for that device for good, while devices that had applied through 900 go on: the "history is complete through every head" rule is broken by the decided step. A device that keeps the full log has the same problem until it re-uploads, and D10 does not order the re-upload before the status write.
 
-**How sure, how checked.** Sure; it follows from the wording of D10 and "A device that does not keep the full log". oplog-v2 Part 5 items 6 and 13 and its question 2 reach the same conclusion, but Part 2 of the decision log lists only "heads that can be too low" under Devices, not this step.
+**How sure, how checked.** Sure; it follows from the wording of D10 and "A device that does not keep the full log". The archive log records D10's 412 handling as "by the draft's existing rules", and devices.md section 4 wrote that rule ("the engine writes again with the ETag just read") for "another database at or behind this one, or an adversary", before restores wrote statuses and before devices kept only operations in transit under heads; it was carried over to restores without re-examining it. oplog-v2 Part 5 items 6 and 13 and its question 2 reach the same conclusion, but Part 2 of the decision log lists only "heads that can be too low" under Devices, not this step.
 
 **Severity.** Breaks convergence for new devices.
 
@@ -36,7 +36,7 @@ Reviewed 2026-11-14 to 2026-11-16 against `docs/storage-sync-decisions.md` Part 
 
 **Problem.** The directory and the statuses are the only mutable objects, and a copy of the remote holds old versions of them. Copying a backup back with a tool that overwrites and does not delete (oplog-v2 names `rclone copy`) replaces the directory by an older, authentic one, while newer statuses and segments stay in the bucket. A device id that joined after the backup and is now dead or retired is then in no directory. Its status and segments are intact, so nothing is "lost" in D10's sense and nothing is "missing or junk" in D1's, and no rule re-adds it: existing devices have applied its operations, and every new device and every rebuild from the remote never will. The same copy also puts old statuses back: a retirement made after the backup is undone (the id looks live and holds back `ge blob gc`), and heads fall back, which for dead devices is finding 2 again. A credential holder can do the same on purpose (encryption-v2's threat model accepts an older status or directory put back, but only argues that heads are kept at their larger value by readers that already saw them).
 
-**How sure, how checked.** Fairly sure. Checked D1, D10 and oplog-v2 1.10 and 1.15: the draft adds "an engine whose own entry is missing adds it", which covers live devices only.
+**How sure, how checked.** Fairly sure. Checked D1, D10 and oplog-v2 1.10 and 1.15: the draft adds "an engine whose own entry is missing adds it", which covers live devices only. The archive log gives no reasoning for "missing or junk" beyond the cost of listing. Key records are not affected by a copy that deletes nothing (they are never overwritten); a copy that mirrors deletions is encryption-v2 question 10.
 
 **Severity.** Breaks convergence for new devices after a copy-back, for ids whose device is gone.
 
@@ -56,17 +56,17 @@ Reviewed 2026-11-14 to 2026-11-16 against `docs/storage-sync-decisions.md` Part 
 
 ## Wrong behaviour in an edge case
 
-### 5. D10: "a head above means … a copy, so it takes a new identity" misreads a crash
+### 5. 6.5: an operation an older reader applied in part and a newer reader finds invalid
 
-**Decision.** D10, the 412 rule's second half.
+**Decision.** 6.5: "unknown kinds or keys are kept and re-applied after an upgrade … and an invalid operation applies as empty", with the consequences listed as accepted.
 
-**Problem.** A device writes its status (head 510), then crashes before recording `uploaded_seq` (still 500). The bucket is lost and restored by a Mac that had read head 510. The device now finds a restore-written head above its `uploaded_seq`; the remote holds exactly its own operations, not a copy's. As worded it takes a new identity and re-issues 501 to 510 under a new id, so every device applies them twice (duplicate tags, removals that miss the first set's adds made later, two data versions of equal content). devices.md section 4 has the right rule (run the own-remote check, which compares operations); D10 as recorded drops it.
+**Problem.** One consequence is not among those listed. An operation holds known actions and one action of a kind this reader does not know. The reader applies the known actions and keeps the operation. After the upgrade the new program knows the kind and finds that action's fields wrongly typed, so the operation is invalid; the spec says it then "applies as nothing and is removed". The known actions applied before the upgrade stay applied. A device that first meets the operation with the newer program applies nothing. The two differ for good, and with atomic groups the difference is a whole change. It needs a bug in a newer writer, which is the case the invalid-operation rule exists for. groups-v2 Part 8 item 16 found it; Part 1 does not record it.
 
-**How sure.** Sure by reading; not run.
+**How sure, how checked.** Sure by reading the spec's "Re-applying kept operations after an upgrade"; not run.
 
-**Severity.** Edge case, duplicates rather than loss.
+**Severity.** Edge case; breaks convergence when it happens.
 
-**To decide.** Reword D10 to "runs the own-remote check".
+**To decide.** Whether a partly decoded operation is applied at all before the upgrade (6.5 decided yes, for the sake of showing part of a command early), or whether an upgrade that finds a kept operation invalid must undo it, which only a rebuild can do.
 
 ### 6. D10 against 5.2 and D2: a union-written status is retired, and a retired status is terminal
 
@@ -84,7 +84,7 @@ Reviewed 2026-11-14 to 2026-11-16 against `docs/storage-sync-decisions.md` Part 
 
 **Problem.** The atomicity holds: R2's consistency page says conditions are checked against committed state and that of concurrent `If-None-Match: *` creates "at most one request succeeds"; S3 documents the same. But the providers answer other codes that an implementer must not treat as "another writer won" or as success. S3: "You can also receive a `409 Conflict` response in the case of concurrent requests" for `If-Match`, and `404 Not Found` when the object is gone (a status deleted from the bucket: the device must create it with `If-None-Match: *`, which is the lost-status case D10 leaves to restores). R2: "Concurrent writes to the same object name (key) at a higher rate" than 1 per second "return HTTP 429". The retirement race and concurrent directory writes at join are exactly the concurrent-writes case. Also undefined: a successful conditional write whose response is lost; devices.md covers it for statuses (head above `uploaded_seq`, own-remote check) but nothing says it for the directory.
 
-**How checked.** developers.cloudflare.com `r2/reference/consistency` and `r2/platform/limits`; docs.aws.amazon.com `conditional-writes`. R2's own page on conditional PutObject headers was not read; the extensions page only refers to "the similarly named conditional headers supported on `PutObject`".
+**How checked.** developers.cloudflare.com `r2/api/s3/api` (PutObject and GetObject each list `If-Match`, `If-None-Match`, `If-Modified-Since` and `If-Unmodified-Since` as supported, and the page says the conditions are evaluated atomically against committed bucket state), `r2/reference/consistency` and `r2/platform/limits`; docs.aws.amazon.com `conditional-writes`. R2 does not document which status a failed PutObject precondition returns on that page; 412 is what its extensions page gives for the copy conditions.
 
 **Severity.** Edge case; wrong only if 409, 404 or 429 are mapped to the 412 path.
 
@@ -105,6 +105,8 @@ Reviewed 2026-11-14 to 2026-11-16 against `docs/storage-sync-decisions.md` Part 
 **Decision.** "Copying a local graph renumbers nothing … a union that meets two different operations under one `(device, seq)` keeps the first and reports `copy diverged`."
 
 **Problem.** Marked unclear in Part 1 already (whose is first; the merging device has applied the other form and must be repaired, oplog-v2 Part 5 item 3). One cause is not recorded: the spec makes operations durable (`synchronous = FULL`, `fullfsync`) only at a cut before upload, because a rolled-back seq reused for another operation is "fatal" once another device has it. Copying a local graph, and `ge log export`, now hand operations to another holder without that barrier, so a power loss on the original after a copy or an export produces two operations under one seq in ordinary use, not only when the copy marker misses.
+
+A second gap in the same entry (groups-v2 Part 8 item 14): "renumbers nothing" holds only while the graph is local. Once it is switched to synced and before its first upload is announced, `uploaded_seq` is 0, so a copy detected then renumbers the whole log under a new id, and both copies upload the same history, once under each id. Correct, but the history is stored and applied twice for good.
 
 **Severity.** Edge case (needs power loss), but it makes `copy diverged` reachable from the two decided backup and copy paths.
 
@@ -144,6 +146,7 @@ Reviewed 2026-11-14 to 2026-11-16 against `docs/storage-sync-decisions.md` Part 
 
 ## Wording only
 
+- **D10, the 412 rule's second half:** "a head above means the remote holds operations it lacks (a copy), so it takes a new identity" is a shortening. The archive log says the device "handles it by the draft's existing rules", and devices.md section 4 runs the own-remote check there, which tells this device's own announcement whose recording was lost (a crash between the status write and recording `uploaded_seq`, then a restore that wrote the head back) from a copy's. Taken literally, Part 1's wording would re-issue those operations under a new id and every device would apply them twice. Reword to "runs the own-remote check". (This was finding 5 in the first version of this review; the archive shows the decision itself is right.)
 - **Encryption, first entry:** "Segments, blobs, snapshots, device statuses and key records are all encrypted" omits the directory object of D1 (it lists device ids, which the provider sees anyway from prefixes; encryption-v2 makes it kind 6).
 - **Object storage providers:** the cost entry counts Class B at about 1.1M a month; that is roughly one directory read plus one status read per other device per discovery, so it grows with device ids, retired ones included unless readers stop reading retired statuses. D1's "listing cost then no longer grows with device ids" is true of listings only. Thirty ids would be near R2's 10M free reads.
 - **Setup entry 1 and the operation log entries:** `ge log export <dir>` and `ge sync restore --from <dir>` name no graph (oplog-v2 Part 5 item 14).
@@ -164,9 +167,11 @@ Reviewed 2026-11-14 to 2026-11-16 against `docs/storage-sync-decisions.md` Part 
 - D2, 5.3, pause and resume, D3, D4, D7 (for now), 5.4, 5.5: no problem found.
 - R2 as default; listing and read-after-write are documented as strongly consistent for the S3 API.
 - Azure entry: `startFrom` exists from version 2023-05-03 and is inclusive, as recorded; the other Azure claims were not re-checked.
-- 6.1, 6.5, 6.7, 6.8, 6.9, 6.10, Blob collection's three conditions: no problem found (6.7 and 6.10 not checked against code).
+- 6.1, 6.8, 6.9, Blob collection's three conditions: no problem found (6.5 is finding 5).
+- 6.7: sound, and built as decided (`SyncEngine.hashMismatchFetches = 2`, counted per key in memory, so for one engine run).
+- 6.10: sound, and built as decided in both implementations: bits 1, 2 and 4 (`PinReason`), `pin_all` among the `meta` keys, wants with bit 4 first and newest first (`scheduleBlobDownloads`), a row deleted when no bit is left; the CLI's test engine clears bit 4 and deletes at 0. No remaining writer or reader of "0 means a client's want" was found.
 - Atomic groups: one long transaction per group; the design base is internally consistent with heads (restore-written heads aside, findings 1 and 2). Its open points are the drafts' questions.
 - Encryption: everything encrypted in version 1; CryptoKit only; the envelope (53 = 3 + 1 + 1 + 16 + 32, chunk index and last flag in the nonce, per-object key from the salt, so no key and nonce seal two plaintexts given the blob-hash recheck encryption-v2 adds); keyed blob names; Padmé; one key per graph in iCloud Keychain; the key code (272 bits in 55 characters); a lost key restored under a new key: no problem found in what is decided. Rotation is assumed, not decided, and was not reviewed.
 - Compaction and snapshots: the decided points (trimming stated and off, repair rebuilds, discovery by D1, delete rights still needed) are sound; the rest is assumed or contested and is the drafts' subject.
-- Setup: one `ge sync` namespace through graph-syncd, recovery pausing one graph, the service shipping only with the app, credentials through graph-syncd, shared-lock probes, the 1-second hand-over: no problem found by reading; not checked against code.
-- App entries 1 to 6: no problem found by reading; concurrent creation of two list nodes is handled by reading and removing across every list node. Not checked against code.
+- Setup: one `ge sync` namespace through graph-syncd, recovery pausing one graph, the service shipping only with the app, credentials through graph-syncd: no problem found. Against the code: `--enable-sync` is refused (a golden test checks it); recovery pauses the graph's configuration entry and resumes it (`Recovery.swift`), and the service starts and stops engines on the configuration notification (`ServiceRunner.swift`); probes take `LOCK_SH|LOCK_NB` in the CLI (`Sync.hs`) and GraphKit (`EngineLock.swift`); the hand-over time is 1 second in both. `Arguments.swift` still has `remove` and `reseed` and lacks `retire`, `pause`, `resume`, `rejoin` and `restore`: that is the 2026-11-04 decisions not built yet, as entry 1 says, not a conflict.
+- App entries 1 to 6: sound, and `SQLiteGraphRepository` does what they say: an explicit add from the parent's first list node (code point order), the list node created with a new id when there is none, removal from every list node, the child check only in debug builds, tag names trimmed and normalized to NFC. Two devices that each create a first list node leave two, which reading and removing across all list nodes already covers. Writes still use the label `""`, the point Part 1 marks as not recorded under labels as nodes.
