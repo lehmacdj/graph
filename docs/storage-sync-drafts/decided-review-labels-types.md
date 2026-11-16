@@ -4,7 +4,7 @@ Review of 2026-11-14 to 2026-11-16 of Part 1 of [the decision log](../storage-sy
 
 How it was checked: by reading, and by working scenarios through the decided rules by hand. No experiment was run (no `ge` run, no build, no model). Nothing of labels as nodes, inline data or the label types exists in the code yet (a search of `cli/src` and `Nodal` for `LabelRef`, `LabelInfo`, `plain-labels`, `merged-into`, `labelsWith`, `getNodesWith` and inline content finds nothing; set-data in `DAL/SQLite/Operation.hs` has keys 1 to 3 only), so every finding is about the decisions as written, not about built behaviour.
 
-Read only by searching for the passages the findings depend on, not end to end: the labels v2 and v3 drafts, [label-index-opus.md](label-index-opus.md), compaction-v2. Not reviewed: the first labels drafts, label-index-fable, `docs/storage-sync.md` and the spec audit, and the Swift code (`Nodal/`), so finding 7 rests on the log's own description of the app.
+Second pass, 2026-11-17: the app's tagging and list code (`Nodal/Nodal/Repository/SQLiteGraphRepository.swift`, `GraphRepositoryNodeVM.swift`, `NID+ComputeNodeWithTags.swift`), the CLI's `tag` and `fetchTags`, the spec audit's label items, the spec's label text, and the concurrency, app, tags and "problems found" sections of the first labels drafts and of label-index-fable. That pass changed finding 7, added finding 10 and two wording items; [review-findings-questions.md](review-findings-questions.md) was read first and nothing it already asks is repeated. Read by searching for the passages the findings depend on, not end to end: the labels v2 and v3 drafts, [label-index-opus.md](label-index-opus.md), compaction-v2, and the remaining sections of the first drafts.
 
 No finding breaks convergence: everything in these sections is ordinary edges and data, so the convergence of the underlying format carries over. The findings are about what the converged state means.
 
@@ -90,7 +90,9 @@ Correction after a fuller read: labels-fable-v3 2.3 does state the writer rule (
 
 **Problem.** After the migration the owner's graph has 60,294 memberships labelled by the plain label `""` and every new one labelled by the member label; the two are different labels for good, since `favorites`, `worse` and `description` are migrated and `""` is not. The decisions say readers of tags count both, but not what writers and queries do: `tag #t x` when `x` is already a member through `""` adds a second edge, so `ls` of the tag lists `x` under two labels; untagging must remove both or leaves `x` tagged; `x/.` and any `.` query miss every old membership, so the same query gives different answers for old and new tags; and `rn`/`mg` of a tag node carry both kinds along. Part 2 lists only the app's list writes as open, not this.
 
-**How sure:** sure the log leaves it open; the counts are the log's.
+**What the code does today** (second pass). Every reader already counts membership under any label, which is wider than "both": the CLI's `fetchTags` resolves `~*/…/~*/tags` (`cli/src/Models/Augmentation/Tags.hs`), the app's `computeNodeWithTags` takes every incoming edge from a child of `tags`, and its list members are every outgoing edge of a list node (`GraphRepositoryNodeVM.members(of:)`). The app's removal from a list removes every edge from the list nodes to the child whatever its label (`SQLiteGraphRepository.set`), so it already clears both kinds. Both app writers write `""` (`addTag`, `set`), each as an explicit add. So reading and the app's removal survive the mixed state unchanged; what the decisions leave open is narrower than I first wrote: the label the app's two writers use after the change (they must move together with the CLI's `tag`, or the app keeps producing `""` memberships for good), the duplicate edge when a writer adds the member label beside an existing `""`, and `.` in queries. One further consequence of reading any label: under labels as nodes a tag node's own outgoing edges count as memberships, so a `description` or name edge on a tag node makes its target read as tagged, the same defect types-extensions Q11 raises for type nodes; it exists today for `description`.
+
+**How sure:** sure; the reader and writer behaviour is read from the code named above, the counts are the log's.
 
 **Severity:** underspecified, visible on the owner's graph from the first day after migration.
 
@@ -108,7 +110,22 @@ Correction after a fuller read: labels-fable-v3 2.3 does state the writer rule (
 
 **To decide:** whether data writes to hard-coded plain labels are refused like writes under `@plain-labels`, and whether the ensure writes restore the text.
 
+### 10. The decided commands name system nodes with a spelling that does not exist
+
+**Decisions:** "The label index" (`mk @labels/author/@S`, `ls @labels`), "Plain labels" ("the ordinary path `@plain-labels/foo`", `ls @plain-labels`), "No special syntax for system labels" (system nodes "are referred to by the names they have in the system node hierarchy, which `ge` uses").
+
+**Problem.** `ge` has no way to name a system node by its hierarchy name. After `@` the parser takes base62 characters and requires exactly twelve (`pFullNID`, `cli/src/Models/Path/Parse.hs`); fewer is an incomplete id, reported as a parse error (`IncompleteFullNID`, `Models/Path.hs`), and the only shorthand is `#t` for `tags`. So `@labels` is read as a six-character id prefix and refused, and `@plain-labels` stops at the hyphen. The spelling cannot simply be added: hierarchy names made of letters and digits (`labels`, `tags`, `origin`) are valid id prefixes, which the parser keeps for completion, so `@labels` would be both a name and the start of an id. The log treats the notation as existing (indexing is "existing path forms and no new command"), the spec audit records it as a mismatch (its code item 3), labels-fable listed `@labels` sugar as an open question that no answer took up, and review-findings-questions.md does not ask it. Until it is decided, indexing a label is typed `mk @<12-character id of labels>/author/@S`, and the examples in the log, in label-types-v2 and in types-extensions cannot be typed.
+
+**How sure:** sure; read from the parser, not run.
+
+**Severity:** underspecified (syntax only; nothing in the format depends on it).
+
+**To decide:** whether system nodes get a name spelling and which one that cannot collide with an id prefix, or whether the log's examples are notation and users type ids or a path from the hierarchy's root.
+
 ### 9. Wording
+
+- "System labels" says "tag names become ordinary label nodes with names", which reads as semantic labels with name nodes. Everything built on it treats tag names as plain labels: label-types-v2's consumer table ("the tag names (plain labels on the edges out of `tags`)"), label-index-fable 5.3 ("tag names are plain"), the first Opus draft's recommendation, the migration (one plain label per distinct text), and the app's `addTag`, which finds a tag node by the text of the edge out of `tags`. The entry should say plain.
+- "Migration" creates "one plain label node per distinct text" with random ids, and "The hierarchy" gives the plain labels of the hierarchy's texts hard-coded ids. Neither says that an imported edge whose text is a hierarchy text (`tags`, `origin`, `favorites` as a plain text elsewhere) uses the hard-coded node. If it does not, every such text has a twin from the first day, and "the first in code point order" then picks between a system node and a random one.
 
 - "Same-text plain labels count as one": "writers use the first in code point order" does not say of what; the ids, by label-types-v2. A semantic label's "first name" likewise (labels-fable-v3: the first known name by code point order).
 - "Label types in the code", Q2 says `#|` "as today"; see finding 6 (b).
