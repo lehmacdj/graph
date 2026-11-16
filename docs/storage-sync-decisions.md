@@ -380,32 +380,34 @@ Listed below as open, with an accepted or uncontested recommendation:
 
 ## Devices
 
-- **D8 and D10 revisited** by restore-written heads that can be too low: keep D8's cleanup, drop it and let restores raise heads, or both with a grace period. [compaction-v2.md](storage-sync-drafts/compaction-v2.md) Part 7 question 1 (recommends dropping the cleanup and raising heads). [groups-v2.md](storage-sync-drafts/groups-v2.md) Part 8 items 1 to 3 add that any head written for another device must stand at the end of a change.
-- **D10's union exception:** compaction-v2 (Devices amendment) reads "a union publishes the other graph's device ids as retired" as only the ids the remote has no status for, so a union with a shared-history copy never retires live devices; it asks the owner to confirm.
-- **Statuses a restore writes for devices that are gone** (new): accept them, mark them in their display text, or a new status element. [compaction-v2.md](storage-sync-drafts/compaction-v2.md) Part 7 question 12 (recommends marking the display text).
+- **D8 and D10 revisited** by restore-written heads that can be too low: keep D8's cleanup, drop it and let restores raise heads, or both with a grace period. [compaction-v2.md](storage-sync-drafts/compaction-v2.md) Part 7 question 1 (recommends dropping the cleanup and raising heads). [groups-v2.md](storage-sync-drafts/groups-v2.md) Part 8 items 1 to 3 add that any head written for another device must stand at the end of a change. A live device whose head a restore wrote too low is a separate case: operation log questions 2 and 12, and review finding 1 below.
+- **D10's union exception:** compaction-v2 (Devices amendment) reads "a union publishes the other graph's device ids as retired" as only the ids the remote has no status for, so a union with a shared-history copy never retires live devices. The owner is asked in operation log question 8, which also covers the merging device's own id.
+- **Statuses a restore writes for devices that are gone** (new): accept them, mark them in their display text, a new status element, or (new 2026-11-14) accept them and have the restore list them with the command to retire each. [compaction-v2.md](storage-sync-drafts/compaction-v2.md) Part 7 question 12 (recommends marking the display text, with the restore's message).
 - **2.5's proposed naming mechanism** (name not in operations, short id for equal names, the engine-filled local table): specified by the devices design, never explicitly confirmed (see 2.5). The name's source on macOS is decided: the hostname (owner, 2026-11-10).
 - **Pinning commands and app controls** are still to design (6.10); pinning exists only as GraphKit calls.
 
 ## Atomic groups
 
-All in [groups-v2.md](storage-sync-drafts/groups-v2.md) Part 7; old questions 1 (decided), 6 and 10 (settled or moot) are accounted for in its Part 6.
+All in [groups-v2.md](storage-sync-drafts/groups-v2.md) Part 7 (refined 2026-11-14); old questions 1 (decided), 6 and 10 (settled or moot) are accounted for in its Part 6.
 
 - **1. The operation limit:** 4 MiB, equal to the cut, or keep 64 MiB (old questions 3 and 7). Under labels as nodes no action exceeds a few KiB. Recommends 4 MiB.
 - **2. One timestamp per change, or one per part** (old question 4). Recommends one per change.
-- **3. The marker:** `[first, last]` on every part (8 to 20 bytes) or `continues` on all but the last (2 bytes) (old question 5). Recommends `[first, last]`.
-- **4. Writers blocked by a long write:** wait interruptibly with a generic message, fail after the busy timeout, or wait up to a bound; and whether a descriptive `sync_state.applying` row is added (old questions 2 and 9). Recommends waiting with a generic message.
+- **3. The marker:** `[first, last]` on every part (4 to 20 bytes) or `continues` on all but the last (2 bytes) (old question 5). Recommends `[first, last]`. (Refined 2026-11-14: both writers encode parts as they fill today, so `[first, last]` means encoding at commit, which costs peak memory, not a new buffer.)
+- **4. Writers blocked by a long write:** wait interruptibly with a generic message, fail after the busy timeout, wait up to a bound, or (new 2026-11-14) wait on the database itself with no lock file; and whether a descriptive `sync_state.applying` row is added (old questions 2 and 9). Recommends waiting with a generic message, which also confirms the lock file.
 - **5. A confirmation before a large change:** none beyond `mg`'s prompt, a generic prompt above a size (say 256 MiB), or a hard cap (old question 7). Recommends none.
 - **6. Large groups on iOS:** apply above a threshold only in the foreground or a `BGProcessingTask`, or retry after each kill (old question 8). Recommends the threshold.
 - **7. Validity of a reduced form** (new): whether a redaction may make an invalid operation valid. Recommends a writer rule: redact only in a valid, fully decoded change.
-- **8. A union that meets two histories of one device id** (new): per seq as the 2026-11-04 decision reads ("keeps the first and reports `copy diverged`"), which can splice two histories; per device id from the first divergence, dropping the other side's later operations of that id with a report; or as that, re-issuing the dropped operations under a new id. Recommends per device id from the first divergence.
+- **8. A union that meets two histories of one device id** (new): per seq as the 2026-11-04 decision reads ("keeps the first and reports `copy diverged`"), which can splice two histories; per device id from the first divergence, dropping the other side's later operations of that id with a report; or as that, re-issuing the dropped operations under a new id. Recommends per device id from the first divergence, for restores as well as unions, answered together with operation log question 8.
+- **9. A group whose stated last seq is wrong** (new 2026-11-14): the first part decides the change's extent, as drafted (a wrong `last` swallows later changes of that device or holds it back); the group ends where its parts end; or the first part decides with a bound on the span. Recommends that the group end where its parts end. Permanent format.
+- **10. Validating own changes when they are written** (new 2026-11-14; was groups-v2 Part 8 item 9): writers validate each change at commit, only the engine checks at upload as today, or invalid own operations are uploaded anyway. Recommends validating at commit. Policy.
 - **Announcing long transactions:** the combined proposal chose a lock file `<graph>/long-write.lock` with `journal_size_limit`, a free-space check and a separate reading connection in GraphKit, over a `sync_state.applying` row; groups-v2 builds on it. Not recorded as decided.
 
 ## Encryption
 
-All in [encryption-v2.md](storage-sync-drafts/encryption-v2.md) Part 8; none of the old seven questions was settled (its Part 7). Its Part 3 lays out where the design relies on deterministic names and bytes, for the owner's revisit (D7). It assigns envelope kinds 5 to 8 and domain byte 9.
+All in [encryption-v2.md](storage-sync-drafts/encryption-v2.md) Part 8 (refined 2026-11-14); none of the old seven questions was settled (its Part 7). Its Part 3 lays out where the design relies on deterministic names and bytes, for the owner's revisit (D7). It assigns envelope kinds 5 to 8 and domain byte 9.
 
 - **1. How blobs are named:** one name key for the whole key chain, a name key per key, or a random id per blob in set-data (old question 1, widened). Recommends one name key.
-- **2. Deterministic or random bytes** (D7's revisit, for every kind): content salts, random salts with names from a keyed hash, or random names too. Recommends random salts with keyed-hash names.
+- **2. Deterministic or random bytes** (D7's revisit, for every kind): content salts, random salts with names from a keyed hash, or random names too. Recommends random salts with keyed-hash names, now more firmly (refined 2026-11-14): with content salts a holder of a replaced key can test guesses of statuses written after a rotation, and sealing a blob is safe only if the sealer checks the hash of what it seals.
 - **3. A restore under a new key:** keep the objects sealed with lost keys, delete them during the restore, or require an empty remote (new). Recommends keeping them.
 - **4. A rotated-out device while the new key hasn't arrived:** stop uploading, or keep using the old key (old question 3). Recommends stopping.
 - **5. Refusing old-key objects written after a rotation** (old question 4). Recommends no refusal; revoking the credential covers it.
@@ -413,30 +415,31 @@ All in [encryption-v2.md](storage-sync-drafts/encryption-v2.md) Part 8; none of 
 - **7. Prompting once to save the key code** (old question 6). Recommends prompting once, skippable, saying what a lost key now costs.
 - **8. Chunk size:** 64 KiB or 1 MiB (old question 2). Recommends 64 KiB (16 bytes of tag per chunk, 0.024%).
 - **9. A "forget this graph's keys on every device" action** (old question 7). Recommends not in version 1.
+- **10. A bucket whose newest key record is gone** (new 2026-11-14): a copied-back old remote, a partial loss or a deletion makes engines fall back to a replaced key without a notice. Accept it, have each engine remember the key it last wrote with and stop with `remote lost its keys` when that key's record is gone, or stop on any unrecorded item. Recommends remembering the last key.
 - **Rotation:** included, but the owner wants to understand it better before the freeze (answer 4 of 2026-10-26); see [encryption-rotation-explainer.md](storage-sync-drafts/encryption-rotation-explainer.md) and encryption-v2 Part 10 (corrections to it).
 - **Not verified on a provisioned build:** that `graph-syncd.app` reads synchronizable items of the shared group without a prompt and in the background after first unlock; that a device removed from the Apple account stops receiving synchronizable items (encryption-v2 Part 9 item 15).
 
 ## Compaction and snapshots
 
-All in [compaction-v2.md](storage-sync-drafts/compaction-v2.md) Part 7; its Part 6 says which of the old 13 were settled (4, 6, 8), moot (10) or folded into groups (12; the operation limit, groups-v2 question 1).
+All in [compaction-v2.md](storage-sync-drafts/compaction-v2.md) Part 7 (refined 2026-11-14); its Part 6 says which of the old 13 were settled (4, 6, 8), moot (10) or folded into groups (12; the operation limit, groups-v2 question 1).
 
 - **Context:** the combined proposal's main choices, carried into v2 but not decided: Opus's deletion rule, extended so that two compactors under different keys can't delete each other's merged segments (Fable's rule would lose a block under encryption); Opus's blocks of 16, 256 and 4,096 operations capped at 4 MiB; snapshots built from the log into a scratch database, as encrypted parts under `snapshots/v1/`, loaded only by a rebuild (joining becomes a rebuild of an empty store); Opus's single tombstone sweep; a compactor needs every input's key and re-encrypts, and a rotated-out device compacts nothing.
-- **1. Deleting unannounced segments above a retired head** (revisits D8 and D10; see Devices).
+- **1. Deleting unannounced segments above a retired head** (revisits D8 and D10; see Devices). Refined 2026-11-14 into two choices: whether a restore may raise a head an earlier restore wrote too low (retired heads included), and whether D8's cleanup stays. Operation log questions 2 (d) and 8 (d) assume heads are raised.
 - **2. Node times for nodes that no longer exist** (see Clocks and times).
 - **3. Snapshot cadence:** weekly, or when the log above the newest snapshot reaches a quarter of its size (at least 1 MiB), checked daily. Recommends the ratio.
 - **4. Snapshot shape and compression:** parts of at most 4 MiB, uncompressed, or one object; zlib later. Recommends parts, uncompressed.
-- **5. Who builds snapshots, and from what:** any engine from a log, only full-log devices, or from the builder's own tables. Recommends any engine from a log, with iOS building only when no device keeps the full log.
-- **6. Fan-in and cap:** 16 with 4 MiB, or 64 with 16 MiB. Recommends 16.
+- **5. Who builds snapshots, and from what:** any engine from a log; only devices whose log is complete; from the builder's own tables; or (d), any engine from a log, but a device whose log is not complete builds only when no device in the directory that is neither retired nor paused keeps the full log. Recommends (d) (refined 2026-11-14: this was the first option's rider; its weak spot is a full-log Mac left switched off for months, which stops snapshots being built).
+- **6. Fan-in and cap:** 16 with 4 MiB, or 64 with 16 MiB. Recommends 16. The 16 MiB cap would need the permanent reader bound to be 16 MiB plus 1 KiB.
 - **7. Compacting undecodable operations** (6.6, tentative), and what comparisons may assume of future versions. Recommends allowing it and making the structure the same-operation rule reads permanent.
 - **8. Local tombstone pruning in version 1.** Recommends now.
-- **9. Trimming's place beside redaction.** Recommends one order, original < trimmed < redacted, with the digest over the trimmed form.
-- **10. Re-encrypting old segments after a rotation.** Recommends allowing it as low-priority policy, decided with rotation.
-- **11. Rollout:** reader side first, or both together. Recommends reader side first.
+- **9. Trimming's place beside redaction,** in two parts (refined 2026-11-14): what the redaction digest is taken over (the trimmed form, the draft's reading, for the owner to confirm, since it changes the decision's words), and whether a trimmed form counts as more reduced. Recommends confirming the first and one order, original < trimmed < redacted, for the second.
+- **10. Re-encrypting old segments after a rotation:** rewrite every segment once after a rotation as low-priority policy, or never. Recommends never (refined 2026-11-14; it recommended allowing it before): the protection is narrow, blobs stay under the old key anyway, and under a fixed name key a rewrite would overwrite a content object in place. Decided with rotation.
+- **11. Rollout:** reading in the first version that syncs real data and merging and snapshot building after it, or all together. Recommends reader side first, with snapshot building before merging.
 - **12. Statuses a restore writes for devices that are gone** (see Devices).
 
 ## Types and extensions
 
-All in [types-extensions.md](storage-sync-drafts/types-extensions.md) section 4, each with a recommendation: Q1 the tree's shape; Q2 normalizing values; Q3 what an import writes; Q4 typing the owner's graph at migration; Q5 text data; Q6 which source decides; Q7 `mg --keep` with data on both sides; Q8 several types; Q9 editing data; Q10 detection on two platforms.
+All in [types-extensions.md](storage-sync-drafts/types-extensions.md) section 4 (refined 2026-11-14), each with a recommendation: Q1 the tree's shape; Q2 normalizing values; Q3 what an import writes (now recommends (b): a type always, an extension only when the source names one that agrees; it recommended (a), always an extension, before); Q4 typing the owner's graph at migration; Q5 text data; Q6 which source decides; Q7 `mg --keep` with data on both sides; Q8 several types; Q9 commands that replace data (it covered only re-sniffing before; `sd p` and `swd p` now included); Q10 detection on two platforms; Q11 which edges from a type node count as membership (new; recommends reading it as tag membership is read). Q1 to Q6 must be answered before the owner's graph is migrated; Q7 to Q11 are policy.
 
 ## Setup
 
@@ -444,19 +447,21 @@ All in [types-extensions.md](storage-sync-drafts/types-extensions.md) section 4,
 
 ## Operation log
 
-All in [oplog-v2.md](storage-sync-drafts/oplog-v2.md) Part 4. The 2026-11-04 answers cover most of [oplog-opus.md](storage-sync-drafts/oplog-opus.md) Part 7 and [oplog-fable.md](storage-sync-drafts/oplog-fable.md) section 5; the two old questions they left out are questions 4 and 6 here.
+All in [oplog-v2.md](storage-sync-drafts/oplog-v2.md) Part 4 (refined 2026-11-14). The 2026-11-04 answers cover most of [oplog-opus.md](storage-sync-drafts/oplog-opus.md) Part 7 and [oplog-fable.md](storage-sync-drafts/oplog-fable.md) section 5; the two old questions they left out are questions 4 and 6 here.
 
 - **1. The full-log setting:** its storage key, command and app control, and whether turning it off deletes the history rows. Recommends `meta.full_log`, `ge sync full-log <dir> on|off` and a switch on the sync page; turning it off confirms, warns when it is the last complete log, then deletes.
-- **2. A device that cannot re-upload its own lost operations** (it does not keep the full log): stop syncing with a notice, go on syncing with the notice, or also show the notice on every device. Recommends going on.
-- **3. What a restore needs, and how it runs:** a complete log or `--from`, or whatever the log holds; whether it holds writes; whether a recovery pause and a user pause share a flag. Recommends requiring a complete log, not holding writes, and separate flags.
-- **4. Uploading blobs the remote lacks:** during restores and unions only, or as a standing duty of every engine (oplog-fable question 11, replacing join step 5). Recommends the standing duty.
-- **5. Exports:** whether an incomplete log may be exported, and whether an export also holds device names, retirements and heads so that a restore from it alone can write statuses. Recommends refusing without `--partial` and one small file per device, which departs from "immutable files" for those files.
+- **2. A device that cannot re-upload its own lost operations** (it does not keep the full log): stop syncing with a notice, go on syncing under the same id with the notice, also show the notice on every device, or (d) go on under a new device id, writing no status for the old id and retiring it if its status exists. Recommends (d) (refined 2026-11-14; it recommended going on under the same id before, which can leave a head over a gap that nothing fills and hide every later edit of that device from new devices). (d) relies on restores raising heads (compaction question 1).
+- **3. What a restore needs, and how it runs,** in three parts (refined 2026-11-14): A, a complete log or `--from`, or whatever the log holds; B, whether it holds writes; C, the pause a recovery uses and the word that resumes it. Recommends A a complete log, B not holding writes, and C one `paused` flag for both pauses, cleared by `ge sync resume`, with a recovery refusing on a paused graph (it recommended two flags before).
+- **4. Uploading blobs the remote lacks:** during restores and unions only, or as a standing duty of every engine (oplog-fable question 11, replacing join step 5). Recommends the standing duty (refined 2026-11-14: the first option, as written, fails on a device without a complete log and on blobs lost while their segments survive).
+- **5. Exports:** whether an incomplete log may be exported, and what a restore from an export writes for device ids it does not know. Recommends (a) (refined 2026-11-14; it recommended device files before): segment files only, an incomplete log refused without `--partial`, and ids the restorer does not know published as retired at the end of the last whole change uploaded for them, as a union does. Heads need not be recorded, since an export of a synced graph holds only announced operations.
 - **6. Checking a backup:** `ge sync verify-backup` (oplog-opus question 3), and whether `--from` also reads a copy of the remote. Recommends the command, with `--from` reading exports only.
 - **7. Graphs without a remote:** whether `ge sync rebuild` and `ge sync restore --from` work on a local graph, a separate `ge log` family does, or nothing in version 1. Recommends the existing two commands.
-- **8. A union's statuses for device ids the target already knows,** the merging device's own id included (D10's union exception; see Devices). Recommends retired statuses only for ids the target lacks, the merging device taking a new identity when the target knows its id.
+- **8. A union's statuses for device ids the target already knows,** the merging device's own id included (D10's union exception; see Devices). Recommends retired statuses only for ids the target lacks, the merging device taking a new identity when the target knows its id. A second case (new 2026-11-14): operations of another known id that the source holds above the target's head. Recommends uploading them as a restore does, raising the head if restores raise heads (compaction question 1); otherwise leaving them out and having the source replay without them. To be answered with groups question 8.
 - **9. What a merge does to the remote the graph leaves:** nothing, upload and retire there first, or ask. Recommends uploading and retiring, refusing without `--force` when the old remote cannot be reached.
 - **10. `ge sync add` when the remote already holds a graph of that id** (two copies of one local graph): refuse and name `join --merge`, merge silently, or take a new graph id. Recommends refusing.
 - **11. The key number of the import flag.** Recommends key 7.
+- **12. Operations that no log holds any more** (new 2026-11-14): a head that stands over operations no segment, log, export or copy holds. Nothing in version 1 (the gap stays, and every device that lacks the operations says so), or a restore that can fill the gap with empty operations on request. Recommends nothing in version 1; empty operations are valid, so the second can come later.
+- **13. A copy detected before a switched graph's log is announced** (new 2026-11-14; from groups-v2 Part 8 item 14): it re-numbers the whole log under a new id, and the history is then held twice. Accept it, or treat the log a graph had when it switched as shared history (`sync_state.switched_seq`). Recommends accepting it for now.
 - **Contradiction in the decided entries:** "Repairing the remote" says operations of other devices are uploaded only by `ge sync restore`, while "Merging two graphs" has a union upload operations under their original device ids (oplog-v2 Part 5 item 2).
 - **Unclear in the decided entries:** a union that meets two different operations under one `(device, seq)` "keeps the first" without saying whose is first (oplog-v2 Part 5 item 3); groups question 8 asks how far the rule reaches.
 
@@ -473,10 +478,10 @@ The full worklist for the spec rewrite is [spec-audit.md](storage-sync-drafts/sp
 
 Current drafts first; superseded drafts after, for history.
 
-- **Operation log:** [oplog-v2.md](storage-sync-drafts/oplog-v2.md) (2026-11-04, consolidated from the owner's answers; spec-ready text, 11 open questions), superseding [oplog-opus.md](storage-sync-drafts/oplog-opus.md) and [oplog-fable.md](storage-sync-drafts/oplog-fable.md) (2026-11-02).
-- **Atomic groups:** current [groups-v2.md](storage-sync-drafts/groups-v2.md) (2026-11-04). Superseded: [groups-combined.md](storage-sync-drafts/groups-combined.md) (2026-10-29), [groups-fable.md](storage-sync-drafts/groups-fable.md), [groups-opus.md](storage-sync-drafts/groups-opus.md) (still the source of the apply-rate measurements).
-- **Encryption:** current [encryption-v2.md](storage-sync-drafts/encryption-v2.md) (2026-11-04). Superseded: [encryption-combined.md](storage-sync-drafts/encryption-combined.md) (2026-10-29) with its [rotation explainer](storage-sync-drafts/encryption-rotation-explainer.md), [encryption-fable.md](storage-sync-drafts/encryption-fable.md), [encryption-opus.md](storage-sync-drafts/encryption-opus.md). Rejected alternative: [encryption-blobs-only.md](storage-sync-drafts/encryption-blobs-only.md).
-- **Compaction and snapshots:** current [compaction-v2.md](storage-sync-drafts/compaction-v2.md) (2026-11-04). Superseded: [compaction-combined.md](storage-sync-drafts/compaction-combined.md) (2026-10-29), [compaction-fable.md](storage-sync-drafts/compaction-fable.md), [compaction-opus.md](storage-sync-drafts/compaction-opus.md).
+- **Operation log:** [oplog-v2.md](storage-sync-drafts/oplog-v2.md) (2026-11-04, consolidated from the owner's answers; refined 2026-11-14; spec-ready text, 13 open questions), superseding [oplog-opus.md](storage-sync-drafts/oplog-opus.md) and [oplog-fable.md](storage-sync-drafts/oplog-fable.md) (2026-11-02).
+- **Atomic groups:** current [groups-v2.md](storage-sync-drafts/groups-v2.md) (2026-11-04, refined 2026-11-14; 10 open questions). Superseded: [groups-combined.md](storage-sync-drafts/groups-combined.md) (2026-10-29), [groups-fable.md](storage-sync-drafts/groups-fable.md), [groups-opus.md](storage-sync-drafts/groups-opus.md) (still the source of the apply-rate measurements).
+- **Encryption:** current [encryption-v2.md](storage-sync-drafts/encryption-v2.md) (2026-11-04, refined 2026-11-14; 10 open questions). Superseded: [encryption-combined.md](storage-sync-drafts/encryption-combined.md) (2026-10-29) with its [rotation explainer](storage-sync-drafts/encryption-rotation-explainer.md), [encryption-fable.md](storage-sync-drafts/encryption-fable.md), [encryption-opus.md](storage-sync-drafts/encryption-opus.md). Rejected alternative: [encryption-blobs-only.md](storage-sync-drafts/encryption-blobs-only.md).
+- **Compaction and snapshots:** current [compaction-v2.md](storage-sync-drafts/compaction-v2.md) (2026-11-04, refined 2026-11-14; 12 open questions). Superseded: [compaction-combined.md](storage-sync-drafts/compaction-combined.md) (2026-10-29), [compaction-fable.md](storage-sync-drafts/compaction-fable.md), [compaction-opus.md](storage-sync-drafts/compaction-opus.md).
 - **Devices:** [devices.md](storage-sync-drafts/devices.md) (2026-10-29), answered by D1 to D10.
 - **`mg`:** [mg-fable.md](storage-sync-drafts/mg-fable.md), [mg-opus.md](storage-sync-drafts/mg-opus.md), with convergence models in `storage-sync-drafts/mg-models/`.
 - **Batch 3:** [batch3-fable.md](storage-sync-drafts/batch3-fable.md), [batch3-opus.md](storage-sync-drafts/batch3-opus.md) (2026-10-29; their forwarding design is superseded by 3.3).
@@ -484,9 +489,10 @@ Current drafts first; superseded drafts after, for history.
 - **Date tree:** [datetree-fable.md](storage-sync-drafts/datetree-fable.md), [datetree-opus.md](storage-sync-drafts/datetree-opus.md) (2026-10-29); date parsing report [date-parsing-duckling.md](storage-sync-drafts/date-parsing-duckling.md).
 - **Labels as nodes:** second revision [labels-fable-v3.md](storage-sync-drafts/labels-fable-v3.md), [labels-opus-v3.md](storage-sync-drafts/labels-opus-v3.md) (2026-10-29, addenda to v2); revised [labels-fable-v2.md](storage-sync-drafts/labels-fable-v2.md), [labels-opus-v2.md](storage-sync-drafts/labels-opus-v2.md) (2026-10-28); first drafts, superseded (they kept text labels as a second kind) [labels-fable.md](storage-sync-drafts/labels-fable.md), [labels-opus.md](storage-sync-drafts/labels-opus.md). Label index: [label-index-fable.md](storage-sync-drafts/label-index-fable.md), [label-index-opus.md](storage-sync-drafts/label-index-opus.md) (Opus's shape chosen).
 - **Label types in the code:** current [label-types-v2.md](storage-sync-drafts/label-types-v2.md) (2026-11-03). Superseded: [label-types.md](storage-sync-drafts/label-types.md) (2026-10-29; briefed before labels answers 3 and 7).
-- **Types and extensions:** [types-extensions.md](storage-sync-drafts/types-extensions.md) (2026-11-04).
+- **Types and extensions:** [types-extensions.md](storage-sync-drafts/types-extensions.md) (2026-11-04, refined 2026-11-14; 11 open questions).
 - **Setup and credentials:** [setup-and-credentials.md](storage-sync-drafts/setup-and-credentials.md).
 - **Spec audit:** [spec-audit.md](storage-sync-drafts/spec-audit.md) (2026-11-04), the spec checked section by section against this log.
+- **Reviews of the decided entries** (2026-11-14 to 2026-11-16; findings summarized in Part 2, Findings against decided entries): [decided-review-sync-storage.md](storage-sync-drafts/decided-review-sync-storage.md) (operation log, devices, providers, blobs, groups, encryption, compaction, setup, app), [decided-review-labels-types.md](storage-sync-drafts/decided-review-labels-types.md) (labels as nodes, label types, types and extensions), [decided-review-data-model.md](storage-sync-drafts/decided-review-data-model.md) (data model, conflicts, rearranging commands, URL imports, clocks).
 
 # Index of entry ids
 
@@ -516,16 +522,17 @@ Where each family of ids is recorded. Sections are in Part 1 unless marked open.
 | R1 to R6 | Labels answers, 2026-10-28 (R2 is not Cloudflare R2) | Labels as nodes |
 | questions 1 to 19 | Labels questions, 2026-10-29 and 2026-10-30 | Labels as nodes; accounted for under Not carried over |
 | Q1 to Q15 (label types) | Answers to label-types-v2, 2026-11-03 and 2026-11-04 | Label types in the code; Q3, Q5, Q10, Q13, Q14 and part of Q4 under Labels as nodes; Q6 under Typing and matching labels; Q11, Q12 under `mg`; Q15 under Clocks and times |
-| Q1 to Q10 (types and extensions) | Questions of types-extensions section 4 | Open: Types and extensions |
+| Q1 to Q11 (types and extensions) | Questions of types-extensions section 4 | Open: Types and extensions |
 | O4 | Operation log answer on merges | The operation log as the definitive copy |
 | D1 to D10 | Devices answers, 2026-11-04 | Devices and discovery; D6 and D9 under 2.5; D8 and D10 partly open (Devices) |
 | (1) to (7) (encryption) | Answers of 2026-10-26 | Encryption |
 | 1 to 9 (setup) | Answers of 2026-10-25 to the setup draft's section 10 | Setting up sync from `ge` |
 | 1 to 6 (app) | Answers of 2026-10-25 | App |
-| groups questions 1 to 8 | groups-v2 Part 7 | Open: Atomic groups |
-| encryption questions 1 to 9 | encryption-v2 Part 8 | Open: Encryption |
+| groups questions 1 to 10 | groups-v2 Part 7 | Open: Atomic groups |
+| encryption questions 1 to 10 | encryption-v2 Part 8 | Open: Encryption |
 | compaction questions 1 to 12 | compaction-v2 Part 7 | Open: Compaction and snapshots |
-| operation log questions 1 to 11 | oplog-v2 Part 4 | Open: Operation log |
+| operation log questions 1 to 13 | oplog-v2 Part 4 | Open: Operation log |
+| review findings 1 to 39 | Findings of the three reviews of decided entries, 2026-11-14 | Open: Findings against decided entries; Part 1 entries they apply to carry "see review finding N" |
 
 # Not carried over
 
