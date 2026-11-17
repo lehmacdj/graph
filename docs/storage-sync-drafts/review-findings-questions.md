@@ -2,7 +2,7 @@
 
 Written 2026-11-16. Three reviews checked Part 1 of [the decision log](../storage-sync-decisions.md): [sync and storage](decided-review-sync-storage.md), [labels and types](decided-review-labels-types.md) and [the data model](decided-review-data-model.md). This file turns every finding of severity "breaks convergence or loses data", "wrong behaviour" or "underspecified" into a question the owner can answer, or says why no new question is needed. Wording-only findings are left to the decision log.
 
-Finding numbers are those of the decision log's section "Findings against decided entries" (1 to 29 are the findings covered here), with the review's own number in brackets, for example "finding 6 (data model 1)".
+Finding numbers are those of the decision log's section "Findings against decided entries" (1 to 29 and 40 are the findings covered here; 40 was added on 2026-11-17 by the second pass of the labels and types review), with the review's own number in brackets, for example "finding 6 (data model 1)".
 
 How each finding was checked: by working its scenario through the decision log, the v2 drafts as they stand on 2026-11-16 (several were refined on 2026-11-14, after or during the reviews), the spec, and the code where the finding rests on it. Nothing was run or built; the decided model (labels as nodes, the register, inline data, heads) is not in the code yet, so no experiment can exercise it. Where a statement was not checked, the question says so.
 
@@ -16,7 +16,7 @@ Nothing here is decided. "Lasting" is the complexity the finished system keeps (
 | 2 | Inline content: when a set-data must carry it | 17 | underspecified, can lose readable content | permanent format | Every set-data of at most 1 KiB carries key 4, copies by hash included; the drafts' validity rules |
 | 3 | An operation applied in part that a newer reader finds invalid | 5 | wrong behaviour | engine rule (one option is permanent) | The upgraded device rebuilds; keep 6.5 |
 | 4 | A directory and statuses older than the bucket's contents | 3 | breaks convergence for new devices | engine rule | The directory is an index of the statuses, completed from a listing at joins, rebuilds and restores; a restore repairs statuses that are behind |
-| 5 | Old `""` memberships beside the member label | 20 | underspecified | written by the migration | Move `""` edges onto the member label at the import |
+| 5 | Membership after the migration: one label or two, and what readers count | 20 | underspecified | written by the migration | Move `""` memberships onto the member label at the import; every writer writes the member label; readers then count only it |
 | 6 | `@import-urls`: scheme nodes, twin domain nodes, changed content | 23 | underspecified | written by the migration (scheme ids) and policy | Fixed id for the scheme node; twins as for plain labels; a changed download adds an edge |
 | 7 | Which nodes an import may reuse by hash | 7 | wrong behaviour | policy (one option needs the migration) | Reuse only for data above the inline limit, the smallest id, never a conflicted node |
 | 8 | Finding nodes that survived a deletion | 6, 22 | wrong behaviour | policy | A node deletion always writes a deletion version; the notice becomes a query over state |
@@ -31,10 +31,11 @@ Nothing here is decided. "Lasting" is the complexity the finished system keeps (
 | 17 | Conditional writes that fail without a 412 | 11 | wrong behaviour only if mis-mapped | policy (spec text) | Confirm the stated mapping |
 | 18 | `split` on a node without a conflict, and the order of imported versions | 24, 27 | underspecified | policy | Define it as a copy of the node, or strike it; order versions by operation timestamp |
 | 19 | Label types in the code: comparing labels, and the fetcher's contract | 18, 19 | underspecified | policy (code) | Compare `Label a` by id; total maps behind a newtype |
+| 20 | How `ge` names a system node | 40 | underspecified (syntax) | policy | One spelling for the hierarchy's root, then an ordinary path; the log's `@labels` is notation until then |
 
 Findings that need no new question: 1, 2, 10, the older half of 13, and 26 are covered by open questions in the drafts (see [Already covered](#already-covered-by-an-open-question)); 29 does not hold against the drafts as they stand (see [Not real](#not-real-as-the-drafts-stand)).
 
-Suggested order of answering: 1 and 2 before the freeze; 3 and 4 before real data syncs; 5 to 7 before the owner's migration; the rest when their feature is built.
+Suggested order of answering: 1 and 2 before the freeze; 3 and 4 before real data syncs; 5 to 7 before the owner's migration; the rest when their feature is built (20 before the label index is built, since indexing is typed through it).
 
 # Before the freeze
 
@@ -123,21 +124,29 @@ What the drafts already cover: a head that fell back is raised by a later restor
 
 # Before the owner's migration
 
-## 5. Old `""` memberships beside the member label
+## 5. Membership after the migration: one label or two, and what readers count
 
-Finding 20 (labels and types 7). Written by the migration.
+Finding 20 (labels and types 7, narrowed by its second pass of 2026-11-17, which read the code). Written by the migration.
 
 **Background.** Tag membership is today an edge labelled `""`. Under labels as nodes the member relation gets a system label, spelled `.`, "distinct from the text `""`". The migration moves `favorites`, `worse` and `description` edges onto their system labels, but "no `""` edge is migrated: existing ones stay, and new tags use the tag system label" (owner, 2026-10-27). `.` matches only the member label (label-types-v2 2.4 as answered). The owner's graph has 60,294 `""` memberships.
 
-**The problem.** From the first day after the migration the graph has two membership labels for good. The decisions say readers of tags count both, but not what writers and queries do. `tag #t x` when `x` is a member through `""` adds a second edge, so `ls` of the tag lists `x` twice. Untagging must remove both or leaves `x` tagged. `x/.` misses every old membership, so one query gives different answers for old and new tags. The app's list writes (open item under Labels as nodes) have the same question.
+**What the code does today** (from the review's second pass; `fetchTags` and the parser were re-read for this file, the Swift code was not). Every reader counts membership under any label, not under `""`: the CLI's `fetchTags` resolves `~*/…/~*/tags` (`cli/src/Models/Augmentation/Tags.hs`), the app takes every incoming edge from a child of `tags`, and a list's members are every outgoing edge of the list node. The app's removal from a list removes every edge from the list nodes to the child, whatever its label. Both app writers (`addTag`, `set`) write `""`, each as an explicit add.
+
+**The problem.** Reading and the app's removal therefore survive two membership labels unchanged, and the finding is narrower than first written. Three things stay open, and one defect comes with them.
+
+- *Which label the writers use.* The decision moves the CLI's `tag` to the member label. Unless the app's two writers move with it, the app goes on producing `""` memberships for good. The open item "the app's list membership writes" asks this for lists only.
+- *The duplicate edge.* `tag #t x`, or the app's tag or favorite action, on an `x` that is already a member through `""` adds a second edge (explicit re-adds always add), so `ls` of the tag lists `x` under two labels.
+- *`.` in queries.* `x/.` misses every old membership, so one query gives different answers for old and new tags.
+- *Reading any label.* Because readers count every edge out of a tag node, a `description` or name edge on a tag node makes its target read as tagged. That holds today for `description`, and labels as nodes add name edges. types-extensions Q11 asks the same question for type nodes (it recommends reading types as tag membership is read), so the two should get one answer. Readers can be narrowed to the member label only if no old `""` membership is left.
 
 **Options.**
 
-- **(a) Move `""` edges onto the member label at the import.** This reverses the recorded answer. Lasting: one membership label; no plain label `""` unless a user makes one. Effort: one more mapping in the import, beside the three that exist. Runtime: none; the import is the one moment that costs no modification times and has a single writer.
-- **(b) Keep both and state the rules:** readers and `.` match both; `tag` adds nothing when either exists; untag removes both; `mg` and `rn` of a tag carry both. Lasting: four rules in every reader and writer, in both implementations, for as long as the graph lives. Effort: moderate. Runtime: none.
-- **(c) As (a), but only for `""` edges out of tag nodes and list nodes,** leaving any other `""` edge plain. Lasting: one membership label, and a plain `""` for whatever else used it. Effort: the import must tell tag nodes apart.
+- **(a) Move `""` memberships onto the member label at the import; every writer writes the member label; readers count only it.** This reverses the recorded "no `""` edge is migrated". Lasting: one membership label, one reading rule ("an edge labelled by the member label"), and no edge out of a tag node counts by accident. Effort: one more mapping in the import beside the three that exist; the app's two writers and the readers in both implementations change label. Runtime: none; the import is the one moment that costs no modification times and has a single writer.
+- **(b) Keep both labels, move every writer to the member label, and leave readers on any label.** Lasting: two membership labels for as long as the graph lives; `.` either misses old memberships or gets a rule that it also matches `""` out of tag and list nodes; the duplicate edge is accepted or each writer first looks for a `""` membership; the description defect stays. Effort: small in writers, more if `.` is widened.
+- **(c) As (b), with readers narrowed to exactly the member label and `""`.** Lasting: as (b) without the defect, with a second label named in every reader.
+- **(d) As (a), but only for `""` edges out of tag nodes and list nodes,** leaving any other `""` edge plain. Lasting: as (a), and a plain `""` for whatever else used it. Effort: the import must tell tag nodes and list nodes apart.
 
-**Recommendation: (a),** or (c) if a count shows `""` edges that are not memberships. Not measured here: how many `""` edges of the owner's graph leave something other than a tag node or a favorites/worse list node; the log's figure calls all 60,294 tag memberships. Node-file graphs keep writing `""` (Q5), which (a) maps at import like the rest.
+**Recommendation: (a),** or (d) if a count shows `""` edges that are not memberships. Only with the old memberships moved can readers stop counting every label, which is what removes the defect; under (b) and (c) the mixed state is permanent and each reader and query carries it. Not measured here: how many `""` edges of the owner's graph leave something other than a tag node or a favorites/worse list node; the log's figure calls all 60,294 tag memberships. Node-file graphs keep writing `""` (Q5), which (a) maps at import like the rest.
 
 ## 6. `@import-urls`: scheme nodes, twin domain nodes, changed content
 
@@ -249,6 +258,8 @@ Finding 21 (labels and types 8). Policy.
 - **(c) Allow edits and restore nothing.** Lasting: nothing; a user can make a system label untypeable.
 
 **Recommendation: (a).** Data from another writer that breaks the convention shows as an ordinary conflict.
+
+**A related gap, from the review's wording items (second pass).** "Migration" creates one plain label node per distinct text with random ids, and "The hierarchy" gives the plain labels of the hierarchy's texts hard-coded ids. Neither says that an imported edge whose text is a hierarchy text (`tags`, `origin`) uses the hard-coded node. If it does not, each such text has a twin from the first day, and "the first in code point order" then chooses between a system node and a random one. Recommended, as part of (a): the import and every later construction use the hard-coded node for its text. This is written by the migration.
 
 ## 12. `retire --force` when the bucket cannot be reached
 
@@ -373,6 +384,23 @@ Findings 18 and 19 (labels and types 5 and 6). Policy; code only.
 
 **Recommendation: (a),** which the review reads as the intent, and which `LabelInfos` already promises.
 
+## 20. How `ge` names a system node
+
+Finding 40 (labels and types 10, second pass of 2026-11-17). Policy: syntax only, nothing in the format depends on it.
+
+**Background.** The decided commands name system nodes by their hierarchy names: `mk @labels/author/@S` indexes a label, `ls @labels` lists the index, and finding the plain labels for a text is "the ordinary path `@plain-labels/foo`". "No special syntax for system labels" says system nodes "are referred to by the names they have in the system node hierarchy (the plain-labelled edges from its root), which `ge` uses", and indexing is recorded as "existing path forms and no new command".
+
+**The problem.** No such spelling exists. After `@` the parser takes base62 characters and requires exactly twelve (`pFullNID`, `cli/src/Models/Path/Parse.hs`, read for this file); fewer is an incomplete id, kept for completion and otherwise a parse error; the only shorthand is `#t` for `tags`, and a bare `@` is the current node. So `@labels` is read as a six-character id prefix and refused, and `@plain-labels` stops at the hyphen. The spelling cannot simply be added: a hierarchy name made of letters and digits is a valid id prefix, and one of exactly twelve such characters would be a valid id. The spec audit records the mismatch (its code item 3) and labels-fable raised `@labels` as sugar; no answer took it up. Until it is decided, indexing a label is typed `mk @<12-character id of labels>/author/@S`, and the examples in the log, label-types-v2 and types-extensions cannot be typed.
+
+**Options.**
+
+- **(a) Notation only.** The log's `@name` stands for the node's id, and users type ids. Lasting: nothing in the parser; twelve-character ids in every indexing command and in every example a user copies.
+- **(b) Names after `@`, with the name winning over an id prefix.** Lasting: a table of names in the parser, an exception in the id lexer (hyphens, and a rule that no name has exactly twelve base62 characters), and completion that must offer names and ids for one prefix. A hierarchy that is reorganized later, which the owner expects, changes or aliases the names.
+- **(c) A separate sigil for system-node names** (some token that cannot start an id or a label). Lasting: one more sigil and the same table of names as (b), without the collision.
+- **(d) One spelling for the hierarchy's root, and an ordinary path from it.** The hierarchy's edges are plain-labelled edges from its root to each system node, so with a token for the root, written `R` here, `R/labels/author/@S` is an existing path form and `#t` is the same idea already built for `tags`. Lasting: one token; no table of names in the parser, since the names are the hierarchy's own edges and follow it when it is reorganized. Effort: small. Runtime: one more step per such path. Which token is for the owner; it must not read as an id prefix, a label or the current node.
+
+**Recommendation: (d).** It is the only option that makes the decided sentence true as written (system nodes are referred to by their names in the hierarchy) without teaching the parser any name. The log's `@labels` and `@plain-labels` then read as notation for `R/labels` and `R/plain-labels` until the token is chosen. Not checked: whether a path through the hierarchy can be ambiguous once the hierarchy's plain labels have twins (question 11's related gap), and what the app needs, which has no path language yet.
+
 # Already covered by an open question
 
 - **Finding 1 (sync and storage 1): D10's 412 rule announces operations no segment holds.** Real against D10 as worded. oplog-v2 section 1.15 now runs the checks for lost own operations before the status is written again, section 1.7 orders the re-upload before the status write, and oplog-v2 question 2 asks what a device does that no longer holds the operations (recommends (d), a new identity), with question 12 for a hole no log can fill. Nothing to add; the fix depends on compaction-v2 question 1 (b).
@@ -393,5 +421,5 @@ Findings 18 and 19 (labels and types 5 and 6). Policy; code only.
 - Nothing was run. The claims about vim's newline and about provider status codes are the reviews'; the code facts cited (`importData`, `editingCopyOfData`, `Bundled`'s instances, `ValidTransition`, the spec's action table and durability paragraph) were read for this file.
 - Question 1's writer condition was worked through by hand for add-edge, remove-edge and set-data. It was not modelled, and the import flag's effect on the times clause was only reasoned about.
 - Question 4 does not say what a reader does with a status that stops saying `retired`; the drafts state "never decreases" for heads only.
-- Question 5 needs a count of `""` edges that are not memberships, and question 10 a count of URL labels that are not NFC; both are on the owner's node-file graph, which this work did not read.
+- Question 5 rests on the review's reading of the app's Swift code, which was not re-read here; it also needs a count of `""` edges that are not memberships, and question 10 a count of URL labels that are not NFC; both are on the owner's node-file graph, which this work did not read.
 - Azure's single-request limit (question 14) was not checked.

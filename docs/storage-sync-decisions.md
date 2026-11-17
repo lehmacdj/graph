@@ -469,7 +469,7 @@ All in [oplog-v2.md](storage-sync-drafts/oplog-v2.md) Part 4 (refined 2026-11-14
 
 Three reviews checked Part 1 against the spec, the drafts, the archive log and the code (reviewed 2026-11-14 to 2026-11-16). One line per finding, ordered by severity across the three; a finding two reviews made is listed once with both links. Each names what is to be decided; none is decided here. Part 1 entries that a finding of the first two severities applies to carry "(see review finding N)". The reviews also list what they examined and found sound.
 
-Findings 1 to 29 are turned into 19 decidable questions, with options and recommendations, in [review-findings-questions.md](storage-sync-drafts/review-findings-questions.md) (2026-11-16); findings already covered by a draft's open question point there instead. That pass also judged finding 29 not real as the drafts stand (only 5.3's short wording is wrong).
+Findings 1 to 29 and 40 are turned into 20 decidable questions, with options and recommendations, in [review-findings-questions.md](storage-sync-drafts/review-findings-questions.md) (2026-11-16; revised 2026-11-17 after the second pass of the labels and types review, which narrowed finding 20 and added finding 40: question 5 was rewritten and question 20 added); findings already covered by a draft's open question point there instead. That pass also judged finding 29 not real as the drafts stand (only 5.3's short wording is wrong).
 
 Breaks convergence or loses data:
 
@@ -498,7 +498,7 @@ Underspecified:
 17. **Inline data:** the log does not carry the drafts' writer rule that small data travels inline, and copies by hash (`mg`, `sd p`, `swd`, `split`) can leave a snapshot-started device with a hash and no content ([labels-types 2](storage-sync-drafts/decided-review-labels-types.md#2-the-log-does-not-carry-the-rule-that-small-data-must-travel-inline-and-copies-by-hash-can-lose-it)).
 18. **Label types Q1 with Q2:** `Bundled` has no `Ord` or `Show`, so a label detail cannot sit in an edge as written; `Eq`/`Ord` of `Label a` by id or derived ([labels-types 5](storage-sync-drafts/decided-review-labels-types.md#5-q2-with-q1-a-bundled-label-detail-does-not-satisfy-what-an-edge-label-must)).
 19. **Label types Q2:** the fetcher's contract (total maps, a newtype, `#|` redefined, single-item calls) ([labels-types 6](storage-sync-drafts/decided-review-labels-types.md#6-q2-the-fetchers-contract-is-incomplete)).
-20. **Old `""` memberships** beside the member label after migration: what `tag`, untagging and `.` queries do with both ([labels-types 7](storage-sync-drafts/decided-review-labels-types.md#7-old--memberships-beside-the-member-label)).
+20. **Old `""` memberships** beside the member label after migration (narrowed 2026-11-17, from the code): every reader already counts membership under any label and the app's removal clears every label, so what stays open is which label the app's two writers use (both write `""` today), the duplicate edge when a writer adds the member label beside an existing `""`, and `.` in queries, which misses old memberships; reading any label also makes a `description` or name edge on a tag node tag its target ([labels-types 7](storage-sync-drafts/decided-review-labels-types.md#7-old--memberships-beside-the-member-label)).
 21. **The hierarchy's hard-coded plain labels** can be edited, which changes how system labels are typed; whether ensure writes restore the text ([labels-types 8](storage-sync-drafts/decided-review-labels-types.md#8-the-texts-of-the-hard-coded-hierarchy-plain-labels-can-be-edited-and-system-labels-are-typed-through-them)).
 22. **(6) the `deleted node kept` notice** is per device, capped, lost on snapshot loads and repeated on replays; a query over state instead ([data-model 5](storage-sync-drafts/decided-review-data-model.md#5-the-deleted-node-kept-notice-is-per-device-capped-and-not-reproducible-item-6)).
 23. **`@import-urls` shape:** twin domain nodes from concurrent first imports, a re-download with changed content, and whether scheme nodes have fixed ids ([data-model 6](storage-sync-drafts/decided-review-data-model.md#6-import-urls-shape-concurrent-first-imports-changed-content-and-which-nodes-are-system-nodes-i1-to-i3-u3)).
@@ -508,6 +508,10 @@ Underspecified:
 27. **Version times after an import:** what an imported version shows and how it orders in a conflict ([data-model 10](storage-sync-drafts/decided-review-data-model.md#10-smaller-points)).
 28. **Replaces lists naming versions of other nodes** can kill any tag, which the times and notice checks miss; tolerated or not expected ([data-model 10](storage-sync-drafts/decided-review-data-model.md#10-smaller-points)).
 29. **5.3 tombstone pruning with 6.5 re-application:** a kept operation's add whose tombstone was pruned comes back when re-applied ([data-model 10](storage-sync-drafts/decided-review-data-model.md#10-smaller-points); compaction question 8).
+
+Underspecified, added 2026-11-17 by the second pass of the labels and types review (numbered after the wording findings, since the numbers above are linked to):
+
+40. **The `@name` spellings of system nodes** (`@labels`, `@plain-labels`) that the decided commands use cannot be typed: after `@` the parser takes only a twelve-character id, and a hierarchy name is a valid id prefix, so the spelling cannot simply be added. To decide: whether system nodes get a name spelling that cannot collide with an id, or the log's examples are notation ([labels-types 10](storage-sync-drafts/decided-review-labels-types.md#10-the-decided-commands-name-system-nodes-with-a-spelling-that-does-not-exist); spec audit, code item 3; question 20 of review-findings-questions.md).
 
 Wording:
 
@@ -589,7 +593,7 @@ Where each family of ids is recorded. Sections are in Part 1 unless marked open.
 | encryption questions 1 to 10 | encryption-v2 Part 8 | Open: Encryption |
 | compaction questions 1 to 12 | compaction-v2 Part 7 | Open: Compaction and snapshots |
 | operation log questions 1 to 13 | oplog-v2 Part 4 | Open: Operation log |
-| review findings 1 to 39 | Findings of the three reviews of decided entries, 2026-11-14 | Open: Findings against decided entries; Part 1 entries they apply to carry "see review finding N" |
+| review findings 1 to 40 | Findings of the three reviews of decided entries, 2026-11-14 | Open: Findings against decided entries; Part 1 entries they apply to carry "see review finding N" |
 
 # Not carried over
 
