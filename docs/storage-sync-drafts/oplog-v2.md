@@ -19,7 +19,7 @@ What replaces the seed procedures:
 - **Rebuilding** on a device with a complete full log replays its own `op` rows. Other devices load a snapshot.
 - **A new device that keeps the full log** loads a snapshot, then backfills the history below it.
 
-Blobs are kept forever for now, and `ge blob gc` comes later. The purge rules are frozen as compaction-v2 states them. The node-file import is the only writer of the import flag.
+Blobs are kept forever for now, and `ge blob gc` comes later. Version 1 has no redaction: action kind 0 is reserved, and the forms of an operation are as compaction-v2 states them, trimming only (2026-11-24; this said the purge rules were frozen). An operation is never applied in part: one with an action kind or key the reader does not know waits whole for an upgrade (6.5, 2026-11-24). The node-file import is the only writer of the import flag.
 
 Thirteen questions remain open (Part 4). Twenty-eight problems were found (Part 5). Two are contradictions in the answers as worded: "operations of other devices are uploaded only by `ge sync restore`", while unions and switching upload them too; and "keeps the first", which does not say whose first and leaves the merging device diverged.
 
@@ -35,6 +35,12 @@ Thirteen questions remain open (Part 4). Twenty-eight problems were found (Part 
 - Question 5: a new option (a) needs no device files (ids the restorer does not know are published as retired, as a union does), and is now the recommendation.
 
 **Reconciled 2026-11-16** with the refined sibling drafts: the `fully_decoded` comment (section 1.5) says which rows are never pending; section 1.7's `remote lost its keys` notes its dependence on encryption-v2 question 10; Part 5 item 26 notes that groups-v2 now points here. Part 5 items 8 and 9 were checked and are already resolved in encryption-v2 and groups-v2. Marked where made.
+
+**Reconciled 2026-11-24** with three owner decisions of that day (decision log: "Purging comes later, and version 1 freezes nothing about it", "6.5 Unknown and invalid operations", "When a set-data carries its content inline"; [review-findings-questions.md](review-findings-questions.md) questions 1 to 3). Marked "2026-11-24" where made:
+
+- Version 1 has no redaction (sections 1.3, 1.4, 1.10; Parts 2 and 3).
+- An operation is never applied in part. Received operations are no longer kept pending re-application; the `fully_decoded` column goes; re-applying after an upgrade becomes applying the changes that waited for it (sections 1.4, 1.5, 1.8, 1.9).
+- Section 1.13 states when a set-data carries key 4 and when its blob must be in the bucket.
 
 ## Part 1: specification text
 
@@ -72,7 +78,7 @@ A copy of a database keeps the graph id; only the device id changes (see Copies 
 
 > An operation with `imported` set counts for no node's times. A node's times from it come only from the explicit time fields of its add-node actions; a node it touches without one gets no time from it. Only importing (see Importing) sets it. `mg` does not: it writes one add-node on the survivor with the merged node's creation time, and its own clock counts.
 
-The add-node time field and its shape belong to the times design (spec-audit E4). The 64 MiB paragraph and its pointer to Seed operations are replaced by groups-v2 (Encoding, sizes). The forms of an operation (the redacted action, the trimmed form, the same-operation rule, never un-redact, bytes are not identity) are compaction-v2 Part 1, "Operations: forms of an operation". This draft relies on them and does not restate them.
+The add-node time field and its shape belong to the times design (spec-audit E4). The 64 MiB paragraph and its pointer to Seed operations are replaced by groups-v2 (Encoding, sizes). The forms of an operation (action kind 0 reserved, the trimmed form, the same-operation rule, keeping the most reduced form, bytes are not identity; 2026-11-24: the redacted action and "never un-redact" are withdrawn) are compaction-v2 Part 1, "Operations: forms of an operation". This draft relies on them and does not restate them.
 
 **Merge semantics.** After "The state of a graph is a function of the set of operations":
 
@@ -82,8 +88,8 @@ The add-node time field and its shape belong to the times design (spec-audit E4)
 
 > **The log.** The `op` table is this device's copy of the log. A fact is stored twice locally: as a tag row in the tables, which are indexed for queries, and in the operation that created it, in `op`, which is indexed by `(device, seq)` only. No query of the current state reads `op`. Node times are cached in the tables, so listings need no history. What `op` holds depends on the mode and on a setting of the device:
 >
-> - **A device that keeps the full log** keeps every operation it writes and every operation it applies, from every device, invalid ones included, in their most reduced form (see Forms of an operation). It deletes none of them. A purge, when one exists, reduces rows; it never removes a row.
-> - **A device that does not keep the full log** keeps only operations in transit. These are its own operations until they are announced (see Writing the status), operations of other device ids that a switch to synced or a merge still has to upload (see Running a recovery; Refined 2026-11-14), and received operations pending re-application after an upgrade. Received operations that cannot apply yet, the parts of an incomplete change among them, wait in `deferred` (see Applying a change). Its own operations are deleted once announced.
+> - **A device that keeps the full log** keeps every operation it writes and every operation it applies, from every device, invalid ones included, in their most reduced form (see Forms of an operation). It deletes none of them. (2026-11-24: this said that a purge reduces rows and never removes one. Version 1 has no purge, and freezes nothing about one.)
+> - **A device that does not keep the full log** keeps only operations in transit. These are its own operations until they are announced (see Writing the status), operations of other device ids that a switch to synced or a merge still has to upload (see Running a recovery; Refined 2026-11-14), and nothing else. Received operations that cannot apply yet, the parts of an incomplete change and changes that wait for an upgrade among them, wait in `deferred` (see Applying a change). (2026-11-24: this listed received operations pending re-application after an upgrade, a state that went with partial application, 6.5.) Its own operations are deleted once announced.
 > - **A local graph keeps every operation**, whatever the setting, since its log has no other copy.
 >
 > **The setting.** `meta.full_log` (INTEGER 0/1; name, controls and confirmation are open question 1) is a setting of this device, which clients write, like `pin_all`. A database is created with 1 on macOS (the CLI, `graph-syncd` and the Mac app) and 0 on iOS. These defaults are easy to change later, since the setting belongs to each device. The engine acts on a change of the setting:
@@ -115,17 +121,11 @@ CREATE TABLE op (                   -- the log (see The log)
   hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
   bytes BLOB NOT NULL,              -- as written or received, or a more
                                     --   reduced form (Forms of an operation)
-  fully_decoded INTEGER NOT NULL,   -- 0: pending re-application after an
-                                    --   upgrade (compaction-v2, Schema);
-                                    --   rows at or below a loaded snapshot,
-                                    --   and backfilled rows, are not
-                                    --   pending for any device, own
-                                    --   included
   grp_first INTEGER, grp_last INTEGER,   -- groups-v2, Schema
   PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
 ```
 
-The table keeps its name, as decided on 2026-11-04. (Reconciled 2026-11-16: the `fully_decoded` comment gains the rows that are never pending, as compaction-v2 states them in its Amendments, Schema; it did not cover own rows below a loaded snapshot.)
+The table keeps its name, as decided on 2026-11-04. The `fully_decoded` column goes (2026-11-24): an operation is never applied in part (6.5), so no row is pending re-application, and an operation that waits for an upgrade is in `deferred`, not `op`. (Reconciled 2026-11-16, before the column went: the `fully_decoded` comment gains the rows that are never pending, as compaction-v2 states them in its Amendments, Schema; it did not cover own rows below a loaded snapshot.)
 
 `sync_state` loses `join_saved_state` and `join_uploading_blobs`. It gains `history_upload` (TEXT: `restore`, `restore <export directory>` or `union` while the engine uploads a restore's or a union's operations; written by the local step of the recovery, cleared by the engine when the upload ends; see Running a recovery). The notice kinds lose `join conflict`, `join incomplete` and `copy detected`. They gain `copy diverged` (the case compaction called `copy detected`, and a union meeting two different operations under one `(device, seq)`) and `remote repaired`. The notices from the other drafts (`deleted node kept`, the encryption notices, `invalid device status`) are listed by those drafts.
 
@@ -171,15 +171,17 @@ The following paragraph is added after it:
 
 ### 1.8 Applying an operation (amendments)
 
-The first paragraph is groups-v2's (Applying a change). Its step 1 already reads "keep it in `op` if the device keeps the full log or it was not fully decoded". A row kept as an invalid operation keeps its bytes: the log keeps bytes, not interpretations.
+The first paragraph is groups-v2's (Applying a change). Its step 1 reads "keep it in `op` if the device keeps the full log". A row kept as an invalid operation keeps its bytes: the log keeps bytes, not interpretations.
 
-**Re-applying kept operations after an upgrade.** "Operations that are now fully decoded are then removed from `op`, unless they are own operations not yet uploaded; one that the newer reader finds invalid … is removed too" becomes:
+**Re-applying kept operations after an upgrade** (the paragraph) is replaced by (2026-11-24, 6.5):
 
-> Operations that are now fully decoded, or that the newer reader finds invalid (then applied as nothing), stop being pending: their `fully_decoded` is set to 1. A device that does not keep the full log then deletes them, unless they are own operations not yet announced.
+> **After an upgrade** the engine retries `deferred`. A change that waited for the upgrade (an unknown format version, action kind or key) now applies whole by the ordinary rules, and the device's later changes after it. Nothing is applied again: an operation is never applied in part, so an operation the version vector covers has had its whole effect. A change the newer reader finds invalid applies as nothing, as on every device. While changes wait, `ge sync status` and the app say "N changes from <device> wait for an update"; after the upgrade they say once which devices' changes then applied. There is no list of affected nodes.
+
+(2026-11-24: this replaced the rule that operations now fully decoded, or found invalid, stop being pending.)
 
 ### 1.9 Rebuilding, new devices and backfill (replaces Rebuilding)
 
-> **Rebuilding** recomputes the materialized tables from a log, after a bug has damaged them. After an upgrade, re-applying the kept operations is enough. A rebuild is asked for with `ge sync rebuild <dir>` or the Recovery section of the app, and takes its log from one of three sources:
+> **Rebuilding** recomputes the materialized tables from a log, after a bug has damaged them. After an upgrade, retrying `deferred` is enough (2026-11-24: this said "re-applying the kept operations"). A rebuild is asked for with `ge sync rebuild <dir>` or the Recovery section of the app, and takes its log from one of three sources:
 >
 > - **A device whose full log is complete replays its own `op` rows.** It downloads nothing and needs no key. In one transaction it sets `meta.maintenance = 'rebuilding'`, and empties the materialized tables (`edge`, `node`, `tombstone`, `data`, node times) and the version vector. It keeps `op` and `deferred`. Then it applies every `op` row by the rules of Applying a change, in an order that keeps each device's seq order, each change whole (groups-v2, Rebuilding: replaying the local log). It skips the clock-drift check, since every row was applied here before (Refined 2026-11-14). Then it retries `deferred` and clears `maintenance`. It does not start from a snapshot, since a snapshot built by the code being fixed could carry the damage back.
 > - **Any other device starts from a snapshot** and applies the operations above it, then its kept rows (compaction-v2, Starting from a snapshot).
@@ -200,14 +202,14 @@ The old compaction question "does a repair rebuild start from a snapshot" is set
 > **`ge sync restore <dir>`**, or "Restore the remote" in the Recovery section, uploads to the graph's remote, under the graph's own id, every operation this device's log holds that the remote lacks. It needs a complete log (open question 3), and it runs through the recovery procedure (see Running a recovery):
 >
 > 1. **Keys.** It finds or makes the key it seals with, as encryption-v2 says (Restoring a remote), including a restore under a new key when every key is lost.
-> 2. **Operations.** For every device id in the log, in seq order, it uploads each operation that no valid listed segment holds, in its most reduced form, as uploads of history (see Upload). For each device it uploads through the end of a change before it writes that device's status (groups-v2, Restores and unions). Where the remote holds an operation in a form that is not the same operation as this device's, the remote's stands, and the restore adds `copy diverged`. Where both hold the same operation, the restore uploads its own form only if that is the more reduced one (compaction-v2, Never un-redact).
+> 2. **Operations.** For every device id in the log, in seq order, it uploads each operation that no valid listed segment holds, in its most reduced form, as uploads of history (see Upload). For each device it uploads through the end of a change before it writes that device's status (groups-v2, Restores and unions). Where the remote holds an operation in a form that is not the same operation as this device's, the remote's stands, and the restore adds `copy diverged`. Where both hold the same operation, the restore uploads its own form only if that is the more reduced one (compaction-v2, Keep the most reduced form; 2026-11-24: was "Never un-redact").
 > 3. **Blobs.** It uploads every blob it holds that an operation it uploaded refers to and that the remote lacks. It lists `blobs/v1/` once rather than checking each blob (open question 4).
 > 4. **Directory and statuses.** It writes the directory entries and the statuses that decision D10 calls for: for each device id whose status was lost, the status from this device's `device` table, with names and retirements, and with a head at the end of the last whole change it holds without a gap (groups-v2, Restores and unions). Whether a restore also raises heads that are too low, and how statuses of devices that are gone are shown, are compaction-v2 questions 1 and 12.
 > 5. **Report.** It reports, per device, what it uploaded and which ranges stay missing because neither the remote nor this log holds them. Readers wait behind such a gap, as for any gap, until another restore fills it. If no log anywhere holds the range, nothing ever does (open question 12).
 >
 > Several devices may restore at once. They upload the same operations, so overlapping segments are harmless, as after compaction, and status writes are conditional. Other devices need nothing. At their next status write, or next start, they handle a status a restore wrote as D10 says (see Devices), and they repair their own operations if any are still missing.
 >
-> **From a log export: `ge sync restore <dir> --from <export directory>`.** The source is the export (see Log exports) instead of this device's log. Each segment file is checked as a reader checks a segment, except the envelope, and its graph id must be the graph's. Operations are sealed on upload. For each `(device, seq)`, the remote's operation stands if it has one, else this database's, else the export's. Where this database and the export hold the same operation in two forms, the more reduced one is uploaded (never un-redact); where they hold different operations, the database's is uploaded and the restore adds `copy diverged` (Refined 2026-11-14). The restore does not write into the database. The engine downloads what it lacks afterwards by discovery, as from any device. Heads count what the database and the export hold together. An export holds only announced operations (see Log exports), so its end is a safe head. A device id that this device's `device` table does not know gets a retired status at the end of the last whole change uploaded for it, as a union writes for an id its target lacks (open question 5).
+> **From a log export: `ge sync restore <dir> --from <export directory>`.** The source is the export (see Log exports) instead of this device's log. Each segment file is checked as a reader checks a segment, except the envelope, and its graph id must be the graph's. Operations are sealed on upload. For each `(device, seq)`, the remote's operation stands if it has one, else this database's, else the export's. Where this database and the export hold the same operation in two forms, the more reduced one is uploaded (keep the most reduced form); where they hold different operations, the database's is uploaded and the restore adds `copy diverged` (Refined 2026-11-14). The restore does not write into the database. The engine downloads what it lacks afterwards by discovery, as from any device. Heads count what the database and the export hold together. An export holds only announced operations (see Log exports), so its end is a safe head. A device id that this device's `device` table does not know gets a retired status at the end of the last whole change uploaded for it, as a union writes for an id its target lacks (open question 5).
 >
 > **From a copy of the remote.** The owner copies the objects back into the prefix with any tool that copies objects unchanged and never mirrors deletions (for example `rclone copy`, not `rclone sync`). The copy needs the keys it was sealed with (encryption-v2, Restoring a remote). Devices then repair their own operations that the copy lacks. A restore from a device with a complete full log fills in the rest. Snapshots in the copy are used or skipped by compaction-v2's checks.
 >
@@ -244,6 +246,7 @@ The old compaction question "does a repair rebuild start from a snapshot" is set
 - The rule "a blob referenced by an operation must be uploaded before the segment containing that operation" stays for a device's own new operations. A sentence is added: "Uploads of history (a restore, a union, re-uploading own operations the remote lacks) upload first every referenced blob the uploader holds and the remote lacks. A blob the uploader lacks does not hold the segment back. Either it is still in the remote, or it was lost with the remote and only a device that holds the file can put it back (open question 4), or it was lost before its first upload." (Refined 2026-11-14: the sentence said such a blob had always been uploaded before, which is not so after the remote lost it.)
 - The garbage collection paragraph is compaction-v2's (Blobs): blobs are kept forever for now, and a later `ge blob gc` deletes a blob only when three things hold. No current data version uses it. Every device that is not retired has acknowledged the change that stopped using it. And writers refer to a hash only when they hold the blob or the hash is current. One sentence is added: "Version-1 writers follow the last condition already, so that `ge blob gc` can come later without waiting for every older writer to be replaced." After a collection, history keeps the blob's hash and size, and inline content stays in the operations. Reading a version whose blob was collected gives a readable error that keeps the code ("the content of this version is no longer kept (blob-not-kept)").
 - Local eviction stays as compaction-v2 says: safe at any time, except for a blob that an own operation not yet uploaded refers to.
+- **Inline content and blobs** (2026-11-24, decision log "When a set-data carries its content inline"). A set-data may carry its content inline as key 4, of any size the operation limit allows; key 4 that disagrees with the action's hash or size makes the action invalid. A set-data with key 4 needs no blob. A set-data of a current version without key 4 promises that the version's blob is in the bucket: a writer that writes one, or that removes key 4 from a stored operation whose version is still current, uploads the blob first, whatever the size. Writers include key 4 for content of at most 1 KiB by default, copies by hash included: `mg`, `sd p`, `swd p` and `split` take it from the source's `data.inline` column, so they read no blob. Removing key 4 from a superseded version (trimming, compaction-v2) needs no blob, though a device may upload one.
 
 ### 1.14 Object storage (amendments): uploads of history, and log exports (new subsection after Upload)
 
@@ -314,7 +317,7 @@ Step 2 (local mode) includes writing operations. Step 3 shrinks to what only syn
 | New full-log device: snapshot then backfill | Opus question 4 | Fable's "join replays everything" |
 | Backups: export and copy of the remote | Opus (C1, C2) and Fable's layout | Fable's archive with `snapshots/` and `blobs/` (the answer names segment files only) |
 | Blobs | Fable's gc condition, as `ge blob gc` later | Opus's 30-day grace period and `blob_unused` table; both drafts' "collect at once" |
-| Purge rules | Opus Part 4, as compaction-v2 states them | Fable's R1 to R4 wording (same content) |
+| Purge rules | Opus Part 4, as compaction-v2 states them (2026-11-24: withdrawn; version 1 has no redaction) | Fable's R1 to R4 wording (same content) |
 | Times | Opus choice E1 (the flag) | Fable's per-node rule with a time on set-data |
 | Local log plaintext | both | none |
 | Legacy graphs | none needed | Opus's one-time migration (no legacy graphs exist) |
@@ -331,7 +334,7 @@ Step 2 (local mode) includes writing operations. Step 3 shrinks to what only syn
 | The log is definitive for metadata only; inline values survive (2026-11-02) | 1.1, 1.4, 1.13 |
 | A backup is a copy of the log files or a copy of the remote (2026-11-02) | 1.10, 1.14 |
 | Snapshots stay (2026-11-02) | 1.9 (compaction-v2) |
-| Dropping history on purpose may be deferred if the format allows it; a purge reaches only the remote and devices (2026-11-02) | 1.3 (compaction-v2, Forms of an operation), 1.14 |
+| Dropping history on purpose may be deferred if the format allows it; a purge reaches only the remote and devices (2026-11-02; 2026-11-24: version 1 freezes nothing about it, and a purge comes once every device that is not retired supports it) | 1.3 (compaction-v2, Forms of an operation), 1.14 |
 | The local log is stored unencrypted (2026-11-02) | 1.1, 1.4 (encryption-v2 Scope) |
 | Times travel in an optional field on add-node (2026-11-02) | 1.3 (times design) |
 | A flag on the operation: its clock counts for no node's times; only the import sets it; `mg` sets none (2026-11-03) | 1.3, 1.6 |
@@ -355,7 +358,9 @@ Step 2 (local mode) includes writing operations. Step 3 shrinks to what only syn
 | Rebuilding: full-log devices replay their own `op` rows; a rebuild from the remote stays possible; others use a snapshot (2026-11-04) | 1.9 |
 | A new full-log device loads a snapshot, then backfills below it into `op` without applying (2026-11-04) | 1.9 (compaction-v2 Backfill) |
 | Snapshots hold state only, never the log (2026-11-04) | 1.9 (compaction-v2 Snapshots) |
-| Purge rules frozen in version 1 (2026-11-04) | 1.3 (compaction-v2) |
+| Purge rules frozen in version 1 (2026-11-04; replaced 2026-11-24: version 1 freezes nothing about purging, kind 0 reserved) | 1.3 (compaction-v2) |
+| 6.5 changed: an operation is never applied in part; an unknown kind or key defers the whole change (2026-11-24) | 1.4, 1.5, 1.8, 1.9 (groups-v2, Applying a change) |
+| Inline content: key 4 optional, a current version without it has its blob in the bucket, writers include it up to 1 KiB by default (2026-11-24) | 1.13 |
 | 4.5 dropped: no join drift wait, no `join incomplete` (2026-11-04) | 1.5, 1.11 |
 | Conflicts question 7 settled by `join --merge` becoming a union (2026-11-03) | 1.3, 1.11 |
 | Setup answer 3: `join --merge` of a local graph is allowed (2026-10-25) | 1.11 |
