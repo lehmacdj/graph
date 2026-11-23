@@ -72,7 +72,7 @@ Why this is a freeze question although no version-1 program redacts: the same-op
 
 ## 2. Inline content: when a set-data must carry it
 
-**Answered (owner, 2026-11-24).** (b), narrowed: key 4 stays optional, but a set-data of a current version without key 4 promises that its blob is in the bucket; a writer omitting key 4, or removing it from a stored operation of a current version, uploads the blob first. Writers include key 4 for content of at most 1 KiB by default, copies by hash included (`mg` and the others read `data.inline`). Trimming a superseded version needs no blob, though a device may upload one. Validity of an inconsistent key 4 is not decided. The text below is kept as asked.
+**Answered (owner, 2026-11-24).** (b), narrowed: key 4 stays optional, but a set-data of a current version without key 4 promises that its blob is in the bucket; a writer omitting key 4, or removing it from a stored operation of a current version, uploads the blob first. Writers include key 4 for content of at most 1 KiB by default, copies by hash included (`mg` and the others read `data.inline`). Trimming a superseded version needs no blob, though a device may upload one. Key 4 disagreeing with the hash or size is invalid; the 1 KiB limit is a writer convention, not protocol, so a larger key 4 is valid (owner, 2026-11-24). The text below is kept as asked.
 
 Finding 17 (labels and types 2). Permanent format.
 
