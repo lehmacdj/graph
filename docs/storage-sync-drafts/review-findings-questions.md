@@ -15,7 +15,7 @@ Nothing here is decided. "Lasting" is the complexity the finished system keeps (
 | 1 | **Answered 2026-11-24:** none of the options; version 1 freezes nothing about redaction (kind 0 reserved), a purge needs every live device upgraded and must leave every device in the same state. What may be redacted, and what a redacted action carries | 4, 25, 28 | breaks convergence | permanent format | Keep the bare form `{0: 0, 1: d}`; freeze a writer condition (redacting changes neither state nor times; never an add-node) |
 | 2 | **Answered 2026-11-24:** (b) with (i); key 4 optional, but a current version without it has its blob in the bucket; writers include it by default, copies included; trimming of superseded versions needs no blob. Inline content: when a set-data must carry it | 17 | underspecified, can lose readable content | permanent format | Every set-data of at most 1 KiB carries key 4, copies by hash included; the drafts' validity rules |
 | 3 | **Answered 2026-11-24:** (c) now, never applying in part; (b) may come later with partial application. An operation applied in part that a newer reader finds invalid | 5 | wrong behaviour | engine rule (one option is permanent) | The upgraded device rebuilds; keep 6.5 |
-| 4 | A directory and statuses older than the bucket's contents | 3 | breaks convergence for new devices | engine rule | The directory is an index of the statuses, completed from a listing at joins, rebuilds and restores; a restore repairs statuses that are behind |
+| 4 | **Answered 2026-11-27:** (b) with (a)'s restore for statuses. A directory and statuses older than the bucket's contents | 3 | breaks convergence for new devices | engine rule | The directory is an index of the statuses, completed from a listing at joins, rebuilds and restores; a restore repairs statuses that are behind |
 | 5 | Membership after the migration: one label or two, and what readers count | 20 | underspecified | written by the migration | Move `""` memberships onto the member label at the import; every writer writes the member label; readers then count only it |
 | 6 | `@import-urls`: scheme nodes, twin domain nodes, changed content | 23 | underspecified | written by the migration (scheme ids) and policy | Fixed id for the scheme node; twins as for plain labels; a changed download adds an edge |
 | 7 | Which nodes an import may reuse by hash | 7 | wrong behaviour | policy (one option needs the migration) | Reuse only for data above the inline limit, the smallest id, never a conflicted node |
@@ -109,6 +109,8 @@ Finding 5 (sync and storage 5; groups-v2 Part 8 item 16). Engine rule; option (c
 **Recommendation: (b).** It repairs the one case without touching 6.5. (c) is listed because it is the simpler finished system, at the price of making every additive change a wait for upgrades; it is worth the owner's look only if 6.5 is open to revisiting.
 
 ## 4. A directory and statuses older than the bucket's contents
+
+**Answered (owner, 2026-11-27).** (b), with the restore of (a) for statuses that are behind. The owner's principle: each device is the authority on its own status, except for retirement by another device. Still open (the "Not checked" point below): whether a reader keeps a retirement it recorded when the status says live again. The text below is kept as asked.
 
 Finding 3 (sync and storage 3). Engine rule.
 
