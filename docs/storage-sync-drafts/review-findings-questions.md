@@ -18,7 +18,7 @@ Nothing here is decided. "Lasting" is the complexity the finished system keeps (
 | 4 | **Answered 2026-11-27:** (b) with (a)'s restore for statuses. A directory and statuses older than the bucket's contents | 3 | breaks convergence for new devices | engine rule | The directory is an index of the statuses, completed from a listing at joins, rebuilds and restores; a restore repairs statuses that are behind |
 | 5 | **Answered 2026-11-27:** (d), readers count only the member label; (b) possible later. Membership after the migration: one label or two, and what readers count | 20 | underspecified | written by the migration | Move `""` memberships onto the member label at the import; every writer writes the member label; readers then count only it |
 | 6 | **Answered 2026-11-27:** as recommended. `@import-urls`: scheme nodes, twin domain nodes, changed content | 23 | underspecified | written by the migration (scheme ids) and policy | Fixed id for the scheme node; twins as for plain labels; a changed download adds an edge |
-| 7 | Which nodes an import may reuse by hash | 7 | wrong behaviour | policy (one option needs the migration) | Reuse only for data above the inline limit, the smallest id, never a conflicted node |
+| 7 | **Tentative 2026-11-27:** (d), matching media type; revisit after the types-extensions questions. Which nodes an import may reuse by hash | 7 | wrong behaviour | policy (one option needs the migration) | Reuse only for data above the inline limit, the smallest id, never a conflicted node |
 | 8 | Finding nodes that survived a deletion | 6, 22 | wrong behaviour | policy | A node deletion always writes a deletion version; the notice becomes a query over state |
 | 9 | `rmnf` of a label against a concurrent use | 9 | wrong behaviour (rare) | policy | Accept and record it; question 8 makes it findable |
 | 10 | What bytes count as a label's text when it is edited by hand | 8 | wrong behaviour | policy | `vi` keeps the data's final-newline state; one reader rule for data that is not valid label text |
@@ -110,7 +110,7 @@ Finding 5 (sync and storage 5; groups-v2 Part 8 item 16). Engine rule; option (c
 
 ## 4. A directory and statuses older than the bucket's contents
 
-**Answered (owner, 2026-11-27).** (b), with the restore of (a) for statuses that are behind. The owner's principle: each device is the authority on its own status, except for retirement by another device. Still open (the "Not checked" point below): whether a reader keeps a retirement it recorded when the status says live again. The text below is kept as asked.
+**Answered (owner, 2026-11-27).** (b), with the restore of (a) for statuses that are behind. The owner's principle: each device is the authority on its own status, except for retirement by another device. Follow-up, answered the same day: readers believe the bucket about other devices and show a notice when a retirement seems undone; a device's knowledge of its own retirement is final; a retired device re-uploads its own segments up to its retired head that the bucket lacks before stopping (decision log, 5.2). The text below is kept as asked.
 
 Finding 3 (sync and storage 3). Engine rule.
 
@@ -179,6 +179,8 @@ Finding 23 (data model 6). The scheme node's id is written by the migration; the
 - **A re-download with other content.** (a) Add an edge to the new node and keep the old, as today: the URL names every content it ever served. (b) Move the edge to the new node. (c) Set the old node's data to the new content. Lasting: (a) nothing new, and a page that changes at every download gains a node per session; (b) the old node can be left with no incoming edge; (c) makes a node mean "the resource" where the reuse by hash makes it mean "the content". **Recommendation: (a).**
 
 ## 7. Which nodes an import may reuse by hash
+
+**Tentative (owner, 2026-11-27).** (d): reuse only a node with the same hash and a matching media type. To bring back once the types-extensions questions (Q3 to Q5 especially) are answered. The text below is kept as asked.
 
 Finding 7 (labels and types 1, data model 2). Policy; option (d) depends on what the migration writes.
 
