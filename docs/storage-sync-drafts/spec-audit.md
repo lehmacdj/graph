@@ -201,6 +201,7 @@ The most up-to-date replacement texts are [groups-v2.md](groups-v2.md) Part 1, [
 | DI4 | "Every device id that ever wrote stays in the listing (each reinstall adds one); compaction will be able to fold old devices' segments into snapshots" | Wrong on both counts; with heads, listing cost no longer grows with device ids (devices.md section 13; compaction-v2 Part 8). | decided |
 | DI5 | "At R2 prices a 30-second listing per device costs well inside the free allowance" | It was one listing per device id; under D1 the worst case is about 84,000 class A and 1.1M class B requests a month (DL Providers, 2026-11-04). | decided |
 | DI6 | "The engine also lists `ops/` … occasionally" | Also `devices/`, `snapshots/` and `keys/v1/` (devices.md section 3; encryption-v2, Discovery). | decided (keys part open with encryption-v2) |
+| DI7 | Discovery and the directory | Added 2026-11-27: the statuses are the truth and the directory is their index; joins, rebuilds, restores and the format check list `devices/v1/` and add missing ids; engines add ids their `device` table knows; a restore repairs statuses that are behind (DL D1, review question 4). | decided |
 
 ## Object storage: Upload
 
