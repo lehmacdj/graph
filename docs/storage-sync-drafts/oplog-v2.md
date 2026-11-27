@@ -500,6 +500,8 @@ Refined 2026-11-14, two facts that change the picture. First, heads need not be 
 
 ### 8. A union's statuses for device ids the target already knows, including the merging device's own
 
+**Second case answered** (owner, 2026-11-29): (d), upload them as a restore does and raise the head. The first case is still open, with groups-v2 question 8.
+
 **Background.** D10 says a union publishes the other graph's device ids as retired, at the head it uploaded. Compaction-v2 (Devices) and groups-v2 (Restores and unions) read this as "only ids the target does not know", since a copy that shares history holds ids that are live in the target. They ask the owner to confirm, but neither lists it as a numbered question. One case is not covered at all: the merging device's own id may already be known to the target, because a copy of it was synced there first.
 
 **Example.** Local graph L (id `l`) is copied to L′ (id `l′`, holding `l`'s seqs 1 to 50). L′ is switched to synced first, which writes `l` as retired at 50. Later L, which has written `l`'s seqs 51 to 80, merges into the same graph. If L kept writing as `l`, its 51 to 80 would sit above a retired head, and no reader would ever apply them.
