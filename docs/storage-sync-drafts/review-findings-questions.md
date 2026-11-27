@@ -16,8 +16,8 @@ Nothing here is decided. "Lasting" is the complexity the finished system keeps (
 | 2 | **Answered 2026-11-24:** (b) with (i); key 4 optional, but a current version without it has its blob in the bucket; writers include it by default, copies included; trimming of superseded versions needs no blob. Inline content: when a set-data must carry it | 17 | underspecified, can lose readable content | permanent format | Every set-data of at most 1 KiB carries key 4, copies by hash included; the drafts' validity rules |
 | 3 | **Answered 2026-11-24:** (c) now, never applying in part; (b) may come later with partial application. An operation applied in part that a newer reader finds invalid | 5 | wrong behaviour | engine rule (one option is permanent) | The upgraded device rebuilds; keep 6.5 |
 | 4 | **Answered 2026-11-27:** (b) with (a)'s restore for statuses. A directory and statuses older than the bucket's contents | 3 | breaks convergence for new devices | engine rule | The directory is an index of the statuses, completed from a listing at joins, rebuilds and restores; a restore repairs statuses that are behind |
-| 5 | Membership after the migration: one label or two, and what readers count | 20 | underspecified | written by the migration | Move `""` memberships onto the member label at the import; every writer writes the member label; readers then count only it |
-| 6 | `@import-urls`: scheme nodes, twin domain nodes, changed content | 23 | underspecified | written by the migration (scheme ids) and policy | Fixed id for the scheme node; twins as for plain labels; a changed download adds an edge |
+| 5 | **Answered 2026-11-27:** (d), readers count only the member label; (b) possible later. Membership after the migration: one label or two, and what readers count | 20 | underspecified | written by the migration | Move `""` memberships onto the member label at the import; every writer writes the member label; readers then count only it |
+| 6 | **Answered 2026-11-27:** as recommended. `@import-urls`: scheme nodes, twin domain nodes, changed content | 23 | underspecified | written by the migration (scheme ids) and policy | Fixed id for the scheme node; twins as for plain labels; a changed download adds an edge |
 | 7 | Which nodes an import may reuse by hash | 7 | wrong behaviour | policy (one option needs the migration) | Reuse only for data above the inline limit, the smallest id, never a conflicted node |
 | 8 | Finding nodes that survived a deletion | 6, 22 | wrong behaviour | policy | A node deletion always writes a deletion version; the notice becomes a query over state |
 | 9 | `rmnf` of a label against a concurrent use | 9 | wrong behaviour (rare) | policy | Accept and record it; question 8 makes it findable |
@@ -134,6 +134,8 @@ What the drafts already cover: a head that fell back is raised by a later restor
 
 ## 5. Membership after the migration: one label or two, and what readers count
 
+**Answered (owner, 2026-11-27).** (d): `""` edges out of tag and list nodes move to the member label at the import; every writer writes it; readers count only it. The description and name defect is accepted for now. More `""` edges may be migrated selectively later; if restricting membership proves annoying, readers may count other labels again (b), since named edges can also mean containment, as file names do in a directory. The text below is kept as asked.
+
 Finding 20 (labels and types 7, narrowed by its second pass of 2026-11-17, which read the code). Written by the migration.
 
 **Background.** Tag membership is today an edge labelled `""`. Under labels as nodes the member relation gets a system label, spelled `.`, "distinct from the text `""`". The migration moves `favorites`, `worse` and `description` edges onto their system labels, but "no `""` edge is migrated: existing ones stay, and new tags use the tag system label" (owner, 2026-10-27). `.` matches only the member label (label-types-v2 2.4 as answered). The owner's graph has 60,294 `""` memberships.
@@ -157,6 +159,8 @@ Finding 20 (labels and types 7, narrowed by its second pass of 2026-11-17, which
 **Recommendation: (a),** or (d) if a count shows `""` edges that are not memberships. Only with the old memberships moved can readers stop counting every label, which is what removes the defect; under (b) and (c) the mixed state is permanent and each reader and query carries it. Not measured here: how many `""` edges of the owner's graph leave something other than a tag node or a favorites/worse list node; the log's figure calls all 60,294 tag memberships. Node-file graphs keep writing `""` (Q5), which (a) maps at import like the rest.
 
 ## 6. `@import-urls`: scheme nodes, twin domain nodes, changed content
+
+**Answered (owner, 2026-11-27).** As recommended: a fixed id for the scheme node; twin domain nodes handled as plain-label twins; a changed download adds an edge and keeps the old node. The text below is kept as asked.
 
 Finding 23 (data model 6). The scheme node's id is written by the migration; the rest is policy.
 
