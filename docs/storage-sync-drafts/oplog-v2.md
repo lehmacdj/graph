@@ -393,6 +393,8 @@ Step 2 (local mode) includes writing operations. Step 3 shrinks to what only syn
 
 ### 2. A device that cannot re-upload its own lost operations
 
+**Answered** (owner, 2026-11-29): (d). A loss in the middle of a device's history, which the device's own checks miss, is accepted as rare; readers that wait at the gap report it (question 12).
+
 **Background.** The engine re-uploads its own operations the remote lacks (`remote repaired`). A device that does not keep the full log deletes its own operations once announced, so after a loss it holds none of them. The old spec stopped syncing in this case, because uploading "would leave a gap no device can fill". Now a device with the full log, or an export, can fill the gap with `ge sync restore`, and the decision notes that another graph's remote is already refused by the graph-id and key checks.
 
 **Example 1 (a log elsewhere holds them).** The iPhone announced its seqs 1 to 900. A bug deletes its segments 600 to 900. The Mac, which keeps the full log, applied all of them. At its next start the iPhone finds the remote behind and holds nothing to upload. A restore on the Mac puts 600 to 900 back.
@@ -500,7 +502,7 @@ Refined 2026-11-14, two facts that change the picture. First, heads need not be 
 
 ### 8. A union's statuses for device ids the target already knows, including the merging device's own
 
-**Second case answered** (owner, 2026-11-29): (d), upload them as a restore does and raise the head. The first case is still open, with groups-v2 question 8.
+**Answered** (owner, 2026-11-29): first case (c), refuse a merge when the target knows the merging device's own id (support can be added later); second case (d), upload them as a restore does and raise the head. Groups-v2 question 8 is still open.
 
 **Background.** D10 says a union publishes the other graph's device ids as retired, at the head it uploaded. Compaction-v2 (Devices) and groups-v2 (Restores and unions) read this as "only ids the target does not know", since a copy that shares history holds ids that are live in the target. They ask the owner to confirm, but neither lists it as a numbered question. One case is not covered at all: the merging device's own id may already be known to the target, because a copy of it was synced there first.
 
@@ -561,6 +563,8 @@ Refined 2026-11-14, two residual cases under every option. If both copies run `g
 **Recommendation: (a).** It is free, and nothing else is proposed for it.
 
 ### 12. Operations that no log holds any more (new, Refined 2026-11-14)
+
+**Answered** (owner, 2026-11-29): (a), with the notice on every device that waits at the gap.
 
 **Background.** The decision accepts that when the remote is lost and no complete log exists, history and the changes of devices that are gone are lost, and that nothing re-adds facts from tables. It does not say what the protocol does with the hole. A hole arises when a head stands over operations that no segment, device log, export or copy holds: the status survived while the segments were lost, or question 2 is answered with (b). Readers apply a device's operations in seq order and wait at a gap.
 

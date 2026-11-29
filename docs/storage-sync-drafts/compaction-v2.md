@@ -577,6 +577,8 @@ This is a question of order, not of design, and needs only a yes. There are thre
 
 ### 12. Statuses a restore writes for devices that are gone (new, Reconciled 2026-11-04; from Part 8)
 
+**Answered** (owner, 2026-11-29): (b) with the message of (d).
+
 **Background.** When a remote loses device statuses, a restore writes them again from its local `device` table (D10): each device's name, whether it is retired, and a head. A restorer's table may say a device is live when it is not. Either the device died without being retired, or it was retired after the restorer last read its status. Such a status looks like any live status. Live devices that are not retired hold back trimming (off in version 1) and the later `ge blob gc`, through their stale version vectors. A device that is in fact alive is not affected: it finds the rewritten status at its next conditional write and handles it as D10 says.
 
 **Example.** The iPad was retired on Monday. The Mac that restores on Friday was offline all week, so its `device` table still shows the iPad as live. The restored remote lists the iPad as a live device, `last synced` on Friday (the status's `LastModified`). It holds back `ge blob gc` until someone retires it again.
