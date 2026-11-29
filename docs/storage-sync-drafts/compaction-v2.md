@@ -131,7 +131,7 @@ The Mac service runs a pass at most once an hour, after a discovery that applied
 
 **Uploads of history.** An engine cuts its own upload segments at level-1 block boundaries: an uploaded segment never holds both seq `16·n` and seq `16·n + 1`. Uploads of operations that are already history are cut at the boundaries of the largest blocks the 4 MiB cap allows, so that they need no merging. These are a restore, a union, and re-uploading own operations the remote lacks (`remote repaired`). This is upload policy and changes no format.
 
-**Above a retired head.** Segments of a retired device whose seq start is above its retired head were uploaded but never announced. No reader applies them. Whether compaction deletes them is open question 1.
+**Above a retired head.** Segments of a retired device whose seq start is above its retired head were uploaded but never announced. No reader applies them unless a restore raises the head over them. Compaction never deletes them.
 
 #### Trimming
 
@@ -332,7 +332,6 @@ The history stays under `ops/v1/` and is never moved to other keys. It may be mo
 - snapshot cadence, who builds, how many are kept, the scratch database;
 - tombstone pruning;
 - the 404 relist time;
-- the cleanup above retired heads (open question 1);
 - cold storage.
 
 ## Part 4: failure and concurrency, for what is new
@@ -349,7 +348,7 @@ Refined 2026-11-14, a limit of this repair. "The next pass" lists the prefix onl
 
 **Paused devices.** A paused device's engine neither compacts nor builds. Its head is frozen, its prefix is merged by others, and its stale version vector holds back trimming (decided). When it resumes, it catches up from segments like any absent device. Its `uploaded_key` may have been merged away, which costs one GET in the own-remote check.
 
-**Restores and unions.** A restore uploads operations the remote lacks. A union uploads the other graph's operations. Both write statuses (D10). Either may overlap existing segments, which the deletion rule handles. A device that already holds operations of a union's device ids (a copy that shares history) meets the same operation, or `copy diverged`. Compaction's `copy diverged` (Reconciled 2026-11-04: formerly `copy detected`) is the same case in the bucket. A restore from a copy of the remote brings back old snapshots. They pass the checks if their `V` is at or below the restored heads, and are otherwise skipped. A restore under a new key, when every key is lost, leaves old snapshots that need a key. No engine can use either kind, so they do not hold back a new build, and they are pruned once a usable snapshot has a larger total (Refined 2026-11-14; see "use" under Layout). Restores can write a head below operations that some device holds applied, which interacts with the D8 cleanup (open question 1).
+**Restores and unions.** A restore uploads operations the remote lacks. A union uploads the other graph's operations. Both write statuses (D10). Either may overlap existing segments, which the deletion rule handles. A union or restore that finds two different operations under one `(device, seq)` refuses before uploading anything. If two such operations are in the bucket anyway, compaction reports `copy diverged`. A restore from a copy of the remote brings back old snapshots. They pass the checks if their `V` is at or below the restored heads, and are otherwise skipped. A restore under a new key, when every key is lost, leaves old snapshots that need a key. No engine can use either kind, so they do not hold back a new build, and they are pruned once a usable snapshot has a larger total (Refined 2026-11-14; see "use" under Layout). A restore can write a head below operations that some device has applied; a later restore that holds more raises it.
 
 **Union and snapshots.** After a union, the newest snapshot covers none of the added device ids. A new device loads it and then applies the whole merged-in log above it (for the owner's graph, about 24 MB, oplog-fable section 2). The quarter rule then makes the next build due at once.
 

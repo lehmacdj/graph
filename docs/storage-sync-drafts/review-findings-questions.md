@@ -417,6 +417,8 @@ Finding 40 (labels and types 10, second pass of 2026-11-17). Policy: syntax only
 
 # Already covered by an open question
 
+Findings 1, 2 and 10, and the question of whose operation is "the first" in finding 13, were answered on 2026-11-29. The answers are in Part 1 of the decision log, under The operation log as the definitive copy and Devices and discovery.
+
 - **Finding 1 (sync and storage 1): D10's 412 rule announces operations no segment holds.** Real against D10 as worded. oplog-v2 section 1.15 now runs the checks for lost own operations before the status is written again, section 1.7 orders the re-upload before the status write, and oplog-v2 question 2 asks what a device does that no longer holds the operations (recommends (d), a new identity), with question 12 for a hole no log can fill. Nothing to add; the fix depends on compaction-v2 question 1 (b).
 - **Finding 2 (sync and storage 2): D10 with D8.** compaction-v2 question 1. The finding adds only that D8 and D10 stand in Part 1 unmarked.
 - **Finding 4, in part:** the digest's input is compaction-v2 question 9 (part 1), and validity under redaction is groups-v2 question 7. Question 1 above asks the rest and suggests one answer for all three.
