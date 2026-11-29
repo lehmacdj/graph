@@ -502,7 +502,7 @@ Refined 2026-11-14, two facts that change the picture. First, heads need not be 
 
 ### 8. A union's statuses for device ids the target already knows, including the merging device's own
 
-**Answered** (owner, 2026-11-29): first case (c), refuse a merge when the target knows the merging device's own id (support can be added later); second case (d), upload them as a restore does and raise the head. Groups-v2 question 8 is still open.
+**Answered** (owner, 2026-11-29): first case (c), refuse a merge when the target knows the merging device's own id (support can be added later); second case (d), upload them as a restore does and raise the head. Groups-v2 question 8 (answered the same day): a union or restore that meets two histories of an id refuses. Still to confirm: retired statuses only for ids the target lacks.
 
 **Background.** D10 says a union publishes the other graph's device ids as retired, at the head it uploaded. Compaction-v2 (Devices) and groups-v2 (Restores and unions) read this as "only ids the target does not know", since a copy that shares history holds ids that are live in the target. They ask the owner to confirm, but neither lists it as a numbered question. One case is not covered at all: the merging device's own id may already be known to the target, because a copy of it was synced there first.
 
