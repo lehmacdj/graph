@@ -294,7 +294,7 @@ Owner, 2026-11-04.
 
 ## Types and extensions
 
-- Media types and file extensions will be edges (2.2). The draft changes nothing in the operation format; the type tree's shape and typing at import are written into history by the migration, so they are decided before the real migration (see Open). Measured: no node of the owner's graph is typed today; 25,542 nodes have data, 92% PNG or JPEG.
+- Media types and file extensions will be edges (2.2). The draft changes nothing in the operation format; the type tree's shape and typing at import are written into history by the migration, so they are decided before the real migration (see Open). Membership in a type node is read as tag membership is: only the member label counts (owner, 2026-11-27, types and extensions Q11). Measured: no node of the owner's graph is typed today; 25,542 nodes have data, 92% PNG or JPEG.
 
 ## Setting up sync from `ge`, credentials, recovery commands
 
@@ -332,23 +332,26 @@ Each item names where it is laid out. "v2" drafts supersede the combined proposa
 
 ## Order of answering
 
-Sorted by what a wrong answer costs later. This follows what each draft says is permanent; a second reader has not checked the split yet. The details of each item are in the sections below or in the linked draft.
+Sorted by what a wrong answer costs later. This follows what each draft says is permanent, and an independent reviewer (Neon, 2026-12-01) has checked it. The details of each item are in the sections below or in the linked draft.
 
 **1. Before the format is frozen.** A wrong answer here needs a new format version.
 
 - **Atomic groups:** groups 1 (operation limit, which also sets the largest segment a reader must accept), 2 (timestamps), 3 (marker), 9 (wrong last seq).
-- **Encryption:** encryption 1 (blob names), 2 (deterministic or random bytes), 8 (chunk size), and the owner's confirmation of rotation.
+- **Encryption:** encryption 1 (blob names), 2 (deterministic or random bytes), 8 (chunk size), and the owner's confirmation of rotation. Two more go with rotation: encryption 5 (refusing objects sealed with an old key, where option (b) adds a permanent field to key records) and 4 (what a rotated-out device does, which is a sync rule, not format).
 - **Comparing and compacting operations:** compaction 6 (only the cap, since it bounds a segment), 7 (undecodable operations, with 6.6), 9 (trimmed forms).
 - **Fields and keys:** operation log 11 (the import flag's key), set-data key numbering, the origin field (a key added later would be deferred by older readers), the add-node time field's shape.
 - **The directory object:** its contents are not specified (Devices).
 - **Evolution:** the writer rule for new fields, and whether chunked data later is still cheap enough (Blobs and evolution).
-- **Needing only a yes:** 6.4's integer limit and segment target, the NIDs part of 1.2, the atomic groups design base, and the compaction proposal's permanent points.
+- **Needing only a yes:** 6.4's integer limit and segment target, the NIDs part of 1.2, the atomic groups design base, the compaction proposal's permanent points, 2.5's mechanism (the device's name is not in operations), 3.1 and 3.2 (concurrent renames and moves leave both edges), and finding 28 (a replaces list may name versions of other nodes, though no writer does this).
 
 **2. Before real data syncs.** No format change, but devices could disagree, or data could be lost.
 
 - Compaction 2 (times of deleted nodes), which must be the same on every device.
 - Operation log 3, 4, 5 and 10, and encryption 3 and 10 (restores, missing blobs, exports, adding a graph that is already there, lost keys). Operation log 5 also sets the layout of exports, which are kept as backups.
-- Review questions 13 (operations handed on before they are durable) and 17 (failed conditional writes).
+- Compaction 11 (rollout): the first version that syncs real data must already be able to read a compacted remote.
+- Groups 10 (checking a change when it is written): otherwise a local graph can build months of changes on an invalid operation, and then be unable to sync.
+- Review questions 8 (whether deleting a node without data writes a deletion version), 13 (operations handed on before they are durable) and 17 (failed conditional writes).
+- T10 with finding 26 (`mg` writes the earlier creation time), and the explicit destination edges of `rn` and `mv`. Each needs only a yes, before such operations enter real history.
 - The writer rule that `ge blob gc` needs later: writers refer to a hash only when they hold the blob or the hash is current. It is decided (Blob collection), and version-1 writers must already follow it.
 
 **3. Before the owner's graph is migrated.** The migration writes the answer into history.
@@ -356,7 +359,11 @@ Sorted by what a wrong answer costs later. This follows what each draft says is 
 - Types-extensions 1 to 6, then review question 7, which is tentative until they are answered.
 - T8 under the add-node field, and review question 11 (editing the hierarchy's plain labels).
 
-**4. Everything else.** This can change at any time without a format change or a migration. Answer each item when its feature is built.
+**4. Everything else.** This can change at any time without a format change or a migration. Agents may decide these (owner, 2026-12-01), on two conditions: the specification says that the owner did not decide them, and the owner can come back to any of them later.
+
+- Each choice is marked where it applies in [storage-sync-next.md](storage-sync-next.md), and is listed there with its alternatives. An agent's choice is never recorded as the owner's, and it never becomes the owner's just because time has passed.
+- Before choosing, the agent checks that the item really can change at any time. If the choice would get into the format, into stored operations or into the migration, or could lose data or make devices disagree, it belongs in an earlier group and goes to the owner.
+- Anything the owner has said they want to think about, or that has no recommendation, stays open (for example the hierarchy's shape, and the spelling of `*`).
 
 ## Assumed, awaiting confirmation (lower priority)
 
@@ -478,7 +485,7 @@ All in [compaction-v2.md](storage-sync-drafts/compaction-v2.md) Part 7 (refined 
 
 ## Types and extensions
 
-All in [types-extensions.md](storage-sync-drafts/types-extensions.md) section 4 (refined 2026-11-14), each with a recommendation: (Q11 answered 2026-11-27: membership in a type node is read as tag membership, the member label only.) **When these are answered, bring back review question 7** (which nodes an import may reuse by hash): the owner leans to (d), reuse only a node with a matching media type, recorded tentatively 2026-11-27. Q1 the tree's shape; Q2 normalizing values; Q3 what an import writes (now recommends (b): a type always, an extension only when the source names one that agrees; it recommended (a), always an extension, before); Q4 typing the owner's graph at migration; Q5 text data; Q6 which source decides; Q7 `mg --keep` with data on both sides; Q8 several types; Q9 commands that replace data (it covered only re-sniffing before; `sd p` and `swd p` now included); Q10 detection on two platforms; Q11 which edges from a type node count as membership (new; recommends reading it as tag membership is read). Q1 to Q6 must be answered before the owner's graph is migrated; Q7 to Q11 are policy.
+All in [types-extensions.md](storage-sync-drafts/types-extensions.md) section 4 (refined 2026-11-14), each with a recommendation: **When these are answered, bring back review question 7** (which nodes an import may reuse by hash): the owner leans to (d), reuse only a node with a matching media type, recorded tentatively 2026-11-27. Q1 the tree's shape; Q2 normalizing values; Q3 what an import writes (now recommends (b): a type always, an extension only when the source names one that agrees; it recommended (a), always an extension, before); Q4 typing the owner's graph at migration; Q5 text data; Q6 which source decides; Q7 `mg --keep` with data on both sides; Q8 several types; Q9 commands that replace data (it covered only re-sniffing before; `sd p` and `swd p` now included); Q10 detection on two platforms. Q1 to Q6 must be answered before the owner's graph is migrated; Q7 to Q10 are policy.
 
 ## Setup
 
@@ -619,7 +626,7 @@ Where each family of ids is recorded. Sections are in Part 1 unless marked open.
 | Q1 to Q15 (label types) | Answers to label-types-v2, 2026-11-03 and 2026-11-04 | Label types in the code; Q3, Q5, Q10, Q13, Q14 and part of Q4 under Labels as nodes; Q6 under Typing and matching labels; Q11, Q12 under `mg`; Q15 under Clocks and times |
 | Q1 to Q11 (types and extensions) | Questions of types-extensions section 4 | Open: Types and extensions |
 | O4 | Operation log answer on merges | The operation log as the definitive copy |
-| D1 to D10 | Devices answers, 2026-11-04 | Devices and discovery; D6 and D9 under 2.5; D8 and D10 partly open (Devices) |
+| D1 to D10 | Devices answers, 2026-11-04 | Devices and discovery; D6 and D9 under 2.5 |
 | (1) to (7) (encryption) | Answers of 2026-10-26 | Encryption |
 | 1 to 9 (setup) | Answers of 2026-10-25 to the setup draft's section 10 | Setting up sync from `ge` |
 | 1 to 6 (app) | Answers of 2026-10-25 | App |

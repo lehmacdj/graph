@@ -4,14 +4,7 @@ This is the specification for the second storage backend of a graph: metadata in
 
 Both implementations follow this document: the Haskell CLI (`cli/`) and the Swift package shared by the iOS app and the macOS sync service (`Nodal/GraphKit/`). Anything here marked **permanent** is embedded in every operation or object and can only change by adding a new format version, which old readers keep but do not apply until they are upgraded.
 
-**Decided, not yet in this text or the code.** This document describes what both implementations do today. The format is not frozen, and these changes are decided ([storage-sync-decisions.md](storage-sync-decisions.md)) and will be built together, after which this document is rewritten:
-
-- labels are normalized to NFC when written, and compared exactly after that (decision 1.2);
-- node data becomes a multi-value register: a set-data lists the data versions it replaces, and concurrent edits are all kept and shown, never resolved by last-writer-wins (batch 2);
-- seed operations carry original creation times (batch 4);
-- everything stored in object storage is encrypted and authenticated in version 1, using only CryptoKit's primitives (the encryption section; this replaces "encryption as a later version").
-
-Still being designed, and expected to change this text: labels as nodes, atomic groups for changes larger than one operation, and batch 3 (rename, move, merge).
+**This describes the prototype.** It is what the prototype in both implementations does today, and it is not updated with new decisions. No real data syncs through the prototype. The design to build is specified in [storage-sync-next.md](storage-sync-next.md), which will replace this document once it is built.
 
 ## Scope
 
