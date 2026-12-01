@@ -2,16 +2,16 @@
 
 ## Which file is right
 
-- `storage-sync-decisions.md`: Part 1 states what is decided. Part 2 lists what is open. Where a draft (its questions and recommendations included), the audit or a review disagrees with either part, the decision log is right. Part 2's "Order of answering" section says what to ask next.
-- `storage-sync-next.md` is the specification of the design to build. It also lists every open question, including new ones that aren't in Part 2, and every agent choice. Its introduction says what hasn't been checked yet. `storage-sync.md` describes the prototype that the code implements today; don't update it with new decisions. No real data syncs through the prototype.
+- `storage-sync-next.md` is the specification of the design to build, and the only place for new rules. It also lists every open question, including new ones that aren't in the decision log, and every agent choice. Its introduction says what hasn't been checked yet.
+- `storage-sync-decisions.md` records who decided what, when and why. Its Part 1 also still states the rules decided before the specification was written. If the specification contradicts a decision there that no later answer has changed, fix the specification. Part 2 lists what was open before the specification was written; its "Order of answering" section says what to ask next. Both files win over the drafts (their questions and recommendations included), the audit and the reviews. `storage-sync.md` describes the prototype that the code implements today; don't update it with new decisions. No real data syncs through the prototype.
 - `storage-sync-drafts/*-v2.md`, `devices.md` and `types-extensions.md` hold the detailed designs and the full text of the open questions. `spec-audit.md` is a snapshot and is no longer updated.
 
 ## Recording an answer
 
 - Record what the owner said. If your reading differs from their words, or the answer is ambiguous, ask first. Say which parts you worked out from the answer rather than heard from the owner.
-- Put the rule in Part 1 under its topic, and remove the question from Part 2, in the same commit. Never leave a rule only in Part 2. In the same commit, update `storage-sync-next.md` too: the text, its markers, and its list entry.
-- Search for everything the answer affects: other Part 1 entries, the drafts' spec text, and recommendations that assumed a different answer.
-- In spec text and Part 1, state only the current rule. Put how it changed in the commit message, not in dated notes ("Refined …", "this used to say …"). Keep the reason a design was rejected, and who decided and when.
+- Do all of this in one commit. In `storage-sync-next.md`, put the rule in the text and remove the question's markers and its list entry. In the decision log, add a short entry to Part 1 (the decision, who made it, when, and why), correct any older text there that it changes, and remove the question from Part 2.
+- Search for everything else the answer affects in both files, including recommendations that assumed a different answer. Don't update the drafts.
+- In both files, state only the current rule. Put how it changed in the commit message, not in dated notes ("Refined …", "this used to say …"). Keep the reason a design was rejected, and who decided and when.
 - Keep paragraphs short, so that diffs are easy to check. Give new entries descriptive names, not new letter-and-number codes.
 
 ## Choices agents may make
@@ -21,8 +21,8 @@
 
 ## Asking a question
 
-- Check its facts first: read the code for claims about the code, primary documentation or SDK headers for claims about providers and platforms, and measure the owner's graph (read only) for claims about its data. For a subtle protocol rule, consider a small executable model. Claims about a design that isn't built yet are checked against the decision log and the drafts' spec text. Name anything you couldn't check.
-- Ask by the order in Part 2, with three to five related questions at a time and one decision per question. Aim for 150 to 250 words each:
+- Check its facts first: read the code for claims about the code, primary documentation or SDK headers for claims about providers and platforms, and measure the owner's graph (read only) for claims about its data. For a subtle protocol rule, consider a small executable model. Claims about a design that isn't built yet are checked against the specification, the decision log and the drafts. Name anything you couldn't check.
+- Ask in the order of the specification's Open questions (check the suggested place of each New one first), with three to five related questions at a time and one decision per question. Aim for 150 to 250 words each:
   1. A plain title, and what changing the answer later would cost (a format version, a migration, or nothing).
   2. The question in a sentence or two that makes sense on its own. Say what a rule does instead of citing its code; a code may follow in parentheses.
   3. The recommendation and its main tradeoff.

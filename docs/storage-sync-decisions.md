@@ -328,7 +328,7 @@ Built 2026-10-22; answered 2026-10-25 (the owner prefers "list node" to "note").
 
 # Part 2: open
 
-Each item names where it is laid out. "v2" drafts supersede the combined proposals. Where a draft and Part 1 disagree, Part 1 is right. Numbers missing from a list below belong to questions that are answered; their answers are in Part 1.
+Each item names where it is laid out. "v2" drafts supersede the combined proposals. Where a draft and Part 1 disagree, Part 1 is right. New rules go into [storage-sync-next.md](storage-sync-next.md), and this log records the decisions behind them. Numbers missing from a list below belong to questions that are answered; their answers are in Part 1.
 
 ## Order of answering
 

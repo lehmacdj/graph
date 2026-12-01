@@ -6,18 +6,20 @@ None of it is built as described here. [storage-sync.md](storage-sync.md) descri
 
 ## How to read this document
 
-- **Text without a marker** is decided. The reasons are in the [decision log](storage-sync-decisions.md). Where this document and Part 1 of the decision log disagree, the decision log is right and this document has a mistake.
+- **Text without a marker** is decided. The reasons are in the [decision log](storage-sync-decisions.md). New rules are written only here. If this document contradicts a decision in Part 1 of the decision log that no later answer has changed, that is a mistake in this document.
 - **`[OPEN: name]`** marks text that depends on a question the owner has not answered. The text usually follows the recommended answer so that the document reads as a whole, but nobody has decided it. Each question is listed under Open questions.
 - **`[AGENT CHOICE: name]`** marks something an agent chose. **The owner did not decide it** and can come back to it at any time. Only things that can change without a new format version or a migration are chosen this way. Each choice is listed under Choices made by agents, with its alternatives. It stays an agent's choice until the owner decides otherwise.
 - **(permanent)** marks a rule that stored data or every reader depends on. Once the format is frozen, changing it takes a new format version. A rule can be both permanent and open.
 
 A marker covers the sentence or bullet it ends.
 
-**Not fully checked yet.** Until a second check is done, the design drafts must stay where they are, and the decision log must not be cut down:
+**What has been checked.** Two independent agents compared this document with its sources, and the differences they found are fixed or listed as open questions:
 
-- An independent agent has compared this document with the decision log, and with the specification text of the operation log, groups, compaction, encryption, devices, and types and extensions drafts. It read some of these more closely than others.
-- It read the conflicts, `mg`, labels, label types and setup drafts only in part or not at all, and the batch 3 drafts not at all. So Labels and system nodes, Commands that rearrange facts, and Data conflicts in use are the least checked chapters.
-- It did not check the new open questions one by one against their sources.
+- Each rule they found in Part 1 of the decision log was compared with this document in writing, by one agent. The drafts' specification text was compared too, some of it less closely. So were the conflicts, `mg`, rename and move, labels, label types and date tree drafts, and the parts of the setup draft that still apply.
+- Not done: comparing Part 2 of the decision log with the lists below, row by row, and checking every new open question against its sources. Check a question's sources before asking it.
+- Nothing here was checked against provider documentation or SDK headers, and only a few facts were checked against the code.
+
+Until Part 2 has been compared, don't cut it down. The design drafts must stay readable, because the open questions and agent choices link to them for their full options.
 
 ## Data model
 
@@ -532,7 +534,7 @@ Deleting a node is one change. It writes:
 - a remove-node for its live node tags;
 - a set-data with a `null` hash that replaces the versions the writer saw, always: even when the node has no data, or when its only versions are deletions. [OPEN: deletion-leaves-a-mark]
 
-The last of these means that a concurrent edit of the data always becomes a conflict with the deletion, and that a node which survives its deletion can be found. [OPEN: deletion-leaves-a-mark]
+The last of these means that a concurrent edit of the data always becomes a conflict with the deletion. With the recommended query, it also means that every node which survives its deletion with no edge leading to it can be found. The stored notice misses such a node if none of its current versions has a hash, for example if only a new edge out of it keeps it. [OPEN: deletion-leaves-a-mark]
 
 If another device concurrently adds an edge to or from the node, or one that the node labels, the edge survives, and the node with it. If another device concurrently sets its data, both the edit and the deletion are current versions. The node then still exists, in conflict. The user chooses between the edit and the deletion. Data that was edited in conflicting ways points to a larger divergence than an edge that survives a removal, so it is never resolved silently.
 
@@ -2615,7 +2617,7 @@ The **member label** says that a node is in something. Every writer writes it, a
 
 - **Tags.** `@tags -t-> T` links to the tag node `T`, and `T -.-> x` tags `x`. A tag's name is the label of the first edge, normally a plain label. Tag nodes of one name are read as one tag, and a writer uses the first by node id in code point order. `tag #t x` creates what is missing, then adds the member edge to `T` as `mk` would. The app trims white space from the start and end of tag names, and normalizes them to NFC. The app has no separate flow for removing a tag: deleting the member edge is enough.
 - **Descriptions.** `desc` links the current node to a new node that holds the text, with the system label `description`.
-- **Favorite and worse.** The app puts a child of a node in a **list node**, which the node links to with `favorites` or `worse`. It adds the member edge from the list node to the child as an explicit add, and creates the list node with a random id if there is none. Taking a child out removes its member edges from every list node of that list. The list nodes are shown as ordinary child rows. A child must be a child of the parent before it is put in a list. Callers do this only for a child, and only debug builds assert it, because another device may remove the link at that moment.
+- **Favorite and worse.** The app puts a child of a node in a **list node**, which the node links to with `favorites` or `worse`. It adds the member edge from the list node to the child as an explicit add. If there are several list nodes, it uses the first by node id in code point order. If there is none, it creates one with a random id. Taking a child out removes its member edges from every list node of that list. The list nodes are shown as ordinary child rows. A child must be a child of the parent before it is put in a list. Callers do this only for a child, and only debug builds assert it, because another device may remove the link at that moment.
 
 ### Typing labels
 
@@ -2630,7 +2632,7 @@ The **member label** says that a node is in something. Every writer writes it, a
 
 A typed text is converted to NFC and hashed. Through the `data_hash` index (see Local database), its hash finds the plain labels with that text. Their index entries find the labels indexed under it. So a label is found, used and not duplicated even when its text is long and is not on this device. A name alone never matches, and neither does other data with the same hash.
 
-**The texts of a label** are the text of a plain label, or the names and keys of any other label. A plain label or a name whose data is in conflict has the text of each of its current versions.
+**The texts of a label** are the text of a plain label, or the names and keys of any other label. For a system label that the program knows, they also include its text from the program's table (in `ge`, the canonical name). A plain label or a name whose data is in conflict has the text of each of its current versions.
 
 - **`text@N`** is refused unless the text is one of the texts of `N`. It is mainly for choosing a plain label where the bare text would mean another label. A written id must exist, as anywhere in a path.
 - **`*@N`** is written that way because `@N` alone in a step already tests the node. `*@N` (labelled by `N`) and `*/@N` (any edge to `N`) differ by only one character.
@@ -2638,7 +2640,7 @@ A typed text is converted to NFC and hashed. Through the `data_hash` index (see 
 - **In a construction,** a step that must create an edge chooses its label from what the text finds. One label that is not plain is used, so `mk x/description` uses the system label. Several such labels are refused as ambiguous, with each listed as `text@N`. If there is none, the plain label for the text is used. Where the walk can follow an existing edge, it does, as in any construction.
 - **A stub as a label** means the stub itself in a query. Creating an edge labelled by one is refused (see Commands that rearrange facts: Stubs).
 
-**Completion** may scan the labels of the edges at a node, without an index of label texts. Nodes rarely have more than about 1,000 edges, and larger ones may take longer. It leaves out labels whose texts are not on the device.
+**Completion** may scan the labels of the edges at a node, without an index of label texts. Nodes rarely have more than about 1,000 edges, and larger ones may take longer. It leaves out labels whose texts are not on the device. It offers each label as a listing would write it, so one that isn't plain and isn't indexed is offered as `text@L`.
 
 **Output can be typed back.** `ge` writes labels in a listing by these rules:
 
@@ -2647,6 +2649,8 @@ A typed text is converted to NFC and hashed. Through the `data_hash` index (see 
 - A label that is not plain is written bare only when the text it is shown by is one of its keys and no other label in the listing is shown by that text. Otherwise it is written `text@L`. A semantic label that is not indexed is therefore always written `text@L`.
 - A plain label is written bare. The exception is when a label in the same listing is indexed under its text. Then the plain label is written `text@P`, where `P` is the first of its twins, since the bare text would mean the indexed label in a construction. `text@P` selects only that twin.
 - A label with no text to show is written `*@N`.
+- Labels are sorted by the text they are shown by, in code point order, and then by label id and target id. Labels with no text come last. The app uses the same order, after any time it sorts by first. [OPEN: label-listing-details]
+- If a label's name is in conflict, `ge` writes the label with its id and adds one note that gives the versions and how to keep one on the name node. [OPEN: label-listing-details]
 
 When `mk` or `tag` creates a plain label, it prints `created 1 plain label` instead of the lines for the membership edge and index entry. `--verbose` shows those lines. `ls @S` shows a label's keys as its incoming edges from `labels`.
 
@@ -2654,7 +2658,7 @@ When `mk` or `tag` creates a plain label, it prints `created 1 plain label` inst
 
 Every device stores the text of every label, apart from texts that are long enough to be blobs. A text may have any length, and none is refused for its length. Writers include a text of at most 1 KiB inline in its set-data. A longer text is a blob, and is stored, encrypted and fetched like any node data (see Operations and Blobs). No separate table of label texts is kept.
 
-**Nothing waits for a label text by default.** Long texts are fetched when they are shown, and nothing pins them automatically. Pinning everything makes them available offline. A program that shows a label whose text is a missing blob wants the blob as a client does, shows the label by its id, and goes on. During maintenance, or when no engine runs, it only notes that the text is missing.
+**Nothing waits for a label text by default.** Long texts are fetched when they are shown, and nothing pins them automatically. Pinning everything makes them available offline. A program that shows a label whose text is a missing blob wants the blob as a client does, shows the label by its id, and goes on. If no engine runs, the want stays for the next one. During maintenance, the program only notes that the text is missing.
 
 Regex steps skip labels whose texts are missing and say how many they skipped. A query can ask to download the missing texts and wait for them, so that its regex steps test every label. This also covers display: a listing with it shows every text. The spelling of this option is not specified. [OPEN: label-text-wait-spelling]
 
@@ -2753,9 +2757,9 @@ A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-in
 
 #### Data in `mg`
 
-- **With `--keep`,** the survivor's data is left as it is, even if it has none. The data of the other nodes is discarded, with a warning that names them.
+- **With `--keep`,** the survivor's data is left as it is, even if it has none. This loses the data of both nodes if another device concurrently merges them in the opposite direction with `--keep`: each merge deletes what the other keeps. [OPEN: mg-keep-write] The data of the other nodes is discarded, with a warning that names them.
 - **Without `--keep`,** at most one of the nodes may have data. Empty data counts as none here. If the survivor is not that node, `mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it. It replaces the survivor's current versions, such as an old deletion. It reads no blob. If several nodes have data, `mg` changes nothing, names them, and suggests a `--keep`.
-- **Twins** have the same data, so merging them needs no `--keep`. Nothing is written to the survivor's data.
+- **Twins** have the same data, so merging them needs no `--keep`. Nothing is written to the survivor's data. If two devices merge twins in opposite directions with `--keep`, both twins lose their text and their membership edge. [OPEN: mg-keep-write]
 - For each merged-away node with data, it writes a deletion that replaces its current versions.
 - If the data of any of the nodes is in conflict, `mg` fails with `data-conflict`, with or without `--keep`. The user first resolves the conflict. [AGENT CHOICE: mg-on-conflicted-data]
 - Edges that give a file its types and extensions move like any other edge. With `--keep`, the warning also says that the types of the discarded data stay on the survivor. [AGENT CHOICE: mg-discarded-types]
@@ -2854,7 +2858,7 @@ $ ge -e 'cd notes; split'
 - **`sd p`** sets the data to that of the one node that `p` reaches. It is refused if that node has no data, so that a mistyped path can't remove data. Removing data is always explicit, with `sd ^deleted`.
 - **`swd p`** exchanges the data of the current node with that of the one node that `p` reaches. Either node may have none, and then the other one is left with a deletion.
 - Each writes the hash, the size and any inline content, so neither reads a blob nor needs a download. The set-data replaces every version that the writer saw. The argument of `sd` may later accept other sources, such as a file.
-- Setting the value that a node already has writes nothing, unless its data is in conflict. Then every write resolves the conflict.
+- Setting the value that a node already has writes nothing, unless its data is in conflict. Then every write resolves the conflict. `sd` can't know which versions the user saw in an earlier list, so on a conflict it prints each content that it replaces, with its device and time. A version that arrived in between then shows. [OPEN: sd-output]
 
 No command but an import writes types. After `sd`, `swd`, `vi` or a resolved conflict, a node keeps the types it had (see Imports, types and migration: Reading types). [AGENT CHOICE: types-after-data-changes]
 
@@ -2948,7 +2952,7 @@ When one device deletes a node or its data while another edits the data, both ve
 
 A device therefore adds a **`deleted node kept`** notice after it applies a change that leaves a node as below. The recommended answer would replace this notice with a query. [OPEN: deletion-leaves-a-mark]
 
-- the node has both a deletion and a content among its current versions;
+- the node's current versions include both a deletion and one with a hash;
 - no live edge leads to it.
 
 It checks only the nodes that a set-data, remove-node or remove-edge action of the change touches, through indexed lookups. A change written as a group is checked once, over the nodes that all of its operations touch.
@@ -3088,7 +3092,7 @@ Types may be wrong after the data changes (see Commands that rearrange facts: `s
 
 It also writes the system nodes, the hierarchy, and the index entries of the system labels. Data that the import creates for labels never gets a type. More `""` edges may be migrated later, as more places get a meaning.
 
-**Times.** A node's creation time is its earliest time in the date tree. It is carried by the time field of the add-node (see Operations). It is not specified whether the import also writes the other times that the tree has for a node, or what that would do to the node's modification time. It is also not specified how the tree's times, which are finer than a millisecond, are converted. [OPEN: import-creation-times] A node that has no time in the tree gets no time. Its add-node has no time field, and the import flag keeps the operation's clock out of its times. Edges have no times, and imported data has an unknown one. A time that is later than its operation is handled as in Merge semantics.
+**Times.** In node files, a time of a node `n` is a chain of edges `import-dates -YYYY-> y -MM-> m -DD-> d -HH:MM:SS.ffffffffffff-> n`, in UTC. `import-dates` is `S00KkOYoVpFu`, and the hash index, `file-hashes`, is `AhQufiPzgyRf`. The labels have 4, 2 and 2 digits, then a time of day with 12 digits after the point. A chain counts only if its four labels have these shapes and give a valid date and time. A node's creation time is its earliest time in the date tree. It is carried by the time field of the add-node (see Operations). It is not specified whether the import also writes the other times that the tree has for a node, or what that would do to the node's modification time. It is also not specified how the tree's times, which are finer than a millisecond, are converted. [OPEN: import-creation-times] A node that has no time in the tree gets no time. Its add-node has no time field, and the import flag keeps the operation's clock out of its times. Edges have no times, and imported data has an unknown one. A time that is later than its operation is handled as in Merge semantics.
 
 The import converts the date tree before it creates plain labels, so its time texts become neither labels nor nodes. It is not specified what happens to a year, month or day node that also has other edges or data, or to anything else under `import-dates` or `file-hashes` that these programs did not write. `import-dates` is removed completely, so nothing can stay under it. [OPEN: converted-tree-remnants]
 
@@ -3108,7 +3112,7 @@ Labels are text in node files, and all of them read as plain labels, except as b
 | `name` | refused | |
 | any other label that is not plain | refused (`no-semantic-labels-in-node-files`) | |
 
-Node-file graphs have no edges under `labels` or `plain-labels`, and writes there are refused. A virtual label id used as a node (`cd`, `rmnf`, `mg`, or a search for the edges it labels) is refused, with a note that the graph stores labels as text. Readers of node-file graphs count `""` as membership.
+Node-file graphs have no edges under `labels` or `plain-labels`, and writes there are refused. A virtual label id used as a node (`cd`, `rmnf`, `mg`, or a search for the edges it labels) is refused, with a note that the graph stores labels as text. Readers of node-file graphs count `""` as membership. In the app, a node whose file can't be read counts as unavailable. A screen that can do without it is shown, and a missing child has no time rather than one that never loads.
 
 ## Commands and configuration
 
@@ -3192,7 +3196,7 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 | `rotate-key <dir>` | replaces the graph's key (see Encryption) [OPEN: rotation-confirmation] |
 | `help` | lists the commands |
 
-Local database and Rebuilding and recovery give the commands for the full-log setting and for checking a backup. `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
+Local database and Rebuilding and recovery give the commands for the full-log setting and for checking a backup. Blobs gives `ge sync repair-blobs`. [OPEN: missing-blob-uploads] `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
 
 Two commands are `ge` commands, not `ge sync` commands. `ge log export <dir> <export directory>` needs no engine (see Rebuilding and recovery). `ge blob gc` deletes unused blobs (see Blobs). Version-1 writers already follow the rule that it needs.
 
@@ -3335,6 +3339,8 @@ Choices that concern only the code are not in this document. The decided ones ar
 - Deduplicating twins during a merge of two graphs, and a smarter merge of copies that diverged long ago. These are built only if they are wanted in practice.
 - Other ways to give a device the key, such as entering a key code. The protocol must keep this possible.
 - Native support for Azure Blob Storage, if it is used.
+- Finding nodes by date. Dates are ideally parsed from natural language as in the owner's `wiki-lsp` (with Duckling), sharing its code. A copy with a note is fine until the two projects converge. If the app later uses the Haskell path language, it links the CLI's single library, and there is no separate library for the app.
+- Naming recent segments in a device's status, as an element added at the end.
 
 ### Test vectors and tests
 
@@ -3464,7 +3470,7 @@ The migration happens after the format is frozen and the owner is comfortable wi
 
 ## Open questions
 
-Sorted by when each must be answered. Entries marked "New" came up while this document was written: their place here is only a suggestion, and nobody has checked it yet. The rest follow "Order of answering" in the [decision log](storage-sync-decisions.md).
+Sorted by when each must be answered. Entries marked "New" either came up while this document was written, or are known items from the decision log that were narrowed, moved or given a place here. Their place is only a suggestion. When one is answered, also look for it in Part 2. The rest follow "Order of answering" in the [decision log](storage-sync-decisions.md).
 
 ### Before the format is frozen
 
@@ -3715,7 +3721,7 @@ Sorted by when each must be answered. Entries marked "New" came up while this do
 
 #### one-command-one-change
 
-- **New:** Suggested
+- **Note:** Not new. The decision log lists it as assumed, without a group, so its place here is only a suggestion.
 - **Question:** Is each command one change that every device applies whole, with each command of a `;` sequence and each target of `at` as its own change? This is recommended and assumed, and needs only a yes.
 - **The text assumes:** yes. That a URL import belongs to its command's change is already decided. The brief listed this as a group 4 item. It is left open because the boundaries between changes, and the one timestamp of each, go into stored operations. A later rule could only affect new history. Nothing would be lost, and devices would not disagree.
 - **Details:** [decision log, entry 3.4, under Foundations of the format](storage-sync-decisions.md), [groups Part 1, Operations](storage-sync-drafts/groups-v2.md)
@@ -3912,6 +3918,13 @@ Sorted by when each must be answered. Entries marked "New" came up while this do
 - **The text assumes:** Yes. `mg` writes one add-node with the merged node's creation time, or none if the time is unknown.
 - **Details:** [T10 and review finding 26](storage-sync-drafts/review-findings-questions.md)
 
+#### mg-keep-write
+
+- **New:** Suggest 2, since it can lose data
+- **Question:** With `--keep`, does `mg` also write the survivor's own value again, so that two opposite merges end in a conflict instead of leaving neither node with data? The `mg` drafts do this, and a recorded item says it was kept, but there is no explicit answer. It needs an exception to the rule that data isn't set to the value it already has. A concurrent edit of the survivor then conflicts with its own unchanged value. For twins, merging in opposite directions with `--keep` also removes both membership edges, so writing the text again is not enough. Refusing `--keep` for twins would be.
+- **The text assumes:** it isn't written, with the loss stated. The drafts recommend writing it. Nothing is recommended for twins.
+- **Details:** [mg (Opus), sections 3.2 and 5](storage-sync-drafts/mg-opus.md), [mg (Fable), section 3.1](storage-sync-drafts/mg-fable.md), [batch 3 (Opus), section 5.4](storage-sync-drafts/batch3-opus.md), and [the decision log, `mg` on conflicted data](storage-sync-decisions.md)
+
 #### explicit-destination-edges
 
 - **Question:** Do `rn` and `mv` add their destination edge with a fresh tag even if that edge exists? If not, one device's rename and another device's removal of the destination can together leave no edge.
@@ -4097,6 +4110,13 @@ These have no recommendation or design yet, came up while this document was writ
 - **The text assumes:** nothing
 - **Details:** [Typing and matching labels](storage-sync-decisions.md)
 
+#### label-listing-details
+
+- **New:** Suggest 4
+- **Question:** In what order are labels listed, and does `ge` mark a label whose name is in conflict? The app shows a badge for it.
+- **The text assumes:** Labels are sorted by shown text, then by label id and target id, with labels that have no text last. `ge` writes a label whose name is in conflict with its id, and adds a note.
+- **Details:** [labels (Fable) v2, section 4.4](storage-sync-drafts/labels-fable-v2.md), [labels (Fable) v3, section 1.2](storage-sync-drafts/labels-fable-v3.md), [labels (Opus) v2, section 8](storage-sync-drafts/labels-opus-v2.md), and [conflicts (Opus), section 6](storage-sync-drafts/conflicts-opus.md)
+
 #### naming-a-stub
 
 - **New:** Suggest 4
@@ -4110,6 +4130,13 @@ These have no recommendation or design yet, came up while this document was writ
 - **Question:** On node-file graphs, a URL import is a change of its own and stays if its command fails. Does that change too, until the migration? The owner's answers don't say.
 - **The text assumes:** nothing
 - **Details:** [URL imports: U2](storage-sync-decisions.md)
+
+#### sd-output
+
+- **New:** Suggest 4
+- **Question:** When `sd` resolves a conflict, does it print each content that it replaced? It replaces every current version, including one that arrived after the user last listed them.
+- **The text assumes:** yes, as both conflict drafts recommended for the command that `sd` replaced. The exact output is not specified.
+- **Details:** [conflicts (Opus), section 4.3](storage-sync-drafts/conflicts-opus.md) and [conflicts (Fable), section 4.5](storage-sync-drafts/conflicts-fable.md)
 
 #### url-reuse-opt-in
 
