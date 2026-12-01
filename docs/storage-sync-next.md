@@ -2761,7 +2761,7 @@ A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-in
 - **Without `--keep`,** at most one of the nodes may have data. Empty data counts as none here. If the survivor is not that node, `mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it. It replaces the survivor's current versions, such as an old deletion. It reads no blob. If several nodes have data, `mg` changes nothing, names them, and suggests a `--keep`.
 - **Twins** have the same data, so merging them needs no `--keep`. Nothing is written to the survivor's data. If two devices merge twins in opposite directions with `--keep`, both twins lose their text and their membership edge. [OPEN: mg-keep-write]
 - For each merged-away node with data, it writes a deletion that replaces its current versions.
-- If the data of any of the nodes is in conflict, `mg` fails with `data-conflict`, with or without `--keep`. The user first resolves the conflict. [AGENT CHOICE: mg-on-conflicted-data]
+- If the data of any of the nodes is in conflict, `mg` fails with `data-conflict`, with or without `--keep`. The user first resolves the conflict. [OPEN: mg-on-conflicted-data]
 - Edges that give a file its types and extensions move like any other edge. With `--keep`, the warning also says that the types of the discarded data stay on the survivor. [AGENT CHOICE: mg-discarded-types]
 
 #### `mg` on labels
@@ -2917,7 +2917,7 @@ The quoted text is the start of the first line, if the content is UTF-8 text on 
 | `sd p` | resolves it. It fails if the data of `p`'s node is in conflict |
 | `swd p` | fails if the data of either node is in conflict |
 | `split [^v]` | gives each other content its own node |
-| `mg` | fails [AGENT CHOICE: mg-on-conflicted-data] |
+| `mg` | fails [OPEN: mg-on-conflicted-data] |
 | `rmnf` | goes ahead. Its deletion replaces every version |
 | commands that only use edges and node ids | not affected |
 
@@ -3409,64 +3409,20 @@ Which key is current is engine behavior, so GraphKit tests it with an in-memory 
 - a restore under a new key by a device with the full log and an empty key store; [OPEN: restore-under-new-key]
 - a check that no object in the bucket contains a known label, node id, device name or blob hash in the clear.
 
-### Before the format is frozen
+### Gates
 
-These need answers. A wrong answer would need a new format version.
+The questions that must be answered before the format is frozen, before real data syncs, and before the owner's graph is migrated are listed under Open questions, sorted by those three points. Each point also needs the following.
 
-- **Groups:** the operation limit, which also sets the largest segment that a reader must accept, [OPEN: operation-limit] timestamps, [OPEN: change-timestamps] the marker, [OPEN: group-marker] a wrong last seq, [OPEN: group-wrong-last] and the design base. [OPEN: groups-design-base]
-- **Encryption:** blob names, [OPEN: blob-names] random or deterministic sealing, [OPEN: random-or-deterministic-sealing] the chunk size, [OPEN: chunk-size] rotation, [OPEN: rotation-confirmation] objects sealed with an old key, [OPEN: refuse-old-key-objects] and devices that are rotated out. [OPEN: rotated-out-device]
-- **Comparing and compacting operations:** the segment cap, [OPEN: segment-cap] operations that can't be decoded, [OPEN: undecodable-operations] trimmed forms, [OPEN: trimmed-is-more-reduced] and the permanent points of compaction. [OPEN: compaction-permanent-points]
-- **Fields and keys:** the import flag, [OPEN: import-flag-key] set-data's keys, [OPEN: set-data-keys] the origin field, [OPEN: origin-field] and the time field of add-node. [OPEN: add-node-time-shape]
-- **The directory's contents.** [OPEN: directory-contents]
-- **Evolution:** the rule for new fields, [OPEN: new-field-writer-rule] whether actions must be idempotent, [OPEN: idempotence-requirement] and chunked data. [OPEN: chunked-data-later]
-- **Rules that need only a yes:** the integer limit and segment target, [OPEN: integer-and-segment-limits] node ids without normalization, [OPEN: nid-normalization] names outside operations, [OPEN: names-not-in-operations] concurrent renames and moves, [OPEN: concurrent-renames-and-moves] and replaces lists that name other nodes' versions. [OPEN: replaces-other-nodes]
-
-Both implementations must also pass the regenerated vectors and fixtures.
-
-### Before real data syncs
-
-These need answers, because devices could otherwise differ or data could be lost:
-
-- times of deleted nodes; [OPEN: deleted-node-times]
-- restores, [OPEN: restore-requirements] missing blobs, [OPEN: missing-blob-uploads] exports, [OPEN: exports] and adding a graph that is already there; [OPEN: add-existing-graph]
-- a restore under a new key, [OPEN: restore-under-new-key] and a bucket whose newest key record is gone; [OPEN: newest-key-record-gone]
-- the rollout of compaction; [OPEN: rollout]
-- checking changes when they are written; [OPEN: check-change-when-written]
-- marks left by deletions, [OPEN: deletion-leaves-a-mark] operations that are handed on before they are durable, [OPEN: durable-before-handing-on] and failed conditional writes; [OPEN: conditional-write-failures]
-- the creation time in `mg`, [OPEN: mg-creation-time] and explicit destination edges. [OPEN: explicit-destination-edges]
-
-Other questions that should be answered before this point:
-
-- the ids and texts of the new system nodes; [OPEN: system-node-table]
-- the edges that `dd` adds; [OPEN: dd-destination-edges]
-- the edges that `split` copies; [OPEN: split-structural-edges]
-- the unknown times of imported versions; [OPEN: imported-version-times]
-- final newlines in `vi`; [OPEN: vi-final-newline]
-- deleting a label that another device uses; [OPEN: label-deleted-while-used]
-- code points that are not assigned yet. [OPEN: nfc-unassigned-code-points]
-
-Two things must also exist. Version-1 writers follow the rule that `ge blob gc` needs: a writer refers to a hash only when it holds the blob, or when the hash is current. And the first version that syncs real data can read a compacted remote. [OPEN: rollout]
-
-The owner also checks these by hand, with real profiles and the real Keychain:
-
-- Add an Apple ID in Xcode, and build once with automatic signing. This makes the profile for `io.github.lehmacdj.graph-syncd` and the Keychain Sharing group in Nodal's.
-- No Keychain prompt appears between the app and `graph-syncd`.
-- `SMAppService` runs the service from `Contents/Helpers`.
-- `ge sync set-credentials` works over SSH, or fails readably.
-- On a provisioned build, `graph-syncd.app` can read synchronizable items in the shared group without a prompt, and in the background after the first unlock.
-- A device that was removed from the Apple account no longer receives synchronizable items.
-
-### Before the owner's graph is migrated
-
-The migration writes the answers to these into history:
-
-- the shape of the type tree, [OPEN: type-tree-shape] normalized values, [OPEN: normalized-type-values] what an import writes, [OPEN: import-types] whether the migration types data, [OPEN: migration-typing] text data, [OPEN: import-text-data] and which source decides; [OPEN: import-type-source]
-- then, which nodes an import may reuse; [OPEN: reuse-by-hash]
-- the times that the import writes, [OPEN: import-creation-times] and editing the hierarchy's plain labels. [OPEN: hierarchy-label-edits]
-
-Other questions that should be answered before this point are how a URL is split, [OPEN: url-splitting] URLs outside NFC, after a count in the owner's graph, [OPEN: nfc-url-labels] and what is kept from the date tree and `file-hashes`. [OPEN: converted-tree-remnants]
-
-The migration happens after the format is frozen and the owner is comfortable with it. The graph's data files must be on the device, because every blob is stored. [OPEN: migration-typing]
+- **Before the format is frozen:** both implementations pass the regenerated vectors and fixtures.
+- **Before real data syncs:** version-1 writers follow the rule that `ge blob gc` needs: a writer refers to a hash only when it holds the blob, or when the hash is current. The first version that syncs real data can read a compacted remote. [OPEN: rollout]
+- **Before real data syncs, checked by the owner by hand** with real profiles and the real Keychain:
+  - Add an Apple ID in Xcode, and build once with automatic signing. This makes the profile for `io.github.lehmacdj.graph-syncd` and the Keychain Sharing group in Nodal's.
+  - No Keychain prompt appears between the app and `graph-syncd`.
+  - `SMAppService` runs the service from `Contents/Helpers`.
+  - `ge sync set-credentials` works over SSH, or fails readably.
+  - On a provisioned build, `graph-syncd.app` can read synchronizable items in the shared group without a prompt, and in the background after the first unlock.
+  - A device that was removed from the Apple account no longer receives synchronizable items.
+- **Before the owner's graph is migrated:** the format is frozen and the owner is comfortable with it. The graph's data files must be on the device, because every blob is stored. [OPEN: migration-typing]
 
 ## Open questions
 
@@ -3538,12 +3494,6 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 - **Question:** Does the writer rule stay that a new field may only add information a reader could ignore, and that a change to what an action does is always a new action kind? Readers now defer any operation with an unknown key, so no reader ignores a field.
 - **The text assumes:** nothing. There is no recommendation. The text says only that new kinds and keys can be added, and that older readers defer the operations that use them.
-- **Details:** [decision log, Part 2, Blobs and evolution](storage-sync-decisions.md)
-
-#### idempotence-requirement
-
-- **Question:** Must applying an action twice have the same effect as applying it once? The reason was that operations were applied again after an upgrade, which no longer happens. That actions don't depend on their order stays in any case.
-- **The text assumes:** nothing. There is no recommendation, and only order independence is required. The order of answering doesn't list this question. Group 1 is a suggestion, because it was raised together with the writer rule. It affects the text, not the format.
 - **Details:** [decision log, Part 2, Blobs and evolution](storage-sync-decisions.md)
 
 #### integer-and-segment-limits
@@ -3925,6 +3875,14 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 - **The text assumes:** it isn't written, with the loss stated. The drafts recommend writing it. Nothing is recommended for twins.
 - **Details:** [mg (Opus), sections 3.2 and 5](storage-sync-drafts/mg-opus.md), [mg (Fable), section 3.1](storage-sync-drafts/mg-fable.md), [batch 3 (Opus), section 5.4](storage-sync-drafts/batch3-opus.md), and [the decision log, `mg` on conflicted data](storage-sync-decisions.md)
 
+#### mg-on-conflicted-data
+
+- **Note:** Ask with `mg-keep-write`. An agent chose this first, but the decision log assumes another answer until the owner confirms it, so it needs the owner.
+- **Question:** What does `mg` do when the data of one of its nodes is in conflict? The decision log assumes that it refuses unless `--keep` settles the conflict, but there is no explicit answer.
+- **The text assumes:** `mg` fails with `data-conflict`, with or without `--keep`, and the user resolves the conflict with one `sd` first. It is one rule with no exceptions, can't discard an edit the user hasn't seen, and can be relaxed later without a format change.
+- **Other options:** Refuse unless `--keep` settles it (the log's assumption): one step instead of two, but it depends on what `--keep` writes (`mg-keep-write`), `--keep` doesn't choose among a survivor's own versions, and it would discard edits from other devices that the user may not have seen. Copy every version to the survivor: no refusal, but more to resolve afterwards, and another rule for data in `mg`.
+- **Details:** [conflicts question 12](storage-sync-drafts/conflicts-opus.md) and [the decision log, `mg` on conflicted data](storage-sync-decisions.md)
+
 #### explicit-destination-edges
 
 - **Question:** Do `rn` and `mv` add their destination edge with a fresh tag even if that edge exists? If not, one device's rename and another device's removal of the destination can together leave no edge.
@@ -4060,6 +4018,12 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 ### Can change at any time, but not chosen
 
 These have no recommendation or design yet, came up while this document was written, or need the owner because they would replace an earlier decision.
+
+#### idempotence-requirement
+
+- **Question:** Must applying an action twice have the same effect as applying it once? The reason was that operations were applied again after an upgrade, which no longer happens. That actions don't depend on their order stays in any case.
+- **The text assumes:** nothing. There is no recommendation, and only order independence is required. The order of answering doesn't list this question. It affects the text, not the format, so it isn't needed before the freeze.
+- **Details:** [decision log, Part 2, Blobs and evolution](storage-sync-decisions.md)
 
 #### old-id-retirement-after-crash
 
@@ -4374,14 +4338,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** A label without a text already has a way to be shown, so this adds no new one, and output can be typed back. It changes no data.
 - **To change it later:** Change only how the programs show labels. Nothing is stored for it. Twins are still found by their hash.
 - **Details:** [review question 10](storage-sync-drafts/review-findings-questions.md)
-
-### mg-on-conflicted-data
-
-- **Chosen:** `mg` fails if any of its nodes has data in conflict, with or without `--keep`. This differs from the recommendation, which the decision log lists as assumed until the owner confirms it. Ask the owner.
-- **Instead of:** Refuse unless `--keep` settles it (the recommendation): one step instead of two, but the sources disagree on whether `mg` writes a resolving version or leaves the survivor's versions alone. `--keep` doesn't choose a version of a survivor in conflict, and it would discard edits from other devices that the user may not have seen. Copy every version: no refusal, but more to resolve afterwards, and another rule for data in `mg`.
-- **Why:** It is one rule with no exceptions, and can't discard an edit. The user resolves the conflict with one `sd`, then merges. It is stricter, and can be relaxed later.
-- **To change it later:** Change only the check in `mg` and the app, and add the rule for the data that `--keep` writes. No merge that has already been written changes.
-- **Details:** [conflicts question 12](storage-sync-drafts/conflicts-opus.md) and [its place in the log](storage-sync-decisions.md)
 
 ### mg-discarded-types
 
