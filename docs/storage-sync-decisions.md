@@ -332,7 +332,7 @@ Each item names where it is laid out. "v2" drafts supersede the combined proposa
 
 ## Order of answering
 
-Sorted by what a wrong answer costs later. This follows what each draft says is permanent, and an independent reviewer (Neon, 2026-12-01) has checked it. The details of each item are in the sections below or in the linked draft.
+Sorted by what a wrong answer costs later. This follows what each draft says is permanent, and an independent reviewer (Neon, 2026-12-01) checked an earlier version of it. The yes-only items for concurrent renames and moves, for device names and for the destination edges of `rn` and `mv` were added afterwards. Questions that came up while [storage-sync-next.md](storage-sync-next.md) was written are only in its Open questions list, where they are marked New. The details of each item are in the sections below or in the linked draft.
 
 **1. Before the format is frozen.** A wrong answer here needs a new format version.
 
@@ -362,7 +362,7 @@ Sorted by what a wrong answer costs later. This follows what each draft says is 
 **4. Everything else.** This can change at any time without a format change or a migration. Agents may decide these (owner, 2026-12-01), on two conditions: the specification says that the owner did not decide them, and the owner can come back to any of them later.
 
 - Each choice is marked where it applies in [storage-sync-next.md](storage-sync-next.md), and is listed there with its alternatives. An agent's choice is never recorded as the owner's, and it never becomes the owner's just because time has passed.
-- Before choosing, the agent checks that the item really can change at any time. If the choice would get into the format, into stored operations or into the migration, or could lose data or make devices disagree, it belongs in an earlier group and goes to the owner.
+- Before choosing, the agent checks that the item really can change at any time. It goes to the owner, usually in an earlier group, if changing it later would mean rewriting stored data or reading it differently, if devices must agree on it, if it could lose data, if the migration would write it, or if it would replace a decision of the owner's. That a command writes ordinary edges or data does not by itself rule out a choice. (These conditions are an agent's reading of the owner's permission.)
 - Anything the owner has said they want to think about, or that has no recommendation, stays open (for example the hierarchy's shape, and the spelling of `*`).
 
 ## Assumed, awaiting confirmation (lower priority)

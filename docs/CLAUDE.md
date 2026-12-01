@@ -3,13 +3,13 @@
 ## Which file is right
 
 - `storage-sync-decisions.md`: Part 1 states what is decided. Part 2 lists what is open. Where a draft (its questions and recommendations included), the audit or a review disagrees with either part, the decision log is right. Part 2's "Order of answering" section says what to ask next.
-- `storage-sync-next.md` is the specification of the design to build. `storage-sync.md` describes the prototype that the code implements today; don't update it with new decisions. No real data syncs through the prototype.
+- `storage-sync-next.md` is the specification of the design to build. It also lists every open question, including new ones that aren't in Part 2, and every agent choice. Its introduction says what hasn't been checked yet. `storage-sync.md` describes the prototype that the code implements today; don't update it with new decisions. No real data syncs through the prototype.
 - `storage-sync-drafts/*-v2.md`, `devices.md` and `types-extensions.md` hold the detailed designs and the full text of the open questions. `spec-audit.md` is a snapshot and is no longer updated.
 
 ## Recording an answer
 
 - Record what the owner said. If your reading differs from their words, or the answer is ambiguous, ask first. Say which parts you worked out from the answer rather than heard from the owner.
-- Put the rule in Part 1 under its topic, and remove the question from Part 2, in the same commit. Never leave a rule only in Part 2. Update `storage-sync-next.md` in the same commit too.
+- Put the rule in Part 1 under its topic, and remove the question from Part 2, in the same commit. Never leave a rule only in Part 2. In the same commit, update `storage-sync-next.md` too: the text, its markers, and its list entry.
 - Search for everything the answer affects: other Part 1 entries, the drafts' spec text, and recommendations that assumed a different answer.
 - In spec text and Part 1, state only the current rule. Put how it changed in the commit message, not in dated notes ("Refined …", "this used to say …"). Keep the reason a design was rejected, and who decided and when.
 - Keep paragraphs short, so that diffs are easy to check. Give new entries descriptive names, not new letter-and-number codes.
