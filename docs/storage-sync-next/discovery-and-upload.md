@@ -62,7 +62,7 @@ Operations are committed locally at once, and only uploads are batched. Uploads 
 
 A cut always ends at the end of a change. `sync_state.cut_seq` records it, and that commit also makes the operations durable before any of them is uploaded (see Local database). While the device is offline, cuts go on being recorded. Before uploading, the engine checks each operation and each group (see Changes and groups, and Writing and applying changes). It uploads only the operations through `cut_seq`. A group that fails its check is never uploaded, so every own change that is announced ends where its parts say. What the engine does with its own operations that it no longer understands, for example after a downgrade, is not specified. [OPEN: own-operations-after-downgrade]
 
-**Segments.** The operations through `cut_seq` are split greedily, starting above `uploaded_seq`, into segments whose plaintext is at most 4 MiB, framing included. [OPEN: segment-cap] [OPEN: integer-and-segment-limits]
+**Segments.** The operations through `cut_seq` are split greedily, starting above `uploaded_seq`, into segments whose plaintext is at most 4 MiB, framing included. [OPEN: segment-cap] [OPEN: segment-target-size]
 
 - An uploaded segment never holds both seq `16·n` and seq `16·n + 1`, so segments line up with compaction's blocks. [AGENT CHOICE: compaction-fan-in]
 - Each segment is cut from `op`, and sealed with the current key, only when it is uploaded. The status that announces the cut is sealed with the same key.
@@ -103,6 +103,8 @@ Besides announcing, a device writes its status:
 - when its name changes;
 - otherwise at most once an hour while its engine runs, if its version vector changed, so that "last synced" and "changes behind" stay fresh;
 - when it retires itself.
+
+A change of the device's full-log state alone doesn't make it write its status. The new state shows at its next write for one of the reasons above. [OPEN: full-log-status-write]
 
 A salt is new at every write, so a write that changes nothing would still change the ETag and make every reader fetch the status again. The engine therefore compares plaintexts, and writes nothing when nothing would change. [OPEN: random-or-deterministic-sealing]
 

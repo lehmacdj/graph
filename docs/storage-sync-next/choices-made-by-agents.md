@@ -13,7 +13,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
   - *Let a deletion only kill versions and leave no row.* A concurrent edit would then win silently, against the decided rule that deleting against an edit is a conflict. So this isn't a real alternative.
 - **Why:** Keeping them needs no rule at all. Every device that has applied the same operations then has the same current versions. The cost is under 100 bytes a row, so 10,000 deleted nodes take under 1 MB (the draft's estimate).
 - **To change it later:** Keeping the rows changes no stored operation, so a later program can still decide to remove them. The method with ordinary operations, above, needs no format change or migration. Version 1 already defines removals that kill data versions, and every device would apply them alike. Dropping rows locally would need a new rule that makes all devices agree first, so it should not be added as a local policy.
-- **Details:** [conflicts (opus), section 10, question 13](../storage-sync-drafts/conflicts-opus.md), [review question 8](../storage-sync-drafts/review-findings-questions.md)
+- **Details:** [conflicts (opus), section 10, question 13](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner), [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion)
 
 ## full-log-setting
 
@@ -21,7 +21,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (b) the same, except that turning it off deletes nothing and a second command, `ge sync forget-history`, deletes the history. That makes deletion separate, but adds another command and a state, off but still holding history, that a status can't show. (c) The setting as an option of `status` or `add`. That needs no new command, but makes the setting harder to find.
 - **Why:** One setting with one command and one switch is the simplest.
 - **To change it later:** Change the command, the app or the handling of the local setting, and migrate the local key if its name changes. Neither operations nor objects change. Turning the setting on again downloads the history the remote still holds. Deleted rows don't come back any other way.
-- **Details:** [operation log question 1](../storage-sync-drafts/oplog-v2.md)
+- **Details:** [operation log question 1](../storage-sync-drafts/oplog-v2.md#1-the-full-log-setting-its-name-its-controls-and-turning-it-off)
 
 ## backup-check
 
@@ -29,7 +29,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) No check, which needs no new command. The documentation tells the owner to run a copy twice, and a hole in it may be found only once the copy is needed. (c) The check, with `--from` reading copies of the remote too. Restores then need no separate copying tool, but need a second input format and another way to read envelopes.
 - **Why:** Copying a remote during compaction can miss operations. Found early, such a hole can still be repaired, but after a loss it may not be. This outweighs having one command fewer. A copy of the remote can already be copied back, so a second input format for restores isn't needed.
 - **To change it later:** Add, remove or extend a command that only reads. No backup, object, operation or local schema changes. Existing backups can be checked by a later version, and `--from` can read copies of the remote later.
-- **Details:** [operation log question 6](../storage-sync-drafts/oplog-v2.md)
+- **Details:** [operation log question 6](../storage-sync-drafts/oplog-v2.md#6-checking-a-backup-and-reading-a-copy-of-the-remote-with---from)
 
 ## rebuild-local-graph
 
@@ -37,7 +37,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A separate `ge log rebuild` command, which separates local recovery from sync but adds another set of commands for recovery. Or no rebuild of local graphs in version 1, which needs less code. Their owner would then need a backup, or would have to sync a graph to repair its tables.
 - **Why:** Local graphs have a complete log by design, so the existing command and replay apply to them. Restarting the command is enough, so nothing has to run in the background. This choice doesn't cover making a new graph from an export, the other half of the question. That half stays open, because it could lose data.
 - **To change it later:** Change where the command is and how the interrupted replay restarts. The log and the tables it produces stay the same, so no migration is needed.
-- **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md)
+- **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md#7-graphs-without-a-remote-rebuilding-and-restoring-a-local-graph)
 
 ## large-change-confirmation
 
@@ -45,7 +45,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A confirmation above a size, for example 256 MiB, with `--yes`. It warns about large changes, but needs a threshold and a way to roll back, ask, and run the command again. Or a hard cap, which limits how much work a device must do for one change but refuses legitimate imports.
 - **Why:** The owner's whole graph is about 24 MB of operations, so no ordinary command on it comes near the proposed size. It isn't worth the extra steps and threshold.
 - **To change it later:** Add a check in the clients. Stored operations and how readers apply groups stay the same.
-- **Details:** [groups question 5](../storage-sync-drafts/groups-v2.md)
+- **Details:** [groups question 5](../storage-sync-drafts/groups-v2.md#5-a-confirmation-before-a-large-change-old-question-7-the-change-size-half)
 
 ## ios-large-groups
 
@@ -53,7 +53,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** The recommendation, which is to apply groups above 16 MiB only in the foreground or in a `BGProcessingTask`. It avoids repeated failures in short sessions, but needs a threshold, checks of the session and a rule for groups that failed before. The threshold is based on a guess, since iOS hasn't been measured.
 - **Why:** Repeating the transaction is already safe. The app in the foreground can apply a group that doesn't fit in a background session. Large groups are rare, so the simpler rule's extra work and battery use are acceptable. Meanwhile, the writing device's later changes wait on this device. Under the recommendation they would also wait for a foreground or processing session.
 - **To change it later:** Add a local rule to schedule large groups once iOS has been measured. Interrupted attempts leave nothing behind, so there is no state to migrate.
-- **Details:** [groups question 6](../storage-sync-drafts/groups-v2.md)
+- **Details:** [groups question 6](../storage-sync-drafts/groups-v2.md#6-large-groups-on-ios-old-question-8)
 
 ## long-write-lock
 
@@ -61,7 +61,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (1) Retrying `BEGIN IMMEDIATE` with no lock file. That is the simplest to build and to maintain. But SQLite's busy handler polls, a writer that waits can't tell a large change from a bug, and the status can't say that a large change is being written. (2) A `sync_state.applying` row with the device and size. It gives details, but covers only the engine's writes and stays after a crash until the engine starts again. (3) For the companions: leaving the WAL at its largest size after a long transaction, letting a group fail partway when the disk fills, and reading through the engine's own connection, which blocks reads while a large change is applied.
 - **Why:** The atomic groups design base (`groups-design-base`), although not confirmed, has large writes announced to the writers that wait for them, which rules out the simplest option. The lock file covers writers of all kinds and has no state that needs repair after a crash. Waiters are woken when the lock is released, so they don't poll. The companions are local and cheap, and each removes a way in which a long transaction would hurt the device.
 - **To change it later:** Change how programs on a device coordinate, and upgrade these programs together. The companions are settings and checks of one device and can change with any release. The lock file holds no data, and nothing else depends on it, so this needs no database migration or format change.
-- **Details:** [groups question 4](../storage-sync-drafts/groups-v2.md)
+- **Details:** [groups question 4](../storage-sync-drafts/groups-v2.md#4-writers-blocked-by-a-long-write-wait-or-fail-old-questions-2-and-9)
 
 ## blocked-writers-wait
 
@@ -69,7 +69,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (1) Failing with a readable message. This never blocks a script, but a person has to try again and a script may stop partway. (2) Waiting for a limited time and then failing. This limits the wait, but needs another limit and can still fail during a legitimate write. (3) Waiting on the database itself, with no lock file (see `long-write-lock`). (4) Showing the device and the size, which needs extra state.
 - **Why:** Large writes end by themselves, and the user can interrupt the wait. A script that must not wait can set its own limit. One message needs no state that can become out of date. Ordinary lock errors still show quickly that a transaction took too long by mistake.
 - **To change it later:** Change the clients. Neither stored data nor the other devices are involved.
-- **Details:** [groups question 4](../storage-sync-drafts/groups-v2.md)
+- **Details:** [groups question 4](../storage-sync-drafts/groups-v2.md#4-writers-blocked-by-a-long-write-wait-or-fail-old-questions-2-and-9)
 
 ## tombstone-pruning
 
@@ -77,7 +77,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** The recommendation, which is to prune them now with the given SQL. The table then holds only those that still matter, but both implementations need this code and its exception for own operations that aren't announced.
 - **Why:** Keeping them is always correct, and it needs no cleanup code. The draft estimates about 11,000 extra rows a year on its reference workload, not measured again here. Devices that start from a snapshot lack covered tombstones under either option, so this choice doesn't affect what version 1 must handle. State comparisons already ignore them.
 - **To change it later:** Add the stated SQL as local cleanup outside maintenance. Programs with and without it can be mixed. Operations, snapshots and the local schema don't change.
-- **Details:** [compaction question 8](../storage-sync-drafts/compaction-v2.md)
+- **Details:** [compaction question 8](../storage-sync-drafts/compaction-v2.md#8-local-tombstone-pruning-in-version-1-old-question-5)
 
 ## blob-size-limit
 
@@ -85,7 +85,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Multipart uploads in version 1, which would accept larger files. They need different requests for each provider, a way to handle and delete unfinished parts, and rules for their ETags.
 - **Why:** One limit is much simpler, and the review says that none of the owner's files are near it. Local graphs need it too, since they can be synced later. The envelope of the largest blob is about 4.06 GiB: 4 GiB of content, 64 MiB of padding and about 1 MiB of chunk tags. This is below R2's limit of 5 GiB for one request, as given in the review. Azure's limit wasn't checked, and has to be before Azure is used.
 - **To change it later:** Add multipart uploads, or chunked data, and raise the writers' limit. With multipart uploads, the finished objects look the same to readers, so no existing blob changes. Chunked data has its own question (see `chunked-data-later`). Lowering the limit for another provider doesn't change existing blobs, but any above its limit can't be uploaded there.
-- **Details:** [review question 14](../storage-sync-drafts/review-findings-questions.md)
+- **Details:** [review question 14](../storage-sync-drafts/review-findings-questions.md#14-blobs-above-the-providers-single-request-limit)
 
 ## snapshot-cadence
 
@@ -93,7 +93,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A weekly build. It's easier to explain, but any week with a change uploads the whole snapshot again (an estimated 1.2 GB a year on the owner's graph), and an import or a union waits up to a week. Either option could add a check right after a graph's first upload. A new device would then rarely apply the whole import as one change, at the cost of one more trigger.
 - **Why:** One ratio limits both the upload cost and what a new device replays. Builds follow growth, so a large import or union makes one due at the next check. The extra check after the first upload saves work only once per graph, so it is left out.
 - **To change it later:** Change the engine's check. Devices can use different schedules, because a snapshot is derived data and readers don't depend on when it was built. No format change or migration.
-- **Details:** [compaction question 3](../storage-sync-drafts/compaction-v2.md)
+- **Details:** [compaction question 3](../storage-sync-drafts/compaction-v2.md#3-snapshot-cadence-old-question-1)
 
 ## snapshot-shape
 
@@ -101,7 +101,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** One object. It needs no manifest, part names or rule for a missing part, but a reader must hold it all in memory (about 24 MB for the owner's graph, more while decoding, and growing) or decode it as a stream, and an interrupted download starts again. Compression with zlib. It would roughly halve the download (6.0 MB became 3.3 MB on the reference graph) but adds a codec to the format and the shared vectors, and it can be combined with either shape.
 - **Why:** One object is the simpler format, but it needs either a lot of memory on iOS or a streaming decoder, which would be the only one in the system. With parts, the decoder that reads whole items is enough, loads fit in short transactions, and a retry reuses the parts already uploaded. Compression only saves download time.
 - **To change it later:** Write the new shape under `snapshots/v2/` and keep reading v1 for a while. Older readers never list v2, and they replay more of the log if v1 snapshots stop being built. A different shape can also take new envelope kind numbers. Snapshots can always be built again from the log, so nothing migrates.
-- **Details:** [compaction question 4](../storage-sync-drafts/compaction-v2.md)
+- **Details:** [compaction question 4](../storage-sync-drafts/compaction-v2.md#4-snapshot-shape-and-compression-old-question-2)
 
 ## compaction-fan-in
 
@@ -109,7 +109,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A fan-in of 64. In the draft's comparison (64 with a 16 MiB cap), it needs about a quarter as many merge uploads (1,573 against 6,785 a year). But it leaves more objects (322 against 145 after a year), and catching up after a week takes about twice as many requests (104 against 54). 64 with a 4 MiB cap was not measured.
 - **Why:** The rules are the same for either number. Compaction exists to make catching up cheap, and 16 does that better. Both fit in the free tier.
 - **To change it later:** Change the number. Compactors with different fan-ins work side by side, because deleting depends on spans and forms, not on levels. Log exports may use the same block boundaries, but readers accept any segment files, and later files can use other boundaries. No format change or migration.
-- **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md), the fan-in only
+- **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the fan-in only
 
 ## join-before-key
 
@@ -117,7 +117,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Creating the store (or switching the graph, with `--merge`) and waiting with `key needed` until the key arrives. The user wouldn't have to retry. But a mistyped graph id, or iCloud Keychain being off, could leave an empty store that never syncs. A merge could leave a graph switched to a remote that it can't read.
 - **Why:** Nothing is left half done, and the command fails with the reason. Only the check is needed.
 - **To change it later:** Change the two commands to wait. Waiting for a key is something engines already do, and nothing about the choice is stored. No format change or migration.
-- **Details:** [encryption question 6](../storage-sync-drafts/encryption-v2.md)
+- **Details:** [encryption question 6](../storage-sync-drafts/encryption-v2.md#6-joining-before-the-key-has-arrived-old-question-5)
 
 ## key-code-prompt
 
@@ -125,7 +125,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** No prompt, only the code in settings. That is one screen and one message less. But the one copy that survives an iCloud Keychain reset depends on the owner finding it, and losing every key loses the content of every blob that no device holds.
 - **Why:** The loss can't be undone, the prompt is shown once, and it can be skipped.
 - **To change it later:** Change the screen or message. The key code format is permanent either way. No format change or migration.
-- **Details:** [encryption question 7](../storage-sync-drafts/encryption-v2.md)
+- **Details:** [encryption question 7](../storage-sync-drafts/encryption-v2.md#7-prompting-to-save-the-key-code-old-question-6)
 
 ## keychain-recheck
 
@@ -141,7 +141,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A "Forget this graph's keys on every device" action. It could clean up the keys of a graph the owner no longer wants. But it would be the one way to lose every key with a click, and it would need warnings. Version 1 has no command that deletes a graph for good, so nothing else needs it.
 - **Why:** Key items cost nothing to keep, and nothing in version 1 needs to delete them.
 - **To change it later:** Add the action. It only deletes Keychain items, so it needs no format change or migration.
-- **Details:** [encryption question 9](../storage-sync-drafts/encryption-v2.md)
+- **Details:** [encryption question 9](../storage-sync-drafts/encryption-v2.md#9-a-forget-this-graphs-keys-on-every-device-action-old-question-7)
 
 ## retire-force-needs-bucket
 
@@ -151,7 +151,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
   - A local-only retirement. That needs no bucket, but other devices would go on seeing the id as live, perhaps for good, and it would hold back trimming and blob collection.
 - **Why:** "Retired" always means that the status says so, on every device, and no new state is needed. `--force` still helps when the upload is blocked or too large but the bucket can be reached. To stop syncing offline, there is `ge sync pause`.
 - **To change it later:** Add the pending state, as a local schema change, and the rule that writes it before a rejoin. Statuses stay the same, so there is no format change or migration of stored data.
-- **Details:** [review question 12](../storage-sync-drafts/review-findings-questions.md)
+- **Details:** [review question 12](../storage-sync-drafts/review-findings-questions.md#12-retire---force-when-the-bucket-cannot-be-reached)
 
 ## full-log-warning-age
 
@@ -159,7 +159,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** No age limit, showing the "last synced" date and letting the owner judge. That is one constant and one message less. But a Mac that died without being retired would stop the warning for good, although the only full history may be gone.
 - **Why:** Nothing brings back lost history that no device, export or copy holds, and this warning is the only guard against losing it. Two lines of logic close the likeliest way to miss it. A device that is only switched off gives a correct, if early, reminder.
 - **To change it later:** Change the constant or remove the condition. It's checked when the warning is shown, from data that is kept anyway. No format change or migration. (The full-log element in the status is a separate open question.)
-- **Details:** [review question 15](../storage-sync-drafts/review-findings-questions.md)
+- **Details:** [review question 15](../storage-sync-drafts/review-findings-questions.md#15-which-full-logs-count-for-the-none-keeps-it-warning)
 
 ## former-device-ids
 
@@ -169,7 +169,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
   - Retire the old id automatically. That would retire the original device whenever a copy takes a new identity, and the original would have to rejoin under yet another id.
 - **Why:** It needs no stored list and no display rule, and it never points the user at a live device's id as though it were this device's old one. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery. It also holds back trimming, which is off in version 1, and blob collection, which isn't built yet.
 - **To change it later:** Add a local list that records ids from then on, and the mark. Ids from before are still recognizable by name and date. This would be a local schema change; stored objects and other devices don't change.
-- **Details:** [review question 16](../storage-sync-drafts/review-findings-questions.md)
+- **Details:** [review question 16](../storage-sync-drafts/review-findings-questions.md#16-ids-a-device-used-to-hold)
 
 ## typing-system-labels
 
@@ -177,7 +177,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** The names in the hierarchy as well, or instead. They would find a system label even without its entry, but with a second lookup rule for the same texts. With both, a removed entry would have no effect.
 - **Why:** The decided rule for a bare text already says "only through an index entry". Every program ensures the entries, keyed by the same texts, so a second rule would add nothing. It is the simplest finished rule.
 - **To change it later:** Change only the lookup in the CLI. The edges store label ids, and the hierarchy and the entries both stay, so nothing stored needs to change.
-- **Details:** [label index, sections 4 and 5](../storage-sync-drafts/label-index-opus.md) and [label types, question 4](../storage-sync-drafts/label-types-v2.md)
+- **Details:** [label index, sections 4](../storage-sync-drafts/label-index-opus.md#4-lookup-and-display) and [5](../storage-sync-drafts/label-index-opus.md#5-decisions-this-changes) and [label types, question 4](../storage-sync-drafts/label-types-v2.md#4-open-questions-for-the-owner)
 
 ## system-node-spelling
 
@@ -185,7 +185,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) Only ids: nothing in the parser, but a 12-character id in every indexing command. (b) Names after `@`: shorter, but a name can be the start of an id or a whole id, so the parser needs a table and an exception. (c) A separate sign for names: no collision, but the same table and another sign.
 - **Why:** It needs one token and no table of names. Names come from the hierarchy's own edges, so the paths follow it if it is reorganized.
 - **To change it later:** Change only the parser and completion. No path is stored, so neither the format nor any graph changes. Saved scripts would need the new spelling.
-- **Details:** [review question 20](../storage-sync-drafts/review-findings-questions.md)
+- **Details:** [review question 20](../storage-sync-drafts/review-findings-questions.md#20-how-ge-names-a-system-node)
 
 ## mg-discarded-types
 
@@ -193,7 +193,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Leave the types of the discarded data behind: the survivor doesn't get a wrong type, but `mg` gets a rule for the type tree, the only one of its kind.
 - **Why:** It has no special case. Readers already show what the content is when it is on the device, and the user can remove a wrong type.
 - **To change it later:** Change only what `mg` writes from then on. These are ordinary edges, so the format stays. Wrong types from earlier merges stay until someone corrects them, as they do now, and need no migration.
-- **Details:** [types and extensions question 7](../storage-sync-drafts/types-extensions.md)
+- **Details:** [types and extensions question 7](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
 ## types-after-data-changes
 
@@ -201,7 +201,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Let `sd p` and `swd p` carry the types: they stay right after those commands, but both commands need a rule for the type tree, and types set by hand move too. Inspect the data after each write: also covers `vi`, but either replaces types set by hand or leaves the old type in place.
 - **Why:** It has no exceptions, and display is right wherever the content is local. A device without the content shows a wrong type until the user corrects it.
 - **To change it later:** Change only what these commands write from then on. The types are ordinary edges and need no format change. Wrong types that are there already need no migration: readers handle them, and the user can correct them.
-- **Details:** [types and extensions question 9](../storage-sync-drafts/types-extensions.md)
+- **Details:** [types and extensions question 9](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
 ## choosing-among-types
 
@@ -209,7 +209,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Store a preferred mark as another edge: every program would make the same choice, but there would be one more thing to set, keep up to date and resolve.
 - **Why:** It stores nothing, and programs can show different kinds of data anyway.
 - **To change it later:** Change only how programs read types. A mark can be added later as ordinary edges. It needs no format change or migration, since a node without a mark uses this rule.
-- **Details:** [types and extensions question 8](../storage-sync-drafts/types-extensions.md)
+- **Details:** [types and extensions question 8](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
 ## type-detection-on-two-platforms
 
@@ -217,7 +217,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A shared table of aliases that both programs use before they store a type: one name for each kind of file, but a table to keep up to date in two programs.
 - **Why:** The app imports nothing, so a table would do nothing yet.
 - **To change it later:** Add the table before the app gets imports. Nothing stored differs until then, so there is no format change or migration. Bring this up again before building imports in the app: after that, stored names may differ.
-- **Details:** [types and extensions question 10](../storage-sync-drafts/types-extensions.md)
+- **Details:** [types and extensions question 10](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
 ## split-without-conflict
 
@@ -225,7 +225,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Remove this use until unmerging is designed. `split` would need two contents, and there would be no way to undo a merge by hand. The owner decided that `split` works here, so only the owner can remove it. Make a new node without copies of the edges: fewer edges to remove, but the user must add those that belong to it.
 - **Why:** The decision says that `split` works without a conflict, as the undo of a merge, but not what it does. This gives it the same meaning as on a conflict, and loses nothing.
 - **To change it later:** Change only what the command writes from then on. Its writes are ordinary adds, so nodes that were already split stay valid, and nothing is migrated.
-- **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md)
+- **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
 
 ## split-and-deletions
 
@@ -233,7 +233,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** If there is only one content, treat `split` as keeping it: no error, but it silently chooses the edit over the deletion. Let the node keep the deletion if it is the oldest or is named: this follows "keeps the oldest version" literally, but empties the node the user is at, and moves its content to another.
 - **Why:** A node for a deletion would be an empty copy. Refusing leaves the choice to the user and loses nothing.
 - **To change it later:** Change only the check in the command. It can be relaxed at any time. Nothing stored depends on it.
-- **Details:** [Opus, section 4.4](../storage-sync-drafts/conflicts-opus.md) and [Fable, section 4.6](../storage-sync-drafts/conflicts-fable.md)
+- **Details:** [Opus, section 4.4](../storage-sync-drafts/conflicts-opus.md#44-split) and [Fable, section 4.6](../storage-sync-drafts/conflicts-fable.md#46-split-pv)
 
 ## version-names
 
@@ -241,7 +241,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Print 8 digits and require at least 4: printed names are less likely to become ambiguous, but they are longer, and there is a minimum to remember. Always print 6: simpler, but it could print a name that can't be typed back.
 - **Why:** The decided examples have 6 digits. Contents are compared only within one node, so a longer name or a minimum isn't needed. A prefix that becomes ambiguous fails and changes nothing.
 - **To change it later:** Change only what `ge` prints and accepts. Names are never stored. Longer names still work, and a minimum could break saved scripts that use shorter ones.
-- **Details:** [Opus, section 3](../storage-sync-drafts/conflicts-opus.md) and [Fable, section 4.1](../storage-sync-drafts/conflicts-fable.md)
+- **Details:** [Opus, section 3](../storage-sync-drafts/conflicts-opus.md#3-what-readers-see) and [Fable, section 4.1](../storage-sync-drafts/conflicts-fable.md#41-referring-to-a-version-pv)
 
 ## version-order
 
@@ -249,7 +249,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Put imported versions first, or last: this treats unknown times alike, but needs the missing mark on their rows. Order by the content's hash if versions have the same time: this needs no seq, but the deletion needs a rule of its own.
 - **Why:** Every device has these fields for every version, snapshots included, so the order is total and the same everywhere.
 - **To change it later:** Change only the sort, and the content that `split` keeps when none is named. The order isn't stored. Nodes that were already split stay as they are.
-- **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md)
+- **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
 
 ## listing-markers
 
@@ -257,7 +257,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Short marks such as `!data` and `!merged`: shorter lines, but users must learn them. A note that lists the ids of the labels: easier to find them, but long for many labels, and the listing already shows the ids.
 - **Why:** They are readable without an explanation. The owner decided that there are markers and notes, but not their text.
 - **To change it later:** Change only the output text. It is not stored. Scripts that read it would need changes.
-- **Details:** [Opus, section 4.5](../storage-sync-drafts/conflicts-opus.md), [Fable, section 4.8](../storage-sync-drafts/conflicts-fable.md), and [Fable on labels, section 1.2](../storage-sync-drafts/labels-fable-v3.md)
+- **Details:** [Opus, section 4.5](../storage-sync-drafts/conflicts-opus.md#45-every-other-command), [Fable, section 4.8](../storage-sync-drafts/conflicts-fable.md#48-ls), and [Fable on labels, section 1.2](../storage-sync-drafts/labels-fable-v3.md#12-one-behaviour-while-the-text-is-unknown)
 
 ## app-conflict-screen
 
@@ -265,4 +265,4 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A list without previews: less to build, but the user must open each version. Another confirmation before each choice: fewer mistakes, but another step for a choice that is already explicit. A screen that lists every conflict: easier to find them, but the owner decided against such a list.
 - **Why:** Both conflict drafts have these rows, actions and badges. This uses the same actions as `ge` and adds no new idea.
 - **To change it later:** Change only the app's screens. The actions write the same changes as `ge`.
-- **Details:** [Opus, section 5](../storage-sync-drafts/conflicts-opus.md) and [Fable, section 5](../storage-sync-drafts/conflicts-fable.md)
+- **Details:** [Opus, section 5](../storage-sync-drafts/conflicts-opus.md#5-the-app) and [Fable, section 5](../storage-sync-drafts/conflicts-fable.md#5-the-app)

@@ -2,7 +2,7 @@
 
 ## Identifiers
 
-**Node id, or NID:** 12 base62 characters (`0`–`9`, `A`–`Z`, `a`–`z`), compared exactly. The origin is `000000000000`. Every node field of an operation (node, source, label, sink) must be a NID **(permanent)**.
+**Node id, or NID:** 12 base62 characters (`0`–`9`, `A`–`Z`, `a`–`z`), compared exactly. [OPEN: nid-normalization] The origin is `000000000000`. Every node field of an operation (node, source, label, sink) must be a NID **(permanent)**.
 
 **System nodes** have fixed ids that programs know, in a table in each implementation. They include:
 
@@ -24,11 +24,11 @@ Labels and system nodes says what each one means. These existing ids stay the sa
 | `file-extensions` | `zsBuPkn5mh8F` |
 | `mime-types` | `927u9Xyky2pC` |
 
-The ids of the other system nodes, including all the system labels, are not assigned yet. They must be assigned once, and be the same in every program. [OPEN: system-node-table]
+The ids of the other system nodes, including all the system labels, are not assigned yet. [OPEN: system-node-ids] They must be assigned once, and be the same in every program.
 
 Every other new node gets a random id, plain label nodes included. No command creates a node with an id that the user chose or that was derived from text.
 
-**Device id (permanent):** 16 random bytes, generated once for each database copy and stored in the database. All programs on one device that open the same database share its device id: on a Mac, the CLI, the sync service and the app. The iOS app has its own.
+**Device id (permanent):** 16 random bytes, generated once for each database copy and stored in the database. [OPEN: operation-encoding] All programs on one device that open the same database share its device id: on a Mac, the CLI, the sync service and the app. The iOS app has its own.
 
 A device id identifies one sequence of operations, so no two databases may ever write under the same device id (see Copies and device identity). This binds local graphs too, since their operations are kept and may be uploaded later.
 
@@ -44,9 +44,9 @@ A graph keeps its id for good. A restore keeps it, a new key is a new key record
 
 ## Integers
 
-Every unsigned integer of format version 1 is below 2^63, so that it fits SQLite's signed 64-bit `INTEGER` exactly **(permanent)**. [OPEN: integer-and-segment-limits] This covers seqs, wall times, sizes, action kinds, action indexes and segment ranges. An operation or segment with a larger value is invalid. [OPEN: integer-and-segment-limits]
+Every unsigned integer of format version 1 is below 2^63, so that it fits SQLite's signed 64-bit `INTEGER` exactly **(permanent)**. [OPEN: integer-range] This covers seqs, wall times, sizes, action kinds, action indexes and segment ranges. [OPEN: integer-range] An operation or segment with a larger value is invalid. [OPEN: integer-range]
 
-The seq is in `1 ..< 2^63` in every format version **(permanent)**. [OPEN: integer-and-segment-limits] An operation whose seq is out of this range has no identity (see Operations: Decoding). [OPEN: integer-and-segment-limits]
+The seq is in `1 ..< 2^63` in every format version **(permanent)**. [OPEN: integer-range] An operation whose seq is out of this range has no identity (see Operations: Decoding). [OPEN: integer-range]
 
 The clock's counter is below 2^32 **(permanent)**.
 
@@ -69,7 +69,7 @@ The clock guarantees that a change that could have seen another has a larger tim
 
 No state of edges, node existence or data depends on the clock. It labels and orders data versions, gives nodes their times, and makes cuts of the history consistent.
 
-**Cuts of the history (permanent).** A cut at a time `T` holds the changes whose timestamp is at or before `T`. It never holds part of a change. [OPEN: change-timestamps] It never holds an effect without its cause, because a change that could have seen another has the larger timestamp. The times that add-node actions carry are information about nodes and don't affect cuts.
+**Cuts of the history (permanent).** A cut at a time `T` holds the changes whose timestamp is at or before `T`. [OPEN: change-timestamps] It never holds part of a change. [OPEN: change-timestamps] It never holds an effect without its cause, because a change that could have seen another has the larger timestamp. The times that add-node actions carry are information about nodes and don't affect cuts.
 
 ## Drift
 

@@ -12,7 +12,7 @@ The user picks a device on the sync page of any device, or runs `ge sync retire 
 2. It writes the status back with only element 7 changed, to `[now, own device]`, with `If-Match` on that ETag and sealed with its own current key. A 412 means that the target, or someone else, has written the status meanwhile, and the engine starts again from step 1. So the retired status carries the last head the target announced.
 3. It records the result in the `device` row (retired, or a readable error with its code) and posts the notification. The client waits for the result, as it waits for a blob, and reports it.
 
-The directory is also written when a device is retired. What it records then, and whether that write comes before or after the status, is not specified. [OPEN: directory-contents]
+The directory is also written when a device is retired. What it records then, and whether that write comes before or after the status, is not specified. [OPEN: directory-retirements]
 
 Every other device learns of the retirement at its next discovery. Nothing else changes for it. It keeps its version vector entry for the retired id. The retired id's segments stay in the bucket as history, and its prefix is listed only while a device has not yet caught up to its head.
 
@@ -60,4 +60,4 @@ A database that takes a new identity leaves its old id's status alone, since ano
 
 `ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again. The device keeps its id, its place in the graph and its keys. Its head stays where it is. Its changes wait in its database, and any segments it has not announced stay invisible. Other devices go on compacting its segments. When it resumes, it catches up like any device that was away.
 
-A paused engine neither uploads, downloads, compacts nor builds snapshots. `ge sync status` and the sync page show "paused since <date>". The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while. How pausing relates to the pause that a recovery uses is under Rebuilding and recovery. [OPEN: restore-requirements]
+A paused engine neither uploads, downloads, compacts nor builds snapshots. `ge sync status` and the sync page show "paused since <date>". The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while. How pausing relates to the pause that a recovery uses is under Rebuilding and recovery. [OPEN: recovery-pause-flag]

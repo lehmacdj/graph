@@ -175,7 +175,11 @@ if not m:
 for path in spec_files + [os.path.join(DOCS, 'CLAUDE.md')]:
     for n, line in lines_outside_code(open(path).read()):
         for s in resolved:
-            if re.search(r'(?<![\w-])%s(?![\w-])' % re.escape(s), line):
+            # Slugs are named in code spans, markers and anchors; a bare
+            # word such as "exports" is ordinary text.
+            e = re.escape(s)
+            if re.search(r'`%s`|#%s\)|\[(OPEN|AGENT CHOICE):[^\]]*(?<![\w-])%s(?![\w-])'
+                         % (e, e, e), line):
                 error('%s:%d: answered question %s is still named'
                       % (rel(path), n, s))
 

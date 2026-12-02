@@ -6,7 +6,7 @@ Each device id has one small object in the bucket, its **status**. The status sa
 
 ## The status object
 
-A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. Its plaintext is a deterministically encoded CBOR array that uses only the types operations use. Elements 0 to 7, with their meanings, are **(permanent)**: [OPEN: status-encoding]
+A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. [OPEN: envelope-and-derivations] Its plaintext is a deterministically encoded CBOR array that uses only the types operations use. [OPEN: status-encoding] Elements 0 to 7, with their meanings, are **(permanent)**: [OPEN: status-encoding]
 
 | Index | Field | Type |
 |---|---|---|
@@ -23,7 +23,7 @@ A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. 
 A reader ignores the elements after those it knows, so a later version may append information that a reader can ignore. [OPEN: status-encoding] If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. [OPEN: status-encoding] If element 0 is not `1`, the status needs an upgrade: the device's operations are not applied, and the engine reports that an upgrade is needed.
 
 - **Head.** The device's operations through its head are **announced**. They exist in its prefix and may be applied. A reader never applies an operation above the head, whatever segments the prefix lists **(permanent)**.
-- **A head never splits a change (permanent).** Every head, and every version vector entry, stands at the end of a change (see Changes and groups). Heads written for other devices do too. A change's end is found by the rules in that chapter, not by reading the last seq that its parts state. When a run of parts stops before that seq, its end is known only once the next operation is there. [OPEN: group-wrong-last]
+- **A head never splits a change (permanent).** Every head, and every version vector entry, stands at the end of a change (see Changes and groups). Heads written for other devices do too. A change's end is found by the rules in that chapter, not by reading the last seq that its parts state. [OPEN: group-wrong-last] When a run of parts stops before that seq, its end is known only once the next operation is there. [OPEN: group-wrong-last]
 - **No writer ever lowers a head (permanent).** A head can still fall when an old copy of the remote is copied back, or when someone with a credential puts an old status back.
 - **Version vector.** This is the device's `version_vector` table at the time of the write: one highest applied seq for each device id. It says exactly which operations the device has, whatever segments they came in. The device's own entry may be above its head, by the operations it has written but not yet announced. Other devices show that difference as changes not yet uploaded. It feeds the device list, retirement decisions, and the conditions for trimming and later blob collection.
 - **Last synced** is not a field. It is the status object's `LastModified`.
@@ -52,10 +52,10 @@ After a status is retired, nothing writes it again, except that a restore or a u
 
 ## The directory
 
-The **directory** is an envelope of kind 6 at `devices/v1/directory` **(permanent)**. It lists device ids, and discovery reads it to find devices without listing. Its plaintext format is not specified. Like a status, it should name the graph id, so that a reader can check it. It is also not specified whether the directory marks an id as retired, or what exactly a retirement changes in it. [OPEN: directory-contents]
+The **directory** is an envelope of kind 6 at `devices/v1/directory` **(permanent)**. [OPEN: envelope-and-derivations] It lists device ids, and discovery reads it to find devices without listing. Its plaintext format is not specified. [OPEN: directory-contents] Like a status, it should name the graph id, so that a reader can check it. [OPEN: directory-contents] It is also not specified whether the directory marks an id as retired, or what exactly a retirement changes in it. [OPEN: directory-retirements]
 
-- It must list every device that writes, and every device id that ever announced operations, retired or not. A new device finds the history of retired devices only through it, and compaction finds the devices to compact in it.
-- A device writes its id into the directory when it joins, before its first status. Its status exists before its first segment **(permanent)**. Restores and unions upload operations first and write the status for them afterwards, which contradicts that rule. [OPEN: status-before-first-segment] A retirement writes the directory too. [OPEN: directory-contents]
+- It must list every device that writes. It also lists every device id that ever announced operations, retired or not. [OPEN: directory-id-removal] A new device finds the history of retired devices only through it, and compaction finds the devices to compact in it.
+- A device writes its id into the directory when it joins, before its first status. Its status exists before its first segment **(permanent)**. [OPEN: status-before-first-segment] Restores and unions upload operations first and write the status for them afterwards, which contradicts that rule. [OPEN: status-before-first-segment] A retirement writes the directory too. [OPEN: directory-retirements]
 - An engine that has reason to distrust or complete the directory lists `devices/v1/` and adds every id it finds that is missing. A joining device, a rebuild from the remote, a restore and the occasional format check always do this. So does an engine that finds the directory missing or junk. The listing costs one request per 1,000 ids. The directory's own name in the listing is not a device id.
 - An engine also adds any id that its own `device` table knows and the directory lacks. It adds its own id, if it is missing, before its next status write. Copying back a backup that is older than a join is the usual cause.
 - A directory that needs a key leaves the ids that the reader already knows in force. A device without a current key writes neither the directory nor a status.
@@ -74,7 +74,7 @@ Rebuilding and recovery gives the steps of a restore and of a union. This sectio
 - **Retirements.** It sets the retirements again that its `device` table records and a status no longer shows.
 - **Heads that are too low.** It may raise any device's head to the point above, retired devices included (their statuses stay retired), and it never lowers one. Raising is safe because a restorer holds another device's operations only if it applied them, and it applied them only if they were announced. An export of a synced graph also holds only announced operations. Without raising, when a restore that was behind wrote a low head, the operations above it would stay unannounced for good, although some devices had applied them.
 - **Program text.** Every status that it writes for another device has the program text (element 6) "restored by <restorer's name> on <date>", until a live device's next write replaces it. The text is for display only. The device may be gone without having been retired, and then the status would look like any live one. At the end, `ge sync restore` lists these statuses, each with the command to retire it. A restore never writes a device as retired just because it might be gone: a live device that found itself retired would stop syncing.
-- **Unknown ids.** An id that its `device` table does not know, from an export, gets a retired status, as a union gives an id that its target lacks. The head is the end of the last whole change uploaded for that id. [OPEN: exports]
+- **Unknown ids.** An id that its `device` table does not know, from an export, gets a retired status, as a union gives an id that its target lacks. [OPEN: export-unknown-ids] The head is the end of the last whole change uploaded for that id. [OPEN: export-unknown-ids]
 
 **A union:**
 

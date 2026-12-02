@@ -22,22 +22,22 @@ A graph has one key at first. It gains one with every rotation [OPEN: rotation-c
 
 From a graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**: [OPEN: envelope-and-derivations]
 
-- its **key id**, `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)`, which names the key in headers, object names, the Keychain and messages, and reveals nothing about it;
-- its **encryption key**, `E = hkdf(K, G, "io.github.lehmacdj.graph v1 object encryption", 32)`.
+- its **key id**, `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)`, which names the key in headers, object names, the Keychain and messages, and reveals nothing about it; [OPEN: envelope-and-derivations]
+- its **encryption key**, `E = hkdf(K, G, "io.github.lehmacdj.graph v1 object encryption", 32)`. [OPEN: envelope-and-derivations]
 
 ## Names
 
 Every graph key has a 32-byte **name key** `N`, which its key record carries. Names are computed with it:
 
-- The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. Segments, snapshot manifests and snapshot parts carry its first 16 bytes in their names. **(permanent)** [OPEN: random-or-deterministic-sealing]
-- The **blob tag** of the blob whose BLAKE3 content hash is `H` is `hmac(N, 2 ‖ H)`. It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** [OPEN: blob-names]
-- The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)** [OPEN: envelope-and-derivations]
+- The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. [OPEN: random-or-deterministic-sealing] Segments, snapshot manifests and snapshot parts carry its first 16 bytes in their names. **(permanent)** [OPEN: random-or-deterministic-sealing]
+- The **blob tag** of the blob whose BLAKE3 content hash is `H` is `hmac(N, 2 ‖ H)`. [OPEN: blob-names] It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** [OPEN: blob-names]
+- The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. [OPEN: envelope-and-derivations] The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)** [OPEN: envelope-and-derivations]
 
 Name keys follow the chain of keys **(permanent)**: [OPEN: blob-names] [OPEN: rotation-confirmation]
 
 - The first key `K₁` of a graph has `N = hkdf(K₁, G, "io.github.lehmacdj.graph v1 object names", 32)`. [OPEN: blob-names] [OPEN: envelope-and-derivations]
 - A key made by a rotation has the name key of the keys it replaces, so names never change at a rotation. [OPEN: blob-names] [OPEN: rotation-confirmation]
-- A key made by a restore has the name key of the restore's current key, if it has one. A restore that holds no key of the graph derives a name key from the new key, as for a first key, because a name key is known only from a key record or from the first key. It holds none when every key is lost, and also when every key record is. [OPEN: blob-names] [OPEN: rotation-confirmation]
+- A key made by a restore has the name key of the restore's current key, if it has one. [OPEN: blob-names] A restore that holds no key of the graph derives a name key from the new key, as for a first key, because a name key is known only from a key record or from the first key. It holds none when every key is lost, and also when every key record is. [OPEN: blob-names] [OPEN: rotation-confirmation]
 
 A device that holds any key of a chain gets that key's name key from its record. Writers use the name key of their current key. A device knows more than one name key only when it holds keys from both sides of a restore that started a new name key. [OPEN: blob-names]
 
@@ -112,7 +112,7 @@ A blob object that opens, but whose content does not hash to `H`, is junk. After
 
 ## Key records
 
-For every key `K` of a graph, the bucket holds a **key record** at `keys/v1/<key id hex>.key`. [OPEN: rotation-confirmation] It is an envelope of kind 3 sealed with `K` itself. Its content is a deterministically encoded CBOR array **(permanent)**: [OPEN: rotation-confirmation]
+For every key `K` of a graph, the bucket holds a **key record** at `keys/v1/<key id hex>.key`. [OPEN: rotation-confirmation] It is an envelope of kind 3 sealed with `K` itself. [OPEN: rotation-confirmation] Its content is a deterministically encoded CBOR array **(permanent)**: [OPEN: rotation-confirmation]
 
 | Index | Field | Type |
 |---|---|---|
@@ -140,7 +140,7 @@ A key that a device holds is a key of this graph exactly when its record is list
 
 ## Supersession records
 
-When a key `K'` replaces a key `K` that the maker of `K'` holds, the bucket holds `keys/v1/<K id hex>.next-<K' id hex>`. It is an envelope of kind 4 sealed with the old key `K`. Its content is the deterministically encoded CBOR array `[1, graph id, K id, K' id]` **(permanent)**. [OPEN: rotation-confirmation] A reader checks it against its name and header as it checks a key record. [OPEN: rotation-confirmation]
+When a key `K'` replaces a key `K` that the maker of `K'` holds, the bucket holds `keys/v1/<K id hex>.next-<K' id hex>`. [OPEN: rotation-confirmation] It is an envelope of kind 4 sealed with the old key `K`. [OPEN: rotation-confirmation] Its content is the deterministically encoded CBOR array `[1, graph id, K id, K' id]` **(permanent)**. [OPEN: rotation-confirmation] A reader checks it against its name and header as it checks a key record. [OPEN: rotation-confirmation]
 
 The record carries no key material. It tells a holder of `K`, authentically, that `K'` has replaced it. Its one reader is a device that holds `K` but not yet `K'`, and so cannot open the record of `K'`. A device that holds `K'` learns the same from the record of `K'`. A supersession record whose new key has no listed key record is ignored. [OPEN: rotation-confirmation]
 
@@ -251,7 +251,7 @@ Two points are not yet verified on a provisioned build. One is that `graph-syncd
 
 The CLI never reads or writes keys. No key is ever written in the clear to `graph.sqlite3`, `config.json`, logs, `sync_state`, a log export or the bucket. Key ids are not secret and may appear anywhere. Keys are not part of the database. A restored or copied database finds them in the Keychain if iCloud Keychain or an encrypted device backup brought them. Otherwise its engine reports `key needed`.
 
-**The key code (permanent: a code that was once shown must stay valid).** A graph key is shown as `gk1-` followed by 55 characters in groups of 5 separated by hyphens. [OPEN: key-code-format] They are the Crockford base32 encoding (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by the first 2 bytes of their SHA-256 hash. [OPEN: key-code-format] The 34 bytes are 272 bits and 55 characters hold 275, so the last character's three low bits are zero.
+**The key code (permanent: a code that was once shown must stay valid).** A graph key is shown as `gk1-` followed by 55 characters in groups of 5 separated by hyphens. [OPEN: key-code-format] They are the Crockford base32 encoding (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by the first 2 bytes of their SHA-256 hash. [OPEN: key-code-format] The 34 bytes are 272 bits and 55 characters hold 275, so the last character's three low bits are zero. [OPEN: key-code-format]
 
 - **Reading a code.** A reader accepts either case, ignores spaces and hyphens, and maps `i` and `l` to `1` and `o` to `0`. It refuses a code with a wrong check or with spare bits that are not zero (`invalid-key-code`). [OPEN: key-code-format]
 - **In version 1** the code is only shown, so that the owner can keep a copy outside iCloud. Entering a code is not built, but the protocol leaves room for it, so that iCloud Keychain never has to be the only way to carry a key.
@@ -278,7 +278,7 @@ If one device loses its key items (a reset Keychain), iCloud Keychain brings the
 
 Every copy may be lost: iCloud Keychain was reset everywhere, and no code was saved. Then a device that keeps the full log restores under a new key. The graph keeps its id and its whole history, and every device picks up the new key through iCloud Keychain. What is lost is the snapshots and the content of every blob that no device holds: the log keeps only blob hashes, and the bucket's copies are sealed with the lost keys. The app's setup screen says so. A saved code would make those objects readable again, once entering codes is built. [OPEN: restore-under-new-key]
 
-If no device keeps the full log, as in a graph synced only by iOS devices with their default setting, only the operations that those devices still hold can be restored. The state in their tables is not enough, because nothing re-adds facts from tables. History, and the facts of devices that are gone, then have gaps. Whether a restore runs at all from an incomplete log is under Rebuilding and recovery. [OPEN: restore-requirements]
+If no device keeps the full log, as in a graph synced only by iOS devices with their default setting, only the operations that those devices still hold can be restored. The state in their tables is not enough, because nothing re-adds facts from tables. History, and the facts of devices that are gone, then have gaps. Whether a restore runs at all from an incomplete log is under Rebuilding and recovery. [OPEN: restore-needs-complete-log]
 
 ## What encryption protects against
 

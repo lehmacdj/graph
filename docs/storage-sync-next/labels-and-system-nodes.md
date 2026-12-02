@@ -89,7 +89,7 @@ System nodes are ordinary nodes with fixed ids. Each program has a table of them
 | the scheme node `https` | not assigned | one per URL scheme the program knows, under `import-urls` |
 | the plain labels of the hierarchy | not assigned | one per text in it |
 
-The ids of the new system nodes are not assigned yet. It is also not specified what the member label's canonical name is, or whether the scheme node's `https` label is one of the hierarchy's plain labels. All programs must use the same ids and texts. [OPEN: system-node-table]
+The ids of the new system nodes are not assigned yet. [OPEN: system-node-ids] It is also not specified what the member label's canonical name is. [OPEN: member-label-name] Nor is it specified whether the scheme node's `https` label is one of the hierarchy's plain labels. [OPEN: https-hierarchy-label] All programs must use the same ids and texts.
 
 A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file graphs keep both for as long as they can be edited.
 
