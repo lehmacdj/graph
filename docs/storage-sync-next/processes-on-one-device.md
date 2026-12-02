@@ -1,0 +1,68 @@
+# Processes on one device
+
+Every program on a device opens the same copy of a graph. On a Mac these are `ge`, the sync service and the Mac Catalyst app.
+
+## The database is the channel
+
+**The database is the only channel between processes.** There are no other message formats, sockets or XPC interfaces. Edits are `op` rows in both modes. Wants, retirement requests and rejoin requests are database state too. Clients can read the engine's progress as state: `uploaded_seq`, blob files, and errors on wants. A client changes the state, commits it and posts the notification. If it needs the result, it watches the database until the state it wants holds.
+
+**Notifications.** The Darwin notification `io.github.lehmacdj.graph.changed` means only "the database changed, look again" and has no data. A process posts it after it commits something that another process may care about.
+
+- On receiving it, a process compares `PRAGMA data_version`, which changes only when another connection commits, and reads again whatever it watches.
+- The notification only saves waiting. Every process reads the database when it starts, so missing one loses nothing.
+- The engine changes the database whenever it changes something that a client may be waiting for, such as an applied operation, a stored blob or a recorded error. This changes `data_version`, which a blob file on its own wouldn't.
+- A client that waits registers for the notification before it commits what it waits on. After it registers, it checks the state once, so it can't miss a notification in between.
+
+`sync.lock` and `long-write.lock` aren't channels either. They are lock files because the kernel releases them if their holder crashes. A row in the database couldn't do that. `sync.lock` only says whether an engine is running. `long-write.lock` is described in Writing and applying changes: Waiting writers. [AGENT CHOICE: long-write-lock]
+
+## One engine per database
+
+The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It syncs the graph and fetches blobs. All the other processes are clients, which read and write the database directly. Two engines would share one device id and race to update `uploaded_seq`, so the lock allows only one.
+
+- Only the service waits to become the engine when another one exits. Any other process that can't take the lock doesn't wait for it, apart from a recovery, which waits a limited time for its local step (see Rebuilding and recovery: Running a recovery).
+- **Is an engine running?** A client tests the lock with `LOCK_SH | LOCK_NB`. The test uses a shared lock so that two clients testing at once don't take each other for an engine. If it gets the lock, no engine is running, and it releases the lock at once. On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many own operations above `uploaded_seq` are pending. This needs no heartbeat, since the kernel keeps the state of the lock.
+- A client that waits for a blob may also wait for a shared lock, to learn when the engine stops. As soon as it has the lock, it releases it. An engine that doesn't wait for the lock retries briefly, because a client may hold it for that instant.
+- **Hand-over time.** A client may get the shared lock before a service that is waiting to take over, even when one is there. After the engine stops, a client therefore waits 1 second for another engine before it decides that none is running.
+
+| Process | Role |
+|---|---|
+| `graph-syncd` on macOS | engine; waits for the lock; reads the credentials and the graph keys, and is the only program on a Mac that reads the credential secret |
+| Nodal on iOS and iPadOS | embedded engine while the app runs; reads the credentials and the graph keys |
+| Nodal on a Mac (Mac Catalyst) | client only, never an engine. It sets the credentials and the service's configuration, and reports if the service isn't running. It makes keys when it enables sync, rotates a key or restores, and may show a key after the device owner authenticates |
+| `ge` | client only; never reads credentials or graph keys. `ge sync` runs `graph-syncd` |
+
+## What the engine reconciles
+
+The engine doesn't answer requests. It makes the database and the remote match the state it wants. When it starts, receives a notification or wakes at one of its own times, it looks for anything that differs and fixes it:
+
+- Every own operation is announced: `uploaded_seq` reaches `next_seq − 1`.
+- Every wanted blob is in `blobs/`.
+- The remote has every own operation that this device holds (see Copies and device identity: When the remote lacks own operations).
+- `op` matches `meta.full_log`, by backfilling or deleting rows.
+- Unfinished work goes on: maintenance, `key_pending`, `history_upload`, and requests to retire a device or to rejoin. This includes `blob_repair`. [OPEN: missing-blob-uploads]
+
+Own operations wait while the device is paused, rotated out, retired or lacks a key. The chapters on those states say what the engine may still do. It doesn't start work that they forbid.
+
+## The macOS service
+
+The service comes only with the app, and there is no standalone installation. `graph-syncd` is an app-like bundle, `graph-syncd.app`. It has its own App ID, `io.github.lehmacdj.graph-syncd`, and its own provisioning profile. It uses Hardened Runtime and no App Sandbox. It needs the profile because the data protection keychain only allows access to the access group it shares with the app if a profile authorizes the group.
+
+- The Mac Catalyst app embeds the bundle at `Contents/Helpers/graph-syncd.app`. It also embeds `Contents/Library/LaunchAgents/io.github.lehmacdj.graph-syncd.plist`, whose label is `io.github.lehmacdj.graph-syncd` and whose `BundleProgram` is `Contents/Helpers/graph-syncd.app/Contents/MacOS/graph-syncd`.
+- When the app starts, it registers the agent with `SMAppService.agent(plistName:)`. macOS asks the user to allow it under Login Items. The Mac app is a Catalyst build because `SMAppService` is available on macOS and Mac Catalyst but not on iOS. The iOS build doesn't include the agent.
+- The app makes the symbolic link `~/Library/Application Support/graph-syncd/program` point to the executable inside its embedded bundle. Turning the service off removes the link if it points into the app. `ge sync` runs that executable, so `ge` can sync only while the app's service is installed (see Commands and configuration).
+
+The user picks a graph's directory in the Mac app once, and the app keeps a security-scoped bookmark. The service is a separate program and doesn't share that bookmark. macOS protects Documents, Desktop, iCloud Drive and some other folders from programs the user hasn't approved. Graphs on a Mac therefore live outside these folders, for example in `~/Graphs`, where `ge`, the service and the app can all reach them.
+
+**Configuration changes.** The service keeps running even if no graphs are configured. Before it first reads its configuration and credentials, it registers for the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. Programs that change either one post this notification after the change. The service combines bursts of notifications. It reads both again and then:
+
+- flushes and stops the engine of an entry that was removed, paused or changed;
+- starts the engine of an entry that is new, changed or no longer paused, which waits for that graph's lock;
+- restarts the engines that need credentials, if those changed.
+
+The service stops on request after it flushes its pending operations. The fields of the configuration and the Keychain item for credentials are in Commands and configuration.
+
+## The iOS app
+
+On iOS, each graph directory is in the app's own Application Support directory, never in iCloud Drive. The embedded engine runs while the app runs.
+
+When the app goes to the background, the engine cuts a segment and finishes uploading it under `beginBackgroundTask`. Later, a `BGAppRefreshTask` uploads anything still pending and looks for remote changes. Each such upload must end with the status write. Without it, the uploaded segments are announced only after a later status write. Applying large groups has no separate rule (see Writing and applying changes: Long transactions). [AGENT CHOICE: ios-large-groups]

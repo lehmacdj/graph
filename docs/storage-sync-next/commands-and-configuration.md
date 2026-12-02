@@ -1,0 +1,200 @@
+# Commands and configuration
+
+## Opening and creating graphs
+
+- A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph. `ge <dir>` opens either.
+- `ge --new --sqlite <dir>` creates an empty local graph, with its graph id and device id, in a missing or empty directory. It writes operations from its first command. `--sqlite` without `--new` is refused.
+- `ge --import-node-files <src.g> <dir>` imports a node-file graph (see Imports, types and migration).
+- `fsck` and `fix` look for damage between node files. That cannot happen in a SQLite graph, and on one they say so.
+
+## How `ge` behaves
+
+**Changes.** Each command is one transaction and one change, in local and synced graphs alike. Each command in a `;` sequence is a change of its own. `at p cmd` makes one change for each target (see Changes and groups). Making sure that the system nodes exist is a change of its own. A command that changes nothing writes no operation.
+
+**Transactions.** No transaction waits for the user, the network, a blob, an editor or a slow reader of the output (see Local database). `ge` prints a command's output after its transaction ends. It fetches URLs, asks questions, and reads, hashes and stores files before the transaction. `vi` reads and writes in separate transactions. If a command is run again because a blob was missing, only the output of the last run is printed.
+
+**Writing.** Before any work, and at the start of its transaction, a command that may write checks that it may write. This includes dry runs and commands that turn out to change nothing. `ge` checks before it reads files, asks a question, fetches a URL or starts an editor. Writes are refused during maintenance (`graph-in-maintenance`), and when the schema is newer than `ge` knows (`newer-database`). In the second case, opening the graph is refused too, even for reading. For writers that wait for a large change, see Writing and applying changes. A command that only reads never waits for a writer. `ls` and `cd` with a URL in their path may import it, so they count as commands that write.
+
+**Reading during maintenance** goes on. `ge` warns once that what it reads may be incomplete, and adds no missing system nodes.
+
+**`--dry-run`** runs each command in a transaction that is rolled back, and prints what it would have changed. It takes no new identity, and `vi` writes nothing.
+
+**`vi`** gives the editor a temporary copy of the data. It stores what the editor saved, even if the editor fails or is interrupted. Removing the file removes the data. If the data can't be stored, for example because maintenance started meanwhile, `ge` keeps the saved file in `unsaved/` in its data directory (`$XDG_DATA_HOME/ge`, by default `~/.local/share/ge`). The error says where it is (`vi-edit-kept`).
+
+**Missing data** is fetched through the sync engine (see Processes on one device). The error codes are `sync-service-not-running`, `sync-service-stopped`, `blob-download-failed` and `blob-download-timeout`. The message also has the blob's hash.
+
+**Warnings when `ge` opens a synced graph:**
+
+- No engine runs, so changes aren't uploaded. The warning says how many are waiting, and names `ge sync status` (`sync-service-not-running`). If the device is retired, it says so instead, and names `ge sync rejoin <dir>`.
+- This device's clock differs from the object storage's by more than half of `maxDrift`. The warning says that other devices will apply this device's changes later by about that much (`clock-offset`).
+- The engine recorded an error (`sync-error`).
+- There are notices, each with `ge sync dismiss <dir>` as the way to dismiss them (`sync-notice`). A notice of an invalid operation also says how many were skipped (`invalid-operations`).
+
+## What `ge` and the app show
+
+- **Times.** Lists show a node's modification time, with a dot if it differs from the creation time: `2025-03-14•`. They don't show both times by default. A node without a known time shows none. How times come about is in Merge semantics. The app can sort by creation time or by modification time, and reads both with the node. Nodes made in the app have times too.
+- **Finding nodes by date** with `%created(…)` and `%modified(…)`, with ranges, in local time and with `Z` for UTC, comes later, as does date parsing. So does the path language in the app, which has no date search.
+- **Node-file graphs** go on reading and writing the date tree while they can be edited.
+- **Labels, stubs, conflicts and types** are shown as the earlier chapters say. The app shows plain labels with the same text as one group.
+- **Data that is not on the device** is shown in the app as available remotely until it arrives.
+
+## `ge sync`
+
+Everything that sets up syncing on a Mac is `ge sync <command>`, or the same action in the app. `ge` runs the `graph-syncd` executable for each command. Its parser defines the commands, and it shares the code that carries them out with the app. Only engines read credentials. The CLI never runs an engine, and never reads a credential or a key.
+
+**Running it.** Before anything else, `ge` replaces itself with the executable, with `ge sync` as `argv[0]`. The working directory, environment, standard streams and exit status are unchanged. The program uses `argv[0]` in its usage and errors, so they say `ge sync`.
+
+`ge` finds the executable in this order:
+
+1. `$GRAPH_SYNCD`, if it is set, for tests and for running a build directly.
+2. The target of the symbolic link `~/Library/Application Support/graph-syncd/program`, which the app maintains (see Processes on one device). `ge` resolves the link first, so that the program runs from inside its bundle.
+
+If it finds none, it fails with one of these errors:
+
+```
+ge sync: the sync service, graph-syncd, isn't installed on this Mac (sync-service-not-found): open the Nodal app and turn the sync service on in a graph's sync settings
+ge sync: the sync service, graph-syncd, isn't at <target>, where <link> leads (sync-service-not-found): open the Nodal app and turn the sync service on in a graph's sync settings
+ge sync: there is no graph-syncd at <path>, which GRAPH_SYNCD names (sync-service-not-found)
+```
+
+A graph directory named `sync` is written `./sync`. Elsewhere on the command line, a bare `sync` is refused (`graph-named-sync`). `ge --help` has the line `ge sync <command> sets up syncing on this Mac; ge sync help lists the commands.`
+
+The service ships only with the app, so `ge` can sync only while the app's service is installed. A single sync from the CLI without the service may come later.
+
+**Commands.** `--endpoint`, `--bucket`, `--prefix` and optionally `--region` together are the **remote options**.
+
+| Command | What it does |
+|---|---|
+| `set-credentials [--access-key-id <id>]` | stores the credentials (below) |
+| `add <dir> [remote options]` | syncs a SQLite graph, switching a local graph to synced |
+| `join <dir> <graph id> [remote options]` | makes a missing or empty directory a new device of that graph (see Rebuilding and recovery) |
+| `join --merge <dir> <graph id> [remote options] [--yes]` | merges the graph at `<dir>`, local or synced, into that graph (see Rebuilding and recovery) |
+| `status [<dir>]` | shows the state of all graphs, or of one (below) |
+| `dismiss <dir>` | dismisses the notices of a graph |
+| `rebuild <dir> [--from-remote]` | rebuilds the tables (see Rebuilding and recovery) |
+| `restore <dir> [--from <export directory>]` | restores the remote (see Rebuilding and recovery) |
+| `retire <dir> [<device>] [--force]` | retires another device, or this one (see Retiring, pausing and rejoining) |
+| `rejoin <dir>` | lets this retired device take a new identity, only on request (see Retiring, pausing and rejoining) |
+| `pause <dir>`, `resume <dir>` | stop and resume syncing, keeping the device's id and membership (see Retiring, pausing and rejoining) |
+| `snapshot <dir>` | builds a snapshot (see Compaction and snapshots) |
+| `rotate-key <dir>` | replaces the graph's key (see Encryption) [OPEN: rotation-confirmation] |
+| `help` | lists the commands |
+
+Local database and Rebuilding and recovery give the commands for the full-log setting and for checking a backup. Blobs gives `ge sync repair-blobs`. [OPEN: missing-blob-uploads] `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
+
+Two commands are `ge` commands, not `ge sync` commands. `ge log export <dir> <export directory>` needs no engine (see Rebuilding and recovery). `ge blob gc` deletes unused blobs (see Blobs). Version-1 writers already follow the rule that it needs.
+
+Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`. Recovery commands wait for the outcome and show progress. Interrupting one stops only the waiting. If no engine runs, the command says that the work finishes when the sync service runs (`sync-service-not-running`).
+
+**`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`. What it does when the remote already holds a graph of this id is in Rebuilding and recovery. [OPEN: add-existing-graph] It refuses these:
+
+- a node-file graph (`not-a-sqlite-graph`). The error names `ge --import-node-files`.
+- a directory that doesn't exist (`no-graph-directory`). The error names `ge --new --sqlite` and `ge sync join`.
+
+It warns about a folder that macOS protects from background programs. On a Mac, graphs belong outside such folders, for example in `~/Graphs` (see Processes on one device).
+
+```
+$ ge sync add ~/Graphs/main --endpoint https://0123abcd.r2.cloudflarestorage.com --bucket graphs --prefix main
+Switched /Users/devin/Graphs/main from local to synced
+No object storage credentials are stored on this Mac yet.
+Access key id: 3c1f…
+Secret access key:
+Stored the credentials for 3c1f… in the Keychain
+Syncing /Users/devin/Graphs/main (graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60) with https://0123abcd.r2.cloudflarestorage.com bucket graphs prefix main
+On another device: ge sync join <dir> 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
+```
+
+**`join`** checks the graph's key records before it changes anything, so a mistyped id doesn't create an empty graph. If there are none, it refuses:
+
+```
+ge sync: graph 5e0c… has nothing at https://… bucket graphs prefix main (graph-not-found): check the id (ge sync status on a device that syncs it shows it)
+```
+
+It refuses a missing key as Encryption says. Remote options are required for a new directory. `--merge` is required if `<dir>` already holds a graph (`merge-needed`), since a merge can't be undone.
+
+**`status`** shows, at the top:
+
+- whether the app's service is installed, and whether launchd has it loaded;
+- `stored for <access key id>`, read from the item's attributes only, or `none (ge sync set-credentials stores them)`, and never the secret;
+- the configuration file.
+
+For each graph, it shows:
+
+- its graph id, whether its engine runs, and its last error;
+- `paused since <date>` for a paused graph, and the retirement and `ge sync rejoin` for a retired one;
+- own operations not yet uploaded, deferred operations by reason, invalid operations, and whether a long write is running;
+- the number of changes of each device that wait for an update, and once after the upgrade, which devices' changes have then been applied;
+- missing operations at a gap (see Discovery and upload);
+- the clock offset;
+- its notices;
+- this device's log, such as `log: full, complete (412,118 changes, 27 MB)`, `log: full, backfilling (31% of 412,118)` or `log: changes in transit only`, and the warning if no device keeps the full history (see Local database);
+- its current key id, how many keys the engine can read with, whether a key is needed, and whether this device has been rotated out (see Encryption);
+- its devices, and how far behind each is (below).
+
+With a `<dir>`, it shows only that graph, even if it isn't configured.
+
+**The device list,** here and on the sync page, has a row for every device in the `device` table, with its label (see Devices and the directory) and "synced" with how long ago. A row says "<n> changes behind", the sum over the local version vector of what the device's vector lacks, or otherwise "up to date". If the device's own entry is above its head, it also says "<n> not yet uploaded". This device comes first. Devices that have long been silent are shown as inactive. Retired devices come last, as "retired <date> from <label>", and the app's page collapses them.
+
+**`retire` and `rejoin`.** `retire` takes another device as a short id, a longer prefix of its hex id, or a name. If several devices match, it refuses and lists them. It refuses this device's own id, and names the form without a device. Retiring another device asks for confirmation on a terminal: the device stops syncing when it next connects, can rejoin as a new device, and keeps its changes made since. Both commands wait for the engine's outcome, and fail with `sync-service-not-running` if no engine runs. The app's sync page has the same actions and confirmations.
+
+## Credentials
+
+The credentials are an access key id and a secret. Each device has its own bucket token, so each can be revoked on its own. The token gives access only. It isn't an encryption key, and nothing is encrypted more than once for it (see Encryption). It must allow deleting objects. All the graphs of a device whose endpoint needs credentials use the same credentials.
+
+They are stored as one generic password item in the data protection keychain:
+
+| Field | Value |
+|---|---|
+| `kSecUseDataProtectionKeychain` | `true` |
+| `kSecAttrAccessGroup` | `YJTZ9H869C.io.github.lehmacdj.graph` |
+| `kSecAttrService` | `io.github.lehmacdj.graph-syncd` |
+| `kSecAttrAccount` | the access key id |
+| `kSecValueData` | the secret, in UTF-8 |
+| `kSecAttrAccessible` | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` |
+
+Nodal, on iOS and as a Mac Catalyst app, and `graph-syncd.app` list the group in `keychain-access-groups`, and their provisioning profiles authorize it. A Mac Catalyst app can use no other keychain, so this group is the only way for them to share the item.
+
+Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Mac. The Mac app writes the item, but reads only its account, to show it. `ge` is not signed, so it can't use this keychain. It runs `graph-syncd set-credentials` instead.
+
+**`set-credentials`,** on a terminal, asks for the access key id, unless it is given, and then for the secret, without showing it. Otherwise `--access-key-id` is required, and the secret is read from standard input. It stores the item, posts the configuration notification, and prints `Stored the credentials for <id> in the Keychain`. Its errors use the `SecBase.h` constants:
+
+- `errSecMissingEntitlement` (-34018): `this graph-syncd isn't signed with the Keychain group that the sync service uses (keychain-group-missing, OSStatus -34018): use the graph-syncd.app that Xcode builds, with its provisioning profile`
+- `errSecInteractionNotAllowed` (-25308) and `errSecNotAvailable` (-25291): `the Keychain of this Mac isn't available (keychain-not-available, OSStatus …): log in at the Mac's screen first`
+- any other status: `can't store the credentials in the Keychain: <SecCopyErrorMessageString> (keychain-error, OSStatus <n>)`
+
+## Sync configuration
+
+`graph-syncd` keeps its configuration in `~/Library/Application Support/graph-syncd/config.json`, outside the graphs. It is a list of graph directories, each with:
+
+- an endpoint URL, a bucket, a region (`auto` for R2), and a prefix (see Object storage);
+- one `paused` flag, with the date since which the graph is paused. `ge sync pause` sets it.
+
+An endpoint may also be a `file:` URL of a local directory that holds buckets. It behaves like object storage, conditional writes included. Tests use it to sync processes on one machine without a network. On iOS, the app keeps its object storage settings in its user defaults.
+
+A recovery's local step sets the same `paused` flag, and clears it afterwards. [OPEN: restore-requirements] A recovery refuses on a paused graph. `ge sync resume` resumes a graph that an unfinished recovery left paused (see Rebuilding and recovery: Running a recovery). [OPEN: restore-requirements]
+
+**Reloading.** Whoever changes the configuration or the credentials then posts the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. The service registers for it before it first reads either, then reads both when it starts and after each notification. It handles a burst of notifications together. It loses nothing if it misses one, because it reads both when it starts. Then it makes its engines match:
+
+- If an entry is gone, paused or changed, it stops its engine, after flushing it.
+- If an entry is new, changed or no longer paused, it starts an engine, which waits for the graph's lock.
+- If the credentials changed, it restarts each engine whose endpoint needs them.
+
+The service keeps running when nothing is configured. No command restarts it through launchd. A program that runs a recovery pauses only that graph, while the others go on syncing.
+
+## Settings in the app
+
+The app has one screen with the sync settings of a graph, on iOS and on the Mac. On the Mac, it carries out its actions with the same code as `ge sync`, through the service's configuration. On iOS, it uses the embedded engine. Its sections are:
+
+- **Graph:** its id and mode, and "Enable sync".
+- **Object storage:** the endpoint, bucket, region and prefix. On a Mac, these are the graph's entry in the service's configuration.
+- **Credentials:** the access key id and the secret. The screen says "Not set: enter the access key id and secret of your bucket", or "Saved on this device for <id>; leave empty to keep them". After they change, iOS restarts its engine, and the Mac posts the configuration notification.
+- **Sync service** (Mac only): whether it is installed and running, with "Turn on" and "Turn off" (see Processes on one device).
+- **Status and notices:** what `ge sync status` shows for the graph. Notices can be dismissed, and a `deleted node kept` notice links to its node.
+- **Devices:** the devices, with their actions to retire, rejoin, pause and resume. On iOS there is also a field for this device's name (see Devices and the directory, and Retiring, pausing and rejoining).
+- **The full-log setting** (see Local database).
+- **Keys:** replacing the graph's key, and showing it after device authentication (see Encryption). [OPEN: rotation-confirmation]
+- **Recovery** (synced graphs): rebuilding, restoring and merging. Each asks for confirmation and says what it does (see Rebuilding and recovery).
+
+The app's large-merge question and the question before a merge switches a device to the full log have the same text as in `ge`.
+
+**Pinning.** The engine's pins can be set only through calls in GraphKit (`pin`, `unpin` and `setPinAll`). Commands for pinning in `ge` and controls for it in the app have not been designed. [OPEN: pinning-commands]

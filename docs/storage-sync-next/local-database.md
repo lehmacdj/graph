@@ -1,0 +1,241 @@
+# Local database
+
+Each device keeps one copy of each graph, as a directory. It can be moved as one thing and given on the command line.
+
+```
+<name>/
+  graph.sqlite3        the database (plus -wal and -shm while open)
+  sync.lock            the engine lock (see Processes on one device)
+  long-write.lock      held during long writes (see Processes on one device)
+  blobs/<aa>/<hash>    content-addressed blobs; <hash> is 64 lowercase hex digits, <aa> its first two
+```
+
+A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph. The database must not live in iCloud Drive or on a network file system, because WAL needs shared memory on a local disk.
+
+## Connections and transactions
+
+- The database is in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`.
+- Every connection sets a busy timeout of 5 seconds and `PRAGMA journal_size_limit = 67108864` (64 MiB). The size limit truncates the WAL after the checkpoint that follows a long transaction, since SQLite otherwise reuses the file without shrinking it. [AGENT CHOICE: long-write-lock]
+- Every write transaction starts with `BEGIN IMMEDIATE`. A transaction that only reads starts with a deferred `BEGIN`. Concurrent writers therefore wait, and none fails while upgrading a read lock.
+- A writer that outwaits the busy timeout behaves as described under Waiting writers (see Writing and applying changes: Waiting writers).
+
+**Every write transaction checks the database first.** After `BEGIN IMMEDIATE`, a writer reads `user_version`, `meta.mode` and `meta.maintenance`. It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress. Checking only on opening isn't enough, because another process may migrate the database or start a rebuild while a client has it open. The writer also reads the device id, the clock and `next_seq` inside the transaction, since another process may have changed them.
+
+A program refuses to open a database whose `user_version` is newer than it knows. Only the program that creates or migrates a database changes its schema.
+
+**No transaction stays open** across user input, network I/O, waiting for a blob, or writing output that may block (such as a pipe whose reader is slow).
+
+- A command collects what it prints and writes it after its transaction ends.
+- It fetches URLs and asks questions before its transaction.
+- A command that needs a blob it doesn't have, or that edits data in an editor, does that before its write transaction. Otherwise it rolls back, fetches or edits, and runs again. It then commits in one short transaction.
+
+A transaction holds the write lock for at most about a second, except for the long transactions listed under Long transactions (see Writing and applying changes: Long transactions).
+
+## Durability
+
+With `synchronous = NORMAL`, a committed transaction can roll back after a power loss or a kernel panic. That is harmless for an operation that no other holder has. It is fatal for an operation that was uploaded: the device would reuse its seq for a different operation, and devices that had the first one would skip the second.
+
+- The engine records each cut (`cut_seq`) in a transaction committed with `synchronous = FULL` and `fullfsync = 1`. On Apple platforms, plain `fsync` doesn't reach stable storage. This commit makes itself and every earlier commit durable before any operation of the cut is uploaded.
+- The same barrier comes before any other upload of own operations, uploads of history included.
+- `uploaded_seq` means **announced**. It is recorded only after the status write that announces the cut (see Discovery and upload). On a device that doesn't keep the full log, the same transaction deletes the announced operations from `op`. A device that keeps the full log deletes nothing.
+- An export makes every operation it writes durable before it writes the first file. [OPEN: durable-before-handing-on]
+- A file copy of a graph directory has no such barrier (see Copies and device identity: Copies of a local graph).
+
+## Schema
+
+This is schema version 1 (`PRAGMA user_version = 1`). Local tables are not permanent, but both implementations use the same ones, because several programs open one database.
+
+```sql
+CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
+-- graph_id (blob), device_id (blob),
+-- mode ('local' | 'synced': whether an engine syncs the graph; every
+--   write produces operations in both modes),
+-- hlc_wall, hlc_counter, next_seq (integers),
+-- maintenance (NULL | 'rebuilding' | 'migrating' | 'new-identity'),
+-- copy_marker (blob; see Copies and device identity),
+-- pin_all (INTEGER 0/1: keep every blob downloaded for offline use; a
+--   setting of this device, which clients write),
+-- full_log (INTEGER 0/1: this device keeps the full log; a setting of
+--   this device, which clients write; a local graph keeps every
+--   operation whatever it says)
+
+CREATE TABLE op (                   -- the log (see The log)
+  device BLOB NOT NULL, seq INTEGER NOT NULL,
+  hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
+  bytes BLOB NOT NULL,              -- as written or received, or a more
+                                    --   reduced form (see Operations)
+  grp_first INTEGER, grp_last INTEGER,  -- the group marker; NULL when
+                                        --   there is none
+  PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
+
+CREATE TABLE version_vector (
+  device BLOB PRIMARY KEY, seq INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+
+CREATE TABLE edge (                 -- live add-edge tags; s, l and o are
+                                    --   node ids
+  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  s TEXT NOT NULL, l TEXT NOT NULL, o TEXT NOT NULL,
+  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+CREATE INDEX edge_slo ON edge (s, l, o);
+CREATE INDEX edge_los ON edge (l, o, s);
+CREATE INDEX edge_ols ON edge (o, l, s);
+
+CREATE TABLE node (                 -- live add-node tags
+  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  n TEXT NOT NULL,
+  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+CREATE INDEX node_n ON node (n);
+
+CREATE TABLE node_time (            -- cached node times
+  n TEXT PRIMARY KEY,
+  created_wall INTEGER, created_counter INTEGER,    -- NULL when unknown
+  modified_wall INTEGER, modified_counter INTEGER   -- NULL when unknown
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE tombstone (            -- killed edge, node and data tags
+  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+
+CREATE TABLE data (                 -- current data versions (live
+                                    --   set-data tags)
+  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  n TEXT NOT NULL,
+  hash BLOB,                        -- NULL: the version is a deletion
+  size INTEGER,                     -- NULL exactly when hash is
+  inline BLOB,                      -- the content when it came inline
+  hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
+                                    -- of the operation
+  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+CREATE INDEX data_n ON data (n, hash);
+CREATE INDEX data_hash ON data (hash);
+
+CREATE TABLE deferred (             -- received but not yet applicable
+  device BLOB NOT NULL, seq INTEGER NOT NULL, bytes BLOB NOT NULL,
+  reason TEXT NOT NULL,             -- see Writing and applying changes
+  hlc_wall INTEGER, hlc_counter INTEGER,  -- these four are NULL unless
+  grp_first INTEGER, grp_last INTEGER,    --   this is a valid version-1
+                                          --   operation; grp_* also when
+                                          --   it has no marker
+  PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
+
+CREATE TABLE device (               -- what the bucket says about each device
+  device BLOB PRIMARY KEY,
+  name TEXT, program TEXT,          -- from its status (NULL until one was
+                                    --   read)
+  head INTEGER NOT NULL,            -- its announced seq
+  vector BLOB,                      -- its version vector, as encoded in
+                                    --   its status
+  seen_ms INTEGER,                  -- LastModified of its status
+  etag TEXT,                        -- of the status these columns came from
+  retired_ms INTEGER, retired_by BLOB,  -- NULL while not retired
+  full_log INTEGER,                 -- whether it keeps the full log, from
+                                    --   its status; NULL when unknown
+  retire_requested_ms INTEGER,      -- a client asked to retire it (the
+                                    --   engine clears it)
+  retire_error TEXT                 -- why the last request failed,
+                                    --   readable with the code
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE blob_want (
+  hash BLOB PRIMARY KEY,
+  wanted_at INTEGER NOT NULL,       -- ms since the Unix epoch
+  pinned INTEGER NOT NULL,          -- why the row exists, as bits: 1 pinned
+                                    --   singly, 2 by the rule "all", 4 a
+                                    --   client is waiting for it, until
+                                    --   stored; at least one bit is set
+  present_at INTEGER,               -- ms; set when a pinned blob is stored
+  error TEXT,                       -- last failure, readable with the code
+  attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+
+CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
+```
+
+Notes on the tables:
+
+- **Edges and nodes.** `edge` and `node` hold live tags. The set of triples is `SELECT DISTINCT s, l, o FROM edge`. The indexes serve a node's outgoing edges, the edges with a label (its uses, or those to one sink), and a node's incoming edges. Whether a node exists also depends on whether it is the label of a live edge and on its data versions (see Merge semantics: Node existence).
+- **Data.** `data` has one row per current version, keyed by its tag. Reading a node's versions is one probe of `data_n`. `data_hash` finds nodes by content, including labels by the hash of their text. A deletion that is a node's only current version keeps its row. [AGENT CHOICE: lone-deletion-versions] If set-data gets an origin field, `data` gains columns for it. [OPEN: origin-field]
+- **Node times.** The tables cache each node's creation and modification times, so that listings need no history. `node_time` is the shape assumed here. [OPEN: node-times-table] Its values use the shape of the add-node time field, `(wall, counter)`. [OPEN: add-node-time-shape] It keeps a row for every node that an applied action touched, whether or not the node still exists. [OPEN: deleted-node-times]
+- **Clock columns of `op`.** They are `NOT NULL`, but a device that keeps the full log also keeps operations with no timestamp that it can read. Which values those rows get is not settled. [OPEN: op-clock-columns]
+- **Group columns.** `grp_first` and `grp_last` hold the marker `[first, last]` in both `op` and `deferred`. [OPEN: group-marker] Every row that is inserted fills them, backfilled rows included. They are NULL for an invalid operation, so nobody can take it for a valid part. Together with the clock columns, they let the engine judge whether a change is complete and within `maxDrift` without decoding every held part. Replays and exports find change boundaries from them, by the rules in Changes and groups. `grp_last` is only the last seq that the marker states. It is the end of a valid group, but an invalid group can end before it. [OPEN: group-wrong-last]
+- **Devices.** The engine owns every column of `device` except the two request columns. It fills the table at each discovery, including its own row. `full_log` holds the value in the status. [OPEN: status-full-log-element] A client writes `retire_requested_ms`. The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table. [OPEN: names-not-in-operations]
+
+Engine caches are not part of the schema. Examples are the retry schedules, how far compaction has got in each prefix, downloaded snapshot parts and the scratch database for snapshots. Losing one costs only work. The scratch database uses this schema too (see Compaction and snapshots).
+
+### Sync state
+
+`sync_state` belongs to the engine. Clients only read it, apart from these writes:
+
+- deleting `notices`, when the user dismisses them;
+- setting `rejoin_requested`;
+- the resets that taking a new identity makes, when a client takes one.
+
+A recovery's local step also writes `sync_state`, but it runs as the engine does.
+
+| Key | Value |
+|---|---|
+| `uploaded_seq` | INTEGER: the last announced seq of the own device; 0 when nothing is |
+| `cut_seq` | INTEGER: the last seq of the recorded cut; 0 when there is none |
+| `uploaded_key` | TEXT: the object name of the segment that the engine uploaded and that ends at `uploaded_seq`, recorded together with it. It names the device id of its time, so after a new identity it matches no name of the new id |
+| `last_error` | TEXT: readable, with the raw code |
+| `clock_offset_ms` | INTEGER: this clock minus object storage's |
+| `invalid_ops` | INTEGER: a count of invalid operations |
+| `notices` | TEXT: see below |
+| `status_etag` | TEXT: the ETag of the own status as last written or read, so that a restarted engine can write without fetching it |
+| `rejoin_requested` | INTEGER 1: a client asked a retired device to rejoin |
+| `rebuild_source` | TEXT: `log`, `snapshot` or `remote` (see Rebuilding and recovery) |
+| `history_upload` | TEXT: `restore`, `restore <export directory>` or `union`, while the engine uploads a restore's or a union's operations. The recovery's local step writes it, and the engine clears it when the upload ends |
+| `key_pending` | TEXT: the key id, in hex, of a key whose records the engine must write before it uploads anything else (see Encryption) |
+| `blob_repair` | Set while the engine must upload the blobs that it holds and the remote lacks (see Blobs: Blobs the remote lacks). [OPEN: missing-blob-uploads] |
+
+The engine also remembers the id of the key it last wrote with. Its key name is not assigned. [OPEN: newest-key-record-gone]
+
+**Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
+
+- The kinds are `data lost before upload`, `upgrade needed`, `invalid operation`, `invalid segment`, `invalid device status`, `upload blocked`, `copy diverged`, `remote repaired`, `retired`, `key needed`, `invalid key record` and `remote lost its keys`. Other chapters describe further notices without naming their kinds.
+- `deleted node kept` is a kind too, unless it becomes a query over the state (see Data conflicts in use). [OPEN: deletion-leaves-a-mark]
+- Whether a database that takes a new identity because it is a copy tells the user, and with which kind, is not settled. [OPEN: new-identity-notice]
+- The engine adds each notice once and keeps the latest 50.
+- It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.
+
+## The log
+
+A graph is its set of operations, and the operation log is its definitive copy. Each device materializes the operations it has applied into the other tables, for reading. Those tables are a function of the operations and can be rebuilt from them. The log is definitive for metadata only. It names each blob by hash and size and carries inline content, but the contents of blobs are not part of it.
+
+Every graph keeps a log, and local graphs do too. The `op` table is this device's copy of it, and there are no log files. A fact is stored twice locally: as a row of the tables, which are indexed for queries, and in its operation in `op`, which is indexed only by `(device, seq)`. No query of the current state reads `op`. The log is stored unencrypted, like the tables.
+
+What `op` holds depends on the mode and on a setting of the device:
+
+- **A device that keeps the full log** keeps every operation it writes and every operation it applies, from every device. It keeps each in its most reduced form, invalid operations included, and deletes none. An invalid operation keeps its bytes, because the log keeps bytes and not interpretations.
+- **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, and operations of other device ids that a switch to synced or a merge still has to upload. Received operations that can't apply yet are in `deferred`, not in `op`. They include the parts of an incomplete change and changes that wait for an upgrade.
+- **A local graph keeps every operation**, whatever the setting, because its log has no other copy.
+
+Replacing a stored operation with a more reduced form, and taking a new identity, are the only cases in which a device stores an operation with other bytes than it first had.
+
+### The full-log setting
+
+Each device chooses whether it keeps the full log. A database is created with the setting on when `ge`, `graph-syncd` or the Mac app creates it on macOS, and with it off on iOS.
+
+The setting is `meta.full_log`. The command is `ge sync full-log <dir> on|off`, and the sync page has a switch, "Keep the full history on this device". [AGENT CHOICE: full-log-setting] The engine acts on a change of the setting:
+
+- **Turned on**, the device backfills (see Compaction and snapshots: Backfill). Its log is **complete** once `op` holds every operation that its version vector covers. Until then, it counts as not keeping the full log for restores, unions and rebuilds. Before it turns on, the client states the size of the download ("downloads about 180 MB of history"). [AGENT CHOICE: full-log-setting]
+- **Turned off**, the engine deletes every row that a device without the full log doesn't keep. It does so outside maintenance. Later writes reuse the space, but the file shrinks only when it is vacuumed. Turning it off asks for confirmation first, with a warning if this is the last complete full log. [AGENT CHOICE: full-log-setting] [OPEN: full-log-off-deletes]
+- Turning it off is refused while `sync_state.history_upload` is set, since a restore or a union is reading the log.
+
+Each device's status says whether the device keeps the full log and whether that log is complete (see Devices and the directory). `ge sync status` and the sync page show this for every device, beside its "last synced" date, so that a full log on a device that has long been silent doesn't look safe. They warn when no device keeps a complete full log: "no device keeps the full history of this graph; if the remote is lost, its history and the changes of devices that are gone cannot be restored". Devices and the directory says which full logs count. When this device has the last complete full log, the confirmation of `ge sync retire` gives the same warning.
+
+## Modes
+
+`meta.mode` says whether an engine syncs the graph (`synced`) or not (`local`). It belongs to the database, not to a command-line flag, so that every program agrees on it.
+
+Every write produces operations in both modes (see Writing and applying changes). In synced mode, the writer also posts the change notification, and clients may want blobs.
+
+**Switching a local graph to synced** sets `mode` and makes the graph's first key (see Encryption). It commits in one short transaction, and the upload is background work.
+
+1. The engine writes the key record, its entry in the directory and its status, in that order.
+2. It then uploads the log from seq 1, as uploads of history (see Discovery and upload).
+
+- Nothing is rewritten: no tag changes, `next_seq` continues, and every fact keeps the operation that created it.
+- The log may hold operations of other device ids. For example, the copy of a local graph holds the original's operations as shared history. The engine uploads these too, and writes statuses for their ids, as a union into an empty remote does (see Rebuilding and recovery: Merging graphs).
+- What `ge sync add` does when the remote already holds a graph of this id is not settled. In particular, nothing says what an original can do when its copy synced first. [OPEN: add-existing-graph]
+
+Importing node files makes a new local graph. The whole import is the first change of its log (see Imports, types and migration). Nothing else re-adds a graph's worth of facts.

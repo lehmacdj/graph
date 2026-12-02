@@ -1,0 +1,163 @@
+# Rebuilding and recovery
+
+## Rebuilding
+
+A rebuild recomputes the materialized tables from a log after a bug has damaged them. After an upgrade, it is enough to retry `deferred`. The user starts a rebuild with `ge sync rebuild <dir>` or from the Recovery section of the app. It uses one of three sources:
+
+| Source | `rebuild_source` | When |
+|---|---|---|
+| the device's own `op` rows | `log` | its full log is complete |
+| a snapshot, then the operations above it | `snapshot` | otherwise |
+| the remote's segments alone, with no snapshot | `remote` | any device, with `ge sync rebuild <dir> --from-remote` |
+
+The local step chooses the source and records it in `sync_state.rebuild_source`, in the same transaction that sets `maintenance`. This has to happen at the start. Completeness is judged against the version vector, which a rebuild empties, so an engine that starts in the middle of a rebuild couldn't work it out. An engine that starts and finds `maintenance = 'rebuilding'` begins again from the recorded source. A new device is created with `snapshot`.
+
+**Replaying the own log** downloads nothing and needs no key.
+
+1. In one transaction, set `maintenance = 'rebuilding'`, and empty the materialized tables (`edge`, `node`, `node_time`, `tombstone` and `data`) and the version vector. Keep `op` and `deferred`. Operations that wait in `deferred` aren't in `op`, so nothing else has them.
+2. Apply every `op` row by the rules of Applying a change, in any order that keeps each device's seq order, and each change whole. An invalid group ends where its parts end. [OPEN: group-wrong-last] A group gets a transaction of its own. Changes of one operation share transactions of about a second. There is no clock-drift check, since every row was applied here before.
+3. Retry `deferred` and clear `maintenance`.
+
+It doesn't start from a snapshot, because one built by the code being fixed could bring the damage back. Whether a replay counts invalid operations again in `invalid_ops` is not settled. [OPEN: invalid-count-after-replay]
+
+**Starting from a snapshot** follows the steps in Compaction and snapshots. The load empties the tables, the version vector and `deferred`, whose operations will be downloaded again, and keeps `op`. After the last rows, on a device that doesn't keep the full log, it deletes the `op` rows that the snapshot covers. Then the engine downloads and applies the segments above the snapshot through the heads, its own device's included. It applies its own operations that aren't announced yet from `op`, and clears `maintenance`. **`--from-remote`** does the same without a snapshot. A rebuild from either source, snapshot or remote, also lists `devices/v1/` to complete the directory (see Devices and the directory).
+
+Only these two sources need the network.
+
+**While `maintenance` is set:**
+
+- Clients refuse to write ("the graph is being rebuilt from the remote; try again shortly").
+- Readers go on and say that the graph is incomplete. `ge` doesn't create missing system nodes.
+- Clients can't want blobs, since that is a write.
+- The engine writes no status and doesn't compact.
+
+If an engine can't finish maintenance, because it is offline or a step fails, it retries with the same backoff as for downloads. While another program migrates the database (`maintenance = 'migrating'`), the engine waits for the change notification instead of retrying.
+
+**On a local graph,** `ge sync rebuild <dir>` replays the log, and `graph-syncd` runs the replay without leaving an engine behind. No engine resumes such a replay, so an interrupted one is finished by running the command again, which begins again from step 1. The graph's own unfinished replay doesn't count as other maintenance. This needs the app's service to be installed, as every `ge sync` command does. [AGENT CHOICE: rebuild-local-graph]
+
+## New devices and backfill
+
+`ge sync join <dir> <graph id>`, or the app, creates a new device in a directory that is missing or empty. If the directory already holds a graph, the command needs `--merge`, since a merge can't be undone (`merge-needed`). Before it changes anything, the command checks the remote and the keys (see Encryption). Those checks include `graph-not-found` and the case where the key hasn't arrived yet.
+
+The new database is an empty synced store with the graph's id, `maintenance = 'rebuilding'`, `rebuild_source = 'snapshot'`, and the platform's default for `full_log`. Its first sync is therefore a rebuild from a snapshot. A joining device lists `devices/v1/` to complete the directory.
+
+A new device that keeps the full log also loads a snapshot first, so that it is usable quickly. Then it downloads the history below the snapshot in the background and stores it in `op` without applying it (see Compaction and snapshots: Backfill). If there is no snapshot, the device applies every segment, and its log is complete once it has caught up.
+
+Backfill may store parts of one group in different batches, because it applies nothing. Until a log is complete, its device doesn't use it to rebuild, restore or merge. So none of these ever reads only part of a change. Backfill never holds up uploads, wants or discovery.
+
+Snapshots hold state, never operations. Devices that keep the full log and devices that don't use the same ones.
+
+## Restoring a remote
+
+A remote can lose objects. A provider can fail, a bug or a stolen credential can delete them, or an old backup can be copied over newer objects. Each engine repairs its own operations by itself (see Copies and device identity). Any other repair is a **restore**, which runs only when the user asks for it.
+
+Nothing re-adds facts from the tables. If no device, export or copy of the remote holds some of the history, it is lost. The warning that no device keeps the full log exists to prevent that.
+
+**`ge sync restore <dir>`**, or "Restore the remote" in the Recovery section, uploads to the graph's remote every operation that this device's log holds and the remote lacks. It keeps the graph id. A new key becomes a new key record under the same id.
+
+It needs a complete log, or `--from`. Otherwise it refuses and names the devices whose statuses say that they hold a complete one. A partial log would write heads that are too low. [OPEN: restore-requirements]
+
+1. **Find the keys.** It finds every key that can open the remote's objects, including unrecorded items (see Encryption). It doesn't make or record any yet.
+2. **Compare.** At every seq that the log and the remote both hold, it compares their operations by the same-operation rule. This downloads the remote's segments wherever the two overlap. At the first difference, it refuses before it uploads or writes anything. It names the device id and the seq, and the ways out: restore from another device, or rebuild this one from the remote first. It can't compare segments sealed with keys that it doesn't hold, so if every key is lost, it compares nothing. Keeping the remote's side and reporting `copy diverged` can be added later without a format change.
+3. **Choose the key to seal with.** It uses a key it found, or records or makes one, as Encryption says. [OPEN: restore-under-new-key]
+4. **Upload.** For every device id in the log, in seq order, it uploads each operation that no valid listed segment holds, as uploads of history, in its most reduced form. For each device, it uploads through the end of a change before it writes that device's status. If the remote already has the same operation, the restore uploads its own form only if it is more reduced. [OPEN: trimmed-is-more-reduced]
+5. **Upload missing blobs.** Uploads of history include the blobs they refer to (see Blobs). A restore also starts the repair of other blobs that the remote lacks. [OPEN: missing-blob-uploads]
+6. **Write the directory and the statuses.** It lists `devices/v1/` and writes the directory entries and statuses that are lost or behind what its `device` table and log know. That includes retirements it knows of and heads that are too low. A head it writes or raises stands at the end of the last whole change that it holds without a gap. A restore raises a retired device's head too, and the status stays retired. It never lowers a head. Every status it writes for another device has the program text "restored by <restorer's name> on <date>". Devices and the directory covers what statuses contain.
+7. **Report.** For each device, it reports what it uploaded and which ranges are still missing from both the remote and the log. It lists the statuses it wrote for other devices, with the command to retire each one.
+
+A new status is written only after its directory entry. Readers wait behind a range that is still missing until another restore fills it, and they report it meanwhile. If no log holds the range, nothing ever fills it.
+
+Raising a head is safe because a restorer holds another device's operations only if it applied them, and it applied them only if they were announced. Operations in the bucket that the restorer itself doesn't hold don't count. They may belong to an interrupted cut, or may have been renumbered by a retired device that has rejoined.
+
+Several devices may restore at once. They upload the same operations, so their segments may overlap without harm, and their status writes are conditional. Other devices need to do nothing. They handle a restored status at their next start or status write, and repair their own operations that are still missing.
+
+**From a log export,** `ge sync restore <dir> --from <export directory>` uses the export as a source in addition to the database:
+
+- It checks each segment file as a reader checks a segment, except for the envelope. The file's graph id must be the graph's. Operations are sealed when they are uploaded.
+- For each `(device, seq)`, the remote's operation stands if there is one, otherwise the database's, otherwise the export's. If the database and the export hold the same operation in two forms, it uploads the more reduced one. [OPEN: trimmed-is-more-reduced]
+- If any two of the three hold different operations at one seq, it refuses, as above.
+- It writes no operations into the database. Afterwards, the engine downloads what the database lacks by ordinary discovery.
+- Heads count what the database and the export hold together. The end of an export is a safe head (see Log exports).
+- If this device's `device` table doesn't know an id, the restore writes a retired status for it, with its head at the end of the last whole change uploaded for it. The export has neither its name nor whether it was retired, and no reader would apply its operations without a status. If that device is still alive, it can rejoin. [OPEN: exports] It may have announced more than the export holds. [OPEN: retired-head-mismatch]
+
+**From a copy of the remote,** the owner copies the objects back into the prefix, with a tool that copies them unchanged and doesn't mirror deletions (`rclone copy`, not `rclone sync`). This needs the keys that the copy was sealed with. Devices then repair their own operations that are missing. A restore from a device with a complete full log fills in the rest and repairs statuses that have fallen behind. Snapshots in the copy are used only if they pass their checks. Running the copy twice when making a backup picks up merged segments that replaced others while it ran.
+
+**Moving a graph** to another bucket or provider uses the same steps:
+
+1. The owner pauses every other device (`ge sync pause`), or leaves it unused, until its entry has been changed.
+2. On one device, the owner changes the object storage settings of the graph's configuration entry and restores into the empty remote. The graph id stays the same.
+3. The owner changes each other device's entry in the same way and resumes that device. Its own-remote check finds its operations in the new remote, or uploads them again.
+
+Until its entry changes, a device that isn't paused goes on syncing the old remote. If it keeps the full log, it uploads to the new remote whatever it announced to the old one meanwhile. A device that keeps only operations in transit can't. No log can provide these changes to the new remote, so it goes on under a new device id.
+
+What happens to the bookkeeping recorded for the old remote when an entry's remote changes is not settled. This includes the own status's ETag and the heads and ETags in `device`. A head that is too high for the new remote could let the device apply operations that aren't announced there. [OPEN: remote-change-bookkeeping]
+
+**Accepted loss.** Suppose every device of a graph keeps only operations in transit, and there is no export or copy of the remote. If the remote is lost, the history and the changes of devices that are gone are lost, even if every device still has those facts in its tables.
+
+## Merging graphs
+
+**`ge sync join --merge <dir> <graph id>`**, or the Recovery section of the app, merges the graph at `<dir>` (the source) into the target graph. The source may be local, or synced with another remote. A merge makes a **union** of the two logs. It uploads the source's operations under their original device ids, and the source database becomes a device of the target. Nothing is re-added or reissued, and no facts are compared. Different data for one node is an ordinary conflict.
+
+1. **Check.** Any refusal comes before anything changes or is uploaded.
+   - The target and its keys pass the same checks as for a new device. No other maintenance may be in progress.
+   - A source that already syncs the target's remote is refused. It is already a device of that graph.
+   - A source whose own device id the target knows is refused. Support for this can be added later.
+   - What to do when the source's own id is already retired in its old remote is not settled. A merge would write a live status under that id. [OPEN: merge-retired-source]
+   - The source's log must be complete. A local graph's always is. A synced source that doesn't keep the full log first turns the setting on, after the prompt "merging needs this device's full history of <graph>; it keeps it from now on and downloads about <size> first; proceed (y/n): ". End of input counts as no. `--yes` skips the prompt, and the app shows the same text in an alert. The merge then waits for the backfill, which needs the keys of the source's remote. The setting stays on afterwards. If the log can't be completed, the merge is refused with a readable error that keeps the code.
+   - Once the source's log is complete, the merge compares it with the target by the same-operation rule, at every seq that both hold. At the first difference, it refuses and names the device id and the seq. This also downloads the target's segments where the two overlap.
+2. **Local step.** One short transaction with `maintenance = 'new-identity'` records the target's graph id in `meta` and sets `mode = 'synced'` and `history_upload = 'union'`. It sets `uploaded_seq` to 0 and clears `uploaded_key`, because the target has announced nothing for this device. If they were kept, the engine would report a loss that never happened. The transaction then clears `maintenance`. This step also changes the configuration entry to the target's remote. What to do after a crash between the database and the configuration change is not settled. [OPEN: merge-configuration-crash]
+3. **Upload the log.** For every device id in the source's log, the engine uploads the operations that the target lacks, as uploads of history, sealed with the target's current key. Blobs that they refer to and that it holds come first. For an id that the target knows, this includes operations above the target's head for that id. The source has applied them, so without them it would differ from every other device for good. It uploads its own operations as history through the last one it held at the local step. Then it writes its directory entry and its own status, and uploads as usual. This order, like the next step's, contradicts the rule that a device's status exists before its first segment. [OPEN: status-before-first-segment]
+4. **Write the statuses.** If the target has no status for an id, the engine adds its directory entry and writes a retired status. The head is the end of the last whole change that it uploaded for that id. If the target has a status for an id, live or retired, the engine leaves its state as it is. If it uploaded operations above that status's head, it raises the head to the end of the last whole change that it uploaded. A union never retires a live device.
+
+After that, the device syncs the target as any device does, and downloads the operations of the target's other devices. Both the source and the target's devices apply the other side's operations by the ordinary rules, so an import in the other graph's history is one long transaction. Where both sides held the same operation, nothing is dropped, so the source doesn't replay its log.
+
+- The merged graph has the facts and the history of both graphs. Operations keep their own clocks and import flags, so node times are kept too.
+- Plain labels with the same text become twins, which can be folded with `mg`. Deduplicating them during a merge is left for after version 1, and so is a smarter merge of copies that diverged long ago.
+- The newest snapshot covers none of the added ids, so the size rule makes a new snapshot due (see Compaction and snapshots).
+- What a synced source does in its old remote before the merge is not settled: upload its pending changes there, retire there, or neither. Retiring its own id there and then writing a live status under the same id in the target breaks a rule: a device that has read its own status as retired never does that. Doing nothing leaves its unannounced changes out of the old graph. [OPEN: merge-leaves-old-remote]
+
+### Resuming uploads of history
+
+`history_upload` lets an engine resume an interrupted restore or union. It doesn't hold everything that a resumed union needs: the last own seq at the local step, and which operations the union uploaded above a known head. Suppose the engine crashes after it uploads such operations but before it raises the head. It then finds them already in the target and can't tell that it must raise the head. The sources also don't say how a switch to synced resumes uploading another device's operations. [OPEN: resuming-history-upload]
+
+## Log exports
+
+A **log export** is a directory of plaintext segment files. It is a backup of the log, and reading it needs no key. Exports hold no blobs, since the log is definitive for metadata only. The owner keeps the exports and copies of the remote, and knows where each one is.
+
+`ge log export <dir> <export directory>` writes an export or updates one. `ge` does this itself, without an engine, in one read transaction. `ge sync restore <dir> --from <export directory>` reads one.
+
+```
+<export directory>/<graph id hex>/ops/v1/<device hex>/<seq end>-<seq start>-<hash prefix>.seg
+```
+
+- A file holds a segment's plaintext (see Object storage): `[1, graph id, device, seq start, seq end, [op bytes …]]`, deterministically encoded, with each operation in its most reduced form. `<seq end>` and `<seq start>` are padded as in segment names. `<hash prefix>` is the first 16 bytes of the BLAKE3 hash of the file's content, as 32 hex digits.
+- Files are cut at the same block boundaries as uploads of history. Each is written to a temporary file, flushed, and renamed into place, as blob files are. After that it never changes. If a file of the same name already exists, it is left as it is, since a name holds only one content.
+- A later export adds files for new operations. When a larger block is complete, the export writes its file first, and then deletes the smaller files that it covers. A backup tool that copies new files therefore copies each operation only a few times.
+- A range that is already exported isn't written again just because its operations have since been reduced. If a reader finds one seq in two files, it uses the more reduced form. [OPEN: trimmed-is-more-reduced]
+- An export writes every operation in `op`, except that on a synced graph it stops at `uploaded_seq` for the device's own id. Otherwise, a new identity could renumber operations after they were exported, and restoring both would apply the same changes twice. So an export of a synced graph holds only announced operations, and its end is a safe head. A local graph exports everything, because nothing in it is renumbered.
+- A device whose log isn't complete refuses to export unless the command has `--partial`. [OPEN: exports]
+- An export holds segment files only: no device names, retirements or heads. [OPEN: exports]
+- The operations of a local graph must be durable before the first file is written. The export needs a durable commit that covers everything its read transaction sees. A commit made before that transaction starts isn't enough if another process can write in between. [OPEN: durable-before-handing-on]
+
+`ge sync verify-backup <dir> <backup>` checks an export or a copy of the remote against the heads of the devices' statuses, and reports each missing range of seqs for each device. It checks a copy of the remote only if it has the copy's keys, and it changes nothing. `--from` reads exports but not copies of the remote, which are copied back with the tool that made them. [AGENT CHOICE: backup-check]
+
+**Into a new directory.** When there is no database at `<dir>`, `ge sync restore <dir> --from <export directory>` makes a local graph. It has the export's graph id and a new device id. Its log is the export, and the command replays it. After a total loss, `ge sync add` can then sync this graph, publishing every other id as retired. [OPEN: export-into-new-directory] This still needs rules for exports with gaps, and for changes that are too far ahead of the clock or wait for an upgrade, since a local graph has no engine to retry them. It also needs a rule for devices that are still alive and had announced more than the export holds. [OPEN: export-into-new-directory]
+
+## Running a recovery
+
+Rebuilding, restoring and merging change what an engine works on: its tables, what its remote holds, or its graph id and remote. So a program that runs one of these holds the graph's engine lock during the local step, as an engine would. Then an engine finishes the work, as it finishes any interrupted maintenance.
+
+The commands on a Mac are `ge sync rebuild <dir> [--from-remote]`, `ge sync restore <dir> [--from <export directory>]` and `ge sync join --merge <dir> <graph id>`. On iOS and the Mac, the Recovery section of a graph's sync settings offers the same recoveries. Rotating a key also runs this way (see Encryption). The procedure is:
+
+1. **Check.** No other maintenance may be in progress (`graph-in-maintenance`). The remote must be listable with the stored credentials, except for a rebuild from the device's own log, which needs no network. A recovery refuses on a paused graph and says to resume it first. [OPEN: restore-requirements]
+2. **Let go of the graph.** On a Mac, the program running the recovery sets `paused` on the graph's configuration entry, saves it, and posts the configuration notification. `graph-syncd` then flushes and stops that graph's engine, while other graphs go on syncing. The iOS app stops its embedded engine.
+3. **Take the engine lock** exclusively, waiting up to 60 seconds and showing "Waiting for the sync service to stop syncing <dir>…". After a timeout, it resumes the graph as in step 5 and fails with `sync-service-busy`.
+4. **Run the local step.** If it makes a key, it stores the Keychain item first, and then records `key_pending` in its transaction (see Encryption).
+5. **Resume.** On a Mac, clear `paused`, save, post the notification, and only then release the lock. The service is already waiting for it. On iOS, release the lock, reopen the graph's session (its graph id may have changed), and start its engine.
+6. **Wait for the outcome,** with progress, by watching the database as a client waits for a blob. A rebuild waits until `maintenance` is clear, a restore until its uploads end, and a merge until the source's log has been uploaded. A recovery that made a key also waits until `key_pending` is gone. If no engine holds the lock after the hand-over time, the program says that the work finishes when the sync service runs (`sync-service-not-running`). It stops waiting, with exit status 0. Interrupting the program stops only its wait.
+
+The local step refuses if other maintenance is in progress, even if the first check passed. A rebuild holds back writes until it ends. A restore changes no tables, and a merge changes the database only in its short local step. Clients can go on writing during their uploads, and an engine resumes an interrupted upload from `history_upload`. [OPEN: restore-requirements]
+
+A recovery and `ge sync pause` use the same `paused` flag. If a recovery stops before it resumes the graph, the entry stays paused. `ge sync resume <dir>` then clears the flag, and the engine finishes the work if the local step was committed. [OPEN: restore-requirements]
+
+On a local graph, a rebuild needs no configuration entry or remote (see Rebuilding). [AGENT CHOICE: rebuild-local-graph]

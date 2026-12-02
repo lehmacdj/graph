@@ -1,0 +1,111 @@
+# Copies and device identity
+
+No two databases may ever write under the same device id. Restoring a backup (iOS backs up Application Support, Time Machine backs up a Mac), moving to a new phone, or copying a graph directory makes a second database with the same id. If both wrote, the same `(device, seq)` would name different operations, every other device would keep whichever it saw first, and the devices would differ for good. So a database checks whether it is a copy, and takes a fresh device id before it writes.
+
+## Copy marker
+
+`meta.copy_marker` is a 24-byte blob: a 16-byte machine identifier (zeros if it can't be read), then the inode number of `graph.sqlite3` as an 8-byte big-endian unsigned integer.
+
+- **On macOS**, the machine identifier is `gethostuuid()`. The Mac Catalyst build of the app uses it too, so every program on a Mac computes the same marker.
+- **On iOS**, it is the value of a Keychain item of 16 random bytes, with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. The item is created on first use, and backups and migration don't carry it. If the Keychain can't be read (before the first unlock), opening the database fails. Otherwise, the device would take a new identity for nothing.
+
+Creating a database records its marker. When a process opens the database, it compares the marker with the current values before its first write. A mismatch means that the database was copied, restored or moved, so it takes a new identity. Moving it to another volume is a false alarm whose usual cost is only a new device id (see Copies made before the first announcement). Moving it within a volume keeps its id.
+
+While `maintenance` is set, the check waits until it is clear. Otherwise, a copy made during a rebuild would get a version vector entry that skips operations that the rebuild has yet to download.
+
+The marker misses a copy that keeps both the machine and the inode, such as a whole-disk restore on the same Mac or a VM clone. The check against the remote (see The own-remote check) catches some of these. It can't tell a crash from a copy that shares operations that weren't announced when the copy was made, if the other copy uploaded exactly those operations. Both then take the segment for their own upload. The marker is the defence against that. The first conditional status write also detects such a copy, but only after it has uploaded.
+
+## Taking a new identity
+
+A device takes a new identity:
+
+- when its copy marker shows a copy, or the own-remote check finds one;
+- when it no longer holds its own operations that the remote lost (see When the remote lacks own operations);
+- when the user rejoins a retired device (see Retiring, pausing and rejoining), which follows the same rules.
+
+It takes one in a single transaction with `maintenance = 'new-identity'`:
+
+1. **Generate** a fresh device id, and record the current copy marker.
+2. **Renumber**, in a synced graph, the own operations in `op` above `uploaded_seq`, which this copy hasn't announced. Number them by position, in seq order, as seq 1, 2, … under the new id. Their old seqs need not be contiguous or start at `uploaded_seq + 1`.
+   - Rewrite the group marker of each part to its group's new first and last seq, so that no change is split between the two ids. [OPEN: group-marker]
+   - Rewrite every reference to a tag or a data version that one of these operations created, and no other reference. Other tags of the old id belong to operations that other devices may have. References occur in the renumbered operations' own encodings (removal lists and replaces lists) and in `edge`, `node`, `data` and `tombstone`.
+   - Keep the timestamps. Re-encoding is allowed here, since no other device has seen these bytes.
+   - Set the new id's version vector entry to the number of renumbered operations, and let `next_seq` follow it.
+3. **Set the old id's version vector entry** to `uploaded_seq`, so that the engine downloads what another copy announced above it. `uploaded_seq` stands at the end of a change, as heads do.
+4. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, since they counted the old id's operations.
+5. **Clear** `maintenance`.
+
+The new id has no status yet. Its directory entry and status come before its first segment, and its first status write uses `If-None-Match: *`, whatever `status_etag` was recorded for the old id. Except where a rule below says otherwise, the old id's status is left alone, since the other copy may be its rightful writer. Graph keys aren't part of the database. A copied or restored database finds them in the Keychain if iCloud Keychain or an encrypted backup brought them there. Otherwise, its engine reports `key needed` (see Encryption).
+
+Renumbering is safe only if no other device has seen the old operations. Two cases break this, and what to do about them is not settled:
+
+- A merge resets `uploaded_seq` to 0, although the source's old remote already announced some of its own operations. If the source takes a new identity before its first announcement in the target, it renumbers these too. Other devices' removals and replaces lists that name the old tags don't reach the renumbered ones, so the devices come to differ. [OPEN: renumbering-announced-operations]
+- A retired head can differ from the device's `uploaded_seq`. If the response to its last status write was lost, the head is higher, and announced operations would be renumbered. If a restore wrote the status, the head may be lower, and the operations in between reach nobody unless a later restore holds them. [OPEN: retired-head-mismatch]
+
+### Copies of a local graph
+
+A local graph renumbers nothing. The copy keeps the old id's operations as shared history and sets the old id's version vector entry to the last seq it holds. It writes new operations under the new id from seq 1. Groups stay as they are. The copy keeps the graph id, as every copy does.
+
+The two databases are then branches of one graph with a shared history. If they are put together later (see Rebuilding and recovery: Merging graphs), the shared operations are one set, and later edits on each side are concurrent.
+
+A power loss can break this. It can roll back the original's newest operations after the copy was made, and the original then writes different ones under the same seqs. A file copy can't prevent that. A later merge or restore then meets two operations under one `(device, seq)` and refuses.
+
+### Copies made before the first announcement
+
+After a local graph switches to synced, `uploaded_seq` stays 0 until its first announcement. A copy or a moved database that is detected in that time renumbers the whole log under its new id. If the other copy announces the log too, every fact gets two tags, and the history is stored twice for good. Removing a fact on the other copy after the two separated kills only one of its tags, so the fact comes back. [OPEN: copy-before-first-announcement]
+
+## The own-remote check
+
+Each time the engine starts, it checks its own id in the remote before its first discovery and its first upload, whether or not anything is pending. First it finds its keys (see Encryption). Discovery and upload wait until the check has succeeded once.
+
+The engine fetches its own status and lists its own segments ending at or above `uploaded_seq`. A device that keeps the full log also lists its whole own prefix, one request per 1,000 names, to find operations lost below `uploaded_seq`. That is policy. The check compares opened segments with `op`, by the same-operation rule, at every seq that both hold. A device that doesn't keep the full log no longer holds its announced operations, so missing them says nothing about a copy.
+
+**The segment at `uploaded_seq`.** The segment named by `sync_state.uploaded_key` ends at `uploaded_seq` and is this engine's own upload, since a name holds only one plaintext. It isn't fetched, so a normal start fetches no segment. [OPEN: random-or-deterministic-sealing] Any other segment ending at `uploaded_seq` is fetched and checked, since junk can have such a name. If compaction has merged the uploaded segment away, the engine fetches the listed segments that end at or above `uploaded_seq` and judges by the operations they hold. If the head is `uploaded_seq`, as it usually is, one of them ends exactly there. After a crash between the status write and the recording of `uploaded_seq`, the head is higher and a merged block may have absorbed that segment.
+
+**Above `uploaded_seq`:**
+
+- **Segments with exactly the local operations.** The engine crashed between an upload and recording it. These operations are confirmed. The engine raises its head only to the end of the last change that the confirmed operations hold whole (see Writing and applying changes: Receiving). It writes the status first and records `uploaded_seq` second. Segments above that point hold the start of a change whose upload was cut short. The engine uploads the cut again from `uploaded_seq`. Because the cut is recorded and is split greedily from `uploaded_seq`, the retry normally uses the same names. [OPEN: random-or-deterministic-sealing] If it splits differently, for example because the program is newer, the segments overlap, which is harmless. [OPEN: group-marker]
+- **Segments with a different operation, or with operations that this database doesn't have above `uploaded_seq`.** The database is a copy that the marker missed. The engine takes a new identity before it downloads or uploads anything.
+- **A segment that opens but has a plaintext of an unknown format version.** A newer program wrote it while holding this id, so the engine takes a new identity. That is right for a copy, such as a whole-disk restore or a VM clone running an older program than the one that had synced. The other cause is a crash followed by a downgrade. That costs only a new id and the unrecorded operations arriving under both ids, where they add and remove the same facts. Waiting for an upgrade would hold back every edit of the device. After a downgrade, the operations to renumber may be ones that this program doesn't know. [OPEN: own-operations-after-downgrade]
+- **A segment that needs a key:** its key's record is listed, but this device doesn't hold the key. Another database wrote it under this id, with a key that this database has never used. The engine takes a new identity.
+
+**Junk.** Any other object that fails the checks on segments can't be one of this device's uploads. The engine skips it and adds an `invalid segment` notice. It looks for a copy, and for lost operations, in the valid segments alone, so junk can't hide a loss. An object that fails as junk is fetched a second time, after the check's backoff, and counts as junk only if that fetch fails too (see Object storage). Without that bound, an object that can never pass would keep the check from ever succeeding. An envelope of an unknown version is junk too, since that byte isn't authenticated.
+
+**The status.** If the own status is retired, the device is retired (see Retiring, pausing and rejoining). If its head is above `uploaded_seq`, the engine handles it as it handles a refused status write.
+
+**When it runs again.** Apart from the start, the engine runs the check in two cases:
+
+- **A refused status write (412).** If the status there isn't retired and its head is above `uploaded_seq`, either this engine wrote it and the response was lost, or a copy wrote it. The check tells which, and takes a new identity only for a copy. If the head is at or below `uploaded_seq`, the engine first checks for lost own operations, as described in the next section. Then it writes its status again. All the cases are in Discovery and upload (see Discovery and upload: When a status write is refused). [OPEN: lost-operations-trigger]
+- **An own status that changed, found in discovery.** If it isn't retired, the engine handles it as it handles a refused status write. If that runs the check, a copy takes its new identity before that discovery applies anything. If a segment fails as junk on its first fetch, the discovery fails before it applies anything. Discovery never lists or applies segments of the device's own id outside a rebuild.
+
+## When the remote lacks own operations
+
+The remote has lost own operations in either of these cases:
+
+- no valid segment of this device ends at or above `uploaded_seq`, when `uploaded_seq` is above 0;
+- the device's listing of its own prefix finds seqs at or below `uploaded_seq` that no segment holds.
+
+A remote of another graph never gets this far, because its key records and segments fail the checks of the graph id and the keys. If the remote has lost its key records, the engine has no usable key and uploads nothing. It reports `remote lost its keys` (see Encryption), and only a restore makes a new key. [OPEN: newest-key-record-gone]
+
+Before it writes a status, the engine checks whether it still holds every missing own operation.
+
+**If it holds them all**, it repairs the remote:
+
+1. It uploads them again as uploads of history. First it uploads the blobs that they refer to, that it holds and that the remote lacks. It uploads whole changes.
+2. It adds its directory entry if it is missing. Then it writes its status, or creates it if it is missing, with the head at `uploaded_seq`.
+3. It adds a `remote repaired` notice: "the remote had lost 312 of this device's changes (seqs 1,201 to 1,512); they were uploaded again from this device".
+
+A complete full log holds every own operation, so a device with one can always repair its own prefix.
+
+**If it no longer holds them all**, the device goes on under a new id. This is normally a device that doesn't keep the full log. A head over operations that no log holds would leave new devices waiting at the gap for good, and they would never see its later edits.
+
+1. It writes no status for the old id, so it announces nothing that the remote lacks.
+2. It takes a new identity.
+3. It retires the old id at the head its status shows, if it has a status. How this still happens after a crash between steps 2 and 3 is not settled. [OPEN: old-id-retirement-after-crash]
+4. It adds a notice: "the remote lost 301 of this device's changes (seqs 600 to 900), which this device no longer holds; run `ge sync restore` on a device that keeps the full history".
+
+The lost operations come back only if a restore uploads them from a log that holds them. The restore also raises the old id's head, and the id stays retired.
+
+A device that doesn't keep the full log checks only the end of its history, so it doesn't notice a loss in the middle. Such a loss is rare, and is accepted. A device that waits at any lost range reports it: "50 changes of iPhone (seqs 851 to 900) are missing from the remote; a restore from a device or backup that holds them brings them back". Discovery and upload says how it knows this. A head is never moved back over a gap. Otherwise, the missing seqs would be reused, and devices that applied the old operations would skip the new ones. Filling a gap with empty operations can be added later without a format change.
+
+The engine never uploads another device's operations on its own. It does so only as part of something the user asks for: a restore, a merge, or a switch to synced whose log includes shared history.

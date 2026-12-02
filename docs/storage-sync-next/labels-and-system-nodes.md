@@ -1,0 +1,209 @@
+# Labels and system nodes
+
+Every edge label is a node (see Data model). This chapter says what kinds of label nodes there are, how a program finds, shows and creates them, and which system nodes every graph has. None of it is in the operation format: kinds, names and index entries are ordinary nodes, edges and data.
+
+**Notation.** In this document, `@tags`, `@labels`, `@plain-labels`, `@import-urls`, `@mime-types` and `@file-extensions` stand for the system node of that name. They are not `ge` syntax (see Naming system nodes in `ge`). `P` is a plain label node, `S` a semantic label node, `L` any label node and `N` any node. Ids are shortened in examples.
+
+## Kinds of labels
+
+The kind and texts of a label are worked out from the current state at every read. Nothing records them on an edge, so nothing needs repair when an operation or a text arrives late, or when a text is edited.
+
+- **Plain labels** are the default. Each edge can be renamed on its own. Plain labels with the same text count as one label.
+- **Semantic labels** are shared by many edges and are renamed together. What makes a node a semantic label is being used as a label without being a plain label or a system label. Any node may label an edge, even one without a name.
+- **System labels** have fixed ids that programs know.
+
+Label nodes are ordinary nodes. They may have edges and data of their own, be walked to, and be linked to. For example, a plain label may carry a disambiguation that points to semantic labels it might mean. A node also exists by being the label of a live edge (see Merge semantics).
+
+## Plain labels
+
+A node `P` is a plain label exactly when the edge `(plain-labels, P, P)` is live. This is its **membership edge**, written `plain-labels -P-> P`. An edge `plain-labels -P-> R` with `R ≠ P` makes nothing a plain label.
+
+- The text of a plain label is its node's data. `ls @plain-labels` lists each plain label by its own text, and `@plain-labels/foo` is the ordinary path that finds the plain labels with the text `foo`.
+- The membership edge is not a use of the label. An unused plain label labels only its own membership edge, and listings of a label's uses leave that edge out.
+- Writes under `@plain-labels` by path are refused, as other writes into system nodes are (`plain-labels-by-path`).
+- Unused plain labels, such as a typing mistake whose edge was renamed, are kept.
+
+**Same-text plain labels count as one label.** They are called **twins**. They arise when two devices first use a text at the same time, while a text has not arrived, or from a union. Twins have the same data hash, and they are matched by it, without needing their content.
+
+- A query for the text matches edges labelled by any of them, and a listing shows one label.
+- A command that takes away an edge takes away every edge with the same source and sink whose label is a twin. It lists every live tag of each. A path that names one twin by its id acts only on that one.
+- A writer uses the one with the smallest node id, in code point order.
+- They are never merged automatically. `mg` folds them by hand (see Commands that rearrange facts: `mg` on labels). There is no separate command for it. Folding them automatically can be added later without a format change.
+
+**The plain label for a text.** A writer that needs a plain label for a text does the following:
+
+1. It converts the text to NFC (see Merge semantics). A text that contains U+0000 is refused (`label-with-nul`).
+2. It finds the plain labels with the text's hash. If there are any, it uses the one with the smallest id. If the text is one of the hierarchy's texts, it uses the hierarchy's own plain label instead (see The hierarchy). [OPEN: hierarchy-label-edits]
+3. If there is none, it creates a node with a random id. In the same change it writes the membership edge and a set-data with the text.
+
+The membership edge and the text are written only for a new node: they only make sure that the plain label exists. No id is derived from a text. A plain label is created only when the command is certain to write its edge, so a refused or ambiguous construction creates nothing.
+
+**Editing a text.** `rn`, `mv` and similar commands never change a plain label's text. They move the edge to another plain label. But a user may edit the data of a plain label node with `vi`, which changes the text of every edge that uses that node. It does not change its twins. Every index entry keyed by the node follows its new text. Concurrent edits are an ordinary data conflict, and until it is resolved the label is found by either text.
+
+## Semantic labels
+
+A semantic label is primarily its node id, not its name. Several semantic labels may share a name, such as "author", with different meanings. The meaning comes from the programs that know the label, or from a description attached to it.
+
+- **Names** are nodes: `S -name-> N`, where `name` is the system label and `N`'s data is the text. A name is never a plain label node. That would not be enough for names in several languages, and it would tie the name to whatever else is attached to the plain label.
+- A label may have several names. The one shown is the first known name in code point order. This leaves room for languages later (`N -language-> …`). Multilingual labels are not part of version 1.
+- Renaming a label means editing the data of its name node. Every edge that uses the label then shows the new name. Concurrent renames are a data conflict on the name node.
+- **Names are only for display.** A name never makes a text find its node. Only an index entry does (see The label index). Finding nodes by name is what tags are for.
+- Nothing stops a user from creating a second semantic label with an existing name.
+- Semantic labels are made by hand with ordinary commands: create a node, give it a name node, index it if it should be found by typing, and use it. There is no `label new`, `label rename` or `label promote`.
+- An edge adopts a semantic label through `rn`, like any other rename, for example `rn x/author author@S`. Use `at … rn` for several edges. A command that adopts a plain label as a semantic one may come later.
+- If a user adds a name before the label's first name has arrived, the label has two names.
+
+## The label index
+
+The system node `labels` holds **index entries**. An entry `labels -K-> L` says that typing the text of the plain label `K` finds the label `L`. `K` is the entry's **key**.
+
+- The index holds only semantic and system labels. Plain labels have no entries, since they are found by their own text. `ls @labels` is therefore a short list of the labels that can be typed by a text of their own.
+- A reader counts an entry only when its key is a plain label whose data it knows (the hash is enough) and its sink is not a plain label. Keys that are twins count as one key.
+- An index entry is not a use of its key. Listings of a label's uses leave it out.
+- If the sink is a stub, readers resolve it to its survivor with the rules for stub ids. They refuse at cycles and forks. The stub still counts as reappeared (see Commands that rearrange facts: Stubs).
+- Any node may be indexed. It becomes a semantic label the first time it is used as a label.
+
+**Writing entries.** Indexing needs no new command. `mk @labels/author/@S` indexes `S` under `author`, and `rm @labels/author/@S` removes the entry, from every twin of the key. Adding an entry is an explicit add.
+
+A construction step out of `labels` resolves a bare text only to the plain label for that text, never to an indexed label. This is needed because an entry must be keyed by a plain label, and once `S` is indexed, a bare `author` would mean `S` itself. Any other write under `labels` is refused with a readable error: an entry whose key is not a plain label (`index-key-not-plain`), or whose sink is a plain label (`index-plain-sink`).
+
+Concurrent changes to the index need no rules of their own. Indexing a label while another device un-indexes it leaves it indexed. If two devices index two labels under one text, a construction with that text is refused as ambiguous until the user removes an entry or merges the labels. An entry whose key was deleted concurrently has no effect.
+
+## System nodes
+
+System nodes are ordinary nodes with fixed ids. Each program has a table of them, which it needs in order to create them.
+
+| System node | Id | Purpose |
+|---|---|---|
+| origin | `000000000000` | the graph's first node |
+| `system-nodes` | `0daCJjMrQel8` | the root of the hierarchy |
+| `tags` | `pbYxBO6fzBQV` | the tag nodes |
+| `import-urls` | `a0fVkm0kR7KE` | URLs that were imported |
+| `historical-special-nodes` | `3JJvxFUHGAA1` | nodes kept from earlier versions |
+| `sequence-ids` | `VEfLhuTgZ88Z` | under `historical-special-nodes` |
+| `mime-types` | `927u9Xyky2pC` | the media types |
+| `file-extensions` | `zsBuPkn5mh8F` | the file extensions |
+| `labels` | not assigned | the label index |
+| `plain-labels` | not assigned | the membership edges of plain labels |
+| the system labels (below) | not assigned | |
+| the scheme node `https` | not assigned | one per URL scheme the program knows, under `import-urls` |
+| the plain labels of the hierarchy | not assigned | one per text in it |
+
+The ids of the new system nodes are not assigned yet. It is also not specified what the member label's canonical name is, or whether the scheme node's `https` label is one of the hierarchy's plain labels. All programs must use the same ids and texts. [OPEN: system-node-table]
+
+A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file graphs keep both for as long as they can be edited.
+
+**Creating them.** Every program makes sure that the system nodes, the hierarchy and the index entries of the system labels exist: when it creates or opens a graph that it may write. These writes only make sure that something exists, so they write nothing that is already there. Opening a graph only to read it, or during maintenance, writes nothing. `ge` looks for missing parts in a transaction that only reads, and adds them in a transaction of its own. A system node that was deleted is therefore repaired the next time a program opens the graph to write it. `ge` never deletes a system node with `rmnf`, and never merges one away.
+
+**Data of hard-coded system nodes.** `ge` and the app refuse data writes to system nodes with fixed ids, the hierarchy's plain labels among them. [OPEN: hierarchy-label-edits] When a program ensures a hierarchy label, it creates the node and its membership, and it sets the text only if the node has no current version. It never overwrites a version. [OPEN: hierarchy-label-edits] The text of a fixed id never changes between versions of a program: a new text gets a new id. [OPEN: hierarchy-label-edits] If another writer changes such a text anyway, the result is an ordinary conflict. [OPEN: hierarchy-label-edits]
+
+### System labels
+
+| System label | Written by | Meaning |
+|---|---|---|
+| member, written `.` | `tag`, and the app's tag, favorite and list writers | is in: from a tag node, list node, type node or extension node to a member |
+| `name` | the user, by hand | from a node to its name node |
+| `description` | `desc` | from a node to its description |
+| `favorites` | the app | from a parent to its favorites list node |
+| `worse` | the app | from a parent to its worse list node |
+| `merged-into` | `mg` | from a stub to its survivor |
+
+- A system label has no name node. The text it is shown by comes from the program's table, which maps its id to a string. `ge` uses the canonical name, and the app uses a localized one.
+- Because `merged-into` is a system label, an edge that a user writes with the text `merged-into` never redirects anything.
+- Every program ensures an index entry for each system label it knows, keyed by the hierarchy's plain label for its canonical name. A user who removes such an entry therefore finds it again later.
+- A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain. It shows it by its index key, and the user can type that key. Nothing names an unknown system label by its edge in the hierarchy.
+- System labels have no syntax of their own, apart from `.` for the member label. A label whose text is `.` is written `"."`. Both `.` and `*` stay for now: queries mostly use `*`, and `.` is for creating or naming a child as a member. Whether `*` should become the spelling that constructs a member has no answer yet. [OPEN: star-for-member]
+- As in any step, a bare text in a label position finds a system label only through its index entry. The names in the hierarchy play no part in it. [AGENT CHOICE: typing-system-labels]
+
+### The hierarchy
+
+`system-nodes` links directly to each other system node, the system labels included, with an edge labelled by its name. There are three exceptions: `historical-special-nodes` links to `sequence-ids`, `import-urls` links to the scheme nodes, and the hierarchy's own plain labels have only their membership edges. A reorganization into a hierarchy that people can read more easily waits until the parts that carry meaning are designed. Its shape is for the owner to decide. [OPEN: hierarchy-shape]
+
+The labels of these edges are plain labels with hard-coded ids. They count as system nodes, and each has its membership edge and its text. Their texts include `mime-types` and `file-extensions`.
+
+The import and every later construction use the hard-coded plain label for its text, so that the text does not have a twin from the first day. [OPEN: hierarchy-label-edits]
+
+Searches that walk backwards from a node, such as the one that finds its tags, do not go through `plain-labels`, `labels` or the other large system nodes.
+
+### Naming system nodes in `ge`
+
+`ge` has one token for `system-nodes`, the root of the hierarchy. A system node is written as an ordinary path from that token. If the token were `R`, then `R/labels/author/@S` would be the path for indexing `S`. The names are the edges of the hierarchy itself, so the parser needs no table of names, and the paths follow the hierarchy if it changes. `#t` stays as the shorthand for a tag node. A system node can also always be written by its id. [AGENT CHOICE: system-node-spelling]
+
+The token itself is for the owner to choose. It must not read as the start of an id, as a label or as the current node. Until it is chosen, a system node is written by its id. [OPEN: hierarchy-root-token]
+
+## Membership, tags, descriptions and lists
+
+The **member label** says that a node is in something. Every writer writes it, and readers of SQLite graphs count only the member label as membership, so `x/.` finds every member. Other edges out of a tag node, a list node or a type node say something about that node itself, for example its description. If this is too strict in practice, readers may go back to counting other labels later, since a named edge can also mean containment, as a file name does in a directory.
+
+- **Tags.** `@tags -t-> T` links to the tag node `T`, and `T -.-> x` tags `x`. A tag's name is the label of the first edge, normally a plain label. Tag nodes of one name are read as one tag, and a writer uses the first by node id in code point order. `tag #t x` creates what is missing, then adds the member edge to `T` as `mk` would. The app trims white space from the start and end of tag names, and normalizes them to NFC. The app has no separate flow for removing a tag: deleting the member edge is enough.
+- **Descriptions.** `desc` links the current node to a new node that holds the text, with the system label `description`.
+- **Favorite and worse.** The app puts a child of a node in a **list node**, which the node links to with `favorites` or `worse`. It adds the member edge from the list node to the child as an explicit add. If there are several list nodes, it uses the first by node id in code point order. If there is none, it creates one with a random id. Taking a child out removes its member edges from every list node of that list. The list nodes are shown as ordinary child rows. A child must be a child of the parent before it is put in a list. Callers do this only for a child, and only debug builds assert it, because another device may remove the link at that moment.
+
+## Typing labels
+
+| Form | Meaning |
+|---|---|
+| `author`, `"a b"` | the plain labels with this text, and every label indexed under it |
+| `author@N`, `"a b"@N` | the label node `N`, which must have this text |
+| `*@N` | the label node `N`, whatever its text |
+| `.` | the member label |
+| `*` | any label |
+| `regex:"…"` | any label with a text that matches |
+
+A typed text is converted to NFC and hashed. Through the `data_hash` index (see Local database), its hash finds the plain labels with that text. Their index entries find the labels indexed under it. So a label is found, used and not duplicated even when its text is long and is not on this device. A name alone never matches, and neither does other data with the same hash.
+
+**The texts of a label** are the text of a plain label, or the names and keys of any other label. For a system label that the program knows, they also include its text from the program's table (in `ge`, the canonical name). A plain label or a name whose data is in conflict has the text of each of its current versions.
+
+- **`text@N`** is refused unless the text is one of the texts of `N`. It is mainly for choosing a plain label where the bare text would mean another label. A written id must exist, as anywhere in a path.
+- **`*@N`** is written that way because `@N` alone in a step already tests the node. `*@N` (labelled by `N`) and `*/@N` (any edge to `N`) differ by only one character.
+- **In a query,** a bare text matches every label found by it, of any kind. `*` and regexes test every label's texts, whether or not it is indexed. A query step `.` matches only the member label.
+- **In a construction,** a step that must create an edge chooses its label from what the text finds. One label that is not plain is used, so `mk x/description` uses the system label. Several such labels are refused as ambiguous, with each listed as `text@N`. If there is none, the plain label for the text is used. Where the walk can follow an existing edge, it does, as in any construction.
+- **A stub as a label** means the stub itself in a query. Creating an edge labelled by one is refused (see Commands that rearrange facts: Stubs).
+
+**Completion** may scan the labels of the edges at a node, without an index of label texts. Nodes rarely have more than about 1,000 edges, and larger ones may take longer. It leaves out labels whose texts are not on the device. It offers each label as a listing would write it, so one that isn't plain and isn't indexed is offered as `text@L`.
+
+**Output can be typed back.** `ge` writes labels in a listing by these rules:
+
+- The member label is written `.`. A plain label with the text `.` is written `"."`, and any other text that would not be read back is quoted.
+- A plain label is shown by its text. If its texts are in conflict, the first in code point order is used. A system label that the program knows is shown by the text in its table. Any other label is shown by its first name in code point order, otherwise by its first key, otherwise by its id.
+- A label that is not plain is written bare only when the text it is shown by is one of its keys and no other label in the listing is shown by that text. Otherwise it is written `text@L`. A semantic label that is not indexed is therefore always written `text@L`.
+- A plain label is written bare. The exception is when a label in the same listing is indexed under its text. Then the plain label is written `text@P`, where `P` is the first of its twins, since the bare text would mean the indexed label in a construction. `text@P` selects only that twin.
+- A label with no text to show is written `*@N`.
+- Labels are sorted by the text they are shown by, in code point order, and then by label id and target id. Labels with no text come last. The app uses the same order, after any time it sorts by first. [OPEN: label-listing-details]
+- If a label's name is in conflict, `ge` writes the label with its id and adds one note that gives the versions and how to keep one on the name node. [OPEN: label-listing-details]
+
+When `mk` or `tag` creates a plain label, it prints `created 1 plain label` instead of the lines for the membership edge and index entry. `--verbose` shows those lines. `ls @S` shows a label's keys as its incoming edges from `labels`.
+
+## Label texts on a device
+
+Every device stores the text of every label, apart from texts that are long enough to be blobs. A text may have any length, and none is refused for its length. Writers include a text of at most 1 KiB inline in its set-data. A longer text is a blob, and is stored, encrypted and fetched like any node data (see Operations and Blobs). No separate table of label texts is kept.
+
+**Nothing waits for a label text by default.** Long texts are fetched when they are shown, and nothing pins them automatically. Pinning everything makes them available offline. A program that shows a label whose text is a missing blob wants the blob as a client does, shows the label by its id, and goes on. If no engine runs, the want stays for the next one. During maintenance, the program only notes that the text is missing.
+
+Regex steps skip labels whose texts are missing and say how many they skipped. A query can ask to download the missing texts and wait for them, so that its regex steps test every label. This also covers display: a listing with it shows every text. The spelling of this option is not specified. [OPEN: label-text-wait-spelling]
+
+**A label whose text or creation has not arrived.** Because operations of different devices arrive in any order, an edge can arrive before the operation that creates its label. A name node or its data can also arrive late. Until then:
+
+- `ge` shows the label as `*@N`, and adds one note after the command's output on stderr: `the text of 2 labels is not on this device (label-text-missing)`. It adds `; it is being fetched` when an engine is fetching a wanted text, or `; no sync service is running` when a text is wanted and no engine runs. When the operation has not arrived, `ge` can't tell that from a label without a text. [AGENT CHOICE: listing-markers]
+- The app shows the label's full node id, all 12 characters, in secondary grey and monospaced. Where the text can be fetched, it adds a cloud symbol, and a tap fetches the text, as for a file. It shows the id and not the hash because the id is always known, even when only a use of the label has arrived, and because `*@N` takes it.
+- Without a known hash, the label matches no typed text. If its hash is known and only its content is missing, it matches as usual. `*` matches it, and every command accepts it by id.
+- Constructions are never refused for it. `mk` goes ahead with a note when a step's source has labels whose text is unknown. It may create a second plain label with the same text, and the two count as one once the first one's text arrives.
+- A merge of a plain label with a label whose kind is not known yet is refused until its operations arrive.
+
+Applying the downloaded operations of all devices in timestamp order would make this rare, and may be added later as engine work. It must keep each device's order, skip an operation that can't apply yet rather than wait for it, download before it applies so that one slow download doesn't hold back the rest, and apply each change whole (see Writing and applying changes).
+
+**Data that is not valid label text.** Label texts are ordinary data, so a label or name node may hold something else, for example after `swd`. Data that is not valid UTF-8, or not in NFC, counts as no text. The label is shown as one whose text is missing (`*@N` in `ge`, the node id in the app), but without the note and without the cloud symbol. No typed text matches it, because the hash of a typed text is always that of its NFC bytes.
+
+Data writes neither refuse such data nor normalize it. `vi` keeps the final newline as it was: it writes the data without the final newline that the editor added, unless the data ended in one before the edit. Otherwise the first edit in an editor such as vim, which adds a final newline, would leave a label that no typed text finds. [OPEN: vi-final-newline]
+
+Two implementations may normalize code points differently if one of their Unicode tables does not assign them yet. This is accepted. [OPEN: nfc-unassigned-code-points]
+
+## Deleting a label node
+
+`rmnf` of a label node also removes every edge it labels. There is no further check, because `rmnf` already means that the user is certain.
+
+- For a plain label, this includes the index entries that it keys. `rmnf` lists them: `un-indexed @S from author`. They are not moved to a twin. Indexing again takes one `mk`.
+- Entries that point to the deleted label go with its other edges.
+- `rmnf` of a stub deletes only the stub (see Commands that rearrange facts: Stubs).
+
+**A concurrent use.** One device deletes a plain label while another device adds an edge that uses it. The edge survives, and so does the label node, but without its membership edge and its text. The edge shows as `*@P`. The log still holds the text. This is accepted, with no extra writes when a label is used. [OPEN: label-deleted-while-used]

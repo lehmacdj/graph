@@ -22,7 +22,7 @@ import re
 import sys
 
 DOCS = os.path.dirname(os.path.abspath(__file__))
-# The specification: one file now, or a directory of chapter files.
+# The specification: an entry page and a directory of chapter files.
 SPEC = ['storage-sync-next.md', 'storage-sync-next/*.md']
 LOG = 'storage-sync-decisions.md'
 # Files whose links are checked. The drafts are not updated, so their own
@@ -85,19 +85,19 @@ def rel(path):
     return os.path.relpath(path, DOCS)
 
 
-# Sections of the specification: the text, the open questions, the choices.
+# The specification: the text, and the two lists, each in its own file.
 spec_files = expand(SPEC)
 if not spec_files:
     sys.exit('no specification found')
+LISTS = {'open-questions.md': 'opens', 'choices-made-by-agents.md': 'choices'}
 body, opens, choices = [], [], []
 for path in spec_files:
-    part = body
+    part = {'opens': opens, 'choices': choices}.get(
+        LISTS.get(os.path.basename(path)), body)
     for n, line in lines_outside_code(open(path).read()):
-        if line.startswith('## '):
-            title = line[3:].strip()
-            part = {'Open questions': opens,
-                    'Choices made by agents': choices}.get(title, body)
         part.append((rel(path), n, line))
+if not opens or not choices:
+    error('the open questions or the agent choices file is missing')
 
 
 def entries(lines, level, fields):
@@ -114,10 +114,10 @@ def entries(lines, level, fields):
                                                   ', '.join(missing)))
 
     for path, n, line in lines:
-        if level == 4 and line.startswith('### '):
+        if level == 3 and line.startswith('## '):
             finish()
             slug = None
-            group = line[4:].strip()
+            group = line[3:].strip()
             continue
         m = re.match(r'^%s ([^#\s]\S*)\s*$' % ('#' * level), line)
         if m:
@@ -136,8 +136,8 @@ def entries(lines, level, fields):
     return found
 
 
-open_entries = entries(opens, 4, OPEN_FIELDS)
-choice_entries = entries(choices, 3, CHOICE_FIELDS)
+open_entries = entries(opens, 3, OPEN_FIELDS)
+choice_entries = entries(choices, 2, CHOICE_FIELDS)
 for s in set(open_entries) & set(choice_entries):
     error('%s is both an open question and an agent choice' % s)
 
