@@ -18,6 +18,11 @@
 - In both files, state only the current rule. Put how it changed in the commit message, not in dated notes ("Refined …", "this used to say …"). Keep the reason a design was rejected, and who decided and when.
 - Keep paragraphs short, so that diffs are easy to check. Give new entries descriptive names, not new letter-and-number codes.
 
+## Writing the specification
+
+- A marker covers only the sentence or bullet it ends. Put decided and undecided claims in separate sentences or bullets, each undecided one ending in its own marker. A `(permanent)` claim that depends on an open question needs the marker too.
+- Each open-question entry asks one decision. Split an entry that bundles several, even if each needs only a yes.
+
 ## Choices agents may make
 
 - Agents may decide the items in group 4 of "Order of answering" (those that can change at any time), following the conditions stated there. Everything else goes to the owner.
@@ -26,11 +31,13 @@
 ## Asking a question
 
 - Check its facts first: read the code for claims about the code, primary documentation or SDK headers for claims about providers and platforms, and measure the owner's graph (read only) for claims about its data. For a subtle protocol rule, consider a small executable model. Claims about a design that isn't built yet are checked against the specification, the decision log and the drafts. Name anything you couldn't check.
+- Find the decisive premise of each question: the fact that would change the recommendation if it were false. State it in the question with its exact source (file and line, documentation page, measurement, or model and its output). If it is unchecked, say so and how the answer depends on it. For questions before the format freeze or before real data syncs, have a second agent, which didn't write the question, check that each cited source establishes its premise before the owner sees it.
+- Before asking, bring any explainer or draft that the question links to up to date with the specification, or link to the specification instead. For example, corrections to the rotation explainer are in encryption-v2 Part 10.
 - Ask in the order of the specification's Open questions (check the suggested place of each New one first), with three to five related questions at a time and one decision per question. Aim for 150 to 250 words each:
   1. A plain title, and what changing the answer later would cost (a format version, a migration, or nothing).
   2. The question in a sentence or two that makes sense on its own. Say what a rule does instead of citing its code; a code may follow in parentheses.
   3. The recommendation and its main tradeoff.
   4. A short example with real devices and numbers, if it helps.
   5. The options, each with its lasting complexity first, then effort and runtime cost. Include refusing the case, or leaving it out of version 1, wherever that is sound, and say what it gives up. Say so if a stricter choice can be relaxed later without a format change.
-  6. What was checked and what wasn't.
-- Include every edge case that separates the options, even if that makes the question longer. Put the rest of the analysis in the draft.
+  6. The decisive premise and its source, and what was checked and what wasn't.
+- Include every edge case that separates the options, even if that makes the question longer. Put the rest of the analysis where the entry's Details link points; if that draft is out of date, write a new note under `storage-sync-drafts/` and link it from the entry.
