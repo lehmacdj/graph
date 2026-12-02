@@ -2672,9 +2672,9 @@ Regex steps skip labels whose texts are missing and say how many they skipped. A
 
 Applying the downloaded operations of all devices in timestamp order would make this rare, and may be added later as engine work. It must keep each device's order, skip an operation that can't apply yet rather than wait for it, download before it applies so that one slow download doesn't hold back the rest, and apply each change whole (see Writing and applying changes).
 
-**Data that is not valid label text.** Label texts are ordinary data, so a label or name node may hold something else, for example after `swd`. Data that is not valid UTF-8, or not in NFC, counts as no text. The label is shown as one whose text is missing (`*@N` in `ge`, the node id in the app), but without the note and without the cloud symbol. No typed text matches it, because the hash of a typed text is always that of its NFC bytes. [AGENT CHOICE: label-data-not-text]
+**Data that is not valid label text.** Label texts are ordinary data, so a label or name node may hold something else, for example after `swd`. Data that is not valid UTF-8, or not in NFC, counts as no text. The label is shown as one whose text is missing (`*@N` in `ge`, the node id in the app), but without the note and without the cloud symbol. No typed text matches it, because the hash of a typed text is always that of its NFC bytes.
 
-Data writes neither refuse such data nor normalize it. [AGENT CHOICE: label-data-not-text] `vi` keeps the final newline as it was: it writes the data without the final newline that the editor added, unless the data ended in one before the edit. Otherwise the first edit in an editor such as vim, which adds a final newline, would leave a label that no typed text finds. [OPEN: vi-final-newline]
+Data writes neither refuse such data nor normalize it. `vi` keeps the final newline as it was: it writes the data without the final newline that the editor added, unless the data ended in one before the edit. Otherwise the first edit in an editor such as vim, which adds a final newline, would leave a label that no typed text finds. [OPEN: vi-final-newline]
 
 Two implementations may normalize code points differently if one of their Unicode tables does not assign them yet. This is accepted. [OPEN: nfc-unassigned-code-points]
 
@@ -4330,14 +4330,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** It needs one token and no table of names. Names come from the hierarchy's own edges, so the paths follow it if it is reorganized.
 - **To change it later:** Change only the parser and completion. No path is stored, so neither the format nor any graph changes. Saved scripts would need the new spelling.
 - **Details:** [review question 20](storage-sync-drafts/review-findings-questions.md)
-
-### label-data-not-text
-
-- **Chosen:** Data on a label or name node that is not valid UTF-8 in NFC counts as no text. It shows by its id. Data writes neither normalize nor refuse it. The other parts of review question 10 are open.
-- **Instead of:** Show it escaped as well as by id, as the recommendation does: this shows more, but the escaped text can't be typed back. Normalize data writes to labels: every data write in both programs must check if the node is a label, and it still misses nodes that become labels later. Refuse such data: the same check and the same gap. A command only for label texts: one more command, and it goes against the decision to edit them with `vi`.
-- **Why:** A label without a text already has a way to be shown, so this adds no new one, and output can be typed back. It changes no data.
-- **To change it later:** Change only how the programs show labels. Nothing is stored for it. Twins are still found by their hash.
-- **Details:** [review question 10](storage-sync-drafts/review-findings-questions.md)
 
 ### mg-discarded-types
 
