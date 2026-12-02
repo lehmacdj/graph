@@ -10,6 +10,7 @@ Checks that:
   entry has at least one marker in the text;
 - no slug listed as resolved in the decision log's index is still used;
 - the text has no dated change notes or old decision codes;
+- each section named by a "Rule:" pointer in the decision log is a heading of its chapter;
 - every relative link resolves, including its #section anchor.
 
 Prints the counts of open questions per group and of agent choices. Exits
@@ -172,8 +173,12 @@ m = re.search(r'(?ms)^## Answered questions of the specification\n(.*?)(?=^#)',
 resolved = set(re.findall(r'(?m)^\| `([^`]+)` \|', m.group(1))) if m else set()
 if not m:
     error('%s: no "Answered questions of the specification" section' % LOG)
-for path in spec_files + [os.path.join(DOCS, 'CLAUDE.md')]:
-    for n, line in lines_outside_code(open(path).read()):
+log_entries = log[:m.start()] if m else log
+scan = [(rel(p), open(p).read()) for p in spec_files] + [
+    ('CLAUDE.md', open(os.path.join(DOCS, 'CLAUDE.md')).read()),
+    (LOG, log_entries)]
+for path, text in scan:
+    for n, line in lines_outside_code(text):
         for s in resolved:
             # Slugs are named in code spans, markers and anchors; a bare
             # word such as "exports" is ordinary text.
@@ -182,6 +187,30 @@ for path in spec_files + [os.path.join(DOCS, 'CLAUDE.md')]:
                          % (e, e, e), line):
                 error('%s:%d: answered question %s is still named'
                       % (rel(path), n, s))
+
+# The log's rule pointers: "Rule: [Chapter](file): Section; Section; [Chapter]
+# (file): Section." Each section must be a heading of the chapter it follows.
+def headings(path):
+    return {re.sub(r'^#+ ', '', l).strip()
+            for _, l in lines_outside_code(open(path).read())
+            if re.match(r'^#{1,6} ', l)}
+
+
+for n, line in lines_outside_code(log_entries):
+    for rule in re.findall(r'Rule: (.*?)(?:\.(?:\s|$)|$)', line):
+        chapter = None
+        for part in rule.split('; '):
+            lm = re.match(r'\[[^\]]*\]\((storage-sync-next/[^)#]+)\)(?:: (.*))?$',
+                          part)
+            if lm:
+                chapter = os.path.join(DOCS, lm.group(1))
+                section = lm.group(2)
+            else:
+                section = part
+            if section and chapter and os.path.exists(chapter) \
+                    and section not in headings(chapter):
+                error('%s:%d: no section "%s" in %s'
+                      % (LOG, n, section, rel(chapter)))
 
 # Links.
 anchor_cache = {}
