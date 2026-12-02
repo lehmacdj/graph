@@ -92,7 +92,7 @@ Every other new node gets a random id, plain label nodes included. No command cr
 
 A device id identifies one sequence of operations, so no two databases may ever write under the same device id (see Copies and device identity). This binds local graphs too, since their operations are kept and may be uploaded later.
 
-**Graph id (permanent):** 16 random bytes, generated when the graph is created. It names the graph's prefix in object storage. Together with the key records (see Encryption), it guards against syncing a database with another graph's remote.
+**Graph id (permanent):** 16 random bytes, generated when the graph is created. [OPEN: graph-id-size] It names the graph's prefix in object storage. Together with the key records (see Encryption), it guards against syncing a database with another graph's remote.
 
 **No operation names its graph (permanent).** No field of an operation or an action holds a graph id, so the logs of two graphs can be united. Segments, snapshots and statuses do name their graph, and an upload writes them for the remote it uploads to.
 
@@ -157,7 +157,7 @@ An **operation** is one entry of the log. It holds an ordered list of **actions*
 
 ### Encoding
 
-Operations are CBOR (RFC 8949). Version 1 uses only these types **(permanent)**:
+Operations are CBOR (RFC 8949). Version 1 uses only these types **(permanent)**: [OPEN: operation-encoding]
 
 - unsigned integers, byte strings and text strings;
 - arrays, and maps whose keys are unsigned integers;
@@ -170,7 +170,7 @@ Encoders produce only version-1 types and this encoding. A disagreement between 
 
 ### Decoding
 
-Decoding has two phases, so that a future version can use types that version 1 does not **(permanent)**.
+Decoding has two phases, so that a future version can use types that version 1 does not **(permanent)**. [OPEN: operation-encoding]
 
 1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. Bytes that fail this are invalid.
 2. **Version and fields.** The reader reads the permanent keys first, and then, if it knows the format version, the other fields.
@@ -179,7 +179,7 @@ Decoding has two phases, so that a future version can use types that version 1 d
 
 **Floats.** Whether a float has a shorter form is decided without converting a NaN, since hardware conversion quiets a signalling NaN. A NaN has a shorter form when the mantissa bits that the shorter width drops are all zero: 29 bits from float64 to float32, and 13 from float32 to float16. The shorter form keeps its sign and the remaining payload bits. Any other float has a shorter form when it converts to the shorter width and back to the same value.
 
-**The permanent keys.** In every format version, an operation is a map with these three keys:
+**The permanent keys.** In every format version, an operation is a map with these three keys: [OPEN: operation-encoding]
 
 | Key | Field | Type |
 |---|---|---|
@@ -193,7 +193,7 @@ In a version-1 operation, every known field must have the type and meet the cond
 
 ### The operation map
 
-Format version 1 **(permanent)**:
+Format version 1 **(permanent)**: [OPEN: operation-encoding]
 
 | Key | Field | Type |
 |---|---|---|
@@ -222,7 +222,7 @@ The operation's timestamp still orders the change, defers it and places it in cu
 
 ### Actions
 
-An action is a map whose key 0 is its kind **(permanent)**:
+An action is a map whose key 0 is its kind **(permanent)**: [OPEN: operation-encoding]
 
 | Kind | Action | Fields |
 |---|---|---|
@@ -233,13 +233,13 @@ An action is a map whose key 0 is its kind **(permanent)**:
 | 4 | remove node | 1: node (NID), 4: removed tags (array of tag) |
 | 5 | set data | 1: node (NID); 2: content hash (bytes(32)), or `null` for a deletion; 3: size in bytes (uint); 4: inline content (bytes), optional; 5: replaces (array of tag); 6: origin, optional [OPEN: set-data-keys] [OPEN: origin-field] |
 
-NIDs are text strings.
+NIDs are text strings. [OPEN: operation-encoding]
 
 **Kind 0 is reserved (permanent).** No version-1 program writes an action of kind 0, and version 1 gives it no meaning. A version-1 reader treats it as a kind that it doesn't know.
 
 #### Tags and lists of tags
 
-A tag is encoded as `[device (bytes(16)), seq (uint), index (uint)]` **(permanent)**. A list of tags is sorted ascending by (device bytes, seq, index), with no duplicates **(permanent)**. It may be empty. A list that is not sorted, or has a duplicate, makes its operation invalid.
+A tag is encoded as `[device (bytes(16)), seq (uint), index (uint)]` **(permanent)**. [OPEN: operation-encoding] A list of tags is sorted ascending by (device bytes, seq, index), with no duplicates **(permanent)**. [OPEN: operation-encoding] It may be empty. A list that is not sorted, or has a duplicate, makes its operation invalid. [OPEN: operation-encoding]
 
 Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**.
 
@@ -259,7 +259,7 @@ The writers of this field are the node-file import (see Imports, types and migra
 
 A set-data writes one **data version** of its node. A **content** is either the bytes named by a hash, or a deletion. A `null` hash is a deletion, which is a version like any other.
 
-- **Hash and size.** The hash is the BLAKE3 hash of the content. It is a raw 32-byte hash with no prefix that names an algorithm **(permanent)**. Changing the algorithm later means a new format version, with a new field or action kind. Key 3 is present exactly when key 2 is a hash **(permanent)**. A version carries no media type or file extension, which are modelled as edges (see Imports, types and migration).
+- **Hash and size.** The hash is the BLAKE3 hash of the content. It is a raw 32-byte hash with no prefix that names an algorithm **(permanent)**. Changing the algorithm later means a new format version, with a new field or action kind. Key 3 is present exactly when key 2 is a hash **(permanent)**. [OPEN: operation-encoding] A version carries no media type or file extension, which are modelled as edges (see Imports, types and migration).
 - **Inline content** is optional. When present, its BLAKE3 hash must be key 2 and its length must be key 3, or the action is invalid and so is its operation **(permanent)**. With a `null` hash it is therefore invalid. It may be of any size, bounded in practice by the operation limit. It is key 4. [OPEN: set-data-keys]
 - **Replaces** lists the tags of the versions that this version replaces. It is key 5. [OPEN: set-data-keys] It is always present, and empty when there are none, so that each set-data has one encoding. [OPEN: replaces-always-present]
 - **Origin** is `[device (bytes(16)), wall (uint), counter (uint, below 2^32)]`, at key 6. [OPEN: origin-field] [OPEN: set-data-keys] It says that this version restates a version that `device` first wrote at `(wall, counter)`. It only labels the version, and changes nothing about how the action applies. [OPEN: origin-field] A writer sets it when it restates an existing version: when a conflict is resolved by choosing a version, and in `split`. [OPEN: origin-field] The value is the origin of the restated version if it has one, otherwise the device of its tag and the timestamp of its operation. If several current versions have the chosen content, the earliest of these labels is used. [OPEN: origin-field]
@@ -348,16 +348,16 @@ A change's actions apply in order: its operations in seq order, and the actions 
 
 ### Where changes start and end
 
-A device's operations divide into changes from seq 1 on. The division depends only on their bytes, so every reader agrees on it **(permanent)**. The next change starts right after the one before it ends.
+A device's operations divide into changes from seq 1 on. The division depends only on their bytes, so every reader agrees on it **(permanent)**. [OPEN: groups-design-base] The next change starts right after the one before it ends.
 
-The change that starts at seq `b` is found like this **(permanent)**:
+The change that starts at seq `b` is found like this **(permanent)**: [OPEN: groups-design-base]
 
 - **Operation `b` is valid and carries `[b, l]`.** Take the run of operations from `b` on that are valid and carry exactly `[b, l]` and the timestamp of operation `b`, up to `l` at most. If the run reaches `l`, it is a **valid group**, and the change ends at `l`. If it stops at some `m < l`, operations `b` through `m` are an **invalid group**, and the change ends at `m`. [OPEN: group-wrong-last] [OPEN: group-marker] [OPEN: change-timestamps]
 - **Otherwise**, operation `b` alone is the change. It is an ordinary operation, an invalid operation or a stray part. [OPEN: group-marker]
 
 A **stray part** is an operation that carries key 6 with a `first` other than its own seq and stands where a change starts. It is a change by itself, and it applies as if it had no actions **(permanent)**. [OPEN: group-marker] No part of a group ever applies without the rest, even when parts reach the bucket in some way that the protocol does not allow.
 
-An invalid group applies as if none of its operations had any actions **(permanent)**. The version vector advances to its end, each of its operations counts as an invalid operation, and the clock does not move. [OPEN: group-wrong-last] Applying nothing is invisible, so these rules need no atomicity. They make every reader treat bad bytes alike.
+An invalid group applies as if none of its operations had any actions **(permanent)**. [OPEN: groups-design-base] The version vector advances to its end, each of its operations counts as an invalid operation, and the clock does not move. [OPEN: group-wrong-last] Applying nothing is invisible, so these rules need no atomicity. They make every reader treat bad bytes alike.
 
 A run that has not reached `l` is known to have stopped only when the reader has the operation after it. Until then the reader waits, at most until the device's next operation arrives. It also waits while it can't tell whether the next operation continues the run, because that operation is of an unknown format version, is in a segment whose key the reader lacks, or has the run's marker and timestamp but an action kind or map key that the reader doesn't know. [OPEN: group-wrong-last]
 
@@ -518,7 +518,7 @@ A node exists if any of these holds **(permanent)**:
 - it is the origin;
 - it has a live node tag;
 - it is the source or sink of a live edge;
-- it is the label of a live edge;
+- it is the label of a live edge; [OPEN: label-node-existence]
 - it has a current data version with a hash.
 
 Node tags follow the same add-wins rule as edges. A remove-node kills the node tags that its writer saw.
@@ -1446,7 +1446,7 @@ A synced graph lives in an object storage bucket that all of the owner's devices
 
 Everything for a graph lives under `<prefix>/<graph id hex>/`. The prefix is chosen in the sync configuration, has no leading or trailing `/`, and may be empty (then keys start with the graph id). All hex is lowercase.
 
-The object names below are **(permanent)**. The names inside `snapshots/v1/` belong to snapshot format 1 (see Compaction and snapshots: What is permanent). "Kind" is the envelope kind (see Encryption: Object kinds).
+The object names below are **(permanent)**. [OPEN: object-names] The names inside `snapshots/v1/` belong to snapshot format 1 (see Compaction and snapshots: What is permanent). "Kind" is the envelope kind (see Encryption: Object kinds).
 
 | Object | Name under `<prefix>/<graph id hex>/` | Kind |
 |---|---|---|
@@ -1459,16 +1459,16 @@ The object names below are **(permanent)**. The names inside `snapshots/v1/` bel
 | snapshot manifest | `snapshots/v1/<total>-<vv name>/manifest-<tag prefix>.snap` | 7 |
 | snapshot part | `snapshots/v1/<total>-<vv name>/<part>-<tag prefix>.part` | 8 |
 
-- `<seq end>` and `<seq start>` are zero-padded to 20 digits. Segment names start with the last seq they contain, so every segment holding operations above some seq sorts after that seq. That is how discovery finds a merged segment whose range starts below what the reader already has, and segments that were uploaded out of order.
+- `<seq end>` and `<seq start>` are zero-padded to 20 digits. Segment names start with the last seq they contain, so every segment holding operations above some seq sorts after that seq. That is how discovery finds a merged segment whose range starts below what the reader already has, and segments that were uploaded out of order. [OPEN: object-names]
 - `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag, a keyed hash of its plaintext (see Encryption: Names). A retried upload therefore writes the same name, and the name reveals nothing about the content to anyone without the key. [OPEN: random-or-deterministic-sealing]
 - `<blob tag hex>` is the blob's full tag, 64 hex digits. [OPEN: blob-names]
 - `<total>`, `<vv name>` and `<part>` are defined under Compaction and snapshots: Snapshot layout.
 
-The `v1` path component is the object format version, which includes the envelope. A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it.
+The `v1` path component is the object format version, which includes the envelope. [OPEN: object-names] A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it. [OPEN: object-names]
 
 ### Content-named objects and bookkeeping objects
 
-**The name of a content-named object or of a key record or supersession record never holds two different plaintexts (permanent).** The content-named objects are segments, blobs, and snapshot manifests and parts. Their names come from their content, so the rule holds by construction. It holds for key and supersession records because their writers never replace them, except to repair junk (see Encryption: Writing records).
+**The name of a content-named object or of a key record or supersession record never holds two different plaintexts (permanent).** [OPEN: object-names] The content-named objects are segments, blobs, and snapshot manifests and parts. Their names come from their content, so the rule holds by construction. It holds for key and supersession records because their writers never replace them, except to repair junk (see Encryption: Writing records).
 
 - Retried uploads, `uploaded_key`, compaction and concurrent snapshot builders all rely on this rule.
 - The bytes under such a name may change. A retried upload, or a second compactor of the same block, may put different bytes with the same plaintext there, because each write draws a new salt. [OPEN: random-or-deterministic-sealing] Writers that hold different keys may do the same.
@@ -1519,7 +1519,7 @@ Every write of a status or of the directory is conditional. It carries `If-Match
 
 ### Segments
 
-A **segment** holds consecutive operations of one device. Its plaintext is a deterministically encoded CBOR array **(permanent)**:
+A **segment** holds consecutive operations of one device. Its plaintext is a deterministically encoded CBOR array **(permanent)**: [OPEN: operation-encoding]
 
 ```
 [ 1 (format version), graph id (bytes16), device (bytes16),
@@ -1561,7 +1561,7 @@ The local database with its log, the blob files and log exports are not encrypte
 
 ### Primitives
 
-Format version 1 encrypts with ChaCha20-Poly1305 (RFC 8439: 32-byte key, 12-byte nonce, 16-byte tag). It derives keys and names with HKDF (RFC 5869) and HMAC (RFC 2104), both with SHA-256. **(permanent)** These, with SHA-256 for the key code's check, are the only cryptographic functions of the encryption layer.
+Format version 1 encrypts with ChaCha20-Poly1305 (RFC 8439: 32-byte key, 12-byte nonce, 16-byte tag). [OPEN: cipher-and-kdf] It derives keys and names with HKDF (RFC 5869) and HMAC (RFC 2104), both with SHA-256. **(permanent)** [OPEN: cipher-and-kdf] These, with SHA-256 for the key code's check, are the only cryptographic functions of the encryption layer.
 
 - In Swift they all come from CryptoKit (`ChaChaPoly`, `HKDF<SHA256>`, `HMAC<SHA256>`, `SHA256`), and random bytes come from `SecRandomCopyBytes`. This is a requirement: the app's encryption is then limited to the operating system's, which needs no export documentation in App Store Connect.
 - BLAKE3 stays the content hash that names data. It is never used as a cipher, a key derivation or a MAC.
@@ -1575,7 +1575,7 @@ A **graph key** is 32 bytes from the system's cryptographic random source. It be
 
 A graph has one key at first. It gains one with every rotation [OPEN: rotation-confirmation] and with every restore that starts a key. Its graph id never changes.
 
-From a graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**:
+From a graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**: [OPEN: envelope-and-derivations]
 
 - its **key id**, `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)`, which names the key in headers, object names, the Keychain and messages, and reveals nothing about it;
 - its **encryption key**, `E = hkdf(K, G, "io.github.lehmacdj.graph v1 object encryption", 32)`.
@@ -1586,13 +1586,13 @@ Every graph key has a 32-byte **name key** `N`, which its key record carries. Na
 
 - The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. Segments, snapshot manifests and snapshot parts carry its first 16 bytes in their names. **(permanent)** [OPEN: random-or-deterministic-sealing]
 - The **blob tag** of the blob whose BLAKE3 content hash is `H` is `hmac(N, 2 ‖ H)`. It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** [OPEN: blob-names]
-- The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)**
+- The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)** [OPEN: envelope-and-derivations]
 
-Name keys follow the chain of keys **(permanent)**:
+Name keys follow the chain of keys **(permanent)**: [OPEN: blob-names] [OPEN: rotation-confirmation]
 
-- The first key `K₁` of a graph has `N = hkdf(K₁, G, "io.github.lehmacdj.graph v1 object names", 32)`.
+- The first key `K₁` of a graph has `N = hkdf(K₁, G, "io.github.lehmacdj.graph v1 object names", 32)`. [OPEN: blob-names] [OPEN: envelope-and-derivations]
 - A key made by a rotation has the name key of the keys it replaces, so names never change at a rotation. [OPEN: blob-names] [OPEN: rotation-confirmation]
-- A key made by a restore has the name key of the restore's current key, if it has one. A restore that holds no key of the graph derives a name key from the new key, as for a first key, because a name key is known only from a key record or from the first key. It holds none when every key is lost, and also when every key record is.
+- A key made by a restore has the name key of the restore's current key, if it has one. A restore that holds no key of the graph derives a name key from the new key, as for a first key, because a name key is known only from a key record or from the first key. It holds none when every key is lost, and also when every key record is. [OPEN: blob-names] [OPEN: rotation-confirmation]
 
 A device that holds any key of a chain gets that key's name key from its record. Writers use the name key of their current key. A device knows more than one name key only when it holds keys from both sides of a restore that started a new name key. [OPEN: blob-names]
 
@@ -1600,7 +1600,7 @@ A device that holds any key of a chain gets that key's name key from its record.
 
 ### Object kinds
 
-Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 key record, 4 supersession record, 5 device status, 6 device directory, 7 snapshot manifest, 8 snapshot part. Objects defined later take the next numbers.
+Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 key record, 4 supersession record, 5 device status, 6 device directory, 7 snapshot manifest, 8 snapshot part. [OPEN: envelope-and-derivations] Objects defined later take the next numbers.
 
 Every envelope has a 32-byte **salt**, taken from the random source and chosen anew for each write, whatever its kind. [OPEN: random-or-deterministic-sealing]
 
@@ -1609,7 +1609,7 @@ Every envelope has a 32-byte **salt**, taken from the random source and chosen a
 
 ### Envelope
 
-An envelope is a 53-byte header followed by the sealed body. The header, chunk size, nonce layout, associated data, framing and padding are **(permanent)**. The chunk size is also open. [OPEN: chunk-size]
+An envelope is a 53-byte header followed by the sealed body. The header, chunk size, nonce layout, associated data, framing and padding are **(permanent)**. [OPEN: envelope-and-derivations] The chunk size is also open. [OPEN: chunk-size]
 
 | Offset | Size | Field |
 |---|---|---|
@@ -1695,7 +1695,7 @@ A key that a device holds is a key of this graph exactly when its record is list
 
 ### Supersession records
 
-When a key `K'` replaces a key `K` that the maker of `K'` holds, the bucket holds `keys/v1/<K id hex>.next-<K' id hex>`. It is an envelope of kind 4 sealed with the old key `K`. Its content is the deterministically encoded CBOR array `[1, graph id, K id, K' id]` **(permanent)**. A reader checks it against its name and header as it checks a key record. [OPEN: rotation-confirmation]
+When a key `K'` replaces a key `K` that the maker of `K'` holds, the bucket holds `keys/v1/<K id hex>.next-<K' id hex>`. It is an envelope of kind 4 sealed with the old key `K`. Its content is the deterministically encoded CBOR array `[1, graph id, K id, K' id]` **(permanent)**. [OPEN: rotation-confirmation] A reader checks it against its name and header as it checks a key record. [OPEN: rotation-confirmation]
 
 The record carries no key material. It tells a holder of `K`, authentically, that `K'` has replaced it. Its one reader is a device that holds `K` but not yet `K'`, and so cannot open the record of `K'`. A device that holds `K'` learns the same from the record of `K'`. A supersession record whose new key has no listed key record is ignored. [OPEN: rotation-confirmation]
 
@@ -1711,7 +1711,7 @@ An engine works out its graph's keys from two things: the graph's key items in t
 - at each occasional format check;
 - when an object names a key id that the engine cannot read with.
 
-While it lacks a key it needs, it also reads its Keychain again at every discovery and whenever the app comes to the foreground, since iCloud Keychain may have delivered the key. Reading the Keychain is local and makes no request.
+While it lacks a key it needs, it also reads its Keychain again at every discovery and whenever the app comes to the foreground, since iCloud Keychain may have delivered the key. [AGENT CHOICE: keychain-recheck] Reading the Keychain is local and makes no request.
 
 1. **Held keys** are the key items whose key record is listed and opens. An item of this graph whose record is not listed is an **unrecorded item**. An engine never reads or writes with it, and only a restore uses it (see Keys in a restore).
    - An engine with no held key does not sync the graph. It uploads and downloads nothing, and its own operations wait in `op`. It records `key needed` ("this device doesn't have the graph's key yet; it arrives through iCloud Keychain from a device that syncs the graph").
@@ -1806,9 +1806,9 @@ Two points are not yet verified on a provisioned build. One is that `graph-syncd
 
 The CLI never reads or writes keys. No key is ever written in the clear to `graph.sqlite3`, `config.json`, logs, `sync_state`, a log export or the bucket. Key ids are not secret and may appear anywhere. Keys are not part of the database. A restored or copied database finds them in the Keychain if iCloud Keychain or an encrypted device backup brought them. Otherwise its engine reports `key needed`.
 
-**The key code (permanent: a code that was once shown must stay valid).** A graph key is shown as `gk1-` followed by 55 characters in groups of 5 separated by hyphens. They are the Crockford base32 encoding (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by the first 2 bytes of their SHA-256 hash. The 34 bytes are 272 bits and 55 characters hold 275, so the last character's three low bits are zero.
+**The key code (permanent: a code that was once shown must stay valid).** A graph key is shown as `gk1-` followed by 55 characters in groups of 5 separated by hyphens. [OPEN: key-code-format] They are the Crockford base32 encoding (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by the first 2 bytes of their SHA-256 hash. [OPEN: key-code-format] The 34 bytes are 272 bits and 55 characters hold 275, so the last character's three low bits are zero.
 
-- **Reading a code.** A reader accepts either case, ignores spaces and hyphens, and maps `i` and `l` to `1` and `o` to `0`. It refuses a code with a wrong check or with spare bits that are not zero (`invalid-key-code`).
+- **Reading a code.** A reader accepts either case, ignores spaces and hyphens, and maps `i` and `l` to `1` and `o` to `0`. It refuses a code with a wrong check or with spare bits that are not zero (`invalid-key-code`). [OPEN: key-code-format]
 - **In version 1** the code is only shown, so that the owner can keep a copy outside iCloud. Entering a code is not built, but the protocol leaves room for it, so that iCloud Keychain never has to be the only way to carry a key.
 - **How entering one would work.** A device given a code finds the graph by trying the code's key against the graph's key records (`wrong-graph-key` if none opens). Through the record's older keys, one code is enough to read everything sealed with that key and with the keys it replaces. It does not open objects sealed with a key that was started at the same time, until a later key replaces both. [OPEN: rotation-confirmation]
 
@@ -1884,7 +1884,7 @@ Each device id has one small object in the bucket, its **status**. The status sa
 
 ### The status object
 
-A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. Its plaintext is a deterministically encoded CBOR array that uses only the types operations use. Elements 0 to 7, with their meanings, are **(permanent)**:
+A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. Its plaintext is a deterministically encoded CBOR array that uses only the types operations use. Elements 0 to 7, with their meanings, are **(permanent)**: [OPEN: status-encoding]
 
 | Index | Field | Type |
 |---|---|---|
@@ -1898,7 +1898,7 @@ A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. 
 | 7 | retired: `null`, or `[wall ms (uint), by (bytes16)]`, when it was retired and by which device | array or null |
 | 8 | full log: `0` when the device does not keep the full log, `1` when it keeps it but its log is not complete (it is backfilling), `2` when its log is complete; absent means unknown [OPEN: status-full-log-element] | uint |
 
-A reader ignores the elements after those it knows, so a later version may append information that a reader can ignore. If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. If element 0 is not `1`, the status needs an upgrade: the device's operations are not applied, and the engine reports that an upgrade is needed.
+A reader ignores the elements after those it knows, so a later version may append information that a reader can ignore. [OPEN: status-encoding] If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. [OPEN: status-encoding] If element 0 is not `1`, the status needs an upgrade: the device's operations are not applied, and the engine reports that an upgrade is needed.
 
 - **Head.** The device's operations through its head are **announced**. They exist in its prefix and may be applied. A reader never applies an operation above the head, whatever segments the prefix lists **(permanent)**.
 - **A head never splits a change (permanent).** Every head, and every version vector entry, stands at the end of a change (see Changes and groups). Heads written for other devices do too. A change's end is found by the rules in that chapter, not by reading the last seq that its parts state. When a run of parts stops before that seq, its end is known only once the next operation is there. [OPEN: group-wrong-last]
@@ -2463,9 +2463,9 @@ The history stays under `ops/v1/` and never moves to other names. It may be move
 
 This list adds nothing new. It collects the rules of the chapters on the remote that all readers rely on.
 
-- **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object or record never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments. [OPEN: random-or-deterministic-sealing] [OPEN: blob-names] [OPEN: operation-limit] [OPEN: segment-cap] [OPEN: compaction-permanent-points]
-- **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8; the key record and supersession record formats; and the key code. [OPEN: random-or-deterministic-sealing] [OPEN: blob-names] [OPEN: chunk-size] [OPEN: rotation-confirmation]
-- **Devices:** the status and directory names and kinds; status elements 0 to 7 and their meanings; the directory's contents [OPEN: directory-contents]; that readers apply a device's operations only through its head; that writers never lower a head, and a head never splits a change; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised; and that a device's status exists before its first segment. [OPEN: status-before-first-segment]
+- **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object or record never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments. [OPEN: random-or-deterministic-sealing] [OPEN: blob-names] [OPEN: operation-limit] [OPEN: segment-cap] [OPEN: compaction-permanent-points] [OPEN: object-names] [OPEN: operation-encoding] [OPEN: graph-id-size]
+- **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8; the key record and supersession record formats; and the key code. [OPEN: random-or-deterministic-sealing] [OPEN: blob-names] [OPEN: chunk-size] [OPEN: rotation-confirmation] [OPEN: cipher-and-kdf] [OPEN: envelope-and-derivations] [OPEN: key-code-format]
+- **Devices:** the status and directory names and kinds; status elements 0 to 7 and their meanings; [OPEN: status-encoding] the directory's contents [OPEN: directory-contents]; that readers apply a device's operations only through its head; that writers never lower a head, and a head never splits a change; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised; and that a device's status exists before its first segment. [OPEN: status-before-first-segment]
 - **Compaction and snapshots:** complete history through every announced head; what trimming may do (see Trimming); the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. [OPEN: compaction-permanent-points] If undecodable operations may be merged, also the structure that the same-operation rule reads. [OPEN: undecodable-operations] The same-operation rule and the most reduced form themselves are under Operations.
 
 These can change without a new format version, but every engine follows them, so changing them needs care:
@@ -3657,6 +3657,62 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 - **The text assumes:** element 8 with these values, left out of statuses written for other devices. Only a complete log counts for the warning. There is no extra status write when only this value changes.
 - **Details:** [oplog, section 1.15](storage-sync-drafts/oplog-v2.md), [review question 15](storage-sync-drafts/review-findings-questions.md)
 
+#### operation-encoding
+
+- **New:** Suggest 1. It was settled without the owner, in the first prototype specification, and was never asked. It needs only a yes. Changing it after the freeze takes a new operation format version, and every reader keeps decoding version 1 for good.
+- **Question:** Is the byte format of an operation right? Operations are deterministic CBOR (RFC 8949 section 4.2.1) that uses only unsigned integers, byte and text strings, arrays, maps with unsigned keys and `null`. Decoding has two phases, with nesting of at most 16 levels and the NaN rule. Keys 0 (format version), 1 (device) and 2 (seq) are the same in every format version. Keys 3 to 5 hold the clock's wall time, its counter and the actions. An action is a map with its kind in key 0, kinds 1 to 5 and their field keys as tabled. NIDs are text strings, and a tag is `[bytes16, uint, uint]`. A list of tags that isn't sorted or has a duplicate makes its operation invalid. A set-data's key 3 is present exactly when key 2 is a hash. A segment's plaintext is `[1, graph id, device, seq start, seq end, [op bytes]]`.
+- **The text assumes:** all of this, as stated under Operations and Object storage: Segments. Set-data's keys 4 to 6, key 6, key 7 and the `true` type are open questions of their own. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` and kind 0 being reserved are the owner's.
+- **Details:** [prototype specification, Encoding](storage-sync.md#encoding), [decision log, Foundations of the format](storage-sync-decisions.md#foundations-of-the-format)
+
+#### graph-id-size
+
+- **New:** Suggest 1. The size was settled without the owner, in the first prototype specification. It needs only a yes. A graph id is in every object name, segment, status and key record, and in the key derivations, so changing its size after the freeze takes a new format version.
+- **Question:** Is a graph id 16 random bytes? That the graph keeps one id for good is the owner's decision. Only the size is in question.
+- **The text assumes:** 16 random bytes, generated when the graph is created, and written as lowercase hex in object names.
+- **Details:** [prototype specification, Identifiers and clocks](storage-sync.md#identifiers-and-clocks), [decision log, Foundations of the format](storage-sync-decisions.md#foundations-of-the-format)
+
+#### object-names
+
+- **New:** Suggest 1. It was settled without the owner, in the encryption, compaction and operation log drafts, and was never asked. It needs only a yes. Changing a name after the freeze takes a new `v…` path component, which version-1 readers never read.
+- **Question:** Are the bucket's object names right? Segments are `ops/v1/<device>/<seq end>-<seq start>-<tag prefix>.seg`, with seqs zero-padded to 20 digits so that names sort by their last seq. The other names are `keys/v1/<id>.key` and `.next-<id>`, `devices/v1/<device>`, `devices/v1/directory` and `snapshots/v1/…`. A new envelope or plaintext format takes a new `v…` component. The name of a content-named object or of a key or supersession record never holds two different plaintexts. That rule follows from naming objects by their content and from never replacing records, so it is part of this question and not one of its own.
+- **The text assumes:** the names in the table under Object storage: Layout, and the rule under Content-named objects and bookkeeping objects. The status and directory names are the owner's. Blob names are the open question `blob-names`, and the tag prefix depends on `random-or-deterministic-sealing`.
+- **Details:** [encryption, Object storage](storage-sync-drafts/encryption-v2.md#object-storage-replaces-the-layout-the-key-paragraph-the-segment-format-paragraph-and-the-first-sentence-of-the-checks), [compaction, Snapshots](storage-sync-drafts/compaction-v2.md#snapshots), [decision log, Encryption](storage-sync-decisions.md#encryption)
+
+#### cipher-and-kdf
+
+- **New:** Suggest 1. An agent offered to make this call unless the owner wanted it, and the owner didn't answer, so it was settled without the owner. It needs only a yes. Changing it after the freeze takes a new envelope version under a new path component.
+- **Question:** Should the encryption layer use ChaCha20-Poly1305 as its cipher, rather than AES-GCM (both are in CryptoKit), and HKDF and HMAC with SHA-256 for keys and names? Using only CryptoKit is the owner's requirement.
+- **The text assumes:** ChaCha20-Poly1305 (RFC 8439), HKDF (RFC 5869) and HMAC (RFC 2104) with SHA-256, as under Encryption: Primitives.
+- **Details:** [decision log, Encryption](storage-sync-decisions.md#encryption), [encryption, Encryption](storage-sync-drafts/encryption-v2.md#encryption-new-section-after-blobs-and-before-object-storage)
+
+#### envelope-and-derivations
+
+- **New:** Suggest 1. It was settled without the owner: both encryption drafts and the combined design chose it, and it was never shown to the owner. It needs only a yes. Changing it after the freeze takes a new envelope version under a new path component.
+- **Question:** Is the encryption layer's fixed layout right? It covers the key id, encryption key and first name key derivations with their `info` strings, the vv tag `hmac(N, 9 ‖ V)` that names snapshot directories, and envelope kinds 1 to 8. It also covers the envelope: the 53-byte header (`gso`, envelope version, kind, key id, salt), the object key, the nonce (chunk index and a last-chunk byte), the header as associated data, and the 8-byte length before the content. Padding (Padmé) is the owner's, and the chunk size, the content tag and the blob tag are open questions of their own.
+- **The text assumes:** the layout under Encryption: Graph keys, Names, Object kinds and Envelope.
+- **Details:** [decision log, Encryption](storage-sync-decisions.md#encryption), [encryption, Encryption](storage-sync-drafts/encryption-v2.md#encryption-new-section-after-blobs-and-before-object-storage), [encryption, Part 5](storage-sync-drafts/encryption-v2.md#part-5-what-is-permanent-not-spec-text)
+
+#### key-code-format
+
+- **New:** Suggest 1. The decision log says it was settled without the owner, in the combined design. It needs only a yes. A code that was shown and saved must stay valid, so after the first code is shown, a change takes a new prefix, and readers keep accepting `gk1-` codes for good.
+- **Question:** Is this the format of the key code? A graph key is shown as `gk1-` followed by 55 characters in groups of 5: the Crockford base32 (`0-9a-z` without `i l o u`) of the 32 key bytes and the first 2 bytes of their SHA-256 as a check. Readers accept either case, ignore spaces and hyphens, and read `i` and `l` as `1` and `o` as `0`.
+- **The text assumes:** this format, as under Encryption: Keys on devices. That the apps may show the key, behind device authentication, is the owner's.
+- **Details:** [decision log, Encryption](storage-sync-decisions.md#encryption), [encryption, Keys on devices](storage-sync-drafts/encryption-v2.md#keys-on-devices-new-paragraphs-in-sync-configuration)
+
+#### status-encoding
+
+- **New:** Suggest 1. What a status holds is the owner's, but its encoding was settled without the owner and was never shown to the owner. It needs only a yes. Changing it after the freeze takes a new status directory, `devices/v2/`.
+- **Question:** Is the encoding of a device status right? It is a CBOR array: element 0 is the status format version, then the graph id, device, head, version vector (pairs sorted by device), name, program text, and retired (`null` or `[wall ms, by device]`). Readers ignore elements they don't know, so later versions may append. A changed meaning needs `devices/v2/`.
+- **The text assumes:** this encoding, as under Devices and the directory: The status object. Element 8 is the open question `status-full-log-element`.
+- **Details:** [devices, The status object](storage-sync-drafts/devices.md#2-the-status-object-new-subsection-under-object-storage), [decision log, Devices and discovery](storage-sync-decisions.md#devices-and-discovery-batch-5)
+
+#### label-node-existence
+
+- **New:** Suggest 1. The labels drafts added it after the owner's answer on node existence, which came before labels were nodes, and it was never asked. It needs only a yes. Every device computes existence from operations, so changing it after the freeze takes a new format version.
+- **Question:** Does a node exist while it labels a live edge, even if it has no tag, edge or data of its own? Without the rule, a label whose own creation hasn't arrived, or was removed, could label edges while it doesn't exist.
+- **The text assumes:** yes, as under Merge semantics: Node existence. The other cases there are the owner's.
+- **Details:** [decision log, Edges, nodes, adds and removals](storage-sync-decisions.md#edges-nodes-adds-and-removals-batch-1), [labels (opus), 1.2](storage-sync-drafts/labels-opus-v2.md#12-label-nodes-are-ordinary-nodes), [labels (fable), 2.1](storage-sync-drafts/labels-fable-v2.md#21-edges-and-label-nodes)
+
 ### Before real data syncs
 
 #### deleted-node-times
@@ -4280,6 +4336,14 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The loss can't be undone, the prompt is shown once, and it can be skipped.
 - **To change it later:** Change the screen or message. The key code format is permanent either way. No format change or migration.
 - **Details:** [encryption question 7](storage-sync-drafts/encryption-v2.md)
+
+### keychain-recheck
+
+- **Chosen:** While an engine lacks a key it needs, it reads its Keychain again at every discovery and whenever the app comes to the foreground. It was settled without the owner in the combined design.
+- **Instead of:** Reading the Keychain only at the times it finds the keys anyway: at start, at each occasional format check, and when an object names a key it can't read with. That reads the Keychain less often. But an engine with no held key fetches nothing, so a key that iCloud Keychain delivers could wait until the next start or format check.
+- **Why:** Reading the Keychain is local and makes no request, and a device that needs a key starts syncing soon after the key arrives.
+- **To change it later:** Change when the engine reads the Keychain. Nothing is stored and devices need not agree, so it needs no format change or migration.
+- **Details:** [decision log, Encryption](storage-sync-decisions.md#encryption), [encryption, Keys on devices](storage-sync-drafts/encryption-v2.md#keys-on-devices-new-paragraphs-in-sync-configuration)
 
 ### forget-keys-action
 
