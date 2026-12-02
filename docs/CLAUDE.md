@@ -3,7 +3,7 @@
 ## Which file is right
 
 - `storage-sync-next.md` is the specification of the design to build, and the only place for new rules. It also lists every open question, including new ones that aren't in the decision log, and every agent choice. Its introduction says what hasn't been checked yet.
-- `storage-sync-decisions.md` records who decided what, when and why. Its Part 1 also still states the rules decided before the specification was written. If the specification contradicts a decision there that no later answer has changed, fix the specification. Part 2 lists what was open before the specification was written; its "Order of answering" section defines the groups that the specification's Open questions are sorted by, and the conditions for agent choices. Both files win over the drafts (their questions and recommendations included), the audit and the reviews. `storage-sync.md` describes the prototype that the code implements today; don't update it with new decisions. No real data syncs through the prototype.
+- `storage-sync-decisions.md` records who decided what, when and why, with the alternatives rejected and the measurements the reasons rely on. Each entry points to the section of the specification that states its rule; the log states no rules and lists no open questions. If the specification contradicts a decision there that no later answer has changed, fix the specification. The specification's Open questions define the groups they are sorted by (what a wrong answer costs), and its Choices made by agents states the conditions for agent choices. Both files win over the drafts (their questions and recommendations included), the audit and the reviews. `storage-sync.md` describes the prototype that the code implements today; don't update it with new decisions. No real data syncs through the prototype.
 - `storage-sync-drafts/*-v2.md`, `devices.md` and `types-extensions.md` hold the detailed designs and the full text of the open questions. `spec-audit.md` is a snapshot and is no longer updated.
 
 ## Checking
@@ -13,7 +13,7 @@
 ## Recording an answer
 
 - Record what the owner said. If your reading differs from their words, or the answer is ambiguous, ask first. Say which parts you worked out from the answer rather than heard from the owner.
-- Do all of this in one commit. In `storage-sync-next.md`, put the rule in the text and remove the question's markers and its list entry. In the decision log, add a short entry to Part 1 (the decision, who made it, when, and why), correct any older text there that it changes, remove the question from Part 2, and add its slug to "Answered questions of the specification" in the index.
+- Do all of this in one commit. In `storage-sync-next.md`, put the rule in the text and remove the question's markers and its list entry. In the decision log, add a short entry to Part 1 (the decision, who made it, when, why, the alternatives rejected, and a pointer to the rule in the specification), correct any older entry that it changes (an "open: `slug`" pointer included), and add its slug to "Answered questions of the specification" in the index.
 - Search for everything else the answer affects in both files, including recommendations that assumed a different answer. Don't update the drafts.
 - In both files, state only the current rule. Put how it changed in the commit message, not in dated notes ("Refined …", "this used to say …"). Keep the reason a design was rejected, and who decided and when.
 - Keep paragraphs short, so that diffs are easy to check. Give new entries descriptive names, not new letter-and-number codes.
@@ -25,7 +25,7 @@
 
 ## Choices agents may make
 
-- Agents may decide the items in group 4 of "Order of answering" (those that can change at any time), following the conditions stated there. Everything else goes to the owner.
+- Agents may decide the items that can change at any time (the last groups of the specification's Open questions), following the conditions stated in its Choices made by agents. The owner's permission is recorded in the decision log, Part 1, Agent choices. Everything else goes to the owner.
 - Mark each choice in `storage-sync-next.md` where it applies, and list it there with its alternatives, the reason and a link to the full analysis. Never present it as the owner's decision.
 
 ## Asking a question

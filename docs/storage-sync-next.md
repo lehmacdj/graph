@@ -16,10 +16,11 @@ A marker covers the sentence or bullet it ends.
 **What has been checked.** Two independent agents compared this document with its sources, and the differences they found are fixed or listed as open questions:
 
 - Each rule they found in Part 1 of the decision log was compared with this document in writing, by one agent. The drafts' specification text was compared too, some of it less closely. So were the conflicts, `mg`, rename and move, labels, label types and date tree drafts, and the parts of the setup draft that still apply.
-- Not done: comparing Part 2 of the decision log with the lists below, row by row, and checking every new open question against its sources. Check a question's sources before asking it.
+- What was still open when this document was written was compared with the lists below, row by row. Each item is an open question or an agent choice here, or was answered or became moot.
+- Not done: checking every new open question against its sources. Check a question's sources before asking it.
 - Nothing here was checked against provider documentation or SDK headers, and only a few facts were checked against the code.
 
-Until Part 2 has been compared, don't cut it down. The design drafts must stay readable, because the open questions and agent choices link to them for their full options.
+The design drafts must stay readable, because the open questions and agent choices link to them for their full options.
 
 ## Data model
 
@@ -617,7 +618,7 @@ A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory
 ### Connections and transactions
 
 - The database is in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`.
-- Every connection sets a busy timeout of 5 seconds and `PRAGMA journal_size_limit = 67108864` (64 MiB). The size limit truncates the WAL after the checkpoint that follows a long transaction, since SQLite otherwise reuses the file without shrinking it.
+- Every connection sets a busy timeout of 5 seconds and `PRAGMA journal_size_limit = 67108864` (64 MiB). The size limit truncates the WAL after the checkpoint that follows a long transaction, since SQLite otherwise reuses the file without shrinking it. [AGENT CHOICE: long-write-lock]
 - Every write transaction starts with `BEGIN IMMEDIATE`. A transaction that only reads starts with a deferred `BEGIN`. Concurrent writers therefore wait, and none fails while upgrading a read lock.
 - A writer that outwaits the busy timeout behaves as described under Waiting writers (see Writing and applying changes: Waiting writers).
 
@@ -938,13 +939,13 @@ These transactions may hold the write lock for longer than about a second, becau
 
 All other long work is split. Changes of one operation are applied in batches of about a second, received parts are stored in short transactions, and snapshot loads and backfill insert in batches. An import of node files writes its graph in a directory that no other process opens until the graph is complete, so it blocks nobody.
 
-**Disk space.** A long transaction can grow the WAL to about twelve times the size of the change's operations, if the changed rows are spread over a large graph. Before the engine applies a group, it checks that the volume has about that much free space. If not, it records a readable error, such as "applying a change of 540 MB from <device> needs about 6.5 GB of free space", and retries with the download backoff.
+**Disk space.** A long transaction can grow the WAL to about twelve times the size of the change's operations, if the changed rows are spread over a large graph. Before the engine applies a group, it checks that the volume has about that much free space. If not, it records a readable error, such as "applying a change of 540 MB from <device> needs about 6.5 GB of free space", and retries with the download backoff. [AGENT CHOICE: long-write-lock]
 
 **No confirmation.** Large changes need no confirmation beyond the one that `mg` asks for (see Commands that rearrange facts), and changes have no size limit. [AGENT CHOICE: large-change-confirmation]
 
 **On iOS,** the embedded engine may apply a group of any size in any session. If the session ends before the transaction commits, the change rolls back, and the engine applies it again from the start in a later session. Nothing is lost but the work. A change that doesn't fit in a background session is applied when the app is in the foreground. [AGENT CHOICE: ios-large-groups]
 
-**Reading in the engine's process.** A program that both runs the engine and reads the graph, such as the iOS app, reads through a connection other than the engine's. Its reads then go on, on the committed state, while the engine applies a large change.
+**Reading in the engine's process.** A program that both runs the engine and reads the graph, such as the iOS app, reads through a connection other than the engine's. Its reads then go on, on the committed state, while the engine applies a large change. [AGENT CHOICE: long-write-lock]
 
 ### Waiting writers
 
@@ -3428,9 +3429,11 @@ The questions that must be answered before the format is frozen, before real dat
 
 ## Open questions
 
-Sorted by when each must be answered. Entries marked "New" either came up while this document was written, or are known items from the decision log that were narrowed, moved or given a place here. Their place is only a suggestion. When one is answered, also look for it in Part 2. The rest follow "Order of answering" in the [decision log](storage-sync-decisions.md).
+Sorted by when each must be answered, which follows what a wrong answer would cost later. Each group's heading says what that cost is. The independent check of this order is recorded in the [decision log](storage-sync-decisions.md#how-open-questions-are-sorted). Entries marked "New" either came up while this document was written, or are known items that were narrowed, moved or given a place here. Their place is only a suggestion.
 
 ### Before the format is frozen
+
+A wrong answer here needs a new format version. Some of these need only a yes, and some are sync rules that go with a format question, such as what a rotated-out device does, which goes with rotation.
 
 #### operation-limit
 
@@ -3478,7 +3481,7 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 - **Question:** Which keys do a set-data's inline content and replaces list use: content 4 and replaces 5, or the other way around? Origin would be key 6 either way.
 - **The text assumes:** inline content is key 4, replaces key 5 and origin key 6. The decided rules on trimming and inline content already call inline content key 4.
-- **Details:** [conflicts (opus), section 10, question 9](storage-sync-drafts/conflicts-opus.md), [conflicts (fable), section 1.1](storage-sync-drafts/conflicts-fable.md), [decision log, Part 2, Node data and conflicts](storage-sync-decisions.md)
+- **Details:** [conflicts (opus), section 10, question 9](storage-sync-drafts/conflicts-opus.md), [conflicts (fable), section 1.1](storage-sync-drafts/conflicts-fable.md), [decision log, Label text: inline data and blobs](storage-sync-decisions.md#label-text-inline-data-and-blobs)
 
 #### origin-field
 
@@ -3490,13 +3493,13 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 - **Question:** What is the shape of the optional creation time on an add-node, `[wall, counter]` or `[wall, counter, device]`, and which key holds it?
 - **The text assumes:** nothing about the key, the shape or what makes a value malformed. The decided rules are stated: the field is optional, only add-node has it, and a time later than its operation's is clamped. There is no recommendation. One draft suggests key 5 for `[wall, counter]`, since the removal actions use key 4. The other gives no key. The `null` "unknown" value of the second draft is not needed for imports now that the import flag exists, but no source drops it.
-- **Details:** [decision log, Part 2, Clocks and times](storage-sync-decisions.md), [date tree (fable), section 3.1](storage-sync-drafts/datetree-fable.md), [date tree (opus), section 4](storage-sync-drafts/datetree-opus.md)
+- **Details:** [decision log, Clocks and times](storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign), [date tree (fable), section 3.1](storage-sync-drafts/datetree-fable.md), [date tree (opus), section 4](storage-sync-drafts/datetree-opus.md)
 
 #### new-field-writer-rule
 
 - **Question:** Does the writer rule stay that a new field may only add information a reader could ignore, and that a change to what an action does is always a new action kind? Readers now defer any operation with an unknown key, so no reader ignores a field.
 - **The text assumes:** nothing. There is no recommendation. The text says only that new kinds and keys can be added, and that older readers defer the operations that use them.
-- **Details:** [decision log, Part 2, Blobs and evolution](storage-sync-decisions.md)
+- **Details:** [decision log, 6.5 under Blobs and evolution](storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
 #### integer-and-segment-limits
 
@@ -3508,7 +3511,7 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 - **Question:** Do node ids need any normalization rule? They are 12 ASCII characters. This needs only a yes to having no rule.
 - **The text assumes:** no rule is needed. Node ids are compared exactly.
-- **Details:** [decision log, Part 2, entry 1.2](storage-sync-decisions.md)
+- **Details:** [decision log, entry 1.2](storage-sync-decisions.md#edges-nodes-adds-and-removals-batch-1)
 
 #### names-not-in-operations
 
@@ -3520,7 +3523,7 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 - **Question:** When two devices concurrently rename or move the same edge, do both new edges stay, so that the user removes one? This needs only a yes.
 - **The text assumes:** yes, both stay. This follows from add-wins.
-- **Details:** [decision log, Part 2, entries 3.1 and 3.2](storage-sync-decisions.md), [batch 3 (opus)](storage-sync-drafts/batch3-opus.md)
+- **Details:** [decision log, entries 3.1 and 3.2](storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3), [batch 3 (opus)](storage-sync-drafts/batch3-opus.md)
 
 #### replaces-other-nodes
 
@@ -3567,7 +3570,7 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 - **Question:** A device that isn't upgraded would defer the first chunked write of another device, and everything that device writes afterwards. Is adding chunked data later still cheap enough to leave chunking out of version 1?
 - **The text assumes:** Version 1 has no chunking, and chunking can be added later with a new action kind or key. It says that the cost still has to be confirmed.
-- **Details:** [decision log, Blobs and evolution](storage-sync-decisions.md)
+- **Details:** [decision log, 6.2 under Blobs and evolution](storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
 #### status-before-first-segment
 
@@ -3585,12 +3588,12 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 #### random-or-deterministic-sealing
 
 - **Question:** Should each write be sealed under a fresh random salt, or under a salt computed from the content, so that writing the same content twice gives the same bytes? With random salts, names still come from a keyed hash of the content.
-- **The text assumes:** a random salt for every write of every kind. Segments, manifests and parts have a content tag in their names, and blobs have a blob tag. (With content salts, checking a blob's hash while sealing it would also be a rule that keeps the cipher safe. With random salts, it only keeps wrong content out of the bucket.)
-- **Details:** [encryption question 2](storage-sync-drafts/encryption-v2.md)
+- **The text assumes:** a random salt for every write of every kind. Segments, manifests and parts have a content tag in their names, and blobs have a blob tag. (With content salts, checking a blob's hash while sealing it would also be a rule that keeps the cipher safe. With random salts, it only keeps wrong content out of the bucket.) The draft's third option makes names random too. The recommendation of random salts is firmer because, with content salts, a holder of a replaced key can test guesses of statuses written after a rotation. The owner said they would look at deterministic encryption as a whole with this question.
+- **Details:** [encryption question 2](storage-sync-drafts/encryption-v2.md), [encryption, Part 3: where the design relies on deterministic names and bytes](storage-sync-drafts/encryption-v2.md#part-3-deterministic-encryption-where-the-design-relies-on-it-not-spec-text)
 
 #### rotated-out-device
 
-- **Question:** A device knows that its key was replaced, but iCloud Keychain hasn't delivered the new one. Should it stop uploading, or go on with the old key?
+- **Question:** A device knows that its key was replaced, but iCloud Keychain hasn't delivered the new one. Should it stop uploading, or go on with the old key? It is a sync rule, not format, but it goes with rotation, so it is asked before the freeze.
 - **The text assumes:** it stops uploading and compacting, and writes no status, until the new key arrives.
 - **Details:** [encryption question 4](storage-sync-drafts/encryption-v2.md)
 
@@ -3715,6 +3718,8 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 ### Before real data syncs
 
+No format change, but devices could disagree, or data could be lost. Some of these need only a yes before such operations enter real history.
+
 #### deleted-node-times
 
 - **Question:** Are creation and modification times kept for every node that any applied operation touched, or dropped when a node no longer exists? If they are dropped, devices can show different times for a node that reappears.
@@ -3750,7 +3755,7 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 #### check-change-when-written
 
-- **Question:** Does a writer decode and validate each change before committing it, or is a change checked only before it is uploaded? What does the engine do if its own check still fails?
+- **Question:** Does a writer decode and validate each change before committing it, or is a change checked only before it is uploaded? What does the engine do if its own check still fails? It is asked before real data syncs because otherwise a local graph can build months of changes on an invalid operation, and then be unable to sync.
 - **The text assumes:** Writers validate at commit and roll back on failure. The engine also checks before uploading, and stops uploads if that fails.
 - **Details:** [groups question 10](storage-sync-drafts/groups-v2.md)
 
@@ -3768,7 +3773,7 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 #### exports
 
-- **Question:** May a device with an incomplete log export it? What does a restore write for ids that only the export knows?
+- **Question:** May a device with an incomplete log export it? What does a restore write for ids that only the export knows? It is asked before real data syncs because it also sets the layout of exports, which are kept as backups.
 - **The text assumes:** A device with an incomplete log refuses without `--partial`. Exports hold segment files only. A restore writes a retired status for an unknown id, at the end of its last whole change. The recommendation's claim that a live device retired this way can rejoin without losing anything isn't always true (see `retired-head-mismatch`).
 - **Details:** [operation log question 5](storage-sync-drafts/oplog-v2.md)
 
@@ -3922,7 +3927,7 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 #### mg-creation-time
 
-- **Question:** When two nodes are merged, does the survivor take the earlier of the two creation times? `mg` would write an add-node with the merged node's time, which stays on the survivor for good. This also settles what is written when that time is unknown.
+- **Question:** When two nodes are merged, does the survivor take the earlier of the two creation times? `mg` would write an add-node with the merged node's time, which stays on the survivor for good. This also settles what is written when that time is unknown. It needs only a yes, before such operations enter real history.
 - **The text assumes:** Yes. `mg` writes one add-node with the merged node's creation time, or none if the time is unknown.
 - **Details:** [T10 and review finding 26](storage-sync-drafts/review-findings-questions.md)
 
@@ -3931,7 +3936,7 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 - **New:** Suggest 2, since it can lose data
 - **Question:** With `--keep`, does `mg` also write the survivor's own value again, so that two opposite merges end in a conflict instead of leaving neither node with data? The `mg` drafts do this, and a recorded item says it was kept, but there is no explicit answer. It needs an exception to the rule that data isn't set to the value it already has. A concurrent edit of the survivor then conflicts with its own unchanged value. For twins, merging in opposite directions with `--keep` also removes both membership edges, so writing the text again is not enough. Refusing `--keep` for twins would be.
 - **The text assumes:** it isn't written, with the loss stated. The drafts recommend writing it. Nothing is recommended for twins.
-- **Details:** [mg (Opus), sections 3.2 and 5](storage-sync-drafts/mg-opus.md), [mg (Fable), section 3.1](storage-sync-drafts/mg-fable.md), [batch 3 (Opus), section 5.4](storage-sync-drafts/batch3-opus.md), and [the decision log, `mg` on conflicted data](storage-sync-decisions.md)
+- **Details:** [mg (Opus), sections 3.2 and 5](storage-sync-drafts/mg-opus.md), [mg (Fable), section 3.1](storage-sync-drafts/mg-fable.md), [batch 3 (Opus), section 5.4](storage-sync-drafts/batch3-opus.md), and [the decision log, `mg` on conflicted data](storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3)
 
 #### mg-on-conflicted-data
 
@@ -3939,13 +3944,13 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 - **Question:** What does `mg` do when the data of one of its nodes is in conflict? The decision log assumes that it refuses unless `--keep` settles the conflict, but there is no explicit answer.
 - **The text assumes:** `mg` fails with `data-conflict`, with or without `--keep`, and the user resolves the conflict with one `sd` first. It is one rule with no exceptions, can't discard an edit the user hasn't seen, and can be relaxed later without a format change.
 - **Other options:** Refuse unless `--keep` settles it (the log's assumption): one step instead of two, but it depends on what `--keep` writes (`mg-keep-write`), `--keep` doesn't choose among a survivor's own versions, and it would discard edits from other devices that the user may not have seen. Copy every version to the survivor: no refusal, but more to resolve afterwards, and another rule for data in `mg`.
-- **Details:** [conflicts question 12](storage-sync-drafts/conflicts-opus.md) and [the decision log, `mg` on conflicted data](storage-sync-decisions.md)
+- **Details:** [conflicts question 12](storage-sync-drafts/conflicts-opus.md) and [the decision log, `mg` on conflicted data](storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3)
 
 #### explicit-destination-edges
 
-- **Question:** Do `rn` and `mv` add their destination edge with a fresh tag even if that edge exists? If not, one device's rename and another device's removal of the destination can together leave no edge.
+- **Question:** Do `rn` and `mv` add their destination edge with a fresh tag even if that edge exists? If not, one device's rename and another device's removal of the destination can together leave no edge. It needs only a yes, before such operations enter real history.
 - **The text assumes:** Yes, as `cl`, `cp` and `mg` do.
-- **Details:** [Commands that rearrange facts](storage-sync-decisions.md)
+- **Details:** [decision log, Commands that rearrange facts](storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3)
 
 #### system-node-table
 
@@ -3998,6 +4003,8 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 ### Before the owner's graph is migrated
 
+The migration writes the answer into history.
+
 #### type-tree-shape
 
 - **Question:** How are media types and extensions stored: a node for each type with the files as its members, or the type as a label on an edge that leads to the file? The migration writes the shape into history.
@@ -4044,7 +4051,7 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 - **Question:** A node can have several times in the date tree. Does the import write only the earliest as its creation time, or all of them? If it writes all, what do the others do to its modification time, and how are times finer than a millisecond converted?
 - **The text assumes:** The creation time is the earliest one, which is decided. The formula in Merge semantics counts every time field for the modification time, so the latest would become it if all were written. Nothing about whether the others are written, or the conversion.
-- **Details:** [Clocks and times: T8 under the add-node field](storage-sync-decisions.md)
+- **Details:** [decision log, T8 under Clocks and times](storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign)
 
 #### hierarchy-label-edits
 
@@ -4075,13 +4082,13 @@ Sorted by when each must be answered. Entries marked "New" either came up while 
 
 ### Can change at any time, but not chosen
 
-These have no recommendation or design yet, came up while this document was written, or need the owner because they would replace an earlier decision.
+These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. These have no recommendation or design yet, came up while this document was written, or need the owner because they would replace an earlier decision.
 
 #### idempotence-requirement
 
 - **Question:** Must applying an action twice have the same effect as applying it once? The reason was that operations were applied again after an upgrade, which no longer happens. That actions don't depend on their order stays in any case.
-- **The text assumes:** nothing. There is no recommendation, and only order independence is required. The order of answering doesn't list this question. It affects the text, not the format, so it isn't needed before the freeze.
-- **Details:** [decision log, Part 2, Blobs and evolution](storage-sync-decisions.md)
+- **The text assumes:** nothing. There is no recommendation, and only order independence is required. The list of what was open before this document was written didn't place this question in a group. It affects the text, not the format, so it isn't needed before the freeze.
+- **Details:** [decision log, 6.5 under Blobs and evolution](storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
 #### old-id-retirement-after-crash
 
@@ -4172,7 +4179,7 @@ These have no recommendation or design yet, came up while this document was writ
 - **Note:** No design
 - **Question:** What commands does `ge` have for pinning blobs, and what controls does the app have? They still have to be designed. Only calls in GraphKit exist.
 - **The text assumes:** nothing
-- **Details:** [Devices, open](storage-sync-decisions.md)
+- **Details:** [decision log, 6.10 under Blobs and evolution](storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
 #### build-order
 
@@ -4190,17 +4197,19 @@ These have no recommendation or design yet, came up while this document was writ
 
 ### Reserved for the owner
 
+These could change at any time too, but the owner has said they want to think about them.
+
 #### star-for-member
 
 - **Question:** Should `*` become the spelling that creates or names a child as a member? Both `*` and `.` stay for now.
 - **The text assumes:** Both spellings stay, and only `.` constructs a member.
-- **Details:** [Labels as nodes, open](storage-sync-decisions.md)
+- **Details:** [decision log, System labels and system nodes](storage-sync-decisions.md#system-labels-and-system-nodes)
 
 #### hierarchy-shape
 
 - **Question:** What should the hierarchy of system nodes look like once the parts that carry meaning are designed?
 - **The text assumes:** Today's shape: `system-nodes` links directly to each system node, apart from two nested cases.
-- **Details:** [Labels as nodes, open](storage-sync-decisions.md)
+- **Details:** [decision log, System labels and system nodes](storage-sync-decisions.md#system-labels-and-system-nodes)
 
 #### hierarchy-root-token
 
@@ -4210,9 +4219,9 @@ These have no recommendation or design yet, came up while this document was writ
 
 ## Choices made by agents
 
-**The owner decided none of these** and can come back to any of them. Agents may choose only what can change at any time.
+**The owner decided none of these** and can come back to any of them. Agents may choose only what can change at any time (the owner's permission is in the [decision log](storage-sync-decisions.md#agent-choices)). An agent's choice is never recorded as the owner's, and it doesn't become the owner's because time has passed. Anything the owner has said they want to think about, or that has no recommendation, stays open.
 
-An ordinary edge or data version that a command writes does not by itself rule out a choice. A choice is ruled out if changing it later would mean rewriting stored data or reading it differently, if devices must agree on it, if it could lose data, or if it would be written by the migration. These six choices depend on reading the condition that way: `mg-discarded-types`, `types-after-data-changes`, `split-without-conflict`, `split-and-deletions`, `version-order` and `type-detection-on-two-platforms`.
+An ordinary edge or data version that a command writes does not by itself rule out a choice. A choice is ruled out, and the item goes to the owner, usually in an earlier group, if changing it later would mean rewriting stored data or reading it differently, if devices must agree on it, if it could lose data, if it would be written by the migration, or if it would replace a decision of the owner's. These six choices depend on reading the condition that way: `mg-discarded-types`, `types-after-data-changes`, `split-without-conflict`, `split-and-deletions`, `version-order` and `type-detection-on-two-platforms`.
 
 ### lone-deletion-versions
 
@@ -4223,7 +4232,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
   - *Let a deletion only kill versions and leave no row.* A concurrent edit would then win silently, against the decided rule that deleting against an edit is a conflict. So this isn't a real alternative.
 - **Why:** Keeping them needs no rule at all. Every device that has applied the same operations then has the same current versions. The cost is under 100 bytes a row, so 10,000 deleted nodes take under 1 MB (the draft's estimate).
 - **To change it later:** Keeping the rows changes no stored operation, so a later program can still decide to remove them. The method with ordinary operations, above, needs no format change or migration. Version 1 already defines removals that kill data versions, and every device would apply them alike. Dropping rows locally would need a new rule that makes all devices agree first, so it should not be added as a local policy.
-- **Details:** [conflicts (opus), section 10, question 13](storage-sync-drafts/conflicts-opus.md), [decision log, Node data and conflicts](storage-sync-decisions.md), [review question 8](storage-sync-drafts/review-findings-questions.md)
+- **Details:** [conflicts (opus), section 10, question 13](storage-sync-drafts/conflicts-opus.md), [review question 8](storage-sync-drafts/review-findings-questions.md)
 
 ### full-log-setting
 
@@ -4267,10 +4276,10 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ### long-write-lock
 
-- **Chosen:** A process holds `<graph>/long-write.lock` exclusively during long writes. Waiting writers use it to tell large changes from ordinary contention.
-- **Instead of:** (1) Retrying `BEGIN IMMEDIATE` with no lock file. That is the simplest to build and to maintain. But SQLite's busy handler polls, a writer that waits can't tell a large change from a bug, and the status can't say that a large change is being written. (2) A `sync_state.applying` row with the device and size. It gives details, but covers only the engine's writes and stays after a crash until the engine starts again.
-- **Why:** Part 1's design base, although not confirmed, has large writes announced to the writers that wait for them, which rules out the simplest option. The lock file covers writers of all kinds and has no state that needs repair after a crash. Waiters are woken when the lock is released, so they don't poll.
-- **To change it later:** Change how programs on a device coordinate, and upgrade these programs together. The lock file holds no data, and nothing else depends on it, so this needs no database migration or format change.
+- **Chosen:** A process holds `<graph>/long-write.lock` exclusively during long writes. Waiting writers use it to tell large changes from ordinary contention. The choice also covers three companions that the combined proposal chose with the lock file: every connection sets `journal_size_limit` to 64 MiB, the engine checks for free space before it applies a group, and a program that runs the engine reads through a second connection.
+- **Instead of:** (1) Retrying `BEGIN IMMEDIATE` with no lock file. That is the simplest to build and to maintain. But SQLite's busy handler polls, a writer that waits can't tell a large change from a bug, and the status can't say that a large change is being written. (2) A `sync_state.applying` row with the device and size. It gives details, but covers only the engine's writes and stays after a crash until the engine starts again. (3) For the companions: leaving the WAL at its largest size after a long transaction, letting a group fail partway when the disk fills, and reading through the engine's own connection, which blocks reads while a large change is applied.
+- **Why:** The atomic groups design base (`groups-design-base`), although not confirmed, has large writes announced to the writers that wait for them, which rules out the simplest option. The lock file covers writers of all kinds and has no state that needs repair after a crash. Waiters are woken when the lock is released, so they don't poll. The companions are local and cheap, and each removes a way in which a long transaction would hurt the device.
+- **To change it later:** Change how programs on a device coordinate, and upgrade these programs together. The companions are settings and checks of one device and can change with any release. The lock file holds no data, and nothing else depends on it, so this needs no database migration or format change.
 - **Details:** [groups question 4](storage-sync-drafts/groups-v2.md)
 
 ### blocked-writers-wait
