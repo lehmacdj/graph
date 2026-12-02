@@ -637,6 +637,14 @@ Where each family of ids is recorded. Sections are in Part 1 unless marked open.
 | operation log questions 1 to 13 | oplog-v2 Part 4 | Open: Operation log |
 | review findings 1 to 40 | Findings of the three reviews of decided entries, 2026-11-14 | Open: Findings against decided entries; Part 1 entries they apply to carry "see review finding N" |
 
+## Answered questions of the specification
+
+Each slug was an open question or an agent choice in [storage-sync-next.md](storage-sync-next.md). When a question is answered, add its slug here; `check-docs.py` then makes sure that nothing still names it.
+
+| Slug | Where the answer is |
+|---|---|
+| `label-data-not-text` | Part 1, Labels as nodes: Typing and matching labels |
+
 # Not carried over
 
 Dropped deliberately, so a reviewer can check:

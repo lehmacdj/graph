@@ -241,7 +241,9 @@ NIDs are text strings.
 
 A tag is encoded as `[device (bytes(16)), seq (uint), index (uint)]` **(permanent)**. A list of tags is sorted ascending by (device bytes, seq, index), with no duplicates **(permanent)**. It may be empty. A list that is not sorted, or has a duplicate, makes its operation invalid.
 
-Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**. A replaces list may also name data versions of other nodes **(permanent)**. This is tolerated, but no writer does it. Such a list can kill any tag, and it does not touch the other nodes for node times or for the checks after a deletion. [OPEN: replaces-other-nodes]
+Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**.
+
+A replaces list may also name data versions of other nodes **(permanent)**. [OPEN: replaces-other-nodes] This is tolerated, but no writer does it. Such a list can kill any tag, and it does not touch the other nodes for node times or for the checks after a deletion. [OPEN: replaces-other-nodes]
 
 #### Add node
 
@@ -2330,7 +2332,7 @@ snapshots/v1/<total>-<vv name>/<part>-<tag prefix>.part
 - `<part>` is the part's index, starting at 0, zero-padded to 6 digits.
 - `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag. [OPEN: random-or-deterministic-sealing]
 
-Manifests and parts are envelopes of kinds 7 and 8. A part's plaintext names its snapshot's version vector, so no part is shared between snapshots at different version vectors. Two builders of the same `V`, or one build that is retried, share their parts. A snapshot is split into parts of at most 4 MiB, without compression. [AGENT CHOICE: snapshot-shape]
+Manifests and parts are envelopes of kinds 7 and 8. A part's plaintext names its snapshot's version vector, so no part is shared between snapshots at different version vectors. Builders of the same `V` that hold the same forms of the operations, or one build that is retried, make the same parts (see Snapshot format 1). A snapshot is split into parts of at most 4 MiB, without compression. [AGENT CHOICE: snapshot-shape]
 
 A snapshot is **complete** when its directory holds a manifest whose parts are all present. An engine can **use** a snapshot when:
 
