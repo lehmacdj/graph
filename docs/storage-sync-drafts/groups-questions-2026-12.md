@@ -8,7 +8,7 @@ An agent drafted the questions and the model, and a second agent checked every c
 
 Suppose `change-timestamps` is answered "one timestamp per change". Then every part of a change carries the same timestamp, and a device's successive changes have strictly increasing timestamps (Identifiers and clocks).
 
-Under a "continues" marker, a reader could then add a rule: an operation whose timestamp is not above that of the device's previous valid operation is the rest of a broken change, and it applies as nothing. The parts after a damaged one carry its timestamp and are caught. A part that wrongly carries the mark is caught too, because the next change has a larger timestamp, so the mark is contradicted.
+Under a "continues" marker, a reader could then add a rule: an operation that would start a change, and whose timestamp is not above that of the device's previous operation, is the rest of a broken change, and it applies as nothing. The parts after a damaged one carry its timestamp and are caught. A part that wrongly carries the mark is caught too, because the next change has a larger timestamp, so the mark is contradicted.
 
 What this variant costs:
 
@@ -66,7 +66,7 @@ A rebuild point that fails under op-only (b) recovers if a discovery downloads t
 
 **Restore.** It compares every seq that the log and the remote both hold (Rebuilding and recovery), so it downloads every remote segment that holds such a seq. That is nearly the whole remote after a small loss, and nothing after a total loss. Its upload step needs the same segments opened anyway: it uploads what no valid listed segment holds and keeps the more reduced form, and validity is judged only after opening (Object storage). So for a restore the refusal adds no download.
 
-**Merge.** It uploads what the target lacks, which a listing shows. The comparison adds the target's segments of every device id that both logs hold, up to the lower end of the two.
+**Merge.** It uploads what the target lacks, which a listing shows. The comparison adds the target's segments of every device id that both logs hold, up to the lower of the two heads.
 
 - Unrelated graphs share no id, so nothing is downloaded.
 - A copy merged back (Copies and device identity) shares the whole history up to the copy.
