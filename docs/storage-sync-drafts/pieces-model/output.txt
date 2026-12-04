@@ -1,0 +1,4 @@
+bucket objects: 8 (3 good pieces, 1 duplicate under another name, 1 bad piece under the true hash, 2 pieces of a trimmed form, 1 self-consistent wrong piece)
+subsets checked: 256, fetch orders checked: 109601
+new rule: safe, live and order-independent in every case
+round-4 rule: subsets holding the bad piece and a complete good set where some order never assembles: 16
