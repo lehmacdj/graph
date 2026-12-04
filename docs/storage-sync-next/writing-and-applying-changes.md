@@ -1,6 +1,6 @@
 # Writing and applying changes
 
-A **change** is everything that one command or app action changed (see Changes and groups). It is written, and applied on every other device, whole and in one transaction. A change is one operation or, if it doesn't fit in one, a group. [OPEN: groups-design-base]
+A **change** is a list of actions that one device makes in one local transaction (see Changes and groups: The transaction model). It is written, and applied on every other device, whole and in one transaction. A change is one operation or, if it doesn't fit in one, a group. [OPEN: groups-design-base]
 
 ## Writing a change
 

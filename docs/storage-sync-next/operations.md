@@ -1,6 +1,6 @@
 # Operations
 
-An **operation** is one entry of the log. It holds an ordered list of **actions**, each of which adds or removes a fact, or sets a node's data. A **change** is everything that one command or app action changed. It is written as one operation, or as several when it does not fit in one (see Changes and groups).
+An **operation** is one entry of the log. It holds an ordered list of **actions**, each of which adds or removes a fact, or sets a node's data. A **change** is a list of actions that every device applies whole (see Changes and groups: The transaction model). It is written as one operation, or as several when it does not fit in one (see Changes and groups).
 
 ## Encoding
 

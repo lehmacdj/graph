@@ -1,10 +1,19 @@
 # Changes and groups
 
-## What one change is
+## The transaction model
 
-A change is everything that a single command or app action changed, made in one local transaction. It is written as one operation or, when it does not fit in one, as a group. Every device applies a change whole, in one transaction, so no device sees part of a change or bases an edit on part of one.
+A **change** is the graph's unit of atomicity: an ordered list of actions that one device makes in one local transaction. Changes are what the graph's history is made of, and the rules below say nothing about where a change comes from.
 
-One command is one change. [OPEN: one-command-one-change] Commands that run other commands make one change for each command they run:
+- Every device applies a change whole, in one transaction, or not at all. No device sees part of a change or bases an edit on part of one.
+- A change's actions apply in the order the change makes them, and a device's changes apply in the order it made them.
+- A change has no size limit. It is written as one operation or, when it does not fit in one, as a group (see Groups).
+- Stored operations record only where each change starts and ends. A reader never needs to know what made a change.
+
+## Mapping commands to changes
+
+Which edits make up one change is the writer's choice. The format does not depend on it: a different mapping would change only the changes written afterwards. [OPEN: one-command-one-change]
+
+One command is one change, and so is one user action in the app. [OPEN: one-command-one-change] Commands that run other commands make one change for each command they run:
 
 - Each command of a `;` sequence is its own change. [OPEN: one-command-one-change]
 - `at p cmd` runs `cmd` at each target of `p`, as a change of its own for each target. [OPEN: one-command-one-change]
@@ -12,7 +21,7 @@ One command is one change. [OPEN: one-command-one-change] Commands that run othe
 
 ## Groups
 
-A **group** is a run of at least two consecutive operations of one device, seqs `first` through `last`, that together are one change. Each of them is a **part** and carries `[first, last]` in key 6 **(permanent)**. [OPEN: groups-design-base] [OPEN: group-marker] An operation that is a whole change carries no key 6 **(permanent)**. [OPEN: groups-design-base] [OPEN: group-marker]
+A **group** is a run of at least two consecutive operations of one device, seqs `first` through `last`, that together are one change. A group is only how a change too large for one operation is encoded: a writer never chooses to make one, and a group means nothing beyond the change it carries. Each of them is a **part** and carries `[first, last]` in key 6 **(permanent)**. [OPEN: groups-design-base] [OPEN: group-marker] An operation that is a whole change carries no key 6 **(permanent)**. [OPEN: groups-design-base] [OPEN: group-marker]
 
 Every part carries the change's timestamp in keys 3 and 4, the same in every part **(permanent)**. [OPEN: change-timestamps]
 
