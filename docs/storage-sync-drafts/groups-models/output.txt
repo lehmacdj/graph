@@ -1,0 +1,579 @@
+
+######## S1 wrong last, inside the log: 8,9 carry [8,12]; 10..13 are ordinary changes (groups-v2 Q9)
+
+== S1 wrong last, inside the log | option a
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 13, 'live': ['W1', 'W13', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 5}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 5
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S1 wrong last, inside the log | option b
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 13, 'live': ['W1', 'W10', 'W11', 'W12', 'W13', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': ['W8'], 'held': [], 'stopped': False, 'invalid_ops': 2}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S1 wrong last, inside the log | option c
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 13, 'live': ['W1', 'W13', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 5}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 5
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S1 wrong last, inside the log | option d
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10, 11, 12, 13], 'stopped': True, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuild refused (broken group in own log)
+   writer_after_rebuild_equals: False
+
+== S1 wrong last, inside the log | option d2
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10, 11, 12, 13], 'stopped': True, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuild refused (broken group in own log)
+   writer_after_rebuild_equals: False
+
+######## S2 wrong last, beyond the writer's seq: 8,9 carry [8,5000]
+
+== S2 wrong last, beyond the writer's seq | option a
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10, 11, 12, 13], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt (own entry stuck below its last seq)
+   writer_after_rebuild_equals: True
+
+== S2 wrong last, beyond the writer's seq | option b
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 13, 'live': ['W1', 'W10', 'W11', 'W12', 'W13', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 2}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S2 wrong last, beyond the writer's seq | option c
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 13, 'live': ['W1', 'W10', 'W11', 'W12', 'W13', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 2}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 7
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S2 wrong last, beyond the writer's seq | option d
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10, 11, 12, 13], 'stopped': True, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuild refused (broken group in own log)
+   writer_after_rebuild_equals: False
+
+== S2 wrong last, beyond the writer's seq | option d2
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10, 11, 12, 13], 'stopped': True, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuild refused (broken group in own log)
+   writer_after_rebuild_equals: False
+
+######## S3 valid group (control): 
+
+== S3 valid group (control) | option a
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S3 valid group (control) | option b
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S3 valid group (control) | option c
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S3 valid group (control) | option d
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S3 valid group (control) | option d2
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+######## S4 damaged middle part: 9 is invalid (its marker unreadable); the last is right
+
+== S4 damaged middle part | option a
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 3}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S4 damaged middle part | option b
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 3}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S4 damaged middle part | option c
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 3}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S4 damaged middle part | option d
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10, 11], 'stopped': True, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuild refused (broken group in own log)
+   writer_after_rebuild_equals: False
+
+== S4 damaged middle part | option d2
+   orders: 360
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 3}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+######## S5 wrong last, next op of an unknown kind: 10 has no marker and a kind old readers defer (it lands in `deferred`, not `op`)
+
+== S5 wrong last, next op of an unknown kind | option a
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 13, 'live': ['W1', 'W13', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 5}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 5
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S5 wrong last, next op of an unknown kind | option b
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 13, 'live': ['W1', 'W10', 'W11', 'W12', 'W13', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 2}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 480, 'op-only, then a discovery': 0}
+   rebuild_example: {'op-only': ((('seg', (1, 4)), ('seg', (5, 8)), ('seg', (9, 10)), ('seg', (11, 13)), ('head', 9), ('head', 13)), 9, 7, 13)}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 7
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S5 wrong last, next op of an unknown kind | option c
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 13, 'live': ['W1', 'W13', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 5}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 5
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S5 wrong last, next op of an unknown kind | option d
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10, 11, 12, 13], 'stopped': True, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuild refused (broken group in own log)
+   writer_after_rebuild_equals: False
+
+== S5 wrong last, next op of an unknown kind | option d2
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10, 11, 12, 13], 'stopped': True, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 12), (11, 13)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuild refused (broken group in own log)
+   writer_after_rebuild_equals: False
+
+######## S6 part of an unknown kind inside a valid group: 
+
+== S6 part of an unknown kind inside a valid group | option a
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S6 part of an unknown kind inside a valid group | option b
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S6 part of an unknown kind inside a valid group | option c
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S6 part of an unknown kind inside a valid group | option d
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S6 part of an unknown kind inside a valid group | option d2
+   orders: 2520
+   distinct_final_states: 1
+   final: {'vv': 11, 'live': ['W1', 'W10', 'W11', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10), (11, 11)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 6
+   writer_equals_readers: True
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+######## S7 parts with different timestamps: 
+
+== S7 parts with different timestamps | option a
+   orders: 60
+   distinct_final_states: 1
+   final: {'vv': 10, 'live': ['W1', 'W10', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 2}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 5
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S7 parts with different timestamps | option b
+   orders: 60
+   distinct_final_states: 1
+   final: {'vv': 10, 'live': ['W1', 'W10', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 2}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 5
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S7 parts with different timestamps | option c
+   orders: 60
+   distinct_final_states: 1
+   final: {'vv': 10, 'live': ['W1', 'W10', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [], 'stopped': False, 'invalid_ops': 2}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 5
+   writer_equals_readers: False
+   writer_after_rebuild: rebuilt
+   writer_after_rebuild_equals: True
+
+== S7 parts with different timestamps | option d
+   orders: 60
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10], 'stopped': True, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuild refused (broken group in own log)
+   writer_after_rebuild_equals: False
+
+== S7 parts with different timestamps | option d2
+   orders: 60
+   distinct_final_states: 1
+   final: {'vv': 7, 'live': ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'], 'tomb': [], 'held': [8, 9, 10], 'stopped': True, 'invalid_ops': 0}
+   unsafe: 0
+   rebuild_mismatch: {'op+deferred': 0, 'op-only': 0, 'op-only, then a discovery': 0}
+   rebuild_example: {}
+   compacted_remote: [(1, 4), (5, 8), (9, 10)]
+   joiner_states: 1
+   joiner_matches: True
+   snapshots_tried: 4
+   writer_equals_readers: False
+   writer_after_rebuild: rebuild refused (broken group in own log)
+   writer_after_rebuild_equals: False
+
+SUMMARY (one line per scenario and option)
+scenario | opt | orders | final states | unsafe | joiner ok | vv | applied-as-nothing | held | rebuild mismatches (op+deferred/op-only/op-only+discovery) | writer after rebuild
+S1 | a | 360 | 1 | 0 | True | 13 | 5 | [] | 0/0/0 | rebuilt = readers
+S1 | b | 360 | 1 | 0 | True | 13 | 2 | [] | 0/0/0 | rebuilt = readers
+S1 | c | 360 | 1 | 0 | True | 13 | 5 | [] | 0/0/0 | rebuilt = readers
+S1 | d | 360 | 1 | 0 | True | 7 | 0 | [8, 9, 10, 11, 12, 13] | 0/0/0 | rebuild refused (broken group in own log) != readers
+S1 | d2 | 360 | 1 | 0 | True | 7 | 0 | [8, 9, 10, 11, 12, 13] | 0/0/0 | rebuild refused (broken group in own log) != readers
+S2 | a | 360 | 1 | 0 | True | 7 | 0 | [8, 9, 10, 11, 12, 13] | 0/0/0 | rebuilt (own entry stuck below its last seq) = readers
+S2 | b | 360 | 1 | 0 | True | 13 | 2 | [] | 0/0/0 | rebuilt = readers
+S2 | c | 360 | 1 | 0 | True | 13 | 2 | [] | 0/0/0 | rebuilt = readers
+S2 | d | 360 | 1 | 0 | True | 7 | 0 | [8, 9, 10, 11, 12, 13] | 0/0/0 | rebuild refused (broken group in own log) != readers
+S2 | d2 | 360 | 1 | 0 | True | 7 | 0 | [8, 9, 10, 11, 12, 13] | 0/0/0 | rebuild refused (broken group in own log) != readers
+S3 | a | 360 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S3 | b | 360 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S3 | c | 360 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S3 | d | 360 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S3 | d2 | 360 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S4 | a | 360 | 1 | 0 | True | 11 | 3 | [] | 0/0/0 | rebuilt = readers
+S4 | b | 360 | 1 | 0 | True | 11 | 3 | [] | 0/0/0 | rebuilt = readers
+S4 | c | 360 | 1 | 0 | True | 11 | 3 | [] | 0/0/0 | rebuilt = readers
+S4 | d | 360 | 1 | 0 | True | 7 | 0 | [8, 9, 10, 11] | 0/0/0 | rebuild refused (broken group in own log) != readers
+S4 | d2 | 360 | 1 | 0 | True | 11 | 3 | [] | 0/0/0 | rebuilt = readers
+S5 | a | 2520 | 1 | 0 | True | 13 | 5 | [] | 0/0/0 | rebuilt = readers
+S5 | b | 2520 | 1 | 0 | True | 13 | 2 | [] | 0/480/0 | rebuilt = readers
+S5 | c | 2520 | 1 | 0 | True | 13 | 5 | [] | 0/0/0 | rebuilt = readers
+S5 | d | 2520 | 1 | 0 | True | 7 | 0 | [8, 9, 10, 11, 12, 13] | 0/0/0 | rebuild refused (broken group in own log) != readers
+S5 | d2 | 2520 | 1 | 0 | True | 7 | 0 | [8, 9, 10, 11, 12, 13] | 0/0/0 | rebuild refused (broken group in own log) != readers
+S6 | a | 2520 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S6 | b | 2520 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S6 | c | 2520 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S6 | d | 2520 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S6 | d2 | 2520 | 1 | 0 | True | 11 | 0 | [] | 0/0/0 | rebuilt = readers
+S7 | a | 60 | 1 | 0 | True | 10 | 2 | [] | 0/0/0 | rebuilt = readers
+S7 | b | 60 | 1 | 0 | True | 10 | 2 | [] | 0/0/0 | rebuilt = readers
+S7 | c | 60 | 1 | 0 | True | 10 | 2 | [] | 0/0/0 | rebuilt = readers
+S7 | d | 60 | 1 | 0 | True | 7 | 0 | [8, 9, 10] | 0/0/0 | rebuild refused (broken group in own log) != readers
+S7 | d2 | 60 | 1 | 0 | True | 7 | 0 | [8, 9, 10] | 0/0/0 | rebuild refused (broken group in own log) != readers
+
+elapsed 14.6s; 35 scenario-option pairs done

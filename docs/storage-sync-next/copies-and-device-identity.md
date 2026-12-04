@@ -48,7 +48,7 @@ A local graph renumbers nothing. The copy keeps the old id's operations as share
 
 The two databases are then branches of one graph with a shared history. If they are put together later (see Rebuilding and recovery: Merging graphs), the shared operations are one set, and later edits on each side are concurrent.
 
-A power loss can break this. It can roll back the original's newest operations after the copy was made, and the original then writes different ones under the same seqs. A file copy can't prevent that. A later merge or restore then meets two operations under one `(device, seq)` and refuses.
+A power loss can break this. It can roll back the original's newest operations after the copy was made, and the original then writes different ones under the same seqs. A file copy can't prevent that. A later merge or restore then meets two operations under one `(device, seq)` and refuses, if both sides hold that seq. If the remote has lost the range where the two differ, and other devices have already applied it, nothing compares them. What happens then is not settled. [OPEN: divergence-over-lost-range]
 
 ### Copies made before the first announcement
 

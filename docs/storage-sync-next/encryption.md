@@ -30,7 +30,7 @@ From a graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**: [
 Every graph key has a 32-byte **name key** `N`, which its key record carries. Names are computed with it:
 
 - The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. [OPEN: random-or-deterministic-sealing] Segments, snapshot manifests and snapshot parts carry its first 16 bytes in their names. **(permanent)** [OPEN: random-or-deterministic-sealing]
-- The **blob tag** of the blob whose BLAKE3 content hash is `H` is `hmac(N, 2 ‖ H)`. [OPEN: blob-names] It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** [OPEN: blob-names]
+- The **blob tag** of the blob whose BLAKE3 content hash is `H` is `hmac(N, 2 ‖ H)`. [OPEN: blob-names] It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** [OPEN: blob-names] Its domain byte 2 is the kind of blobs, so a blob tag shares its domain with the content tag that a blob would have. That is harmless only as long as no blob is named by its content tag. [OPEN: blob-names]
 - The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. [OPEN: envelope-and-derivations] The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)** [OPEN: envelope-and-derivations]
 
 Name keys follow the chain of keys **(permanent)**: [OPEN: blob-names] [OPEN: rotation-confirmation]
@@ -45,7 +45,7 @@ A device that holds any key of a chain gets that key's name key from its record.
 
 ## Object kinds
 
-Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 key record, 4 supersession record, 5 device status, 6 device directory, 7 snapshot manifest, 8 snapshot part. [OPEN: envelope-and-derivations] Objects defined later take the next numbers.
+Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 key record, 4 supersession record, 5 device status, 6 device directory, 7 snapshot manifest, 8 snapshot part. [OPEN: envelope-and-derivations] Objects defined later take numbers from 10 on, since the domain byte 9 already names snapshot directories, and a content-named kind 9 would share its tag's domain with vv tags. [OPEN: envelope-and-derivations]
 
 Every envelope has a 32-byte **salt**, taken from the random source and chosen anew for each write, whatever its kind. [OPEN: random-or-deterministic-sealing]
 
@@ -251,7 +251,7 @@ Two points are not yet verified on a provisioned build. One is that `graph-syncd
 
 The CLI never reads or writes keys. No key is ever written in the clear to `graph.sqlite3`, `config.json`, logs, `sync_state`, a log export or the bucket. Key ids are not secret and may appear anywhere. Keys are not part of the database. A restored or copied database finds them in the Keychain if iCloud Keychain or an encrypted device backup brought them. Otherwise its engine reports `key needed`.
 
-**The key code (permanent: a code that was once shown must stay valid).** A graph key is shown as `gk1-` followed by 55 characters in groups of 5 separated by hyphens. [OPEN: key-code-format] They are the Crockford base32 encoding (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by the first 2 bytes of their SHA-256 hash. [OPEN: key-code-format] The 34 bytes are 272 bits and 55 characters hold 275, so the last character's three low bits are zero. [OPEN: key-code-format]
+**The key code (permanent: a code that was once shown must stay valid).** A graph key is shown as `gk1-` followed by 55 characters in groups of 5 separated by hyphens. [OPEN: key-code-format] They are the Crockford base32 encoding (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by the first 2 bytes of their SHA-256 hash. [OPEN: key-code-format] The bytes are read as one bit string, most significant bit first, and each character takes the next 5 bits. Crockford defines base32 for numbers, which would pad at the front; this encoding pads at the end. [OPEN: key-code-format] The 34 bytes are 272 bits and 55 characters hold 275, so the last character's three low bits are zero. [OPEN: key-code-format]
 
 - **Reading a code.** A reader accepts either case, ignores spaces and hyphens, and maps `i` and `l` to `1` and `o` to `0`. It refuses a code with a wrong check or with spare bits that are not zero (`invalid-key-code`). [OPEN: key-code-format]
 - **In version 1** the code is only shown, so that the owner can keep a copy outside iCloud. Entering a code is not built, but the protocol leaves room for it, so that iCloud Keychain never has to be the only way to carry a key.

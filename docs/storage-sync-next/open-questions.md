@@ -9,8 +9,8 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 ### operation-limit
 
 - **Question:** How large may one operation be: 4 MiB, the size at which writers cut a change, or 64 MiB? The answer also sets the largest segment a reader must accept.
-- **The text assumes:** 4 MiB (4,194,304 bytes), and the cut at the same size. A set-data whose replaces list can't fit is refused.
-- **Details:** [groups question 1](../storage-sync-drafts/groups-v2.md#1-the-operation-limit-4-mib-or-keep-64-mib-old-questions-3-and-7)
+- **The text assumes:** 4 MiB (4,194,304 bytes), and the cut at the same size. A set-data whose replaces list can't fit is refused. Since inline content may be of any size, the limit also bounds inline content. Raising the limit later needs a new object format (`ops/v2/`), not only a new operation format version, because the segment limit binds operations of every format version. Both programs still use 64 MiB (see Implementation plan).
+- **Details:** [groups question 1](../storage-sync-drafts/groups-v2.md#1-the-operation-limit-4-mib-or-keep-64-mib-old-questions-3-and-7) (older than this specification: it caps inline content at 1 KiB), [Operations: Limits](operations.md#limits), [Object storage: Segments](object-storage.md#segments)
 
 ### change-timestamps
 
@@ -22,13 +22,13 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 - **Question:** How does an operation say that it is part of a larger change? Either every part carries `[first seq, last seq]`, or every part but the last carries a "continues" mark.
 - **The text assumes:** `[first, last]` in key 6 of every part.
-- **Details:** [groups question 3](../storage-sync-drafts/groups-v2.md#3-the-marker-first-last-on-every-part-or-continues-on-all-but-the-last-old-question-5)
+- **Details:** [groups question 3](../storage-sync-drafts/groups-v2.md#3-the-marker-first-last-on-every-part-or-continues-on-all-but-the-last-old-question-5) (older than this specification: its option (a) says that any one part shows where its change ends, which no longer holds for an invalid group, see [Local database: Schema](local-database.md#schema) and [Finding the end of a change](writing-and-applying-changes.md#receiving)), [analysis of 2026-12, A](../storage-sync-drafts/groups-questions-2026-12.md#a-whether-continues-can-be-made-safe-by-timestamps)
 
 ### group-wrong-last
 
 - **Question:** If a group's stated last seq is wrong, does the first part still decide where the change ends (perhaps with a limit on the span), or does the group end where its matching parts end?
 - **The text assumes:** the group ends where its parts end. If it stops early, only the parts up to there apply as nothing, and the next change starts after them.
-- **Details:** [groups question 9](../storage-sync-drafts/groups-v2.md#9-a-group-whose-stated-last-seq-is-wrong-new-refined-2026-11-14)
+- **Details:** [groups question 9](../storage-sync-drafts/groups-v2.md#9-a-group-whose-stated-last-seq-is-wrong-new-refined-2026-11-14), [analysis and model of 2026-12, B](../storage-sync-drafts/groups-questions-2026-12.md#b-the-model-of-a-wrong-last-seq)
 
 ### groups-design-base
 
@@ -140,8 +140,8 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 - **New:** Suggested
 - **Question:** Does the limit on an operation's size bind operations of later format versions? Because a segment may be 1 KiB larger than the limit, an operation slightly over the limit can arrive in a valid segment. A version-1 reader could then skip it as invalid, while a newer reader applies it.
-- **The text assumes:** it binds only version 1. A version-1 reader defers a larger operation of an unknown version if its segment is valid. The groups draft calls any larger operation invalid, but also says that older readers read only three keys of an operation of another version. Its question 1 says a future action with a larger payload needs a new format version, and that older readers would see such segments as invalid.
-- **Details:** [groups, "Encoding, sizes"](../storage-sync-drafts/groups-v2.md#encoding-sizes-replaces-actions-apply-in-array-order--are-split-see-seed-operations) and [question 1](../storage-sync-drafts/groups-v2.md#1-the-operation-limit-4-mib-or-keep-64-mib-old-questions-3-and-7), [compaction, "Segment size a reader must accept"](../storage-sync-drafts/compaction-v2.md#object-storage-compaction-and-snapshots-replaces-compaction-not-in-version-1-of-the-implementation)
+- **The text assumes:** it binds only version 1. A version-1 reader defers a larger operation of an unknown version if its segment is valid. The groups draft calls any larger operation invalid, but also says that older readers read only three keys of an operation of another version. Its question 1 says a future action with a larger payload needs a new format version, and that older readers would see such segments as invalid. Either answer leaves the segment limit binding every format version, so an operation more than about 1 KiB over the limit needs a new object format (`ops/v2/`) whatever the answer. The answer decides only the band of about 1 KiB that a valid segment can hold above the limit.
+- **Details:** [Operations: Limits](operations.md#limits), [Object storage: Segments](object-storage.md#segments), [groups, "Encoding, sizes"](../storage-sync-drafts/groups-v2.md#encoding-sizes-replaces-actions-apply-in-array-order--are-split-see-seed-operations) and [question 1](../storage-sync-drafts/groups-v2.md#1-the-operation-limit-4-mib-or-keep-64-mib-old-questions-3-and-7), [compaction, "Segment size a reader must accept"](../storage-sync-drafts/compaction-v2.md#object-storage-compaction-and-snapshots-replaces-compaction-not-in-version-1-of-the-implementation)
 
 ### chunked-data-later
 
@@ -259,8 +259,8 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 ### operation-encoding
 
 - **New:** Suggest 1. It was settled without the owner, in the first prototype specification, and was never asked. It needs only a yes. Changing it after the freeze takes a new operation format version, and every reader keeps decoding version 1 for good.
-- **Question:** Is the byte format of an operation right? Operations are deterministic CBOR (RFC 8949 section 4.2.1) that uses only unsigned integers, byte and text strings, arrays, maps with unsigned keys and `null`. Decoding has two phases, with nesting of at most 16 levels and the NaN rule. Keys 0 (format version), 1 (device) and 2 (seq) are the same in every format version. Keys 3 to 5 hold the clock's wall time, its counter and the actions. An action is a map with its kind in key 0, kinds 1 to 5 and their field keys as tabled. NIDs are text strings, and a tag is `[bytes16, uint, uint]`. A list of tags that isn't sorted or has a duplicate makes its operation invalid. A set-data's key 3 is present exactly when key 2 is a hash. A segment's plaintext is `[1, graph id, device, seq start, seq end, [op bytes]]`.
-- **The text assumes:** all of this, as stated under Operations and Object storage: Segments. Set-data's keys 4 to 6, key 6, key 7 and the `true` type are open questions of their own. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` and kind 0 being reserved are the owner's.
+- **Question:** Is the byte format of an operation right? Operations are deterministic CBOR (RFC 8949 section 4.2.1) that uses only unsigned integers, byte and text strings, arrays, maps with unsigned keys and `null`. Decoding has two phases, with nesting of at most 16 levels and the NaN rule. Keys 0 (format version), 1 (device, 16 random bytes) and 2 (seq) are the same in every format version. Keys 3 to 5 hold the clock's wall time, its counter and the actions. An action is a map with its kind in key 0, kinds 1 to 5 and their field keys as tabled. NIDs are text strings, and a tag is `[bytes16, uint, uint]`. A list of tags that isn't sorted or has a duplicate makes its operation invalid. A set-data's key 3 is present exactly when key 2 is a hash. A segment's plaintext is `[1, graph id, device, seq start, seq end, [op bytes]]`.
+- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. Set-data's keys 4 to 6, key 6, key 7, the add-node time and the `true` type are open questions of their own. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's. The device id's size is part of this question.
 - **Details:** [prototype specification, Encoding](../storage-sync.md#encoding), [decision log, Foundations of the format](../storage-sync-decisions.md#foundations-of-the-format)
 
 ### graph-id-size
@@ -275,7 +275,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **New:** Suggest 1. It was settled without the owner, in the encryption, compaction and operation log drafts, and was never asked. It needs only a yes. Changing a name after the freeze takes a new `v…` path component, which version-1 readers never read.
 - **Question:** Are the bucket's object names right? Segments are `ops/v1/<device>/<seq end>-<seq start>-<tag prefix>.seg`, with seqs zero-padded to 20 digits so that names sort by their last seq. The other names are `keys/v1/<id>.key` and `.next-<id>`, `devices/v1/<device>`, `devices/v1/directory` and `snapshots/v1/…`. A new envelope or plaintext format takes a new `v…` component. The name of a content-named object or of a key or supersession record never holds two different plaintexts. That rule follows from naming objects by their content and from never replacing records, so it is part of this question and not one of its own.
 - **The text assumes:** the names in the table under Object storage: Layout, and the rule under Content-named objects and bookkeeping objects. The status and directory names are the owner's. Blob names are the open question `blob-names`, and the tag prefix depends on `random-or-deterministic-sealing`.
-- **Details:** [encryption, Object storage](../storage-sync-drafts/encryption-v2.md#object-storage-replaces-the-layout-the-key-paragraph-the-segment-format-paragraph-and-the-first-sentence-of-the-checks), [compaction, Snapshots](../storage-sync-drafts/compaction-v2.md#snapshots), [decision log, Encryption](../storage-sync-decisions.md#encryption)
+- **Details:** [encryption, Object storage](../storage-sync-drafts/encryption-v2.md#object-storage-replaces-the-layout-the-key-paragraph-the-segment-format-paragraph-and-the-first-sentence-of-the-checks), [compaction, Snapshots](../storage-sync-drafts/compaction-v2.md#snapshots) (older than this specification: it names snapshot objects by a content hash, not by `<tag prefix>`), [Object storage: Layout](object-storage.md#layout), [decision log, Encryption](../storage-sync-decisions.md#encryption)
 
 ### cipher-and-kdf
 
@@ -287,14 +287,14 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 ### envelope-and-derivations
 
 - **New:** Suggest 1. It was settled without the owner: both encryption drafts and the combined design chose it, and it was never shown to the owner. It needs only a yes. Changing it after the freeze takes a new envelope version under a new path component.
-- **Question:** Is the encryption layer's fixed layout right? It covers the key id, encryption key and first name key derivations with their `info` strings, the vv tag `hmac(N, 9 ‖ V)` that names snapshot directories, and envelope kinds 1 to 8. It also covers the envelope: the 53-byte header (`gso`, envelope version, kind, key id, salt), the object key, the nonce (chunk index and a last-chunk byte), the header as associated data, and the 8-byte length before the content. Padding (Padmé) is the owner's, and the chunk size, the content tag and the blob tag are open questions of their own.
-- **The text assumes:** the layout under Encryption: Graph keys, Names, Object kinds and Envelope.
+- **Question:** Is the encryption layer's fixed layout right? It covers the key id, encryption key and first name key derivations with their `info` strings, the vv tag `hmac(N, 9 ‖ V)` that names snapshot directories, and envelope kinds 1 to 8, with later kinds starting at 10 so that no kind shares the domain byte 9 of vv tags. It also covers the envelope: the 53-byte header (`gso`, envelope version, kind, key id, salt), the object key, the nonce (chunk index and a last-chunk byte), the header as associated data, and the 8-byte length before the content. Padding (Padmé) is the owner's, and the chunk size, the content tag and the blob tag are open questions of their own.
+- **The text assumes:** the layout under Encryption: Graph keys, Names, Object kinds and Envelope. Later object kinds start at 10, since the vv tag's domain byte 9 would otherwise be the next kind's content tag domain. The drafts said only that later kinds take the next numbers.
 - **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Encryption](../storage-sync-drafts/encryption-v2.md#encryption-new-section-after-blobs-and-before-object-storage), [encryption, Part 5](../storage-sync-drafts/encryption-v2.md#part-5-what-is-permanent-not-spec-text)
 
 ### key-code-format
 
 - **New:** Suggest 1. The decision log says it was settled without the owner, in the combined design. It needs only a yes. A code that was shown and saved must stay valid, so after the first code is shown, a change takes a new prefix, and readers keep accepting `gk1-` codes for good.
-- **Question:** Is this the format of the key code? A graph key is shown as `gk1-` followed by 55 characters in groups of 5: the Crockford base32 (`0-9a-z` without `i l o u`) of the 32 key bytes and the first 2 bytes of their SHA-256 as a check. Readers accept either case, ignore spaces and hyphens, and read `i` and `l` as `1` and `o` as `0`.
+- **Question:** Is this the format of the key code? A graph key is shown as `gk1-` followed by 55 characters in groups of 5: the Crockford base32 (`0-9a-z` without `i l o u`) of the 32 key bytes and the first 2 bytes of their SHA-256 as a check, read as one bit string, most significant bit first, so the 3 spare bits are at the end. Readers accept either case, ignore spaces and hyphens, and read `i` and `l` as `1` and `o` as `0`.
 - **The text assumes:** this format, as under Encryption: Keys on devices. That the apps may show the key, behind device authentication, is the owner's.
 - **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Keys on devices](../storage-sync-drafts/encryption-v2.md#keys-on-devices-new-paragraphs-in-sync-configuration)
 
@@ -302,12 +302,12 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 - **New:** Suggest 1. What a status holds is the owner's, but its encoding was settled without the owner and was never shown to the owner. It needs only a yes. Changing it after the freeze takes a new status directory, `devices/v2/`.
 - **Question:** Is the encoding of a device status right? It is a CBOR array: element 0 is the status format version, then the graph id, device, head, version vector (pairs sorted by device), name, program text, and retired (`null` or `[wall ms, by device]`). Readers ignore elements they don't know, so later versions may append. A changed meaning needs `devices/v2/`.
-- **The text assumes:** this encoding, as under Devices and the directory: The status object. Element 8 is the open question `status-full-log-element`.
-- **Details:** [devices, The status object](../storage-sync-drafts/devices.md#2-the-status-object-new-subsection-under-object-storage), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
+- **The text assumes:** this encoding, as under Devices and the directory: The status object. Element 8 is the open question `status-full-log-element`. A status under `devices/v1/` whose element 0 isn't 1 needs an upgrade, although no writer that follows the text writes one there.
+- **Details:** [Devices and the directory: The status object](devices-and-the-directory.md#the-status-object), [devices, The status object](../storage-sync-drafts/devices.md#2-the-status-object-new-subsection-under-object-storage) (older than this specification: it seals statuses with a content salt, and says nothing writes a retired status again), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
 ### label-node-existence
 
-- **New:** Suggest 1. The labels drafts added it after the owner's answer on node existence, which came before labels were nodes, and it was never asked. It needs only a yes. Every device computes existence from operations, so changing it after the freeze takes a new format version.
+- **New:** Suggest 1. The labels drafts added it after the owner's answer on node existence, which came before labels were nodes, and it was never asked. It needs only a yes. Every device computes existence from all operations and never stores it, so a new operation format version wouldn't change how existing operations count. Changing it after the freeze takes an upgrade of every device, during which devices show different sets of nodes and the writes that depend on existence (ensuring add-nodes, refusing `*@P`) differ too.
 - **Question:** Does a node exist while it labels a live edge, even if it has no tag, edge or data of its own? Without the rule, a label whose own creation hasn't arrived, or was removed, could label edges while it doesn't exist.
 - **The text assumes:** yes, as under Merge semantics: Node existence. The other cases there are the owner's.
 - **Details:** [decision log, Edges, nodes, adds and removals](../storage-sync-decisions.md#edges-nodes-adds-and-removals-batch-1), [labels (opus), 1.2](../storage-sync-drafts/labels-opus-v2.md#12-label-nodes-are-ordinary-nodes), [labels (fable), 2.1](../storage-sync-drafts/labels-fable-v2.md#21-edges-and-label-nodes)
@@ -538,6 +538,20 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** Which key should a restore use when every key item of this device has a listed record, but it has no current key? The usual case is a rotated-out device: its keys are replaced, and the new one has not arrived. Should the restore wait, refuse, or start a new key?
 - **The text assumes:** nothing. The draft's three cases don't cover this one.
 - **Details:** [encryption, Restoring a remote](../storage-sync-drafts/encryption-v2.md#restoring-a-remote-encryption-paragraphs-replaces-the-encryption-amendments-to-re-seeding-a-lost-remote)
+
+### divergence-over-lost-range
+
+- **New:** Suggest 2, since devices end up with different data for good
+- **Question:** What happens when a restore or a merge brings a different history of a device id over a range that the remote has lost, but that other devices applied before it was lost? For example, the remote lost a device's operations from seq 96 on while its head says 100, and a power-loss rollback left a copy with other operations at 96 to 100. The restore or merge compares only seqs that both sides hold, finds no difference and uploads its own 96 onward. Devices that applied the old 96 to 100 skip the new ones as duplicates and apply 101 onward on top of the old history, while a device that joins later gets the new ones.
+- **The text assumes:** nothing detects or prevents it. The refusal at two histories of one device id covers only seqs that both sides hold.
+- **Details:** [Rebuilding and recovery: Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote) (step 2) and [Merging graphs](rebuilding-and-recovery.md#merging-graphs) (step 1), [Copies of a local graph](copies-and-device-identity.md#copies-of-a-local-graph), [Receiving](writing-and-applying-changes.md#receiving), [decision log, Groups question 8](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy), [analysis of 2026-12, C](../storage-sync-drafts/groups-questions-2026-12.md#c-what-detecting-two-histories-downloads)
+
+### replay-run-at-log-end
+
+- **New:** Suggest 2, since a device, and a local graph for good, can be left behind its own changes; it depends on `group-wrong-last`
+- **Question:** When a replay meets a run of parts at the end of a device's `op` rows that stops short of its stated last seq, does it also read the next operation from `deferred` to find where the run ends?
+- **The text assumes:** nothing. A rebuild replays `op` rows and then retries `deferred`, so as written the device stays behind the run until a discovery downloads the run again. A local graph never downloads, so it stays there. Reading `deferred` too would end the run as on first applying it.
+- **Details:** [Finding the end of a change](writing-and-applying-changes.md#receiving), [Rebuilding](rebuilding-and-recovery.md#rebuilding) (steps 2 and 3), [Changes and groups: Where changes start and end](changes-and-groups.md#where-changes-start-and-end), [analysis and model of 2026-12, B](../storage-sync-drafts/groups-questions-2026-12.md#b-the-model-of-a-wrong-last-seq)
 
 ### rollout
 
@@ -828,6 +842,13 @@ These can change at any time, without a format change or a migration, so agents 
 - **Question:** Which devices build snapshots? The owner decided that iOS builds them in a background task, before full logs existed, and the decision log now marks that as contested.
 - **The text assumes:** Only a device whose full log is complete builds snapshots, iOS included. This is not the recommendation, which also lets other devices build when no device that is neither retired nor paused keeps the full log. A status does not say whether a device is paused. Under the text, a graph where no device has a complete log gets no new snapshots. Under the recommendation, a builder with an incomplete log starts from what it built last, otherwise from the newest usable snapshot that passes its checks, or else empty. It takes the operations above that from listed segments, and measures by their listed sizes.
 - **Details:** [compaction question 5](../storage-sync-drafts/compaction-v2.md#5-who-builds-snapshots-and-from-what-old-question-7-reshaped)
+
+### snapshot-run-at-log-end
+
+- **New:** Suggest 4, since it only makes a snapshot's version vector lower; it depends on `group-wrong-last`
+- **Question:** When a snapshot builder's catch-up meets a run of parts that stops short of its stated last seq, and the next operation is in `deferred`, does it read that operation to find where the run ends?
+- **The text assumes:** nothing. The builder reads only `op` rows, so it stops before the run and the snapshot's `V` is lower than it could be.
+- **Details:** [Building a snapshot](compaction-and-snapshots.md#building-a-snapshot), [Finding the end of a change](writing-and-applying-changes.md#receiving), [analysis and model of 2026-12, B](../storage-sync-drafts/groups-questions-2026-12.md#b-the-model-of-a-wrong-last-seq)
 
 ## Reserved for the owner
 

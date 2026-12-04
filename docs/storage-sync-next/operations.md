@@ -123,7 +123,7 @@ Small values travel inline because every label's text is node data. Without inli
 ## Limits
 
 - An operation is at most 4 MiB (4,194,304 bytes) encoded **(permanent)**. [OPEN: operation-limit] A larger version-1 operation is invalid. [OPEN: operation-limit] Writers cut changes at the same size. [OPEN: operation-limit]
-- Whether the limit also binds operations of later format versions is not settled. This text applies it to version 1 only, since a reader reads only the permanent keys of other versions. [OPEN: operation-limit-scope]
+- Whether the limit also binds operations of later format versions is not settled. This text applies it to version 1 only, since a reader reads only the permanent keys of other versions. [OPEN: operation-limit-scope] Either way, the segment limit binds every format version (see Object storage: Segments), so an operation more than about 1 KiB over 4 MiB, of any version, needs a new object format (`ops/v2/`). [OPEN: operation-limit-scope]
 - A segment targets 4 MiB. [OPEN: segment-target-size] Object storage states the largest segment a reader must accept, which follows from the operation limit. [OPEN: operation-limit]
 - A removal whose list of tags would not fit in one operation is written as several removals of the same fact in the same change, each listing a disjoint run of the tags.
 - The one action that can't be divided is a set-data, whose replaces list lists every version current on the writer. A list of more than 4 MiB needs more than about 100,000 concurrent versions of one node. A set-data that cannot fit is refused with a readable error that keeps the code. [OPEN: operation-limit]
