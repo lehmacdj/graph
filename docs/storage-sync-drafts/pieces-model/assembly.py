@@ -2,7 +2,7 @@
 """Model of assembling a large entry from byte pieces (change-hierarchy-2026-12).
 
 Each piece segment carries [index, length, piece hash list, bytes]; the entry
-hash is the hash of the list. A reader checks each piece alone (its bytes hash
+hash is the hash of the length and the list. A reader checks each piece alone (its bytes hash
 to list[index], and the list hashes to the entry hash it claims), drops pieces
 that fail as junk, deduplicates by (entry hash, index), and assembles an entry
 hash once every index is held.
@@ -18,7 +18,12 @@ reader can fetch it, and checks:
 
 It runs the same bucket under the round-4 rule (pieces carry only the entry
 hash; two different pieces for one index make the reader wait) to show the
-repair that rule can't do. hashlib's blake2b stands in for BLAKE3.
+repair that rule can't do. hashlib's blake2b, truncated to 8 bytes, stands in for BLAKE3. Names are
+labels only; the bounds on names, counts and lengths are not modelled. The
+self-consistent wrong piece is one piece of a 3-piece encoding, so it never
+completes: the model holds no complete self-consistent wrong set, which would
+be an entry judged after assembly like any other. Uploads, compaction and
+heads are not modelled.
 """
 import hashlib
 import itertools
@@ -38,7 +43,7 @@ def pieces(entry, tag):
     """The pieces a correct writer uploads, under names ending in tag."""
     parts = cut(entry)
     plist = [h(p) for p in parts]
-    eh = h(b"".join(plist))
+    eh = h(len(entry).to_bytes(8, "big") + b"".join(plist))
     return [(f"{i}-{tag}", eh, tuple(plist), i, len(entry), p)
             for i, p in enumerate(parts)]
 
@@ -52,7 +57,7 @@ dup = [(n.replace("-a", "-b"), *rest) for (n, *rest) in good[1:2]]
 bad = [("2-x", good[2][1], good[2][2], 2, len(E), b"JUNK")]
 # a writer bug that is self-consistent: wrong bytes, list and hash agree
 wrong = pieces(b"entry-byt3s!", "w")[1:2]
-writers = {h(b"".join(p[2])): E for p in good}
+writers = {p[1]: E for p in good}
 writers.update({p[1]: T for p in trim})
 writers.update({p[1]: b"entry-byt3s!" for p in wrong})
 BUCKET = good + dup + bad + trim + wrong
@@ -64,7 +69,8 @@ def read_new(order):
     for (_, eh, plist, i, length, b) in order:
         count = -(-length // P)
         if (len(plist) != count or not 0 <= i < count
-                or h(b"".join(plist)) != eh or h(b) != plist[i]):
+                or h(length.to_bytes(8, "big") + b"".join(plist)) != eh
+                or h(b) != plist[i]):
             continue                              # junk: an invalid segment
         held.setdefault(eh, {})[i] = b
         if len(held[eh]) == count and eh not in assembled:
@@ -84,7 +90,8 @@ def read_old(order):
         slot.setdefault(i, b)
         if eh not in stuck and len(slot) == count and eh not in assembled:
             whole = b"".join(slot[k] for k in range(count))
-            if h(b"".join(h(p) for p in cut(whole))) == eh:
+            if h(length.to_bytes(8, "big")
+                 + b"".join(h(p) for p in cut(whole))) == eh:
                 assembled[eh] = whole
     return assembled
 
@@ -127,4 +134,4 @@ if __name__ == "__main__":
           f"{s['orders']}")
     print("new rule: safe, live and order-independent in every case")
     print(f"round-4 rule: subsets holding the bad piece and a complete good "
-          f"set where some order never assembles: {s['old_blocked']}")
+          f"set that some fetch order never assembles: {s['old_blocked']}")
