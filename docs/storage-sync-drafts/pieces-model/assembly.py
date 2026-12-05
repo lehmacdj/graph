@@ -2,8 +2,9 @@
 """Model of assembling a large entry from byte pieces (change-hierarchy-2026-12).
 
 Each piece segment carries [index, length, piece hash list, bytes]; the entry
-hash is the hash of the length and the list. A reader checks each piece alone (its bytes hash
-to list[index], and the list hashes to the entry hash it claims), drops pieces
+hash is the hash of the length and the list, computed by the reader, not
+stored. A reader checks each piece alone (its bytes hash to list[index], and
+the list holds as many hashes as the length needs), drops pieces
 that fail as junk, deduplicates by (entry hash, index), and assembles an entry
 hash once every index is held.
 
@@ -66,12 +67,13 @@ BUCKET = good + dup + bad + trim + wrong
 def read_new(order):
     held = {}
     assembled = {}
-    for (_, eh, plist, i, length, b) in order:
+    # the format stores no entry hash: element 1 is used only by read_old
+    for (_, _stored, plist, i, length, b) in order:
         count = -(-length // P)
         if (len(plist) != count or not 0 <= i < count
-                or h(length.to_bytes(8, "big") + b"".join(plist)) != eh
                 or h(b) != plist[i]):
             continue                              # junk: an invalid segment
+        eh = h(length.to_bytes(8, "big") + b"".join(plist))
         held.setdefault(eh, {})[i] = b
         if len(held[eh]) == count and eh not in assembled:
             assembled[eh] = b"".join(held[eh][k] for k in range(count))
