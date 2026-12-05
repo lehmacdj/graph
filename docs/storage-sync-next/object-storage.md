@@ -86,7 +86,7 @@ A **segment** holds consecutive operations of one device. Its plaintext is a det
   seq start, seq end, [ op bytes ... ] ]
 ```
 
-Each operation is a CBOR byte string that holds its original encoding, or a more reduced form of it (see Operations). [OPEN: trimmed-is-more-reduced] Each operation is one change, so a segment holds whole changes. A merged segment (see Compaction and snapshots) is an ordinary segment **(permanent)**. [OPEN: compaction-permanent-points]
+Each operation is a CBOR byte string that holds its original encoding, or a more reduced form of it (see Operations). Each operation is one change, so a segment holds whole changes. A merged segment (see Compaction and snapshots) is an ordinary segment **(permanent)**. [OPEN: compaction-permanent-points]
 
 **Size.** A segment's plaintext is at most 4 GiB (4,294,967,296 bytes), and a larger segment is invalid **(permanent)**. The limit holds whatever the format versions of the operations inside. Raising it, or the item cap (see Operations: Limits), needs a new object format (`ops/v2/`). A version-1 restore uploads each operation that no valid listed segment holds (see Rebuilding and recovery: Restoring a remote), so a segment it couldn't check would count as absent, and a restore holding another history could upload its own segment beside it.
 

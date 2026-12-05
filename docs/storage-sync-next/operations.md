@@ -4,20 +4,15 @@ An **operation** is one entry of the log. It holds an ordered list of **actions*
 
 ## Encoding
 
-Operations are CBOR (RFC 8949). Version 1 uses only these types **(permanent)**: [OPEN: operation-encoding]
-
-- unsigned integers, byte strings and text strings; [OPEN: operation-encoding]
-- arrays, and maps whose keys are unsigned integers; [OPEN: operation-encoding]
-- `null`; [OPEN: operation-encoding]
-- `true`, as the value of the import flag and nowhere else. [OPEN: import-flag-value]
+Operations are CBOR (RFC 8949). An operation may hold any CBOR that is well formed in the encoding below. Each field states its own type where it is defined, and a known field of another type makes its operation invalid.
 
 Encoders use the deterministic encoding of RFC 8949 section 4.2.1: shortest form, definite lengths, and unique map keys in ascending bytewise order of their encodings. Both implementations therefore produce identical bytes for the same operation, and shared test vectors pin this.
 
-Encoders produce only version-1 types and this encoding. A disagreement between implementations then shows up as an error, not as two encodings of one operation.
+Encoders produce only this encoding. A disagreement between implementations then shows up as an error, not as two encodings of one operation.
 
 ## Decoding
 
-Decoding has two phases, so that a future version can use types that version 1 does not **(permanent)**. [OPEN: operation-encoding]
+Decoding has two phases, so that a reader can read the permanent keys of any well-formed operation, whatever its other fields hold **(permanent)**. [OPEN: operation-encoding]
 
 1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. Bytes that fail this are invalid. [OPEN: operation-encoding] The items that Limits names must also be within the item cap **(permanent for `ops/v1/`)**.
 2. **Version and fields.** The reader reads the permanent keys first, and then, if it knows the format version, the other fields. [OPEN: operation-encoding]
@@ -52,8 +47,9 @@ Format version 1 **(permanent)**: [OPEN: operation-encoding]
 | 3 | clock: wall | uint |
 | 4 | clock: counter, below 2^32 | uint |
 | 5 | actions | array of action |
-| 7 | import flag: `true`, or absent [OPEN: import-flag-key] [OPEN: import-flag-value] | `true` |
+| 6 | import flag: `true`, or absent | `true` |
 
+- The import flag is `true` on an operation of an import and absent otherwise. Any other value, `false` included, makes the operation invalid, since it would be a second encoding of an operation that isn't an import.
 - An operation with no actions is valid. Writers don't write one.
 - Actions apply in array order, so an action may remove a tag that an earlier action of the same operation added.
 - No field names a graph (see Identifiers and clocks: Identifiers).
@@ -78,7 +74,7 @@ An action is a map whose key 0 is its kind **(permanent)**: [OPEN: operation-enc
 | 2 | remove edge | 1: source (NID), 2: label (NID), 3: sink (NID), 4: removed tags (array of tag) |
 | 3 | add node | 1: node (NID), and optionally a time (see Add node) |
 | 4 | remove node | 1: node (NID), 4: removed tags (array of tag) |
-| 5 | set data | 1: node (NID); 2: content hash (bytes(32)), or `null` for a deletion; 3: size in bytes (uint); 4: inline content (bytes), optional; 5: replaces (array of tag); 6: origin, optional [OPEN: set-data-keys] [OPEN: origin-field] |
+| 5 | set data | 1: node (NID); 2: content hash (bytes(32)), or `null` for a deletion; 3: size in bytes (uint); 4: inline content (bytes), optional; 5: replaces (array of tag); 6: origin, optional [OPEN: origin-field] |
 
 NIDs are text strings. [OPEN: operation-encoding]
 
@@ -107,14 +103,14 @@ The writers of this field are the node-file import (see Imports, types and migra
 A set-data writes one **data version** of its node. A **content** is either the bytes named by a hash, or a deletion. A `null` hash is a deletion, which is a version like any other.
 
 - **Hash and size.** The hash is the BLAKE3 hash of the content. It is a raw 32-byte hash with no prefix that names an algorithm **(permanent)**. Changing the algorithm later means a new format version, with a new field or action kind. Key 3 is present exactly when key 2 is a hash **(permanent)**. [OPEN: operation-encoding] A version carries no media type or file extension, which are modelled as edges (see Imports, types and migration).
-- **Inline content** is optional. When present, its BLAKE3 hash must be key 2 and its length must be key 3, or the action is invalid and so is its operation **(permanent)**. With a `null` hash it is therefore invalid. Its size is bounded by the item cap, since its action must fit within it (see Limits). It is key 4. [OPEN: set-data-keys]
-- **Replaces** lists the tags of the versions that this version replaces. It is key 5. [OPEN: set-data-keys] It is always present, and empty when there are none, so that each set-data has one encoding.
-- **Origin** is `[device (bytes(16)), wall (uint), counter (uint, below 2^32)]`, at key 6. [OPEN: origin-field] [OPEN: set-data-keys] It says that this version restates a version that `device` first wrote at `(wall, counter)`. It only labels the version, and changes nothing about how the action applies. [OPEN: origin-field] A writer sets it when it restates an existing version: when a conflict is resolved by choosing a version, and in `split`. [OPEN: origin-field] The value is the origin of the restated version if it has one, otherwise the device of its tag and the timestamp of its operation. If several current versions have the chosen content, the earliest of these labels is used. [OPEN: origin-field]
+- **Inline content** is optional. When present, its BLAKE3 hash must be key 2 and its length must be key 3, or the action is invalid and so is its operation **(permanent)**. With a `null` hash it is therefore invalid. Its size is bounded by the item cap, since its action must fit within it (see Limits). It is key 4.
+- **Replaces** lists the tags of the versions that this version replaces. It is key 5. It is always present, and empty when there are none, so that each set-data has one encoding.
+- **Origin** is `[device (bytes(16)), wall (uint), counter (uint, below 2^32)]`, at key 6 of the action. [OPEN: origin-field] It says that this version restates a version that `device` first wrote at `(wall, counter)`. It only labels the version, and changes nothing about how the action applies. [OPEN: origin-field] A writer sets it when it restates an existing version: when a conflict is resolved by choosing a version, and in `split`. [OPEN: origin-field] The value is the origin of the restated version if it has one, otherwise the device of its tag and the timestamp of its operation. If several current versions have the chosen content, the earliest of these labels is used. [OPEN: origin-field]
 
 **When content travels inline:**
 
 - A set-data with key 4 needs no blob.
-- A set-data of a current version without key 4 promises that the version's blob is in the bucket **(permanent)**. [OPEN: set-data-keys] A writer that writes a set-data without key 4 uploads the blob first, whatever its size. So does a program that removes key 4 from a stored operation whose version is still current. Blobs says how this works when an upload is pending or a blob is lost.
+- A set-data of a current version without key 4 promises that the version's blob is in the bucket **(permanent)**. A writer that writes a set-data without key 4 uploads the blob first, whatever its size. So does a program that removes key 4 from a stored operation whose version is still current. Blobs says how this works when an upload is pending or a blob is lost.
 - Writers include key 4 for content of at most 1 KiB (1,024 bytes). This is a convention of writers, not part of the format. It also holds for copies by hash: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline` column, so they still read no blob.
 - A writer refers to a hash only when it holds the blob, or when the hash is current. Version-1 writers must follow this already, so that `ge blob gc` can be added later (see Blobs).
 
@@ -135,11 +131,11 @@ No other change is refused for its size.
 
 A stored operation may lack inline content without changing its meaning. The rules below say which forms an operation can have and when two encodings are the same operation.
 
-**Trimmed form (permanent).** The **trimmed form** of a set-data action that carries inline content consistent with it is that action with key 4 removed. [OPEN: set-data-keys] Consistent means that the content's BLAKE3 hash is key 2 and its length is key 3, as validity requires. Every other action is its own trimmed form.
+**Trimmed form (permanent).** The **trimmed form** of a set-data action that carries inline content consistent with it is that action with key 4 removed. Consistent means that the content's BLAKE3 hash is key 2 and its length is key 3, as validity requires. Every other action is its own trimmed form.
 
 Removing a map entry from a deterministic encoding only removes its bytes and lowers the count in the map's header. So the trimmed form is a function of the bytes.
 
-**More reduced (permanent).** A form `a` of an action is **at least as reduced** as a form `b` when `a = b`, or when `a` is the trimmed form of `b`. [OPEN: trimmed-is-more-reduced] So the original comes before the trimmed form. [OPEN: trimmed-is-more-reduced]
+**More reduced (permanent).** A form `a` of an action is **at least as reduced** as a form `b` when `a = b`, or when `a` is the trimmed form of `b`. So the original comes before the trimmed form.
 
 **The same operation (permanent).** Two encodings of one `(device, seq)` are **the same operation** when all of these hold:
 
@@ -147,19 +143,19 @@ Removing a map entry from a deterministic encoding only removes its bytes and lo
 - their action arrays have equal length;
 - at each index, the two actions are equal, or one is the trimmed form of the other.
 
-Different indexes may differ in different directions. One encoding is **at least as reduced** as the other when its action is at least as reduced at every index. [OPEN: trimmed-is-more-reduced]
+Different indexes may differ in different directions. One encoding is **at least as reduced** as the other when its action is at least as reduced at every index.
 
 Two encodings in which this rule can't be read (key 5 is not an array, or one of its elements is not a map) are the same operation only when their bytes are equal.
 
 Every comparison of operations of one `(device, seq)` uses this rule, after decrypting. This covers the own-remote check, compaction, unions, restores, backfill, and readers that meet two segments holding one seq.
 
-The rule is read in operations of every format version. So these facts are permanent for every version: key 5 is the array of actions, each action is a map whose key 0 is its kind, and key 4 of kind 5 is inline content consistent with keys 2 and 3 **(permanent)**. [OPEN: undecodable-operations] [OPEN: set-data-keys]
+The rule is read in operations of every format version. So these facts are permanent for every version: key 5 is the array of actions, each action is a map whose key 0 is its kind, and key 4 of kind 5 is inline content consistent with keys 2 and 3 **(permanent)**. [OPEN: undecodable-operations]
 
 **Example.** A set-data of 40 bytes of text has two forms: the original with key 4, and the trimmed form without it. A device that holds the original and receives the trimmed form trims its own copy, finds the two equal, and so knows that they are one action.
 
-**Keep the most reduced form (permanent).** The **most reduced form** of a set of encodings of the same operation has, at each index, the most reduced action among them. [OPEN: trimmed-is-more-reduced] It is the same operation as each of them. A device that holds two encodings of the same operation keeps, uploads and merges their most reduced form. [OPEN: trimmed-is-more-reduced] This applies to its `op` row, to a merged segment, to a restore and to a union. [OPEN: trimmed-is-more-reduced]
+**Keep the most reduced form (permanent).** The **most reduced form** of a set of encodings of the same operation has, at each index, the most reduced action among them. It is the same operation as each of them. A device that holds two encodings of the same operation keeps, uploads and merges their most reduced form. This applies to its `op` row, to a merged segment, to a restore and to a union.
 
-**Large operations.** Version 1 compares two encodings of an operation larger than the item cap by this rule, action by action through two decoding windows in step, since a later program may trim without a new format version. It writes their most reduced form to a temporary file, which then replaces the stored rows in one transaction (see Local database: Schema). [OPEN: trimmed-is-more-reduced]
+**Large operations.** Version 1 compares two encodings of an operation larger than the item cap by this rule, action by action through two decoding windows in step, since a later program may trim without a new format version. It writes their most reduced form to a temporary file, which then replaces the stored rows in one transaction (see Local database: Schema).
 
 **Received operations are not re-encoded.** A device keeps and passes on a received operation as its bytes, so fields and action kinds that newer programs added survive passing through older devices. The one exception is replacing it with a more reduced form. The only other re-encoding is of a device's own unannounced operations when it takes a new identity, since no other device has seen those bytes (see Copies and device identity).
 

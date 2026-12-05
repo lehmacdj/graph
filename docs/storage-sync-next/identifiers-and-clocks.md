@@ -2,7 +2,7 @@
 
 ## Identifiers
 
-**Node id, or NID:** 12 base62 characters (`0`–`9`, `A`–`Z`, `a`–`z`), compared exactly. [OPEN: nid-normalization] The origin is `000000000000`. Every node field of an operation (node, source, label, sink) must be a NID **(permanent)**.
+**Node id, or NID:** 12 base62 characters (`0`–`9`, `A`–`Z`, `a`–`z`), compared exactly. The origin is `000000000000`. Every node field of an operation (node, source, label, sink) must be a NID **(permanent)**.
 
 **System nodes** have fixed ids that programs know, in a table in each implementation. They include:
 

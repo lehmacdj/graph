@@ -33,4 +33,4 @@ A label's text is ordinary node data, not part of the edge. Every label's text i
 
 Node ids, and texts whose content is present, are compared exactly, as sequences of code points (equivalently, as UTF-8 bytes). Implementations must not use comparisons that apply canonical equivalence. Swift's `String ==` and `Hashable` do, so compare `unicodeScalars` or `utf8` instead. Text must be bound to SQLite with its explicit byte length.
 
-Label text is normalized when it is written, and a typed label text is matched by its hash (see Merge semantics: Label text and twins). Node ids need no normalization rule, since they are ASCII. [OPEN: nid-normalization]
+Label text is normalized when it is written, and a typed label text is matched by its hash (see Merge semantics: Label text and twins). Node ids need no normalization rule, since they are ASCII.

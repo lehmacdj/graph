@@ -27,11 +27,11 @@ A compactor may write the merged segment of a level-`k` block of device `D` only
 3. **Opened.** In this pass, it has fetched and opened each of them, and each passed the checks that a reader makes before it applies a segment (see Object storage: Segments).
 4. **The same operations.** Wherever two of them hold the same seq, they hold the same operation (see Operations). Inline content is left out of the comparison only when it agrees with its action's hash and size. If they hold different operations, two databases wrote under one device id. The compactor then writes nothing for the block, deletes none of those segments, and adds a `copy diverged` notice that names the device and the seq.
 5. **Small enough.** The merged segment's plaintext, framing included, is at most 4 MiB. [OPEN: segment-cap] A block that would be larger is never merged, and neither is any block that contains it. A compactor may skip a block before fetching only when the plaintext sizes implied by the listed envelope sizes already exceed the limit.
-6. **Something new.** The merged segment differs from every input. Either it holds more operations than each input, or it holds some operation in a strictly more reduced form than an input of the block's own range does. [OPEN: trimmed-is-more-reduced] A change of key alone is never a reason to write a block again. [OPEN: re-encrypt-after-rotation]
+6. **Something new.** The merged segment differs from every input. Either it holds more operations than each input, or it holds some operation in a strictly more reduced form than an input of the block's own range does. A change of key alone is never a reason to write a block again. [OPEN: re-encrypt-after-rotation]
 
 A compactor may build a block of any level straight from smaller segments, without building the levels between.
 
-For each seq, the merged segment holds the most reduced form among the inputs that hold it. A compactor that keeps the full log uses its own `op` row instead when that row is more reduced than every input. [OPEN: trimmed-is-more-reduced] Apart from that, operations are copied byte for byte. Building from the local log would save no fetches, because deleting an input requires it to have been opened.
+For each seq, the merged segment holds the most reduced form among the inputs that hold it. A compactor that keeps the full log uses its own `op` row instead when that row is more reduced than every input. Apart from that, operations are copied byte for byte. Building from the local log would save no fetches, because deleting an input requires it to have been opened.
 
 **Keys.** A compactor needs the key of every input, and finds it as any reader does (see Encryption). [OPEN: compaction-design-base]
 
@@ -42,7 +42,7 @@ For each seq, the merged segment holds the most reduced form among the inputs th
 
 **Operations the compactor cannot decode.** Merging needs only an operation's device and seq (keys 1 and 2), and the same-operation rule. So a compactor merges every operation whose device and seq it can read, invalid ones included, and ones of unknown kinds or unknown format versions. [OPEN: undecodable-operations]
 
-- This makes the structure that the same-operation rule reads permanent in every later format version: key 5 is the action array, each action is a map whose key 0 is its kind, and key 4 of kind 5 is inline content that agrees with keys 2 and 3. **(permanent)** [OPEN: undecodable-operations, set-data-keys]
+- This makes the structure that the same-operation rule reads permanent in every later format version: key 5 is the action array, each action is a map whose key 0 is its kind, and key 4 of kind 5 is inline content that agrees with keys 2 and 3. **(permanent)** [OPEN: undecodable-operations]
 - If that structure cannot be read, two encodings are the same operation only if their bytes are equal (see Operations: Forms of an operation).
 - A compactor never trims an operation that it cannot decode fully. A snapshot never covers one.
 
@@ -56,14 +56,14 @@ A compactor may delete a segment `X` of device `D` only when, for every operatio
 - `Y`'s object name differs from `X`'s. Otherwise the deletion could remove `Y` itself.
 - `Y` **outranks** `X`, in one of these ways:
   - `Y`'s span is larger than `X`'s;
-  - `Y` has the same seq range, and holds some operation in a strictly more reduced form; [OPEN: trimmed-is-more-reduced]
+  - `Y` has the same seq range, and holds some operation in a strictly more reduced form;
   - `Y` has the same seq range and the same forms, and is sealed with a key that replaces `X`'s key, directly or through other keys (see Encryption: Key records). [OPEN: rotation-confirmation]
 
 A compactor never deletes a segment that it cannot open. It also never deletes one just because an object exists under a name it expects: it must have written or opened the `Y`. Under `ops/`, compaction deletes only the segments it has justified this way, and writes only merged segments.
 
 **Why deleting is safe.** [OPEN: compaction-design-base] Outranking is a strict order: spans are bounded, an operation has finitely many forms, and replacement of keys has no cycles. So there are no endless chains. If a `Y` that justified a deletion is deleted later, something that outranked it still exists. At every moment, then, some segment holds each announced operation, in a form at least as reduced as any form that has been deleted. That holds even if another compactor deletes `Y` between this pass's fetch of `Y` and its deletion of `X`. Whatever justified deleting `Y` also outranks `X`, so it isn't `X`, and it holds `X`'s operations in forms at least as reduced. So compactors need no coordination. A crash in the middle of a pass is also safe, since a `PUT` is atomic and a segment is deleted only after the segments that outrank it exist.
 
-**Why the form matters.** [OPEN: trimmed-is-more-reduced] Suppose a later program with trimming on replaces segment `A` (seqs 33 to 48) with a trimmed segment `A'` of the same range, and deletes `A`. An older compactor had already fetched `A`, and writes its merged segment for seqs 1 to 256 with the untrimmed operation. If only spans counted, it could then delete `A'`, the only trimmed copy, and undo the trim. Instead `A'` stays. A later pass that opens both writes the block for seqs 1 to 256 again, with the trimmed operation, and then deletes both. Until then, readers may fetch the untrimmed form, which costs only space.
+**Why the form matters.** Suppose a later program with trimming on replaces segment `A` (seqs 33 to 48) with a trimmed segment `A'` of the same range, and deletes `A`. An older compactor had already fetched `A`, and writes its merged segment for seqs 1 to 256 with the untrimmed operation. If only spans counted, it could then delete `A'`, the only trimmed copy, and undo the trim. Instead `A'` stays. A later pass that opens both writes the block for seqs 1 to 256 again, with the trimmed operation, and then deletes both. Until then, readers may fetch the untrimmed form, which costs only space.
 
 **When the replaced-key case matters.** While one name key serves a whole chain of keys, segments with the same range and the same plaintext have the same name, so the name condition already excludes them. The case matters only after a restore that started a new name key, if a compactor later holds a lost key that has been found again and can open segments from both sides of the restore. [OPEN: blob-names] [OPEN: restore-under-new-key]
 
@@ -151,7 +151,7 @@ Building and pruning go by whether the engine can use a snapshot, not only by wh
 
 ### Snapshot format 1
 
-Each object is one deterministically encoded CBOR item that uses only version-1 types, and its integers are below 2^63. `V` is an array of `[device (bytes16), seq (uint ≥ 1)]`, ascending by device bytes. It is encoded the same way when its vv tag is computed.
+Each object is one deterministically encoded CBOR item, and its integers are below 2^63. `V` is an array of `[device (bytes16), seq (uint ≥ 1)]`, ascending by device bytes. It is encoded the same way when its vv tag is computed.
 
 The **manifest** is this array:
 
@@ -257,7 +257,7 @@ After the load, a device that keeps the full log backfills the history below the
 A device that keeps the full log is **backfilling** while its `op` table lacks operations that its version vector covers. This happens to a new device that started from a snapshot, and to a device that has just been switched to keeping the full log. Its log is **complete** once `op` holds every operation that the version vector covers.
 
 - Backfill runs beside discovery, at low priority. It lists each device's prefix from the start and fetches the segments that hold covered operations that `op` lacks. It checks them as any reader does.
-- It inserts each operation's most reduced form into `op`, in short transactions, a large one in a transaction of its own, and never applies it. [OPEN: trimmed-is-more-reduced] The operation's effect is already in the tables, through the snapshot or because it was applied before. The version vector covers the operation, so no later upgrade applies it either.
+- It inserts each operation's most reduced form into `op`, in short transactions, a large one in a transaction of its own, and never applies it. The operation's effect is already in the tables, through the snapshot or because it was applied before. The version vector covers the operation, so no later upgrade applies it either.
 - If a segment disappears during backfill, the engine lists that prefix again.
 - Backfill never blocks uploads, wants or discovery.
 - Until its log is complete, the device rebuilds from a snapshot, doesn't build snapshots [OPEN: snapshot-builders], and doesn't count as having the full log for restores and unions (see Rebuilding and recovery).

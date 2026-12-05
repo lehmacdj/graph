@@ -6,28 +6,10 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes, and some are sync rules that go with a format question, such as what a rotated-out device does, which goes with rotation.
 
-### trimmed-is-more-reduced
-
-- **Question:** When a device holds both the original and the trimmed form of an operation (one without its inline content), must it keep the trimmed form and pass it on? Version 1 never trims, but its compactors must follow the rule if trimming is to last once a later program does it.
-- **The text assumes:** yes. The original comes before the trimmed form, and devices keep, upload and merge the most reduced form. Recognizing the two as the same operation is decided, and doesn't depend on this. For an operation larger than the item cap, version 1 compares and merges the two forms through the decoding window, so that trimming can be enabled later without a new format version.
-- **Details:** [compaction question 9](../storage-sync-drafts/compaction-v2.md#9-trimmings-place-beside-redaction-new-old-question-8-settled)
-
-### import-flag-key
-
-- **Question:** Which key of the operation map holds the import flag, which says that the operation's clock counts for no node's times? `import-flag-value` asks about its value.
-- **The text assumes:** key 7. Key 6, which groups would have used, is free.
-- **Details:** [operation log question 11](../storage-sync-drafts/oplog-v2.md#11-the-key-number-of-the-import-flag)
-
-### set-data-keys
-
-- **Question:** Which keys do a set-data's inline content and replaces list use: content 4 and replaces 5, or the other way around? Origin would be key 6 either way.
-- **The text assumes:** inline content is key 4, replaces key 5 and origin key 6. The decided rules on trimming and inline content already call inline content key 4.
-- **Details:** [conflicts (opus), section 10, question 9](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner), [conflicts (fable), section 1.1](../storage-sync-drafts/conflicts-fable.md#11-the-set-data-action), [decision log, Label text: inline data and blobs](../storage-sync-decisions.md#label-text-inline-data-and-blobs)
-
 ### origin-field
 
 - **Question:** Should a set-data that restates an existing version (when a conflict is resolved by choosing a version, or in `split`) carry that version's device and time, so that its label doesn't change? Older readers would defer operations that use the field if it were added later.
-- **The text assumes:** yes, as an optional `[device, wall, counter]` in key 6 that only labels the version. This is the draft's recommendation, made when seeding and joining would also have written the field. They are gone, and the decision log gives no recommendation of its own. The field has no rule for a time later than its operation's, such as clamping, and the draft has none either. Nor does anything say whether `mg`, `sd p` and `swd`, which copy another node's data, count as restating a version. The text leaves them out.
+- **The text assumes:** yes, as an optional `[device, wall, counter]` in key 6 of the set-data action that only labels the version. Key 6 of the operation map, the import flag, is another map. This is the draft's recommendation, made when seeding and joining would also have written the field. They are gone, and the decision log gives no recommendation of its own. The field has no rule for a time later than its operation's, such as clamping, and the draft has none either. Nor does anything say whether `mg`, `sd p` and `swd`, which copy another node's data, count as restating a version. The text leaves them out.
 - **Details:** [conflicts (opus), sections 1.1](../storage-sync-drafts/conflicts-opus.md#11-what-a-set-data-carries) and [1.7](../storage-sync-drafts/conflicts-opus.md#17-labels-of-versions), and [section 10, question 7](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner)
 
 ### add-node-time-shape
@@ -48,24 +30,11 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** yes.
 - **Details:** [decision log, entry 6.4](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
-### nid-normalization
-
-- **Question:** Do node ids need any normalization rule? They are 12 ASCII characters. This needs only a yes to having no rule.
-- **The text assumes:** no rule is needed. Node ids are compared exactly.
-- **Details:** [decision log, entry 1.2](../storage-sync-decisions.md#edges-nodes-adds-and-removals-batch-1)
-
 ### replaces-other-nodes
 
 - **Question:** A set-data's replaces list may name versions of other nodes, though no writer needs this. Is it right to tolerate such lists, say that writers never write them, and accept that they don't touch the other nodes for node times or for the checks after a deletion?
 - **The text assumes:** yes, as review question 1 recommends. Such a list still kills the tags it names, and the operation is valid.
 - **Details:** [review question 1, "Also under this heading"](../storage-sync-drafts/review-findings-questions.md#1-what-may-be-redacted-and-what-a-redacted-action-carries), [finding 28](../storage-sync-drafts/decided-review-data-model.md#10-smaller-points)
-
-### import-flag-value
-
-- **New:** Suggested
-- **Question:** Is the import flag's value the CBOR `true`, or a type that version 1 already uses (such as the unsigned integer 1)? The only draft that defines the flag uses `true`, but booleans are not among the types allowed in version-1 operations.
-- **The text assumes:** `true`, allowed only as the value of this flag. Any other value makes the operation invalid, `false` included.
-- **Details:** [operation log, section 1.3](../storage-sync-drafts/oplog-v2.md#13-operations), [prototype specification, Encoding](../storage-sync.md#encoding)
 
 ### invalid-and-unknown
 
@@ -190,8 +159,8 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 ### operation-encoding
 
 - **New:** Suggest 1. It was settled without the owner, in the first prototype specification, and was never asked. It needs only a yes. Changing it after the freeze takes a new operation format version, and every reader keeps decoding version 1 for good.
-- **Question:** Is the byte format of an operation right? Operations are deterministic CBOR (RFC 8949 section 4.2.1) that uses only unsigned integers, byte and text strings, arrays, maps with unsigned keys and `null`. Decoding has two phases, with nesting of at most 16 levels and the NaN rule. Keys 0 (format version), 1 (device, 16 random bytes) and 2 (seq) are the same in every format version. Keys 3 to 5 hold the clock's wall time, its counter and the actions. An action is a map with its kind in key 0, kinds 1 to 5 and their field keys as tabled. NIDs are text strings, and a tag is `[bytes16, uint, uint]`. A list of tags that isn't sorted or has a duplicate makes its operation invalid. A set-data's key 3 is present exactly when key 2 is a hash. A segment's plaintext is `[1, graph id, device, seq start, seq end, [op bytes]]`.
-- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. Set-data's keys 4 to 6, key 7, the add-node time and the `true` type are open questions of their own. The item cap, and one operation per change, are decided. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's. The device id's size is part of this question.
+- **Question:** Is the byte format of an operation right? Operations are deterministic CBOR (RFC 8949 section 4.2.1). Decoding has two phases, with nesting of at most 16 levels and the NaN rule. Keys 0 (format version), 1 (device, 16 random bytes) and 2 (seq) are the same in every format version. Keys 3 to 5 hold the clock's wall time, its counter and the actions. An action is a map with its kind in key 0, kinds 1 to 5 and their field keys as tabled. NIDs are text strings, and a tag is `[bytes16, uint, uint]`. A list of tags that isn't sorted or has a duplicate makes its operation invalid. A set-data's key 3 is present exactly when key 2 is a hash. A segment's plaintext is `[1, graph id, device, seq start, seq end, [op bytes]]`.
+- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. Origin (key 6 of a set-data action) and the add-node time are open questions of their own. The item cap, one operation per change, the import flag's key and value, set-data's keys 4 and 5, and that an operation may hold any well-formed CBOR, each field stating its own type, are decided. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's. The device id's size is part of this question.
 - **Details:** [prototype specification, Encoding](../storage-sync.md#encoding), [decision log, Foundations of the format](../storage-sync-decisions.md#foundations-of-the-format)
 
 ### graph-id-size

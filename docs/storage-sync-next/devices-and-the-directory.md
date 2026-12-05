@@ -6,7 +6,7 @@ Each device id has one small object in the bucket, its **status**. The status sa
 
 ## The status object
 
-A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. [OPEN: envelope-and-derivations] Its plaintext is a deterministically encoded CBOR array that uses only the types operations use. [OPEN: status-encoding] Elements 0 to 7, with their meanings, are **(permanent)**: [OPEN: status-encoding]
+A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. [OPEN: envelope-and-derivations] Its plaintext is a deterministically encoded CBOR array. [OPEN: status-encoding] Elements 0 to 7, with their meanings, are **(permanent)**: [OPEN: status-encoding]
 
 | Index | Field | Type |
 |---|---|---|
