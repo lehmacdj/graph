@@ -108,7 +108,7 @@ A change of the device's full-log state alone doesn't make it write its status. 
 
 A salt is new at every write, so a write that changes nothing would still change the ETag and make every reader fetch the status again. The engine therefore compares plaintexts, and writes nothing when nothing would change. [OPEN: random-or-deterministic-sealing]
 
-The engine never writes its status while it has no current key, while `maintenance` is set, or after it has been retired. The ETag of its status, as last read or written, is in `sync_state.status_etag`, so a restarted engine can write without fetching it first. When the status is written, apart from announcing and before the first segment, is policy.
+The engine never writes its status while it has no current key, while `maintenance` is set, or after it has been retired. The ETag of its status, as last read or written, is in `sync_state.status_etag`, so a restarted engine can write without fetching it first. When the status is written, apart from announcing, is policy, including the write before the first segment.
 
 ### At start
 

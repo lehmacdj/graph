@@ -8,11 +8,11 @@ The first row that fits decides:
 |---|---|
 | no identity | the segment that holds it is invalid |
 | a format version it doesn't know | it waits for an upgrade |
-| version 1, with an action kind or map key it doesn't know, in the operation or in an action | it waits for an upgrade [OPEN: invalid-and-unknown] |
+| version 1, with an action kind or map key it doesn't know, in the operation or in an action | it waits for an upgrade |
 | version 1, and anything else is wrong | it is invalid, and applies as nothing |
 | version 1, and nothing is wrong | it is valid |
 
-An operation that has both an unknown kind or key and a known field that breaks a rule waits for an upgrade. The program that knows the kind or key then finds it invalid. [OPEN: invalid-and-unknown]
+An operation that has both an unknown kind or key and a known field that breaks a rule waits for an upgrade. The program that knows the kind or key then finds it invalid. Anything unknown waits first, and validity is judged only by a program that understands the whole operation.
 
 ## Invalid operations
 
@@ -69,6 +69,6 @@ These are deliberately left for later:
   - A purge needs to reach only object storage and the devices. The owner updates backups by hand.
 - **Force removal**, which would also remove adds that the writer has not seen, can be added as a new action kind. There is also no action kind for killing tags in bulk.
 - **Last-writer-wins** for specific fields can be added without a format change. Replaces lists already order the versions that saw each other, and timestamps would only break ties between concurrent ones.
-- **Chunked data** for large files can be added as a new action kind or key, without migrating existing blobs. Blobs says what this would cost devices that are not upgraded. [OPEN: chunked-data-later]
+- **Chunked data** for large files can be added as a new action kind or key, without migrating existing blobs. Blobs says what this costs devices that are not upgraded.
 - **Ordered data** needs a list CRDT if a future feature needs the order of a list. Adds and removes can't express it, so it is out of scope for format version 1.
 - **Recovery data** (error-correcting parity for a file) can be ordinary data of another node, which a system node marks as parity data. This needs no format change.

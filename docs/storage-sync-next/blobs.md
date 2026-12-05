@@ -49,7 +49,7 @@ A restore on one device doesn't set this on the others, although only they may h
 
 ## Large blobs
 
-Version 1 doesn't chunk data. Chunked data can be added later with a new action kind or key, and no existing blobs would have to be migrated. A device that hasn't been upgraded defers a chunked write, and everything that its device writes afterwards, until it is upgraded. Whether that is cheap enough to add chunking later still has to be confirmed. [OPEN: chunked-data-later]
+Version 1 doesn't chunk data. Chunked data can be added later with a new action kind or key, and no existing blobs would have to be migrated. A device that hasn't been upgraded defers a chunked write, and everything that its device writes afterwards, until it is upgraded. This cost is accepted.
 
 Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`. This applies to local graphs too, since they may be synced later. Version 1 uploads each blob in one request. With padding and the envelope, the largest blob stays below R2's 5 GiB limit for one request. Otherwise, a larger file could be written locally and would then hold back all later uploads of its device. Readers don't enforce this limit. [AGENT CHOICE: blob-size-limit]
 

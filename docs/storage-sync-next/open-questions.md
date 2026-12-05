@@ -6,32 +6,6 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes, and some are sync rules that go with a format question, such as what a rotated-out device does, which goes with rotation.
 
-### replaces-other-nodes
-
-- **Question:** A set-data's replaces list may name versions of other nodes, though no writer needs this. Is it right to tolerate such lists, say that writers never write them, and accept that they don't touch the other nodes for node times or for the checks after a deletion?
-- **The text assumes:** yes, as review question 1 recommends. Such a list still kills the tags it names, and the operation is valid.
-- **Details:** [review question 1, "Also under this heading"](../storage-sync-drafts/review-findings-questions.md#1-what-may-be-redacted-and-what-a-redacted-action-carries), [finding 28](../storage-sync-drafts/decided-review-data-model.md#10-smaller-points)
-
-### invalid-and-unknown
-
-- **New:** Suggested
-- **Question:** An operation of a known format version has an unknown action kind or key and also a known field that breaks a rule. Does it wait for an upgrade, or is it invalid and applied as nothing at once? The sources disagree.
-- **The text assumes:** it waits. The groups draft defers operations with unknown kinds or keys first, and judges validity only once nothing in the change waits. The prototype's specification and shared vectors treat it as invalid: "an unknown key does not excuse a known field of the wrong type". The result is the same for every device once upgraded, as long as newer programs don't loosen the rules for known fields.
-- **Details:** [groups, Applying a change](../storage-sync-drafts/groups-v2.md#applying-a-change-replaces-the-first-two-paragraphs-of-applying-an-operation-and-the-sections-title), [prototype specification, Encoding](../storage-sync.md#encoding), [vector generator, `known-key-other-type-with-unknown-key`](../storage-sync-vectors/generate.py)
-
-### chunked-data-later
-
-- **Question:** A device that isn't upgraded would defer the first chunked write of another device, and everything that device writes afterwards. Is adding chunked data later still cheap enough to leave chunking out of version 1?
-- **The text assumes:** Version 1 has no chunking, and chunking can be added later with a new action kind or key. It says that the cost still has to be confirmed. Under the item cap, one action can list about 121,000 chunk hashes of 34 bytes.
-- **Details:** [decision log, 6.2 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
-
-### status-before-first-segment
-
-- **New:** Suggest 1, since one source calls the rule permanent
-- **Question:** Must a device's status always exist before its first segment? The devices design says yes, and calls it permanent. The merge uploads its own history before it writes its own status, and uploads other devices' operations before it writes their statuses, so that each head covers operations that are uploaded. Restores write statuses after operations too.
-- **The text assumes:** The rule holds except in restores and unions, which upload operations first. The merge text points out the contradiction.
-- **Details:** [devices, permanent rules](../storage-sync-drafts/devices.md#11-what-is-permanent-and-what-is-policy) and [operation log, merging graphs, steps 3 to 5](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
-
 ### blob-names
 
 - **Question:** How should the bucket name blobs: by a keyed hash under one name key that survives rotations, under a name key per graph key, or by a random id stored in each set-data? This decides what the provider and a holder of a replaced key can learn, and whether names change at a rotation.

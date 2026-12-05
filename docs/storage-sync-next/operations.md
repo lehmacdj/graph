@@ -86,7 +86,7 @@ A tag is encoded as `[device (bytes(16)), seq (uint), index (uint)]` **(permanen
 
 Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**.
 
-A replaces list may also name data versions of other nodes **(permanent)**. [OPEN: replaces-other-nodes] This is tolerated, but no writer does it. [OPEN: replaces-other-nodes] Such a list can kill any tag, and it does not touch the other nodes for node times or for the checks after a deletion. [OPEN: replaces-other-nodes]
+A replaces list may also name data versions of other nodes **(permanent)**. This is tolerated, but no writer does it. Such a list can kill any tag, the operation stays valid, and it does not touch the other nodes for node times or for the checks after a deletion.
 
 ### Add node
 
