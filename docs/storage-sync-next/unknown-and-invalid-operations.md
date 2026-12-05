@@ -16,9 +16,9 @@ An operation that has both an unknown kind or key and a known field that breaks 
 
 ## Invalid operations
 
-**Validity depends only on bytes:** an operation's own, and for a change written as a group the bytes of all its parts. [OPEN: groups-design-base] It never depends on the graph's state, so every conforming reader that knows everything in the bytes agrees on it.
+**Validity depends only on bytes,** the operation's own, so it is per change, since a change is one operation. It never depends on the graph's state, so every conforming reader that knows everything in the bytes agrees on it.
 
-A reader applies an invalid operation as if it had no actions **(permanent)**. An invalid operation that is part of a group makes the group invalid (see Changes and groups).
+A reader applies an invalid operation as if it had no actions **(permanent)**.
 
 - The version vector advances past it.
 - Its timestamp is not checked against `maxDrift` and does not move the clock.
@@ -27,17 +27,13 @@ A reader applies an invalid operation as if it had no actions **(permanent)**. A
 
 So one bad writer can't stop every device forever. Uploaded bytes can never be corrected.
 
-**Checks before uploading.** The engine decodes and validates every own operation before uploading it, whichever program wrote it. Before it uploads the first part of a group, it validates the whole group:
+**Checks before uploading.** The engine decodes and validates every own operation before uploading it, whichever program wrote it.
 
-- every part from `first` to `last` is in `op`, and each of them is valid;
-- all of them carry exactly `[first, last]`; [OPEN: group-marker]
-- all of them carry one timestamp. [OPEN: change-timestamps]
-
-An invalid own operation is not uploaded. The engine records the error, and its uploads stop until it is fixed. No other device has seen the operation, so its writer may still replace it under the same seq. An own group that fails is a writer's bug and is treated in the same way. Writing and applying changes says whether writers also check each change when they write it.
+An invalid own operation is not uploaded. The engine records the error, and its uploads stop until it is fixed. No other device has seen the operation, so its writer may still replace it under the same seq. Writing and applying changes says whether writers also check each change when they write it.
 
 ## Unknown operations wait
 
-**An operation is never applied in part.** An operation that a reader doesn't fully know is kept as its bytes and deferred whole until an upgrade, with the rest of its change. The device's later operations wait behind it, since they may depend on it.
+**An operation is never applied in part.** An operation that a reader doesn't fully know is kept as its bytes and deferred whole until an upgrade. The device's later operations wait behind it, since they may depend on it.
 
 - **An unknown format version:** the reader reads only the permanent keys, since the other keys may mean something else.
 - **An unknown action kind or map key** in a version-1 operation: the reader applies nothing of the operation, not even the actions that it knows. This includes kind 0.

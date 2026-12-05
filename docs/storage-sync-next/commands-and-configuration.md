@@ -9,7 +9,7 @@
 
 ## How `ge` behaves
 
-**Changes.** Each command is one transaction and one change, in local and synced graphs alike. Each command in a `;` sequence is a change of its own. `at p cmd` makes one change for each target (see Changes and groups). Making sure that the system nodes exist is a change of its own. A command that changes nothing writes no operation.
+**Changes.** Each command is one transaction and one change, in local and synced graphs alike. Each command in a `;` sequence is a change of its own. `at p cmd` makes one change for each target (see Changes). Making sure that the system nodes exist is a change of its own. A command that changes nothing writes no operation.
 
 **Transactions.** No transaction waits for the user, the network, a blob, an editor or a slow reader of the output (see Local database). `ge` prints a command's output after its transaction ends. It fetches URLs, asks questions, and reads, hashes and stores files before the transaction. `vi` reads and writes in separate transactions. If a command is run again because a blob was missing, only the output of the last run is printed.
 

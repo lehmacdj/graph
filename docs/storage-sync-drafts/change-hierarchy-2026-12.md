@@ -1,5 +1,7 @@
 # The hierarchy of changes, operations and actions (2026-12)
 
+**Decided** (owner, 2026-12-05): the owner chose the recommended option of each question in section 5. See the decision log, [Changes as log entries](../storage-sync-decisions.md#changes-as-log-entries). The specification now states the rules ([Changes](../storage-sync-next/changes.md)); this note is kept as the analysis.
+
 A decision document: it proposes replacing atomic groups with one log entry per change. The fixed point is the transaction model ([Changes and groups: The transaction model](../storage-sync-next/changes-and-groups.md#the-transaction-model)). The specification states the rules; this note changes none of them. Paths are relative to `docs/`.
 
 ## 1. Summary

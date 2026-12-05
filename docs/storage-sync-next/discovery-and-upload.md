@@ -60,9 +60,9 @@ Operations are committed locally at once, and only uploads are batched. Uploads 
 - the pending operations exceed 4 MiB;
 - the app goes to the background, or the service is asked to stop.
 
-A cut always ends at the end of a change. `sync_state.cut_seq` records it, and that commit also makes the operations durable before any of them is uploaded (see Local database). While the device is offline, cuts go on being recorded. Before uploading, the engine checks each operation and each group (see Changes and groups, and Writing and applying changes). It uploads only the operations through `cut_seq`. A group that fails its check is never uploaded, so every own change that is announced ends where its parts say. What the engine does with its own operations that it no longer understands, for example after a downgrade, is not specified. [OPEN: own-operations-after-downgrade]
+`sync_state.cut_seq` records the cut, and that commit also makes the operations durable before any of them is uploaded (see Local database). While the device is offline, cuts go on being recorded. Before uploading, the engine checks each operation (see Writing and applying changes). It uploads only the operations through `cut_seq`. What the engine does with its own operations that it no longer understands, for example after a downgrade, is not specified. [OPEN: own-operations-after-downgrade]
 
-**Segments.** The operations through `cut_seq` are split greedily, starting above `uploaded_seq`, into segments whose plaintext is at most 4 MiB, framing included. [OPEN: segment-cap] [OPEN: segment-target-size]
+**Segments.** The operations through `cut_seq` are split greedily, starting above `uploaded_seq`, into segments whose plaintext is at most 4 MiB, framing included. [OPEN: segment-cap] [OPEN: segment-target-size] An operation that doesn't fit within 4 MiB with its framing goes alone in a segment of its own (see Object storage: Segments).
 
 - An uploaded segment never holds both seq `16·n` and seq `16·n + 1`, so segments line up with compaction's blocks. [AGENT CHOICE: compaction-fan-in]
 - Each segment is cut from `op`, and sealed with the current key, only when it is uploaded. The status that announces the cut is sealed with the same key.
@@ -78,9 +78,9 @@ After the last segment of the cut:
 3. Write the status, with the head at the cut's last seq. This announces the whole cut.
 4. Record `uploaded_seq` and `uploaded_key` (the name of the uploaded segment that ends there) in one transaction. On a device that does not keep the full log, this transaction also deletes the announced operations from `op`. A device that keeps the full log deletes nothing. No device deletes an operation before it is announced.
 
-In a long cut, the engine may also write its status after a segment whose last seq ends a change, so that a large backlog becomes visible in parts. This is policy.
+In a long cut, the engine may also write its status after any segment, so that a large backlog becomes visible bit by bit. This is policy.
 
-A crash between a segment and its announcement, or between the announcement and recording it, costs at most repeated requests. At the next start, the own-remote check confirms the segments above `uploaded_seq` that hold exactly the local operations. The engine then raises the head, and records `uploaded_seq` after that, but only to the end of the last change that those operations hold whole. For example, say a group with seqs 41 to 46 takes six segments, and the engine crashes after three. The head stays at 40, because raising it to 43 would split the change, and the upload starts again from 41.
+A crash between a segment and its announcement, or between the announcement and recording it, costs at most repeated requests. At the next start, the own-remote check confirms the segments above `uploaded_seq` that hold exactly the local operations. The engine then raises the head to the last of those operations that follow `uploaded_seq` without a gap, and records `uploaded_seq` after that. For example, say seqs 41 to 46 take six segments, and the engine crashes after three. The head rises to 43, and the upload goes on from 44.
 
 On iOS, a background upload must include the status write too. Otherwise what it uploads stays invisible until the app next runs (see Processes on one device).
 
@@ -88,9 +88,9 @@ On iOS, a background upload must include the status write too. Otherwise what it
 
 An **upload of history** uploads operations that are already part of the log: a restore, a union, own operations that the remote lacks, and the log of a graph that switches to synced.
 
-- Operations are uploaded as their bytes, in their most reduced form [OPEN: trimmed-is-more-reduced], with key 6 included. They are never re-encoded otherwise.
-- Segments are cut at the boundaries of the largest blocks that the 4 MiB cap allows, so they need no merging. [AGENT CHOICE: compaction-fan-in] [OPEN: segment-cap]
-- Each device's operations go up in seq order, through the end of a change, before that device's status is written.
+- Operations are uploaded as their bytes, in their most reduced form [OPEN: trimmed-is-more-reduced]. They are never re-encoded otherwise.
+- Segments are cut at the boundaries of the largest blocks that the 4 MiB cap allows, so they need no merging. [AGENT CHOICE: compaction-fan-in] [OPEN: segment-cap] An operation that doesn't fit within 4 MiB with its framing goes alone in a segment of its own, and the cut falls on each side of it. Log exports cut their files the same way.
+- Each device's operations go up in seq order before that device's status is written.
 - Every blob that they refer to, that the uploader holds and the remote lacks is uploaded first. A blob that the uploader lacks does not hold its segment back. It may still be in the remote, it may have been lost with the remote (then only a device that holds the file can put it back), or it may have been lost before its first upload. Which engines go on putting back blobs that the remote lacks is under Blobs. [OPEN: missing-blob-uploads]
 - An engine uploads only its own operations by itself. It uploads operations of other device ids only as part of something the user asked for: a restore, a union, or switching a graph to synced.
 

@@ -23,7 +23,7 @@ A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. 
 A reader ignores the elements after those it knows, so a later version may append information that a reader can ignore. [OPEN: status-encoding] If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. [OPEN: status-encoding] If element 0 is not `1`, the status needs an upgrade: the device's operations are not applied, and the engine reports that an upgrade is needed. No writer that follows this text writes such a status under `devices/v1/`, since a changed meaning goes to `devices/v2/`. The rule covers only a status that another program put there. [OPEN: status-encoding]
 
 - **Head.** The device's operations through its head are **announced**. They exist in its prefix and may be applied. A reader never applies an operation above the head, whatever segments the prefix lists **(permanent)**.
-- **A head never splits a change (permanent).** Every head, and every version vector entry, stands at the end of a change (see Changes and groups). Heads written for other devices do too. A change's end is found by the rules in that chapter, not by reading the last seq that its parts state. [OPEN: group-wrong-last] When a run of parts stops before that seq, its end is known only once the next operation is there. [OPEN: group-wrong-last]
+- **A head may stand at any seq,** since every seq is one change (see Changes).
 - **No writer ever lowers a head (permanent).** A head can still fall when an old copy of the remote is copied back, or when someone with a credential puts an old status back.
 - **Version vector.** This is the device's `version_vector` table at the time of the write: one highest applied seq for each device id. It says exactly which operations the device has, whatever segments they came in. The device's own entry may be above its head, by the operations it has written but not yet announced. Other devices show that difference as changes not yet uploaded. It feeds the device list, retirement decisions, and the conditions for trimming and later blob collection.
 - **Last synced** is not a field. It is the status object's `LastModified`.
@@ -66,21 +66,21 @@ Statuses that went back (a head that fell, or a retirement undone) cannot be rep
 
 ## Statuses that restores and unions write
 
-Rebuilding and recovery gives the steps of a restore and of a union. This section says what their statuses contain. In every case, operations are uploaded through the end of a change before the head is written. Every head they write stands at the end of a whole change. If the last operations held for a device are parts that stop before their stated last seq, they don't show by themselves that the change has ended. [OPEN: group-wrong-last]
+Rebuilding and recovery gives the steps of a restore and of a union. This section says what their statuses contain. In every case, operations are uploaded before the head is written.
 
 **A restore:**
 
-- **Lost statuses.** It writes every status that was lost, from its local `device` table, with the name and any retirement. The head is the end of the last whole change of that device that the restorer holds without a gap. From an export, the database and the export count together (see Rebuilding and recovery).
+- **Lost statuses.** It writes every status that was lost, from its local `device` table, with the name and any retirement. The head is the last seq of that device that the restorer holds without a gap. From an export, the database and the export count together (see Rebuilding and recovery).
 - **Retirements.** It sets the retirements again that its `device` table records and a status no longer shows.
 - **Heads that are too low.** It may raise any device's head to the point above, retired devices included (their statuses stay retired), and it never lowers one. Raising is safe because a restorer holds another device's operations only if it applied them, and it applied them only if they were announced. An export of a synced graph also holds only announced operations. Without raising, when a restore that was behind wrote a low head, the operations above it would stay unannounced for good, although some devices had applied them.
 - **Program text.** Every status that it writes for another device has the program text (element 6) "restored by <restorer's name> on <date>", until a live device's next write replaces it. The text is for display only. The device may be gone without having been retired, and then the status would look like any live one. At the end, `ge sync restore` lists these statuses, each with the command to retire it. A restore never writes a device as retired just because it might be gone: a live device that found itself retired would stop syncing.
-- **Unknown ids.** An id that its `device` table does not know, from an export, gets a retired status, as a union gives an id that its target lacks. [OPEN: export-unknown-ids] The head is the end of the last whole change uploaded for that id. [OPEN: export-unknown-ids]
+- **Unknown ids.** An id that its `device` table does not know, from an export, gets a retired status, as a union gives an id that its target lacks. [OPEN: export-unknown-ids] The head is the last seq uploaded for that id. [OPEN: export-unknown-ids]
 
 **A union:**
 
 - **Own id known.** It is refused when the target knows the merging device's own id. Support for this can be added later.
-- **Other ids without a status in the target.** It writes the directory entry and a retired status. The head is the end of the last whole change that it uploaded for that id.
-- **Other ids with a status in the target,** live or retired. It leaves the status as it is, but raises its head to the end of the last whole change it uploaded above it. So a union never retires a live device. The target may share history with the source, so an id may be live there.
+- **Other ids without a status in the target.** It writes the directory entry and a retired status. The head is the last seq that it uploaded for that id.
+- **Other ids with a status in the target,** live or retired. It leaves the status as it is, but raises its head to the last seq it uploaded above it. So a union never retires a live device. The target may share history with the source, so an id may be live there.
 
 Switching a local graph to synced uploads the operations of other device ids in its log with statuses, as a union into an empty remote does.
 
@@ -97,20 +97,20 @@ Two further rules:
 
 ## Device names
 
-A device's name is element 5 of its status. It is not stored in operations, so a renamed device shows its new name on every version it ever wrote. [OPEN: names-not-in-operations] The program that runs the engine supplies the name:
+A device's name is element 5 of its status. It is not stored in operations, so a renamed device shows its new name on every version it ever wrote. The program that runs the engine supplies the name:
 
-- **macOS:** the hostname, not the computer name. The engine checks it when it starts and at each discovery, so a rename is announced soon. [OPEN: names-not-in-operations] All programs on a Mac share the database and its device id, so they share the name. [OPEN: names-not-in-operations]
+- **macOS:** the hostname, not the computer name. The engine checks it when it starts and at each discovery, so a rename is announced soon. All programs on a Mac share the database and its device id, so they share the name.
 - **iOS and iPadOS:** the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`. Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad"). It is kept in the app's defaults, one per device and not per graph. If the entitlement is granted, the field stays as an override.
 
-**Labels.** The **short id** of a device is the first six hex digits of its device id. [OPEN: names-not-in-operations]
+**Labels.** The **short id** of a device is the first six hex digits of its device id.
 
-- Names are shown trimmed, and an empty name shows as the short id. [OPEN: names-not-in-operations]
-- A device is labelled `<name>` when no other device in the local `device` table has the same name, retired devices included. Otherwise it is labelled `<name> (<short id>)`. [OPEN: names-not-in-operations]
-- A device with no `device` row, because no status has been read yet, is labelled by its short id alone. [OPEN: names-not-in-operations]
+- Names are shown trimmed, and an empty name shows as the short id.
+- A device is labelled `<name>` when no other device in the local `device` table has the same name, retired devices included. Otherwise it is labelled `<name> (<short id>)`.
+- A device with no `device` row, because no status has been read yet, is labelled by its short id alone.
 - `ge` labels its own device with its name followed by `(this device)`. If the own device has no row, it may call it "this device".
 - A data version is labelled with its device's label and the time it was written (see Data conflicts in use).
 
-**The `device` table.** The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery. Clients read names, heads, version vectors, retirements and full-log states there. They write only the column that asks for a retirement. `ge` never works out other devices' names itself. [OPEN: names-not-in-operations] (The schema is under Local database, and the device list under Commands and configuration.)
+**The `device` table.** The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery. Clients read names, heads, version vectors, retirements and full-log states there. They write only the column that asks for a retirement. `ge` never works out other devices' names itself. (The schema is under Local database, and the device list under Commands and configuration.)
 
 ## When no device keeps the full log
 

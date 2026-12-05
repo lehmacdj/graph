@@ -1,6 +1,6 @@
 # Operations
 
-An **operation** is one entry of the log. It holds an ordered list of **actions**, each of which adds or removes a fact, or sets a node's data. A **change** is a list of actions that every device applies whole (see Changes and groups: The transaction model). It is written as one operation, or as several when it does not fit in one (see Changes and groups).
+An **operation** is one entry of the log. It holds an ordered list of **actions**, each of which adds or removes a fact, or sets a node's data. A **change** is a list of actions that every device applies whole (see Changes: The transaction model). Each change is written as one operation (see Changes: One operation per change).
 
 ## Encoding
 
@@ -19,10 +19,12 @@ Encoders produce only version-1 types and this encoding. A disagreement between 
 
 Decoding has two phases, so that a future version can use types that version 1 does not **(permanent)**. [OPEN: operation-encoding]
 
-1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. Bytes that fail this are invalid. [OPEN: operation-encoding]
+1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. Bytes that fail this are invalid. [OPEN: operation-encoding] The items that Limits names must also be within the item cap **(permanent for `ops/v1/`)**.
 2. **Version and fields.** The reader reads the permanent keys first, and then, if it knows the format version, the other fields. [OPEN: operation-encoding]
 
 **Depth.** An item may be nested at most 16 levels deep. [OPEN: operation-encoding] Depth counts arrays, maps and tags. Map keys and values, array elements and tagged items are one level inside their container, and scalars add no level. So 16 nested arrays around an integer are allowed, and 17 nested arrays are not. A version-1 operation nests five levels.
+
+**Large operations.** A program decodes an operation larger than the item cap one item at a time, each at its depth, from a window of the next bytes, as many as the item cap (see Limits), copied across its stored rows. An item that doesn't end within the window is over the cap. No program reads an item as a stream, and no declared count can reserve more elements than the window has bytes. A large operation is checked in one pass and applied in a second.
 
 **Floats.** Whether a float has a shorter form is decided without converting a NaN, since hardware conversion quiets a signalling NaN. [OPEN: operation-encoding] A NaN has a shorter form when the mantissa bits that the shorter width drops are all zero: 29 bits from float64 to float32, and 13 from float32 to float16. The shorter form keeps its sign and the remaining payload bits. Any other float has a shorter form when it converts to the shorter width and back to the same value.
 
@@ -50,20 +52,18 @@ Format version 1 **(permanent)**: [OPEN: operation-encoding]
 | 3 | clock: wall | uint |
 | 4 | clock: counter, below 2^32 | uint |
 | 5 | actions | array of action |
-| 6 | group: `[first seq, last seq]` of the group this operation is part of; absent when the operation is a whole change [OPEN: group-marker] | array of two uints |
 | 7 | import flag: `true`, or absent [OPEN: import-flag-key] [OPEN: import-flag-value] | `true` |
 
-- Key 6 is valid only when `first < last` and `first ≤ seq ≤ last`. [OPEN: group-marker] Changes and groups says what it means.
 - An operation with no actions is valid. Writers don't write one.
 - Actions apply in array order, so an action may remove a tag that an earlier action of the same operation added.
 - No field names a graph (see Identifiers and clocks: Identifiers).
-- No field holds a device's name, so a renamed device shows its new name on every version it ever wrote. [OPEN: names-not-in-operations]
+- No field holds a device's name, so a renamed device shows its new name on every version it ever wrote.
 
 ## The import flag
 
 The import flag says that the operation's clock counts for no node's times. Those times come only from the time fields of the operation's add-node actions. A node that the operation touches without such a field gets no time from it.
 
-Only the import of node files sets it. `mg` does not. The flag is read for each operation on its own. A writer sets it on every part of a change that it marks, but the parts need not agree for a group to be valid: the flag only decides which node times each part gives.
+Only the import of node files sets it. `mg` does not.
 
 The operation's timestamp still orders the change, defers it and places it in cuts of the history.
 
@@ -107,8 +107,8 @@ The writers of this field are the node-file import (see Imports, types and migra
 A set-data writes one **data version** of its node. A **content** is either the bytes named by a hash, or a deletion. A `null` hash is a deletion, which is a version like any other.
 
 - **Hash and size.** The hash is the BLAKE3 hash of the content. It is a raw 32-byte hash with no prefix that names an algorithm **(permanent)**. Changing the algorithm later means a new format version, with a new field or action kind. Key 3 is present exactly when key 2 is a hash **(permanent)**. [OPEN: operation-encoding] A version carries no media type or file extension, which are modelled as edges (see Imports, types and migration).
-- **Inline content** is optional. When present, its BLAKE3 hash must be key 2 and its length must be key 3, or the action is invalid and so is its operation **(permanent)**. With a `null` hash it is therefore invalid. It may be of any size, bounded in practice by the operation limit. It is key 4. [OPEN: set-data-keys]
-- **Replaces** lists the tags of the versions that this version replaces. It is key 5. [OPEN: set-data-keys] It is always present, and empty when there are none, so that each set-data has one encoding. [OPEN: replaces-always-present]
+- **Inline content** is optional. When present, its BLAKE3 hash must be key 2 and its length must be key 3, or the action is invalid and so is its operation **(permanent)**. With a `null` hash it is therefore invalid. Its size is bounded by the item cap, since its action must fit within it (see Limits). It is key 4. [OPEN: set-data-keys]
+- **Replaces** lists the tags of the versions that this version replaces. It is key 5. [OPEN: set-data-keys] It is always present, and empty when there are none, so that each set-data has one encoding.
 - **Origin** is `[device (bytes(16)), wall (uint), counter (uint, below 2^32)]`, at key 6. [OPEN: origin-field] [OPEN: set-data-keys] It says that this version restates a version that `device` first wrote at `(wall, counter)`. It only labels the version, and changes nothing about how the action applies. [OPEN: origin-field] A writer sets it when it restates an existing version: when a conflict is resolved by choosing a version, and in `split`. [OPEN: origin-field] The value is the origin of the restated version if it has one, otherwise the device of its tag and the timestamp of its operation. If several current versions have the chosen content, the earliest of these labels is used. [OPEN: origin-field]
 
 **When content travels inline:**
@@ -122,11 +122,12 @@ Small values travel inline because every label's text is node data. Without inli
 
 ## Limits
 
-- An operation is at most 4 MiB (4,194,304 bytes) encoded **(permanent)**. [OPEN: operation-limit] A larger version-1 operation is invalid. [OPEN: operation-limit] Writers cut changes at the same size. [OPEN: operation-limit]
-- Whether the limit also binds operations of later format versions is not settled. This text applies it to version 1 only, since a reader reads only the permanent keys of other versions. [OPEN: operation-limit-scope] Either way, the segment limit binds every format version (see Object storage: Segments), so an operation more than about 1 KiB over 4 MiB, of any version, needs a new object format (`ops/v2/`). [OPEN: operation-limit-scope]
-- A segment targets 4 MiB. [OPEN: segment-target-size] Object storage states the largest segment a reader must accept, which follows from the operation limit. [OPEN: operation-limit]
-- A removal whose list of tags would not fit in one operation is written as several removals of the same fact in the same change, each listing a disjoint run of the tags.
-- The one action that can't be divided is a set-data, whose replaces list lists every version current on the writer. A list of more than 4 MiB needs more than about 100,000 concurrent versions of one node. A set-data that cannot fit is refused with a readable error that keeps the code. [OPEN: operation-limit]
+- **The item cap (permanent for `ops/v1/`)** is 4 MiB minus 64 KiB (4,128,768 bytes). Each key of the operation map, each value that isn't an array, and each element of a value that is an array, is at most the item cap encoded. So each action is at most `P`. If the top-level item isn't a map, it counts as one item. Bytes with an item over the cap are not well formed (see Decoding), so the operation has no identity and its segment is invalid. Raising the cap needs a new object format (`ops/v2/`), for the reason Object storage: Segments gives.
+- An operation is at most the segment limit, 4 GiB (see Object storage: Segments).
+- Writers refuse a change whose operation is larger than 512 MiB (536,870,912 bytes). The size is measured on the encoded operation. [AGENT CHOICE: change-size-measure] They refuse it with a readable error that keeps the code. They warn from 64 MiB (see Writing and applying changes: Long transactions). [AGENT CHOICE: large-change-warning] Raising the 512 MiB limit needs only new writers.
+- A segment targets 4 MiB. [OPEN: segment-target-size]
+- A removal whose list of tags would not fit within the item cap is written as several removals of the same fact in the same change, each listing a disjoint run of the tags.
+- The one action that can't be divided is a set-data, whose replaces list lists every version current on the writer. A list over the item cap needs about 100,000 concurrent versions of one node. Writers refuse an action that can't fit, with a readable error that keeps the code. That includes a set-data that a copy by hash writes with near-cap inline content.
 
 No other change is refused for its size.
 
@@ -134,7 +135,7 @@ No other change is refused for its size.
 
 A stored operation may lack inline content without changing its meaning. The rules below say which forms an operation can have and when two encodings are the same operation.
 
-**Trimmed form (permanent).** The **trimmed form** of a set-data action that carries inline content consistent with it is that action with key 4 removed. [OPEN: inconsistent-inline-comparison, set-data-keys] Consistent means that the content's BLAKE3 hash is key 2 and its length is key 3, as validity requires. Every other action is its own trimmed form. [OPEN: inconsistent-inline-comparison]
+**Trimmed form (permanent).** The **trimmed form** of a set-data action that carries inline content consistent with it is that action with key 4 removed. [OPEN: set-data-keys] Consistent means that the content's BLAKE3 hash is key 2 and its length is key 3, as validity requires. Every other action is its own trimmed form.
 
 Removing a map entry from a deterministic encoding only removes its bytes and lowers the count in the map's header. So the trimmed form is a function of the bytes.
 
@@ -157,6 +158,8 @@ The rule is read in operations of every format version. So these facts are perma
 **Example.** A set-data of 40 bytes of text has two forms: the original with key 4, and the trimmed form without it. A device that holds the original and receives the trimmed form trims its own copy, finds the two equal, and so knows that they are one action.
 
 **Keep the most reduced form (permanent).** The **most reduced form** of a set of encodings of the same operation has, at each index, the most reduced action among them. [OPEN: trimmed-is-more-reduced] It is the same operation as each of them. A device that holds two encodings of the same operation keeps, uploads and merges their most reduced form. [OPEN: trimmed-is-more-reduced] This applies to its `op` row, to a merged segment, to a restore and to a union. [OPEN: trimmed-is-more-reduced]
+
+**Large operations.** Version 1 compares two encodings of an operation larger than the item cap by this rule, action by action through two decoding windows in step, since a later program may trim without a new format version. It writes their most reduced form to a temporary file, which then replaces the stored rows in one transaction (see Local database: Schema). [OPEN: trimmed-is-more-reduced]
 
 **Received operations are not re-encoded.** A device keeps and passes on a received operation as its bytes, so fields and action kinds that newer programs added survive passing through older devices. The one exception is replacing it with a more reduced form. The only other re-encoding is of a device's own unannounced operations when it takes a new identity, since no other device has seen those bytes (see Copies and device identity).
 

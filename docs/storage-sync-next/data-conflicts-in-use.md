@@ -20,7 +20,7 @@ A conflict is always shown with every content. No rule, such as taking the lates
 
 `ge` prints 6 hex digits, or as many more as it needs to tell the node's contents apart. It accepts any prefix of at least one digit, in upper or lower case, that matches exactly one of the contents. Otherwise it fails with `no-such-version` or `ambiguous-version`, and lists the contents. On a node whose data is not in conflict, the name of its only content is accepted. [AGENT CHOICE: version-names]
 
-**What is shown with a version:** the device's name, the time it was written, and its size. The name is shown by the rules in Devices and the directory. `ge` adds `(this device)` after its own device's name. The time is that of the version's operation, in local time, or the one in its origin if it has one. [OPEN: origin-field] If a time is ambiguous in the list, seconds are shown too, and the year is shown if it isn't the current one. `ge` reads names from its local table (see Local database), since it has neither credentials nor keys. The name is not in the operation, so a device that was renamed shows its new name on every version it wrote. [OPEN: names-not-in-operations] Listing never downloads anything.
+**What is shown with a version:** the device's name, the time it was written, and its size. The name is shown by the rules in Devices and the directory. `ge` adds `(this device)` after its own device's name. The time is that of the version's operation, in local time, or the one in its origin if it has one. [OPEN: origin-field] If a time is ambiguous in the list, seconds are shown too, and the year is shown if it isn't the current one. `ge` reads names from its local table (see Local database), since it has neither credentials nor keys. The name is not in the operation, so a device that was renamed shows its new name on every version it wrote. Listing never downloads anything.
 
 A version from the import has an unknown time. The data rows and the snapshot rows do not say which versions those are, so no reader can tell them apart from the others. [OPEN: imported-version-times]
 
@@ -87,7 +87,7 @@ A device therefore adds a **`deleted node kept`** notice after it applies a chan
 - the node's current versions include both a deletion and one with a hash;
 - no live edge leads to it.
 
-It checks only the nodes that a set-data, remove-node or remove-edge action of the change touches, through indexed lookups. A change written as a group is checked once, over the nodes that all of its operations touch.
+It checks only the nodes that a set-data, remove-node or remove-edge action of the change touches, through indexed lookups.
 
 ```
 deleted node kept: @Xy3q… was deleted on iPhone while Devins-MacBook-Pro changed its data; it was kept, in conflict, and nothing links to it (cd @Xy3q… to resolve it)

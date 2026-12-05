@@ -39,27 +39,43 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change where the command is and how the interrupted replay restarts. The log and the tables it produces stay the same, so no migration is needed.
 - **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md#7-graphs-without-a-remote-rebuilding-and-restoring-a-local-graph)
 
-## large-change-confirmation
+## large-change-warning
 
-- **Chosen:** Version 1 has no general confirmation and no size limit for a change. Only `mg` keeps its own confirmation.
-- **Instead of:** A confirmation above a size, for example 256 MiB, with `--yes`. It warns about large changes, but needs a threshold and a way to roll back, ask, and run the command again. Or a hard cap, which limits how much work a device must do for one change but refuses legitimate imports.
-- **Why:** The owner's whole graph is about 24 MB of operations, so no ordinary command on it comes near the proposed size. It isn't worth the extra steps and threshold.
-- **To change it later:** Add a check in the clients. Stored operations and how readers apply groups stay the same.
-- **Details:** [groups question 5](../storage-sync-drafts/groups-v2.md#5-a-confirmation-before-a-large-change-old-question-7-the-change-size-half)
+- **Chosen:** A writer warns when a change it writes grows beyond 64 MiB, and goes on with it. The owner decided that writers refuse a change over 512 MiB, "probably with a warning for a smaller size"; the size of the warning is this choice.
+- **Instead of:** No warning, which gives no notice before the limit is reached. A confirmation with `--yes`, which needs a way to roll back, ask, and run the command again. A lower or higher size.
+- **Why:** The owner's whole graph is about 24 MB as a log, so no ordinary command comes near 64 MiB, and a change that does is worth knowing about. A warning needs no second run of the command.
+- **To change it later:** Change the writers. Stored operations and readers are not involved.
+- **Details:** [change hierarchy note, question 9.4](../storage-sync-drafts/change-hierarchy-2026-12.md#94-the-largest-change-a-writer-makes)
 
-## ios-large-groups
+## change-size-measure
 
-- **Chosen:** The iOS engine may try a group of any size in any session. If it is interrupted, the transaction rolls back and the engine starts again from the beginning in a later session.
-- **Instead of:** The recommendation, which is to apply groups above 16 MiB only in the foreground or in a `BGProcessingTask`. It avoids repeated failures in short sessions, but needs a threshold, checks of the session and a rule for groups that failed before. The threshold is based on a guess, since iOS hasn't been measured.
-- **Why:** Repeating the transaction is already safe. The app in the foreground can apply a group that doesn't fit in a background session. Large groups are rare, so the simpler rule's extra work and battery use are acceptable. Meanwhile, the writing device's later changes wait on this device. Under the recommendation they would also wait for a foreground or processing session.
-- **To change it later:** Add a local rule to schedule large groups once iOS has been measured. Interrupted attempts leave nothing behind, so there is no state to migrate.
+- **Chosen:** The owner's 512 MiB limit on a change is measured on its encoded operation.
+- **Instead of:** Measuring the effect on the database, or counting actions. Neither is known as the change grows, and neither matches what is uploaded and stored.
+- **Why:** The writer buffers encoded actions, so it knows this size at every step, and it is the size of the segment and of every device's copy.
+- **To change it later:** Change the writers. Readers accept any operation within the 4 GiB segment limit.
+- **Details:** [change hierarchy note, question 9.4](../storage-sync-drafts/change-hierarchy-2026-12.md#94-the-largest-change-a-writer-makes)
+
+## large-change-threshold
+
+- **Chosen:** A change is large when its operation is larger than the item cap. A large change is applied in a transaction of its own, announced through `long-write.lock`, after the free-space check. A writer takes the lock when its change grows past the item cap.
+- **Instead of:** A lower or higher size, such as 4 MiB, or 16 MiB as in the recommendation of `ios-large-changes`.
+- **Why:** An operation larger than the item cap is the one that is stored in chunk rows and decoded through the window, so one size marks both. It is about the size at which a group's second part used to start.
+- **To change it later:** Change the programs on a device together. It decides only batching, the lock and the check, never what a change does.
+- **Details:** [change hierarchy note, section 2](../storage-sync-drafts/change-hierarchy-2026-12.md#2-the-design-for-version-1)
+
+## ios-large-changes
+
+- **Chosen:** The iOS engine may try a large change of any size in any session. If it is interrupted, the transaction rolls back and the engine starts again from the beginning in a later session.
+- **Instead of:** The recommendation, which is to apply changes above 16 MiB only in the foreground or in a `BGProcessingTask`. It avoids repeated failures in short sessions, but needs a threshold, checks of the session and a rule for changes that failed before. The threshold is based on a guess, since iOS hasn't been measured.
+- **Why:** Repeating the transaction is already safe. The app in the foreground can apply a change that doesn't fit in a background session. Large changes are rare, so the simpler rule's extra work and battery use are acceptable. Meanwhile, the writing device's later changes wait on this device. Under the recommendation they would also wait for a foreground or processing session.
+- **To change it later:** Add a local rule to schedule large changes once iOS has been measured. Interrupted attempts leave nothing behind, so there is no state to migrate.
 - **Details:** [groups question 6](../storage-sync-drafts/groups-v2.md#6-large-groups-on-ios-old-question-8)
 
 ## long-write-lock
 
-- **Chosen:** A process holds `<graph>/long-write.lock` exclusively during long writes. Waiting writers use it to tell large changes from ordinary contention. The choice also covers three companions that the combined proposal chose with the lock file: every connection sets `journal_size_limit` to 64 MiB, the engine checks for free space before it applies a group, and a program that runs the engine reads through a second connection.
-- **Instead of:** (1) Retrying `BEGIN IMMEDIATE` with no lock file. That is the simplest to build and to maintain. But SQLite's busy handler polls, a writer that waits can't tell a large change from a bug, and the status can't say that a large change is being written. (2) A `sync_state.applying` row with the device and size. It gives details, but covers only the engine's writes and stays after a crash until the engine starts again. (3) For the companions: leaving the WAL at its largest size after a long transaction, letting a group fail partway when the disk fills, and reading through the engine's own connection, which blocks reads while a large change is applied.
-- **Why:** The atomic groups design base (`groups-design-base`), although not confirmed, has large writes announced to the writers that wait for them, which rules out the simplest option. The lock file covers writers of all kinds and has no state that needs repair after a crash. Waiters are woken when the lock is released, so they don't poll. The companions are local and cheap, and each removes a way in which a long transaction would hurt the device.
+- **Chosen:** A process holds `<graph>/long-write.lock` exclusively during long writes. Waiting writers use it to tell large changes from ordinary contention. The choice also covers three companions that the combined proposal chose with the lock file: every connection sets `journal_size_limit` to 64 MiB, the engine checks for free space before it applies a large change, and a program that runs the engine reads through a second connection.
+- **Instead of:** (1) Retrying `BEGIN IMMEDIATE` with no lock file. That is the simplest to build and to maintain. But SQLite's busy handler polls, a writer that waits can't tell a large change from a bug, and the status can't say that a large change is being written. (2) A `sync_state.applying` row with the device and size. It gives details, but covers only the engine's writes and stays after a crash until the engine starts again. (3) For the companions: leaving the WAL at its largest size after a long transaction, letting a large change fail partway when the disk fills, and reading through the engine's own connection, which blocks reads while a large change is applied.
+- **Why:** A large change is written and applied in one transaction, and is announced to the writers that wait for it, which rules out the simplest option. The lock file covers writers of all kinds and has no state that needs repair after a crash. Waiters are woken when the lock is released, so they don't poll. The companions are local and cheap, and each removes a way in which a long transaction would hurt the device.
 - **To change it later:** Change how programs on a device coordinate, and upgrade these programs together. The companions are settings and checks of one device and can change with any release. The lock file holds no data, and nothing else depends on it, so this needs no database migration or format change.
 - **Details:** [groups question 4](../storage-sync-drafts/groups-v2.md#4-writers-blocked-by-a-long-write-wait-or-fail-old-questions-2-and-9)
 

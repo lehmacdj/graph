@@ -6,46 +6,16 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes, and some are sync rules that go with a format question, such as what a rotated-out device does, which goes with rotation.
 
-### operation-limit
-
-- **Question:** How large may one operation be: 4 MiB, the size at which writers cut a change, or 64 MiB? The answer also sets the largest segment a reader must accept.
-- **The text assumes:** 4 MiB (4,194,304 bytes), and the cut at the same size. A set-data whose replaces list can't fit is refused. Since inline content may be of any size, the limit also bounds inline content. Raising the limit later needs a new object format (`ops/v2/`), not only a new operation format version, because the segment limit binds operations of every format version. Both programs still use 64 MiB (see Implementation plan).
-- **Details:** [groups question 1](../storage-sync-drafts/groups-v2.md#1-the-operation-limit-4-mib-or-keep-64-mib-old-questions-3-and-7) (older than this specification: it caps inline content at 1 KiB), [Operations: Limits](operations.md#limits), [Object storage: Segments](object-storage.md#segments)
-
-### change-timestamps
-
-- **Question:** When a change is written as several operations, do they all carry one clock timestamp, or does each have its own?
-- **The text assumes:** one timestamp for each change, the same in every part. The clock advances once, and drift, cuts of the history and clamping all go by the change.
-- **Details:** [groups question 2](../storage-sync-drafts/groups-v2.md#2-one-timestamp-per-change-or-one-per-part-old-question-4)
-
-### group-marker
-
-- **Question:** How does an operation say that it is part of a larger change? Either every part carries `[first seq, last seq]`, or every part but the last carries a "continues" mark.
-- **The text assumes:** `[first, last]` in key 6 of every part.
-- **Details:** [groups question 3](../storage-sync-drafts/groups-v2.md#3-the-marker-first-last-on-every-part-or-continues-on-all-but-the-last-old-question-5) (older than this specification: its option (a) says that any one part shows where its change ends, which no longer holds for an invalid group, see [Local database: Schema](local-database.md#schema) and [Finding the end of a change](writing-and-applying-changes.md#receiving)), [analysis of 2026-12, A](../storage-sync-drafts/groups-questions-2026-12.md#a-whether-continues-can-be-made-safe-by-timestamps)
-
-### group-wrong-last
-
-- **Question:** If a group's stated last seq is wrong, does the first part still decide where the change ends (perhaps with a limit on the span), or does the group end where its matching parts end?
-- **The text assumes:** the group ends where its parts end. If it stops early, only the parts up to there apply as nothing, and the next change starts after them.
-- **Details:** [groups question 9](../storage-sync-drafts/groups-v2.md#9-a-group-whose-stated-last-seq-is-wrong-new-refined-2026-11-14), [analysis and model of 2026-12, B](../storage-sync-drafts/groups-questions-2026-12.md#b-the-model-of-a-wrong-last-seq)
-
-### groups-design-base
-
-- **Question:** Is a change that is too large for one operation written as consecutive operations of one device, marked in key 6, held until all of them have arrived and applied in one transaction? This needs only a yes. One transaction for each group and heads at the ends of changes are already decided.
-- **The text assumes:** yes.
-- **Details:** [decision log, Atomic groups](../storage-sync-decisions.md#atomic-groups), [groups Part 1](../storage-sync-drafts/groups-v2.md#part-1-specification-text)
-
 ### trimmed-is-more-reduced
 
 - **Question:** When a device holds both the original and the trimmed form of an operation (one without its inline content), must it keep the trimmed form and pass it on? Version 1 never trims, but its compactors must follow the rule if trimming is to last once a later program does it.
-- **The text assumes:** yes. The original comes before the trimmed form, and devices keep, upload and merge the most reduced form. Recognizing the two as the same operation is decided, and doesn't depend on this.
+- **The text assumes:** yes. The original comes before the trimmed form, and devices keep, upload and merge the most reduced form. Recognizing the two as the same operation is decided, and doesn't depend on this. For an operation larger than the item cap, version 1 compares and merges the two forms through the decoding window, so that trimming can be enabled later without a new format version.
 - **Details:** [compaction question 9](../storage-sync-drafts/compaction-v2.md#9-trimmings-place-beside-redaction-new-old-question-8-settled)
 
 ### import-flag-key
 
 - **Question:** Which key of the operation map holds the import flag, which says that the operation's clock counts for no node's times? `import-flag-value` asks about its value.
-- **The text assumes:** key 7.
+- **The text assumes:** key 7. Key 6, which groups would have used, is free.
 - **Details:** [operation log question 11](../storage-sync-drafts/oplog-v2.md#11-the-key-number-of-the-import-flag)
 
 ### set-data-keys
@@ -72,15 +42,9 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** nothing. There is no recommendation. The text says only that new kinds and keys can be added, and that older readers defer the operations that use them.
 - **Details:** [decision log, 6.5 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
-### integer-range
-
-- **Question:** Is every unsigned integer of format version 1 below 2^63, so that it fits SQLite's signed 64-bit `INTEGER`? This needs only a yes.
-- **The text assumes:** yes. An operation or segment with a larger value is invalid, and a seq is in `1 ..< 2^63` in every format version.
-- **Details:** [decision log, entry 6.4](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
-
 ### segment-target-size
 
-- **Question:** Do writers aim for segments of 4 MiB when they split their operations for upload? This needs only a yes. The limit on operations, the cap on merged segments and the largest segment a reader must accept are questions of their own.
+- **Question:** Do writers aim for segments of 4 MiB when they split their operations for upload? This needs only a yes. The cap on merged segments is a question of its own. The largest segment a reader must accept (4 GiB) and the item cap are decided.
 - **The text assumes:** yes.
 - **Details:** [decision log, entry 6.4](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
@@ -89,18 +53,6 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **Question:** Do node ids need any normalization rule? They are 12 ASCII characters. This needs only a yes to having no rule.
 - **The text assumes:** no rule is needed. Node ids are compared exactly.
 - **Details:** [decision log, entry 1.2](../storage-sync-decisions.md#edges-nodes-adds-and-removals-batch-1)
-
-### names-not-in-operations
-
-- **Question:** Is it right that operations never hold a device's name, and that names come from the devices' statuses through a local table, with a short id to tell equal names apart? This needs only a yes.
-- **The text assumes:** no operation holds a device's name. Other chapters state the rest: Devices and the directory, Local database, and Data conflicts in use.
-- **Details:** [decision log, entry 2.5](../storage-sync-decisions.md#node-data-and-conflicts-batch-2-and-the-conflict-syntax), [devices, section 5](../storage-sync-drafts/devices.md#5-device-names-replaces-decision-25s-proposed-mechanism)
-
-### concurrent-renames-and-moves
-
-- **Question:** When two devices concurrently rename or move the same edge, do both new edges stay, so that the user removes one? This needs only a yes.
-- **The text assumes:** yes, both stay. This follows from add-wins.
-- **Details:** [decision log, entries 3.1 and 3.2](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3), [batch 3 (opus), sections 2.2](../storage-sync-drafts/batch3-opus.md#22-concurrency) and [3.2](../storage-sync-drafts/batch3-opus.md#32-concurrency)
 
 ### replaces-other-nodes
 
@@ -115,20 +67,6 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** `true`, allowed only as the value of this flag. Any other value makes the operation invalid, `false` included.
 - **Details:** [operation log, section 1.3](../storage-sync-drafts/oplog-v2.md#13-operations), [prototype specification, Encoding](../storage-sync.md#encoding)
 
-### replaces-always-present
-
-- **New:** Suggested
-- **Question:** Does every set-data carry its replaces list even when it is empty, or is an empty list left out? Leaving it out saves 2 bytes, but a missing list and an empty one are then both possible encodings unless one is made invalid.
-- **The text assumes:** always present. A set-data without it is invalid. Both conflicts drafts specify and recommend this, but one of them also asks it as a question, and the decision log records no answer.
-- **Details:** [conflicts (fable), section 10, question 11](../storage-sync-drafts/conflicts-fable.md#10-open-questions-for-the-owner), [conflicts (opus), section 1.1](../storage-sync-drafts/conflicts-opus.md#11-what-a-set-data-carries)
-
-### inconsistent-inline-comparison
-
-- **New:** Suggested
-- **Question:** Two encodings of one operation differ only in inline content that doesn't match its hash or size. Are they the same operation? The decision log says that encodings are the same if they are equal once inline content is removed, which says yes if read literally. The compaction design removes only consistent inline content, which says no. One encoding is invalid and applies as nothing, while the other may be valid.
-- **The text assumes:** no. Only consistent inline content is ignored when operations are compared, so an invalid operation and a valid one can't be taken for the same operation. The decision that inconsistent inline content makes an action invalid came after the trimming rule in the decision log.
-- **Details:** [decision log, Trimming and When a set-data carries its content inline](../storage-sync-decisions.md#label-text-inline-data-and-blobs), [compaction, Forms of an operation](../storage-sync-drafts/compaction-v2.md#operations-forms-of-an-operation-new-subsection-after-unknown-data-is-preserved)
-
 ### invalid-and-unknown
 
 - **New:** Suggested
@@ -136,23 +74,16 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** it waits. The groups draft defers operations with unknown kinds or keys first, and judges validity only once nothing in the change waits. The prototype's specification and shared vectors treat it as invalid: "an unknown key does not excuse a known field of the wrong type". The result is the same for every device once upgraded, as long as newer programs don't loosen the rules for known fields.
 - **Details:** [groups, Applying a change](../storage-sync-drafts/groups-v2.md#applying-a-change-replaces-the-first-two-paragraphs-of-applying-an-operation-and-the-sections-title), [prototype specification, Encoding](../storage-sync.md#encoding), [vector generator, `known-key-other-type-with-unknown-key`](../storage-sync-vectors/generate.py)
 
-### operation-limit-scope
-
-- **New:** Suggested
-- **Question:** Does the limit on an operation's size bind operations of later format versions? Because a segment may be 1 KiB larger than the limit, an operation slightly over the limit can arrive in a valid segment. A version-1 reader could then skip it as invalid, while a newer reader applies it.
-- **The text assumes:** it binds only version 1. A version-1 reader defers a larger operation of an unknown version if its segment is valid. The groups draft calls any larger operation invalid, but also says that older readers read only three keys of an operation of another version. Its question 1 says a future action with a larger payload needs a new format version, and that older readers would see such segments as invalid. Either answer leaves the segment limit binding every format version, so an operation more than about 1 KiB over the limit needs a new object format (`ops/v2/`) whatever the answer. The answer decides only the band of about 1 KiB that a valid segment can hold above the limit.
-- **Details:** [Operations: Limits](operations.md#limits), [Object storage: Segments](object-storage.md#segments), [groups, "Encoding, sizes"](../storage-sync-drafts/groups-v2.md#encoding-sizes-replaces-actions-apply-in-array-order--are-split-see-seed-operations) and [question 1](../storage-sync-drafts/groups-v2.md#1-the-operation-limit-4-mib-or-keep-64-mib-old-questions-3-and-7), [compaction, "Segment size a reader must accept"](../storage-sync-drafts/compaction-v2.md#object-storage-compaction-and-snapshots-replaces-compaction-not-in-version-1-of-the-implementation)
-
 ### chunked-data-later
 
 - **Question:** A device that isn't upgraded would defer the first chunked write of another device, and everything that device writes afterwards. Is adding chunked data later still cheap enough to leave chunking out of version 1?
-- **The text assumes:** Version 1 has no chunking, and chunking can be added later with a new action kind or key. It says that the cost still has to be confirmed.
+- **The text assumes:** Version 1 has no chunking, and chunking can be added later with a new action kind or key. It says that the cost still has to be confirmed. Under the item cap, one action can list about 121,000 chunk hashes of 34 bytes.
 - **Details:** [decision log, 6.2 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
 ### status-before-first-segment
 
 - **New:** Suggest 1, since one source calls the rule permanent
-- **Question:** Must a device's status always exist before its first segment? The devices design says yes, and calls it permanent. The merge uploads its own history before it writes its own status, and uploads other devices' operations before it writes their statuses, so that each head is at a whole change. Restores write statuses after operations too.
+- **Question:** Must a device's status always exist before its first segment? The devices design says yes, and calls it permanent. The merge uploads its own history before it writes its own status, and uploads other devices' operations before it writes their statuses, so that each head covers operations that are uploaded. Restores write statuses after operations too.
 - **The text assumes:** The rule holds except in restores and unions, which upload operations first. The merge text points out the contradiction.
 - **Details:** [devices, permanent rules](../storage-sync-drafts/devices.md#11-what-is-permanent-and-what-is-policy) and [operation log, merging graphs, steps 3 to 5](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
 
@@ -208,8 +139,8 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 ### segment-cap
 
-- **Question:** How large may a merged segment be, 4 MiB or 16 MiB? The size limit that every reader must accept is permanent and follows from the larger of this cap and the operation limit.
-- **The text assumes:** 4 MiB for the whole plaintext of any segment with more than one operation, and a limit of 4 MiB plus 1 KiB for readers.
+- **Question:** How large may a merged segment be, 4 MiB or 16 MiB? Readers accept any segment up to 4 GiB, so this binds only writers and compactors.
+- **The text assumes:** 4 MiB for the whole plaintext of any segment with more than one operation.
 - **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the cap only
 
 ### undecodable-operations
@@ -220,7 +151,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 ### compaction-permanent-points
 
-- **Question:** Are these the right permanent rules for compaction: merged segments are ordinary segments, readers accept segments up to the operation limit plus 1 KiB, and `snapshots/` is the prefix for snapshots, whose unknown formats readers ignore? Each needs only a yes. (Complete history and the same-operation rule are decided, and the operation limit is a question of its own.)
+- **Question:** Are these the right permanent rules for compaction: merged segments are ordinary segments, and `snapshots/` is the prefix for snapshots, whose unknown formats readers ignore? Each needs only a yes. (Complete history, the same-operation rule and the 4 GiB segment limit are decided.)
 - **The text assumes:** yes.
 - **Details:** [compaction, Part 3](../storage-sync-drafts/compaction-v2.md#part-3-what-is-permanent-and-what-is-policy)
 
@@ -260,7 +191,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 - **New:** Suggest 1. It was settled without the owner, in the first prototype specification, and was never asked. It needs only a yes. Changing it after the freeze takes a new operation format version, and every reader keeps decoding version 1 for good.
 - **Question:** Is the byte format of an operation right? Operations are deterministic CBOR (RFC 8949 section 4.2.1) that uses only unsigned integers, byte and text strings, arrays, maps with unsigned keys and `null`. Decoding has two phases, with nesting of at most 16 levels and the NaN rule. Keys 0 (format version), 1 (device, 16 random bytes) and 2 (seq) are the same in every format version. Keys 3 to 5 hold the clock's wall time, its counter and the actions. An action is a map with its kind in key 0, kinds 1 to 5 and their field keys as tabled. NIDs are text strings, and a tag is `[bytes16, uint, uint]`. A list of tags that isn't sorted or has a duplicate makes its operation invalid. A set-data's key 3 is present exactly when key 2 is a hash. A segment's plaintext is `[1, graph id, device, seq start, seq end, [op bytes]]`.
-- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. Set-data's keys 4 to 6, key 6, key 7, the add-node time and the `true` type are open questions of their own. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's. The device id's size is part of this question.
+- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. Set-data's keys 4 to 6, key 7, the add-node time and the `true` type are open questions of their own. The item cap, and one operation per change, are decided. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's. The device id's size is part of this question.
 - **Details:** [prototype specification, Encoding](../storage-sync.md#encoding), [decision log, Foundations of the format](../storage-sync-decisions.md#foundations-of-the-format)
 
 ### graph-id-size
@@ -305,13 +236,6 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** this encoding, as under Devices and the directory: The status object. Element 8 is the open question `status-full-log-element`. A status under `devices/v1/` whose element 0 isn't 1 needs an upgrade, although no writer that follows the text writes one there.
 - **Details:** [Devices and the directory: The status object](devices-and-the-directory.md#the-status-object), [devices, The status object](../storage-sync-drafts/devices.md#2-the-status-object-new-subsection-under-object-storage) (older than this specification: it seals statuses with a content salt, and says nothing writes a retired status again), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
-### label-node-existence
-
-- **New:** Suggest 1. The labels drafts added it after the owner's answer on node existence, which came before labels were nodes, and it was never asked. It needs only a yes. Every device computes existence from all operations and never stores it, so a new operation format version wouldn't change how existing operations count. Changing it after the freeze takes an upgrade of every device, during which devices show different sets of nodes and the writes that depend on existence (ensuring add-nodes, refusing `*@P`) differ too.
-- **Question:** Does a node exist while it labels a live edge, even if it has no tag, edge or data of its own? Without the rule, a label whose own creation hasn't arrived, or was removed, could label edges while it doesn't exist.
-- **The text assumes:** yes, as under Merge semantics: Node existence. The other cases there are the owner's.
-- **Details:** [decision log, Edges, nodes, adds and removals](../storage-sync-decisions.md#edges-nodes-adds-and-removals-batch-1), [labels (opus), 1.2](../storage-sync-drafts/labels-opus-v2.md#12-label-nodes-are-ordinary-nodes), [labels (fable), 2.1](../storage-sync-drafts/labels-fable-v2.md#21-edges-and-label-nodes)
-
 ## Before real data syncs
 
 No format change, but devices could disagree, or data could be lost. Some of these need only a yes before such operations enter real history.
@@ -327,13 +251,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** Does deleting a node always write a deletion version of its data, even when the node has no data? Otherwise, an edit made concurrently on another device can leave the node alive but unreachable, with no conflict shown. Nodes that survive a deletion would then be found by a query, and no notice would be stored.
 - **The text assumes:** yes, always, even when the only current versions are deletions. The last part was worked out from the case in the review: if the second deletion wrote nothing, a concurrent edit would replace the old deletion and no conflict would show. The text keeps the stored notice, which is decided, and marks where the query would replace it. The recommended query lists every node that exists, has a deletion among its current versions, and has no live edge leading to it, and nothing is stored or dismissed.
 - **Details:** [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion)
-
-### one-command-one-change
-
-- **Note:** Not new. The decision log lists it as assumed, without a group, so its place here is only a suggestion.
-- **Question:** Is each command one change that every device applies whole, with each command of a `;` sequence and each target of `at` as its own change? This is recommended and assumed, and needs only a yes.
-- **The text assumes:** yes. That a URL import belongs to its command's change is already decided. The brief listed this as a group 4 item. It is left open because the boundaries between changes, and the one timestamp of each, go into stored operations. A later rule could only affect new history. Nothing would be lost, and devices would not disagree.
-- **Details:** [decision log, entry 3.4, under Foundations of the format](../storage-sync-decisions.md#foundations-of-the-format), [groups Part 1, Operations](../storage-sync-drafts/groups-v2.md#operations-replaces-the-opening-paragraph-an-operation-is-one-transaction-)
 
 ### label-touched-by-add
 
@@ -394,7 +311,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### export-unknown-ids
 
 - **Question:** What does a restore from an export write for an id that only the export knows?
-- **The text assumes:** A retired status, at the end of the last whole change uploaded for that id. The recommendation's claim that a live device retired this way can rejoin without losing anything isn't always true (see `retired-head-mismatch`).
+- **The text assumes:** A retired status, at the last seq uploaded for that id. The recommendation's claim that a live device retired this way can rejoin without losing anything isn't always true (see `retired-head-mismatch`).
 - **Details:** [operation log question 5](../storage-sync-drafts/oplog-v2.md#5-exports-of-an-incomplete-log-and-what-an-export-holds-besides-segments)
 
 ### add-existing-graph
@@ -545,13 +462,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** What happens when a restore or a merge brings a different history of a device id over a range that the remote has lost, but that other devices applied before it was lost? For example, the remote lost a device's operations from seq 96 on while its head says 100, and a power-loss rollback left a copy with other operations at 96 to 100. The restore or merge compares only seqs that both sides hold, finds no difference and uploads its own 96 onward. Devices that applied the old 96 to 100 skip the new ones as duplicates and apply 101 onward on top of the old history, while a device that joins later gets the new ones.
 - **The text assumes:** nothing detects or prevents it. The refusal at two histories of one device id covers only seqs that both sides hold.
 - **Details:** [Rebuilding and recovery: Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote) (step 2) and [Merging graphs](rebuilding-and-recovery.md#merging-graphs) (step 1), [Copies of a local graph](copies-and-device-identity.md#copies-of-a-local-graph), [Receiving](writing-and-applying-changes.md#receiving), [decision log, Groups question 8](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy), [analysis of 2026-12, C](../storage-sync-drafts/groups-questions-2026-12.md#c-what-detecting-two-histories-downloads)
-
-### replay-run-at-log-end
-
-- **New:** Suggest 2, since a device, and a local graph for good, can be left behind its own changes; it depends on `group-wrong-last`
-- **Question:** When a replay meets a run of parts at the end of a device's `op` rows that stops short of its stated last seq, does it also read the next operation from `deferred` to find where the run ends?
-- **The text assumes:** nothing. A rebuild replays `op` rows and then retries `deferred`, so as written the device stays behind the run until a discovery downloads the run again. A local graph never downloads, so it stays there. Reading `deferred` too would end the run as on first applying it.
-- **Details:** [Finding the end of a change](writing-and-applying-changes.md#receiving), [Rebuilding](rebuilding-and-recovery.md#rebuilding) (steps 2 and 3), [Changes and groups: Where changes start and end](changes-and-groups.md#where-changes-start-and-end), [analysis and model of 2026-12, B](../storage-sync-drafts/groups-questions-2026-12.md#b-the-model-of-a-wrong-last-seq)
 
 ### rollout
 
@@ -763,7 +673,7 @@ These can change at any time, without a format change or a migration, so agents 
 
 - **New:** Suggest 4
 - **Question:** What do `op.hlc_wall` and `op.hlc_counter` hold for an invalid operation kept in a full log, or a backfilled operation of an unknown format version, if it has no timestamp that the reader can read? The current schema requires both columns.
-- **The text assumes:** The source's `NOT NULL` columns, with the missing case stated. Invalid operations have NULL group columns.
+- **The text assumes:** The source's `NOT NULL` columns, with the missing case stated.
 - **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments)
 
 ### new-identity-notice
@@ -842,13 +752,6 @@ These can change at any time, without a format change or a migration, so agents 
 - **Question:** Which devices build snapshots? The owner decided that iOS builds them in a background task, before full logs existed, and the decision log now marks that as contested.
 - **The text assumes:** Only a device whose full log is complete builds snapshots, iOS included. This is not the recommendation, which also lets other devices build when no device that is neither retired nor paused keeps the full log. A status does not say whether a device is paused. Under the text, a graph where no device has a complete log gets no new snapshots. Under the recommendation, a builder with an incomplete log starts from what it built last, otherwise from the newest usable snapshot that passes its checks, or else empty. It takes the operations above that from listed segments, and measures by their listed sizes.
 - **Details:** [compaction question 5](../storage-sync-drafts/compaction-v2.md#5-who-builds-snapshots-and-from-what-old-question-7-reshaped)
-
-### snapshot-run-at-log-end
-
-- **New:** Suggest 4, since it only makes a snapshot's version vector lower; it depends on `group-wrong-last`
-- **Question:** When a snapshot builder's catch-up meets a run of parts that stops short of its stated last seq, and the next operation is in `deferred`, does it read that operation to find where the run ends?
-- **The text assumes:** nothing. The builder reads only `op` rows, so it stops before the run and the snapshot's `V` is lower than it could be.
-- **Details:** [Building a snapshot](compaction-and-snapshots.md#building-a-snapshot), [Finding the end of a change](writing-and-applying-changes.md#receiving), [analysis and model of 2026-12, B](../storage-sync-drafts/groups-questions-2026-12.md#b-the-model-of-a-wrong-last-seq)
 
 ## Reserved for the owner
 

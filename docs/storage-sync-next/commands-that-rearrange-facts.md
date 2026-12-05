@@ -4,7 +4,7 @@ This chapter covers `rn`, `cl`, `mv`, `cp`, `dd`, `mg`, `split`, `sd`, `swd` and
 
 ## Rules for every command
 
-Each command is one transaction and one change (see Changes and groups). It reads the state in that transaction and writes the following:
+Each command is one transaction and one change (see Changes). It reads the state in that transaction and writes the following:
 
 - **For each edge it takes away,** a remove-edge action that lists every live tag of that edge. An edge that was added twice has two. This includes each edge that reads as the same edge because its label is a twin (see Labels and system nodes: Plain labels).
 - **For each edge it puts somewhere,** an add-edge action with a fresh tag, as the sections below say.
@@ -29,8 +29,8 @@ An edge is only its three node ids, and edges have no times of their own. Two de
 
 | Another device concurrently | Result |
 |---|---|
-| renames the same edge to another label | both new edges (see Merge semantics) [OPEN: concurrent-renames-and-moves] |
-| moves the same edge to another node | both new edges (see Merge semantics) [OPEN: concurrent-renames-and-moves] |
+| renames the same edge to another label | both new edges (see Merge semantics) |
+| moves the same edge to another node | both new edges (see Merge semantics) |
 | removes the original edge | the new edge stays |
 | removes an existing destination edge of `rn` or `mv` | the destination edge stays [OPEN: explicit-destination-edges] |
 | adds the original edge again | both edges |

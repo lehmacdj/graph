@@ -109,7 +109,7 @@ Types may be wrong after the data changes (see Commands that rearrange facts: `s
 
 **Before it writes:** `<dir>` must not exist, or must be empty (`target-exists`). Its parent must exist (`no-parent-directory`), and so must the source (`no-graph-directory`). A damaged source is refused (`damaged-graph`), with a message that names `fsck` and `fix`. The import does not go with `--dry-run`. The graph is built beside `<dir>`, where no other process opens it, and is moved there when it is complete. A failed import leaves nothing behind. Blobs are stored before the transaction. Afterwards, `ge` says how many nodes, edges and data values it imported, and goes on as `ge <dir>` does.
 
-**The import is one change,** the first in the new graph's log. It is written as a group if it needs several operations, and every operation has the import flag (see Changes and groups). It is the only writer of that flag. No other write adds a whole graph's facts again.
+**The import is one change,** the first in the new graph's log. It is one operation with the import flag (see Changes). An import whose operation would be larger than 512 MiB is refused (see Operations: Limits). It is the only writer of that flag. No other write adds a whole graph's facts again.
 
 | In the node files | In the SQLite graph |
 |---|---|

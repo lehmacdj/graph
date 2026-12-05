@@ -27,11 +27,11 @@ It takes one in a single transaction with `maintenance = 'new-identity'`:
 
 1. **Generate** a fresh device id, and record the current copy marker.
 2. **Renumber**, in a synced graph, the own operations in `op` above `uploaded_seq`, which this copy hasn't announced. Number them by position, in seq order, as seq 1, 2, … under the new id. Their old seqs need not be contiguous or start at `uploaded_seq + 1`.
-   - Rewrite the group marker of each part to its group's new first and last seq, so that no change is split between the two ids. [OPEN: group-marker]
    - Rewrite every reference to a tag or a data version that one of these operations created, and no other reference. Other tags of the old id belong to operations that other devices may have. References occur in the renumbered operations' own encodings (removal lists and replaces lists) and in `edge`, `node`, `data` and `tombstone`.
    - Keep the timestamps. Re-encoding is allowed here, since no other device has seen these bytes.
+   - Re-encode an operation larger than the item cap one item at a time, through the decoding window (see Operations: Decoding).
    - Set the new id's version vector entry to the number of renumbered operations, and let `next_seq` follow it.
-3. **Set the old id's version vector entry** to `uploaded_seq`, so that the engine downloads what another copy announced above it. `uploaded_seq` stands at the end of a change, as heads do.
+3. **Set the old id's version vector entry** to `uploaded_seq`, so that the engine downloads what another copy announced above it. Every seq is a change, so this splits none.
 4. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, since they counted the old id's operations.
 5. **Clear** `maintenance`.
 
@@ -44,7 +44,7 @@ Renumbering is safe only if no other device has seen the old operations. Two cas
 
 ### Copies of a local graph
 
-A local graph renumbers nothing. The copy keeps the old id's operations as shared history and sets the old id's version vector entry to the last seq it holds. It writes new operations under the new id from seq 1. Groups stay as they are. The copy keeps the graph id, as every copy does.
+A local graph renumbers nothing. The copy keeps the old id's operations as shared history and sets the old id's version vector entry to the last seq it holds. It writes new operations under the new id from seq 1. The copy keeps the graph id, as every copy does.
 
 The two databases are then branches of one graph with a shared history. If they are put together later (see Rebuilding and recovery: Merging graphs), the shared operations are one set, and later edits on each side are concurrent.
 
@@ -64,7 +64,7 @@ The engine fetches its own status and lists its own segments ending at or above 
 
 **Above `uploaded_seq`:**
 
-- **Segments with exactly the local operations.** The engine crashed between an upload and recording it. These operations are confirmed. The engine raises its head only to the end of the last change that the confirmed operations hold whole (see Writing and applying changes: Receiving). It writes the status first and records `uploaded_seq` second. Segments above that point hold the start of a change whose upload was cut short. The engine uploads the cut again from `uploaded_seq`. Because the cut is recorded and is split greedily from `uploaded_seq`, the retry normally uses the same names. [OPEN: random-or-deterministic-sealing] If it splits differently, for example because the program is newer, the segments overlap, which is harmless. [OPEN: group-marker]
+- **Segments with exactly the local operations.** The engine crashed between an upload and recording it. These operations are confirmed. The engine raises its head to the end of the confirmed operations that follow `uploaded_seq` without a gap. It writes the status first and records `uploaded_seq` second. Then it uploads the rest of the cut, if any. Because the cut is recorded and is split greedily from `uploaded_seq`, the retry normally uses the same names. [OPEN: random-or-deterministic-sealing] If it splits differently, for example because the program is newer, the segments overlap, which is harmless.
 - **Segments with a different operation, or with operations that this database doesn't have above `uploaded_seq`.** The database is a copy that the marker missed. The engine takes a new identity before it downloads or uploads anything.
 - **A segment that opens but has a plaintext of an unknown format version.** A newer program wrote it while holding this id, so the engine takes a new identity. That is right for a copy, such as a whole-disk restore or a VM clone running an older program than the one that had synced. The other cause is a crash followed by a downgrade. That costs only a new id and the unrecorded operations arriving under both ids, where they add and remove the same facts. Waiting for an upgrade would hold back every edit of the device. After a downgrade, the operations to renumber may be ones that this program doesn't know. [OPEN: own-operations-after-downgrade]
 - **A segment that needs a key:** its key's record is listed, but this device doesn't hold the key. Another database wrote it under this id, with a key that this database has never used. The engine takes a new identity.
@@ -91,7 +91,7 @@ Before it writes a status, the engine checks whether it still holds every missin
 
 **If it holds them all**, it repairs the remote:
 
-1. It uploads them again as uploads of history. First it uploads the blobs that they refer to, that it holds and that the remote lacks. It uploads whole changes.
+1. It uploads them again as uploads of history. First it uploads the blobs that they refer to, that it holds and that the remote lacks.
 2. It adds its directory entry if it is missing. Then it writes its status, or creates it if it is missing, with the head at `uploaded_seq`.
 3. It adds a `remote repaired` notice: "the remote had lost 312 of this device's changes (seqs 1,201 to 1,512); they were uploaded again from this device".
 

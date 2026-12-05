@@ -62,11 +62,18 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 CREATE TABLE op (                   -- the log (see The log)
   device BLOB NOT NULL, seq INTEGER NOT NULL,
   hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
-  bytes BLOB NOT NULL,              -- as written or received, or a more
-                                    --   reduced form (see Operations)
-  grp_first INTEGER, grp_last INTEGER,  -- the group marker; NULL when
-                                        --   there is none
+  length INTEGER NOT NULL,          -- of the operation, in bytes
+  bytes BLOB,                       -- as written or received, or a more
+                                    --   reduced form (see Operations);
+                                    --   NULL when it is in op_chunk
   PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
+
+CREATE TABLE op_chunk (             -- an operation of op larger than
+  device BLOB NOT NULL,             --   the item cap, in rows of at most
+  seq INTEGER NOT NULL,             --   the item cap each
+  n INTEGER NOT NULL,               -- the row's place, from 0
+  bytes BLOB NOT NULL,
+  PRIMARY KEY (device, seq, n)) STRICT, WITHOUT ROWID;
 
 CREATE TABLE version_vector (
   device BLOB PRIMARY KEY, seq INTEGER NOT NULL) STRICT, WITHOUT ROWID;
@@ -110,13 +117,18 @@ CREATE INDEX data_n ON data (n, hash);
 CREATE INDEX data_hash ON data (hash);
 
 CREATE TABLE deferred (             -- received but not yet applicable
-  device BLOB NOT NULL, seq INTEGER NOT NULL, bytes BLOB NOT NULL,
+  device BLOB NOT NULL, seq INTEGER NOT NULL,
+  length INTEGER NOT NULL,
+  bytes BLOB,                       -- NULL when it is in deferred_chunk
   reason TEXT NOT NULL,             -- see Writing and applying changes
-  hlc_wall INTEGER, hlc_counter INTEGER,  -- these four are NULL unless
-  grp_first INTEGER, grp_last INTEGER,    --   this is a valid version-1
-                                          --   operation; grp_* also when
-                                          --   it has no marker
+  hlc_wall INTEGER, hlc_counter INTEGER,  -- NULL unless this is a valid
+                                          --   version-1 operation
   PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
+
+CREATE TABLE deferred_chunk (       -- as op_chunk, for deferred
+  device BLOB NOT NULL, seq INTEGER NOT NULL, n INTEGER NOT NULL,
+  bytes BLOB NOT NULL,
+  PRIMARY KEY (device, seq, n)) STRICT, WITHOUT ROWID;
 
 CREATE TABLE device (               -- what the bucket says about each device
   device BLOB PRIMARY KEY,
@@ -156,8 +168,8 @@ Notes on the tables:
 - **Data.** `data` has one row per current version, keyed by its tag. Reading a node's versions is one probe of `data_n`. `data_hash` finds nodes by content, including labels by the hash of their text. A deletion that is a node's only current version keeps its row. [AGENT CHOICE: lone-deletion-versions] If set-data gets an origin field, `data` gains columns for it. [OPEN: origin-field]
 - **Node times.** The tables cache each node's creation and modification times, so that listings need no history. `node_time` is the shape assumed here. [OPEN: node-times-table] Its values use the shape of the add-node time field, `(wall, counter)`. [OPEN: add-node-time-shape] It keeps a row for every node that an applied action touched, whether or not the node still exists. [OPEN: deleted-node-times]
 - **Clock columns of `op`.** They are `NOT NULL`, but a device that keeps the full log also keeps operations with no timestamp that it can read. Which values those rows get is not settled. [OPEN: op-clock-columns]
-- **Group columns.** `grp_first` and `grp_last` hold the marker `[first, last]` in both `op` and `deferred`. [OPEN: group-marker] Every row that is inserted fills them, backfilled rows included. They are NULL for an invalid operation, so nobody can take it for a valid part. Together with the clock columns, they let the engine judge whether a change is complete and within `maxDrift` without decoding every held part. Replays and exports find change boundaries from them, by the rules in Changes and groups. `grp_last` is only the last seq that the marker states. It is the end of a valid group, but an invalid group can end before it. [OPEN: group-wrong-last]
-- **Devices.** The engine owns every column of `device` except the two request columns. It fills the table at each discovery, including its own row. `full_log` holds the value in the status. [OPEN: status-full-log-element] A client writes `retire_requested_ms`. The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table. [OPEN: names-not-in-operations]
+- **Large operations.** An operation larger than the item cap (see Operations: Limits) has `bytes` NULL, and its bytes in `op_chunk` or `deferred_chunk` rows of at most the item cap each. So `(device, seq)` names one stored operation in each table. Its chunk rows are written, replaced and deleted only in the transaction that writes, replaces or deletes its row. A fetch never writes them: a fetched segment stays in the engine's cache until it is stored or compared (see Object storage: Segments). Every BLOB value in the database is at most the item cap.
+- **Devices.** The engine owns every column of `device` except the two request columns. It fills the table at each discovery, including its own row. `full_log` holds the value in the status. [OPEN: status-full-log-element] A client writes `retire_requested_ms`. The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table.
 
 Engine caches are not part of the schema. Examples are the retry schedules, how far compaction has got in each prefix, downloaded snapshot parts and the scratch database for snapshots. Losing one costs only work. The scratch database uses this schema too (see Compaction and snapshots).
 
@@ -206,7 +218,7 @@ Every graph keeps a log, and local graphs do too. The `op` table is this device'
 What `op` holds depends on the mode and on a setting of the device:
 
 - **A device that keeps the full log** keeps every operation it writes and every operation it applies, from every device. It keeps each in its most reduced form, invalid operations included, and deletes none. An invalid operation keeps its bytes, because the log keeps bytes and not interpretations.
-- **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, and operations of other device ids that a switch to synced or a merge still has to upload. Received operations that can't apply yet are in `deferred`, not in `op`. They include the parts of an incomplete change and changes that wait for an upgrade.
+- **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, and operations of other device ids that a switch to synced or a merge still has to upload. Received operations that can't apply yet are in `deferred`, not in `op`. They include changes that wait for an upgrade or behind a gap.
 - **A local graph keeps every operation**, whatever the setting, because its log has no other copy.
 
 Replacing a stored operation with a more reduced form, and taking a new identity, are the only cases in which a device stores an operation with other bytes than it first had.

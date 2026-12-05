@@ -29,7 +29,7 @@ The design drafts must stay readable, because the open questions and agent choic
 - [Data model](storage-sync-next/data-model.md)
 - [Identifiers and clocks](storage-sync-next/identifiers-and-clocks.md)
 - [Operations](storage-sync-next/operations.md)
-- [Changes and groups](storage-sync-next/changes-and-groups.md)
+- [Changes](storage-sync-next/changes.md)
 - [Unknown and invalid operations](storage-sync-next/unknown-and-invalid-operations.md)
 - [Merge semantics](storage-sync-next/merge-semantics.md)
 - [Local database](storage-sync-next/local-database.md)

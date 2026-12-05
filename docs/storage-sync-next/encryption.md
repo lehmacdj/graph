@@ -102,10 +102,12 @@ The own-remote check handles one case differently: an own segment above `uploade
 
 ## Sealing and opening in pieces
 
-Every envelope can be sealed and opened one chunk at a time. Blobs are always streamed and never held whole in memory. (Version 1 does not split a blob into several objects. See Blobs for that and for the largest blob a writer accepts.)
+Every envelope can be sealed and opened one chunk at a time. Blobs, and segments larger than 4 MiB, are always streamed and never held whole in memory. (Version 1 does not split a blob into several objects. See Blobs for that and for the largest blob a writer accepts.)
 
 - **Sealing a blob.** The engine checks the file's hash before it starts, and takes `P` from the file's size and the name from `H`. It hashes the bytes again as it seals them. If the result is not `H`, it abandons the upload and treats the file as one whose content does not match its name. This keeps wrong content out of the bucket if the file is damaged between the two reads.
 - **Opening a blob.** Each opened chunk is written to the temporary file in `blobs/` and hashed. The file is renamed into place only after the last chunk has opened, the padding has been checked and the hash has matched.
+- **Sealing a large segment.** The engine reads the operation from its rows (see Local database: Schema) twice, as it reads a blob's file twice: once for the name, and once as it seals.
+- **Opening a large segment.** Each opened chunk is written to a temporary file in the engine's cache. The segment counts as received only after the last chunk has opened, the padding has been checked and the name has matched (see Object storage: Segments).
 - **Fetching.** An object is fetched with one `GET`, or with ranged `GET`s that all carry `If-Match` with the first response's ETag, as a resumed download does. An overwrite with equal plaintext between two requests then cannot mix the bytes of two writes.
 
 A blob object that opens, but whose content does not hash to `H`, is junk. After the second fetch, its want records the failure ("the stored copy is damaged or was written with a wrong key"). A device that holds a blob and finds junk under its name uploads the blob again, replacing the junk. Otherwise the `HEAD` before every upload would find the name taken, and the content would never reach the bucket.

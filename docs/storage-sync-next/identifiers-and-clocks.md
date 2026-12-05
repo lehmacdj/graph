@@ -38,15 +38,15 @@ A device id identifies one sequence of operations, so no two databases may ever 
 
 A graph keeps its id for good. A restore keeps it, a new key is a new key record under the same id, and no command changes the id that a synced graph uses. A database takes another id in only one case: when it merges into another graph, it takes that graph's id. A copy of a database keeps the graph id; only its device id changes.
 
-**Operation id (permanent):** `(device, seq)`. The seq is a counter for each device that starts at 1 and has no gaps. Operations of one device are applied in seq order, so one integer says what has been applied from it. The set of everything a device has applied is its **version vector**: for each device id, the highest seq applied. An entry always stands at the end of a change (see Changes and groups).
+**Operation id (permanent):** `(device, seq)`. The seq is a counter for each device that starts at 1 and has no gaps. Operations of one device are applied in seq order, so one integer says what has been applied from it. The set of everything a device has applied is its **version vector**: for each device id, the highest seq applied. Every seq is one change (see Changes), so an entry may stand at any seq.
 
-**Tag (permanent):** `(device, seq, index)`, where `index` is the position of an action in its operation's action array, counted from 0. A tag identifies the fact that an add action or a set-data action creates: an add of an edge, an add of a node, or a data version.
+**Tag (permanent):** `(device, seq, index)`, where `index` is the position of an action in its operation's action array, counted from 0. Since a change is one operation, the index counts over the whole change. A tag identifies the fact that an add action or a set-data action creates: an add of an edge, an add of a node, or a data version.
 
 ## Integers
 
-Every unsigned integer of format version 1 is below 2^63, so that it fits SQLite's signed 64-bit `INTEGER` exactly **(permanent)**. [OPEN: integer-range] This covers seqs, wall times, sizes, action kinds, action indexes and segment ranges. [OPEN: integer-range] An operation or segment with a larger value is invalid. [OPEN: integer-range]
+Every unsigned integer of format version 1 is below 2^63, so that it fits SQLite's signed 64-bit `INTEGER` exactly **(permanent)**. This covers seqs, wall times, sizes, action kinds, action indexes and segment ranges. An operation or segment with a larger value is invalid.
 
-The seq is in `1 ..< 2^63` in every format version **(permanent)**. [OPEN: integer-range] An operation whose seq is out of this range has no identity (see Operations: Decoding). [OPEN: integer-range]
+The seq is in `1 ..< 2^63` in every format version **(permanent)**. An operation whose seq is out of this range has no identity (see Operations: Decoding).
 
 The clock's counter is below 2^32 **(permanent)**.
 
@@ -54,12 +54,12 @@ The clock's counter is below 2^32 **(permanent)**.
 
 Every operation carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, and `counter` is a 32-bit unsigned integer. Timestamps compare by `(wall, counter, device)`, with the device bytes compared lexicographically.
 
-A change is one local event of the clock, however many operations it is written as, and all of them carry its timestamp **(permanent)**. [OPEN: change-timestamps] This makes the order total over changes. A device never gives two changes one timestamp, so two operations of one device with one timestamp are parts of one group, ordered by seq. [OPEN: change-timestamps]
+A change is one local event of the clock, and its one operation carries the timestamp. This makes the order total over changes, since a device never gives two changes one timestamp.
 
 The clock state `(wall, counter)` is stored in the database. It advances in the same transaction that writes the change, so two programs that share a database cannot hand out the same timestamp. This holds in local graphs too.
 
-- **Local event**, with `now` the physical clock: if `now > wall` the new state is `(now, 0)`, otherwise `(wall, counter + 1)`. If the counter would overflow, it is `(wall + 1, 0)` instead. The clock advances once for each change. [OPEN: change-timestamps]
-- **Receiving** a remote timestamp `(rw, rc)`: if `rw > now + maxDrift`, the change is deferred. Otherwise the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule for each. A reader applies this rule, and judges drift, once for each change. [OPEN: change-timestamps]
+- **Local event**, with `now` the physical clock: if `now > wall` the new state is `(now, 0)`, otherwise `(wall, counter + 1)`. If the counter would overflow, it is `(wall + 1, 0)` instead. The clock advances once for each change.
+- **Receiving** a remote timestamp `(rw, rc)`: if `rw > now + maxDrift`, the change is deferred. Otherwise the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule for each. A reader applies this rule, and judges drift, once for each change.
 
 An invalid change is neither judged for drift nor used to advance the clock, since its timestamp cannot be trusted.
 
@@ -69,7 +69,7 @@ The clock guarantees that a change that could have seen another has a larger tim
 
 No state of edges, node existence or data depends on the clock. It labels and orders data versions, gives nodes their times, and makes cuts of the history consistent.
 
-**Cuts of the history (permanent).** A cut at a time `T` holds the changes whose timestamp is at or before `T`. [OPEN: change-timestamps] It never holds part of a change. [OPEN: change-timestamps] It never holds an effect without its cause, because a change that could have seen another has the larger timestamp. The times that add-node actions carry are information about nodes and don't affect cuts.
+**Cuts of the history (permanent).** A cut at a time `T` holds the changes whose timestamp is at or before `T`. It never holds part of a change, since a change is one operation. It never holds an effect without its cause, because a change that could have seen another has the larger timestamp. The times that add-node actions carry are information about nodes and don't affect cuts.
 
 ## Drift
 

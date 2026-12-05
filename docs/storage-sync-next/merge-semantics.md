@@ -31,7 +31,7 @@ Edges, node tags and data versions follow one rule, over one space of tags **(pe
 
 Edges are an add-wins observed-remove set. An edge `(source, label, sink)` exists while at least one of its tags is live. A remove-edge lists the tags of the edge that its writer saw, and kills exactly those. An add that the writer had not seen has another tag, so the edge survives: when in doubt, keep the edge. An edge that survives a removal is easy to remove again.
 
-Renaming or moving an edge removes the tags seen and adds a new edge. Concurrent renames of one edge, or concurrent moves, therefore leave both new edges. The user sees both and removes one. [OPEN: concurrent-renames-and-moves]
+Renaming or moving an edge removes the tags seen and adds a new edge. Concurrent renames of one edge, or concurrent moves, therefore leave both new edges. The user sees both and removes one.
 
 ## Explicit adds and ensure writes
 
@@ -48,7 +48,7 @@ A node exists if any of these holds **(permanent)**:
 - it is the origin;
 - it has a live node tag;
 - it is the source or sink of a live edge;
-- it is the label of a live edge; [OPEN: label-node-existence]
+- it is the label of a live edge;
 - it has a current data version with a hash.
 
 Node tags follow the same add-wins rule as edges. A remove-node kills the node tags that its writer saw.
@@ -109,7 +109,7 @@ Every node has a creation time and a modification time. Both are functions of th
 - **Creation time:** the earliest time given by any add-node of the node. An add-node gives its own time field, clamped to its operation's timestamp, when it has one. Otherwise it gives its operation's timestamp, unless the operation has the import flag, in which case it gives none.
 - **Modification time:** the latest of two kinds of time. The first is the timestamp of every operation without the import flag that has an action which touches the node. The second is every time field of the node's add-node actions, clamped in the same way. [OPEN: import-creation-times]
 - **What touches a node:** an add-node, remove-node or set-data touches the node it names. A remove-edge touches the edge's source and sink, but not its label. An add-edge does the same. [OPEN: label-touched-by-add] An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node.
-- **Clamping** compares with the change's timestamp, which every part carries. [OPEN: change-timestamps]
+- **Clamping** compares with the change's timestamp.
 - A time that nothing gives is unknown. In particular, imported nodes without a date get no time from the import, and neither do imported edges and data.
 - What creation time a node has when no add-node action ever named it is not settled. [OPEN: creation-time-without-add-node]
 - Times are kept for every node that any applied operation touched, whether or not the node exists now. If they were dropped with the node, the times of a node that reappears would depend on the order in which operations arrived, and on whether the device started from a snapshot. [OPEN: deleted-node-times]
