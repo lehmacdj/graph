@@ -174,7 +174,7 @@ A **part** is the array `[1, graph id, vv name (bytes16), part index, rows]`. In
 | 1 | node tag: `[1, device, seq, index, node]` |
 | 2 | edge tag: `[2, device, seq, index, source, label, sink]` |
 | 3 | data version: `[3, node, device, seq, index, hash (bytes32) or null, size or null, inline content (bytes) or null, wall, counter]` |
-| 4 | node times: `[4, node, created, modified]`, each time in the same shape as an add-node time (see Operations), or null when unknown [OPEN: add-node-time-shape] |
+| 4 | node times: `[4, node, created, modified]`, each time in the same shape as an add-node time (see Operations), or null when unknown |
 
 - `node`, `source`, `label` and `sink` are node ids. A deletion is a data version with a null hash.
 - The rows of all parts together are in strictly ascending order: by kind, then by the remaining fields from left to right. Device indexes compare as numbers, and text compares by its UTF-8 bytes.

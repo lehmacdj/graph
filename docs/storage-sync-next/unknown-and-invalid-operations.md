@@ -59,7 +59,7 @@ Whether compaction may copy operations that a device can't decode is in Compacti
 
 Anything permanent can change only with a new format version, which older readers keep but don't apply until they are upgraded. The permanent keys stay the same in every version. New action kinds and new keys can be added to version 1, and older readers defer the operations that use them.
 
-Whether a new field may only add information that a reader could ignore, so that a change to what an action does always needs a new action kind, is not settled. Readers no longer ignore any field. [OPEN: new-field-writer-rule]
+No rule limits what a new field may mean. Readers ignore no field, so a later format version that wants some fields to be ignorable introduces that with its own marking.
 
 These are deliberately left for later:
 

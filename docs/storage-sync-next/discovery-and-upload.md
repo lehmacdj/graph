@@ -62,7 +62,7 @@ Operations are committed locally at once, and only uploads are batched. Uploads 
 
 `sync_state.cut_seq` records the cut, and that commit also makes the operations durable before any of them is uploaded (see Local database). While the device is offline, cuts go on being recorded. Before uploading, the engine checks each operation (see Writing and applying changes). It uploads only the operations through `cut_seq`. What the engine does with its own operations that it no longer understands, for example after a downgrade, is not specified. [OPEN: own-operations-after-downgrade]
 
-**Segments.** The operations through `cut_seq` are split greedily, starting above `uploaded_seq`, into segments whose plaintext is at most 4 MiB, framing included. [OPEN: segment-cap] [OPEN: segment-target-size] An operation that doesn't fit within 4 MiB with its framing goes alone in a segment of its own (see Object storage: Segments).
+**Segments.** The operations through `cut_seq` are split greedily, starting above `uploaded_seq`, into segments whose plaintext is at most 4 MiB, framing included. [OPEN: segment-cap] An operation that doesn't fit within 4 MiB with its framing goes alone in a segment of its own (see Object storage: Segments).
 
 - An uploaded segment never holds both seq `16·n` and seq `16·n + 1`, so segments line up with compaction's blocks. [AGENT CHOICE: compaction-fan-in]
 - Each segment is cut from `op`, and sealed with the current key, only when it is uploaded. The status that announces the cut is sealed with the same key.

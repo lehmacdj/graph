@@ -142,7 +142,7 @@ On a node whose data is in conflict, in one change:
 
 - The current node keeps the content `v`, or the oldest content if none is given. Its set-data replaces every current version.
 - Each other content becomes the data of a new node with a random id: an add-node, and a set-data that replaces nothing. The new node also gets copies of every edge into and out of the current node, as explicit adds, with the new node in its place. A loop becomes a loop on the new node. Edges that the node labels are not copied.
-- Inline content is copied from the source, so no blob is read. The origin fields are as Operations says. [OPEN: origin-field]
+- Inline content is copied from the source, so no blob is read.
 
 A deletion is never given a node, and the current node does not keep it by default. `split ^deleted` is refused with `deleted-version`. If only one content is not a deletion, `split` changes nothing and fails with `nothing-to-split`. It suggests `sd ^v` to keep the content and `sd ^deleted` to delete it. [AGENT CHOICE: split-and-deletions]
 

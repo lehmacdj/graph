@@ -72,9 +72,9 @@ An action is a map whose key 0 is its kind **(permanent)**: [OPEN: operation-enc
 | 0 | reserved | never written in version 1 |
 | 1 | add edge | 1: source (NID), 2: label (NID), 3: sink (NID) |
 | 2 | remove edge | 1: source (NID), 2: label (NID), 3: sink (NID), 4: removed tags (array of tag) |
-| 3 | add node | 1: node (NID), and optionally a time (see Add node) |
+| 3 | add node | 1: node (NID); 5: creation time (`[wall, counter]`), optional (see Add node) |
 | 4 | remove node | 1: node (NID), 4: removed tags (array of tag) |
-| 5 | set data | 1: node (NID); 2: content hash (bytes(32)), or `null` for a deletion; 3: size in bytes (uint); 4: inline content (bytes), optional; 5: replaces (array of tag); 6: origin, optional [OPEN: origin-field] |
+| 5 | set data | 1: node (NID); 2: content hash (bytes(32)), or `null` for a deletion; 3: size in bytes (uint); 4: inline content (bytes), optional; 5: replaces (array of tag) |
 
 NIDs are text strings. [OPEN: operation-encoding]
 
@@ -92,7 +92,7 @@ A replaces list may also name data versions of other nodes **(permanent)**. [OPE
 
 An add-node may carry the node's creation time in an optional field. It is for a writer that knows that the node is older than the operation. No other action carries the creation time of its fact.
 
-The key number of this field and its shape are not settled. The shape is `[wall, counter]` or `[wall, counter, device]`, and the rule for a malformed value depends on it. [OPEN: add-node-time-shape]
+The field is key 5, and its value is `[wall (uint), counter (uint, below 2^32)]`. Key 4 is not used, since it holds the removed tags in the removals. A value of another shape makes the operation invalid, as for any known field of the wrong type. There is no value for an unknown time: an add-node without a time, or the import flag, says that.
 
 A time later than its operation's timestamp is valid. Readers clamp it to that timestamp. It never makes the operation invalid, so a wrong time can't erase an operation's other effects.
 
@@ -105,7 +105,6 @@ A set-data writes one **data version** of its node. A **content** is either the 
 - **Hash and size.** The hash is the BLAKE3 hash of the content. It is a raw 32-byte hash with no prefix that names an algorithm **(permanent)**. Changing the algorithm later means a new format version, with a new field or action kind. Key 3 is present exactly when key 2 is a hash **(permanent)**. [OPEN: operation-encoding] A version carries no media type or file extension, which are modelled as edges (see Imports, types and migration).
 - **Inline content** is optional. When present, its BLAKE3 hash must be key 2 and its length must be key 3, or the action is invalid and so is its operation **(permanent)**. With a `null` hash it is therefore invalid. Its size is bounded by the item cap, since its action must fit within it (see Limits). It is key 4.
 - **Replaces** lists the tags of the versions that this version replaces. It is key 5. It is always present, and empty when there are none, so that each set-data has one encoding.
-- **Origin** is `[device (bytes(16)), wall (uint), counter (uint, below 2^32)]`, at key 6 of the action. [OPEN: origin-field] It says that this version restates a version that `device` first wrote at `(wall, counter)`. It only labels the version, and changes nothing about how the action applies. [OPEN: origin-field] A writer sets it when it restates an existing version: when a conflict is resolved by choosing a version, and in `split`. [OPEN: origin-field] The value is the origin of the restated version if it has one, otherwise the device of its tag and the timestamp of its operation. If several current versions have the chosen content, the earliest of these labels is used. [OPEN: origin-field]
 
 **When content travels inline:**
 
@@ -121,7 +120,7 @@ Small values travel inline because every label's text is node data. Without inli
 - **The item cap (permanent for `ops/v1/`)** is 4 MiB minus 64 KiB (4,128,768 bytes). Each key of the operation map, each value that isn't an array, and each element of a value that is an array, is at most the item cap encoded. So each action is at most `P`. If the top-level item isn't a map, it counts as one item. Bytes with an item over the cap are not well formed (see Decoding), so the operation has no identity and its segment is invalid. Raising the cap needs a new object format (`ops/v2/`), for the reason Object storage: Segments gives.
 - An operation is at most the segment limit, 4 GiB (see Object storage: Segments).
 - Writers refuse a change whose operation is larger than 512 MiB (536,870,912 bytes). The size is measured on the encoded operation. [AGENT CHOICE: change-size-measure] They refuse it with a readable error that keeps the code. They warn from 64 MiB (see Writing and applying changes: Long transactions). [AGENT CHOICE: large-change-warning] Raising the 512 MiB limit needs only new writers.
-- A segment targets 4 MiB. [OPEN: segment-target-size]
+- A segment targets 4 MiB.
 - A removal whose list of tags would not fit within the item cap is written as several removals of the same fact in the same change, each listing a disjoint run of the tags.
 - The one action that can't be divided is a set-data, whose replaces list lists every version current on the writer. A list over the item cap needs about 100,000 concurrent versions of one node. Writers refuse an action that can't fit, with a readable error that keeps the code. That includes a set-data that a copy by hash writes with near-cap inline content.
 

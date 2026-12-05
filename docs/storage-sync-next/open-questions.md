@@ -6,30 +6,6 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes, and some are sync rules that go with a format question, such as what a rotated-out device does, which goes with rotation.
 
-### origin-field
-
-- **Question:** Should a set-data that restates an existing version (when a conflict is resolved by choosing a version, or in `split`) carry that version's device and time, so that its label doesn't change? Older readers would defer operations that use the field if it were added later.
-- **The text assumes:** yes, as an optional `[device, wall, counter]` in key 6 of the set-data action that only labels the version. Key 6 of the operation map, the import flag, is another map. This is the draft's recommendation, made when seeding and joining would also have written the field. They are gone, and the decision log gives no recommendation of its own. The field has no rule for a time later than its operation's, such as clamping, and the draft has none either. Nor does anything say whether `mg`, `sd p` and `swd`, which copy another node's data, count as restating a version. The text leaves them out.
-- **Details:** [conflicts (opus), sections 1.1](../storage-sync-drafts/conflicts-opus.md#11-what-a-set-data-carries) and [1.7](../storage-sync-drafts/conflicts-opus.md#17-labels-of-versions), and [section 10, question 7](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner)
-
-### add-node-time-shape
-
-- **Question:** What is the shape of the optional creation time on an add-node, `[wall, counter]` or `[wall, counter, device]`, and which key holds it?
-- **The text assumes:** nothing about the key, the shape or what makes a value malformed. The decided rules are stated: the field is optional, only add-node has it, and a time later than its operation's is clamped. There is no recommendation. One draft suggests key 5 for `[wall, counter]`, since the removal actions use key 4. The other gives no key. The `null` "unknown" value of the second draft is not needed for imports now that the import flag exists, but no source drops it.
-- **Details:** [decision log, Clocks and times](../storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign), [date tree (fable), section 3.1](../storage-sync-drafts/datetree-fable.md#31-in-operations-permanent), [date tree (opus), section 4](../storage-sync-drafts/datetree-opus.md#4-operation-format-permanent)
-
-### new-field-writer-rule
-
-- **Question:** Does the writer rule stay that a new field may only add information a reader could ignore, and that a change to what an action does is always a new action kind? Readers now defer any operation with an unknown key, so no reader ignores a field.
-- **The text assumes:** nothing. There is no recommendation. The text says only that new kinds and keys can be added, and that older readers defer the operations that use them.
-- **Details:** [decision log, 6.5 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
-
-### segment-target-size
-
-- **Question:** Do writers aim for segments of 4 MiB when they split their operations for upload? This needs only a yes. The cap on merged segments is a question of its own. The largest segment a reader must accept (4 GiB) and the item cap are decided.
-- **The text assumes:** yes.
-- **Details:** [decision log, entry 6.4](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
-
 ### replaces-other-nodes
 
 - **Question:** A set-data's replaces list may name versions of other nodes, though no writer needs this. Is it right to tolerate such lists, say that writers never write them, and accept that they don't touch the other nodes for node times or for the checks after a deletion?
@@ -160,7 +136,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 - **New:** Suggest 1. It was settled without the owner, in the first prototype specification, and was never asked. It needs only a yes. Changing it after the freeze takes a new operation format version, and every reader keeps decoding version 1 for good.
 - **Question:** Is the byte format of an operation right? Operations are deterministic CBOR (RFC 8949 section 4.2.1). Decoding has two phases, with nesting of at most 16 levels and the NaN rule. Keys 0 (format version), 1 (device, 16 random bytes) and 2 (seq) are the same in every format version. Keys 3 to 5 hold the clock's wall time, its counter and the actions. An action is a map with its kind in key 0, kinds 1 to 5 and their field keys as tabled. NIDs are text strings, and a tag is `[bytes16, uint, uint]`. A list of tags that isn't sorted or has a duplicate makes its operation invalid. A set-data's key 3 is present exactly when key 2 is a hash. A segment's plaintext is `[1, graph id, device, seq start, seq end, [op bytes]]`.
-- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. Origin (key 6 of a set-data action) and the add-node time are open questions of their own. The item cap, one operation per change, the import flag's key and value, set-data's keys 4 and 5, and that an operation may hold any well-formed CBOR, each field stating its own type, are decided. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's. The device id's size is part of this question.
+- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. The item cap, one operation per change, the import flag's key and value, set-data's keys 4 and 5, the add-node time at key 5, no origin field, and that an operation may hold any well-formed CBOR, each field stating its own type, are decided. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's. The device id's size is part of this question.
 - **Details:** [prototype specification, Encoding](../storage-sync.md#encoding), [decision log, Foundations of the format](../storage-sync-decisions.md#foundations-of-the-format)
 
 ### graph-id-size
