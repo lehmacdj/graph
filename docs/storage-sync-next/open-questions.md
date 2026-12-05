@@ -18,31 +18,6 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** a random salt for every write of every kind. Segments, manifests and parts have a content tag in their names, and blobs have a blob tag. (With content salts, checking a blob's hash while sealing it would also be a rule that keeps the cipher safe. With random salts, it only keeps wrong content out of the bucket.) The draft's third option makes names random too. The recommendation of random salts is firmer because, with content salts, a holder of a replaced key can test guesses of statuses written after a rotation. The owner said they would look at deterministic encryption as a whole with this question.
 - **Details:** [encryption question 2](../storage-sync-drafts/encryption-v2.md#2-deterministic-or-random-bytes-d7s-revisit-for-every-kind), [encryption, Part 3: where the design relies on deterministic names and bytes](../storage-sync-drafts/encryption-v2.md#part-3-deterministic-encryption-where-the-design-relies-on-it-not-spec-text)
 
-### rotated-out-device
-
-- **Question:** A device knows that its key was replaced, but iCloud Keychain hasn't delivered the new one. Should it stop uploading, or go on with the old key? It is a sync rule, not format, but it goes with rotation, so it is asked before the freeze.
-- **The text assumes:** it stops uploading and compacting, and writes no status, until the new key arrives.
-- **Details:** [encryption question 4](../storage-sync-drafts/encryption-v2.md#4-a-rotated-out-device-while-the-new-key-has-not-arrived-old-question-3)
-
-### refuse-old-key-objects
-
-- **Question:** Should devices refuse objects that were sealed with a replaced key after a rotation? That needs a permanent cutoff field in key records.
-- **The text assumes:** no refusal and no such field. Cutting off a lost device is done by revoking its credential.
-- **Details:** [encryption question 5](../storage-sync-drafts/encryption-v2.md#5-refusing-old-key-objects-written-after-a-rotation-old-question-4)
-
-### re-encrypt-after-rotation
-
-- **Note:** Decided together with rotation. Changing it later needs no format change.
-- **Question:** After a rotation, are old segments rewritten under the new key? That helps only against someone who holds an old key and gets the bucket's contents later, and it leaves blobs under the old key. It also needs an exception to the rule against writing a block again with nothing new in it.
-- **The text assumes:** never, as recommended. An ordinary merge still seals its output with the current key.
-- **Details:** [compaction question 10](../storage-sync-drafts/compaction-v2.md#10-re-encrypting-old-segments-after-a-rotation-old-question-11)
-
-### chunk-size
-
-- **Question:** How large are the chunks that an object is sealed in, 64 KiB or 1 MiB? The size is permanent.
-- **The text assumes:** 64 KiB (65,536 bytes).
-- **Details:** [encryption question 8](../storage-sync-drafts/encryption-v2.md#8-chunk-size-old-question-2)
-
 ### rotation-confirmation
 
 - **Question:** Should key records that list older keys, supersession records, rotation that only goes forward, and one iCloud Keychain item per key be part of version 1 as described? After two rotations at once, every device takes the larger key id. The owner asked to understand rotation better before the format is frozen.

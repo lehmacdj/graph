@@ -54,7 +54,7 @@ Every envelope has a 32-byte **salt**, taken from the random source and chosen a
 
 ## Envelope
 
-An envelope is a 53-byte header followed by the sealed body. The header, chunk size, nonce layout, associated data, framing and padding are **(permanent)**. [OPEN: envelope-and-derivations] The chunk size is also open. [OPEN: chunk-size]
+An envelope is a 53-byte header followed by the sealed body. The header, chunk size, nonce layout, associated data, framing and padding are **(permanent)**. [OPEN: envelope-and-derivations]
 
 | Offset | Size | Field |
 |---|---|---|
@@ -66,9 +66,9 @@ An envelope is a 53-byte header followed by the sealed body. The header, chunk s
 
 - **Object key.** `hmac(E, kind ‖ salt)`, with the kind as one byte and `E` the encryption key of the graph key that the header names.
 - **Framed plaintext.** The content length `L` as an 8-byte big-endian unsigned integer, then the content (`L` bytes), then zero bytes up to the padded length `P = padmé(L + 8)`.
-- **Chunks.** The framed plaintext is cut into chunks of 65,536 bytes. The last chunk holds the remaining 1 to 65,536 bytes. [OPEN: chunk-size]
+- **Chunks.** The framed plaintext is cut into chunks of 65,536 bytes. The last chunk holds the remaining 1 to 65,536 bytes.
 - **Sealing.** Chunk `i` (from 0) is sealed with ChaCha20-Poly1305 under the object key. The nonce is `i` as an 11-byte big-endian integer, followed by the byte `1` for the last chunk and `0` for every other. The associated data is the 53 header bytes.
-- **Body.** The sealed chunks in order, each its ciphertext followed by its tag. An envelope is `53 + P + 16·⌈P / 65536⌉` bytes. [OPEN: chunk-size]
+- **Body.** The sealed chunks in order, each its ciphertext followed by its tag. An envelope is `53 + P + 16·⌈P / 65536⌉` bytes.
 
 **Padding** is Padmé. For `n ≥ 2`, `padmé(n)` rounds `n` up to a multiple of `2^(e − s)`, where `e = ⌊log₂ n⌋` and `s = ⌊log₂ e⌋ + 1`. It adds at most 12% (about 3% from 64 KiB up), and leaves about `log₂ log₂ n` bits of a length visible. The format fixes it, so writers have no choice.
 
@@ -85,7 +85,7 @@ A reader opens an envelope against the kind that its name implies, and checks in
 
 An object that is junk by step 1, 2, 3, 5 or 6 is fetched once more in the same run, since it may have been damaged in transit. It is invalid only if the second fetch fails too, and then stays invalid for the rest of the engine's run. An object that passes every step was written by a holder of the key for this graph, this kind and this content. Nothing in it was cut off, reordered or swapped with another object. Statuses and the directory can still be replaced by an older version of themselves.
 
-**Why these rules are enough.** ChaCha20-Poly1305 does not commit to its key: a ciphertext can be made that opens under two keys. But a reader never tries keys. It takes the one key whose id the header names, that id is a hash of the key, and the header is authenticated with every chunk. Each object key seals one object's chunks, each under its own nonce, and a chunk is 1,024 cipher blocks, far below the cipher's limits. [OPEN: chunk-size] Steps 1 to 4 read bytes that are not authenticated yet, so they may lead only to "junk" or "needs a key".
+**Why these rules are enough.** ChaCha20-Poly1305 does not commit to its key: a ciphertext can be made that opens under two keys. But a reader never tries keys. It takes the one key whose id the header names, that id is a hash of the key, and the header is authenticated with every chunk. Each object key seals one object's chunks, each under its own nonce, and a chunk is 1,024 cipher blocks, far below the cipher's limits. Steps 1 to 4 read bytes that are not authenticated yet, so they may lead only to "junk" or "needs a key".
 
 ## Objects that need a key
 
@@ -134,7 +134,7 @@ A reader checks that:
 
 A record that fails is junk, and the engine adds an `invalid key record` notice.
 
-A first key's record lists no older and no lost keys, and its field 3 is derived from the key itself. Field 5 is non-empty only for a key that a restore made. Key records have no field for refusing objects that a replaced key seals after a rotation. [OPEN: refuse-old-key-objects]
+A first key's record lists no older and no lost keys, and its field 3 is derived from the key itself. Field 5 is non-empty only for a key that a restore made. Key records have no field for refusing objects that a replaced key seals after a rotation.
 
 A key that a device holds is a key of this graph exactly when its record is listed under the graph's `keys/v1/` and opens.
 
@@ -167,7 +167,7 @@ While it lacks a key it needs, it also reads its Keychain again at every discove
 3. A held key is **superseded** in either of two cases: a key record the engine can open says that its key replaces it, or a supersession record for it is listed and opens with it. The first case is needed because anyone with a credential can delete a supersession record. [OPEN: rotation-confirmation]
    - The **current key** is the held key with the largest key id (compared as bytes) among those that are not superseded. The engine seals every object it writes from then on with the current key, and names it with that key's name key. [OPEN: rotation-confirmation]
 4. If every held key is superseded, the device is **rotated out** until the newer key reaches its Keychain. [OPEN: rotation-confirmation]
-   - It stops uploading and writes no status, and it records `key needed`, naming the newer key id. Its own operations wait in `op`, so nothing is lost. This way nothing new is sealed with a key that may be in the wrong hands. [OPEN: rotated-out-device]
+   - It stops uploading and writes no status, and it records `key needed`, naming the newer key id. Its own operations wait in `op`, so nothing is lost, and local reads and edits go on. This way nothing new is sealed with a key that may be in the wrong hands.
    - It goes on applying the segments sealed with keys it can read with, through the heads it last read. Statuses written after the rotation need the new key, so its view of the graph usually stops moving soon after theirs does.
 
 A record that does not authenticate (junk, or one sealed with a key the reader cannot read with) can neither supersede a key nor change the current key. A status or the directory is sealed with its writer's current key too, and a device without a current key writes neither. A restore and a union seal the statuses they write for other devices with their current key.
@@ -192,10 +192,10 @@ A key record therefore always exists before any object sealed with its key, and 
 A rotation makes everything written from then on unreadable to anyone who holds only the old keys. It goes forward only: nothing is rewritten. Every holder of a newer key can still read what older keys sealed, through the key records. A rotation is a user action on one device: `ge sync rotate-key <dir>`, or "Replace this graph's key" in the app. It runs as a recovery does: the host lets go of the graph, the local step makes the key and sets `key_pending`, and the host resumes. The command waits until `key_pending` is gone. [OPEN: rotation-confirmation]
 
 - Every other device goes on writing with the old key until it finds the rotation. That happens at its next start or format check, or as soon as it fetches an object sealed with the new key, such as the rotating device's next status. [OPEN: rotation-confirmation]
-- From then on it writes with the new key if iCloud Keychain has delivered it. Otherwise it is rotated out until it arrives. [OPEN: rotation-confirmation] [OPEN: rotated-out-device]
-- Objects written with the old key in the meantime are valid, and every device applies them. No reader refuses an object because a replaced key sealed it: cutting off a lost device is done by revoking its credential. [OPEN: refuse-old-key-objects]
+- From then on it writes with the new key if iCloud Keychain has delivered it. Otherwise it is rotated out until it arrives. [OPEN: rotation-confirmation]
+- Objects written with the old key in the meantime are valid, and every device applies them. No reader refuses an object because a replaced key sealed it: cutting off a lost device is done by revoking its credential.
 - Segments are cut from plaintext operations and sealed only when they are uploaded, so operations that waited are uploaded under the new key.
-- Old segments are never re-encrypted on purpose. [OPEN: re-encrypt-after-rotation] An ordinary merge still seals its output with the compactor's current key. Compaction never touches blobs, so a blob stays under the key that first sealed it.
+- Old segments are never re-encrypted on purpose. An ordinary merge still seals its output with the compactor's current key. Compaction never touches blobs, so a blob stays under the key that first sealed it.
 - Paused devices learn of the rotation when they resume. Retired devices never need to. [OPEN: rotation-confirmation]
 
 **Two keys started at once** (two rotations, two restores, or one of each). Both new keys get records, and both supersede the old keys that their makers held. iCloud Keychain carries both to every device. Every device then takes the one with the larger key id as current, and both stay readable. Until a device holds both, objects sealed with the one it lacks need a key, so their changes are delayed, never lost. The user has nothing to do. [OPEN: rotation-confirmation]
@@ -312,7 +312,7 @@ Names are keyed for each graph, so the same file in two graphs has unrelated nam
 - content that a later purge removes, against anyone who holds a key and copied the ciphertext before the purge;
 - files that a holder of a replaced key can guess. With the bucket's listing they can check whether such a file was uploaded, and when, also after the rotation. [OPEN: blob-names]
 
-**Someone who holds a replaced key** and has the bucket's contents can read everything sealed with the keys up to theirs: what was uploaded before the rotation, what lagging devices seal with the old key before they notice it, and every blob first uploaded before the rotation, even when a later change uses it again. They also hold the name key. They can use it to confirm a guess of any content-named plaintext, such as a file, but not of a status or the directory. [OPEN: blob-names] [OPEN: random-or-deterministic-sealing] With a credential that still works, they can also delete objects, and write segments and statuses under the old key that every device accepts. [OPEN: refuse-old-key-objects]
+**Someone who holds a replaced key** and has the bucket's contents can read everything sealed with the keys up to theirs: what was uploaded before the rotation, what lagging devices seal with the old key before they notice it, and every blob first uploaded before the rotation, even when a later change uses it again. They also hold the name key. They can use it to confirm a guess of any content-named plaintext, such as a file, but not of a status or the directory. [OPEN: blob-names] [OPEN: random-or-deterministic-sealing] With a credential that still works, they can also delete objects, and write segments and statuses under the old key that every device accepts.
 
 **Someone with a credential but no key** can do the following, none of which reveals or forges content:
 
