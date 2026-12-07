@@ -2,7 +2,7 @@
 
 This note explains how the specification encrypts and names objects and how it replaces a graph's key, and then asks the owner whether two simpler designs should replace parts of it (no rotation in version 1, and all key state in iCloud Keychain), together with the open questions `blob-names`, `random-or-deterministic-sealing` and `rotation-confirmation`. The specification ([storage-sync-next.md](../storage-sync-next.md)) states the rules; where this note differs from it, the specification wins. It replaces the [rotation explainer](encryption-rotation-explainer.md) and [encryption-v2](encryption-v2.md) Part 10 as the background for these questions.
 
-Citations such as `encryption.md:50` are file and line in `docs/storage-sync-next/`; `encryption-v2.md` and `oplog-opus.md` are in `docs/storage-sync-drafts/`, and `decisions:285` is a line of `docs/storage-sync-decisions.md`. Code paths are relative to the repository. An agent wrote this note on 2026-12-06; a second agent checked its sources and its findings were fixed. The owner's additions of 2026-12-07 (Every derivation, Where keys and records live, the two simpler designs) were checked by two reviewers, and their findings are fixed or answered under "Review responses". A verification pass on 414db504 confirmed those fixes and found three more problems (a stop with no way out, question 2's premise, the order of a move), fixed on 2026-12-07. **Those three fixes have not been checked again.**
+Citations such as `encryption.md:50` are file and line in `docs/storage-sync-next/`; `encryption-v2.md` and `oplog-opus.md` are in `docs/storage-sync-drafts/`, and `decisions:285` is a line of `docs/storage-sync-decisions.md`. Code paths are relative to the repository. An agent wrote this note on 2026-12-06; a second agent checked its sources and its findings were fixed. The owner's additions of 2026-12-07 (Every derivation, Where keys and records live, the two simpler designs) were checked by two reviewers, and their findings are fixed or answered under "Review responses". A verification pass on 414db504 found three more problems (a stop with no way out, question 2's premise, the order of a move), and a final check found two checks missing from question 2's comparison. All three review passes are done, and their fixes are applied.
 
 ## Part 1: Explainer
 
@@ -181,7 +181,7 @@ These five come first. Questions 1 and 2 decide what the later questions ask, an
 
 **Question.** Should the bucket hold no key records or supersession records, with the keys kept only in iCloud Keychain and a copy of each in the owner's password manager?
 
-**Recommendation: no, but under question 1 (b) only narrowly.** Keep one small record per remote. Without rotation, Keychain-only can work, by trusting the key id of objects that open or a key id in the device's entry; the record replaces those rules with one authenticated object, and is what a later rotation extends.
+**Recommendation: no, and under question 1 (b) a little less narrowly than it first seemed,** since five rules would replace the record. Still a close call. Keep one small record per remote. Without rotation, Keychain-only can work, by trusting the key id of objects that open or a key id in the device's entry; the record replaces those rules with one authenticated object, and is what a later rotation extends.
 
 **Options.**
 
@@ -191,10 +191,11 @@ These five come first. Questions 1 and 2 decide what the later questions ask, an
 **Edge cases that separate them.**
 
 - After a move under a new key, the iPad holds `K1` and `K2` for one graph id. Under (a) the listed record names `K2`. Under (b) the iPad takes the key of the first object that opens, or the key id in its entry; in a remote still empty, or when two devices restore into one empty remote at once, only the entry or a first-writer rule decides.
+- Joining, and switching a graph to synced over an existing prefix: under (a) both check the listed record (encryption.md:226-231); under (b) they check the directory, or any object, instead.
 - A header damaged in transit names an unknown key id: under (a) it is junk once no record is listed; under (b) it may be a key on its way.
 - Under rotation only: after a Keychain reset everywhere, (a) needs one code, (b) a code per key; a family member's iPad or a later Linux build reads all history from one code only under (a).
 
-**Decisive premise.** Under question 1 (b), nothing forces records: object headers or the entry can name the key, and the hooks need version 1 to read `.next-` records, not to write key records. What decides is whether one authenticated record per remote is simpler than the rules that replace it (the key from objects that open, the key id in the entry, a rule for an empty remote) and than a later rotation adding records to remotes that have none. Under question 1 (a): the rotated-out stop (decisions:292) and recovery outside iCloud (decisions:288, answer 1) need records. Checked against the specification.
+**Decisive premise.** Under question 1 (b), nothing forces records: object headers or the entry can name the key, and the hooks need version 1 to read `.next-` records, not to write key records. What decides is whether one authenticated record per remote is simpler than the rules that replace it: the key from objects that open, the key id in the entry, a rule for an empty remote, and two checks that today read the listed record. Joining's `graph-not-found` and `key-not-here` (encryption.md:228-231) would move to the directory object, which first sync writes before the log (encryption.md:226). First sync's refusal to write a second first key into a prefix that holds records (encryption.md:226) would become a refusal on any object in the prefix. and than a later rotation adding records to remotes that have none. Under question 1 (a): the rotated-out stop (decisions:292) and recovery outside iCloud (decisions:288, answer 1) need records. Checked against the specification.
 
 ### 3. One Keychain item per key (needs only a yes)
 
