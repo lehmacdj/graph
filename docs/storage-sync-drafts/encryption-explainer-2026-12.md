@@ -2,7 +2,7 @@
 
 This note explains how the specification encrypts and names objects and how it replaces a graph's key, and then asks the owner whether two simpler designs should replace parts of it (no rotation in version 1, and all key state in iCloud Keychain), together with the open questions `blob-names`, `random-or-deterministic-sealing` and `rotation-confirmation`. The specification ([storage-sync-next.md](../storage-sync-next.md)) states the rules; where this note differs from it, the specification wins. It replaces the [rotation explainer](encryption-rotation-explainer.md) and [encryption-v2](encryption-v2.md) Part 10 as the background for these questions.
 
-Citations such as `encryption.md:50` are file and line in `docs/storage-sync-next/`; `encryption-v2.md` and `oplog-opus.md` are in `docs/storage-sync-drafts/`, and `decisions:285` is a line of `docs/storage-sync-decisions.md`. Code paths are relative to the repository. An agent wrote this note on 2026-12-06; a second agent checked its sources and its findings were fixed. The owner's additions of 2026-12-07 (Every derivation, Where keys and records live, the two simpler designs) were checked by two reviewers, and their findings are fixed or answered under "Review responses". **The fixes of that round have not been checked again.**
+Citations such as `encryption.md:50` are file and line in `docs/storage-sync-next/`; `encryption-v2.md` and `oplog-opus.md` are in `docs/storage-sync-drafts/`, and `decisions:285` is a line of `docs/storage-sync-decisions.md`. Code paths are relative to the repository. An agent wrote this note on 2026-12-06; a second agent checked its sources and its findings were fixed. The owner's additions of 2026-12-07 (Every derivation, Where keys and records live, the two simpler designs) were checked by two reviewers, and their findings are fixed or answered under "Review responses". A verification pass on 414db504 confirmed those fixes and found three more problems (a stop with no way out, question 2's premise, the order of a move), fixed on 2026-12-07. **Those three fixes have not been checked again.**
 
 ## Part 1: Explainer
 
@@ -115,12 +115,12 @@ What the iPad sealed with `K1` meanwhile stays valid (encryption.md:196; decisio
 
 **What rotation adds to revoking a credential.** Revoking a lost device's token stops it at once from reading, writing and deleting (encryption.md:270). Rotation adds one thing: what is written afterwards stays unreadable to someone who holds the old key and later gets the bucket's contents another way (encryption.md:275), through a breach at the provider, another leaked credential, or a copy kept as a backup (rebuilding-and-recovery.md:83). A key code leaked from a password manager is the same case. Rotation protects nothing uploaded before it, and nothing on the lost device (encryption.md:275, 308).
 
-**Moving instead.** Without rotation, the lost-device steps are: revoke the token, remove the device from the Apple account, retire its id (encryption.md:270-273). To put future writes out of the old key's reach too, the owner moves the graph (rebuilding-and-recovery.md:85-91): bring the restoring Mac up to date with the old remote, pause the other devices, restore into an empty bucket or prefix under a new key, change each device's entry, and later delete the old remote. As the text is written, a restore into an empty remote already starts a new key, because none of its Keychain items has a record there; its record then lists the old keys as older keys (encryption.md:182, 208). Under one key per remote, that restore would list none.
+**Moving instead.** Without rotation, the lost-device steps are: revoke the token, remove the device from the Apple account, retire its id (encryption.md:270-273). To put future writes out of the old key's reach too, the owner moves the graph (rebuilding-and-recovery.md:85-91): pause the other devices (rebuilding-and-recovery.md:87; a paused engine neither uploads nor downloads, retiring-pausing-and-rejoining.md:63), bring the restoring Mac up to date with the old remote, restore into an empty bucket or prefix under a new key, change each device's entry, and later delete the old remote. As the text is written, a restore into an empty remote already starts a new key, because none of its Keychain items has a record there; its record then lists the old keys as older keys (encryption.md:182, 208). Under one key per remote, that restore would list none.
 
 A move has costs a rotation doesn't:
 
 - It uploads the log again (about 24 MB on the owner's graph: encryption-v2.md:431) and every blob the restoring device holds (blobs.md:40). Blobs no device holds are lost unless fetched first. `pin_all` fetches only the blobs of versions that arrive (blobs.md:89), so a Mac that joined from a snapshot lacks older versions' blobs. The `pictures` graph has 49.4 GB of data files (oplog-opus.md:430, not measured again).
-- An iPhone that doesn't keep the full log deletes operations once they are announced (local-database.md:40). If it announced some that the Mac hadn't fetched, they reach the new remote only through the Mac, so the Mac must catch up first; otherwise the iPhone goes on under a new id (rebuilding-and-recovery.md:91).
+- An iPhone that doesn't keep the full log deletes operations once they are announced (local-database.md:40). Its announced operations reach the new remote only through the Mac, so it must be paused before the Mac catches up; anything it announces after the Mac's last fetch is otherwise lost to the new remote, and the iPhone goes on under a new id (rebuilding-and-recovery.md:91).
 - Every device's entry changes by hand, and the bookkeeping for a changed remote is still open (`remote-change-bookkeeping`, rebuilding-and-recovery.md:93).
 
 It also gains something: everything in the new remote is sealed under the new key and named with a new name key, so once the old remote is deleted, the old key opens nothing there, history included. Rotation never achieves that.
@@ -133,7 +133,7 @@ It also gains something: everything in the new remote is sealed under the new ke
 4. a record that doesn't open stops nothing: objects naming its id need a key, as today (encryption.md:82);
 5. kind 4 and its `.next-` names, read by version 1 and written only by later programs; other names under `keys/v1/` are ignored;
 6. one Keychain item per key (encryption.md:242);
-7. the remembered key last written with, cleared when the remote changes, so that an old copy replacing the remote stops uploads (encryption.md:165).
+7. the remembered key last written with, cleared when the remote changes, so that an old copy replacing the remote stops uploads (encryption.md:165). Under one key per remote, the way out is to empty the prefix and restore into it, a move in place. The copied-back record opens, so a rule allowing restores into a remote whose records don't open wouldn't reach this case, and a rule for it would be one more exception for a mistake the owner makes by hand.
 
 A later program then writes records with older keys and supersession records sealed with the old key. Version-1 devices open the supersession record, stop and ask for an upgrade, and nothing already stored changes. The stop needs a record sealed with a key the device holds, so a file planted by someone with a credential but no key stops nothing. That person can already stop every device by deleting the records (encryption.md:165), but only destructively.
 
@@ -141,7 +141,7 @@ A later program then writes records with older keys and supersession records sea
 
 Each thing below is something iCloud Keychain alone can't do:
 
-- **Which key belongs to this remote.** A graph keeps its id for good (decisions:214) and key items are never deleted (encryption.md:250). After a move under a new key, the Keychain holds two keys for one graph id; the listed record says which one the remote uses (encryption.md:163). A header's key id can't settle it in an empty remote, and is unauthenticated until it opens.
+- **Which key belongs to this remote.** A graph keeps its id for good (decisions:214) and key items are never deleted (encryption.md:250). After a move under a new key, the Keychain holds two keys for one graph id; the listed record says which one the remote uses (encryption.md:163). Without rotation there are other ways: a header's key id is authenticated once its object opens (encryption.md:88), so any object that opens names the key; only an empty remote gives no hint, and the device restoring into it made the key itself; and the device entry, changed by hand at a move, could carry the key id, which isn't secret (encryption.md:254). So without rotation the record is one authenticated object in place of those rules, not the only way.
 - **A key on its way, or damage.** A listed record makes a header's unknown key id a key not yet delivered; without one, a header damaged in transit can't be told from a key on its way (encryption.md:82).
 - **Rotation, if kept.** A rotated-out device lacks the new item by definition, so only the bucket can tell it to stop (decisions:292). One saved code reads its key, the older keys and the name key only through the records (encryption.md:124-125, 260); the owner wants that path outside iCloud kept possible (decisions:288, answer 1).
 - **Order of delivery.** With rotation, a new device reads all history from the newest key, whatever order its items arrive in (encryption.md:235).
@@ -171,7 +171,7 @@ These five come first. Questions 1 and 2 decide what the later questions ask, an
 - The thief's key never meets a copy of the bucket: equal, since revoking the token is what counts.
 - A later breach at the provider: (a) protects new writes after one tap; (b) after the move, and then the history too, once the old remote is deleted.
 - Every key lost: (a) restores into the same remote (encryption.md:213-217); (b) needs an empty one.
-- An old copy added back with `rclone copy`: (a) keeps the current key (encryption.md:166-168); under (b) two records open and uploads stop. A copy that replaces the remote stops both (encryption.md:165).
+- An old copy added back with `rclone copy`: (a) keeps the current key (encryption.md:166-168); under (b) two records open and uploads stop. A copy that replaces the remote stops both (encryption.md:165): (a) recovers with a restore in place, (b) only by emptying the remote and restoring everything into it.
 
 **Decisive premise.** The hooks keep rotation addable without a format version. Checked against the specification only, not modelled; the stop rule is new. The rest is the owner's judgment of how rare a lost key meeting a copy of the bucket is.
 
@@ -181,7 +181,7 @@ These five come first. Questions 1 and 2 decide what the later questions ask, an
 
 **Question.** Should the bucket hold no key records or supersession records, with the keys kept only in iCloud Keychain and a copy of each in the owner's password manager?
 
-**Recommendation: no.** Under question 1 (b), keep one small record per remote. Keychain-only would leave a device unable to tell which of its keys a remote uses after a move, and would close the hooks.
+**Recommendation: no, but under question 1 (b) only narrowly.** Keep one small record per remote. Without rotation, Keychain-only can work, by trusting the key id of objects that open or a key id in the device's entry; the record replaces those rules with one authenticated object, and is what a later rotation extends.
 
 **Options.**
 
@@ -190,11 +190,11 @@ These five come first. Questions 1 and 2 decide what the later questions ask, an
 
 **Edge cases that separate them.**
 
-- After a move under a new key, the iPad holds `K1` and `K2` for one graph id. Under (a) the listed record names `K2`; under (b) the iPad has to guess, and an empty remote gives no hint.
+- After a move under a new key, the iPad holds `K1` and `K2` for one graph id. Under (a) the listed record names `K2`. Under (b) the iPad takes the key of the first object that opens, or the key id in its entry; in a remote still empty, or when two devices restore into one empty remote at once, only the entry or a first-writer rule decides.
 - A header damaged in transit names an unknown key id: under (a) it is junk once no record is listed; under (b) it may be a key on its way.
 - Under rotation only: after a Keychain reset everywhere, (a) needs one code, (b) a code per key; a family member's iPad or a later Linux build reads all history from one code only under (a).
 
-**Decisive premise.** Under question 1 (b): a graph id can hold several keys, since it never changes (decisions:214) and items are never deleted (encryption.md:250), so a device needs the bucket to say which key the remote uses; and the hooks need `keys/v1/`. Under question 1 (a): the rotated-out stop (decisions:292) and recovery outside iCloud (decisions:288, answer 1) need records. Checked against the specification.
+**Decisive premise.** Under question 1 (b), nothing forces records: object headers or the entry can name the key, and the hooks need version 1 to read `.next-` records, not to write key records. What decides is whether one authenticated record per remote is simpler than the rules that replace it (the key from objects that open, the key id in the entry, a rule for an empty remote) and than a later rotation adding records to remotes that have none. Under question 1 (a): the rotated-out stop (decisions:292) and recovery outside iCloud (decisions:288, answer 1) need records. Checked against the specification.
 
 ### 3. One Keychain item per key (needs only a yes)
 
@@ -356,4 +356,4 @@ Two reviews of the 2026-12-07 version found these problems. Each was checked aga
 - **Accepted and fixed:** the stop rule was open to a planted file, and now needs a record sealed with a held key (hook 3); the stop covers every remote write, compaction, restores, joins and the own-remote check; restores into an empty remote list no older keys under question 1 (b), so records have four fields, question 6 is moot and `name-key-check` is moot; question 2's premise is stated for each answer to question 1, with the two keys of one graph id after a move; question 7's claim about what a credential holder can stop, which was wrong, since deleting every key record stops every device (encryption.md:165); the name key of a key made with no current key (encryption.md:184); the vv name is 16 bytes of the tag (compaction-and-snapshots.md:139); the copied-back remote, with encryption.md:165-168, and the remembered key as hook 7; the moot count; the move's costs (catching up first, `pin_all` missing older blobs, blobs.md:89) and its gain (a new name key); the (a)-against-(c) premise of question 4; the salt rules of encryption-v2.md:83-89; and the format (five questions in this batch, effort and runtime for every option).
 - **Accepted with a change:** a version-1 device ignores names under `keys/v1/` other than records and `.next-` records, and reads `.next-` records only from keys it holds (hook 5).
 - **Rejected:** that version 1 should stop on any second listed record, including one it can't open. That is the unauthenticated stop both reviews warned against; a supersession record sealed with the old key covers the same case, a later key's record that a version-1 device can't open yet. Question 7 keeps its recommendation, more weakly, since its stated reason was wrong and its decisive premise is now the rule that unauthenticated bytes change nothing (encryption.md:80, 173).
-
+- **Second round:** the three problems of the verification pass were checked and fixed. For the stop after a copy replaces the remote, the note states the cost (empty the prefix and restore) rather than adding a rule, since the copied-back record opens and an exception would serve only a mistake made by hand.
