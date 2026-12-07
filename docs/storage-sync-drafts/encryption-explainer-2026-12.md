@@ -2,9 +2,42 @@
 
 This note explains how the specification encrypts and names objects and how it replaces a graph's key, and then asks the owner whether two simpler designs should replace parts of it (no rotation in version 1, and all key state in iCloud Keychain), together with the open questions `blob-names`, `random-or-deterministic-sealing` and `rotation-confirmation`. The specification ([storage-sync-next.md](../storage-sync-next.md)) states the rules; where this note differs from it, the specification wins. It replaces the [rotation explainer](encryption-rotation-explainer.md) and [encryption-v2](encryption-v2.md) Part 10 as the background for these questions.
 
-Citations such as `encryption.md:50` are file and line in `docs/storage-sync-next/`; `encryption-v2.md` and `oplog-opus.md` are in `docs/storage-sync-drafts/`, and `decisions:285` is a line of `docs/storage-sync-decisions.md`. Code paths are relative to the repository. An agent wrote this note on 2026-12-06; a second agent checked its sources and its findings were fixed. The owner's additions of 2026-12-07 (Every derivation, Where keys and records live, the two simpler designs) were checked by two reviewers, and their findings are fixed or answered under "Review responses". A verification pass on 414db504 found three more problems (a stop with no way out, question 2's premise, the order of a move), and a final check found two checks missing from question 2's comparison. All three review passes are done, and their fixes are applied.
+Citations such as `encryption.md:50` are file and line in `docs/storage-sync-next/`; `encryption-v2.md` and `oplog-opus.md` are in `docs/storage-sync-drafts/`, and `decisions:285` is a line of `docs/storage-sync-decisions.md`. Code paths are relative to the repository. An agent wrote this note on 2026-12-06; a second agent checked its sources and its findings were fixed. The owner's additions of 2026-12-07 (Every derivation, Where keys and records live, the two simpler designs) were checked by two reviewers, and their findings are fixed or answered under "Review responses". A verification pass on 414db504 found three more problems (a stop with no way out, question 2's premise, the order of a move), and a final check found two checks missing from question 2's comparison. All three review passes are done, and their fixes are applied. The sections "What encryption guards against" and "How several keys share one bucket", added later on 2026-12-07 at the owner's request, have not been reviewed by a second agent.
 
 ## Part 1: Explainer
+
+### What encryption guards against
+
+Encryption earns its rules only against someone who gets the bucket's bytes without a key. This section names each adversary the design considers, what they get, and which measure stops them; Part 2's questions are judged against it. The specification's version is "What encryption protects against" (encryption.md:285-324).
+
+**What is protected.** The graph's content: labels, node ids, edges, data and blob content. Part of its metadata: device names, version vectors, heads, blob hashes. The integrity of every object: nobody without a key can forge, alter, truncate or move one (encryption.md:293). Not availability: anyone with a credential can delete (encryption.md:310).
+
+**The adversaries.**
+
+1. **The provider, or anyone who gets a copy of the bucket:** a breach at Cloudflare, a legal demand, a backup of the bucket, an old remote left behind after a move. They read every stored byte, forever, including objects compaction deleted (encryption.md:289). Encryption is the only defense against them, and the main reason to encrypt at all: without a key they get only the metadata under "Who can learn what".
+2. **Someone with a bucket credential but no key,** such as a token leaked from a Mac's backup. All that (1) gets, plus writing and deleting. Encryption stops forgery. It can't stop deletion, putting back an older status or directory, junk under any name, a false `key needed`, or stopping engines by deleting the newest key record (encryption.md:317-322). The fix is revoking the token; each device has its own (commands-and-configuration.md:142).
+3. **A lost or stolen device,** unlocked or with its passcode. It holds every key, its own credential, the graph in plaintext, and on a Mac the full log (encryption.md:291). Encryption protects nothing on the device. Revoking its credential ends its bucket access at once, and removing it from the Apple account stops iCloud Keychain delivering new keys to it (encryption.md:270-271). What remains is the keys it already holds.
+4. **A leaked key code,** from a breached password manager or a found printout. The key and nothing else.
+5. **Apple, or whoever takes over the owner's Apple account.** Trusted, not defended: the keys live in iCloud Keychain and in encrypted device backups (encryption.md:324). Whoever reads the owner's Keychain reads every graph. No option in Part 2 changes this.
+6. **The owner's own devices.** Trusted: any key holder can write as any device id, and per-device signatures are left for later (encryption.md:309).
+
+**The combination that rotation is for.** (3) and (4) alone read nothing in the bucket: the device's credential is revoked, and a code is only a key. They matter only joined with (1) or (2): an old key plus a copy of the bucket obtained later by another route. Against that combination:
+
+| Measure | Protects | Doesn't protect |
+|---|---|---|
+| revoking the credential | everything, as long as the key holder has no other route to the bucket | anything, once they get a copy another way |
+| rotation, question 1 (a) | objects sealed after the other devices switch to the new key | everything sealed before; blobs first uploaded before, even when reused later; whether a guessable file was stored later, under a shared name key (question 4) |
+| a move to a new remote under a new key, question 1 (b) | everything in the new remote, history included, once the old remote is deleted | the old remote until it is deleted, and any copy of it already taken |
+
+Neither protects what is on the device or what was already copied. Question 1 therefore comes down to how likely (3) or (4) is to meet (1) or (2) later, and how quickly after a theft the owner wants future writes out of the old key's reach: one tap, or a move.
+
+**Which question bears on which adversary.**
+
+- Question 1: only (3) or (4) joined with (1) or (2), as above.
+- Question 2: none. The keys are in iCloud Keychain under both answers, so trust in Apple is the same. A key record is sealed with the key it describes, so (1) learns only its key id, which every header shows anyway. Under records, (2) can stop engines by deleting them (encryption.md:165), but (2) can already delete everything.
+- Question 3: none.
+- Question 4: against (1), keyed names show when a change reuses a stored blob, and which one (encryption.md:300); random ids hide that. Against (3) or (4) with a later copy, a name key shared across rotations confirms whether a guessable file was stored (encryption.md:313).
+- Question 5: against (1), content salts make a rewrite of unchanged content visible as equal bytes. Against (3) or (4) with a later copy, content salts let them confirm guesses of a status (first edge case of question 5).
 
 ### How an object is encrypted
 
@@ -98,6 +131,18 @@ The iPad keeps writing with `K1` until its next start or format check, or until 
 What the iPad sealed with `K1` meanwhile stays valid (encryption.md:196; decisions:293). Nothing is re-encrypted on purpose: old segments stay under `K1`, merges seal with the compactor's current key, and blobs keep the key that first sealed them (encryption.md:198; decisions:294). Names don't change, so a reused blob isn't uploaded again. Key items are never deleted automatically, since deleting a synchronizable item deletes it everywhere (encryption.md:250; `SecItem.h`).
 
 **Two rotations at once** (encryption.md:201). The Mac makes `K2` and the iPad `K3` in the same minute. Each writes with its own key, objects sealed with the key a device lacks wait, and once each device holds both, all take the larger key id. If one record was written after the other was listed, the later key wins instead (Problems found, 1). A code of `K3` doesn't open `K2`'s objects until a later rotation replaces both (encryption.md:260).
+
+### How several keys share one bucket
+
+This is the scheme under rotation, question 1 (a). It is neither one credential per key nor several keys sealing each object, and nothing is stored twice:
+
+- **Credentials and keys are separate.** A credential belongs to a device and grants access only; nothing is encrypted for it (commands-and-configuration.md:142). Every device's credential reads and writes every object, whichever key sealed it.
+- **Each object is sealed once, under one key,** and its header names that key's id (encryption.md:64). No per-object key is wrapped for several graph keys. After a rotation from `K1` to `K2`, new objects are sealed with `K2`; stored ones stay under `K1` and are never re-encrypted or copied (encryption.md:192, 198). A year after the iPhone's theft, the bucket holds the segments up to the rotation under `K1`, later ones under `K2`, and the March photo under `K1` for good, even after a change reuses it.
+- **Devices hold every key,** each as its own Keychain item, and open an object with the key its header names (encryption.md:88).
+- **The newest key leads to the older ones.** `K2`'s record, sealed with `K2`, carries `K1`'s bytes in its older keys (encryption.md:125), so a device or key code holding only `K2` reads the history too.
+- **Names don't depend on the sealing key.** The name key is carried down the chain, so the March photo keeps its name and isn't uploaded again (question 4).
+
+So an object is readable by holders of the key that sealed it or of any later key in its chain. Under question 1 (b) a remote has one key and none of this applies; the only time data is written twice is a move, which uploads everything again under a new key into a new remote, after which the old remote is deleted.
 
 ### Deterministic names and deterministic bytes
 
