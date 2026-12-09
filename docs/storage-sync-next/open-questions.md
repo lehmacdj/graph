@@ -15,7 +15,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 ### random-or-deterministic-sealing
 
 - **Question:** Should each write be sealed under a fresh random salt, or under a salt computed from the content, so that writing the same content twice gives the same bytes? With random salts, names still come from a keyed hash of the content.
-- **The text assumes:** a random salt for every write of every kind. Segments, manifests and parts have a content tag in their names, and blobs have a blob tag. (With content salts, checking a blob's hash while sealing it would also be a rule that keeps the cipher safe. With random salts, it only keeps wrong content out of the bucket.) The draft's third option makes names random too. The recommendation of random salts is firmer because, with content salts, a holder of a replaced key can test guesses of statuses written after a rotation. The owner said they would look at deterministic encryption as a whole with this question. A reviewer (Astra, round 1, finding 27) notes that the cross-rotation guessing comes from deriving content salts with the name key, which survives rotation; a salt derived from the current graph key would not allow it, though it would still show repeats within one key. Not checked.
+- **The text assumes:** a random salt for every write of every kind. Segments, manifests and parts have a content tag in their names, and blobs have a blob tag. (With content salts, checking a blob's hash while sealing it would also be a rule that keeps the cipher safe. With random salts, it only keeps wrong content out of the bucket.) The draft's third option makes names random too. The recommendation of random salts is firmer because, with content salts, a holder of a replaced key can test guesses of statuses written after a rotation. The owner said they would look at deterministic encryption as a whole with this question. A reviewer (Astra, round 1, finding 27) notes that the cross-rotation guessing comes from deriving content salts with the name key, which survives rotation; a salt derived from the current graph key would not allow it, though it would still show repeats within one key. Checked against the encryption draft, which derives the salt as `HMAC(N, kind ‖ content)` with the name key `N` and names the surviving name key as the cause.
 - **Details:** [encryption question 2](../storage-sync-drafts/encryption-v2.md#2-deterministic-or-random-bytes-d7s-revisit-for-every-kind), [encryption, Part 3: where the design relies on deterministic names and bytes](../storage-sync-drafts/encryption-v2.md#part-3-deterministic-encryption-where-the-design-relies-on-it-not-spec-text)
 
 ### rotation-confirmation
@@ -30,12 +30,6 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **Question:** What should a reader check about name keys when a key record lists older keys with different name keys? This happens if a lost key is found after a restore under a new key, or if two restores each start a name key. The next rotation then makes a record that the current check calls junk, and no device can use its key.
 - **The text assumes:** the check as drafted, with this problem stated. There is no recommendation.
 - **Details:** [encryption, Key records](../storage-sync-drafts/encryption-v2.md#keys-in-the-bucket-new-section-after-encryption) and [Part 9, item 3](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
-
-### segment-cap
-
-- **Question:** How large may a merged segment be, 4 MiB or 16 MiB? Readers accept any segment up to 4 GiB, so this binds only writers and compactors.
-- **The text assumes:** 4 MiB for the whole plaintext of any segment with more than one operation.
-- **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the cap only
 
 ### undecodable-operations
 
@@ -74,18 +68,11 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** element 8 with these values, left out of statuses written for other devices. Only a complete log counts for the warning.
 - **Details:** [oplog, section 1.15](../storage-sync-drafts/oplog-v2.md#115-devices-amendments-to-the-devices-design), [review question 15](../storage-sync-drafts/review-findings-questions.md#15-which-full-logs-count-for-the-none-keeps-it-warning)
 
-### full-log-status-write
-
-- **New:** Suggest 1, with `status-full-log-element`
-- **Question:** If a status says whether the device keeps the full log, should a device write its status when only that value changes? The status rules don't make it do so until the engine restarts.
-- **The text assumes:** There is no extra status write when only this value changes.
-- **Details:** [oplog, section 1.15](../storage-sync-drafts/oplog-v2.md#115-devices-amendments-to-the-devices-design), [review question 15](../storage-sync-drafts/review-findings-questions.md#15-which-full-logs-count-for-the-none-keeps-it-warning)
-
 ### operation-encoding
 
 - **New:** Suggest 1. It was settled without the owner, in the first prototype specification, and was never asked. It needs only a yes. Changing it after the freeze takes a new operation format version, and every reader keeps decoding version 1 for good.
 - **Question:** Is the byte format of an operation right? Operations are deterministic CBOR (RFC 8949 section 4.2.1). Decoding has two phases, with nesting of at most 16 levels and the NaN rule. Keys 0 (format version), 1 (device, 16 random bytes) and 2 (seq) are the same in every format version. Keys 3 to 5 hold the clock's wall time, its counter and the actions. An action is a map with its kind in key 0, kinds 1 to 5 and their field keys as tabled. NIDs are text strings, and a tag is `[bytes16, uint, uint]`. A list of tags that isn't sorted or has a duplicate makes its operation invalid. A set-data's key 3 is present exactly when key 2 is a hash. A segment's plaintext is `[1, graph id, device, seq start, seq end, [op bytes]]`.
-- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. The item cap, one operation per change, the import flag's key and value, set-data's keys 4 and 5, the add-node time at key 5, no origin field, and that an operation may hold any well-formed CBOR, each field stating its own type, are decided. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's. The device id's size is part of this question.
+- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. The item cap, one operation per change, the import flag's key and value, set-data's keys 4 and 5, the add-node time at key 5, no origin field, and that an operation may hold any well-formed CBOR, each field stating its own type, are decided. The HLC with a 64-bit wall time and a 32-bit counter, BLAKE3, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's, and so are NIDs as text strings (decision 1.2) and keys 3 and 4 for the clock (decision 4.3). The device id's size is part of this question.
 - **Details:** [prototype specification, Encoding](../storage-sync.md#encoding), [decision log, Foundations of the format](../storage-sync-decisions.md#foundations-of-the-format)
 
 ### graph-id-size
@@ -112,7 +99,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 ### envelope-and-derivations
 
 - **New:** Suggest 1. It was settled without the owner: both encryption drafts and the combined design chose it, and it was never shown to the owner. It needs only a yes. Changing it after the freeze takes a new envelope version under a new path component.
-- **Question:** Is the encryption layer's fixed layout right? It covers the key id, encryption key and first name key derivations with their `info` strings, the vv tag `hmac(N, 9 ‖ V)` that names snapshot directories, and envelope kinds 1 to 8, with later kinds starting at 10 so that no kind shares the domain byte 9 of vv tags. It also covers the envelope: the 53-byte header (`gso`, envelope version, kind, key id, salt), the object key, the nonce (chunk index and a last-chunk byte), the header as associated data, and the 8-byte length before the content. Padding (Padmé) is the owner's, and the chunk size, the content tag and the blob tag are open questions of their own.
+- **Question:** Is the encryption layer's fixed layout right? It covers the key id, encryption key and first name key derivations with their `info` strings, the vv tag `hmac(N, 9 ‖ V)` that names snapshot directories, and envelope kinds 1 to 8, with later kinds starting at 10 so that no kind shares the domain byte 9 of vv tags. It also covers the envelope: the 53-byte header (`gso`, envelope version, kind, key id, salt), the object key, the nonce (chunk index and a last-chunk byte), the header as associated data, and the 8-byte length before the content. Padding (Padmé) and the chunk size of 65,536 bytes are the owner's, and the content tag and the blob tag are open questions of their own.
 - **The text assumes:** the layout under Encryption: Graph keys, Names, Object kinds and Envelope. Later object kinds start at 10, since the vv tag's domain byte 9 would otherwise be the next kind's content tag domain. The drafts said only that later kinds take the next numbers.
 - **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Encryption](../storage-sync-drafts/encryption-v2.md#encryption-new-section-after-blobs-and-before-object-storage), [encryption, Part 5](../storage-sync-drafts/encryption-v2.md#part-5-what-is-permanent-not-spec-text)
 
@@ -140,37 +127,37 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 ### concurrent-restore-key-cycle
 
 - **New:** Suggest 1, with `rotation-confirmation`
-- **Question:** Two restores that each start a key can list each other's key as older, so that each key replaces the other. A restore stores its new key in iCloud Keychain before writing its record, and its record lists every unrecorded item of the graph as older. If both crash before writing their records, each key reaches the other device as an unrecorded item. Readers then see two keys that both are superseded. Should a restore persist the exact set of older keys when it makes the key, should records skip keys made after their own, or should readers break such a cycle by a rule (for example the larger key id wins)?
+- **Question:** Two restores that each start a key can list each other's key as older, so that each key replaces the other. A restore stores its new key in iCloud Keychain before writing its record, and its record lists every unrecorded item of the graph as older. If each sees the other's item before either record is written, each key lists the other, and readers see two keys that both are superseded. The pending key's own item is itself unrecorded when its record is written, so the rule as written even lists a key as older than itself. An answer must cover both fields that list replaced keys (4, older keys, and 5, lost keys), and compaction's argument that deleting is safe relies on replacement having no cycles. Should a restore persist the exact set of older keys when it makes the key, should records skip keys made after their own, or should readers break such a cycle by a rule (for example the larger key id wins)?
 - **The text assumes:** that a record lists only keys that existed before its own, so replacement has no cycles. Nothing enforces it.
-- **Details:** Astra review, round 1, finding 7. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Astra review, round 1, finding 7. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### concurrent-first-keys
 
 - **New:** Suggest 1, with `add-existing-graph`
 - **Question:** Two databases with the same graph id (copies of a local graph) that both switch to synced into one empty prefix both see no key records, and both write a first key. Each conditional create succeeds, since key ids differ, so the graph has two chains with different name keys. Should the first key be elected at one fixed name with a conditional create, so that the loser adopts the winner's key or stops before uploading?
 - **The text assumes:** that an engine must not write a second first key if records exist, which a race doesn't catch.
-- **Details:** Astra review, round 1, finding 23. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Astra review, round 1, finding 23. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### supersession-from-readable-keys
 
 - **New:** Suggest 1, with `rotation-confirmation`
-- **Question:** Should a new key's supersession records be written from every key the engine can read with, not only from held keys? A device that holds only `K2`, and reads `K1` through `K2`'s record, rotates to `K3`. If `K1.next-K2` was deleted, a device that holds only `K1` never learns that `K1` was replaced.
+- **Question:** Should a new key's supersession records be written from every key the engine can read with, not only from held keys? A device that holds only `K2`, and reads `K1` through `K2`'s record, rotates to `K3`. If `K1.next-K2` was deleted, a device that holds only `K1` doesn't learn that `K1` was replaced until a newer key reaches its Keychain.
 - **The text assumes:** records from each held key that the new record lists as older.
-- **Details:** Neon review, round 1, finding 21.3. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Neon review, round 1, finding 21.3. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### first-name-key-recovery
 
 - **New:** Suggest 1, with `blob-names`
-- **Question:** When a restore starts a new key because records were lost, but the graph never rotated and the restorer holds its first key, should it derive the first key's name key again and find the old blobs, instead of counting them as held by no device? The first name key is derived from the first key and the graph id, so it can be recovered without its record.
+- **Question:** When a restore starts a new key because records were lost, but the graph never rotated and the restorer holds its first key, should it derive the first key's name key again and find the old blobs, instead of counting them as held by no device? The first name key is derived from the first key and the graph id, so it can be recovered without its record. A key item doesn't say whether it is the first key, so the restore would derive a name key from each held key and try each.
 - **The text assumes:** that blobs under the old names are not found again.
-- **Details:** Astra review, round 1, finding 19. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Astra review, round 1, finding 19. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### snapshot-shape-classification
 
 - **New:** Suggest 1, since envelope kinds 7 and 8 are permanent
-- **Question:** Should the shape of a snapshot (a manifest and parts of at most 4 MiB) stay an agent's choice? A reviewer says it can't change without a new snapshot format and that kinds 7 and 8 are permanent, and that the choice's reasons against one object (memory on iOS, a streaming decoder, restarting interrupted downloads) no longer hold, since large segments are already fetched with ranged requests into cache files and decoded through a window.
+- **Question:** Should the shape of a snapshot (a manifest and parts of at most 4 MiB) stay an agent's choice? Agents may choose only what changes without a new format version, and changing this shape takes a new snapshot format (`snapshots/v2/`), though old readers would replay the log instead of failing. Two of the choice's reasons against one object no longer hold: a reader already fetches large objects with ranged requests into a cache file and decodes them through a window, so one object needs neither much memory on iOS nor a decoder of its own, and an interrupted download resumes. Parts still let a load use short transactions and a retried upload reuse what it uploaded.
 - **The text assumes:** the agent's choice `snapshot-shape`.
-- **Details:** Neon review, round 1, finding 16. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Neon review, round 1, finding 16. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ## Before real data syncs
 
@@ -228,7 +215,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### missing-blob-uploads
 
-- **Question:** Does every engine repair blobs that the remote lacks? What starts that on devices other than the one that ran the restore, and which references count? An iPhone that holds the only copy finds nothing wrong with its own operations, and has no `ge`, so none of the proposed triggers starts the repair there.
+- **Question:** Does every engine repair blobs that the remote lacks? What starts that on devices other than the one that ran the restore, and which references count? An iPhone that holds the only copy finds nothing wrong with its own operations, and has no `ge`, so none of the local triggers starts the repair there. The draft's option (c), a request that a restore writes into each device's status, would reach it, at the cost of a status element and a cross-device request.
 - **The text assumes:** A restore, `remote repaired` or `ge sync repair-blobs` starts a repair on the device where it runs. The trigger on other devices is missing. Uploads of history also upload their blobs first, so restores keep this rule although the question says their separate blob step could go.
 - **Details:** [operation log question 4](../storage-sync-drafts/oplog-v2.md#4-uploading-blobs-the-remote-lacks-during-restores-only-or-as-a-standing-duty)
 
@@ -294,7 +281,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** Suggest 2
 - **Question:** A rebuild from a snapshot or from the remote must apply the device's own announced operations before its unannounced ones. What does it do when one of them is in neither the remote nor `op`, for a device that doesn't keep the full log? Taking a new identity in the middle of the rebuild would renumber own operations that the tables don't hold yet, and set the old id's version vector entry above what was applied.
-- **The text assumes:** nothing. Options include finishing the catch-up of other devices, applying the unannounced operations, and only then taking a new identity with the old id's entry at the last seq applied; or refusing the rebuild with a notice until a restore brings the operations back.
+- **The text assumes:** nothing. A gap in its own operations stops every later own operation from being applied, the announced ones in the remote and those in `op` alike, so the unannounced ones can't be applied first. Options include taking a new identity that renumbers the rows still pending, sets the old id's version vector entry at the last seq actually applied, and replays them under the new id; or leaving the rebuild unfinished, with `maintenance` set and a notice, until a restore brings the operations back.
 - **Details:** this specification only; raised by a Neon review of the rebuild's catch-up step.
 
 ### marker-renumbers-announced
@@ -356,8 +343,8 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### lost-operations-trigger
 
 - **New:** Suggest 2; needs only a yes
-- **Question:** If a status write is refused and the head there equals `uploaded_seq`, does the engine first check for lost own operations? One decision says to check when the head is below `uploaded_seq`. Another includes an equal head.
-- **The text assumes:** It also checks when they are equal, before writing its status. This only adds a check.
+- **Question:** If a status write is refused and the head there equals `uploaded_seq`, does the engine first check for lost own operations? Decision D10 (owner, 2026-11-29) says it does when the head is at or below `uploaded_seq`. The decision on a device that no longer holds its lost operations leaves the exact trigger open and links here. If D10's wording is the answer, this entry closes.
+- **The text assumes:** It also checks when they are equal, before writing its status, as D10 says. This only adds a check.
 - **Details:** [decision log, the operation log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) and [who writes statuses](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
 ### unreadable-blob-in-history
@@ -424,8 +411,8 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### divergence-over-lost-range
 
 - **New:** Suggest 2, since devices end up with different data for good
-- **Question:** What happens when a restore or a merge brings a different history of a device id over a range that the remote has lost, but that other devices applied before it was lost? For example, the remote lost a device's operations from seq 96 on while its head says 100, and a power-loss rollback left a copy with other operations at 96 to 100. The restore or merge compares only seqs that both sides hold, finds no difference and uploads its own 96 onward. Devices that applied the old 96 to 100 skip the new ones as duplicates and apply 101 onward on top of the old history, while a device that joins later gets the new ones.
-- **The text assumes:** nothing detects or prevents it. The refusal at two histories of one device id covers only seqs that both sides hold. The same holds between two restores that run at once from logs that differ over the lost range: each compares only with the remote, both may upload their own operation at 96, and a reader takes whichever segment it lists first, even if no device had applied the old 96. A snapshot built before the loss also keeps the old history: a new device that loads it and backfills the restored 96 holds a log that replays to a different state from its tables.
+- **Question:** What happens when a restore, a merge or a device's own repair brings a different history of a device id over a range that the remote has lost, but that other devices applied before it was lost? For example, the remote lost a device's operations from seq 96 on while its head says 100, and a power-loss rollback left a copy with other operations at 96 to 100. The restore or merge compares only seqs that both sides hold, finds no difference and uploads its own 96 onward. Devices that applied the old 96 to 100 skip the new ones as duplicates and apply 101 onward on top of the old history, while a device that joins later gets the new ones.
+- **The text assumes:** nothing detects or prevents it. The refusal at two histories of one device id covers only seqs that both sides hold. The same holds between two restores that run at once from logs that differ over the lost range: each compares only with the remote, both may upload their own operation at 96, and a reader takes whichever segment it lists first, even if no device had applied the old 96. A snapshot built before the loss also keeps the old history: a new device that loads it and backfills the restored 96 holds a log that replays to a different state from its tables. The own-remote check meets the same case when its status's head is above the operations that valid segments confirm: the device can't tell its own announcement whose segment was lost, which it should upload again, from a copy's, which other devices may have applied.
 - **Details:** [Rebuilding and recovery: Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote) (step 2) and [Merging graphs](rebuilding-and-recovery.md#merging-graphs) (step 1), [Copies of a local graph](copies-and-device-identity.md#copies-of-a-local-graph), [Receiving](writing-and-applying-changes.md#receiving), [decision log, Groups question 8](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy), [analysis of 2026-12, C](../storage-sync-drafts/groups-questions-2026-12.md#c-what-detecting-two-histories-downloads)
 
 ### rollout
@@ -528,36 +515,36 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** Suggest 2, with `restore-under-new-key`
 - **Question:** A restore under a new key can't read the statuses and the directory, which are sealed with the lost key. It can't tell whether a device was retired, or how far its head stood. Leaving them gives new devices no readable head; rewriting them may undo a retirement or lower a head. What does such a restore write for other devices?
-- **The text assumes:** nothing beyond keeping objects sealed with lost keys.
-- **Details:** Astra review, round 1, finding 5. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **The text assumes:** that a restore writes the statuses that are lost or behind what it knows, and keeps the retirements it knows of. Nothing says what it writes for a device whose status it can't open.
+- **Details:** Astra review, round 1, finding 5. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### system-label-typed-by-name
 
 - **New:** Suggest 2
 - **Question:** Every program ensures an index entry for each system label, keyed by its canonical name, and a construction with a bare text picks the one indexed label. So typing `merged-into` in a new edge may pick the system label and create a redirect, although the decision log says an edge a user writes with that text never redirects anything. Should construction never pick `merged-into` (or every system label) by its text, or is only an edge with a plain label of that text promised to be inert?
 - **The text assumes:** both rules, which may conflict.
-- **Details:** Astra review, round 1, finding 25; [decision log, `merged-into` is a system label](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3). Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Astra review, round 1, finding 25; [decision log, `merged-into` is a system label](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3). Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### twin-output-round-trip
 
 - **New:** Suggest 2
 - **Question:** `ge` writes a plain label as `text@P`, with `P` the first of its twins, when an indexed label shares its text. An edge whose label is another twin then prints a selector that doesn't reach it, so output typed back can act on the wrong edge. Should the output name the twin that labels each edge, or should `text@P` select every twin?
 - **The text assumes:** the first twin, and that output can be typed back.
-- **Details:** Astra review, round 1, finding 26. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Astra review, round 1, finding 26. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### captured-tags-after-new-identity
 
 - **New:** Suggest 2
 - **Question:** `vi` and the app list the versions they read before the user acted. If the database takes a new identity meanwhile, those tags may name renumbered operations, and the write kills nothing it meant to, or kills another copy's unrelated fact. Should a write that captured tags before its transaction check that the device id hasn't changed, and refuse (keeping the edited text) or translate them?
 - **The text assumes:** nothing about it.
-- **Details:** Astra review, round 1, finding 14. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Astra review, round 1, finding 14. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### blob-collection-fence
 
 - **New:** Suggest 2, since the writer rule is meant to let collection be added later
 - **Question:** Is the version-1 writer rule (refer to a hash only when holding the blob or when it is current) enough for `ge blob gc` later? A device can copy a current hash by reference, then see the original version removed and publish a status that covers the removal before it announces its copy; a collector could then delete the only bytes. Does version 1 need a stronger rule now, or can collection add its own fence later?
 - **The text assumes:** the writer rule as stated, with collection designed later.
-- **Details:** Astra review, round 1, finding 10; Neon review, round 1, finding 6. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Astra review, round 1, finding 10; Neon review, round 1, finding 6. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ## Before the owner's graph is migrated
 
@@ -737,16 +724,25 @@ These can change at any time, without a format change or a migration, so agents 
 ### damaged-snapshot-part
 
 - **New:** Suggest 4
-- **Question:** A snapshot counts as usable for building and pruning when its manifest opens and its parts are listed. One damaged part under the right name makes every load fail, while builders treat the snapshot as present and skip rebuilding it, and pruning may delete an older snapshot that loads. Should an engine that finds a bad part mark the snapshot unusable and let a builder overwrite the part?
+- **Question:** A snapshot counts as usable for building and pruning when its manifest opens and its parts are listed. A part that is present but fails to open makes every load of that manifest fail, and the load then tries another snapshot or replays the log. But builders treat the snapshot as present and build none at that version vector, and pruning may keep it as one of the two newest and delete an older one that loads. Should an engine that finds such a part mark the snapshot unusable, so that a builder writes the part again? A missing key or a failed request must not count as damage.
 - **The text assumes:** the check by listing alone.
-- **Details:** Astra review, round 1, finding 24. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **Details:** Astra review, round 1, finding 24. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
-### question-sorting-review
+### segment-cap
 
-- **New:** Suggest 4; it changes only this list
-- **Question:** A reviewer says that several entries here are sorted or stated wrongly: `segment-cap` and `full-log-status-write` need no format change; `operation-encoding` asks again about NIDs as text and keys 3 and 4, and `envelope-and-derivations` about chunk size, Padmé and the rotated-out device, which the decision log records as decided; `lost-operations-trigger` claims a contradiction that the log doesn't have; `hierarchy-shape` can't change for free once the migration writes it; `missing-blob-uploads` overlooks a draft option for iOS; and `full-log-setting` still rejects the option that `full-log-off-deletes` leaves open. Should these be checked and corrected?
-- **The text assumes:** the current sorting.
-- **Details:** Neon review, round 1, finding 20. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+- **New:** Suggest 4. Readers accept any segment up to 4 GiB, which is permanent, so this binds only writers and compactors and needs no format change. It needs the owner: writers aim for 4 MiB by the owner's decision, and the decision log lists the cap among the proposed permanent points.
+- **Question:** How large may a merged segment be, 4 MiB or 16 MiB?
+- **The text assumes:** 4 MiB for the whole plaintext of any segment with more than one operation.
+- **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the cap only
+
+
+### full-log-status-write
+
+- **New:** Suggest 4. When a status is written is policy (Discovery and upload: Writing the status), so this needs no format change. `status-full-log-element` decides whether the field exists.
+- **Question:** If a status says whether the device keeps the full log, should a device write its status when only that value changes? Otherwise the new value shows at its next status write for another reason: a start that finds the status different, a change of name, or the hourly write after its version vector changed.
+- **The text assumes:** There is no extra status write when only this value changes.
+- **Details:** [oplog, section 1.15](../storage-sync-drafts/oplog-v2.md#115-devices-amendments-to-the-devices-design), [review question 15](../storage-sync-drafts/review-findings-questions.md#15-which-full-logs-count-for-the-none-keeps-it-warning)
+
 
 ## Reserved for the owner
 
@@ -761,7 +757,7 @@ These could change at any time too, but the owner has said they want to think ab
 ### hierarchy-shape
 
 - **Question:** What should the hierarchy of system nodes look like once the parts that carry meaning are designed?
-- **The text assumes:** Today's shape: `system-nodes` links directly to each system node, apart from two nested cases.
+- **The text assumes:** Today's shape: `system-nodes` links directly to each system node, apart from two nested cases. The migration writes this shape into history, so a later redesign changes it with new operations, and the old shape stays in the history.
 - **Details:** [decision log, System labels and system nodes](../storage-sync-decisions.md#system-labels-and-system-nodes)
 
 ### hierarchy-root-token

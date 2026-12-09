@@ -19,7 +19,7 @@ The chapters are in `storage-sync-next/`, listed below. A reference such as "see
 
 - Each rule they found in Part 1 of the decision log was compared with this document in writing, by one agent. The drafts' specification text was compared too, some of it less closely. So were the conflicts, `mg`, rename and move, labels, label types and date tree drafts, and the parts of the setup draft that still apply.
 - What was still open when this document was written was compared with the open questions and agent choices, row by row, and that comparison was checked by a second agent. Each item is an open question or an agent choice here, or was answered or became moot.
-- Not done: checking every new open question against its sources. Check a question's sources before asking it. [OPEN: question-sorting-review]
+- Not done: checking every new open question against its sources. Check a question's sources before asking it.
 - Nothing here was checked against provider documentation or SDK headers, and only a few facts were checked against the code.
 
 The design drafts must stay readable, because the open questions and agent choices link to them for their full options.

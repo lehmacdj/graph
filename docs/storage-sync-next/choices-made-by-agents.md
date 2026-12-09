@@ -17,8 +17,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## full-log-setting
 
-- **Chosen:** `meta.full_log` is 0 or 1, set with `ge sync full-log <dir> on|off` or a switch on the sync page. Turning it on first shows the download size. Turning it off asks for confirmation and warns if this is the last complete full log. Whether it then deletes the history is open (`full-log-off-deletes`).
-- **Instead of:** (b) the same, except that turning it off deletes nothing and a second command, `ge sync forget-history`, deletes the history. That makes deletion separate, but adds another command and a state, off but still holding history, that a status can't show. (c) The setting as an option of `status` or `add`. That needs no new command, but makes the setting harder to find.
+- **Chosen:** `meta.full_log` is 0 or 1, set with `ge sync full-log <dir> on|off` or a switch on the sync page. Turning it on first shows the download size. Turning it off asks for confirmation and warns if this is the last complete full log. Whether it then deletes the history, or a separate command does, is open (`full-log-off-deletes`).
+- **Instead of:** (b) The setting as an option of `status` or `add`. That needs no new command, but makes the setting harder to find.
 - **Why:** One setting with one command and one switch is the simplest.
 - **To change it later:** Change the command, the app or the handling of the local setting, and migrate the local key if its name changes. Neither operations nor objects change. Turning the setting on again downloads the history the remote still holds. Deleted rows don't come back any other way.
 - **Details:** [operation log question 1](../storage-sync-drafts/oplog-v2.md#1-the-full-log-setting-its-name-its-controls-and-turning-it-off)
@@ -114,8 +114,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## snapshot-shape
 
 - **Chosen:** A manifest and parts of at most 4 MiB each, without compression.
-- **Instead of:** One object. It needs no manifest, part names or rule for a missing part, but a reader must hold it all in memory (about 24 MB for the owner's graph, more while decoding, and growing) or decode it as a stream, and an interrupted download starts again. Compression with zlib. It would roughly halve the download (6.0 MB became 3.3 MB on the reference graph) but adds a codec to the format and the shared vectors, and it can be combined with either shape.
-- **Why:** One object is the simpler format, but it needs either a lot of memory on iOS or a streaming decoder, which would be the only one in the system. With parts, the decoder that reads whole items is enough, loads fit in short transactions, and a retry reuses the parts already uploaded. Compression only saves download time.
+- **Instead of:** One object. It needs no manifest, part names or rule for a missing part. A reader would fetch and decode it as it does a large segment, with ranged requests into a cache file and a decoding window, but an interrupted upload starts again whole, and a load needs a rule of its own to stay in short transactions. Compression with zlib. It would roughly halve the download (6.0 MB became 3.3 MB on the reference graph) but adds a codec to the format and the shared vectors, and it can be combined with either shape.
+- **Why:** One object is the simpler format. With parts, loads fit in short transactions, and a retried upload reuses the parts already uploaded. Compression only saves download time. Whether this may be an agent's choice at all is open (`snapshot-shape-classification`), since changing it takes a new snapshot format.
 - **To change it later:** Write the new shape under `snapshots/v2/` and keep reading v1 for a while. Older readers never list v2, and they replay more of the log if v1 snapshots stop being built. A different shape can also take new envelope kind numbers. Snapshots can always be built again from the log, so nothing migrates.
 - **Details:** [compaction question 4](../storage-sync-drafts/compaction-v2.md#4-snapshot-shape-and-compression-old-question-2)
 
@@ -293,7 +293,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## old-id-retirement-after-crash
 
-- **Chosen:** A device that goes on under a new id because it no longer holds its own lost operations records the old id in `sync_state.retire_old_id`, in the transaction that takes the new identity. The engine retires the old id as it retires another device, and then deletes the key, also when the old id has no status. An engine that finds the key set at start does this first, so a crash only delays it.
+- **Chosen:** A device that goes on under a new id because it no longer holds its own lost operations records the old id in `sync_state.retire_old_id`, in the transaction that takes the new identity. The engine retires the old id as it retires another device, and then deletes the key, also when the old id has no live status. An engine that finds the key set at start does this first, so a crash only delays it. A merge waits until the key is deleted, since the request belongs to the source's old remote.
 - **Instead of:** (a) A request in the old id's `device` row (`retire_requested_ms`), reusing a client's request. That row may not exist before the first discovery, and after a crash the engine couldn't tell its own request from a client's, for which a missing status is an error to show. (b) No crash safety: the old id then stays live until the user retires it by hand, and holds back trimming and later blob collection. (c) Retiring the old id before taking the new identity. A crash between the two then leaves a database whose own id is retired, which must not write again, and which still holds the operations it has not announced.
 - **Why:** One key, written in the transaction that makes it necessary, and the retirement procedure that already exists.
 - **To change it later:** Only the engine and a local key change. The bucket sees the same retired status either way.
@@ -301,11 +301,19 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## merge-configuration-crash
 
-- **Chosen:** The merge's local transaction records the target's remote in `sync_state.merge_remote`. The configuration entry, still paused, is changed afterwards, and `merge_remote` deleted. If the program stops in between, no engine starts for that database: `ge sync resume` writes `merge_remote` into the configuration first, creating the entry for a source that was a local graph, and the iOS app does the same before it starts its engine in the foreground or a background task.
+- **Chosen:** The merge's local transaction records the target's remote in `sync_state.merge_remote`. The configuration entry, still paused, is changed afterwards, and `merge_remote` deleted. An engine doesn't start while `merge_remote` is set. If the program stops in between, `ge sync resume` writes `merge_remote` into the configuration, creating the entry for a source that was a local graph, deletes `merge_remote` once that is saved, and only then clears `paused`. The iOS app does the same before it starts its engine in the foreground or a background task.
 - **Instead of:** (a) Change the configuration first. A crash then leaves an entry that names the target's remote with a database that still has the source's graph id; the target's key records fail the graph-id check, and nothing in the database says that a merge was meant. (b) Let the engine detect the mismatch at start from the key records alone. It can tell that something is wrong, but not which remote is right.
 - **Why:** The database transaction already decides whether the merge happened, so making it carry the one piece of configuration that must follow it gives one commit point and one repair step in a command that recoveries already use.
 - **To change it later:** Only local state and the recovery commands change; no operation or object does.
 - **Details:** [operation log, merging graphs, step 2](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
+
+## retired-repair-after-crash
+
+- **Chosen:** The transaction that records a device's own retirement sets `sync_state.retired_repair`. A pass clears it once every own operation that the device holds through its retired head is in a valid segment ending at or below that head. While it is set, the engine retries with the upload backoff, also after a restart. Own operations through the head that neither the device nor the remote holds are reported. A rejoin waits until the flag is cleared.
+- **Instead of:** (a) Checking again at every start until a pass finds nothing missing. That needs no key, but a restarted engine can't tell whether a pass is still owed, and a service that runs for weeks retries only at its next start. (b) No retry. A crash or a lost network in the middle then leaves the operations unrepaired, against the owner's rule that a retired device uploads its missing operations before it stops.
+- **Why:** One flag, set in the transaction that makes the repair necessary and cleared only by a pass that finished. Clearing it by what the device holds, not by what the remote lacks, lets a device that no longer holds a lost operation finish.
+- **To change it later:** Only the engine and a local key change.
+- **Details:** [decision log, retirement](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
 ## node-times-table
 

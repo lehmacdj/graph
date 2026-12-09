@@ -24,7 +24,7 @@ A set-data may carry its content inline, of any size that the item cap allows (s
 - A set-data of a current version without inline content promises that the version's blob is in the bucket. A writer must upload the blob first if it writes such a set-data, or if it removes inline content from a stored operation whose version is still current. This holds whatever the size of the content.
 - Writers include inline content by default when the content is at most 1 KiB. This is a writer's convention, not part of the protocol. It covers copies by hash too: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline`, so they don't read a blob. If they didn't, a device that started from a snapshot would have only the copy's hash, and no blob would hold its content.
 - Trimming a superseded version needs no blob, although a device may upload one (see Compaction and snapshots). Trimming is off in version 1.
-- Writers refer to a hash only if they hold its blob or if the hash is current. Version-1 writers already follow this rule, so that blob collection can be added later without first replacing every old writer.
+- Writers refer to a hash only if they hold its blob or if the hash is current. Version-1 writers already follow this rule, so that blob collection can be added later without first replacing every old writer. [OPEN: blob-collection-fence]
 
 ## Uploading
 

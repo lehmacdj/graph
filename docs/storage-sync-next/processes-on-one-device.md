@@ -59,6 +59,8 @@ The user picks a graph's directory in the Mac app once, and the app keeps a secu
 - starts the engine of an entry that is new, changed or no longer paused, which waits for that graph's lock;
 - restarts the engines that need credentials, if those changed.
 
+An engine doesn't start while its database holds a merge's pending `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
+
 The service stops on request after it flushes its pending operations. The fields of the configuration and the Keychain item for credentials are in Commands and configuration.
 
 ## The iOS app
