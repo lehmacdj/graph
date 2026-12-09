@@ -1,0 +1,1966 @@
+Executable model of upload, announcement, crash recovery and device
+budget 240 s, CAP=2, BLOCK=4, MAX_DBS=3
+
+######## Claim: seqs 41 to 46, six segments, crash after three (discovery-and-upload.md:83)
+   crash after 0 uploads: {'head after restart': 46, 'final uploaded_seq': 46, 'writes (from cut)': 8, 'new ids': 0, 'violations': {}}
+   crash after 3 uploads: {'head after restart': 43, 'final uploaded_seq': 46, 'writes (from cut)': 8, 'new ids': 0, 'violations': {}}
+   crash after 6 uploads: {'head after restart': 46, 'final uploaded_seq': 46, 'writes (from cut)': 7, 'new ids': 0, 'violations': {}}
+
+######## Claim: a crash or lost response at any step boundary of one cut costs only repeated requests (discovery-and-upload.md:83)
+   boundary  0 crash     writes   4 new ids 0 uploaded_seq 3 violations []
+   boundary  0 lose_resp writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  1 crash     writes   4 new ids 0 uploaded_seq 3 violations []
+   boundary  1 lose_resp writes   4 new ids 0 uploaded_seq 3 violations []
+   boundary  2 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  2 lose_resp writes   5 new ids 0 uploaded_seq 3 violations []
+   boundary  3 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  3 lose_resp writes   6 new ids 0 uploaded_seq 3 violations []
+   boundary  4 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  4 lose_resp writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  5 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  5 lose_resp writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  6 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  6 lose_resp writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  7 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  7 lose_resp writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  8 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  8 lose_resp writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  9 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary  9 lose_resp writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary 10 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary 10 lose_resp writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary 11 crash     writes   3 new ids 0 uploaded_seq 3 violations []
+   boundary 11 lose_resp writes   3 new ids 0 uploaded_seq 3 violations []
+
+== scenario: retirement race, R's write wins (retiring line 29)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e2
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+   ('commit', 0)
+     A: commit (A,1)=x1
+   ('cut', 0)
+     A: cut_seq=1 (FULL)
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('retire_other', 1, 0)
+     B: [read status A to retire]
+     A: PUT status A head 1 retired=None -> ok e3
+     A: [announce]
+     A: record uploaded_seq=1 etag=e3
+     A: [record]
+     B: PUT status A head 0 retired=B -> 412
+     B: [retire A]
+     B: [read status A to retire]
+     B: PUT status A head 1 retired=B -> ok e4
+     B: [retire A]
+     A: own id A is retired (head 1)
+     A: [list own (retired)]
+     B: PUT status B head 0 retired=None -> ok e5
+     B: [refresh status]
+     A: [read own status (retired)]
+     A: own id A is retired (head 1)
+     A: [list own (retired)]
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e5
+     B: [record]
+     B: own-remote check passed
+     A: NEW IDENTITY A -> A1 (rejoin (end)); renumbered []; vv[A]=1
+     A: [read own status]
+     A: [list own]
+     A: PUT status A1 head 0 retired=None -> ok e6
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e6
+     A: [record]
+     A: own-remote check passed
+     B: restore done
+   violations: none
+   new identities: 1
+
+== scenario: crash between announcement and recording, segment lost meanwhile
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e2
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+   ('commit', 0)
+     A: commit (A,1)=x1
+   ('cut', 0)
+     A: cut_seq=1 (FULL)
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('lose_seg', 0)
+     bucket lost A/001-001-0235
+     A: PUT status A head 1 retired=None -> ok e3
+     A: [announce]
+   ('crash', 0)
+     A: [read own status]
+     A: [list own]
+     !! head-lowered: A lowered A's head 1 -> 0
+     A: PUT status A head 0 retired=None -> ok e4
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e4
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e5
+     A: [announce]
+     A: record uploaded_seq=1 etag=e5
+     A: [record]
+     B: PUT status B head 0 retired=None -> ok e6
+     B: [refresh status]
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e5
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e6
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+   violations: {'head-lowered': "A lowered A's head 1 -> 0"}
+   new identities: 0
+
+== scenario: retirement race, retirer's write wins (retiring line 30)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e2
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+   ('commit', 0)
+     A: commit (A,1)=x1
+   ('cut', 0)
+     A: cut_seq=1 (FULL)
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('retire_other', 1, 0)
+     B: [read status A to retire]
+     B: PUT status A head 0 retired=B -> ok e3
+     B: [retire A]
+     A: PUT status A head 1 retired=None -> 412
+     A: [announce]
+     A: [read own status after 412]
+     A: own id A is retired (head 0)
+     A: [list own (retired)]
+     A: [read own status (retired)]
+     A: own id A is retired (head 0)
+     A: [list own (retired)]
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+     A: NEW IDENTITY A -> A1 (rejoin (end)); renumbered [1]; vv[A]=0
+     A: cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A1 head 0 retired=None -> ok e4
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e4
+     A: [record]
+     A: own-remote check passed
+     A: PUT A1/001-001-42e9 ['x1']
+     A: [upload]
+     A: PUT status A1 head 1 retired=None -> ok e5
+     A: [announce]
+     A: record uploaded_seq=1 etag=e5
+     A: [record]
+     B: PUT status B head 0 retired=None -> ok e6
+     B: [refresh status]
+     B: restore done
+   violations: none
+   new identities: 1
+
+== scenario: lost response, then retired by another (OPEN retired-head-mismatch)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e2
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+   ('commit', 0)
+     A: commit (A,1)=x1
+   ('cut', 0)
+     A: cut_seq=1 (FULL)
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('lose_resp', 0)
+     A: PUT status A head 1 retired=None -> ok e3
+     A: response lost
+     A: [announce]
+   ('retire_other', 1, 0)
+     B: [read status A to retire]
+     B: PUT status A head 1 retired=B -> ok e4
+     B: [retire A]
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> 412
+     A: [announce]
+     A: [read own status after 412]
+     A: own id A is retired (head 1)
+     A: [list own (retired)]
+   ('rejoin', 0)
+     !! renumbered-announced: A renumbers (A,1)=x1, already announced/applied (rejoin)
+     A: NEW IDENTITY A -> A1 (rejoin); renumbered [1]; vv[A]=0
+     A: [read own status]
+     A: [list own]
+     A: PUT status A1 head 0 retired=None -> ok e5
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e5
+     A: [record]
+     A: own-remote check passed
+     A: PUT status A1 head 0 retired=None -> ok e6
+     A: [refresh status]
+     A: cut_seq=1 (FULL)
+     A: PUT A1/001-001-42e9 ['x1']
+     A: [upload]
+     A: PUT status A1 head 1 retired=None -> ok e7
+     A: [announce]
+     A: record uploaded_seq=1 etag=e7
+     A: [record]
+     B: PUT status B head 0 retired=None -> ok e8
+     B: [refresh status]
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e7
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e8
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+   violations: {'renumbered-announced': 'A renumbers (A,1)=x1, already announced/applied (rejoin)'}
+   new identities: 1
+   note: x1 applied under [('A', 1), ('A1', 1)] by A
+   note: x1 applied under [('A', 1), ('A1', 1)] by B
+
+== scenario: backup restored on a new phone after the original announced
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e2
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+   ('commit', 0)
+     A: commit (A,1)=x1
+   ('snapdb', 0)
+   ('cut', 0)
+     A: cut_seq=1 (FULL)
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e3
+     A: [announce]
+     A: record uploaded_seq=1 etag=e3
+     A: [record]
+   ('revive', 0, 'replace', True)
+     revived A' from A (replace, marker catches)
+     !! renumbered-announced: A' renumbers (A,1)=x1, already announced/applied (copy marker mismatch)
+     A': NEW IDENTITY A -> A1 (copy marker mismatch); renumbered [1]; vv[A]=0
+     A': [marker]
+     A': [read own status]
+     A': [list own]
+     A': PUT status A1 head 0 retired=None -> ok e4
+     A': [write own status]
+     A': record uploaded_seq=0 etag=e4
+     A': [record]
+     A': own-remote check passed
+     A': PUT status A1 head 0 retired=None -> ok e5
+     A': [refresh status]
+     A': cut_seq=1 (FULL)
+     B: PUT status B head 0 retired=None -> ok e6
+     B: [refresh status]
+     A': PUT A1/001-001-42e9 ['x1']
+     A': [upload]
+     A': PUT status A1 head 1 retired=None -> ok e7
+     A': [announce]
+     A': record uploaded_seq=1 etag=e7
+     A': [record]
+     B: PUT status B head 0 retired=None -> ok e8
+     B: [refresh status]
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e8
+     B: [record]
+     B: own-remote check passed
+     A': [read own status]
+     A': [list own]
+     A': record uploaded_seq=1 etag=e7
+     A': [record]
+     A': own-remote check passed
+     B: restore done
+   violations: {'renumbered-announced': "A' renumbers (A,1)=x1, already announced/applied (copy marker mismatch)"}
+   new identities: 1
+   note: x1 applied under [('A', 1), ('A1', 1)] by A'
+   note: x1 applied under [('A', 1), ('A1', 1)] by B
+
+== scenario: VM clone (marker misses), both upload a different seq 2
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e2
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+   ('commit', 0)
+     A: commit (A,1)=x1
+   ('cut', 0)
+     A: cut_seq=1 (FULL)
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e3
+     A: [announce]
+     A: record uploaded_seq=1 etag=e3
+     A: [record]
+   ('snapdb', 0)
+   ('revive', 0, 'clone', False)
+     revived A' from A (clone, marker misses)
+   ('commit', 0)
+     A: commit (A,2)=x2
+   ('commit', 2)
+     A': commit (A,2)=x3
+   ('cut', 0)
+     A: cut_seq=2 (FULL)
+   ('cut', 2)
+     A': cut_seq=2 (FULL)
+     A': [read own status]
+     A': [list own]
+     A': PUT status A head 1 retired=None -> ok e4
+     A': [write own status]
+     A': record uploaded_seq=1 etag=e4
+     A': [record]
+     A: PUT A/002-002-0c1d ['x2']
+     A: [upload]
+     A': own-remote check passed
+     A': PUT A/002-002-223f ['x3']
+     A': [upload]
+     A: PUT status A head 2 retired=None -> 412
+     A: [announce]
+     A: [read own status after 412]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e4
+     A: [record]
+     A: PUT A/002-002-0c1d ['x2']
+     A: [upload]
+     !! announced-conflict: segments of A hold x2 and x3 at seq 2 (head 2)
+     A: PUT status A head 2 retired=None -> ok e5
+     A: [announce]
+     A: record uploaded_seq=2 etag=e5
+     A: [record]
+     !! reader-conflict: B meets two ops at (A,2): x2 and x3
+     B: PUT status B head 0 retired=None -> ok e6
+     B: [refresh status]
+     A': PUT status A head 2 retired=None -> 412
+     A': [announce]
+     A': [read own status after 412]
+     A': [list own]
+     A': NEW IDENTITY A -> A1 (own-remote check (refused)); renumbered [2]; vv[A]=1
+     A': [new identity]
+     A': PUT status A1 head 0 retired=None -> ok e7
+     A': [refresh status]
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=2 etag=e5
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e6
+     B: [record]
+     B: own-remote check passed
+     A': [read own status]
+     A': [list own]
+     A': record uploaded_seq=0 etag=e7
+     A': [record]
+     A': own-remote check passed
+     A': PUT A1/001-001-468b ['x3']
+     A': [upload]
+     A': PUT status A1 head 1 retired=None -> ok e8
+     A': [announce]
+     A': record uploaded_seq=1 etag=e8
+     A': [record]
+     A: PUT status A head 2 retired=None -> ok e9
+     A: [refresh status]
+     B: PUT status B head 0 retired=None -> ok e10
+     B: [refresh status]
+     B: restore refused at (A,2)
+   violations: {'announced-conflict': 'segments of A hold x2 and x3 at seq 2 (head 2)', 'reader-conflict': 'B meets two ops at (A,2): x2 and x3'}
+   new identities: 1
+
+######## Marker-missed copies that both upload seq 2 (discovery-and-upload.md:128, copies-and-device-identity.md:16)
+   {'winner': 'A', 'winner op': 'x2', 'segments at A/2': ["A/002-002-0c1d['x2']", "A/002-002-223f['x3']"], 'B applied (A,2)': 'x2', 'violations': ['announced-conflict', 'reader-conflict']}
+   {'winner': "A'", 'winner op': 'x3', 'segments at A/2': ["A/002-002-0c1d['x2']", "A/002-002-223f['x3']"], 'B applied (A,2)': 'x2', 'violations': ['announced-conflict', 'lost', 'not-converged', 'reader-conflict', 'renumbered-announced']}
+
+######## Refused write with head == uploaded_seq and lost segments (OPEN lost-operations-trigger)
+   variant <=: {'joiner before': 0, "joiner after B's next status write, no restart": 2, 'B new ids': 0}
+   variant <: {'joiner before': 0, "joiner after B's next status write, no restart": 0, 'B new ids': 0}
+
+######## Crash-only campaign (commits, cuts, crashes, lost responses, power loss; no copies, no bucket loss)  cfg={}
+   random runs: 9717
+   no violation found
+
+######## Full campaign, text as written  cfg={'lost_trigger': '<=', 'renumber_from': 'uploaded_seq'}
+   random runs: 14789
+
+== announced-conflict: segments of A hold x1 and x2 at seq 1 (head 1)
+   minimal events (11 after shrinking 24): [('snapdb', 0), ('retire_other', 0, 0), ('revive', 1, 'clone', False), ('commit', 3), ('commit', 2)] + 6 engine steps
+     B: [read own status]
+   ('snapdb', 0)
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e1
+     B: [write own status]
+   ('retire_other', 0, 0)
+   ('revive', 1, 'clone', False)
+     revived A' from A (clone, marker misses)
+     A': [read own status]
+     A': [list own]
+   ('commit', 3)
+     A: commit (A,1)=x1
+   ('commit', 2)
+     A': commit (A,1)=x2
+     A': PUT status A head 0 retired=None -> ok e2
+     A': [write own status]
+     A: cut_seq=1 (FULL)
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [read status B to retire]
+     A: PUT status B head 0 retired=A -> ok e3
+     A: [retire B]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e2
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e4
+     A: [announce]
+     A: record uploaded_seq=1 etag=e4
+     A: [record]
+     B: record uploaded_seq=0 etag=e1
+     B: [record]
+     B: own-remote check passed
+     B: own id B is retired (head 0)
+     B: [list own (retired)]
+     A': record uploaded_seq=0 etag=e2
+     A': [record]
+     A': own-remote check passed
+     !! announced-conflict: segments of A hold x1 and x2 at seq 1 (head 1)
+     A': PUT A/001-001-a92c ['x2']
+     A': [upload]
+     A': PUT status A head 1 retired=None -> 412
+     A': [announce]
+     A': [read own status after 412]
+     A': [list own]
+     A': NEW IDENTITY A -> A1 (own-remote check (refused)); renumbered [1]; vv[A]=0
+     A': [new identity]
+     !! reader-conflict: A' meets two ops at (A,1): x1 and x2
+     A': PUT status A1 head 0 retired=None -> ok e5
+     A': [refresh status]
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e4
+     A: [record]
+     A: own-remote check passed
+     B: [read own status (retired)]
+     B: own id B is retired (head 0)
+     B: [list own (retired)]
+     A': [read own status]
+     A': [list own]
+     A': record uploaded_seq=0 etag=e5
+     A': [record]
+     A': own-remote check passed
+     A': PUT A1/001-001-9f55 ['x2']
+     A': [upload]
+     A': PUT status A1 head 1 retired=None -> ok e6
+     A': [announce]
+     A': record uploaded_seq=1 etag=e6
+     A': [record]
+     A: PUT status A head 1 retired=None -> ok e7
+     A: [refresh status]
+     B: NEW IDENTITY B -> B2 (rejoin (end)); renumbered []; vv[B]=0
+     B: [read own status]
+     B: [list own]
+     B: PUT status B2 head 0 retired=None -> ok e8
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e8
+     B: [record]
+     B: own-remote check passed
+     B: PUT status B2 head 0 retired=None -> ok e9
+     B: [refresh status]
+     B: restore refused at (A,1)
+
+== head-lowered: A lowered A's head 1 -> 0
+   minimal events (10 after shrinking 18): [('commit', 4), ('cut', 2), ('crash', 0), ('lose_seg', 2)] + 6 engine steps
+     A: [read own status]
+   ('commit', 4)
+     A: commit (A,1)=x1
+     A: [list own]
+   ('cut', 2)
+     A: cut_seq=1 (FULL)
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+   ('crash', 0)
+   ('lose_seg', 2)
+     bucket lost A/001-001-0235
+     A: [read own status]
+     A: [list own]
+     !! head-lowered: A lowered A's head 1 -> 0
+     A: PUT status A head 0 retired=None -> ok e3
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e3
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e4
+     A: [announce]
+     A: record uploaded_seq=1 etag=e4
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e5
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e5
+     B: [record]
+     B: own-remote check passed
+     B: PUT status B head 0 retired=None -> ok e6
+     B: [refresh status]
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e4
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e6
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+
+== lost: x1 at ('A', 1) is held by A but no reader can get it (status head 1, retired A1)
+   minimal events (8 after shrinking 19): [('commit', 2), ('cut', 2), ('lose_seg', 3)] + 5 engine steps
+     A: [read own status]
+     A: [list own]
+   ('commit', 2)
+     A: commit (A,1)=x1
+   ('cut', 2)
+     A: cut_seq=1 (FULL)
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('lose_seg', 3)
+     bucket lost A/001-001-0235
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     A: [read own status]
+     A: [list own]
+     A: NEW IDENTITY A -> A1 (lost own ops [1]); renumbered []; vv[A]=1
+     A: [new identity]
+     A: [retry check]
+     A: [read status A to retire]
+     A: PUT status A head 1 retired=A1 -> ok e4
+     A: [retire A]
+     A: [read own status]
+     A: [list own]
+     A: PUT status A1 head 0 retired=None -> ok e5
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e5
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+     !! not-converged: ('A', 1): A=x1, B=None, J=None
+     !! lost: x1 at ('A', 1) is held by A but no reader can get it (status head 1, retired A1)
+
+== not-converged: ('A', 1): A=x1, B=None, J=None
+   minimal events (8 after shrinking 19): [('commit', 2), ('cut', 2), ('lose_seg', 3)] + 5 engine steps
+     A: [read own status]
+     A: [list own]
+   ('commit', 2)
+     A: commit (A,1)=x1
+   ('cut', 2)
+     A: cut_seq=1 (FULL)
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('lose_seg', 3)
+     bucket lost A/001-001-0235
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     A: [read own status]
+     A: [list own]
+     A: NEW IDENTITY A -> A1 (lost own ops [1]); renumbered []; vv[A]=1
+     A: [new identity]
+     A: [retry check]
+     A: [read status A to retire]
+     A: PUT status A head 1 retired=A1 -> ok e4
+     A: [retire A]
+     A: [read own status]
+     A: [list own]
+     A: PUT status A1 head 0 retired=None -> ok e5
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e5
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+     !! not-converged: ('A', 1): A=x1, B=None, J=None
+     !! lost: x1 at ('A', 1) is held by A but no reader can get it (status head 1, retired A1)
+
+== reader-conflict: A' meets two ops at (A,1): x1 and x2
+   minimal events (11 after shrinking 24): [('snapdb', 0), ('retire_other', 0, 0), ('revive', 1, 'clone', False), ('commit', 3), ('commit', 2)] + 6 engine steps
+     B: [read own status]
+   ('snapdb', 0)
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e1
+     B: [write own status]
+   ('retire_other', 0, 0)
+   ('revive', 1, 'clone', False)
+     revived A' from A (clone, marker misses)
+     A': [read own status]
+     A': [list own]
+   ('commit', 3)
+     A: commit (A,1)=x1
+   ('commit', 2)
+     A': commit (A,1)=x2
+     A': PUT status A head 0 retired=None -> ok e2
+     A': [write own status]
+     A: cut_seq=1 (FULL)
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [read status B to retire]
+     A: PUT status B head 0 retired=A -> ok e3
+     A: [retire B]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e2
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e4
+     A: [announce]
+     A: record uploaded_seq=1 etag=e4
+     A: [record]
+     B: record uploaded_seq=0 etag=e1
+     B: [record]
+     B: own-remote check passed
+     B: own id B is retired (head 0)
+     B: [list own (retired)]
+     A': record uploaded_seq=0 etag=e2
+     A': [record]
+     A': own-remote check passed
+     !! announced-conflict: segments of A hold x1 and x2 at seq 1 (head 1)
+     A': PUT A/001-001-a92c ['x2']
+     A': [upload]
+     A': PUT status A head 1 retired=None -> 412
+     A': [announce]
+     A': [read own status after 412]
+     A': [list own]
+     A': NEW IDENTITY A -> A1 (own-remote check (refused)); renumbered [1]; vv[A]=0
+     A': [new identity]
+     !! reader-conflict: A' meets two ops at (A,1): x1 and x2
+     A': PUT status A1 head 0 retired=None -> ok e5
+     A': [refresh status]
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e4
+     A: [record]
+     A: own-remote check passed
+     B: [read own status (retired)]
+     B: own id B is retired (head 0)
+     B: [list own (retired)]
+     A': [read own status]
+     A': [list own]
+     A': record uploaded_seq=0 etag=e5
+     A': [record]
+     A': own-remote check passed
+     A': PUT A1/001-001-9f55 ['x2']
+     A': [upload]
+     A': PUT status A1 head 1 retired=None -> ok e6
+     A': [announce]
+     A': record uploaded_seq=1 etag=e6
+     A': [record]
+     A: PUT status A head 1 retired=None -> ok e7
+     A: [refresh status]
+     B: NEW IDENTITY B -> B2 (rejoin (end)); renumbered []; vv[B]=0
+     B: [read own status]
+     B: [list own]
+     B: PUT status B2 head 0 retired=None -> ok e8
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e8
+     B: [record]
+     B: own-remote check passed
+     B: PUT status B2 head 0 retired=None -> ok e9
+     B: [refresh status]
+     B: restore refused at (A,1)
+
+== renumbered-announced: B' renumbers (B,1)=x1, already announced/applied (copy marker mismatch)
+   minimal events (3 after shrinking 15): [('commit', 3), ('snapdb', 5), ('revive', 3, 'clone', True)] + 0 engine steps
+   ('commit', 3)
+     B: commit (B,1)=x1
+   ('snapdb', 5)
+   ('revive', 3, 'clone', True)
+     revived B' from B (clone, marker catches)
+     B: cut_seq=1 (FULL)
+     B': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e2
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+     B: PUT B/001-001-a042 ['x1']
+     B: [upload]
+     B: PUT status B head 1 retired=None -> ok e3
+     B: [announce]
+     B: record uploaded_seq=1 etag=e3
+     B: [record]
+     !! renumbered-announced: B' renumbers (B,1)=x1, already announced/applied (copy marker mismatch)
+     B': NEW IDENTITY B -> B1 (copy marker mismatch); renumbered [1]; vv[B]=0
+     B': [marker]
+     B': [read own status]
+     B': [list own]
+     B': PUT status B1 head 0 retired=None -> ok e4
+     B': [write own status]
+     B': record uploaded_seq=0 etag=e4
+     B': [record]
+     B': own-remote check passed
+     B': PUT status B1 head 0 retired=None -> ok e5
+     B': [refresh status]
+     A: PUT status A head 0 retired=None -> ok e6
+     A: [refresh status]
+     B': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e6
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=1 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B': [read own status]
+     B': [list own]
+     B': record uploaded_seq=0 etag=e5
+     B': [record]
+     B': own-remote check passed
+     B': PUT B1/001-001-2f48 ['x1']
+     B': [upload]
+     B': PUT status B1 head 1 retired=None -> ok e7
+     B': [announce]
+     B': record uploaded_seq=1 etag=e7
+     B': [record]
+     A: PUT status A head 0 retired=None -> ok e8
+     A: [refresh status]
+     B: PUT status B head 1 retired=None -> ok e9
+     B: [refresh status]
+     B: restore done
+     B': restore done
+
+== stuck-gap-owner: A waits at (B,1) under head 1; live B holds it
+   minimal events (12 after shrinking 51): [('commit', 1), ('cut', 5), ('commit', 5), ('lose_resp', 1), ('lose_seg', 5), ('retire_other', 4, 3)] + 6 engine steps
+   ('commit', 1)
+     B: commit (B,1)=x1
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e1
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e1
+     B: [record]
+   ('cut', 5)
+     B: cut_seq=1 (FULL)
+     B: own-remote check passed
+     B: PUT B/001-001-a042 ['x1']
+     B: [upload]
+   ('commit', 5)
+     B: commit (B,2)=x2
+   ('lose_resp', 1)
+   ('lose_seg', 5)
+     bucket lost B/001-001-a042
+     B: PUT status B head 1 retired=None -> ok e2
+     B: response lost
+     B: [announce]
+   ('retire_other', 4, 3)
+     B: cut_seq=2 (FULL)
+     A: [read own status]
+     A: [read status B to retire]
+     A: PUT status B head 1 retired=A -> ok e3
+     A: [retire B]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e4
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e4
+     A: [record]
+     A: own-remote check passed
+     B: PUT B/002-001-fd4a ['x1', 'x2']
+     B: [upload]
+     B: PUT status B head 2 retired=None -> 412
+     B: [announce]
+     B: [read own status after 412]
+     B: own id B is retired (head 1)
+     B: [list own (retired)]
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e4
+     A: [record]
+     A: own-remote check passed
+     B: [read own status (retired)]
+     B: own id B is retired (head 1)
+     B: [list own (retired)]
+     !! stuck-gap-owner: A waits at (B,1) under head 1; live B holds it
+     !! renumbered-announced: B renumbers (B,1)=x1, already announced/applied (rejoin (end))
+     B: NEW IDENTITY B -> B1 (rejoin (end)); renumbered [1, 2]; vv[B]=0
+     B: cut_seq=2 (FULL)
+     B: [read own status]
+     B: [list own]
+     B: PUT status B1 head 0 retired=None -> ok e5
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e5
+     B: [record]
+     B: own-remote check passed
+     B: PUT B1/002-001-8695 ['x1', 'x2']
+     B: [upload]
+     B: PUT status B1 head 2 retired=None -> ok e6
+     B: [announce]
+     B: record uploaded_seq=2 etag=e6
+     B: [record]
+     A: PUT status A head 0 retired=None -> ok e7
+     A: [refresh status]
+     B: restore done
+
+== unspecified: B': own segment differs below uploaded_seq at 1
+   minimal events (8 after shrinking 38): [('snapdb', 5), ('revive', 5, 'replace', False), ('revive', 5, 'replace', False), ('commit', 1), ('commit', 2)] + 3 engine steps
+   ('snapdb', 5)
+   ('revive', 5, 'replace', False)
+     revived B' from B (replace, marker misses)
+   ('revive', 5, 'replace', False)
+     revived B'2 from B (replace, marker misses)
+     B'2: [read own status]
+   ('commit', 1)
+     B': commit (B,1)=x1
+     B'2: [list own]
+     B'2: PUT status B head 0 retired=None -> ok e1
+     B'2: [write own status]
+   ('commit', 2)
+     B'2: commit (B,1)=x2
+     B': cut_seq=1 (FULL)
+     B'2: cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e2
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e2
+     A: [record]
+     A: own-remote check passed
+     B': [read own status]
+     B': [list own]
+     B': PUT status B head 0 retired=None -> ok e3
+     B': [write own status]
+     B': record uploaded_seq=0 etag=e3
+     B': [record]
+     B': own-remote check passed
+     B': PUT B/001-001-a042 ['x1']
+     B': [upload]
+     B': PUT status B head 1 retired=None -> ok e4
+     B': [announce]
+     B': record uploaded_seq=1 etag=e4
+     B': [record]
+     B'2: record uploaded_seq=0 etag=e1
+     B'2: [record]
+     B'2: own-remote check passed
+     !! announced-conflict: segments of B hold x1 and x2 at seq 1 (head 1)
+     B'2: PUT B/001-001-c8e0 ['x2']
+     B'2: [upload]
+     B'2: PUT status B head 1 retired=None -> 412
+     B'2: [announce]
+     B'2: [read own status after 412]
+     B'2: [list own]
+     B'2: NEW IDENTITY B -> B1 (own-remote check (refused)); renumbered [1]; vv[B]=0
+     B'2: [new identity]
+     !! reader-conflict: B'2 meets two ops at (B,1): x1 and x2
+     B'2: PUT status B1 head 0 retired=None -> ok e5
+     B'2: [refresh status]
+     A: PUT status A head 0 retired=None -> ok e6
+     A: [refresh status]
+     B'2: cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e6
+     A: [record]
+     A: own-remote check passed
+     B': [read own status]
+     B': [list own]
+     !! unspecified: B': own segment differs below uploaded_seq at 1
+     B': NEW IDENTITY B -> B2 (own-remote check (start)); renumbered []; vv[B]=1
+     B': [new identity]
+     B': [retry check]
+     B': [read own status]
+     B': [list own]
+     B': PUT status B2 head 0 retired=None -> ok e7
+     B': [write own status]
+     B': record uploaded_seq=0 etag=e7
+     B': [record]
+     B': own-remote check passed
+     B'2: [read own status]
+     B'2: [list own]
+     B'2: record uploaded_seq=0 etag=e5
+     B'2: [record]
+     B'2: own-remote check passed
+     B'2: PUT B1/001-001-d45e ['x2']
+     B'2: [upload]
+     B'2: PUT status B1 head 1 retired=None -> ok e8
+     B'2: [announce]
+     B'2: record uploaded_seq=1 etag=e8
+     B'2: [record]
+     A: PUT status A head 0 retired=None -> ok e9
+     A: [refresh status]
+     B': PUT status B2 head 0 retired=None -> ok e10
+     B': [refresh status]
+     B': restore refused at (B,1)
+     B'2: restore refused at (B,1)
+
+######## Full campaign, lost-operations-trigger '<' only  cfg={'lost_trigger': '<', 'renumber_from': 'uploaded_seq'}
+   random runs: 8073
+
+== announced-conflict: segments of A hold x1 and x2 at seq 1 (head 1)
+   minimal events (7 after shrinking 26): [('snapdb', 0), ('revive', 1, 'clone', False), ('commit', 3), ('commit', 2)] + 3 engine steps
+   ('snapdb', 0)
+   ('revive', 1, 'clone', False)
+     revived A' from A (clone, marker misses)
+   ('commit', 3)
+     A: commit (A,1)=x1
+   ('commit', 2)
+     A': commit (A,1)=x2
+     A': [read own status]
+     A': [list own]
+     A': PUT status A head 0 retired=None -> ok e1
+     A': [write own status]
+     A: cut_seq=1 (FULL)
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: PUT status B head 0 retired=None -> ok e4
+     B: [refresh status]
+     A': record uploaded_seq=0 etag=e1
+     A': [record]
+     A': own-remote check passed
+     !! announced-conflict: segments of A hold x1 and x2 at seq 1 (head 1)
+     A': PUT A/001-001-a92c ['x2']
+     A': [upload]
+     A': PUT status A head 1 retired=None -> 412
+     A': [announce]
+     A': [read own status after 412]
+     A': [list own]
+     A': NEW IDENTITY A -> A1 (own-remote check (refused)); renumbered [1]; vv[A]=0
+     A': [new identity]
+     !! reader-conflict: A' meets two ops at (A,1): x1 and x2
+     A': PUT status A1 head 0 retired=None -> ok e5
+     A': [refresh status]
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e4
+     B: [record]
+     B: own-remote check passed
+     A': [read own status]
+     A': [list own]
+     A': record uploaded_seq=0 etag=e5
+     A': [record]
+     A': own-remote check passed
+     A': PUT A1/001-001-9f55 ['x2']
+     A': [upload]
+     A': PUT status A1 head 1 retired=None -> ok e6
+     A': [announce]
+     A': record uploaded_seq=1 etag=e6
+     A': [record]
+     A: PUT status A head 1 retired=None -> ok e7
+     A: [refresh status]
+     B: PUT status B head 0 retired=None -> ok e8
+     B: [refresh status]
+     B: restore refused at (A,1)
+
+== head-lowered: B lowered B's head 1 -> 0
+   minimal events (10 after shrinking 22): [('commit', 5), ('cut', 3), ('lose_seg', 2), ('power', 1, 2)] + 6 engine steps
+     B: [read own status]
+     B: [list own]
+   ('commit', 5)
+     B: commit (B,1)=x1
+   ('cut', 3)
+     B: cut_seq=1 (FULL)
+     B: PUT status B head 0 retired=None -> ok e1
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e1
+     B: [record]
+     B: own-remote check passed
+     B: PUT B/001-001-a042 ['x1']
+     B: [upload]
+   ('lose_seg', 2)
+     bucket lost B/001-001-a042
+     B: PUT status B head 1 retired=None -> ok e2
+     B: [announce]
+   ('power', 1, 2)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e3
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e3
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     !! head-lowered: B lowered B's head 1 -> 0
+     B: PUT status B head 0 retired=None -> ok e4
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e4
+     B: [record]
+     B: own-remote check passed
+     B: PUT B/001-001-a042 ['x1']
+     B: [upload]
+     B: PUT status B head 1 retired=None -> ok e5
+     B: [announce]
+     B: record uploaded_seq=1 etag=e5
+     B: [record]
+     A: PUT status A head 0 retired=None -> ok e6
+     A: [refresh status]
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e6
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=1 etag=e5
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+
+== lost: x1 at ('A', 1) is held by A but no reader can get it (status head 1, retired A1)
+   minimal events (8 after shrinking 19): [('commit', 2), ('cut', 2), ('lose_seg', 3)] + 5 engine steps
+     A: [read own status]
+     A: [list own]
+   ('commit', 2)
+     A: commit (A,1)=x1
+   ('cut', 2)
+     A: cut_seq=1 (FULL)
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('lose_seg', 3)
+     bucket lost A/001-001-0235
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     A: [read own status]
+     A: [list own]
+     A: NEW IDENTITY A -> A1 (lost own ops [1]); renumbered []; vv[A]=1
+     A: [new identity]
+     A: [retry check]
+     A: [read status A to retire]
+     A: PUT status A head 1 retired=A1 -> ok e4
+     A: [retire A]
+     A: [read own status]
+     A: [list own]
+     A: PUT status A1 head 0 retired=None -> ok e5
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e5
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+     !! not-converged: ('A', 1): A=x1, B=None, J=None
+     !! lost: x1 at ('A', 1) is held by A but no reader can get it (status head 1, retired A1)
+
+== not-converged: ('A', 1): A=x1, B=None, J=None
+   minimal events (8 after shrinking 19): [('commit', 2), ('cut', 2), ('lose_seg', 3)] + 5 engine steps
+     A: [read own status]
+     A: [list own]
+   ('commit', 2)
+     A: commit (A,1)=x1
+   ('cut', 2)
+     A: cut_seq=1 (FULL)
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('lose_seg', 3)
+     bucket lost A/001-001-0235
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     A: [read own status]
+     A: [list own]
+     A: NEW IDENTITY A -> A1 (lost own ops [1]); renumbered []; vv[A]=1
+     A: [new identity]
+     A: [retry check]
+     A: [read status A to retire]
+     A: PUT status A head 1 retired=A1 -> ok e4
+     A: [retire A]
+     A: [read own status]
+     A: [list own]
+     A: PUT status A1 head 0 retired=None -> ok e5
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e5
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+     !! not-converged: ('A', 1): A=x1, B=None, J=None
+     !! lost: x1 at ('A', 1) is held by A but no reader can get it (status head 1, retired A1)
+
+== reader-conflict: A' meets two ops at (A,1): x1 and x2
+   minimal events (7 after shrinking 26): [('snapdb', 0), ('revive', 1, 'clone', False), ('commit', 3), ('commit', 2)] + 3 engine steps
+   ('snapdb', 0)
+   ('revive', 1, 'clone', False)
+     revived A' from A (clone, marker misses)
+   ('commit', 3)
+     A: commit (A,1)=x1
+   ('commit', 2)
+     A': commit (A,1)=x2
+     A': [read own status]
+     A': [list own]
+     A': PUT status A head 0 retired=None -> ok e1
+     A': [write own status]
+     A: cut_seq=1 (FULL)
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: PUT status B head 0 retired=None -> ok e4
+     B: [refresh status]
+     A': record uploaded_seq=0 etag=e1
+     A': [record]
+     A': own-remote check passed
+     !! announced-conflict: segments of A hold x1 and x2 at seq 1 (head 1)
+     A': PUT A/001-001-a92c ['x2']
+     A': [upload]
+     A': PUT status A head 1 retired=None -> 412
+     A': [announce]
+     A': [read own status after 412]
+     A': [list own]
+     A': NEW IDENTITY A -> A1 (own-remote check (refused)); renumbered [1]; vv[A]=0
+     A': [new identity]
+     !! reader-conflict: A' meets two ops at (A,1): x1 and x2
+     A': PUT status A1 head 0 retired=None -> ok e5
+     A': [refresh status]
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e4
+     B: [record]
+     B: own-remote check passed
+     A': [read own status]
+     A': [list own]
+     A': record uploaded_seq=0 etag=e5
+     A': [record]
+     A': own-remote check passed
+     A': PUT A1/001-001-9f55 ['x2']
+     A': [upload]
+     A': PUT status A1 head 1 retired=None -> ok e6
+     A': [announce]
+     A': record uploaded_seq=1 etag=e6
+     A': [record]
+     A: PUT status A head 1 retired=None -> ok e7
+     A: [refresh status]
+     B: PUT status B head 0 retired=None -> ok e8
+     B: [refresh status]
+     B: restore refused at (A,1)
+
+== renumbered-announced: B' renumbers (B,1)=x1, already announced/applied (copy marker mismatch)
+   minimal events (3 after shrinking 16): [('commit', 5), ('snapdb', 1), ('revive', 3, 'clone', True)] + 0 engine steps
+   ('commit', 5)
+     B: commit (B,1)=x1
+   ('snapdb', 1)
+   ('revive', 3, 'clone', True)
+     revived B' from B (clone, marker catches)
+     B: cut_seq=1 (FULL)
+     B': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e2
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+     B: PUT B/001-001-a042 ['x1']
+     B: [upload]
+     B: PUT status B head 1 retired=None -> ok e3
+     B: [announce]
+     B: record uploaded_seq=1 etag=e3
+     B: [record]
+     !! renumbered-announced: B' renumbers (B,1)=x1, already announced/applied (copy marker mismatch)
+     B': NEW IDENTITY B -> B1 (copy marker mismatch); renumbered [1]; vv[B]=0
+     B': [marker]
+     B': [read own status]
+     B': [list own]
+     B': PUT status B1 head 0 retired=None -> ok e4
+     B': [write own status]
+     B': record uploaded_seq=0 etag=e4
+     B': [record]
+     B': own-remote check passed
+     B': PUT status B1 head 0 retired=None -> ok e5
+     B': [refresh status]
+     A: PUT status A head 0 retired=None -> ok e6
+     A: [refresh status]
+     B': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e6
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=1 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B': [read own status]
+     B': [list own]
+     B': record uploaded_seq=0 etag=e5
+     B': [record]
+     B': own-remote check passed
+     B': PUT B1/001-001-2f48 ['x1']
+     B': [upload]
+     B': PUT status B1 head 1 retired=None -> ok e7
+     B': [announce]
+     B': record uploaded_seq=1 etag=e7
+     B': [record]
+     A: PUT status A head 0 retired=None -> ok e8
+     A: [refresh status]
+     B: PUT status B head 1 retired=None -> ok e9
+     B: [refresh status]
+     B: restore done
+     B': restore done
+
+== unspecified: B': own segment differs below uploaded_seq at 1
+   minimal events (8 after shrinking 38): [('snapdb', 5), ('revive', 5, 'replace', False), ('revive', 5, 'replace', False), ('commit', 1), ('commit', 2)] + 3 engine steps
+   ('snapdb', 5)
+   ('revive', 5, 'replace', False)
+     revived B' from B (replace, marker misses)
+   ('revive', 5, 'replace', False)
+     revived B'2 from B (replace, marker misses)
+     B'2: [read own status]
+   ('commit', 1)
+     B': commit (B,1)=x1
+     B'2: [list own]
+     B'2: PUT status B head 0 retired=None -> ok e1
+     B'2: [write own status]
+   ('commit', 2)
+     B'2: commit (B,1)=x2
+     B': cut_seq=1 (FULL)
+     B'2: cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e2
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e2
+     A: [record]
+     A: own-remote check passed
+     B': [read own status]
+     B': [list own]
+     B': PUT status B head 0 retired=None -> ok e3
+     B': [write own status]
+     B': record uploaded_seq=0 etag=e3
+     B': [record]
+     B': own-remote check passed
+     B': PUT B/001-001-a042 ['x1']
+     B': [upload]
+     B': PUT status B head 1 retired=None -> ok e4
+     B': [announce]
+     B': record uploaded_seq=1 etag=e4
+     B': [record]
+     B'2: record uploaded_seq=0 etag=e1
+     B'2: [record]
+     B'2: own-remote check passed
+     !! announced-conflict: segments of B hold x1 and x2 at seq 1 (head 1)
+     B'2: PUT B/001-001-c8e0 ['x2']
+     B'2: [upload]
+     B'2: PUT status B head 1 retired=None -> 412
+     B'2: [announce]
+     B'2: [read own status after 412]
+     B'2: [list own]
+     B'2: NEW IDENTITY B -> B1 (own-remote check (refused)); renumbered [1]; vv[B]=0
+     B'2: [new identity]
+     !! reader-conflict: B'2 meets two ops at (B,1): x1 and x2
+     B'2: PUT status B1 head 0 retired=None -> ok e5
+     B'2: [refresh status]
+     A: PUT status A head 0 retired=None -> ok e6
+     A: [refresh status]
+     B'2: cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e6
+     A: [record]
+     A: own-remote check passed
+     B': [read own status]
+     B': [list own]
+     !! unspecified: B': own segment differs below uploaded_seq at 1
+     B': NEW IDENTITY B -> B2 (own-remote check (start)); renumbered []; vv[B]=1
+     B': [new identity]
+     B': [retry check]
+     B': [read own status]
+     B': [list own]
+     B': PUT status B2 head 0 retired=None -> ok e7
+     B': [write own status]
+     B': record uploaded_seq=0 etag=e7
+     B': [record]
+     B': own-remote check passed
+     B'2: [read own status]
+     B'2: [list own]
+     B'2: record uploaded_seq=0 etag=e5
+     B'2: [record]
+     B'2: own-remote check passed
+     B'2: PUT B1/001-001-d45e ['x2']
+     B'2: [upload]
+     B'2: PUT status B1 head 1 retired=None -> ok e8
+     B'2: [announce]
+     B'2: record uploaded_seq=1 etag=e8
+     B'2: [record]
+     A: PUT status A head 0 retired=None -> ok e9
+     A: [refresh status]
+     B': PUT status B2 head 0 retired=None -> ok e10
+     B': [refresh status]
+     B': restore refused at (B,1)
+     B'2: restore refused at (B,1)
+
+######## Full campaign, renumber only above the remote's identical prefix (not in the spec)  cfg={'lost_trigger': '<=', 'renumber_from': 'confirmed'}
+   random runs: 7993
+
+== announced-conflict: segments of A hold x1 and x2 at seq 1 (head 1)
+   minimal events (7 after shrinking 26): [('snapdb', 0), ('revive', 1, 'clone', False), ('commit', 3), ('commit', 2)] + 3 engine steps
+   ('snapdb', 0)
+   ('revive', 1, 'clone', False)
+     revived A' from A (clone, marker misses)
+   ('commit', 3)
+     A: commit (A,1)=x1
+   ('commit', 2)
+     A': commit (A,1)=x2
+     A': [read own status]
+     A': [list own]
+     A': PUT status A head 0 retired=None -> ok e1
+     A': [write own status]
+     A: cut_seq=1 (FULL)
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: PUT status B head 0 retired=None -> ok e4
+     B: [refresh status]
+     A': record uploaded_seq=0 etag=e1
+     A': [record]
+     A': own-remote check passed
+     !! announced-conflict: segments of A hold x1 and x2 at seq 1 (head 1)
+     A': PUT A/001-001-a92c ['x2']
+     A': [upload]
+     A': PUT status A head 1 retired=None -> 412
+     A': [announce]
+     A': [read own status after 412]
+     A': [list own]
+     !! reader-conflict: (A,1) is x1 for some and x2 for A' (own)
+     A': NEW IDENTITY A -> A1 (own-remote check (refused)); renumbered []; vv[A]=1
+     A': [new identity]
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e4
+     B: [record]
+     B: own-remote check passed
+     A': [read own status]
+     A': [list own]
+     A': PUT status A1 head 0 retired=None -> ok e5
+     A': [write own status]
+     A': record uploaded_seq=0 etag=e5
+     A': [record]
+     A': own-remote check passed
+     B: restore refused at (A,1)
+     !! not-converged: ('A', 1): A=x1, A'=x2, B=x1, J=x1
+     !! lost: x2 at ('A', 1) is held by A' but no reader can get it (status head 1, retired None)
+
+== head-lowered: B lowered B's head 1 -> 0
+   minimal events (10 after shrinking 22): [('commit', 5), ('cut', 3), ('lose_seg', 2), ('power', 1, 2)] + 6 engine steps
+     B: [read own status]
+     B: [list own]
+   ('commit', 5)
+     B: commit (B,1)=x1
+   ('cut', 3)
+     B: cut_seq=1 (FULL)
+     B: PUT status B head 0 retired=None -> ok e1
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e1
+     B: [record]
+     B: own-remote check passed
+     B: PUT B/001-001-a042 ['x1']
+     B: [upload]
+   ('lose_seg', 2)
+     bucket lost B/001-001-a042
+     B: PUT status B head 1 retired=None -> ok e2
+     B: [announce]
+   ('power', 1, 2)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e3
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e3
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     !! head-lowered: B lowered B's head 1 -> 0
+     B: PUT status B head 0 retired=None -> ok e4
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e4
+     B: [record]
+     B: own-remote check passed
+     B: PUT B/001-001-a042 ['x1']
+     B: [upload]
+     B: PUT status B head 1 retired=None -> ok e5
+     B: [announce]
+     B: record uploaded_seq=1 etag=e5
+     B: [record]
+     A: PUT status A head 0 retired=None -> ok e6
+     A: [refresh status]
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e6
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=1 etag=e5
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+
+== lost: x1 at ('A', 1) is held by A but no reader can get it (status head 1, retired A1)
+   minimal events (8 after shrinking 19): [('commit', 2), ('cut', 2), ('lose_seg', 3)] + 5 engine steps
+     A: [read own status]
+     A: [list own]
+   ('commit', 2)
+     A: commit (A,1)=x1
+   ('cut', 2)
+     A: cut_seq=1 (FULL)
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('lose_seg', 3)
+     bucket lost A/001-001-0235
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     A: [read own status]
+     A: [list own]
+     A: NEW IDENTITY A -> A1 (lost own ops [1]); renumbered []; vv[A]=1
+     A: [new identity]
+     A: [retry check]
+     A: [read status A to retire]
+     A: PUT status A head 1 retired=A1 -> ok e4
+     A: [retire A]
+     A: [read own status]
+     A: [list own]
+     A: PUT status A1 head 0 retired=None -> ok e5
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e5
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+     !! not-converged: ('A', 1): A=x1, B=None, J=None
+     !! lost: x1 at ('A', 1) is held by A but no reader can get it (status head 1, retired A1)
+
+== not-converged: ('A', 1): A=x1, B=None, J=None
+   minimal events (8 after shrinking 19): [('commit', 2), ('cut', 2), ('lose_seg', 3)] + 5 engine steps
+     A: [read own status]
+     A: [list own]
+   ('commit', 2)
+     A: commit (A,1)=x1
+   ('cut', 2)
+     A: cut_seq=1 (FULL)
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+   ('lose_seg', 3)
+     bucket lost A/001-001-0235
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     A: [read own status]
+     A: [list own]
+     A: NEW IDENTITY A -> A1 (lost own ops [1]); renumbered []; vv[A]=1
+     A: [new identity]
+     A: [retry check]
+     A: [read status A to retire]
+     A: PUT status A head 1 retired=A1 -> ok e4
+     A: [retire A]
+     A: [read own status]
+     A: [list own]
+     A: PUT status A1 head 0 retired=None -> ok e5
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e5
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: restore done
+     !! not-converged: ('A', 1): A=x1, B=None, J=None
+     !! lost: x1 at ('A', 1) is held by A but no reader can get it (status head 1, retired A1)
+
+== reader-conflict: (A,1) is x1 for some and x2 for A' (own)
+   minimal events (7 after shrinking 26): [('snapdb', 0), ('revive', 1, 'clone', False), ('commit', 3), ('commit', 2)] + 3 engine steps
+   ('snapdb', 0)
+   ('revive', 1, 'clone', False)
+     revived A' from A (clone, marker misses)
+   ('commit', 3)
+     A: commit (A,1)=x1
+   ('commit', 2)
+     A': commit (A,1)=x2
+     A': [read own status]
+     A': [list own]
+     A': PUT status A head 0 retired=None -> ok e1
+     A': [write own status]
+     A: cut_seq=1 (FULL)
+     A': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     A: PUT A/001-001-0235 ['x1']
+     A: [upload]
+     A: PUT status A head 1 retired=None -> ok e2
+     A: [announce]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e3
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B: PUT status B head 0 retired=None -> ok e4
+     B: [refresh status]
+     A': record uploaded_seq=0 etag=e1
+     A': [record]
+     A': own-remote check passed
+     !! announced-conflict: segments of A hold x1 and x2 at seq 1 (head 1)
+     A': PUT A/001-001-a92c ['x2']
+     A': [upload]
+     A': PUT status A head 1 retired=None -> 412
+     A': [announce]
+     A': [read own status after 412]
+     A': [list own]
+     !! reader-conflict: (A,1) is x1 for some and x2 for A' (own)
+     A': NEW IDENTITY A -> A1 (own-remote check (refused)); renumbered []; vv[A]=1
+     A': [new identity]
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=1 etag=e2
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=0 etag=e4
+     B: [record]
+     B: own-remote check passed
+     A': [read own status]
+     A': [list own]
+     A': PUT status A1 head 0 retired=None -> ok e5
+     A': [write own status]
+     A': record uploaded_seq=0 etag=e5
+     A': [record]
+     A': own-remote check passed
+     B: restore refused at (A,1)
+     !! not-converged: ('A', 1): A=x1, A'=x2, B=x1, J=x1
+     !! lost: x2 at ('A', 1) is held by A' but no reader can get it (status head 1, retired None)
+
+== renumbered-announced: B' renumbers (B,1)=x1, already announced/applied (copy marker mismatch)
+   minimal events (3 after shrinking 16): [('commit', 5), ('snapdb', 1), ('revive', 3, 'clone', True)] + 0 engine steps
+   ('commit', 5)
+     B: commit (B,1)=x1
+   ('snapdb', 1)
+   ('revive', 3, 'clone', True)
+     revived B' from B (clone, marker catches)
+     B: cut_seq=1 (FULL)
+     B': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e1
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e1
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: PUT status B head 0 retired=None -> ok e2
+     B: [write own status]
+     B: record uploaded_seq=0 etag=e2
+     B: [record]
+     B: own-remote check passed
+     B: PUT B/001-001-a042 ['x1']
+     B: [upload]
+     B: PUT status B head 1 retired=None -> ok e3
+     B: [announce]
+     B: record uploaded_seq=1 etag=e3
+     B: [record]
+     !! renumbered-announced: B' renumbers (B,1)=x1, already announced/applied (copy marker mismatch)
+     B': NEW IDENTITY B -> B1 (copy marker mismatch); renumbered [1]; vv[B]=0
+     B': [marker]
+     B': [read own status]
+     B': [list own]
+     B': PUT status B1 head 0 retired=None -> ok e4
+     B': [write own status]
+     B': record uploaded_seq=0 etag=e4
+     B': [record]
+     B': own-remote check passed
+     B': PUT status B1 head 0 retired=None -> ok e5
+     B': [refresh status]
+     A: PUT status A head 0 retired=None -> ok e6
+     A: [refresh status]
+     B': cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e6
+     A: [record]
+     A: own-remote check passed
+     B: [read own status]
+     B: [list own]
+     B: record uploaded_seq=1 etag=e3
+     B: [record]
+     B: own-remote check passed
+     B': [read own status]
+     B': [list own]
+     B': record uploaded_seq=0 etag=e5
+     B': [record]
+     B': own-remote check passed
+     B': PUT B1/001-001-2f48 ['x1']
+     B': [upload]
+     B': PUT status B1 head 1 retired=None -> ok e7
+     B': [announce]
+     B': record uploaded_seq=1 etag=e7
+     B': [record]
+     A: PUT status A head 0 retired=None -> ok e8
+     A: [refresh status]
+     B: PUT status B head 1 retired=None -> ok e9
+     B: [refresh status]
+     B: restore done
+     B': restore done
+
+== unspecified: B': own segment differs below uploaded_seq at 1
+   minimal events (8 after shrinking 38): [('snapdb', 5), ('revive', 5, 'replace', False), ('revive', 5, 'replace', False), ('commit', 1), ('commit', 2)] + 3 engine steps
+   ('snapdb', 5)
+   ('revive', 5, 'replace', False)
+     revived B' from B (replace, marker misses)
+   ('revive', 5, 'replace', False)
+     revived B'2 from B (replace, marker misses)
+     B'2: [read own status]
+   ('commit', 1)
+     B': commit (B,1)=x1
+     B'2: [list own]
+     B'2: PUT status B head 0 retired=None -> ok e1
+     B'2: [write own status]
+   ('commit', 2)
+     B'2: commit (B,1)=x2
+     B': cut_seq=1 (FULL)
+     B'2: cut_seq=1 (FULL)
+     A: [read own status]
+     A: [list own]
+     A: PUT status A head 0 retired=None -> ok e2
+     A: [write own status]
+     A: record uploaded_seq=0 etag=e2
+     A: [record]
+     A: own-remote check passed
+     B': [read own status]
+     B': [list own]
+     B': PUT status B head 0 retired=None -> ok e3
+     B': [write own status]
+     B': record uploaded_seq=0 etag=e3
+     B': [record]
+     B': own-remote check passed
+     B': PUT B/001-001-a042 ['x1']
+     B': [upload]
+     B': PUT status B head 1 retired=None -> ok e4
+     B': [announce]
+     B': record uploaded_seq=1 etag=e4
+     B': [record]
+     B'2: record uploaded_seq=0 etag=e1
+     B'2: [record]
+     B'2: own-remote check passed
+     !! announced-conflict: segments of B hold x1 and x2 at seq 1 (head 1)
+     B'2: PUT B/001-001-c8e0 ['x2']
+     B'2: [upload]
+     B'2: PUT status B head 1 retired=None -> 412
+     B'2: [announce]
+     B'2: [read own status after 412]
+     B'2: [list own]
+     !! reader-conflict: (B,1) is x1 for some and x2 for B'2 (own)
+     B'2: NEW IDENTITY B -> B1 (own-remote check (refused)); renumbered []; vv[B]=1
+     B'2: [new identity]
+     B'2: PUT status B1 head 0 retired=None -> ok e5
+     B'2: [refresh status]
+     A: PUT status A head 0 retired=None -> ok e6
+     A: [refresh status]
+     A: [read own status]
+     A: [list own]
+     A: record uploaded_seq=0 etag=e6
+     A: [record]
+     A: own-remote check passed
+     B': [read own status]
+     B': [list own]
+     !! unspecified: B': own segment differs below uploaded_seq at 1
+     B': NEW IDENTITY B -> B2 (own-remote check (start)); renumbered []; vv[B]=1
+     B': [new identity]
+     B': [retry check]
+     B': [read own status]
+     B': [list own]
+     B': PUT status B2 head 0 retired=None -> ok e7
+     B': [write own status]
+     B': record uploaded_seq=0 etag=e7
+     B': [record]
+     B': own-remote check passed
+     B'2: [read own status]
+     B'2: [list own]
+     B'2: record uploaded_seq=0 etag=e5
+     B'2: [record]
+     B'2: own-remote check passed
+     B': restore refused at (B,1)
+     B'2: restore refused at (B,1)
+     !! not-converged: ('B', 1): A=x1, B'=x1, B'2=x2, J=x1
+     !! lost: x2 at ('B', 1) is held by B'2 but no reader can get it (status head 1, retired None)
+
+total time 140.9 s
