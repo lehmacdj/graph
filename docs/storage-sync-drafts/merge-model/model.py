@@ -37,6 +37,12 @@ Variants, each expected to break a property the text says it would:
   cap-advance      apply such a change at once, with the receive rule
                    capped at now + maxDrift
 
+A separate check applies operations a second time (idempotence-requirement):
+with every tombstone kept, applying an operation again changes nothing; once
+covered tombstones are pruned, applying an add again can bring back a fact
+that a removal killed. Version 1 never applies an operation twice, so the
+pruning rule is safe, but a rule that required idempotence would forbid it.
+
 Not modelled: segments, compaction, encryption, blobs, unknown kinds
 (deferred for an upgrade), renumbering beyond the one variant, mg and the
 other commands that rearrange facts. Node ids and hashes are small integers.
@@ -489,6 +495,44 @@ def run(seed, variant=None, steps=400):
     return viol
 
 
+def ops_of_run(seed):
+    captured = {}
+    old = Device.announce
+
+    def ann(self, b):
+        old(self, b)
+        captured.update(b)
+    Device.announce = ann
+    try:
+        run(seed)
+    finally:
+        Device.announce = old
+    return sorted(captured.values(), key=lambda o: (o['device'], o['seq']))
+
+
+def idempotence(runs):
+    kept = pruned = 0
+    for seed in range(runs):
+        ops = ops_of_run(seed)
+        r = random.Random(seed)
+        once, twice, after_prune = State(), State(), State()
+        for o in ops:
+            for s in (once, twice, after_prune):
+                s.apply(o)
+                s.vv[o['device']] = o['seq']
+        for o in r.sample(ops, min(20, len(ops))):
+            twice.apply(o)
+        vv = after_prune.vv
+        after_prune.tomb = {t for t in after_prune.tomb if t[1] > vv[t[0]]}
+        for o in r.sample(ops, min(20, len(ops))):
+            after_prune.apply(o)
+        kept += once.observable() != twice.observable()
+        live = lambda s: (s.edge, s.node, s.data)
+        pruned += live(once) != live(after_prune)
+    print(f'applying again {runs} runs; state changed with tombstones kept: '
+          f'{kept}; after pruning covered tombstones: {pruned}')
+
+
 def main():
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 300
     variants = [None, 'drop-times', 'skip-advance', 'cap-advance']
@@ -506,6 +550,7 @@ def main():
             print('  per spec run, on average: ' + ', '.join(
                 f'{k} {STATS[k] / r:.1f}' for k in sorted(STATS)
                 if k != 'runs'))
+    idempotence(runs)
 
 
 if __name__ == '__main__':

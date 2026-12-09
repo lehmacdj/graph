@@ -3,3 +3,4 @@ spec           300 runs; runs with violations: none
 drop-times     300 runs; runs with violations: converge: 300, function: 300
 skip-advance   300 runs; runs with violations: drift: 150, hlc-cause: 138
 cap-advance    300 runs; runs with violations: drift: 150, hlc-cause: 138
+applying again 300 runs; state changed with tombstones kept: 0; after pruning covered tombstones: 300
