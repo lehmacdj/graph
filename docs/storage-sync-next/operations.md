@@ -31,7 +31,7 @@ Decoding has two phases, so that a reader can read the permanent keys of any wel
 | 1 | device | bytes(16) |
 | 2 | seq, in `1 ..< 2^63` | uint |
 
-An operation in which these three cannot be read this way has **no identity**, and the segment that holds it is invalid (see Object storage). This includes bytes that fail phase 1, which have no identity either. An operation of another format version is not read beyond these three keys (see Unknown and invalid operations).
+An operation in which these three cannot be read this way has **no identity**, and the segment that holds it is invalid (see Object storage). This includes bytes that fail phase 1, which have no identity either. An operation of another format version is not applied or judged beyond these three keys (see Unknown and invalid operations). Only the same-operation rule reads further, in every version (see Forms of an operation). [OPEN: undecodable-operations]
 
 In a version-1 operation, every known field must have the type and meet the conditions stated below, and every field that is not optional must be present. Otherwise the operation is invalid. An action kind must be a uint below 2^63, of any action, known or not. A value under an unknown key may have any type. A map key that is not an unsigned integer, in the operation or in an action, is a key the reader does not know.
 

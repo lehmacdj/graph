@@ -31,7 +31,7 @@ A compactor may write the merged segment of a level-`k` block of device `D` only
 
 A compactor may build a block of any level straight from smaller segments, without building the levels between.
 
-For each seq, the merged segment holds the most reduced form among the inputs that hold it. A compactor that keeps the full log uses its own `op` row instead when that row is more reduced than every input. Apart from that, operations are copied byte for byte. Building from the local log would save no fetches, because deleting an input requires it to have been opened.
+For each seq, the merged segment holds the most reduced form of the inputs that hold it, action by action, which may be none of them. A compactor that keeps the full log includes its own `op` row in that form. Apart from that, operations are copied byte for byte. Building from the local log would save no fetches, because deleting an input requires it to have been opened.
 
 **Keys.** A compactor needs the key of every input, and finds it as any reader does (see Encryption). [OPEN: compaction-design-base]
 

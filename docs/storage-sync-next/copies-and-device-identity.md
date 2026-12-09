@@ -27,12 +27,12 @@ It takes one in a single transaction with `maintenance = 'new-identity'`:
 
 1. **Generate** a fresh device id, and record the current copy marker.
 2. **Renumber**, in a synced graph, the own operations in `op` above `uploaded_seq`, which this copy hasn't announced. Number them by position, in seq order, as seq 1, 2, … under the new id. Their old seqs need not be contiguous or start at `uploaded_seq + 1`.
-   - Rewrite every reference to a tag or a data version that one of these operations created, and no other reference. Other tags of the old id belong to operations that other devices may have. References occur in the renumbered operations' own encodings (removal lists and replaces lists) and in `edge`, `node`, `data` and `tombstone`.
+   - Rewrite every reference to a tag or a data version that one of these operations created, and no other reference. Other tags of the old id belong to operations that other devices may have. References occur in the renumbered operations' own encodings (removal lists and replaces lists) and in `edge`, `node`, `data` and `tombstone`. Sort each rewritten list again, since a list of tags must be ascending by device bytes and the new id may sort elsewhere than the old one; an unsorted list would make the operation invalid.
    - Keep the timestamps. Re-encoding is allowed here, since no other device has seen these bytes.
    - Re-encode an operation larger than the item cap one item at a time, through the decoding window (see Operations: Decoding).
-   - Set the new id's version vector entry to the number of renumbered operations, and let `next_seq` follow it.
-3. **Set the old id's version vector entry** to `uploaded_seq`, so that the engine downloads what another copy announced above it. Every seq is a change, so this splits none.
-4. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, since they counted the old id's operations.
+   - Set the new id's version vector entry to the number of renumbered operations, or leave it out if there are none, since an entry is at least 1. Let `next_seq` follow it.
+3. **Set the old id's version vector entry** to `uploaded_seq`, or delete it if that is 0, so that the engine downloads what another copy announced above it. Every seq is a change, so this splits none.
+4. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, and delete `uploaded_key`, `uploaded_etag` and `status_etag`, since they belong to the old id.
 5. **Clear** `maintenance`.
 
 The new id has no status yet. Its directory entry and status come before its first segment, and its first status write uses `If-None-Match: *`, whatever `status_etag` was recorded for the old id. Except where a rule below says otherwise, the old id's status is left alone, since the other copy may be its rightful writer. Graph keys aren't part of the database. A copied or restored database finds them in the Keychain if iCloud Keychain or an encrypted backup brought them there. Otherwise, its engine reports `key needed` (see Encryption).

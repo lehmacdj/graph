@@ -15,6 +15,7 @@ A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory
 ## Connections and transactions
 
 - The database is in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`.
+- Every connection sets `PRAGMA checkpoint_fullfsync = 1`, so that a checkpoint that any process runs moves committed operations into `graph.sqlite3` with `F_FULLFSYNC`. Otherwise a client's automatic checkpoint could move operations out of the WAL with a plain `fsync` before the engine's barrier below, which then flushes only the WAL.
 - Every connection sets a busy timeout of 5 seconds and `PRAGMA journal_size_limit = 67108864` (64 MiB). The size limit truncates the WAL after the checkpoint that follows a long transaction, since SQLite otherwise reuses the file without shrinking it. [AGENT CHOICE: long-write-lock]
 - Every write transaction starts with `BEGIN IMMEDIATE`. A transaction that only reads starts with a deferred `BEGIN`. Concurrent writers therefore wait, and none fails while upgrading a read lock.
 - A writer that outwaits the busy timeout behaves as described under Waiting writers (see Writing and applying changes: Waiting writers).
