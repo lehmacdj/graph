@@ -255,6 +255,20 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** nothing
 - **Details:** [operation log, merging graphs](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
+### marker-renumbers-announced
+
+- **New:** Suggest 2, since devices end up with different data for good
+- **Question:** A copy that the marker catches renumbers every own operation above its `uploaded_seq` when it opens, before it looks at the remote. Some of them may already be announced: by the original after the copy was made, or because the response to the original's status write was lost before `uploaded_seq` was recorded. Every reader then gets the same change under two ids, and a removal that another device made of the old tag doesn't reach the new one, so the fact comes back. Example: A commits seq 41, a backup is taken, A announces 41, the backup is restored on a new phone, which renumbers 41 as its own seq 1; an iPad that had removed the edge 41 added sees it again.
+- **The text assumes:** renumbering at the marker check, with the safety condition "no other device has seen the old operations", which this case breaks. `copy-before-first-announcement` is the special case `uploaded_seq` = 0. No recommendation. Options include deferring the renumbering until the remote has been checked, renumbering only operations the remote doesn't hold identically, or keeping the inherited suffix under the old id unannounced until reconciled.
+- **Details:** found independently by an Astra review and the [upload and identity model](../storage-sync-drafts/upload-identity-model/model.py) (its output: [output.txt](../storage-sync-drafts/upload-identity-model/output.txt)).
+
+### two-segments-one-seq
+
+- **New:** Suggest 2
+- **Question:** What does a reader do when two valid segments of one device hold different operations at one seq at or below the head? Two copies that the marker missed can each upload their seq, and the loser of the status write leaves its segment in the bucket. Readers take whichever they list first, the loser then renumbers its operation and it is applied twice, and the winner's is applied by nobody. The same-operation rule is said to cover "readers that meet two segments holding one seq", but nothing says which one a reader applies.
+- **The text assumes:** nothing beyond the marker, which is the stated defence. Compaction refuses such a block and adds `copy diverged`. No recommendation.
+- **Details:** the [upload and identity model](../storage-sync-drafts/upload-identity-model/model.py), finding 3; also an Astra review.
+
 ### copy-before-first-announcement
 
 - **New:** Operation log question 13, listed in group 4; suggest 2

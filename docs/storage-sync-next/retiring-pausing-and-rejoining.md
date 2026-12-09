@@ -36,7 +36,7 @@ In both cases what readers apply depends only on announced heads, so no device a
 A device learns that its own id is retired from its own status: at start, when a status write is refused, or at a discovery.
 
 - **Its own retirement is final.** Once it has read its own status as retired, it never writes a live status under that id again, even if the bucket later shows the id as live. So once the `device` row of its own id says that it is retired, that is never cleared (see Local database).
-- **Before it stops,** it uploads again any of its own operations, through its retired head, that it holds and the bucket lacks, as the own-remote check does for a live device. It does not write its status.
+- **Before it stops,** it uploads again any of its own operations, through its retired head, that it holds and that no valid segment ending at or below that head holds, as the own-remote check does for a live device. A segment that ends above the head doesn't count, since readers never fetch it. It does not write its status.
 - **Then it stops syncing.** The engine neither uploads nor downloads, and runs only to watch for a request to rejoin. It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; its <n> changes since then are kept here and are not synced until it rejoins`.
 - **Programs go on reading and writing the database.** `ge` warns, as when no engine runs, and names the retirement and `ge sync rejoin <dir>`.
 
