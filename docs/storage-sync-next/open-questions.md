@@ -544,13 +544,6 @@ These can change at any time, without a format change or a migration, so agents 
 - **Checked:** [merge model](../storage-sync-drafts/merge-model/model.py), function `idempotence`. Over 300 random histories of 3 to 4 devices, applying 20 operations a second time changed nothing with tombstones kept, and changed the live facts in all 300 after covered tombstones were pruned. Its [output](../storage-sync-drafts/merge-model/output.txt).
 - **Details:** [decision log, 6.5 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
-### node-times-table
-
-- **New:** Suggest 4
-- **Question:** What is the table that caches node creation and modification times? The design requires it and snapshots carry its values, but no source defines its name, columns or indexes. The date-tree drafts cache times for tags instead, which was decided against. What indexes its later searches by date need is also open.
-- **The text assumes:** `node_time`, one row per node, with the wall and counter of both times, all nullable, and no search indexes.
-- **Details:** [compaction, what a snapshot holds](../storage-sync-drafts/compaction-v2.md#snapshots)
-
 ### new-identity-notice
 
 - **New:** Suggest 4

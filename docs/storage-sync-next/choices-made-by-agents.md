@@ -306,3 +306,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The database transaction already decides whether the merge happened, so making it carry the one piece of configuration that must follow it gives one commit point and one repair step in a command that recoveries already use.
 - **To change it later:** Only local state and the recovery commands change; no operation or object does.
 - **Details:** [operation log, merging graphs, step 2](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
+
+## node-times-table
+
+- **Chosen:** `node_time (n, created_wall, created_counter, modified_wall, modified_counter)`, keyed by node id, every time column nullable for an unknown time, and no index on the times. Searches by date add their indexes when they are designed.
+- **Instead of:** (a) Times as columns of a table per node. There is no such table: a node's existence is derived from tags, edges and data. (b) Times cached per tag, as the date-tree drafts did, which was decided against. (c) Indexes on the times now, which cost space and writes on every change before any query uses them.
+- **Why:** It is the smallest table that holds what snapshots carry (Snapshot format 1, record 4), and it keeps a row for nodes that no longer exist, as the text requires.
+- **To change it later:** A local schema migration, or a rebuild, which recomputes the times from the operations.
+- **Details:** [compaction, what a snapshot holds](../storage-sync-drafts/compaction-v2.md#snapshots)
