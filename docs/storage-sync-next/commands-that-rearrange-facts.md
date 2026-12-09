@@ -41,7 +41,7 @@ Two devices that run the same `rn` leave one edge with two tags. Two concurrent 
 
 ## `mg`
 
-`mg` is copy plus stub. `mg a b` merges `a` into the **survivor** `b`. It moves what its writer saw, and nothing that arrives for `a` later. It doesn't forward later facts, and it adds no merge action, no representative of a set of nodes and no lookup table. Forwarding would put node identity in the format for good. A merge action with a version vector of what its writer saw does not give every device the same state when merges are concurrent, unless it has a permanent routing rule and stores the original ids. Either can be added later as a new action kind. Nothing is reserved for them.
+`mg` is copy plus stub. `mg a b` merges `a` into the **survivor** `b`. [OPEN: mg-default-survivor] It moves what its writer saw, and nothing that arrives for `a` later. It doesn't forward later facts, and it adds no merge action, no representative of a set of nodes and no lookup table. Forwarding would put node identity in the format for good. A merge action with a version vector of what its writer saw does not give every device the same state when merges are concurrent, unless it has a permanent routing rule and stores the original ids. Either can be added later as a new action kind. Nothing is reserved for them.
 
 **Which node survives.** Each argument must reach at least one node, and together they must reach at least two. A node that is reached more than once counts once.
 

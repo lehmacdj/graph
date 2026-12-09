@@ -229,6 +229,7 @@ One case is not specified yet: every item has a listed record, but the device ha
 
 - `keys/v1/` must list a record. Otherwise it fails with `graph-not-found`.
 - A held key must open one. Otherwise the command refuses with `key-not-here`: "this device's Keychain has no key for graph <id> yet; it arrives through iCloud Keychain, so check that iCloud Keychain is on here and on a device that syncs the graph, then try again". [AGENT CHOICE: join-before-key]
+- With `--merge`, the held key must also be current, since the union is sealed with it. A device whose held keys are all superseded refuses with `key-not-here`, naming the newer key id.
 
 A merge uploads the other graph's operations from this device's plaintext log, sealed with the target graph's current key. The upload never reads the other graph's keys or remote. Completing the log before the merge may need both (see Rebuilding and recovery).
 

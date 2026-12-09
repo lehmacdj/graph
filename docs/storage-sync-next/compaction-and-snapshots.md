@@ -4,7 +4,7 @@ Compaction merges small segments, so that devices list and fetch fewer objects. 
 
 ## History is complete
 
-For every device `D` with announced head `h`, and every seq `s` from 1 to `h`, some segment under `ops/v1/<D>/` holds operation `(D, s)`, as the same operation that was uploaded (see Operations). Nothing ever deletes the last segment that holds an announced operation. **(permanent)** [OPEN: head-across-object-formats] This is what writers must keep true. Objects can still be lost through a failure or a deletion, and the repairs for that are under Copies and device identity, and Rebuilding and recovery.
+For every device `D` with announced head `h`, and every seq `s` from 1 to `h`, some segment under `ops/v1/<D>/` holds operation `(D, s)`, as the same operation that was uploaded (see Operations). **(permanent)** [OPEN: head-across-object-formats] Nothing ever deletes the last segment that holds an announced operation. **(permanent)** This is what writers must keep true. Objects can still be lost through a failure or a deletion, and the repairs for that are under Copies and device identity, and Rebuilding and recovery.
 
 Some segment of `D` ends exactly at `h`. [OPEN: restored-head-inside-segment] Segments above a head are not history, and no reader applies them.
 
@@ -50,7 +50,7 @@ For each seq, the merged segment holds the most reduced form of the inputs that 
 
 ### Deleting segments
 
-A compactor may delete a segment `X` of device `D` only when, for every operation of `X`, there is a segment `Y` of `D` that the compactor wrote, or fetched, opened and checked, in this pass, and that meets all three conditions below. Different operations of `X` may have different `Y`s. [OPEN: compaction-design-base]
+A compactor may delete a segment `X` of device `D` only when, for every operation of `X`, there is a segment `Y` of `D` that the compactor wrote, or fetched, opened and checked, in this pass, and that meets all four conditions below. Different operations of `X` may have different `Y`s. [OPEN: compaction-design-base]
 
 - `Y` holds the operation in a form at least as reduced as `X`'s.
 - `Y`'s object name differs from `X`'s. Otherwise the deletion could remove `Y` itself.
@@ -245,7 +245,7 @@ A device with a complete log rebuilds by replaying its own `op` rows. With `ge s
    - Insert each tag row and each data-version row, unless it is tombstoned. Insert each node-times row.
    - If `meta.pin_all` is set, add pinned wants for the versions that need a blob.
 4. **Finish the load.** The transaction that loads the last rows also sets the version vector to `V`, and advances the clock by the receive rule from the snapshot's largest timestamp. It deletes the `deferred` rows that `V` covers. On a device that does not keep the full log, it also deletes the `op` rows that `V` covers. The snapshot holds their whole effect, and they are never applied again. A device that keeps the full log keeps those rows as history.
-5. **Catch up.** Download and apply the segments above `V` through the heads, including those of its own device. Other devices' operations that wait in `deferred`, for an upgrade, for clock drift or at a gap, don't hold the rebuild back: they wait as after any discovery. Then apply from `op` the device's own operations that are not announced yet, and clear `maintenance`. Its own announced operations must all be applied first; if one is in neither the remote nor `op`, the device goes on as Copies and device identity says (When the remote lacks own operations).
+5. **Catch up.** Download and apply the segments above `V` through the heads, including those of its own device. Other devices' operations that wait in `deferred`, for an upgrade, for clock drift or at a gap, don't hold the rebuild back: they wait as after any discovery. Retry the `deferred` rows that step 4 kept. Its own announced operations are applied from the segments, or from `op` where the remote lacks them. Then apply from `op` the device's own operations that are not announced yet, and clear `maintenance`. What a rebuild does when an own announced operation is in neither the remote nor `op` is not settled. [OPEN: rebuild-missing-own-operations]
 
 An engine that finds `maintenance = 'rebuilding'` with a snapshot as the source when it starts begins again at step 1. So does an engine that finds a part gone in the middle of a load. Rows from two snapshots must never be combined. An engine may keep downloaded parts in its caches, by name.
 

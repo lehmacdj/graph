@@ -144,9 +144,8 @@ CREATE TABLE device (               -- what the bucket says about each device
   retired_ms INTEGER, retired_by BLOB,  -- NULL while not retired
   full_log INTEGER,                 -- whether it keeps the full log, from
                                     --   its status; NULL when unknown
-  retire_requested_ms INTEGER,      -- a client, or the engine for an id
-                                    --   it gave up, asked to retire it
-                                    --   (the engine clears it)
+  retire_requested_ms INTEGER,      -- a client asked to retire it (the
+                                    --   engine clears it)
   retire_error TEXT                 -- why the last request failed,
                                     --   readable with the code
 ) STRICT, WITHOUT ROWID;
@@ -200,7 +199,9 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `rejoin_requested` | INTEGER 1: a client asked a retired device to rejoin |
 | `rebuild_source` | TEXT: `log`, `snapshot` or `remote` (see Rebuilding and recovery) |
 | `history_upload` | TEXT: `restore`, `restore <export directory>` or `union`, while the engine uploads a restore's or a union's operations. The recovery's local step writes it, and the engine clears it when the upload ends |
-| `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) |
+| `retire_old_id` | BLOB: an id this device gave up because it no longer held its lost own operations, until the engine has retired it (see Copies and device identity) [AGENT CHOICE: old-id-retirement-after-crash] |
+| `retired_repair` | INTEGER 1: this device's own id is retired and the engine has not yet found every own operation through the retired head in the remote (see Retiring, pausing and rejoining) |
+| `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) [AGENT CHOICE: merge-configuration-crash] |
 | `key_pending` | TEXT: the key id, in hex, of a key whose records the engine must write before it uploads anything else (see Encryption) |
 | `blob_repair` | Set while the engine must upload the blobs that it holds and the remote lacks (see Blobs: Blobs the remote lacks). [OPEN: missing-blob-uploads] |
 
@@ -226,7 +227,7 @@ What `op` holds depends on the mode and on a setting of the device:
 - **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, and operations of other device ids that a switch to synced or a merge still has to upload. Received operations that can't apply yet are in `deferred`, not in `op`. They include changes that wait for an upgrade or behind a gap.
 - **A local graph keeps every operation**, whatever the setting, because its log has no other copy.
 
-Replacing a stored operation with a more reduced form, and taking a new identity, are the only cases in which a device stores an operation with other bytes than it first had.
+Replacing a stored operation with a more reduced form, taking a new identity, and a rebuild from the remote that finds another device's operation different there (see Rebuilding and recovery) are the only cases in which a device stores an operation with other bytes than it first had.
 
 ### The full-log setting
 

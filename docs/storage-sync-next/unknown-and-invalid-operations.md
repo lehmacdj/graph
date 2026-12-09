@@ -35,7 +35,7 @@ An invalid own operation is not uploaded. The engine records the error, and its 
 
 **An operation is never applied in part.** An operation that a reader doesn't fully know is kept as its bytes and deferred whole until an upgrade. The device's later operations wait behind it, since they may depend on it.
 
-- **An unknown format version:** the reader reads only the permanent keys, since the other keys may mean something else.
+- **An unknown format version:** the reader applies and judges it by the permanent keys alone, since the other keys may mean something else. Only the same-operation rule reads further (see Operations: Forms of an operation). [OPEN: undecodable-operations]
 - **An unknown action kind or map key** in a version-1 operation: the reader applies nothing of the operation, not even the actions that it knows. This includes kind 0.
 
 Writing and applying changes says how these operations are stored and retried. After an upgrade, a change that waited applies whole, by the ordinary rules. If the newer program finds it invalid, it applies as nothing, as on every other device. So a device that applied an operation before an upgrade applied it correctly, and otherwise it deferred it whole. It never needs the full history to catch up.

@@ -255,9 +255,16 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** nothing
 - **Details:** [operation log, merging graphs](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
+### rebuild-missing-own-operations
+
+- **New:** Suggest 2
+- **Question:** A rebuild from a snapshot or from the remote must apply the device's own announced operations before its unannounced ones. What does it do when one of them is in neither the remote nor `op`, for a device that doesn't keep the full log? Taking a new identity in the middle of the rebuild would renumber own operations that the tables don't hold yet, and set the old id's version vector entry above what was applied.
+- **The text assumes:** nothing. Options include finishing the catch-up of other devices, applying the unannounced operations, and only then taking a new identity with the old id's entry at the last seq applied; or refusing the rebuild with a notice until a restore brings the operations back.
+- **Details:** this specification only; raised by a Neon review of the rebuild's catch-up step.
+
 ### marker-renumbers-announced
 
-- **New:** Suggest 2, since devices end up with different data for good
+- **New:** Suggest 2, since deleted facts come back and the duplicated operations stay in the history for good
 - **Question:** A copy that the marker catches renumbers every own operation above its `uploaded_seq` when it opens, before it looks at the remote. Some of them may already be announced: by the original after the copy was made, or because the response to the original's status write was lost before `uploaded_seq` was recorded. Every reader then gets the same change under two ids, and a removal that another device made of the old tag doesn't reach the new one, so the fact comes back. Example: A commits seq 41, a backup is taken, A announces 41, the backup is restored on a new phone, which renumbers 41 as its own seq 1; an iPad that had removed the edge 41 added sees it again.
 - **The text assumes:** renumbering at the marker check, with the safety condition "no other device has seen the old operations", which this case breaks. `copy-before-first-announcement` is the special case `uploaded_seq` = 0. No recommendation. Options include deferring the renumbering until the remote has been checked, renumbering only operations the remote doesn't hold identically, or keeping the inherited suffix under the old id unannounced until reconciled.
 - **Details:** found independently by an Astra review and the [upload and identity model](../storage-sync-drafts/upload-identity-model/model.py) (its output: [output.txt](../storage-sync-drafts/upload-identity-model/output.txt)).
@@ -265,9 +272,9 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### two-segments-one-seq
 
 - **New:** Suggest 2
-- **Question:** What does a reader do when two valid segments of one device hold different operations at one seq at or below the head? Two copies that the marker missed can each upload their seq, and the loser of the status write leaves its segment in the bucket. Readers take whichever they list first, the loser then renumbers its operation and it is applied twice, and the winner's is applied by nobody. The same-operation rule is said to cover "readers that meet two segments holding one seq", but nothing says which one a reader applies.
+- **Question:** What does a reader do when two valid segments of one device hold different operations at one seq at or below the head? Two copies that the marker missed can each upload their seq, and the loser of the status write leaves its segment in the bucket. Readers apply whichever they list first. If the loser's sorts first, other devices apply the loser's operation, which the loser then renumbers and announces again, so it is applied twice, while only the winner itself holds the winner's, and the devices differ for good. The same-operation rule is said to cover "readers that meet two segments holding one seq", but nothing says which one a reader applies.
 - **The text assumes:** nothing beyond the marker, which is the stated defence. Compaction refuses such a block and adds `copy diverged`. No recommendation.
-- **Details:** the [upload and identity model](../storage-sync-drafts/upload-identity-model/model.py), finding 3; also an Astra review.
+- **Details:** the [upload and identity model](../storage-sync-drafts/upload-identity-model/model.py), violations `announced-conflict` and `reader-conflict` in its [output](../storage-sync-drafts/upload-identity-model/output.txt); also an Astra review. It also covers an own operation that differs from the remote at or below `uploaded_seq`, which no rule handles.
 
 ### copy-before-first-announcement
 
@@ -300,7 +307,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### resuming-history-upload
 
 - **New:** Suggest 2
-- **Question:** What must a device record to resume an upload of history after a crash? `history_upload` doesn't hold the union's last own seq at the local step. A switch to synced with shared history doesn't record that upload at all. (A union's heads no longer depend on what it uploaded: they stand where the source's log ends without a gap, once the target holds those operations, so a resumed union finds what to announce again.)
+- **Question:** What must a device record to resume an upload of history after a crash? `history_upload` doesn't hold the union's last own seq at the local step. A switch to synced with shared history doesn't record that upload at all.
 - **The text assumes:** `history_upload` only starts a restore or union again. What else is needed is missing.
 - **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments) and [merging graphs](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
 
@@ -355,7 +362,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2, before any engine merges or deletes segments; it needs only a yes
 - **Question:** Are the main choices of the compaction design right? They are: build blocks only from segments opened in the same pass; delete a segment only when segments that outrank it hold all its operations in forms at least as reduced; require every input's key; build snapshots from a log in a scratch database. The decision log says they are carried into the draft "but not decided", and they are not a numbered question. A wrong deletion rule could lose history.
 - **The text assumes:** all of them. (The fan-in, and how and by whom snapshots are built, are separate choices. The 4 MiB cap and the replaced-key case have their own questions.)
-- **Checked:** the [compaction model](../storage-sync-drafts/compaction-model/model.py) ([output](../storage-sync-drafts/compaction-model/output.txt)) found two ways the draft's deletion rule lost history, both raised first by an Astra review. Three segments of one range, trimmed at different operations, each outranked the others when "strictly more reduced at some operation" was enough, so one pass deleted all three; and a segment above the head, from an interrupted upload of history, justified deleting the only segment readers fetch. The text now requires a same-range witness to be at least as reduced everywhere, and every witness to end at or below the head. With both, the model found no loss in exhaustive checks of one range and in random runs with trimmers, stale passes, crashes and mixed fan-ins. It doesn't model keys, diverged copies or the trimming conditions. A restore that lowers a head still strands readers, under any rule (`restored-head-inside-segment`).
+- **Checked:** the [compaction model](../storage-sync-drafts/compaction-model/model.py) ([output](../storage-sync-drafts/compaction-model/output.txt)) found two ways the draft's deletion rule lost history, both raised first by an Astra review. Three segments of one range, trimmed at different operations, each outranked the others when "strictly more reduced at some operation" was enough, so one pass deleted all three; and a segment above the head, from an interrupted upload of history, justified deleting the only segment readers fetch. The text requires a same-range witness to be at least as reduced everywhere, and every witness to end at or below the head. With both, the model found no loss in exhaustive checks of one range and in random runs with trimmers, stale passes, crashes and mixed fan-ins. It doesn't model keys, diverged copies or the trimming conditions. A head below the end of a surviving merged segment, which a restore that writes a lost status or a copied-back old status can leave, still strands readers under any rule (`restored-head-inside-segment`).
 - **Details:** [compaction, Part 1](../storage-sync-drafts/compaction-v2.md#part-1-specification-text) and [Part 4](../storage-sync-drafts/compaction-v2.md#part-4-failure-and-concurrency-for-what-is-new)
 
 ### restored-head-inside-segment
