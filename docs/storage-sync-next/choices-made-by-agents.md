@@ -282,3 +282,19 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** Both conflict drafts have these rows, actions and badges. This uses the same actions as `ge` and adds no new idea.
 - **To change it later:** Change only the app's screens. The actions write the same changes as `ge`.
 - **Details:** [Opus, section 5](../storage-sync-drafts/conflicts-opus.md#5-the-app) and [Fable, section 5](../storage-sync-drafts/conflicts-fable.md#5-the-app)
+
+## op-clock-columns
+
+- **Chosen:** `op.hlc_wall` and `op.hlc_counter` are nullable, like those of `deferred`. They hold the timestamp of a valid version-1 operation and are NULL for every other operation that `op` keeps: an invalid one, and one that the program can't fully decode, such as an operation of an unknown format version that backfill stored.
+- **Instead of:** (a) Keep them `NOT NULL` and store keys 3 and 4 whenever they can be read, or 0 otherwise. A sentinel looks like a real time to any later query, and an invalid operation's timestamp is the one value the rules say not to trust. (b) Drop the columns, since nothing in version 1 reads them. A later engine that merges a round's operations by timestamp, or a query over the full log by time, would then decode every operation again.
+- **Why:** One rule for both tables, and no value that looks like a timestamp where the rules say there is none.
+- **To change it later:** A local schema migration. No operation, object or other device is affected.
+- **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments)
+
+## old-id-retirement-after-crash
+
+- **Chosen:** A device that goes on under a new id because it no longer holds its own lost operations records the retirement of its old id as a request, in `retire_requested_ms` of the old id's `device` row, in the transaction that takes the new identity. The engine carries it out as it carries out a client's request to retire another device, so a crash before the status write only delays it until the next start. An old id with no status ends the request without an error.
+- **Instead of:** (a) A key of its own in `sync_state`, such as `retire_old_id`. It works the same way but adds a second mechanism for one retirement. (b) No crash safety: the old id then stays live until the user retires it by hand, and holds back trimming and later blob collection. (c) Retiring the old id before taking the new identity. A crash between the two then leaves a database whose own id is retired, which must not write again, and which still holds the operations it has not announced. That is a rejoin, not this case.
+- **Why:** It reuses the request that retiring another device already has, with its retries and its result, so no new state or rule is needed.
+- **To change it later:** Only the engine and a local column's use change. The bucket sees the same retired status either way.
+- **Details:** [decision log, the operation log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) and [operation log question 2](../storage-sync-drafts/oplog-v2.md#2-a-device-that-cannot-re-upload-its-own-lost-operations)

@@ -100,8 +100,8 @@ A complete full log holds every own operation, so a device with one can always r
 **If it no longer holds them all**, the device goes on under a new id. This is normally a device that doesn't keep the full log. A head over operations that no log holds would leave new devices waiting at the gap for good, and they would never see its later edits.
 
 1. It writes no status for the old id, so it announces nothing that the remote lacks.
-2. It takes a new identity.
-3. It retires the old id at the head its status shows, if it has a status. How this still happens after a crash between steps 2 and 3 is not settled. [OPEN: old-id-retirement-after-crash]
+2. It takes a new identity. The same transaction records a request to retire the old id, in `retire_requested_ms` of the old id's `device` row, as a client does for another device. [AGENT CHOICE: old-id-retirement-after-crash]
+3. It retires the old id at the head its status shows, if it has a status, by carrying out that request (see Retiring, pausing and rejoining: Retiring another device). An engine that crashes before this finds the request at its next start and carries it out then. If the old id has no status, the request ends with `device-has-no-status`, which here is no error and is not shown. [AGENT CHOICE: old-id-retirement-after-crash]
 4. It adds a notice: "the remote lost 301 of this device's changes (seqs 600 to 900), which this device no longer holds; run `ge sync restore` on a device that keeps the full history".
 
 The lost operations come back only if a restore uploads them from a log that holds them. The restore also raises the old id's head, and the id stays retired.

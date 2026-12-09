@@ -61,7 +61,8 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 
 CREATE TABLE op (                   -- the log (see The log)
   device BLOB NOT NULL, seq INTEGER NOT NULL,
-  hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
+  hlc_wall INTEGER, hlc_counter INTEGER,  -- NULL unless this is a valid
+                                          --   version-1 operation
   length INTEGER NOT NULL,          -- of the operation, in bytes
   bytes BLOB,                       -- as written or received, or a more
                                     --   reduced form (see Operations);
@@ -142,8 +143,9 @@ CREATE TABLE device (               -- what the bucket says about each device
   retired_ms INTEGER, retired_by BLOB,  -- NULL while not retired
   full_log INTEGER,                 -- whether it keeps the full log, from
                                     --   its status; NULL when unknown
-  retire_requested_ms INTEGER,      -- a client asked to retire it (the
-                                    --   engine clears it)
+  retire_requested_ms INTEGER,      -- a client, or the engine for an id
+                                    --   it gave up, asked to retire it
+                                    --   (the engine clears it)
   retire_error TEXT                 -- why the last request failed,
                                     --   readable with the code
 ) STRICT, WITHOUT ROWID;
@@ -167,7 +169,7 @@ Notes on the tables:
 - **Edges and nodes.** `edge` and `node` hold live tags. The set of triples is `SELECT DISTINCT s, l, o FROM edge`. The indexes serve a node's outgoing edges, the edges with a label (its uses, or those to one sink), and a node's incoming edges. Whether a node exists also depends on whether it is the label of a live edge and on its data versions (see Merge semantics: Node existence).
 - **Data.** `data` has one row per current version, keyed by its tag. Reading a node's versions is one probe of `data_n`. `data_hash` finds nodes by content, including labels by the hash of their text. A deletion that is a node's only current version keeps its row. [AGENT CHOICE: lone-deletion-versions]
 - **Node times.** The tables cache each node's creation and modification times, so that listings need no history. `node_time` is the shape assumed here. [OPEN: node-times-table] Its values use the shape of the add-node time field, `(wall, counter)`. It keeps a row for every node that an applied action touched, whether or not the node still exists. [OPEN: deleted-node-times]
-- **Clock columns of `op`.** They are `NOT NULL`, but a device that keeps the full log also keeps operations with no timestamp that it can read. Which values those rows get is not settled. [OPEN: op-clock-columns]
+- **Clock columns of `op` and `deferred`.** They hold the operation's timestamp only when it is a valid version-1 operation, and are NULL otherwise: for an invalid operation, whose timestamp can't be trusted, and for an operation the program can't fully decode, such as one of an unknown format version that backfill or a downgrade left in the log. Nothing in version 1 reads them for such an operation. [AGENT CHOICE: op-clock-columns]
 - **Large operations.** An operation larger than the item cap (see Operations: Limits) has `bytes` NULL, and its bytes in `op_chunk` or `deferred_chunk` rows of at most the item cap each. So `(device, seq)` names one stored operation in each table. Its chunk rows are written, replaced and deleted only in the transaction that writes, replaces or deletes its row. A fetch never writes them: a fetched segment stays in the engine's cache until it is stored or compared (see Object storage: Segments). Every BLOB value in the database is at most the item cap.
 - **Devices.** The engine owns every column of `device` except the two request columns. It fills the table at each discovery, including its own row. `full_log` holds the value in the status. [OPEN: status-full-log-element] A client writes `retire_requested_ms`. The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table.
 

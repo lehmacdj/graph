@@ -542,13 +542,6 @@ These can change at any time, without a format change or a migration, so agents 
 - **The text assumes:** nothing. There is no recommendation, and only order independence is required. The list of what was open before this document was written didn't place this question in a group. It affects the text, not the format, so it isn't needed before the freeze.
 - **Details:** [decision log, 6.5 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
-### old-id-retirement-after-crash
-
-- **New:** Suggest 4
-- **Question:** A device that lost own operations takes a new id and then retires its old id. How does it remember to do this if it crashes between the two? Otherwise the old id stays live and holds back blob collection and trimming.
-- **The text assumes:** The order, but no state that survives a crash.
-- **Details:** [decision log, the operation log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) and [operation log question 2](../storage-sync-drafts/oplog-v2.md#2-a-device-that-cannot-re-upload-its-own-lost-operations)
-
 ### merge-configuration-crash
 
 - **New:** Suggest 4
@@ -562,13 +555,6 @@ These can change at any time, without a format change or a migration, so agents 
 - **Question:** What is the table that caches node creation and modification times? The design requires it and snapshots carry its values, but no source defines its name, columns or indexes. The date-tree drafts cache times for tags instead, which was decided against. What indexes its later searches by date need is also open.
 - **The text assumes:** `node_time`, one row per node, with the wall and counter of both times, all nullable, and no search indexes.
 - **Details:** [compaction, what a snapshot holds](../storage-sync-drafts/compaction-v2.md#snapshots)
-
-### op-clock-columns
-
-- **New:** Suggest 4
-- **Question:** What do `op.hlc_wall` and `op.hlc_counter` hold for an invalid operation kept in a full log, or a backfilled operation of an unknown format version, if it has no timestamp that the reader can read? The current schema requires both columns.
-- **The text assumes:** The source's `NOT NULL` columns, with the missing case stated.
-- **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments)
 
 ### new-identity-notice
 
