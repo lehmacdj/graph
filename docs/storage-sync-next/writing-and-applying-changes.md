@@ -18,7 +18,7 @@ A transaction that changes nothing writes no operation. A change whose operation
 
 After a commit in synced mode, the writer posts the Darwin notification `io.github.lehmacdj.graph.changed`, so that the engine learns of the change without polling. The engine also scans when it starts.
 
-**Before uploading**, the engine also decodes and validates every own operation, including those that `ge` wrote. A change that fails was written by a buggy program. The engine doesn't upload it, records the error and uploads nothing more until it is fixed. No other device has seen the change, so its writer may still replace it under the same seqs.
+**Before uploading**, the engine also decodes and validates every own operation, including those that `ge` wrote. A change that fails was written by a buggy program. The engine doesn't upload it, records the error and uploads nothing more until it is fixed. No other device has synced it. How it is repaired is not specified. [OPEN: invalid-own-operation-repair]
 
 After a downgrade, `op` may hold own operations that have a format version, kind or key that the program doesn't know. They are neither valid nor invalid to it. Whether it uploads them, waits for an upgrade or does something else is not settled. Nor is how it renumbers them if it takes a new identity, since it can't rewrite references that it doesn't understand. [OPEN: own-operations-after-downgrade]
 

@@ -269,6 +269,13 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** The old id uses `uploaded_seq` as the boundary, as in the sources, with both cases stated. The answer is missing.
 - **Details:** [devices, rejoining](../storage-sync-drafts/devices.md#a-retired-device) and [operation log question 5](../storage-sync-drafts/oplog-v2.md#5-exports-of-an-incomplete-log-and-what-an-export-holds-besides-segments)
 
+### invalid-own-operation-repair
+
+- **New:** Suggest 2, since uploads stop until it is repaired
+- **Question:** How is an own operation repaired that the engine finds invalid before uploading it? Replacing it under the same seq looks safe, because no other device has synced it. That premise fails for a local graph that was exported or copied as a file before it was switched to synced: the export or copy keeps the old bytes under the same `(device, seq)`, and a later restore or merge would meet two histories and refuse. Later own operations may also list the invalid one's tags, and the tables hold its effect.
+- **The text assumes:** uploads stop and the error is recorded. There is no repair, and no recommendation. One option is to take a new identity for the operations from the invalid one on, renumbering them without it, as for a copy; another is to replace only operations that no export holds, which the database can't know.
+- **Details:** this specification only; raised by an Astra review. Not checked against the drafts.
+
 ### resuming-history-upload
 
 - **New:** Suggest 2
