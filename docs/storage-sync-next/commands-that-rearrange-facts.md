@@ -76,7 +76,7 @@ A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-in
 
 ### `mg` on labels
 
-A plain label may be merged only into a twin. `mg` refuses any other merge that involves a plain label, with a readable error and its code. This covers two plain labels with different texts, and a plain label with a node that is not plain. Use `rn` to move uses to a label with another text. Merging twins changes nothing a user sees except that the duplicate is gone. The merged twin becomes a stub, and its uses move.
+A plain label may be merged only into a twin. `mg` refuses any other merge that involves a plain label, with a readable error and its code. This covers two plain labels with different texts, and a plain label with a node that is not plain. One case is allowed: finishing a merge, where a stub that has reappeared is merged into the survivor its `merged-into` edge names, although the stub lost its text and membership in the first merge. Use `rn` to move uses to a label with another text. Merging twins changes nothing a user sees except that the duplicate is gone. The merged twin becomes a stub, and its uses move.
 
 Two semantic labels can be merged. The survivor then has the names, the description, the index entries and the uses of both.
 

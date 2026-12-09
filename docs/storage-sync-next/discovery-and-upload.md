@@ -47,7 +47,7 @@ Requests on R2 stay within the free tier. With three always-on Macs and a phone,
 
 ### The occasional format check
 
-Occasionally (the interval is policy), the engine lists `ops/`, `devices/`, `keys/` and `snapshots/` with delimiter `/`. It also lists `keys/v1/` (see Encryption: Finding the keys) and `devices/v1/` (see Devices and the directory: The directory). If a format directory is newer than the engine knows, other devices run a newer version, and the engine reports that an upgrade is needed. For `snapshots/`, it reports that an upgrade is available. An upgrade notice is dropped when a later format check finds no newer format and the engine has skipped no segment of an unknown format version.
+Occasionally (the interval is policy), the engine lists `ops/`, `devices/`, `keys/` and `snapshots/` with delimiter `/`. It also lists `keys/v1/` (see Encryption: Finding the keys) and `devices/v1/` (see Devices and the directory: The directory). If a format directory is newer than the engine knows, other devices run a newer version, and the engine reports that an upgrade is needed. For `snapshots/`, it reports that an upgrade is available. An upgrade notice is dropped when a later format check finds no newer format, the engine has skipped no segment of an unknown format version, and no change waits for an upgrade (see Local database: Sync state).
 
 ## Upload
 
@@ -90,7 +90,7 @@ An **upload of history** uploads operations that are already part of the log: a 
 
 - Operations are uploaded as their bytes, in their most reduced form. They are never re-encoded otherwise.
 - Segments are cut at the boundaries of the largest blocks that the 4 MiB cap allows, so they need no merging. [AGENT CHOICE: compaction-fan-in] [OPEN: segment-cap] An operation that doesn't fit within 4 MiB with its framing goes alone in a segment of its own, and the cut falls on each side of it. Log exports cut their files the same way.
-- Each device's operations go up in seq order before that device's status is written.
+- Each device's operations go up in seq order before that device's status is written or raised. The one exception is the uploader's own status when a graph is first switched to synced: it is created before the first segment, at head 0, as for any device's first upload, and announces the log only after the log is up.
 - Every blob that they refer to, that the uploader holds and the remote lacks is uploaded first. A blob that the uploader lacks does not hold its segment back. It may still be in the remote, it may have been lost with the remote (then only a device that holds the file can put it back), or it may have been lost before its first upload. Which engines go on putting back blobs that the remote lacks is under Blobs. [OPEN: missing-blob-uploads]
 - An engine uploads only its own operations by itself. It uploads operations of other device ids only as part of something the user asked for: a restore, a union, or switching a graph to synced.
 

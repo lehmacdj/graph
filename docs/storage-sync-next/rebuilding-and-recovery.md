@@ -43,7 +43,7 @@ The new database is an empty synced store with the graph's id, `maintenance = 'r
 
 A new device that keeps the full log also loads a snapshot first, so that it is usable quickly. Then it downloads the history below the snapshot in the background and stores it in `op` without applying it (see Compaction and snapshots: Backfill). If there is no snapshot, the device applies every segment, and its log is complete once it has caught up.
 
-Backfill may store parts of one group in different batches, because it applies nothing. Until a log is complete, its device doesn't use it to rebuild, restore or merge. So none of these ever reads only part of a change. Backfill never holds up uploads, wants or discovery.
+Until a log is complete, its device doesn't use it to rebuild, restore or merge. So none of these ever reads only part of a change. Backfill never holds up uploads, wants or discovery.
 
 Snapshots hold state, never operations. Devices that keep the full log and devices that don't use the same ones.
 
