@@ -171,7 +171,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## full-log-warning-age
 
-- **Chosen:** Another device's complete log stops counting as a safe copy when its status was written more than 30 days ago. If only such devices keep one, the warning names the one that synced most recently and when. This device counts by its own state.
+- **Chosen:** Another device's complete log stops counting as a safe copy when its status was written more than 30 days ago. If only such devices keep one, the warning names the one that synced most recently and when. This device counts by its own state. Before this device deletes history (turning the full log off, or retiring), another device's log counts only if the version vector in its status covers this device's, since a log that is complete for its own, older version vector doesn't hold what this device would delete.
 - **Instead of:** No age limit, showing the "last synced" date and letting the owner judge. That is one constant and one message less. But a Mac that died without being retired would stop the warning for good, although the only full history may be gone.
 - **Why:** Nothing brings back lost history that no device, export or copy holds, and this warning is the only guard against losing it. Two lines of logic close the likeliest way to miss it. A device that is only switched off gives a correct, if early, reminder.
 - **To change it later:** Change the constant or remove the condition. It's checked when the warning is shown, from data that is kept anyway. No format change or migration. (The full-log element in the status is a separate open question.)
