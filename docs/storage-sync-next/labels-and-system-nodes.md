@@ -110,7 +110,7 @@ A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file g
 
 - A system label has no name node. The text it is shown by comes from the program's table, which maps its id to a string. `ge` uses the canonical name, and the app uses a localized one.
 - Because `merged-into` is a system label, an edge that a user writes with the text `merged-into` never redirects anything.
-- Every program ensures an index entry for each system label it knows, keyed by the hierarchy's plain label for its canonical name. A user who removes such an entry therefore finds it again later.
+- Every program ensures an index entry for each system label it knows, keyed by the hierarchy's plain label for its canonical name. [OPEN: system-label-typed-by-name] A user who removes such an entry therefore finds it again later.
 - A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain. It shows it by its index key, and the user can type that key. Nothing names an unknown system label by its edge in the hierarchy.
 - System labels have no syntax of their own, apart from `.` for the member label. A label whose text is `.` is written `"."`. Both `.` and `*` stay for now: queries mostly use `*`, and `.` is for creating or naming a child as a member. Whether `*` should become the spelling that constructs a member has no answer yet. [OPEN: star-for-member]
 - As in any step, a bare text in a label position finds a system label only through its index entry. The names in the hierarchy play no part in it. [AGENT CHOICE: typing-system-labels]
@@ -167,7 +167,7 @@ A typed text is converted to NFC and hashed. Through the `data_hash` index (see 
 - The member label is written `.`. A plain label with the text `.` is written `"."`, and any other text that would not be read back is quoted.
 - A plain label is shown by its text. If its texts are in conflict, the first in code point order is used. A system label that the program knows is shown by the text in its table. Any other label is shown by its first name in code point order, otherwise by its first key, otherwise by its id.
 - A label that is not plain is written bare only when the text it is shown by is one of its keys and no other label in the listing is shown by that text. Otherwise it is written `text@L`. A semantic label that is not indexed is therefore always written `text@L`.
-- A plain label is written bare. The exception is when a label in the same listing is indexed under its text. Then the plain label is written `text@P`, where `P` is the first of its twins, since the bare text would mean the indexed label in a construction. `text@P` selects only that twin.
+- A plain label is written bare. The exception is when a label in the same listing is indexed under its text. Then the plain label is written `text@P`, where `P` is the first of its twins, since the bare text would mean the indexed label in a construction. `text@P` selects only that twin. [OPEN: twin-output-round-trip]
 - A label with no text to show is written `*@N`.
 - Labels are sorted by the text they are shown by, in code point order, and then by label id and target id. Labels with no text come last. The app uses the same order, after any time it sorts by first. [OPEN: label-listing-details]
 - If a label's name is in conflict, `ge` writes the label with its id and adds one note that gives the versions and how to keep one on the name node. [OPEN: label-listing-details]

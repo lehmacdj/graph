@@ -138,7 +138,7 @@ A first key's record lists no older and no lost keys, and its field 3 is derived
 
 A key that a device holds is a key of this graph exactly when its record is listed under the graph's `keys/v1/` and opens.
 
-**Replacing.** A key **replaces** every key that its record lists in field 4 or field 5, and every key that those keys replace. A record lists only keys that existed before its own key was made, so replacement has no cycles. Compaction's deletion rule uses this relation. [OPEN: rotation-confirmation]
+**Replacing.** A key **replaces** every key that its record lists in field 4 or field 5, and every key that those keys replace. A record lists only keys that existed before its own key was made, so replacement has no cycles. [OPEN: concurrent-restore-key-cycle] Compaction's deletion rule uses this relation. [OPEN: rotation-confirmation]
 
 ## Supersession records
 
@@ -182,7 +182,7 @@ While `key_pending` is set, the engine uploads nothing else. It first does these
    - Its older keys are every key the engine can read with. For a restore, they also include every unrecorded item of the graph. A first key has none.
    - Its lost keys are the ids of the records listed under `keys/v1/` that the engine cannot open. Only a restore can have any.
    - Its name key is that of the engine's current key if it has one, and otherwise the one derived from the pending key (see Names).
-2. It writes a supersession record to the pending key from each held key that the pending key's record, as it now stands in the bucket, lists as older. A first key has none, and neither does a restore that holds no key. The list is read back from the record so that the two agree even if a key arrives, or is superseded, between the steps or around a crash. [OPEN: rotation-confirmation]
+2. It writes a supersession record to the pending key from each held key that the pending key's record, as it now stands in the bucket, lists as older. [OPEN: supersession-from-readable-keys] A first key has none, and neither does a restore that holds no key. The list is read back from the record so that the two agree even if a key arrives, or is superseded, between the steps or around a crash. [OPEN: rotation-confirmation]
 3. It deletes `key_pending`, in a transaction of its own.
 
 A key record therefore always exists before any object sealed with its key, and an engine that crashes resumes from `key_pending`. If the step's transaction does not commit, its Keychain item never gets a record and stays an unrecorded item. Engines ignore it. A later restore lists it as an older key, which is harmless, since it sealed nothing.
@@ -205,8 +205,8 @@ A rotation makes everything written from then on unreadable to anyone who holds 
 Rebuilding and recovery gives the steps of a restore. This section says which key a restore uses. A restore uploads under the graph's own id and seals everything it uploads with one key. It finds the keys as an engine does, without first requiring the key it last wrote with to be held, and compares the two logs before it makes or records a key. Then:
 
 - **Every item has a record.** If it has a current key, and every key item of this graph in its Keychain has a listed record, it uses the current key.
-- **Some item has no record.** The bucket lost records, or a copy of the remote from before a rotation was copied back. The restore starts a new key and never goes back to a key that may have been replaced. The new record lists every key the restore can read with and every unrecorded item as older keys, and every listed record it cannot open as lost. The new key takes the name key of the restore's current key if it has one. Otherwise it has a name key of its own. Blobs still in the bucket under the old names are then not found again, even though their keys are held, and they count as blobs that no device holds. [OPEN: blob-names]
-- **No key item at all.** The restore starts a new key with a name key of its own. Its record lists the key ids of any records still under `keys/v1/` as lost keys. This is a **restore under a new key**. It asks first, saying that blobs no device holds stay unreadable, and that this is right only when no device has a key any more.
+- **Some item has no record.** The bucket lost records, or a copy of the remote from before a rotation was copied back. The restore starts a new key and never goes back to a key that may have been replaced. The new record lists every key the restore can read with and every unrecorded item as older keys, and every listed record it cannot open as lost. The new key takes the name key of the restore's current key if it has one. Otherwise it has a name key of its own. Blobs still in the bucket under the old names are then not found again, even though their keys are held, and they count as blobs that no device holds. [OPEN: first-name-key-recovery] [OPEN: blob-names]
+- **No key item at all.** The restore starts a new key with a name key of its own. Its record lists the key ids of any records still under `keys/v1/` as lost keys. [OPEN: lost-key-restore-statuses] This is a **restore under a new key**. It asks first, saying that blobs no device holds stay unreadable, and that this is right only when no device has a key any more.
 
 One case is not specified yet: every item has a listed record, but the device has no current key, for example because it is rotated out. [OPEN: restore-while-rotated-out]
 
@@ -223,7 +223,7 @@ One case is not specified yet: every item has a listed record, but the device ha
 
 ## Keys when a graph is first synced, joined or merged
 
-**First sync.** Switching a graph to synced makes its first key in the same step. The engine writes the key record, then its directory entry, then its status, and only then uploads the log from seq 1. A second device can join only if iCloud Keychain is on. If the prefix already holds key records, the engine must not write a second first key, which would start a second chain with another name key. Rebuilding and recovery says what adding such a graph does. [OPEN: add-existing-graph]
+**First sync.** Switching a graph to synced makes its first key in the same step. The engine writes the key record, then its directory entry, then its status, and only then uploads the log from seq 1. A second device can join only if iCloud Keychain is on. If the prefix already holds key records, the engine must not write a second first key, which would start a second chain with another name key. [OPEN: concurrent-first-keys] Rebuilding and recovery says what adding such a graph does. [OPEN: add-existing-graph]
 
 **Joining and merging.** `ge sync join <dir> <graph id>`, with or without `--merge`, checks the keys before it changes anything:
 

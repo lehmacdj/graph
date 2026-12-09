@@ -15,7 +15,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 ### random-or-deterministic-sealing
 
 - **Question:** Should each write be sealed under a fresh random salt, or under a salt computed from the content, so that writing the same content twice gives the same bytes? With random salts, names still come from a keyed hash of the content.
-- **The text assumes:** a random salt for every write of every kind. Segments, manifests and parts have a content tag in their names, and blobs have a blob tag. (With content salts, checking a blob's hash while sealing it would also be a rule that keeps the cipher safe. With random salts, it only keeps wrong content out of the bucket.) The draft's third option makes names random too. The recommendation of random salts is firmer because, with content salts, a holder of a replaced key can test guesses of statuses written after a rotation. The owner said they would look at deterministic encryption as a whole with this question.
+- **The text assumes:** a random salt for every write of every kind. Segments, manifests and parts have a content tag in their names, and blobs have a blob tag. (With content salts, checking a blob's hash while sealing it would also be a rule that keeps the cipher safe. With random salts, it only keeps wrong content out of the bucket.) The draft's third option makes names random too. The recommendation of random salts is firmer because, with content salts, a holder of a replaced key can test guesses of statuses written after a rotation. The owner said they would look at deterministic encryption as a whole with this question. A reviewer (Astra, round 1, finding 27) notes that the cross-rotation guessing comes from deriving content salts with the name key, which survives rotation; a salt derived from the current graph key would not allow it, though it would still show repeats within one key. Not checked.
 - **Details:** [encryption question 2](../storage-sync-drafts/encryption-v2.md#2-deterministic-or-random-bytes-d7s-revisit-for-every-kind), [encryption, Part 3: where the design relies on deterministic names and bytes](../storage-sync-drafts/encryption-v2.md#part-3-deterministic-encryption-where-the-design-relies-on-it-not-spec-text)
 
 ### rotation-confirmation
@@ -136,6 +136,41 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **Question:** Is the encoding of a device status right? It is a CBOR array: element 0 is the status format version, then the graph id, device, head, version vector (pairs sorted by device), name, program text, and retired (`null` or `[wall ms, by device]`). Readers ignore elements they don't know, so later versions may append. A changed meaning needs `devices/v2/`.
 - **The text assumes:** this encoding, as under Devices and the directory: The status object. Element 8 is the open question `status-full-log-element`. A status under `devices/v1/` whose element 0 isn't 1 needs an upgrade, although no writer that follows the text writes one there.
 - **Details:** [Devices and the directory: The status object](devices-and-the-directory.md#the-status-object), [devices, The status object](../storage-sync-drafts/devices.md#2-the-status-object-new-subsection-under-object-storage) (older than this specification: it seals statuses with a content salt, and says nothing writes a retired status again), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
+
+### concurrent-restore-key-cycle
+
+- **New:** Suggest 1, with `rotation-confirmation`
+- **Question:** Two restores that each start a key can list each other's key as older, so that each key replaces the other. A restore stores its new key in iCloud Keychain before writing its record, and its record lists every unrecorded item of the graph as older. If both crash before writing their records, each key reaches the other device as an unrecorded item. Readers then see two keys that both are superseded. Should a restore persist the exact set of older keys when it makes the key, should records skip keys made after their own, or should readers break such a cycle by a rule (for example the larger key id wins)?
+- **The text assumes:** that a record lists only keys that existed before its own, so replacement has no cycles. Nothing enforces it.
+- **Details:** Astra review, round 1, finding 7. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
+### concurrent-first-keys
+
+- **New:** Suggest 1, with `add-existing-graph`
+- **Question:** Two databases with the same graph id (copies of a local graph) that both switch to synced into one empty prefix both see no key records, and both write a first key. Each conditional create succeeds, since key ids differ, so the graph has two chains with different name keys. Should the first key be elected at one fixed name with a conditional create, so that the loser adopts the winner's key or stops before uploading?
+- **The text assumes:** that an engine must not write a second first key if records exist, which a race doesn't catch.
+- **Details:** Astra review, round 1, finding 23. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
+### supersession-from-readable-keys
+
+- **New:** Suggest 1, with `rotation-confirmation`
+- **Question:** Should a new key's supersession records be written from every key the engine can read with, not only from held keys? A device that holds only `K2`, and reads `K1` through `K2`'s record, rotates to `K3`. If `K1.next-K2` was deleted, a device that holds only `K1` never learns that `K1` was replaced.
+- **The text assumes:** records from each held key that the new record lists as older.
+- **Details:** Neon review, round 1, finding 21.3. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
+### first-name-key-recovery
+
+- **New:** Suggest 1, with `blob-names`
+- **Question:** When a restore starts a new key because records were lost, but the graph never rotated and the restorer holds its first key, should it derive the first key's name key again and find the old blobs, instead of counting them as held by no device? The first name key is derived from the first key and the graph id, so it can be recovered without its record.
+- **The text assumes:** that blobs under the old names are not found again.
+- **Details:** Astra review, round 1, finding 19. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
+### snapshot-shape-classification
+
+- **New:** Suggest 1, since envelope kinds 7 and 8 are permanent
+- **Question:** Should the shape of a snapshot (a manifest and parts of at most 4 MiB) stay an agent's choice? A reviewer says it can't change without a new snapshot format and that kinds 7 and 8 are permanent, and that the choice's reasons against one object (memory on iOS, a streaming decoder, restarting interrupted downloads) no longer hold, since large segments are already fetched with ranged requests into cache files and decoded through a window.
+- **The text assumes:** the agent's choice `snapshot-shape`.
+- **Details:** Neon review, round 1, finding 16. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
 
 ## Before real data syncs
 
@@ -489,6 +524,41 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** The time is unknown, and nothing records that.
 - **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
 
+### lost-key-restore-statuses
+
+- **New:** Suggest 2, with `restore-under-new-key`
+- **Question:** A restore under a new key can't read the statuses and the directory, which are sealed with the lost key. It can't tell whether a device was retired, or how far its head stood. Leaving them gives new devices no readable head; rewriting them may undo a retirement or lower a head. What does such a restore write for other devices?
+- **The text assumes:** nothing beyond keeping objects sealed with lost keys.
+- **Details:** Astra review, round 1, finding 5. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
+### system-label-typed-by-name
+
+- **New:** Suggest 2
+- **Question:** Every program ensures an index entry for each system label, keyed by its canonical name, and a construction with a bare text picks the one indexed label. So typing `merged-into` in a new edge may pick the system label and create a redirect, although the decision log says an edge a user writes with that text never redirects anything. Should construction never pick `merged-into` (or every system label) by its text, or is only an edge with a plain label of that text promised to be inert?
+- **The text assumes:** both rules, which may conflict.
+- **Details:** Astra review, round 1, finding 25; [decision log, `merged-into` is a system label](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3). Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
+### twin-output-round-trip
+
+- **New:** Suggest 2
+- **Question:** `ge` writes a plain label as `text@P`, with `P` the first of its twins, when an indexed label shares its text. An edge whose label is another twin then prints a selector that doesn't reach it, so output typed back can act on the wrong edge. Should the output name the twin that labels each edge, or should `text@P` select every twin?
+- **The text assumes:** the first twin, and that output can be typed back.
+- **Details:** Astra review, round 1, finding 26. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
+### captured-tags-after-new-identity
+
+- **New:** Suggest 2
+- **Question:** `vi` and the app list the versions they read before the user acted. If the database takes a new identity meanwhile, those tags may name renumbered operations, and the write kills nothing it meant to, or kills another copy's unrelated fact. Should a write that captured tags before its transaction check that the device id hasn't changed, and refuse (keeping the edited text) or translate them?
+- **The text assumes:** nothing about it.
+- **Details:** Astra review, round 1, finding 14. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
+### blob-collection-fence
+
+- **New:** Suggest 2, since the writer rule is meant to let collection be added later
+- **Question:** Is the version-1 writer rule (refer to a hash only when holding the blob or when it is current) enough for `ge blob gc` later? A device can copy a current hash by reference, then see the original version removed and publish a status that covers the removal before it announces its copy; a collector could then delete the only bytes. Does version 1 need a stronger rule now, or can collection add its own fence later?
+- **The text assumes:** the writer rule as stated, with collection designed later.
+- **Details:** Astra review, round 1, finding 10; Neon review, round 1, finding 6. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
 ## Before the owner's graph is migrated
 
 The migration writes the answer into history.
@@ -663,6 +733,20 @@ These can change at any time, without a format change or a migration, so agents 
 - **Question:** Which devices build snapshots? The owner decided that iOS builds them in a background task, before full logs existed, and the decision log now marks that as contested.
 - **The text assumes:** Only a device whose full log is complete builds snapshots, iOS included. This is not the recommendation, which also lets other devices build when no device that is neither retired nor paused keeps the full log. A status does not say whether a device is paused. Under the text, a graph where no device has a complete log gets no new snapshots. Under the recommendation, a builder with an incomplete log starts from what it built last, otherwise from the newest usable snapshot that passes its checks, or else empty. It takes the operations above that from listed segments, and measures by their listed sizes.
 - **Details:** [compaction question 5](../storage-sync-drafts/compaction-v2.md#5-who-builds-snapshots-and-from-what-old-question-7-reshaped)
+
+### damaged-snapshot-part
+
+- **New:** Suggest 4
+- **Question:** A snapshot counts as usable for building and pruning when its manifest opens and its parts are listed. One damaged part under the right name makes every load fail, while builders treat the snapshot as present and skip rebuilding it, and pruning may delete an older snapshot that loads. Should an engine that finds a bad part mark the snapshot unusable and let a builder overwrite the part?
+- **The text assumes:** the check by listing alone.
+- **Details:** Astra review, round 1, finding 24. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
+
+### question-sorting-review
+
+- **New:** Suggest 4; it changes only this list
+- **Question:** A reviewer says that several entries here are sorted or stated wrongly: `segment-cap` and `full-log-status-write` need no format change; `operation-encoding` asks again about NIDs as text and keys 3 and 4, and `envelope-and-derivations` about chunk size, Padmé and the rotated-out device, which the decision log records as decided; `lost-operations-trigger` claims a contradiction that the log doesn't have; `hierarchy-shape` can't change for free once the migration writes it; `missing-blob-uploads` overlooks a draft option for iOS; and `full-log-setting` still rejects the option that `full-log-off-deletes` leaves open. Should these be checked and corrected?
+- **The text assumes:** the current sorting.
+- **Details:** Neon review, round 1, finding 20. Raised by a reviewer on 2026-12-09 and recorded for the owner; its premise is not yet checked against the drafts, the code or a model.
 
 ## Reserved for the owner
 
