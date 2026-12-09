@@ -237,13 +237,13 @@ These devices start from a snapshot:
 
 A device with a complete log rebuilds by replaying its own `op` rows. With `ge sync rebuild --from-remote`, any device can rebuild from the remote's segments, without a snapshot. Rebuilding and recovery says how the source is chosen and recorded. The steps are:
 
-1. **Empty the tables.** In one transaction, set `maintenance = 'rebuilding'`. Empty the materialized tables (the node times included), the version vector and `deferred`. Keep `op`.
+1. **Empty the tables.** In one transaction, set `maintenance = 'rebuilding'`. Empty the materialized tables (the node times included) and the version vector. Keep `op` and `deferred`; step 4 deletes the deferred rows that `V` covers.
 2. **Choose a snapshot.** Read the directory and the statuses, and complete the directory from a listing of `devices/v1/` (see Devices and the directory: The directory). List `snapshots/v1/`. Of the snapshots the engine can use, take the one with the largest total that passes every check. If none does, replay the log from the segments.
 3. **Load the parts** in order, in transactions of about a second each.
    - For a tombstone row, insert it and delete its tag from the tag tables.
    - Insert each tag row and each data-version row, unless it is tombstoned. Insert each node-times row.
    - If `meta.pin_all` is set, add pinned wants for the versions that need a blob.
-4. **Finish the load.** The transaction that loads the last rows also sets the version vector to `V`, and advances the clock by the receive rule from the snapshot's largest timestamp. On a device that does not keep the full log, it also deletes the `op` rows that `V` covers. The snapshot holds their whole effect, and they are never applied again. A device that keeps the full log keeps those rows as history.
+4. **Finish the load.** The transaction that loads the last rows also sets the version vector to `V`, and advances the clock by the receive rule from the snapshot's largest timestamp. It deletes the `deferred` rows that `V` covers. On a device that does not keep the full log, it also deletes the `op` rows that `V` covers. The snapshot holds their whole effect, and they are never applied again. A device that keeps the full log keeps those rows as history.
 5. **Catch up.** Download and apply the segments above `V` through the heads, including those of its own device. Then apply from `op` the device's own operations that are not announced yet, and clear `maintenance`.
 
 An engine that finds `maintenance = 'rebuilding'` with a snapshot as the source when it starts begins again at step 1. So does an engine that finds a part gone in the middle of a load. Rows from two snapshots must never be combined. An engine may keep downloaded parts in its caches, by name.

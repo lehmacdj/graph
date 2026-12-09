@@ -205,7 +205,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### export-unknown-ids
 
 - **Question:** What does a restore from an export write for an id that only the export knows?
-- **The text assumes:** A retired status, at the last seq uploaded for that id. The recommendation's claim that a live device retired this way can rejoin without losing anything isn't always true (see `retired-head-mismatch`).
+- **The text assumes:** A retired status, at the last seq that the database and the export hold for that id without a gap, the rule for every other head a restore writes. (The draft's "last seq uploaded" would announce across a gap in a partial export: an export holding seqs 1 to 4 and 9 to 10 would give head 10, and every reader would wait at 5 for good.) The recommendation's claim that a live device retired this way can rejoin without losing anything isn't always true (see `retired-head-mismatch`).
 - **Details:** [operation log question 5](../storage-sync-drafts/oplog-v2.md#5-exports-of-an-incomplete-log-and-what-an-export-holds-besides-segments)
 
 ### add-existing-graph
@@ -272,7 +272,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### resuming-history-upload
 
 - **New:** Suggest 2
-- **Question:** What must a device record to resume an upload of history after a crash? `history_upload` holds neither the union's last own seq at the local step nor the operations that it uploaded above a known head. If it crashes after uploading them and before raising the head, it finds them already in the target and may never announce them. A switch to synced with shared history doesn't record that upload at all.
+- **Question:** What must a device record to resume an upload of history after a crash? `history_upload` doesn't hold the union's last own seq at the local step. A switch to synced with shared history doesn't record that upload at all. (A union's heads no longer depend on what it uploaded: they stand where the source's log ends without a gap, once the target holds those operations, so a resumed union finds what to announce again.)
 - **The text assumes:** `history_upload` only starts a restore or union again. What else is needed is missing.
 - **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments) and [merging graphs](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
 
@@ -354,7 +354,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** Suggest 2, since devices end up with different data for good
 - **Question:** What happens when a restore or a merge brings a different history of a device id over a range that the remote has lost, but that other devices applied before it was lost? For example, the remote lost a device's operations from seq 96 on while its head says 100, and a power-loss rollback left a copy with other operations at 96 to 100. The restore or merge compares only seqs that both sides hold, finds no difference and uploads its own 96 onward. Devices that applied the old 96 to 100 skip the new ones as duplicates and apply 101 onward on top of the old history, while a device that joins later gets the new ones.
-- **The text assumes:** nothing detects or prevents it. The refusal at two histories of one device id covers only seqs that both sides hold.
+- **The text assumes:** nothing detects or prevents it. The refusal at two histories of one device id covers only seqs that both sides hold. The same holds between two restores that run at once from logs that differ over the lost range: each compares only with the remote, both may upload their own operation at 96, and a reader takes whichever segment it lists first, even if no device had applied the old 96.
 - **Details:** [Rebuilding and recovery: Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote) (step 2) and [Merging graphs](rebuilding-and-recovery.md#merging-graphs) (step 1), [Copies of a local graph](copies-and-device-identity.md#copies-of-a-local-graph), [Receiving](writing-and-applying-changes.md#receiving), [decision log, Groups question 8](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy), [analysis of 2026-12, C](../storage-sync-drafts/groups-questions-2026-12.md#c-what-detecting-two-histories-downloads)
 
 ### rollout

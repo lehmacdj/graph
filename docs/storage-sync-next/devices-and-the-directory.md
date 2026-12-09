@@ -74,13 +74,13 @@ Rebuilding and recovery gives the steps of a restore and of a union. This sectio
 - **Retirements.** It sets the retirements again that its `device` table records and a status no longer shows.
 - **Heads that are too low.** It may raise any device's head to the point above, retired devices included (their statuses stay retired), and it never lowers one. Raising is safe because a restorer holds another device's operations only if it applied them, and it applied them only if they were announced. An export of a synced graph also holds only announced operations. Without raising, when a restore that was behind wrote a low head, the operations above it would stay unannounced for good, although some devices had applied them.
 - **Program text.** Every status that it writes for another device has the program text (element 6) "restored by <restorer's name> on <date>", until a live device's next write replaces it. The text is for display only. The device may be gone without having been retired, and then the status would look like any live one. At the end, `ge sync restore` lists these statuses, each with the command to retire it. A restore never writes a device as retired just because it might be gone: a live device that found itself retired would stop syncing.
-- **Unknown ids.** An id that its `device` table does not know, from an export, gets a retired status, as a union gives an id that its target lacks. [OPEN: export-unknown-ids] The head is the last seq uploaded for that id. [OPEN: export-unknown-ids]
+- **Unknown ids.** An id that its `device` table does not know, from an export, gets a retired status, as a union gives an id that its target lacks. [OPEN: export-unknown-ids] The head is the last seq of that id that the database and the export hold without a gap, as for every other head a restore writes. [OPEN: export-unknown-ids]
 
 **A union:**
 
 - **Own id known.** It is refused when the target knows the merging device's own id. Support for this can be added later.
-- **Other ids without a status in the target.** It writes the directory entry and a retired status. The head is the last seq that it uploaded for that id.
-- **Other ids with a status in the target,** live or retired. It leaves the status as it is, but raises its head to the last seq it uploaded above it. So a union never retires a live device. The target may share history with the source, so an id may be live there.
+- **Other ids without a status in the target.** It writes the directory entry and a retired status. The head is the last seq of that id that the source holds without a gap, once the target holds each of those operations, whether the union uploaded it or found it there.
+- **Other ids with a status in the target,** live or retired. It leaves the status as it is, but raises its head to the last seq of that id that the source holds without a gap, if that is above it, once the target holds each of those operations, whether the union uploaded it or found it there. Operations that an interrupted upload left above the head count too, since the comparison found them equal to the source's. So a union never retires a live device. The target may share history with the source, so an id may be live there.
 
 Switching a local graph to synced uploads the operations of other device ids in its log with statuses, as a union into an empty remote does.
 
