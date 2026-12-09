@@ -30,18 +30,18 @@ From a graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**: [
 Every graph key has a 32-byte **name key** `N`, which its key record carries. Names are computed with it:
 
 - The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. [OPEN: random-or-deterministic-sealing] Segments, snapshot manifests and snapshot parts carry its first 16 bytes in their names. **(permanent)** [OPEN: random-or-deterministic-sealing]
-- The **blob tag** of the blob whose BLAKE3 content hash is `H` is `hmac(N, 2 ‖ H)`. [OPEN: blob-names] It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** [OPEN: blob-names] Its domain byte 2 is the kind of blobs, so a blob tag shares its domain with the content tag that a blob would have. That is harmless only as long as no blob is named by its content tag. [OPEN: blob-names]
+- The **blob tag** of the blob whose BLAKE3 content hash is `H` is `hmac(N, 2 ‖ H)`. It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** Its domain byte 2 is the kind of blobs, so a blob tag shares its domain with the content tag that a blob would have. That is harmless only as long as no blob is named by its content tag.
 - The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. [OPEN: envelope-and-derivations] The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)** [OPEN: envelope-and-derivations]
 
-Name keys follow the chain of keys **(permanent)**: [OPEN: blob-names] [OPEN: rotation-confirmation]
+Name keys follow the chain of keys **(permanent)**: [OPEN: rotation-confirmation]
 
-- The first key `K₁` of a graph has `N = hkdf(K₁, G, "io.github.lehmacdj.graph v1 object names", 32)`. [OPEN: blob-names] [OPEN: envelope-and-derivations]
-- A key made by a rotation has the name key of the keys it replaces, so names never change at a rotation. [OPEN: blob-names] [OPEN: rotation-confirmation]
-- A key made by a restore has the name key of the restore's current key, if it has one. [OPEN: blob-names] A restore that holds no key of the graph derives a name key from the new key, as for a first key, because a name key is known only from a key record or from the first key. It holds none when every key is lost, and also when every key record is. [OPEN: blob-names] [OPEN: rotation-confirmation]
+- The first key `K₁` of a graph has `N = hkdf(K₁, G, "io.github.lehmacdj.graph v1 object names", 32)`. [OPEN: envelope-and-derivations]
+- A key made by a rotation has the name key of the keys it replaces, so names never change at a rotation. [OPEN: rotation-confirmation]
+- A key made by a restore has the name key of the restore's current key, if it has one. A restore that holds no key of the graph derives a name key from the new key, as for a first key, because a name key is known only from a key record or from the first key. It holds none when every key is lost, and also when every key record is. [OPEN: rotation-confirmation]
 
-A device that holds any key of a chain gets that key's name key from its record. Writers use the name key of their current key. A device knows more than one name key only when it holds keys from both sides of a restore that started a new name key. [OPEN: blob-names]
+A device that holds any key of a chain gets that key's name key from its record. Writers use the name key of their current key. A device knows more than one name key only when it holds keys from both sides of a restore that started a new name key.
 
-**Finding a blob.** A reader looks for a blob under the name that its current key's name key gives. Only if nothing is there does it look under the names that the other name keys it knows give. `ge blob gc`, when it is built, deletes a blob by the name that its current name key gives. [OPEN: blob-names]
+**Finding a blob.** A reader looks for a blob under the name that its current key's name key gives. Only if nothing is there does it look under the names that the other name keys it knows give. `ge blob gc`, when it is built, deletes a blob by the name that its current name key gives.
 
 ## Object kinds
 
@@ -81,7 +81,7 @@ A reader opens an envelope against the kind that its name implies, and checks in
 3. The kind is the one the name implies. Otherwise it is junk.
 4. The key id names a key the reader can read with (see Finding the keys). If not, the reader lists `keys/v1/` again, once per key id per run. If a key record for that id is listed, the object **needs a key**. Otherwise it is junk.
 5. The chunk count and `P` follow from the length. Every chunk opens. The chunk whose nonce ends in `1` is the last, and the object ends right after it. `L + 8 ≤ P`, `P = padmé(L + 8)`, and the padding is zero. Otherwise it is junk.
-6. The name agrees with the opened content, using the name key of the key the header names. For a segment, manifest or part, the name's tag prefix is the first 16 bytes of the content tag. [OPEN: random-or-deterministic-sealing] For a blob, the BLAKE3 hash of the content is the wanted `H`, and the name is the blob tag. [OPEN: blob-names] For the other kinds, the plaintext names its object, and the reader compares that with the object's name (see Key records, and Devices and the directory). Otherwise it is junk.
+6. The name agrees with the opened content, using the name key of the key the header names. For a segment, manifest or part, the name's tag prefix is the first 16 bytes of the content tag. [OPEN: random-or-deterministic-sealing] For a blob, the BLAKE3 hash of the content is the wanted `H`, and the name is the blob tag. For the other kinds, the plaintext names its object, and the reader compares that with the object's name (see Key records, and Devices and the directory). Otherwise it is junk.
 
 An object that is junk by step 1, 2, 3, 5 or 6 is fetched once more in the same run, since it may have been damaged in transit. It is invalid only if the second fetch fails too, and then stays invalid for the rest of the engine's run. An object that passes every step was written by a holder of the key for this graph, this kind and this content. Nothing in it was cut off, reordered or swapped with another object. Statuses and the directory can still be replaced by an older version of themselves.
 
@@ -130,7 +130,7 @@ A reader checks that:
 - field 2 agrees with the header's key id and with the name;
 - field 1 is the remote's graph id;
 - each older key's id is the one derived from that key;
-- field 3 equals the name key in the record of each older key it lists, when the reader can open that record. [OPEN: blob-names] As written, this makes a correct record junk if its writer can read keys with different name keys, for example after a lost key is found again. [OPEN: name-key-check]
+- field 3 equals the name key in the record of each older key it lists, when the reader can open that record. As written, this makes a correct record junk if its writer can read keys with different name keys, for example after a lost key is found again. [OPEN: name-key-check]
 
 A record that fails is junk, and the engine adds an `invalid key record` notice.
 
@@ -205,7 +205,7 @@ A rotation makes everything written from then on unreadable to anyone who holds 
 Rebuilding and recovery gives the steps of a restore. This section says which key a restore uses. A restore uploads under the graph's own id and seals everything it uploads with one key. It finds the keys as an engine does, without first requiring the key it last wrote with to be held, and compares the two logs before it makes or records a key. Then:
 
 - **Every item has a record.** If it has a current key, and every key item of this graph in its Keychain has a listed record, it uses the current key.
-- **Some item has no record.** The bucket lost records, or a copy of the remote from before a rotation was copied back. The restore starts a new key and never goes back to a key that may have been replaced. The new record lists every key the restore can read with and every unrecorded item as older keys, and every listed record it cannot open as lost. [OPEN: concurrent-restore-key-cycle] The new key takes the name key of the restore's current key if it has one. Otherwise it has a name key of its own. Blobs still in the bucket under the old names are then not found again, even though their keys are held, and they count as blobs that no device holds. [OPEN: first-name-key-recovery] [OPEN: blob-names]
+- **Some item has no record.** The bucket lost records, or a copy of the remote from before a rotation was copied back. The restore starts a new key and never goes back to a key that may have been replaced. The new record lists every key the restore can read with and every unrecorded item as older keys, and every listed record it cannot open as lost. [OPEN: concurrent-restore-key-cycle] The new key takes the name key of the restore's current key if it has one. Otherwise it has a name key of its own. Blobs still in the bucket under the old names are then not found again, even though their keys are held, and they count as blobs that no device holds. [OPEN: first-name-key-recovery]
 - **No key item at all.** The restore starts a new key with a name key of its own. Its record lists the key ids of any records still under `keys/v1/` as lost keys. This is a **restore under a new key**. It asks first, saying that blobs no device holds stay unreadable, and that this is right only when no device has a key any more.
 
 One case is not specified yet: every item has a listed record, but the device has no current key, for example because it is rotated out. [OPEN: restore-while-rotated-out]
@@ -254,9 +254,9 @@ Two points are not yet verified on a provisioned build. One is that `graph-syncd
 
 The CLI never reads or writes keys. No key is ever written in the clear to `graph.sqlite3`, `config.json`, logs, `sync_state`, a log export or the bucket. Key ids are not secret and may appear anywhere. Keys are not part of the database. A restored or copied database finds them in the Keychain if iCloud Keychain or an encrypted device backup brought them. Otherwise its engine reports `key needed`.
 
-**The key code (permanent: a code that was once shown must stay valid).** A graph key is shown as `gk1-` followed by 55 characters in groups of 5 separated by hyphens. [OPEN: key-code-format] They are the Crockford base32 encoding (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by the first 2 bytes of their SHA-256 hash. [OPEN: key-code-format] The bytes are read as one bit string, most significant bit first, and each character takes the next 5 bits. Crockford defines base32 for numbers, which would pad at the front; this encoding pads at the end. [OPEN: key-code-format] The 34 bytes are 272 bits and 55 characters hold 275, so the last character's three low bits are zero. [OPEN: key-code-format]
+**The key code (permanent: a code that was once shown must stay valid).** A graph key is shown as `gk1-` followed by 55 characters in groups of 5 separated by hyphens. They are the Crockford base32 encoding (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by the first 2 bytes of their SHA-256 hash. The bytes are read as one bit string, most significant bit first, and each character takes the next 5 bits. Crockford defines base32 for numbers, which would pad at the front; this encoding pads at the end. The 34 bytes are 272 bits and 55 characters hold 275, so the last character's three low bits are zero.
 
-- **Reading a code.** A reader accepts either case, ignores spaces and hyphens, and maps `i` and `l` to `1` and `o` to `0`. It refuses a code with a wrong check or with spare bits that are not zero (`invalid-key-code`). [OPEN: key-code-format]
+- **Reading a code.** A reader accepts either case, ignores spaces and hyphens, and maps `i` and `l` to `1` and `o` to `0`. It refuses a code with a wrong check or with spare bits that are not zero (`invalid-key-code`).
 - **In version 1** the code is only shown, so that the owner can keep a copy outside iCloud. Entering a code is not built, but the protocol leaves room for it, so that iCloud Keychain never has to be the only way to carry a key.
 - **How entering one would work.** A device given a code finds the graph by trying the code's key against the graph's key records (`wrong-graph-key` if none opens). Through the record's older keys, one code is enough to read everything sealed with that key and with the keys it replaces. It does not open objects sealed with a key that was started at the same time, until a later key replaces both. [OPEN: rotation-confirmation]
 
@@ -298,7 +298,7 @@ If no device keeps the full log, as in a graph synced only by iOS devices with t
 - the graph id and the device ids; the seq ranges and upload times of segments, so how many changes each device made and when; the number of operations each snapshot covers (`<total>` in its name); and when each status changes;
 - object sizes rounded up by Padmé, which can still identify a known collection of files by its sizes, and the number of blobs;
 - which objects are fetched when, from which address and with which credential; and the order of blob and segment uploads, and so which blobs a segment's upload needed;
-- when a change reuses a blob that is already in the bucket, because the upload's `HEAD` succeeds. From this it learns which stored object was reused and when it was first uploaded, also across rotations, but not its content, hash or node. [OPEN: blob-names]
+- when a change reuses a blob that is already in the bucket, because the upload's `HEAD` succeeds. From this it learns which stored object was reused and when it was first uploaded, also across rotations, but not its content, hash or node.
 - the key id in each header, and so how many rotations there were, when, and which key sealed each object.
 
 Names are keyed for each graph, so the same file in two graphs has unrelated names.
@@ -311,9 +311,9 @@ Names are keyed for each graph, so the same file in two graphs has unrelated nam
 - availability: anyone with a credential can delete objects;
 - everything uploaded before a rotation, against whoever held the old key;
 - content that a later purge removes, against anyone who holds a key and copied the ciphertext before the purge;
-- files that a holder of a replaced key can guess. With the bucket's listing they can check whether such a file was uploaded, and when, also after the rotation. [OPEN: blob-names]
+- files that a holder of a replaced key can guess. With the bucket's listing they can check whether such a file was uploaded, and when, also after the rotation.
 
-**Someone who holds a replaced key** and has the bucket's contents can read everything sealed with the keys up to theirs: what was uploaded before the rotation, what lagging devices seal with the old key before they notice it, and every blob first uploaded before the rotation, even when a later change uses it again. They also hold the name key. They can use it to confirm a guess of any content-named plaintext, such as a file, but not of a status or the directory. [OPEN: blob-names] [OPEN: random-or-deterministic-sealing] With a credential that still works, they can also delete objects, and write segments and statuses under the old key that every device accepts.
+**Someone who holds a replaced key** and has the bucket's contents can read everything sealed with the keys up to theirs: what was uploaded before the rotation, what lagging devices seal with the old key before they notice it, and every blob first uploaded before the rotation, even when a later change uses it again. They also hold the name key. They can use it to confirm a guess of any content-named plaintext, such as a file, but not of a status or the directory. [OPEN: random-or-deterministic-sealing] With a credential that still works, they can also delete objects, and write segments and statuses under the old key that every device accepts.
 
 **Someone with a credential but no key** can do the following, none of which reveals or forges content:
 

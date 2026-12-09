@@ -21,7 +21,7 @@ The object names below are **(permanent)**. [OPEN: object-names] The names insid
 
 - `<seq end>` and `<seq start>` are zero-padded to 20 digits. Segment names start with the last seq they contain, so every segment holding operations above some seq sorts after that seq. That is how discovery finds a merged segment whose range starts below what the reader already has, and segments that were uploaded out of order. [OPEN: object-names]
 - `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag, a keyed hash of its plaintext (see Encryption: Names). A retried upload therefore writes the same name, and the name reveals nothing about the content to anyone without the key. [OPEN: random-or-deterministic-sealing]
-- `<blob tag hex>` is the blob's full tag, 64 hex digits. [OPEN: blob-names]
+- `<blob tag hex>` is the blob's full tag, 64 hex digits.
 - `<total>`, `<vv name>` and `<part>` are defined under Compaction and snapshots: Snapshot layout.
 
 The `v1` path component is the object format version, which includes the envelope. [OPEN: object-names] A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it. [OPEN: object-names]

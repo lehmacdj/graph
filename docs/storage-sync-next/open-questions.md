@@ -6,12 +6,6 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes, and some are sync rules that go with a format question, such as what a rotated-out device does, which goes with rotation.
 
-### blob-names
-
-- **Question:** How should the bucket name blobs: by a keyed hash under one name key that survives rotations, under a name key per graph key, or by a random id stored in each set-data? This decides what the provider and a holder of a replaced key can learn, and whether names change at a rotation.
-- **The text assumes:** one name key for a chain of keys. A restore that holds no key starts a new one, and readers then try the other name keys they know.
-- **Details:** [encryption question 1](../storage-sync-drafts/encryption-v2.md#1-how-blobs-are-named-old-question-1-widened-by-d7s-revisit)
-
 ### random-or-deterministic-sealing
 
 - **Question:** Should each write be sealed under a fresh random salt, or under a salt computed from the content, so that writing the same content twice gives the same bytes? With random salts, names still come from a keyed hash of the content.
@@ -86,7 +80,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 - **New:** Suggest 1. It was settled without the owner, in the encryption, compaction and operation log drafts, and was never asked. It needs only a yes. Changing a name after the freeze takes a new `v…` path component, which version-1 readers never read.
 - **Question:** Are the bucket's object names right? Segments are `ops/v1/<device>/<seq end>-<seq start>-<tag prefix>.seg`, with seqs zero-padded to 20 digits so that names sort by their last seq. The other names are `keys/v1/<id>.key` and `.next-<id>`, `devices/v1/<device>`, `devices/v1/directory` and `snapshots/v1/…`. A new envelope or plaintext format takes a new `v…` component. The name of a content-named object or of a key or supersession record never holds two different plaintexts. That rule follows from naming objects by their content and from never replacing records, so it is part of this question and not one of its own.
-- **The text assumes:** the names in the table under Object storage: Layout, and the rule under Content-named objects and bookkeeping objects. The status and directory names are the owner's. Blob names are the open question `blob-names`, and the tag prefix depends on `random-or-deterministic-sealing`.
+- **The text assumes:** the names in the table under Object storage: Layout, and the rule under Content-named objects and bookkeeping objects. The status, directory and blob names are the owner's, and the tag prefix depends on `random-or-deterministic-sealing`.
 - **Details:** [encryption, Object storage](../storage-sync-drafts/encryption-v2.md#object-storage-replaces-the-layout-the-key-paragraph-the-segment-format-paragraph-and-the-first-sentence-of-the-checks), [compaction, Snapshots](../storage-sync-drafts/compaction-v2.md#snapshots) (older than this specification: it names snapshot objects by a content hash, not by `<tag prefix>`), [Object storage: Layout](object-storage.md#layout), [decision log, Encryption](../storage-sync-decisions.md#encryption)
 
 ### cipher-and-kdf
@@ -102,13 +96,6 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **Question:** Is the encryption layer's fixed layout right? It covers the key id, encryption key and first name key derivations with their `info` strings, the vv tag `hmac(N, 9 ‖ V)` that names snapshot directories, and envelope kinds 1 to 8, with later kinds starting at 10 so that no kind shares the domain byte 9 of vv tags. It also covers the envelope: the 53-byte header (`gso`, envelope version, kind, key id, salt), the object key, the nonce (chunk index and a last-chunk byte), the header as associated data, and the 8-byte length before the content. Padding (Padmé) and the chunk size of 65,536 bytes are the owner's, and the content tag and the blob tag are open questions of their own.
 - **The text assumes:** the layout under Encryption: Graph keys, Names, Object kinds and Envelope. Later object kinds start at 10, since the vv tag's domain byte 9 would otherwise be the next kind's content tag domain. The drafts said only that later kinds take the next numbers.
 - **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Encryption](../storage-sync-drafts/encryption-v2.md#encryption-new-section-after-blobs-and-before-object-storage), [encryption, Part 5](../storage-sync-drafts/encryption-v2.md#part-5-what-is-permanent-not-spec-text)
-
-### key-code-format
-
-- **New:** Suggest 1. The decision log says it was settled without the owner, in the combined design. It needs only a yes. A code that was shown and saved must stay valid, so after the first code is shown, a change takes a new prefix, and readers keep accepting `gk1-` codes for good.
-- **Question:** Is this the format of the key code? A graph key is shown as `gk1-` followed by 55 characters in groups of 5: the Crockford base32 (`0-9a-z` without `i l o u`) of the 32 key bytes and the first 2 bytes of their SHA-256 as a check, read as one bit string, most significant bit first, so the 3 spare bits are at the end. Readers accept either case, ignore spaces and hyphens, and read `i` and `l` as `1` and `o` as `0`.
-- **The text assumes:** this format, as under Encryption: Keys on devices. That the apps may show the key, behind device authentication, is the owner's.
-- **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Keys on devices](../storage-sync-drafts/encryption-v2.md#keys-on-devices-new-paragraphs-in-sync-configuration)
 
 ### head-across-object-formats
 
@@ -147,7 +134,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 ### first-name-key-recovery
 
-- **New:** Suggest 1, with `blob-names`
+- **New:** Suggest 2 (no format version change needed; field 3 already carries any 32-byte name key and field 4 lists unrecorded keys)
 - **Question:** When a restore starts a new key because records were lost, but the graph never rotated and the restorer holds its first key, should it derive the first key's name key again and find the old blobs, instead of counting them as held by no device? The first name key is derived from the first key and the graph id, so it can be recovered without its record. A key item doesn't say whether it is the first key, so the restore would derive a name key from each held key and try each.
 - **The text assumes:** that blobs under the old names are not found again.
 - **Details:** Astra review, round 1, finding 19. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.

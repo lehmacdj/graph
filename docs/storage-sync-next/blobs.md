@@ -30,7 +30,7 @@ A set-data may carry its content inline, of any size that the item cap allows (s
 
 A blob that an own new operation refers to must be uploaded before the segment that contains that operation, so that a device that gets the operation can fetch its blob. This covers every referenced blob, not only those of current versions. Otherwise, a replaced version's content might never reach the bucket and could be lost when its device evicts it. Inline content is never uploaded as a blob by default. The promise about removed inline content still applies.
 
-For each segment, the engine checks with HEAD which referenced blobs are missing and uploads them first (see Discovery and upload). The name is the blob tag (see Encryption). [OPEN: blob-names]
+For each segment, the engine checks with HEAD which referenced blobs are missing and uploads them first (see Discovery and upload). The name is the blob tag (see Encryption).
 
 - **Checking content.** The engine computes the BLAKE3 hash of the bytes as it seals them. If the result isn't the expected hash, it abandons the upload and treats the file as absent.
 - **Missing everywhere.** If a blob that an own operation refers to is missing both locally and from the remote, it was lost before it was uploaded. The engine records the error, adds a `data lost before upload` notice and uploads the segment anyway, so that the loss doesn't block every later operation. Readers that want the blob get a readable error saying that its data was lost before it was uploaded.
@@ -90,7 +90,7 @@ A reader that displays label texts doesn't wait for missing ones (see Labels and
 
 ## Fetching
 
-- The engine looks for a blob under the name that its current key's name key gives. Only if it isn't there does it try the names from any other name keys it knows. It knows more than one only after a restore under a new key. [OPEN: blob-names]
+- The engine looks for a blob under the name that its current key's name key gives. Only if it isn't there does it try the names from any other name keys it knows. It knows more than one only after a restore under a new key.
 - It opens the object while streaming it, and writes each opened chunk to a temporary file in `blobs/`. Before it renames the file, the last chunk must have opened, the padding must be valid, and the content's hash must match. Then it makes the file and its name durable, as for other blob files.
 - The engine fetches an object with one GET, or with ranges that all carry `If-Match` with the first response's ETag. Otherwise, one file could mix bytes from two writes of the object.
 - An object that fails as junk is fetched a second time. If that fails too, the want records "the stored copy is damaged or was written with a wrong key". Another key is never tried, because the header names the key to use (see Encryption). If the object needs a key that the device lacks, the want records `key needed`. The engine fetches the object again only after the keys it can read with change.
@@ -103,7 +103,7 @@ Version 1 keeps all data and all blobs, so compaction never touches `blobs/`. A 
 - every device that is not retired, paused devices included, has acknowledged the change that stopped using it;
 - writers refer to a hash only if they hold its blob or if the hash is current.
 
-It deletes the object by the name that its current name key gives. [OPEN: blob-names] After that, the history still has the content's hash and size, and any inline content is still in its operation. Reading a version whose blob was deleted gives "the content of this version is no longer kept (blob-not-kept)". The command doesn't need snapshots. A snapshot holds only current versions, whose blobs are never collected.
+It deletes the object by the name that its current name key gives. After that, the history still has the content's hash and size, and any inline content is still in its operation. Reading a version whose blob was deleted gives "the content of this version is no longer kept (blob-not-kept)". The command doesn't need snapshots. A snapshot holds only current versions, whose blobs are never collected.
 
 Devices will later be able to evict downloaded blobs that aren't pinned, which iOS will need. That is safe at any time, except for a blob that an own operation that has yet to be uploaded refers to. A blob that is evicted and needed again is wanted again.
 
