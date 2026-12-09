@@ -544,13 +544,6 @@ These can change at any time, without a format change or a migration, so agents 
 - **Checked:** [merge model](../storage-sync-drafts/merge-model/model.py), function `idempotence`. Over 300 random histories of 3 to 4 devices, applying 20 operations a second time changed nothing with tombstones kept, and changed the live facts in all 300 after covered tombstones were pruned. Its [output](../storage-sync-drafts/merge-model/output.txt).
 - **Details:** [decision log, 6.5 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
-### merge-configuration-crash
-
-- **New:** Suggest 4
-- **Question:** A merge changes the graph id in the database and the remote in the configuration file, which can't be one transaction. What order are they written in, and how does a device recover if it crashes between them? Until then, it may look for the target's graph at the old remote and find no key records.
-- **The text assumes:** Both changes belong to the local step. The recovery from a crash between them is missing.
-- **Details:** [operation log, merging graphs, step 2](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
-
 ### node-times-table
 
 - **New:** Suggest 4

@@ -198,6 +198,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `rejoin_requested` | INTEGER 1: a client asked a retired device to rejoin |
 | `rebuild_source` | TEXT: `log`, `snapshot` or `remote` (see Rebuilding and recovery) |
 | `history_upload` | TEXT: `restore`, `restore <export directory>` or `union`, while the engine uploads a restore's or a union's operations. The recovery's local step writes it, and the engine clears it when the upload ends |
+| `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) |
 | `key_pending` | TEXT: the key id, in hex, of a key whose records the engine must write before it uploads anything else (see Encryption) |
 | `blob_repair` | Set while the engine must upload the blobs that it holds and the remote lacks (see Blobs: Blobs the remote lacks). [OPEN: missing-blob-uploads] |
 

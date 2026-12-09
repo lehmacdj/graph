@@ -298,3 +298,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** It reuses the request that retiring another device already has, with its retries and its result, so no new state or rule is needed.
 - **To change it later:** Only the engine and a local column's use change. The bucket sees the same retired status either way.
 - **Details:** [decision log, the operation log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) and [operation log question 2](../storage-sync-drafts/oplog-v2.md#2-a-device-that-cannot-re-upload-its-own-lost-operations)
+
+## merge-configuration-crash
+
+- **Chosen:** The merge's local transaction records the target's remote in `sync_state.merge_remote`. The configuration entry, still paused, is changed afterwards, and `merge_remote` deleted. If the program stops in between, `ge sync resume` (or the iOS app when it opens the graph) copies `merge_remote` into the configuration before it clears `paused`.
+- **Instead of:** (a) Change the configuration first. A crash then leaves an entry that names the target's remote with a database that still has the source's graph id; the target's key records fail the graph-id check, and nothing in the database says that a merge was meant. (b) Let the engine detect the mismatch at start from the key records alone. It can tell that something is wrong, but not which remote is right.
+- **Why:** The database transaction already decides whether the merge happened, so making it carry the one piece of configuration that must follow it gives one commit point and one repair step in a command that recoveries already use.
+- **To change it later:** Only local state and the recovery commands change; no operation or object does.
+- **Details:** [operation log, merging graphs, step 2](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
