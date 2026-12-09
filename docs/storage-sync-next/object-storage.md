@@ -20,7 +20,7 @@ The object names below are **(permanent)**. [OPEN: object-names] The names insid
 | snapshot part | `snapshots/v1/<total>-<vv name>/<part>-<tag prefix>.part` | 8 |
 
 - `<seq end>` and `<seq start>` are zero-padded to 20 digits. Segment names start with the last seq they contain, so every segment holding operations above some seq sorts after that seq. That is how discovery finds a merged segment whose range starts below what the reader already has, and segments that were uploaded out of order. [OPEN: object-names]
-- `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag, a keyed hash of its plaintext (see Encryption: Names). A retried upload therefore writes the same name, and the name reveals nothing about the content to anyone without the key. [OPEN: random-or-deterministic-sealing]
+- `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag, a keyed hash of its plaintext (see Encryption: Names). A retried upload therefore writes the same name, and the name reveals nothing about the content to anyone without the key.
 - `<blob tag hex>` is the blob's full tag, 64 hex digits.
 - `<total>`, `<vv name>` and `<part>` are defined under Compaction and snapshots: Snapshot layout.
 
@@ -31,7 +31,7 @@ The `v1` path component is the object format version, which includes the envelop
 **The name of a content-named object or of a key record or supersession record never holds two different plaintexts (permanent).** [OPEN: object-names] The content-named objects are segments, blobs, and snapshot manifests and parts. Their names come from their content, so the rule holds by construction. It holds for key and supersession records because their writers never replace them, except to repair junk (see Encryption: Writing records).
 
 - Retried uploads, `uploaded_key`, compaction and concurrent snapshot builders all rely on this rule.
-- The bytes under such a name may change. A retried upload, or a second compactor of the same block, may put different bytes with the same plaintext there, because each write draws a new salt. [OPEN: random-or-deterministic-sealing] Writers that hold different keys may do the same.
+- The bytes under such a name may change. A retried upload, or a second compactor of the same block, may put different bytes with the same plaintext there, because each write draws a new salt. Writers that hold different keys may do the same.
 - Statuses and the directory are named by role instead. They are overwritten in place, and their plaintext changes. Every write of one is conditional, which is what orders its versions (see Conditional writes).
 
 ## What a provider must offer

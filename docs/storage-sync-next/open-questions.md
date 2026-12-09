@@ -6,12 +6,6 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes, and some are sync rules that go with a format question, such as what a rotated-out device does, which goes with rotation.
 
-### random-or-deterministic-sealing
-
-- **Question:** Should each write be sealed under a fresh random salt, or under a salt computed from the content, so that writing the same content twice gives the same bytes? With random salts, names still come from a keyed hash of the content.
-- **The text assumes:** a random salt for every write of every kind. Segments, manifests and parts have a content tag in their names, and blobs have a blob tag. (With content salts, checking a blob's hash while sealing it would also be a rule that keeps the cipher safe. With random salts, it only keeps wrong content out of the bucket.) The draft's third option makes names random too. The recommendation of random salts is firmer because, with content salts, a holder of a replaced key can test guesses of statuses written after a rotation. The owner said they would look at deterministic encryption as a whole with this question. A reviewer (Astra, round 1, finding 27) notes that the cross-rotation guessing comes from deriving content salts with the name key, which survives rotation; a salt derived from the current graph key would not allow it, though it would still show repeats within one key. Checked against the encryption draft, which derives the salt as `HMAC(N, kind ‖ content)` with the name key `N` and names the surviving name key as the cause.
-- **Details:** [encryption question 2](../storage-sync-drafts/encryption-v2.md#2-deterministic-or-random-bytes-d7s-revisit-for-every-kind), [encryption, Part 3: where the design relies on deterministic names and bytes](../storage-sync-drafts/encryption-v2.md#part-3-deterministic-encryption-where-the-design-relies-on-it-not-spec-text)
-
 ### rotation-confirmation
 
 - **Question:** Should key records that list older keys, supersession records, rotation that only goes forward, and one iCloud Keychain item per key be part of version 1 as described? After two rotations at once, every device takes the larger key id. The owner asked to understand rotation better before the format is frozen.
@@ -80,15 +74,8 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 - **New:** Suggest 1. It was settled without the owner, in the encryption, compaction and operation log drafts, and was never asked. It needs only a yes. Changing a name after the freeze takes a new `v…` path component, which version-1 readers never read.
 - **Question:** Are the bucket's object names right? Segments are `ops/v1/<device>/<seq end>-<seq start>-<tag prefix>.seg`, with seqs zero-padded to 20 digits so that names sort by their last seq. The other names are `keys/v1/<id>.key` and `.next-<id>`, `devices/v1/<device>`, `devices/v1/directory` and `snapshots/v1/…`. A new envelope or plaintext format takes a new `v…` component. The name of a content-named object or of a key or supersession record never holds two different plaintexts. That rule follows from naming objects by their content and from never replacing records, so it is part of this question and not one of its own.
-- **The text assumes:** the names in the table under Object storage: Layout, and the rule under Content-named objects and bookkeeping objects. The status, directory and blob names are the owner's, and the tag prefix depends on `random-or-deterministic-sealing`.
+- **The text assumes:** the names in the table under Object storage: Layout, and the rule under Content-named objects and bookkeeping objects. The status, directory, blob names and content tags are the owner's.
 - **Details:** [encryption, Object storage](../storage-sync-drafts/encryption-v2.md#object-storage-replaces-the-layout-the-key-paragraph-the-segment-format-paragraph-and-the-first-sentence-of-the-checks), [compaction, Snapshots](../storage-sync-drafts/compaction-v2.md#snapshots) (older than this specification: it names snapshot objects by a content hash, not by `<tag prefix>`), [Object storage: Layout](object-storage.md#layout), [decision log, Encryption](../storage-sync-decisions.md#encryption)
-
-### cipher-and-kdf
-
-- **New:** Suggest 1. An agent offered to make this call unless the owner wanted it, and the owner didn't answer, so it was settled without the owner. It needs only a yes. Changing it after the freeze takes a new envelope version under a new path component.
-- **Question:** Should the encryption layer use ChaCha20-Poly1305 as its cipher, rather than AES-GCM (both are in CryptoKit), and HKDF and HMAC with SHA-256 for keys and names? Using only CryptoKit is the owner's requirement.
-- **The text assumes:** ChaCha20-Poly1305 (RFC 8439), HKDF (RFC 5869) and HMAC (RFC 2104) with SHA-256, as under Encryption: Primitives.
-- **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Encryption](../storage-sync-drafts/encryption-v2.md#encryption-new-section-after-blobs-and-before-object-storage)
 
 ### envelope-and-derivations
 

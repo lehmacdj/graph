@@ -6,7 +6,7 @@ The local database with its log, the blob files and log exports are not encrypte
 
 ## Primitives
 
-Format version 1 encrypts with ChaCha20-Poly1305 (RFC 8439: 32-byte key, 12-byte nonce, 16-byte tag). [OPEN: cipher-and-kdf] It derives keys and names with HKDF (RFC 5869) and HMAC (RFC 2104), both with SHA-256. **(permanent)** [OPEN: cipher-and-kdf] These, with SHA-256 for the key code's check, are the only cryptographic functions of the encryption layer.
+Format version 1 encrypts with ChaCha20-Poly1305 (RFC 8439: 32-byte key, 12-byte nonce, 16-byte tag). It derives keys and names with HKDF (RFC 5869) and HMAC (RFC 2104), both with SHA-256. **(permanent)** These, with SHA-256 for the key code's check, are the only cryptographic functions of the encryption layer.
 
 - In Swift they all come from CryptoKit (`ChaChaPoly`, `HKDF<SHA256>`, `HMAC<SHA256>`, `SHA256`), and random bytes come from `SecRandomCopyBytes`. This is a requirement: the app's encryption is then limited to the operating system's, which needs no export documentation in App Store Connect.
 - BLAKE3 stays the content hash that names data. It is never used as a cipher, a key derivation or a MAC.
@@ -29,7 +29,7 @@ From a graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**: [
 
 Every graph key has a 32-byte **name key** `N`, which its key record carries. Names are computed with it:
 
-- The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. [OPEN: random-or-deterministic-sealing] Segments, snapshot manifests and snapshot parts carry its first 16 bytes in their names. **(permanent)** [OPEN: random-or-deterministic-sealing]
+- The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. Segments, snapshot manifests and snapshot parts carry its first 16 bytes in their names. **(permanent)**
 - The **blob tag** of the blob whose BLAKE3 content hash is `H` is `hmac(N, 2 ‖ H)`. It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** Its domain byte 2 is the kind of blobs, so a blob tag shares its domain with the content tag that a blob would have. That is harmless only as long as no blob is named by its content tag.
 - The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. [OPEN: envelope-and-derivations] The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)** [OPEN: envelope-and-derivations]
 
@@ -47,10 +47,10 @@ A device that holds any key of a chain gets that key's name key from its record.
 
 Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 key record, 4 supersession record, 5 device status, 6 device directory, 7 snapshot manifest, 8 snapshot part. [OPEN: envelope-and-derivations] Objects defined later take numbers from 10 on, since the domain byte 9 already names snapshot directories, and a content-named kind 9 would share its tag's domain with vv tags. [OPEN: envelope-and-derivations]
 
-Every envelope has a 32-byte **salt**, taken from the random source and chosen anew for each write, whatever its kind. [OPEN: random-or-deterministic-sealing]
+Every envelope has a 32-byte **salt**, taken from the random source and chosen anew for each write, whatever its kind.
 
-- A fresh salt gives a fresh object key, so no key and nonce ever seal two different chunks, except with negligible probability. That holds whatever the bytes are. [OPEN: random-or-deterministic-sealing]
-- The salt reveals nothing about the content. In particular, a holder of a replaced key cannot test guesses of a status or of the directory against it. [OPEN: random-or-deterministic-sealing]
+- A fresh salt gives a fresh object key, so no key and nonce ever seal two different chunks, except with negligible probability. That holds whatever the bytes are.
+- The salt reveals nothing about the content. In particular, a holder of a replaced key cannot test guesses of a status or of the directory against it.
 
 ## Envelope
 
@@ -81,7 +81,7 @@ A reader opens an envelope against the kind that its name implies, and checks in
 3. The kind is the one the name implies. Otherwise it is junk.
 4. The key id names a key the reader can read with (see Finding the keys). If not, the reader lists `keys/v1/` again, once per key id per run. If a key record for that id is listed, the object **needs a key**. Otherwise it is junk.
 5. The chunk count and `P` follow from the length. Every chunk opens. The chunk whose nonce ends in `1` is the last, and the object ends right after it. `L + 8 ≤ P`, `P = padmé(L + 8)`, and the padding is zero. Otherwise it is junk.
-6. The name agrees with the opened content, using the name key of the key the header names. For a segment, manifest or part, the name's tag prefix is the first 16 bytes of the content tag. [OPEN: random-or-deterministic-sealing] For a blob, the BLAKE3 hash of the content is the wanted `H`, and the name is the blob tag. For the other kinds, the plaintext names its object, and the reader compares that with the object's name (see Key records, and Devices and the directory). Otherwise it is junk.
+6. The name agrees with the opened content, using the name key of the key the header names. For a segment, manifest or part, the name's tag prefix is the first 16 bytes of the content tag. For a blob, the BLAKE3 hash of the content is the wanted `H`, and the name is the blob tag. For the other kinds, the plaintext names its object, and the reader compares that with the object's name (see Key records, and Devices and the directory). Otherwise it is junk.
 
 An object that is junk by step 1, 2, 3, 5 or 6 is fetched once more in the same run, since it may have been damaged in transit. It is invalid only if the second fetch fails too, and then stays invalid for the rest of the engine's run. An object that passes every step was written by a holder of the key for this graph, this kind and this content. Nothing in it was cut off, reordered or swapped with another object. Statuses and the directory can still be replaced by an older version of themselves.
 
@@ -313,7 +313,7 @@ Names are keyed for each graph, so the same file in two graphs has unrelated nam
 - content that a later purge removes, against anyone who holds a key and copied the ciphertext before the purge;
 - files that a holder of a replaced key can guess. With the bucket's listing they can check whether such a file was uploaded, and when, also after the rotation.
 
-**Someone who holds a replaced key** and has the bucket's contents can read everything sealed with the keys up to theirs: what was uploaded before the rotation, what lagging devices seal with the old key before they notice it, and every blob first uploaded before the rotation, even when a later change uses it again. They also hold the name key. They can use it to confirm a guess of any content-named plaintext, such as a file, but not of a status or the directory. [OPEN: random-or-deterministic-sealing] With a credential that still works, they can also delete objects, and write segments and statuses under the old key that every device accepts.
+**Someone who holds a replaced key** and has the bucket's contents can read everything sealed with the keys up to theirs: what was uploaded before the rotation, what lagging devices seal with the old key before they notice it, and every blob first uploaded before the rotation, even when a later change uses it again. They also hold the name key. They can use it to confirm a guess of any content-named plaintext, such as a file, but not of a status or the directory. With a credential that still works, they can also delete objects, and write segments and statuses under the old key that every device accepts.
 
 **Someone with a credential but no key** can do the following, none of which reveals or forges content:
 

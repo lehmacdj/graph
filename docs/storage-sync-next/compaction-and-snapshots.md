@@ -38,7 +38,7 @@ For each seq, the merged segment holds the most reduced form of the inputs that 
 - If it lacks the key of an input, it leaves that block alone.
 - It writes only while it has a current key. A device that is rotated out compacts nothing.
 - When an object names a key it cannot read with, it finds the keys again before it goes on. So it never opens an object sealed with a key newer than its current key without first making that key current, and a merge never moves operations back under a replaced key. [OPEN: rotation-confirmation]
-- Two compactors with the same block and inputs write the same name and plaintext, even if their keys differ, as long as both keys have the same name key. The bytes may differ, and nothing needs cleaning up. [OPEN: random-or-deterministic-sealing]
+- Two compactors with the same block and inputs write the same name and plaintext, even if their keys differ, as long as both keys have the same name key. The bytes may differ, and nothing needs cleaning up.
 
 **Operations the compactor cannot decode.** Merging needs only an operation's device and seq (keys 1 and 2), and the same-operation rule. So a compactor merges every operation whose device and seq it can read, invalid ones included, and ones of unknown kinds or unknown format versions. [OPEN: undecodable-operations]
 
@@ -139,7 +139,7 @@ snapshots/v1/<total>-<vv name>/<part>-<tag prefix>.part
 - `<total>` is the sum of `V`'s entries, zero-padded to 20 digits.
 - `<vv name>` is the first 16 bytes (32 hex digits) of the vv tag of `V` (see Encryption: Names).
 - `<part>` is the part's index, starting at 0, zero-padded to 6 digits.
-- `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag. [OPEN: random-or-deterministic-sealing]
+- `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag.
 
 Manifests and parts are envelopes of kinds 7 and 8. A part's plaintext names its snapshot's version vector, so no part is shared between snapshots at different version vectors. Builders of the same `V` that hold the same forms of the operations, or one build that is retried, make the same parts (see Snapshot format 1). A snapshot is a manifest and parts of at most 4 MiB each, without compression. [AGENT CHOICE: snapshot-shape] Whether that shape may be an agent's choice is not settled, since changing it takes a new snapshot format. [OPEN: snapshot-shape-classification]
 
@@ -271,8 +271,8 @@ The history stays under `ops/v1/` and never moves to other names. It may be move
 
 This list adds nothing new. It collects the rules of the chapters on the remote that all readers rely on.
 
-- **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object or record never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments. [OPEN: random-or-deterministic-sealing] [OPEN: segment-cap] [OPEN: compaction-permanent-points] [OPEN: object-names] [OPEN: operation-encoding] [OPEN: graph-id-size]
-- **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8; the key record and supersession record formats; and the key code. [OPEN: random-or-deterministic-sealing] [OPEN: rotation-confirmation] [OPEN: cipher-and-kdf] [OPEN: envelope-and-derivations]
+- **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object or record never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments. [OPEN: segment-cap] [OPEN: compaction-permanent-points] [OPEN: object-names] [OPEN: operation-encoding] [OPEN: graph-id-size]
+- **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8; the key record and supersession record formats; and the key code. [OPEN: rotation-confirmation] [OPEN: envelope-and-derivations]
 - **Devices:** the status and directory names and kinds; [OPEN: envelope-and-derivations] status elements 0 to 7 and their meanings; [OPEN: status-encoding] the directory's contents [OPEN: directory-contents, directory-retirements, directory-id-removal]; that readers apply a device's operations only through its head; that writers never lower a head; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised.
 - **Compaction and snapshots:** complete history through every announced head; what trimming may do (see Trimming); the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. [OPEN: compaction-permanent-points] If undecodable operations may be merged, also the structure that the same-operation rule reads. [OPEN: undecodable-operations] The same-operation rule and the most reduced form themselves are under Operations.
 
