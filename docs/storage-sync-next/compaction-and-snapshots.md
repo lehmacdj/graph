@@ -4,7 +4,7 @@ Compaction merges small segments, so that devices list and fetch fewer objects. 
 
 ## History is complete
 
-For every device `D` with announced head `h`, and every seq `s` from 1 to `h`, some segment under `ops/v1/<D>/` holds operation `(D, s)`, as the same operation that was uploaded (see Operations). Nothing ever deletes the last segment that holds an announced operation. **(permanent)** This is what writers must keep true. Objects can still be lost through a failure or a deletion, and the repairs for that are under Copies and device identity, and Rebuilding and recovery.
+For every device `D` with announced head `h`, and every seq `s` from 1 to `h`, some segment under `ops/v1/<D>/` holds operation `(D, s)`, as the same operation that was uploaded (see Operations). Nothing ever deletes the last segment that holds an announced operation. **(permanent)** [OPEN: head-across-object-formats] This is what writers must keep true. Objects can still be lost through a failure or a deletion, and the repairs for that are under Copies and device identity, and Rebuilding and recovery.
 
 Some segment of `D` ends exactly at `h`. [OPEN: restored-head-inside-segment] Segments above a head are not history, and no reader applies them.
 

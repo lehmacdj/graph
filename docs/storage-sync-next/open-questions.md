@@ -123,6 +123,13 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** this format, as under Encryption: Keys on devices. That the apps may show the key, behind device authentication, is the owner's.
 - **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Keys on devices](../storage-sync-drafts/encryption-v2.md#keys-on-devices-new-paragraphs-in-sync-configuration)
 
+### head-across-object-formats
+
+- **New:** Suggest 1, since it decides what a version-1 head promises
+- **Question:** When a later program needs a new object format, for example `ops/v2/` for a larger item cap, where does it announce the operations that only that format can hold? The rule that every seq through an announced head is in some segment under `ops/v1/<D>/` is permanent. A device whose operation 100 fits only in `ops/v2/` breaks it if it raises its status's head to 100, and version-1 readers then report changes missing from the remote instead of an upgrade.
+- **The text assumes:** nothing. One option is that a status's head counts only `ops/v1/`, and a later format announces its operations in a field or object that version-1 readers ignore; the status format would then need to allow that field now. Another is that a version-1 reader that finds a newer format directory reports a gap as an upgrade, not as a loss.
+- **Details:** this specification, Object storage: Segments and Compaction and snapshots: History is complete; raised by an Astra review, not checked against the drafts.
+
 ### status-encoding
 
 - **New:** Suggest 1. What a status holds is the owner's, but its encoding was settled without the owner and was never shown to the owner. It needs only a yes. Changing it after the freeze takes a new status directory, `devices/v2/`.
@@ -361,7 +368,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** Suggest 2, since devices end up with different data for good
 - **Question:** What happens when a restore or a merge brings a different history of a device id over a range that the remote has lost, but that other devices applied before it was lost? For example, the remote lost a device's operations from seq 96 on while its head says 100, and a power-loss rollback left a copy with other operations at 96 to 100. The restore or merge compares only seqs that both sides hold, finds no difference and uploads its own 96 onward. Devices that applied the old 96 to 100 skip the new ones as duplicates and apply 101 onward on top of the old history, while a device that joins later gets the new ones.
-- **The text assumes:** nothing detects or prevents it. The refusal at two histories of one device id covers only seqs that both sides hold. The same holds between two restores that run at once from logs that differ over the lost range: each compares only with the remote, both may upload their own operation at 96, and a reader takes whichever segment it lists first, even if no device had applied the old 96.
+- **The text assumes:** nothing detects or prevents it. The refusal at two histories of one device id covers only seqs that both sides hold. The same holds between two restores that run at once from logs that differ over the lost range: each compares only with the remote, both may upload their own operation at 96, and a reader takes whichever segment it lists first, even if no device had applied the old 96. A snapshot built before the loss also keeps the old history: a new device that loads it and backfills the restored 96 holds a log that replays to a different state from its tables.
 - **Details:** [Rebuilding and recovery: Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote) (step 2) and [Merging graphs](rebuilding-and-recovery.md#merging-graphs) (step 1), [Copies of a local graph](copies-and-device-identity.md#copies-of-a-local-graph), [Receiving](writing-and-applying-changes.md#receiving), [decision log, Groups question 8](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy), [analysis of 2026-12, C](../storage-sync-drafts/groups-questions-2026-12.md#c-what-detecting-two-histories-downloads)
 
 ### rollout
