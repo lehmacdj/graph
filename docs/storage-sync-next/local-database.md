@@ -190,6 +190,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `uploaded_seq` | INTEGER: the last announced seq of the own device; 0 when nothing is |
 | `cut_seq` | INTEGER: the last seq of the recorded cut; 0 when there is none |
 | `uploaded_key` | TEXT: the object name of the segment that the engine uploaded and that ends at `uploaded_seq`, recorded together with it. It names the device id of its time, so after a new identity it matches no name of the new id |
+| `uploaded_etag` | TEXT: the ETag of that segment as the upload's response gave it, recorded together with it [AGENT CHOICE: uploaded-segment-etag] |
 | `last_error` | TEXT: readable, with the raw code |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `invalid_ops` | INTEGER: a count of invalid operations |

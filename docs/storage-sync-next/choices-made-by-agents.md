@@ -314,3 +314,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** It is the smallest table that holds what snapshots carry (Snapshot format 1, record 4), and it keeps a row for nodes that no longer exist, as the text requires.
 - **To change it later:** A local schema migration, or a rebuild, which recomputes the times from the operations.
 - **Details:** [compaction, what a snapshot holds](../storage-sync-drafts/compaction-v2.md#snapshots)
+
+## uploaded-segment-etag
+
+- **Chosen:** The engine records the ETag of the segment that ends at `uploaded_seq` with its name, and the own-remote check skips fetching that segment only while the listing shows the same ETag.
+- **Instead of:** (a) Trust the name alone: a name holds one plaintext, but damage or a stray write under that name is not a plaintext, and the check would count the range as present while every reader rejects it. (b) Always fetch the segment at `uploaded_seq`: one `GET` per start, up to 4 MiB, to catch a rare case that the ETag already shows.
+- **Why:** The listing the check makes anyway carries ETags (S3's `ListObjectsV2` returns one per object; not checked here for R2 and Azure), so this costs one stored value and no request.
+- **To change it later:** Local state and engine behavior only. An engine without a recorded ETag fetches the segment once.
+- **Details:** this specification, Copies and device identity: The own-remote check; raised by an Astra review.
