@@ -48,7 +48,7 @@ Two devices that run the same `rn` leave one edge with two tags. Two concurrent 
 - A system node is never merged away. If one of the nodes is a system node, it survives. Two system nodes are refused, and so is `--keep` on a different node.
 - Otherwise `--keep`, on at most one argument that reaches exactly one node, names the survivor.
 - Otherwise, if the nodes are plain-label twins, the survivor is the one with the smallest id. Other writers use that twin too. A hard-coded twin survives as a system node.
-- Otherwise the first node of the first argument survives.
+- Otherwise the first node of the first argument survives. [OPEN: mg-default-survivor]
 
 Afterwards the current location is the survivor.
 

@@ -614,6 +614,13 @@ These can change at any time, without a format change or a migration, so agents 
 - **The text assumes:** nothing
 - **Details:** [decision log, 6.10 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
+### mg-default-survivor
+
+- **New:** 4, but it needs the owner, since it would replace an earlier decision
+- **Question:** Without `--keep`, a system node or twins, which node does `mg a b` keep? The decision log (3.3) says `mg a b` moves `a` onto `b` and adds `a -merged-into-> b`. The chapter says that the first node of the first argument survives, which keeps `a`, and so does `mergeTargets` in `cli/src/Graph/Command.hs`. Two implementations reading the chapter's two sentences could move data in opposite directions.
+- **The text assumes:** the chapter's rule, which the code follows, and `mg a b` keeping `b` in its opening sentence. There is no recommendation.
+- **Details:** [Commands that rearrange facts](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3); raised by an Astra review and checked against the code.
+
 ### build-order
 
 - **New:** Suggest 4
