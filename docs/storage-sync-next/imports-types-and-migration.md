@@ -30,7 +30,7 @@ The edges to an imported node are ensure writes. If the content is the same, dow
 
 ## Reusing a node with the same content
 
-A SQLite graph has no `@file-hashes`. Content is named by its BLAKE3 hash, so the blob store already keeps one copy of it. An import finds nodes that hold the same content through the `data_hash` index (see Local database). It reuses one that has the same hash and the media type that the import detects (below). [OPEN: reuse-by-hash] Label texts, names and descriptions made by hand have no type, so they are never reused. [OPEN: reuse-by-hash] If several nodes are eligible, the one with the smallest id is used. [OPEN: reuse-by-hash] A node whose data is in conflict is never reused. [OPEN: reuse-by-hash] If no node is eligible, the import creates one.
+A SQLite graph has no `@file-hashes`. Content is named by its SHA-256 hash, so the blob store already keeps one copy of it. An import finds nodes that hold the same content through the `data_hash` index (see Local database). It reuses one that has the same hash and the media type that the import detects (below). [OPEN: reuse-by-hash] Label texts, names and descriptions made by hand have no type, so they are never reused. [OPEN: reuse-by-hash] If several nodes are eligible, the one with the smallest id is used. [OPEN: reuse-by-hash] A node whose data is in conflict is never reused. [OPEN: reuse-by-hash] If no node is eligible, the import creates one.
 
 Two devices that import a file at the same time may leave two nodes with the same content. This is accepted. Node-file graphs go on using `@file-hashes` while they can be edited. [OPEN: reuse-by-hash]
 

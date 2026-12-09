@@ -161,7 +161,7 @@ The **manifest** is this array:
   largest timestamp of the valid covered operations as [wall, counter]
     ([0, 0] if there are none),
   device table (every device a row refers to, ascending),
-  parts ([BLAKE3 hash of the part's plaintext (bytes32),
+  parts ([SHA-256 hash of the part's plaintext (bytes32),
     plaintext size, row count] each, in order),
   row counts ([tombstones, node tags, edge tags, data versions,
     node times]) ]

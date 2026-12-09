@@ -134,7 +134,7 @@ A **log export** is a directory of plaintext segment files. It is a backup of th
 <export directory>/<graph id hex>/ops/v1/<device hex>/<seq end>-<seq start>-<hash prefix>.seg
 ```
 
-- A file holds a segment's plaintext (see Object storage): `[1, graph id, device, seq start, seq end, [op bytes …]]`, deterministically encoded, with each operation in its most reduced form. `<seq end>` and `<seq start>` are padded as in segment names. `<hash prefix>` is the first 16 bytes of the BLAKE3 hash of the file's content, as 32 hex digits.
+- A file holds a segment's plaintext (see Object storage): `[1, graph id, device, seq start, seq end, [op bytes …]]`, deterministically encoded, with each operation in its most reduced form. `<seq end>` and `<seq start>` are padded as in segment names. `<hash prefix>` is the first 16 bytes of the SHA-256 hash of the file's content, as 32 hex digits.
 - Files are cut at the same block boundaries as uploads of history. Each is written to a temporary file, flushed, and renamed into place, as blob files are. After that it never changes. If a file of the same name already exists, it is left as it is, since a name holds only one content.
 - A later export adds files for new operations. When a larger block is complete, the export writes its file first, and then deletes the smaller files that it covers. A backup tool that copies new files therefore copies each operation only a few times.
 - A range that is already exported isn't written again just because its operations have since been reduced. If a reader finds one seq in two files, it uses their most reduced form.

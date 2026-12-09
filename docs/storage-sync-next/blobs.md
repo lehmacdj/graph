@@ -1,6 +1,6 @@
 # Blobs
 
-A **blob** is the content of a data version, stored outside the operation. Its name is the 32-byte BLAKE3 hash of its content, with no algorithm prefix. Set-data refers to the content by hash and size. The same content on two nodes is thus one blob. Another hash algorithm would need a new format version, with a new field or action kind.
+A **blob** is the content of a data version, stored outside the operation. Its name is the 32-byte SHA-256 hash of its content, with no algorithm prefix. Set-data refers to the content by hash and size. The same content on two nodes is thus one blob. Another hash algorithm would need a new format version, with a new field or action kind.
 
 ## The local store
 
@@ -32,7 +32,7 @@ A blob that an own new operation refers to must be uploaded before the segment t
 
 For each segment, the engine checks with HEAD which referenced blobs are missing and uploads them first (see Discovery and upload). The name is the blob tag (see Encryption).
 
-- **Checking content.** The engine computes the BLAKE3 hash of the bytes as it seals them. If the result isn't the expected hash, it abandons the upload and treats the file as absent.
+- **Checking content.** The engine computes the SHA-256 hash of the bytes as it seals them. If the result isn't the expected hash, it abandons the upload and treats the file as absent.
 - **Missing everywhere.** If a blob that an own operation refers to is missing both locally and from the remote, it was lost before it was uploaded. The engine records the error, adds a `data lost before upload` notice and uploads the segment anyway, so that the loss doesn't block every later operation. Readers that want the blob get a readable error saying that its data was lost before it was uploaded.
 - **Can't be read.** A file that exists but can't be read, because of permissions or an I/O error, isn't lost. The upload fails and is retried with backoff, and an `upload blocked` notice names the file and the error. Uploading the segment without the blob would lose data on other devices although it still exists here. The notice says that deleting the file lets the operations go without it.
 - **Junk in the remote.** If a device holds a blob and finds junk under its name, it uploads the blob again and replaces the junk. Otherwise, HEAD would go on finding the name, and the content would never reach the bucket.

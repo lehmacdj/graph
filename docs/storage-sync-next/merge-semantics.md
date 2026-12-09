@@ -124,7 +124,7 @@ The node-file import gives each node its earliest instant from the date tree as 
 
 After that, texts are compared exactly, as their bytes. Labels that are not NFC in node files change when they are imported. This rule binds writers and is not checked by the format. A label's text can also be edited as ordinary data, and Labels and system nodes says what happens to text that is not normalized, and which bytes count as a label's text.
 
-**Matching by hash.** A typed text is converted to NFC and matched by its BLAKE3 hash, through the index on the hashes of current versions. So a label is found, used and not duplicated even where its content hasn't been downloaded. Showing the text, or testing it against a pattern, needs the content.
+**Matching by hash.** A typed text is converted to NFC and matched by its SHA-256 hash, through the index on the hashes of current versions. So a label is found, used and not duplicated even where its content hasn't been downloaded. Showing the text, or testing it against a pattern, needs the content.
 
 **Twins.** Two plain labels with the same text are **twins**. They arise when two devices create the same plain label concurrently, or when two graphs are put together. The merge knows nothing of twins: they are separate nodes with separate ids, data and edges, and `(s, P1, o)` and `(s, P2, o)` are two edges with their own tags. Nothing merges twins automatically.
 

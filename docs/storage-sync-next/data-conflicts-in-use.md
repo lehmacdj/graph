@@ -16,7 +16,7 @@ A conflict is always shown with every content. No rule, such as taking the lates
 
 ## Naming and showing a version
 
-**Names.** `^` and a prefix of the content's BLAKE3 hash in hex name a version, such as `^3fa2c1`. `^deleted` names the deletion. A version is an argument of data commands, not part of the path language: a path names nodes. These names are the same on every device and in every list, and don't change when another version arrives.
+**Names.** `^` and a prefix of the content's SHA-256 hash in hex name a version, such as `^3fa2c1`. `^deleted` names the deletion. A version is an argument of data commands, not part of the path language: a path names nodes. These names are the same on every device and in every list, and don't change when another version arrives.
 
 `ge` prints 6 hex digits, or as many more as it needs to tell the node's contents apart. It accepts any prefix of at least one digit, in upper or lower case, that matches exactly one of the contents. Otherwise it fails with `no-such-version` or `ambiguous-version`, and lists the contents. On a node whose data is not in conflict, the name of its only content is accepted. [AGENT CHOICE: version-names]
 
