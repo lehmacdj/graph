@@ -127,7 +127,7 @@ For each graph, it shows:
 - missing operations at a gap (see Discovery and upload);
 - the clock offset;
 - its notices;
-- this device's log, such as `log: full, complete (412,118 changes, 27 MB)`, `log: full, backfilling (31% of 412,118)` or `log: changes in transit only`, and the warning if no device keeps the full history (see Local database);
+- this device's log, such as `log: full, complete (412,118 changes, 27 MB)`, `log: full, backfilling (31% of 412,118)` or `log: changes in transit only` (see Local database);
 - its current key id, how many keys the engine can read with, whether a key is needed, and whether this device has been rotated out (see Encryption);
 - its devices, and how far behind each is (below).
 

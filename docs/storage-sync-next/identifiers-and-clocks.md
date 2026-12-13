@@ -28,7 +28,7 @@ The ids of the other system nodes, including all the system labels, are not assi
 
 Every other new node gets a random id, plain label nodes included. No command creates a node with an id that the user chose or that was derived from text.
 
-**Device id (permanent):** 16 random bytes, generated once for each database copy and stored in the database. [OPEN: operation-encoding] All programs on one device that open the same database share its device id: on a Mac, the CLI, the sync service and the app. The iOS app has its own.
+**Device id (permanent):** 16 random bytes, generated once for each database copy and stored in the database. All programs on one device that open the same database share its device id: on a Mac, the CLI, the sync service and the app. The iOS app has its own.
 
 A device id identifies one sequence of operations, so no two databases may ever write under the same device id (see Copies and device identity). This binds local graphs too, since their operations are kept and may be uploaded later.
 

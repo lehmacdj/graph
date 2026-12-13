@@ -6,7 +6,7 @@ Each device id has one small object in the bucket, its **status**. The status sa
 
 ## The status object
 
-A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. Its plaintext is a deterministically encoded CBOR array. [OPEN: status-encoding] Elements 0 to 7, with their meanings, are **(permanent)**: [OPEN: status-encoding]
+A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. Its plaintext is a deterministically encoded CBOR array. Elements 0 to 7, with their meanings, are **(permanent)**:
 
 | Index | Field | Type |
 |---|---|---|
@@ -18,9 +18,8 @@ A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. 
 | 5 | name | text |
 | 6 | program: the program and system that wrote it, for display only (for example `graph-syncd 0.4, macOS 27.1`) | text |
 | 7 | retired: `null`, or `[wall ms (uint), by (bytes16)]`, when it was retired and by which device | array or null |
-| 8 | full log: `0` when the device does not keep the full log, `1` when it keeps it but its log is not complete (it is backfilling), `2` when its log is complete; absent means unknown [OPEN: status-full-log-element] | uint |
 
-A reader ignores the elements after those it knows, so a later version may append information that a reader can ignore. [OPEN: status-encoding] If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. [OPEN: status-encoding] If element 0 is not `1`, the status needs an upgrade: the device's operations are not applied, and the engine reports that an upgrade is needed. No writer that follows this text writes such a status under `devices/v1/`, since a changed meaning goes to `devices/v2/`. The rule covers only a status that another program put there. [OPEN: status-encoding]
+A reader ignores the elements after those it knows, so a later version may append information that a reader can ignore. If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. If element 0 is not `1`, the status needs an upgrade: the device's operations are not applied, and the engine reports that an upgrade is needed. No writer that follows this text writes such a status under `devices/v1/`, since a changed meaning goes to `devices/v2/`. The rule covers only a status that another program put there. Statuses do not carry a device's full-log state.
 
 - **Head.** The device's operations through its head are **announced**. They exist in its prefix and may be applied. A reader never applies an operation above the head, whatever segments the prefix lists **(permanent)**.
 - **A head may stand at any seq,** since every seq is one change (see Changes).
@@ -86,7 +85,7 @@ Switching a local graph to synced uploads the operations of other device ids in 
 
 A restore or union that finds two different operations under one `(device, seq)` refuses before it uploads or writes anything (see Rebuilding and recovery).
 
-Statuses that a restore or a union writes for another device leave out element 8. [OPEN: status-full-log-element] Not specified yet: which version vector these statuses carry, and where the name, program text and time of retirement come from when the writer has no record of the device. [OPEN: restored-status-fields]
+Not specified yet: which version vector statuses written by a restore or a union carry, and where the name, program text and time of retirement come from when the writer has no record of the device. [OPEN: restored-status-fields]
 
 Two further rules:
 
@@ -110,15 +109,4 @@ A device's name is element 5 of its status. It is not stored in operations, so a
 - `ge` labels its own device with its name followed by `(this device)`. If the own device has no row, it may call it "this device".
 - A data version is labelled with its device's label and the time it was written (see Data conflicts in use).
 
-**The `device` table.** The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery. Clients read names, heads, version vectors, retirements and full-log states there. They write only the column that asks for a retirement. `ge` never works out other devices' names itself. (The schema is under Local database, and the device list under Commands and configuration.)
-
-## When no device keeps the full log
-
-Nothing brings back the history of a lost remote if no device, export or copy of the remote holds it. So `ge sync status` and the sync page show each device's full-log state (element 8) beside its "last synced" date, and they warn when no complete full log is known. [OPEN: status-full-log-element]
-
-- **What counts.** A log counts only if its device is not retired and its status says that its log is complete. A backfilling device doesn't count, and neither does a device whose status a restore wrote. [OPEN: status-full-log-element] The log of the device that shows the warning counts by its own state. Another device's log counts only if its status was written within the last 30 days. A device that died without being retired would otherwise hide the warning for good. [AGENT CHOICE: full-log-warning-age]
-- **No complete full log at all:** "no device keeps the full history of this graph; if the remote is lost, its history and the changes of devices that are gone cannot be restored".
-- **Only silent devices keep one:** "the only full history is on <device>, last synced 94 days ago", naming the device that synced most recently. [AGENT CHOICE: full-log-warning-age]
-- The confirmation of `ge sync retire`, and of turning the full-log setting off, says so too when that device is the last one with a complete full log.
-- For these confirmations, another device's log counts only if the version vector in its status covers the version vector of the device whose log is going: this device's when it turns its setting off or retires itself, and the other device's, from its `device` row, when it retires another. [AGENT CHOICE: full-log-warning-age]
-- Otherwise the confirmation names the devices that keep a full log and how many changes the going log holds beyond theirs: "the Mac mini's full history ends 50 changes of iPhone before this device's; turning this off leaves those only in the remote". [AGENT CHOICE: full-log-warning-age]
+**The `device` table.** The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery. Clients read names, heads, version vectors and retirements there. They write only the column that asks for a retirement. `ge` never works out other devices' names itself. (The schema is under Local database, and the device list under Commands and configuration.)

@@ -17,7 +17,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## full-log-setting
 
-- **Chosen:** `meta.full_log` is 0 or 1, set with `ge sync full-log <dir> on|off` or a switch on the sync page. Turning it on first shows the download size. Turning it off asks for confirmation and warns if this is the last complete full log. Whether it then deletes the history, or a separate command does, is open (`full-log-off-deletes`).
+- **Chosen:** `meta.full_log` is 0 or 1, set with `ge sync full-log <dir> on|off` or a switch on the sync page. Turning it on first shows the download size. Turning it off asks for confirmation. Whether it then deletes the history, or a separate command does, is open (`full-log-off-deletes`).
 - **Instead of:** (b) The setting as an option of `status` or `add`. That needs no new command, but makes the setting harder to find.
 - **Why:** One setting with one command and one switch is the simplest.
 - **To change it later:** Change the command, the app or the handling of the local setting, and migrate the local key if its name changes. Neither operations nor objects change. Turning the setting on again downloads the history the remote still holds. Deleted rows don't come back any other way.
@@ -168,14 +168,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** "Retired" always means that the status says so, on every device, and no new state is needed. `--force` still helps when the upload is blocked or too large but the bucket can be reached. To stop syncing offline, there is `ge sync pause`.
 - **To change it later:** Add the pending state, as a local schema change, and the rule that writes it before a rejoin. Statuses stay the same, so there is no format change or migration of stored data.
 - **Details:** [review question 12](../storage-sync-drafts/review-findings-questions.md#12-retire---force-when-the-bucket-cannot-be-reached)
-
-## full-log-warning-age
-
-- **Chosen:** Another device's complete log stops counting as a safe copy when its status was written more than 30 days ago. If only such devices keep one, the warning names the one that synced most recently and when. This device counts by its own state. When a full log stops counting (a device turns its setting off or is retired), another device's log counts only if the version vector in its status covers that device's, since a log that is complete for its own, older version vector doesn't hold everything the going log held.
-- **Instead of:** No age limit, showing the "last synced" date and letting the owner judge. That is one constant and one message less. But a Mac that died without being retired would stop the warning for good, although the only full history may be gone.
-- **Why:** Nothing brings back lost history that no device, export or copy holds, and this warning is the only guard against losing it. Two lines of logic close the likeliest way to miss it. A device that is only switched off gives a correct, if early, reminder.
-- **To change it later:** Change the constant or remove the condition. It's checked when the warning is shown, from data that is kept anyway. No format change or migration. (The full-log element in the status is a separate open question.)
-- **Details:** [review question 15](../storage-sync-drafts/review-findings-questions.md#15-which-full-logs-count-for-the-none-keeps-it-warning)
 
 ## former-device-ids
 

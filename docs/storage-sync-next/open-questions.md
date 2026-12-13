@@ -43,40 +43,12 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** It lists every device id that ever announced, retired ones included. Whether ids can be removed is left open. There is no recommendation.
 - **Details:** [encryption, Part 9, item 19](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
 
-### status-full-log-element
-
-- **New:** Suggest 1, since it is stored in every status; it needs only a yes
-- **Question:** Should a status say whether the device keeps the full log as a three-valued element 8: 0 no, 1 yes but not complete, 2 complete? What a status carries is decided, but not this encoding.
-- **The text assumes:** element 8 with these values, left out of statuses written for other devices. Only a complete log counts for the warning.
-- **Details:** [oplog, section 1.15](../storage-sync-drafts/oplog-v2.md#115-devices-amendments-to-the-devices-design), [review question 15](../storage-sync-drafts/review-findings-questions.md#15-which-full-logs-count-for-the-none-keeps-it-warning)
-
-### operation-encoding
-
-- **New:** Suggest 1. It was settled without the owner, in the first prototype specification, and was never asked. It needs only a yes. Changing it after the freeze takes a new operation format version, and every reader keeps decoding version 1 for good.
-- **Question:** Is the byte format of an operation right? Operations are deterministic CBOR (RFC 8949 section 4.2.1). Decoding has two phases, with nesting of at most 16 levels and the NaN rule. Keys 0 (format version), 1 (device, 16 random bytes) and 2 (seq) are the same in every format version. Keys 3 to 5 hold the clock's wall time, its counter and the actions. An action is a map with its kind in key 0, kinds 1 to 5 and their field keys as tabled. NIDs are text strings, and a tag is `[bytes16, uint, uint]`. A list of tags that isn't sorted or has a duplicate makes its operation invalid. A set-data's key 3 is present exactly when key 2 is a hash. A segment's plaintext is `[1, graph id, device, seq start, seq end, [op bytes]]`.
-- **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. The item cap, one operation per change, the import flag's key and value, set-data's keys 4 and 5, the add-node time at key 5, no origin field, and that an operation may hold any well-formed CBOR, each field stating its own type, are decided. The HLC with a 64-bit wall time and a 32-bit counter, SHA-256, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's, and so are NIDs as text strings (decision 1.2) and keys 3 and 4 for the clock (decision 4.3). The device id's size is part of this question.
-- **Details:** [prototype specification, Encoding](../storage-sync.md#encoding), [decision log, Foundations of the format](../storage-sync-decisions.md#foundations-of-the-format)
-
-### object-names
-
-- **New:** Suggest 1. It was settled without the owner, in the encryption, compaction and operation log drafts, and was never asked. It needs only a yes. Changing a name after the freeze takes a new `v…` path component, which version-1 readers never read.
-- **Question:** Are the bucket's object names right? Segments are `ops/v1/<device>/<seq end>-<seq start>-<tag prefix>.seg`, with seqs zero-padded to 20 digits so that names sort by their last seq. The other names are `keys/v1/<id>.key` and `.next-<id>`, `devices/v1/<device>`, `devices/v1/directory` and `snapshots/v1/…`. A new envelope or plaintext format takes a new `v…` component. The name of a content-named object or of a key or supersession record never holds two different plaintexts. That rule follows from naming objects by their content and from never replacing records, so it is part of this question and not one of its own.
-- **The text assumes:** the names in the table under Object storage: Layout, and the rule under Content-named objects and bookkeeping objects. The status, directory, blob names and content tags are the owner's.
-- **Details:** [encryption, Object storage](../storage-sync-drafts/encryption-v2.md#object-storage-replaces-the-layout-the-key-paragraph-the-segment-format-paragraph-and-the-first-sentence-of-the-checks), [compaction, Snapshots](../storage-sync-drafts/compaction-v2.md#snapshots) (older than this specification: it names snapshot objects by a content hash, not by `<tag prefix>`), [Object storage: Layout](object-storage.md#layout), [decision log, Encryption](../storage-sync-decisions.md#encryption)
-
 ### head-across-object-formats
 
 - **New:** Suggest 1, since it decides what a version-1 head promises
 - **Question:** When a later program needs a new object format, for example `ops/v2/` for a larger item cap, where does it announce the operations that only that format can hold? The rule that every seq through an announced head is in some segment under `ops/v1/<D>/` is permanent. A device whose operation 100 fits only in `ops/v2/` breaks it if it raises its status's head to 100, and version-1 readers then report changes missing from the remote instead of an upgrade.
 - **The text assumes:** nothing. One option is that a status's head counts only `ops/v1/`, and a later format announces its operations in a field or object that version-1 readers ignore; the status format would then need to allow that field now. Another is that a version-1 reader that finds a newer format directory reports a gap as an upgrade, not as a loss.
 - **Details:** this specification, Object storage: Segments and Compaction and snapshots: History is complete; raised by an Astra review, not checked against the drafts.
-
-### status-encoding
-
-- **New:** Suggest 1. What a status holds is the owner's, but its encoding was settled without the owner and was never shown to the owner. It needs only a yes. Changing it after the freeze takes a new status directory, `devices/v2/`.
-- **Question:** Is the encoding of a device status right? It is a CBOR array: element 0 is the status format version, then the graph id, device, head, version vector (pairs sorted by device), name, program text, and retired (`null` or `[wall ms, by device]`). Readers ignore elements they don't know, so later versions may append. A changed meaning needs `devices/v2/`.
-- **The text assumes:** this encoding, as under Devices and the directory: The status object. Element 8 is the open question `status-full-log-element`. A status under `devices/v1/` whose element 0 isn't 1 needs an upgrade, although no writer that follows the text writes one there.
-- **Details:** [Devices and the directory: The status object](devices-and-the-directory.md#the-status-object), [devices, The status object](../storage-sync-drafts/devices.md#2-the-status-object-new-subsection-under-object-storage) (older than this specification: it seals statuses with a content salt, and says nothing writes a retired status again), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
 ### concurrent-restore-key-cycle
 
@@ -152,7 +124,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### restore-needs-complete-log
 
 - **Question:** Does a restore need a complete log or an export? A restore from part of a log writes heads that are too low.
-- **The text assumes:** It needs a complete log or `--from`. Otherwise it refuses, and names the devices whose statuses say that they hold a complete one.
+- **The text assumes:** It needs a complete log or `--from`. Otherwise it refuses.
 - **Details:** [operation log question 3](../storage-sync-drafts/oplog-v2.md#3-what-a-restore-needs-and-how-it-runs), part A
 
 ### writes-during-restore
@@ -201,7 +173,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** It is in group 4 as part of operation log question 1; suggest 2, since it can lose data
 - **Question:** When a device stops keeping the full log, does it delete the history it holds, or does deleting take a separate command? If the remote has lost some of it unnoticed, this may be the only copy.
-- **The text assumes:** it deletes the history after a confirmation, as recommended. The warning checks whether another device has a complete log, not whether the remote does.
+- **The text assumes:** it deletes the history after a confirmation, as recommended.
 - **Details:** [operation log question 1](../storage-sync-drafts/oplog-v2.md#1-the-full-log-setting-its-name-its-controls-and-turning-it-off)
 
 ### durable-before-handing-on
@@ -672,7 +644,7 @@ These can change at any time, without a format change or a migration, so agents 
 
 - **New:** 4, but it needs the owner, since it would replace an earlier decision
 - **Question:** Which devices build snapshots? The owner decided that iOS builds them in a background task, before full logs existed, and the decision log now marks that as contested.
-- **The text assumes:** Only a device whose full log is complete builds snapshots, iOS included. This is not the recommendation, which also lets other devices build when no device that is neither retired nor paused keeps the full log. A status does not say whether a device is paused. Under the text, a graph where no device has a complete log gets no new snapshots. Under the recommendation, a builder with an incomplete log starts from what it built last, otherwise from the newest usable snapshot that passes its checks, or else empty. It takes the operations above that from listed segments, and measures by their listed sizes.
+- **The text assumes:** Only a device whose full log is complete builds snapshots, iOS included. This is not the recommendation, which also lets other devices build when no device that is neither retired nor paused keeps the full log. A status says neither whether a device keeps the full log nor whether it is paused. Under the text, a graph where no device has a complete log gets no new snapshots. Under the recommendation, a builder with an incomplete log starts from what it built last, otherwise from the newest usable snapshot that passes its checks, or else empty. It takes the operations above that from listed segments, and measures by their listed sizes.
 - **Details:** [compaction question 5](../storage-sync-drafts/compaction-v2.md#5-who-builds-snapshots-and-from-what-old-question-7-reshaped)
 
 ### damaged-snapshot-part
@@ -689,13 +661,6 @@ These can change at any time, without a format change or a migration, so agents 
 - **The text assumes:** 4 MiB for the whole plaintext of any segment with more than one operation.
 - **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the cap only
 
-
-### full-log-status-write
-
-- **New:** Suggest 4. When a status is written is policy (Discovery and upload: Writing the status), so this needs no format change. `status-full-log-element` decides whether the field exists.
-- **Question:** If a status says whether the device keeps the full log, should a device write its status when only that value changes? Otherwise the new value shows at its next status write for another reason: a start that finds the status different, a change of name, or the hourly write after its version vector changed.
-- **The text assumes:** There is no extra status write when only this value changes.
-- **Details:** [oplog, section 1.15](../storage-sync-drafts/oplog-v2.md#115-devices-amendments-to-the-devices-design), [review question 15](../storage-sync-drafts/review-findings-questions.md#15-which-full-logs-count-for-the-none-keeps-it-warning)
 
 
 ## Reserved for the owner

@@ -53,11 +53,11 @@ Snapshots hold state, never operations. Devices that keep the full log and devic
 
 A remote can lose objects. A provider can fail, a bug or a stolen credential can delete them, or an old backup can be copied over newer objects. Each engine repairs its own operations by itself (see Copies and device identity). Any other repair is a **restore**, which runs only when the user asks for it.
 
-Nothing re-adds facts from the tables. If no device, export or copy of the remote holds some of the history, it is lost. The warning that no device keeps the full log exists to prevent that.
+Nothing re-adds facts from the tables. If no device, export or copy of the remote holds some of the history, it is lost.
 
 **`ge sync restore <dir>`**, or "Restore the remote" in the Recovery section, uploads to the graph's remote every operation that this device's log holds and the remote lacks. It keeps the graph id. A new key becomes a new key record under the same id.
 
-It needs a complete log, or `--from`. [OPEN: restore-needs-complete-log] Otherwise it refuses and names the devices whose statuses say that they hold a complete one. [OPEN: restore-needs-complete-log] A partial log would write heads that are too low. [OPEN: restore-needs-complete-log]
+It needs a complete log, or `--from`. [OPEN: restore-needs-complete-log] Otherwise it refuses. [OPEN: restore-needs-complete-log] A partial log would write heads that are too low. [OPEN: restore-needs-complete-log]
 
 1. **Find the keys.** It finds every key that can open the remote's objects, including unrecorded items (see Encryption). It doesn't make or record any yet.
 2. **Compare.** At every seq that the log and the remote both hold, it compares their operations by the same-operation rule. This downloads the remote's segments wherever the two overlap. At the first difference, it refuses before it uploads or writes anything. It names the device id and the seq, and the ways out: restore from another device, or, if the difference is in another device's operation at or below that device's head, rebuild this one from the remote first, which replaces that operation. It can't compare segments sealed with keys that it doesn't hold, so if every key is lost, it compares nothing. It compares nothing over a range that the remote has lost either, even if other devices applied a different history of that range before it was lost. It then uploads its own operations there, and devices that applied the old ones skip them as duplicates and apply its later operations on top of the old history. [OPEN: divergence-over-lost-range] Keeping the remote's side and reporting `copy diverged` can be added later without a format change.

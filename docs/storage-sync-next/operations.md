@@ -12,18 +12,18 @@ Encoders produce only this encoding. A disagreement between implementations then
 
 ## Decoding
 
-Decoding has two phases, so that a reader can read the permanent keys of any well-formed operation, whatever its other fields hold **(permanent)**. [OPEN: operation-encoding]
+Decoding has two phases, so that a reader can read the permanent keys of any well-formed operation, whatever its other fields hold **(permanent)**.
 
-1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. Bytes that fail this are invalid. [OPEN: operation-encoding] The items that Limits names must also be within the item cap **(permanent for `ops/v1/`)**.
-2. **Version and fields.** The reader reads the permanent keys first, and then, if it knows the format version, the other fields. [OPEN: operation-encoding]
+1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. Bytes that fail this are invalid. The items that Limits names must also be within the item cap **(permanent for `ops/v1/`)**.
+2. **Version and fields.** The reader reads the permanent keys first, and then, if it knows the format version, the other fields.
 
-**Depth.** An item may be nested at most 16 levels deep. [OPEN: operation-encoding] Depth counts arrays, maps and tags. Map keys and values, array elements and tagged items are one level inside their container, and scalars add no level. So 16 nested arrays around an integer are allowed, and 17 nested arrays are not. A version-1 operation nests five levels.
+**Depth.** An item may be nested at most 16 levels deep. Depth counts arrays, maps and tags. Map keys and values, array elements and tagged items are one level inside their container, and scalars add no level. So 16 nested arrays around an integer are allowed, and 17 nested arrays are not. A version-1 operation nests five levels.
 
 **Large operations.** A program decodes an operation larger than the item cap one item at a time, each at its depth, from a window of the next bytes, as many as the item cap (see Limits), copied across its stored rows. An item that doesn't end within the window is over the cap. No program reads an item as a stream, and no declared count can reserve more elements than the window has bytes. The headers of the operation map and of a top-level value that is an array, such as its action array, are not items: an action array may count more actions than the window has bytes, since its actions are read one at a time, and its count is bounded only by the bytes left in the operation. A large operation is checked in one pass and applied in a second.
 
-**Floats.** Whether a float has a shorter form is decided without converting a NaN, since hardware conversion quiets a signalling NaN. [OPEN: operation-encoding] A NaN has a shorter form when the mantissa bits that the shorter width drops are all zero: 29 bits from float64 to float32, and 13 from float32 to float16. The shorter form keeps its sign and the remaining payload bits. Any other float has a shorter form when it converts to the shorter width and back to the same value.
+**Floats.** Whether a float has a shorter form is decided without converting a NaN, since hardware conversion quiets a signalling NaN. A NaN has a shorter form when the mantissa bits that the shorter width drops are all zero: 29 bits from float64 to float32, and 13 from float32 to float16. The shorter form keeps its sign and the remaining payload bits. Any other float has a shorter form when it converts to the shorter width and back to the same value.
 
-**The permanent keys.** In every format version, an operation is a map with these three keys: [OPEN: operation-encoding]
+**The permanent keys.** In every format version, an operation is a map with these three keys:
 
 | Key | Field | Type |
 |---|---|---|
@@ -37,7 +37,7 @@ In a version-1 operation, every known field must have the type and meet the cond
 
 ## The operation map
 
-Format version 1 **(permanent)**: [OPEN: operation-encoding]
+Format version 1 **(permanent)**:
 
 | Key | Field | Type |
 |---|---|---|
@@ -65,7 +65,7 @@ The operation's timestamp still orders the change, defers it and places it in cu
 
 ## Actions
 
-An action is a map whose key 0 is its kind **(permanent)**: [OPEN: operation-encoding]
+An action is a map whose key 0 is its kind **(permanent)**:
 
 | Kind | Action | Fields |
 |---|---|---|
@@ -76,13 +76,13 @@ An action is a map whose key 0 is its kind **(permanent)**: [OPEN: operation-enc
 | 4 | remove node | 1: node (NID), 4: removed tags (array of tag) |
 | 5 | set data | 1: node (NID); 2: content hash (bytes(32)), or `null` for a deletion; 3: size in bytes (uint); 4: inline content (bytes), optional; 5: replaces (array of tag) |
 
-NIDs are text strings. [OPEN: operation-encoding]
+NIDs are text strings.
 
 **Kind 0 is reserved (permanent).** No version-1 program writes an action of kind 0, and version 1 gives it no meaning. A version-1 reader treats it as a kind that it doesn't know.
 
 ### Tags and lists of tags
 
-A tag is encoded as `[device (bytes(16)), seq (uint), index (uint)]` **(permanent)**. [OPEN: operation-encoding] A list of tags is sorted ascending by (device bytes, seq, index), with no duplicates **(permanent)**. [OPEN: operation-encoding] It may be empty. A list that is not sorted, or has a duplicate, makes its operation invalid. [OPEN: operation-encoding]
+A tag is encoded as `[device (bytes(16)), seq (uint), index (uint)]` **(permanent)**. A list of tags is sorted ascending by (device bytes, seq, index), with no duplicates **(permanent)**. It may be empty. A list that is not sorted, or has a duplicate, makes its operation invalid.
 
 Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**.
 
@@ -102,7 +102,7 @@ The writers of this field are the node-file import (see Imports, types and migra
 
 A set-data writes one **data version** of its node. A **content** is either the bytes named by a hash, or a deletion. A `null` hash is a deletion, which is a version like any other.
 
-- **Hash and size.** The hash is the SHA-256 hash of the content. It is a raw 32-byte hash with no prefix that names an algorithm **(permanent)**. Changing the algorithm later means a new format version, with a new field or action kind. Key 3 is present exactly when key 2 is a hash **(permanent)**. [OPEN: operation-encoding] A version carries no media type or file extension, which are modelled as edges (see Imports, types and migration).
+- **Hash and size.** The hash is the SHA-256 hash of the content. It is a raw 32-byte hash with no prefix that names an algorithm **(permanent)**. Changing the algorithm later means a new format version, with a new field or action kind. Key 3 is present exactly when key 2 is a hash **(permanent)**. A version carries no media type or file extension, which are modelled as edges (see Imports, types and migration).
 - **Inline content** is optional. When present, its SHA-256 hash must be key 2 and its length must be key 3, or the action is invalid and so is its operation **(permanent)**. With a `null` hash it is therefore invalid. Its size is bounded by the item cap, since its action must fit within it (see Limits). It is key 4.
 - **Replaces** lists the tags of the versions that this version replaces. It is key 5. It is always present, and empty when there are none, so that each set-data has one encoding.
 

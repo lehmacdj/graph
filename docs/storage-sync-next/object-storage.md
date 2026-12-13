@@ -6,7 +6,7 @@ A synced graph lives in an object storage bucket that all of the owner's devices
 
 Everything for a graph lives under `<prefix>/<graph id hex>/`. The prefix is chosen in the sync configuration, has no leading or trailing `/`, and may be empty (then keys start with the graph id). All hex is lowercase.
 
-The object names below are **(permanent)**. [OPEN: object-names] The names inside `snapshots/v1/` belong to snapshot format 1 (see Compaction and snapshots: What is permanent). "Kind" is the envelope kind (see Encryption: Object kinds).
+The object names below are **(permanent)**. The names inside `snapshots/v1/` belong to snapshot format 1 (see Compaction and snapshots: What is permanent). "Kind" is the envelope kind (see Encryption: Object kinds).
 
 | Object | Name under `<prefix>/<graph id hex>/` | Kind |
 |---|---|---|
@@ -19,16 +19,16 @@ The object names below are **(permanent)**. [OPEN: object-names] The names insid
 | snapshot manifest | `snapshots/v1/<total>-<vv name>/manifest-<tag prefix>.snap` | 7 |
 | snapshot part | `snapshots/v1/<total>-<vv name>/<part>-<tag prefix>.part` | 8 |
 
-- `<seq end>` and `<seq start>` are zero-padded to 20 digits. Segment names start with the last seq they contain, so every segment holding operations above some seq sorts after that seq. That is how discovery finds a merged segment whose range starts below what the reader already has, and segments that were uploaded out of order. [OPEN: object-names]
+- `<seq end>` and `<seq start>` are zero-padded to 20 digits. Segment names start with the last seq they contain, so every segment holding operations above some seq sorts after that seq. That is how discovery finds a merged segment whose range starts below what the reader already has, and segments that were uploaded out of order.
 - `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag, a keyed hash of its plaintext (see Encryption: Names). A retried upload therefore writes the same name, and the name reveals nothing about the content to anyone without the key.
 - `<blob tag hex>` is the blob's full tag, 64 hex digits.
 - `<total>`, `<vv name>` and `<part>` are defined under Compaction and snapshots: Snapshot layout.
 
-The `v1` path component is the object format version, which includes the envelope. [OPEN: object-names] A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it. [OPEN: object-names]
+The `v1` path component is the object format version, which includes the envelope. A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it.
 
 ## Content-named objects and bookkeeping objects
 
-**The name of a content-named object or of a key record or supersession record never holds two different plaintexts (permanent).** [OPEN: object-names] The content-named objects are segments, blobs, and snapshot manifests and parts. Their names come from their content, so the rule holds by construction. It holds for key and supersession records because their writers never replace them, except to repair junk (see Encryption: Writing records).
+**The name of a content-named object or of a key record or supersession record never holds two different plaintexts (permanent).** The content-named objects are segments, blobs, and snapshot manifests and parts. Their names come from their content, so the rule holds by construction. It holds for key and supersession records because their writers never replace them, except to repair junk (see Encryption: Writing records).
 
 - Retried uploads, `uploaded_key`, compaction and concurrent snapshot builders all rely on this rule.
 - The bytes under such a name may change. A retried upload, or a second compactor of the same block, may put different bytes with the same plaintext there, because each write draws a new salt. Writers that hold different keys may do the same.
@@ -79,7 +79,7 @@ Every write of a status or of the directory is conditional. It carries `If-Match
 
 ## Segments
 
-A **segment** holds consecutive operations of one device. Its plaintext is a deterministically encoded CBOR array **(permanent)**: [OPEN: operation-encoding]
+A **segment** holds consecutive operations of one device. Its plaintext is a deterministically encoded CBOR array **(permanent)**:
 
 ```
 [ 1 (format version), graph id (bytes16), device (bytes16),

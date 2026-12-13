@@ -142,8 +142,6 @@ CREATE TABLE device (               -- what the bucket says about each device
   seen_ms INTEGER,                  -- LastModified of its status
   etag TEXT,                        -- of the status these columns came from
   retired_ms INTEGER, retired_by BLOB,  -- NULL while not retired
-  full_log INTEGER,                 -- whether it keeps the full log, from
-                                    --   its status; NULL when unknown
   retire_requested_ms INTEGER,      -- a client asked to retire it (the
                                     --   engine clears it)
   retire_error TEXT                 -- why the last request failed,
@@ -171,7 +169,7 @@ Notes on the tables:
 - **Node times.** The tables cache each node's creation and modification times, so that listings need no history. `node_time` holds them, one row per node, with no index for searching by date until such searches are designed. [AGENT CHOICE: node-times-table] Its values use the shape of the add-node time field, `(wall, counter)`. It keeps a row for every node that an applied action touched, whether or not the node still exists. [OPEN: deleted-node-times]
 - **Clock columns of `op` and `deferred`.** They hold the operation's timestamp only when it is a valid version-1 operation, and are NULL otherwise: for an invalid operation, whose timestamp can't be trusted, and for an operation the program can't fully decode, such as one of an unknown format version that backfill or a downgrade left in the log. Nothing in version 1 reads them for such an operation. [AGENT CHOICE: op-clock-columns]
 - **Large operations.** An operation larger than the item cap (see Operations: Limits) has `bytes` NULL, and its bytes in `op_chunk` or `deferred_chunk` rows of at most the item cap each. So `(device, seq)` names one stored operation in each table. Its chunk rows are written, replaced and deleted only in the transaction that writes, replaces or deletes its row. A fetch never writes them: a fetched segment stays in the engine's cache until it is stored or compared (see Object storage: Segments). Every BLOB value in the database is at most the item cap.
-- **Devices.** The engine owns every column of `device` except the two request columns. It fills the table at each discovery, including its own row. `full_log` holds the value in the status. [OPEN: status-full-log-element] A client writes `retire_requested_ms`. The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table.
+- **Devices.** The engine owns every column of `device` except the two request columns. It fills the table at each discovery, including its own row. A client writes `retire_requested_ms`. The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table.
 
 Engine caches are not part of the schema. Examples are the retry schedules, how far compaction has got in each prefix, downloaded snapshot parts and the scratch database for snapshots. Losing one costs only work. The scratch database uses this schema too (see Compaction and snapshots).
 
@@ -236,10 +234,10 @@ Each device chooses whether it keeps the full log. A database is created with th
 The setting is `meta.full_log`. The command is `ge sync full-log <dir> on|off`, and the sync page has a switch, "Keep the full history on this device". [AGENT CHOICE: full-log-setting] The engine acts on a change of the setting:
 
 - **Turned on**, the device backfills (see Compaction and snapshots: Backfill). Its log is **complete** once `op` holds every operation that its version vector covers. Until then, it counts as not keeping the full log for restores, unions and rebuilds. Before it turns on, the client states the size of the download ("downloads about 180 MB of history"). [AGENT CHOICE: full-log-setting]
-- **Turned off**, the engine deletes every row that a device without the full log doesn't keep, outside maintenance. [OPEN: full-log-off-deletes] Later writes reuse the space, but the file shrinks only when it is vacuumed. Turning it off asks for confirmation first, with a warning if this is the last complete full log. [AGENT CHOICE: full-log-setting]
+- **Turned off**, the engine deletes every row that a device without the full log doesn't keep, outside maintenance. [OPEN: full-log-off-deletes] Later writes reuse the space, but the file shrinks only when it is vacuumed. Turning it off asks for confirmation first. [AGENT CHOICE: full-log-setting]
 - Turning it off is refused while `sync_state.history_upload` is set, since a restore or a union is reading the log.
 
-Each device's status says whether the device keeps the full log and whether that log is complete (see Devices and the directory). [OPEN: status-full-log-element] `ge sync status` and the sync page show this for every device, beside its "last synced" date, so that a full log on a device that has long been silent doesn't look safe. They warn when no device keeps a complete full log: "no device keeps the full history of this graph; if the remote is lost, its history and the changes of devices that are gone cannot be restored". Devices and the directory says which full logs count. When this device has the last complete full log, the confirmation of `ge sync retire` gives the same warning.
+Statuses do not publish whether a device keeps the full log, and neither `ge sync status` nor the app warns when no device keeps it.
 
 ## Modes
 
