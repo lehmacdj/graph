@@ -20,10 +20,10 @@ A **graph key** is 32 bytes from the system's cryptographic random source. It be
 
 A graph has one key at first. It gains one with every rotation [OPEN: rotation-confirmation] and with every restore that starts a key. Its graph id never changes.
 
-From a graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**: [OPEN: envelope-and-derivations]
+From a graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**:
 
-- its **key id**, `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)`, which names the key in headers, object names, the Keychain and messages, and reveals nothing about it; [OPEN: envelope-and-derivations]
-- its **encryption key**, `E = hkdf(K, G, "io.github.lehmacdj.graph v1 object encryption", 32)`. [OPEN: envelope-and-derivations]
+- its **key id**, `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)`, which names the key in headers, object names, the Keychain and messages, and reveals nothing about it;
+- its **encryption key**, `E = hkdf(K, G, "io.github.lehmacdj.graph v1 object encryption", 32)`.
 
 ## Names
 
@@ -31,11 +31,11 @@ Every graph key has a 32-byte **name key** `N`, which its key record carries. Na
 
 - The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. Segments, snapshot manifests and snapshot parts carry its first 16 bytes in their names. **(permanent)**
 - The **blob tag** of the blob whose SHA-256 content hash is `H` is `hmac(N, 2 ‖ H)`. It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** Its domain byte 2 is the kind of blobs, so a blob tag shares its domain with the content tag that a blob would have. That is harmless only as long as no blob is named by its content tag.
-- The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. [OPEN: envelope-and-derivations] The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)** [OPEN: envelope-and-derivations]
+- The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)**
 
 Name keys follow the chain of keys **(permanent)**: [OPEN: rotation-confirmation]
 
-- The first key `K₁` of a graph has `N = hkdf(K₁, G, "io.github.lehmacdj.graph v1 object names", 32)`. [OPEN: envelope-and-derivations]
+- The first key `K₁` of a graph has `N = hkdf(K₁, G, "io.github.lehmacdj.graph v1 object names", 32)`.
 - A key made by a rotation has the name key of the keys it replaces, so names never change at a rotation. [OPEN: rotation-confirmation]
 - A key made by a restore has the name key of the restore's current key, if it has one. A restore that holds no key of the graph derives a name key from the new key, as for a first key, because a name key is known only from a key record or from the first key. It holds none when every key is lost, and also when every key record is. [OPEN: rotation-confirmation]
 
@@ -45,7 +45,7 @@ A device that holds any key of a chain gets that key's name key from its record.
 
 ## Object kinds
 
-Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 key record, 4 supersession record, 5 device status, 6 device directory, 7 snapshot manifest, 8 snapshot part. [OPEN: envelope-and-derivations] Objects defined later take numbers from 10 on, since the domain byte 9 already names snapshot directories, and a content-named kind 9 would share its tag's domain with vv tags. [OPEN: envelope-and-derivations]
+Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 key record, 4 supersession record, 5 device status, 6 device directory, 7 snapshot manifest, 8 snapshot part. Objects defined later take numbers from 10 on, since the domain byte 9 already names snapshot directories, and a content-named kind 9 would share its tag's domain with vv tags.
 
 Every envelope has a 32-byte **salt**, taken from the random source and chosen anew for each write, whatever its kind.
 
@@ -54,7 +54,7 @@ Every envelope has a 32-byte **salt**, taken from the random source and chosen a
 
 ## Envelope
 
-An envelope is a 53-byte header followed by the sealed body. The header, chunk size, nonce layout, associated data, framing and padding are **(permanent)**. [OPEN: envelope-and-derivations]
+An envelope is a 53-byte header followed by the sealed body. The header, chunk size, nonce layout, associated data, framing and padding are **(permanent)**.
 
 | Offset | Size | Field |
 |---|---|---|

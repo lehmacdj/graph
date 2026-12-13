@@ -32,7 +32,7 @@ Every other new node gets a random id, plain label nodes included. No command cr
 
 A device id identifies one sequence of operations, so no two databases may ever write under the same device id (see Copies and device identity). This binds local graphs too, since their operations are kept and may be uploaded later.
 
-**Graph id (permanent):** 16 random bytes, generated when the graph is created. [OPEN: graph-id-size] It names the graph's prefix in object storage. Together with the key records (see Encryption), it guards against syncing a database with another graph's remote.
+**Graph id (permanent):** 16 random bytes, generated when the graph is created. It names the graph's prefix in object storage. Together with the key records (see Encryption), it guards against syncing a database with another graph's remote.
 
 **No operation names its graph (permanent).** No field of an operation or an action holds a graph id, so the logs of two graphs can be united. Segments, snapshots and statuses do name their graph, and an upload writes them for the remote it uploads to.
 

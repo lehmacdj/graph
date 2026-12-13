@@ -25,12 +25,6 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** yes to both, which makes key 5, each action's key 0, and key 4 of kind 5 permanent in every later format version.
 - **Details:** [compaction question 7](../storage-sync-drafts/compaction-v2.md#7-compacting-operations-a-device-cannot-decode-and-what-comparisons-may-assume-of-future-versions-old-question-9-decision-66-is-tentative)
 
-### compaction-permanent-points
-
-- **Question:** Are these the right permanent rules for compaction: merged segments are ordinary segments, and `snapshots/` is the prefix for snapshots, whose unknown formats readers ignore? Each needs only a yes. (Complete history, the same-operation rule and the 4 GiB segment limit are decided.)
-- **The text assumes:** yes.
-- **Details:** [compaction, Part 3](../storage-sync-drafts/compaction-v2.md#part-3-what-is-permanent-and-what-is-policy)
-
 ### directory-contents
 
 - **Question:** What is the plaintext format of the directory object (`devices/v1/directory`), and how does a later version extend it?
@@ -63,26 +57,12 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** all of this, as stated under Operations and Object storage: Segments, and the device id's size under Identifiers and clocks. The item cap, one operation per change, the import flag's key and value, set-data's keys 4 and 5, the add-node time at key 5, no origin field, and that an operation may hold any well-formed CBOR, each field stating its own type, are decided. The HLC with a 64-bit wall time and a 32-bit counter, SHA-256, `(device, seq)` as an operation's identity and kind 0 being reserved are the owner's, and so are NIDs as text strings (decision 1.2) and keys 3 and 4 for the clock (decision 4.3). The device id's size is part of this question.
 - **Details:** [prototype specification, Encoding](../storage-sync.md#encoding), [decision log, Foundations of the format](../storage-sync-decisions.md#foundations-of-the-format)
 
-### graph-id-size
-
-- **New:** Suggest 1. The size was settled without the owner, in the first prototype specification. It needs only a yes. A graph id is in every object name, segment, status and key record, and in the key derivations, so changing its size after the freeze takes a new format version.
-- **Question:** Is a graph id 16 random bytes? That the graph keeps one id for good is the owner's decision. Only the size is in question.
-- **The text assumes:** 16 random bytes, generated when the graph is created, and written as lowercase hex in object names.
-- **Details:** [prototype specification, Identifiers and clocks](../storage-sync.md#identifiers-and-clocks), [decision log, Foundations of the format](../storage-sync-decisions.md#foundations-of-the-format)
-
 ### object-names
 
 - **New:** Suggest 1. It was settled without the owner, in the encryption, compaction and operation log drafts, and was never asked. It needs only a yes. Changing a name after the freeze takes a new `v…` path component, which version-1 readers never read.
 - **Question:** Are the bucket's object names right? Segments are `ops/v1/<device>/<seq end>-<seq start>-<tag prefix>.seg`, with seqs zero-padded to 20 digits so that names sort by their last seq. The other names are `keys/v1/<id>.key` and `.next-<id>`, `devices/v1/<device>`, `devices/v1/directory` and `snapshots/v1/…`. A new envelope or plaintext format takes a new `v…` component. The name of a content-named object or of a key or supersession record never holds two different plaintexts. That rule follows from naming objects by their content and from never replacing records, so it is part of this question and not one of its own.
 - **The text assumes:** the names in the table under Object storage: Layout, and the rule under Content-named objects and bookkeeping objects. The status, directory, blob names and content tags are the owner's.
 - **Details:** [encryption, Object storage](../storage-sync-drafts/encryption-v2.md#object-storage-replaces-the-layout-the-key-paragraph-the-segment-format-paragraph-and-the-first-sentence-of-the-checks), [compaction, Snapshots](../storage-sync-drafts/compaction-v2.md#snapshots) (older than this specification: it names snapshot objects by a content hash, not by `<tag prefix>`), [Object storage: Layout](object-storage.md#layout), [decision log, Encryption](../storage-sync-decisions.md#encryption)
-
-### envelope-and-derivations
-
-- **New:** Suggest 1. It was settled without the owner: both encryption drafts and the combined design chose it, and it was never shown to the owner. It needs only a yes. Changing it after the freeze takes a new envelope version under a new path component.
-- **Question:** Is the encryption layer's fixed layout right? It covers the key id, encryption key and first name key derivations with their `info` strings, the vv tag `hmac(N, 9 ‖ V)` that names snapshot directories, and envelope kinds 1 to 8, with later kinds starting at 10 so that no kind shares the domain byte 9 of vv tags. It also covers the envelope: the 53-byte header (`gso`, envelope version, kind, key id, salt), the object key, the nonce (chunk index and a last-chunk byte), the header as associated data, and the 8-byte length before the content. Padding (Padmé) and the chunk size of 65,536 bytes are the owner's, and the content tag and the blob tag are open questions of their own.
-- **The text assumes:** the layout under Encryption: Graph keys, Names, Object kinds and Envelope. Later object kinds start at 10, since the vv tag's domain byte 9 would otherwise be the next kind's content tag domain. The drafts said only that later kinds take the next numbers.
-- **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Encryption](../storage-sync-drafts/encryption-v2.md#encryption-new-section-after-blobs-and-before-object-storage), [encryption, Part 5](../storage-sync-drafts/encryption-v2.md#part-5-what-is-permanent-not-spec-text)
 
 ### head-across-object-formats
 

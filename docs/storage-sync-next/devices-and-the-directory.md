@@ -6,7 +6,7 @@ Each device id has one small object in the bucket, its **status**. The status sa
 
 ## The status object
 
-A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. [OPEN: envelope-and-derivations] Its plaintext is a deterministically encoded CBOR array. [OPEN: status-encoding] Elements 0 to 7, with their meanings, are **(permanent)**: [OPEN: status-encoding]
+A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. Its plaintext is a deterministically encoded CBOR array. [OPEN: status-encoding] Elements 0 to 7, with their meanings, are **(permanent)**: [OPEN: status-encoding]
 
 | Index | Field | Type |
 |---|---|---|
@@ -52,7 +52,7 @@ After a status is retired, nothing writes it again, except that a restore or a u
 
 ## The directory
 
-The **directory** is an envelope of kind 6 at `devices/v1/directory` **(permanent)**. [OPEN: envelope-and-derivations] It lists device ids, and discovery reads it to find devices without listing. Its plaintext format is not specified. [OPEN: directory-contents] Like a status, it should name the graph id, so that a reader can check it. [OPEN: directory-contents] It is also not specified whether the directory marks an id as retired, or what exactly a retirement changes in it. [OPEN: directory-retirements]
+The **directory** is an envelope of kind 6 at `devices/v1/directory` **(permanent)**. It lists device ids, and discovery reads it to find devices without listing. Its plaintext format is not specified. [OPEN: directory-contents] Like a status, it should name the graph id, so that a reader can check it. [OPEN: directory-contents] It is also not specified whether the directory marks an id as retired, or what exactly a retirement changes in it. [OPEN: directory-retirements]
 
 - It must list every device that writes. It also lists every device id that ever announced operations, retired or not. [OPEN: directory-id-removal] A new device finds the history of retired devices only through it, and compaction finds the devices to compact in it.
 - A device writes its id into the directory when it joins, before its first status. Readers rely only on heads, so segments without a status are simply not read yet. A new device writes its status before its first segment, as policy (see Discovery and upload), while restores and unions upload operations first and write the status for them afterwards. A retirement writes the directory too. [OPEN: directory-retirements]

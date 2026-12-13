@@ -129,7 +129,7 @@ Snapshots are built from a log, and only by devices whose log is complete. [OPEN
 
 ### Snapshot layout
 
-The `snapshots/` prefix is **(permanent)**, and so is the rule that readers ignore snapshot format directories they don't know. [OPEN: compaction-permanent-points] Snapshot formats themselves are not permanent, format 1 included. A format that holds more state goes under `snapshots/v<N>/`, which readers that don't know it never list.
+The `snapshots/` prefix is **(permanent)**, and so is the rule that readers ignore snapshot format directories they don't know. Snapshot formats themselves are not permanent, format 1 included. A format that holds more state goes under `snapshots/v<N>/`, which readers that don't know it never list.
 
 ```
 snapshots/v1/<total>-<vv name>/manifest-<tag prefix>.snap
@@ -271,10 +271,10 @@ The history stays under `ops/v1/` and never moves to other names. It may be move
 
 This list adds nothing new. It collects the rules of the chapters on the remote that all readers rely on.
 
-- **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object or record never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments. [OPEN: segment-cap] [OPEN: compaction-permanent-points] [OPEN: object-names] [OPEN: operation-encoding] [OPEN: graph-id-size]
-- **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8; the key record and supersession record formats; and the key code. [OPEN: rotation-confirmation] [OPEN: envelope-and-derivations]
-- **Devices:** the status and directory names and kinds; [OPEN: envelope-and-derivations] status elements 0 to 7 and their meanings; [OPEN: status-encoding] the directory's contents [OPEN: directory-contents, directory-retirements, directory-id-removal]; that readers apply a device's operations only through its head; that writers never lower a head; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised.
-- **Compaction and snapshots:** complete history through every announced head; what trimming may do (see Trimming); the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. [OPEN: compaction-permanent-points] If undecodable operations may be merged, also the structure that the same-operation rule reads. [OPEN: undecodable-operations] The same-operation rule and the most reduced form themselves are under Operations.
+- **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object or record never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments. [OPEN: segment-cap] [OPEN: object-names] [OPEN: operation-encoding]
+- **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8; the key record and supersession record formats; and the key code. [OPEN: rotation-confirmation]
+- **Devices:** the status and directory names and kinds; status elements 0 to 7 and their meanings; [OPEN: status-encoding] the directory's contents [OPEN: directory-contents, directory-retirements, directory-id-removal]; that readers apply a device's operations only through its head; that writers never lower a head; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised.
+- **Compaction and snapshots:** complete history through every announced head; what trimming may do (see Trimming); the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. If undecodable operations may be merged, also the structure that the same-operation rule reads. [OPEN: undecodable-operations] The same-operation rule and the most reduced form themselves are under Operations.
 
 These can change without a new format version, but every engine follows them, so changing them needs care:
 
