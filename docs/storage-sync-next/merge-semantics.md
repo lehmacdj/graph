@@ -16,6 +16,8 @@ Whether each action must also be idempotent is not settled. The reason for that 
 
 Rebuilding and recovery says how a merge of two graphs builds this union.
 
+The [Lean proofs](../storage-sync-verification.md#merge-semantics) check order independence for live tags and node time accumulation, and the condition under which a snapshot can omit tombstones.
+
 ## Adds, removals and tombstones
 
 Edges, node tags and data versions follow one rule, over one space of tags **(permanent)**:
