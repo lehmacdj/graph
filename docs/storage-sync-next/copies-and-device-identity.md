@@ -37,7 +37,7 @@ It takes one in a single transaction with `maintenance = 'new-identity'`:
 
 The new id has no status yet. Its directory entry and status come before its first segment, and its first status write uses `If-None-Match: *`, whatever `status_etag` was recorded for the old id. Except where a rule below says otherwise, the old id's status is left alone, since the other copy may be its rightful writer. Graph keys aren't part of the database. A copied or restored database finds them in the Keychain if iCloud Keychain or an encrypted backup brought them there. Otherwise, its engine reports `key needed` (see Encryption).
 
-Renumbering is safe only if no other device has seen the old operations. These cases break this, and what to do about them is not settled:
+Renumbering is safe only if no other device has seen the old operations. Even then, another copy that publishes them later under the old id can make a removed fact reappear (see the [late announcement example](../storage-sync-verification.md#copy-marker-and-late-announcements)). [OPEN: marker-renumbers-announced] These cases break this, and what to do about them is not settled:
 
 - A merge resets `uploaded_seq` to 0, although the source's old remote already announced some of its own operations. If the source takes a new identity before its first announcement in the target, it renumbers these too. Other devices' removals and replaces lists that name the old tags don't reach the renumbered ones, so the devices come to differ. [OPEN: renumbering-announced-operations]
 - A copy that the marker catches may hold operations that the original has announced since, or whose announcement's response was lost. [OPEN: marker-renumbers-announced]

@@ -26,3 +26,7 @@ check_model RebuildReplay finish CanFinish
 check_model RebuildReplay prefixOnly Stable
 check_model RebuildReplay retainedOnly CanFinish
 check_model RebuildReplay fallback
+check_model CopyMarker marker NoResurrection
+check_model CopyMarker lostResponse NoResurrection
+check_model CopyMarker check NoResurrection
+check_model CopyMarker hold

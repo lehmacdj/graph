@@ -37,6 +37,21 @@ The proposed checks are stability on completion (`Stable`) and the existence of 
 
 **Proved in Lean** for arbitrary finite heads under those restrictions. [Prefix.lean](../verification/lean/Prefix.lean) proves that if catch-up stops only at the head or a gap in both sources, and the snapshot prefix is stored, then local replay ends at exactly the same seq. Retrying rows from that fetch cannot advance it. The proof assumes the final log contains the retained and applied rows and both passes use the same head. It establishes prefix equality, leaving byte identity and the correctness of snapshot contents as separate obligations.
 
+## Copy marker and late announcements
+
+**Counterexample at `f86e1935`.** [CopyMarker.tla](../verification/tla/CopyMarker.tla) checks whether a single durable add can reappear after a reader removes it, with no second user edit adding it. TLC reproduced the [marker problem](storage-sync-next/open-questions.md#marker-renumbers-announced), including a backup taken after the original announced the add but before recording success.
+
+The more revealing trace starts with the original offline. The copy checks the bucket before renumbering. To test whether a second check would help, the `check` configuration explores only publications where the original segment is still absent at that instant.
+
+1. Back up A with its add at seq 41 pending and recorded announcement through 40.
+2. B opens the backup. No segment holds A:41. B renumbers the add to B:1 and publishes it while A is still offline.
+3. A uploads and announces A:41. B left A's status alone, so there is no competing status write.
+4. A reader discovers A:41 first, removes the edge, then discovers B:1. Its removal killed only A's tag. The same user edit makes the edge visible again.
+
+This failure needs neither stale reads nor two different operations at the same ID. It is compatible with every reader eventually agreeing on the resurrected edge. Even the [tag pruning proof](#merge-semantics) can hold because B creates a different tag.
+
+The `hold` control never publishes the inherited add under a second ID. It passed the safety check in 23 states but can wait forever if A never uploads. This is a control for the single-add model, not a recovery protocol. The model omits edits after copying, remote loss, renumbering references, mismatched payloads and progress.
+
 ## Merge semantics
 
 **Proved in Lean** for [tag membership](../verification/lean/Tags.lean). Incremental replay of any finite list yields exactly the created tags minus all killed tags, with every kill recorded. Permuting changes preserves this result, including kills before adds and self-kills. Each input supplies its sets of created and killed tags. This assumes stable tag identities and leaves payloads and decoding outside the proof.
@@ -50,7 +65,7 @@ The proposed checks are stability on completion (`Stable`) and the existence of 
 | Order | Property to check | Next experiment |
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Extend the prefix result to clock deferrals, downgrades and changing heads. Check whether retained rows block backfill or restoration. |
-| 2 | Readers agree on the operation at each announced ID | Reproduce lost responses and restored copies from the [identity model](storage-sync-drafts/upload-identity-model/model.py). Check when renumbering invalidates the pruning premise. |
+| 2 | Readers agree on the operation at each announced ID | Extend the copy model to diverging suffixes and lost ranges from the [identity model](storage-sync-drafts/upload-identity-model/model.py). Check whether safe recovery can also progress without the original. |
 | 3 | Compaction preserves readable history | Combine stale heads and restores with the [deletion model](storage-sync-drafts/compaction-model/model.py). |
 | 4 | Recovery preserves access to encrypted history | Separate interrupted rotation from loss of key records and test concurrent restorers. |
 | 5 | Pending uploads eventually progress | Specify fairness, available keys and eventual network recovery before checking liveness. |
@@ -69,4 +84,4 @@ lean +v4.32.2 verification/lean/Times.lean
 TLA2TOOLS=/absolute/path/to/tla2tools.jar bash verification/tla/check.sh
 ```
 
-The runner requires each counterexample configuration to fail its named invariant and each combined candidate to finish without violations. A successful run reproduces the defect. After a decision, keep the failing configuration as a regression example and label the adopted rule explicitly.
+The runner requires each counterexample configuration to fail its named invariant and each positive control or combined candidate to finish without violations. A successful run reproduces the defect. After a decision, keep the failing configuration as a regression example and label the adopted rule explicitly.
