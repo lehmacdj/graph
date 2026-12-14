@@ -70,6 +70,22 @@ The positive result assumes identical operations throughout the overlapping pref
 
 The [durability barrier](storage-sync-next/local-database.md#durability) before A uploads does not establish that an earlier file copy contained only durable operations. If A rolled back a pending change and reused its seq, B has no proof of shared history. The positive model therefore gives no general permission to upload an arbitrary copied suffix.
 
+## A missing operation behind a surviving snapshot
+
+**Proved in Lean at `1a1d13ee`.** A check against the surviving [snapshot](storage-sync-next/compaction-and-snapshots.md#snapshots) can detect some disagreements but cannot authenticate an arbitrary missing part of the history. [LostRange.lean](../verification/lean/LostRange.lean) exhibits two histories for the same existing node. Each write is a separate segment with inline data, the same times and the same tag in both histories.
+
+| Evidence | One possible history | Another possible history |
+|---|---|---|
+| Missing segment 1 | Writes red | Writes blue |
+| Surviving segment 2 | Writes green, replacing tag 1 | Writes green, replacing tag 1 |
+| Head and vector | 2 | 2 |
+| Snapshot through 2 | Green at tag 2 | Green at tag 2 |
+| Offered backup of seq 1 | Red | Red |
+
+The first content is gone from the live versions and its tombstone is covered. All other snapshot fields coincide. The second write names a tag and carries no evidence of the replaced content. A restorer with only the evidence shown must make the same decision in both cases. Authorizing red whenever it reconstructs the snapshot would silently change history in the second case, even though the current graph stays green.
+
+The proof assumes the surviving evidence contains no independent record of the first content and that a reused seq is possible. It does not apply to a source independently known to hold the original history. This is distinct from [a different current state after restoration](storage-sync-next/open-questions.md#divergence-over-lost-range).
+
 ## Merge semantics
 
 **Proved in Lean** for [tag membership](../verification/lean/Tags.lean). Incremental replay of any finite list yields exactly the created tags minus all killed tags, with every kill recorded. Permuting changes preserves this result, including kills before adds and self-kills. Each input supplies its sets of created and killed tags. This assumes stable tag identities and leaves payloads and decoding outside the proof.
@@ -83,7 +99,7 @@ The [durability barrier](storage-sync-next/local-database.md#durability) before 
 | Order | Property to check | Next experiment |
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Extend the prefix result to clock deferrals, downgrades and changing heads. Check whether retained rows block backfill or restoration. |
-| 2 | Readers agree on the operation at each announced ID | Test what can be recovered when the bytes behind an announced head disappear. Distinguish an unavailable writer from an unprovable history. |
+| 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
 | 3 | Compaction preserves readable history | Combine stale heads and restores with the [deletion model](storage-sync-drafts/compaction-model/model.py). |
 | 4 | Recovery preserves access to encrypted history | Separate interrupted rotation from loss of key records and test concurrent restorers. |
 | 5 | Pending uploads eventually progress | Specify fairness, available keys and eventual network recovery before checking liveness. |
@@ -96,6 +112,7 @@ When a relevant rule changes, rerun the check and record the revision, assumptio
 From the repository root, use Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) jar (TLC 2.19, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`).
 
 ```sh
+lean +v4.32.2 verification/lean/LostRange.lean
 lean +v4.32.2 verification/lean/Prefix.lean
 lean +v4.32.2 verification/lean/Silence.lean
 lean +v4.32.2 verification/lean/Tags.lean
