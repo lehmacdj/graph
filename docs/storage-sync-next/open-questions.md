@@ -203,6 +203,13 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** nothing
 - **Details:** [operation log, merging graphs](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
+### snapshot-deferred-history
+
+- **New:** Suggest 2
+- **Question:** Should a device keeping the full log preserve covered deferred operations as history when finishing a snapshot load?
+- **The text assumes:** It discards them. The snapshot retains their effect but backfill cannot recover their bytes if the remote lost them. Moving them into `op` without applying them would preserve the bytes. This would need to include chunk rows in the same transaction and handle any existing row at the same seq. If copies diverged, coverage alone cannot establish which bytes the snapshot represents.
+- **Details:** [Model, counterexample and bounds](../storage-sync-verification.md#snapshot-recovery), [starting from a snapshot](compaction-and-snapshots.md#starting-from-a-snapshot), [divergence over a lost range](#divergence-over-lost-range).
+
 ### rebuild-missing-own-operations
 
 - **New:** Suggest 2

@@ -28,7 +28,7 @@ SPEC = ['storage-sync-next.md', 'storage-sync-next/*.md']
 LOG = 'storage-sync-decisions.md'
 # Files whose links are checked. The drafts are not updated, so their own
 # links are not checked; links into them are.
-LINKED = SPEC + [LOG, 'CLAUDE.md', 'storage-sync.md']
+LINKED = SPEC + [LOG, 'storage-sync-verification.md', 'CLAUDE.md', 'storage-sync.md']
 
 OPEN_FIELDS = ['Question', 'The text assumes', 'Details']
 CHOICE_FIELDS = ['Chosen', 'Instead of', 'Why', 'To change it later',

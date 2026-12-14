@@ -15,6 +15,8 @@ A marker covers the sentence or bullet it ends.
 
 The chapters are in `storage-sync-next/`, listed below. A reference such as "see Encryption: Names" means the section Names in the chapter Encryption.
 
+The [verification tracker](storage-sync-verification.md) lists formal checks, counterexamples, assumptions and work still to do.
+
 **What has been checked.** Two independent agents compared this document with its sources, and the differences they found are fixed or listed as open questions:
 
 - Each rule they found in Part 1 of the decision log was compared with this document in writing, by one agent. The drafts' specification text was compared too, some of it less closely. So were the conflicts, `mg`, rename and move, labels, label types and date tree drafts, and the parts of the setup draft that still apply.
