@@ -163,6 +163,23 @@ Both results assume valid, readable segments that agree at every overlap. Fetchi
 
 **Proved in Lean** for [node time accumulation](../verification/lean/Times.lean). For one node, folding optional contributions gives the earliest known creation and latest known modification in any order. An empty or entirely unknown input gives unknown. Extending a cached prefix agrees with replay. The proof assumes a consistent time ordering and takes clamping, import flags and which actions touch the node as inputs. It works for any choice of those rules that gives each operation fixed contributions.
 
+## Clock order and drift
+
+**Proved in Lean at `8620360f`.** [Clock.lean](../verification/lean/Clock.lean) models the [hybrid clock](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock) as a pair with a 32-bit counter. Every tick and receive strictly exceeds the previous pair. Receive also exceeds the received pair. By induction on finite chains of local and observed steps, a cut containing an effect contains each cause, for any device tiebreak (`cut_closed`). An observed step can also take a [snapshot maximum](storage-sync-next/compaction-and-snapshots.md#snapshot-format-1) at least as large as every covered valid timestamp.
+
+**Counterexample to a strict resulting clock bound.** With both input walls at most `now + maxDrift`, the output wall of a receive is at most one millisecond further ahead. It exceeds the limit exactly when either input at the limit has a full counter (`exceeds_iff`). This is a one-step bound. It cannot simply be assumed again at the next step.
+
+| Counter received at exactly `now + 60000` | Clock after receipt from zero | Next local write at the same physical time |
+|---|---|---|
+| 4294967295 | `(now + 60001, 0)` | `(now + 60001, 1)` |
+| 4294967294 | `(now + 60000, 4294967295)` | `(now + 60001, 0)` |
+
+Both cases passed the [prototype store test](../Nodal/GraphKit/Tests/GraphStoreTests/StoreTests.swift) `carryAtTheDriftLimitDelaysTheNextEdit`. A second device with the same physical clock waits one millisecond for the new write. This tests accepted inputs, without estimating the frequency of a full counter in practice.
+
+There is no strictly later pair with the same wall at the maximum counter (`no_capped_successor`). A device tiebreak cannot order all such pairs correctly. For a candidate strict limit, `receive_when` and `tick_when` give the earliest allowed physical times for unchanged inputs. This could block local edits after clock correction. [What to do at the boundary](storage-sync-next/open-questions.md#clock-counter-carry) remains open.
+
+The proof assumes a clock step for every observation, a truthful snapshot maximum, durable clock state and results that fit the wall field. It permits a nonmonotone physical clock. It leaves out crashes, sequence reuse, invalid changes, deferred storage, numeric overflow of the 63-bit wall and whether a device can obtain every causal predecessor from its surviving log.
+
 ## Checking the prototypes
 
 **Tag membership.** Compare the stored tags against the set definition in [Tags.lean](../verification/lean/Tags.lean). Agreement among replicas alone would miss a bug that loses the same tag everywhere. The two tests implement the predicate independently. Neither runs Lean or uses the materialized tables to decide which tags to expect.
@@ -190,6 +207,7 @@ When a relevant rule changes, rerun the check and record the revision, assumptio
 From the repository root, use Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) jar (TLC 2.19, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`).
 
 ```sh
+lean +v4.32.2 verification/lean/Clock.lean
 lean +v4.32.2 verification/lean/Compaction.lean
 lean +v4.32.2 verification/lean/LostRange.lean
 lean +v4.32.2 verification/lean/Prefix.lean

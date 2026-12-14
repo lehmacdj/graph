@@ -65,7 +65,7 @@ An invalid change is neither judged for drift nor used to advance the clock, sin
 
 ## What the clock is for
 
-The clock guarantees that a change that could have seen another has a larger timestamp. It also keeps the timestamps of the changes a device applies within `maxDrift` of that device's real time.
+A change that could have seen another has a larger timestamp, assuming valid clock steps and a durable clock history. The [proof for time cuts](../storage-sync-verification.md#clock-order-and-drift) includes receiving a snapshot's maximum in place of its covered timestamps. On ordinary receipt, the incoming wall time can be at most `maxDrift` ahead of the receiver's physical clock. Old changes can be arbitrarily far behind.
 
 No state of edges, node existence or data depends on the clock. It labels and orders data versions, gives nodes their times, and makes cuts of the history consistent.
 
@@ -82,11 +82,11 @@ A device must not apply a change that is too far ahead without advancing its clo
 The bound is small for these reasons:
 
 - Without a bound, one device with a clock set far in the future would pull every device's clock there for good, and the wall time of every later timestamp would mean nothing.
-- A larger bound lets one fast device push every device's timestamps ahead by up to the bound. That is recorded for good, and distorts the labels of data versions, node times and cuts by time on every device.
+- A larger bound admits changes from a faster device further into the future. That affects the labels of data versions, node times and cuts by time on every device.
 - A smaller bound only delays changes: one stamped `d` ahead of the receiver's clock waits for `d − maxDrift`. The delay grows smoothly with the skew.
 
 The skew that counts is between two devices, so a receiver whose clock is slow defers the changes of correct devices. A device whose clock ran fast keeps stamping ahead after its clock is corrected, because its clock never goes back. Those changes wait until real time reaches them.
 
-Skew also spreads. A correct device that applied a change from a fast device stamps its own next changes at the fast device's time, so receivers with slower clocks defer those too. Once the bad device's own changes are deferred, this delay is at most the bound.
+Skew also spreads. Applying a fast device's change can move the receiver's next edit into the future, so other devices can defer it too. At exactly `now + maxDrift`, a counter of 2^32 − 1 makes the receive step carry into the next millisecond. A counter one lower can make the next local edit carry instead. Whether to delay steps to keep the resulting clock within the bound is unsettled. [OPEN: clock-counter-carry]
 
 The engine records the offset between its clock and the `Date` header of object-storage responses, in `sync_state.clock_offset_ms`. The engine and the CLI warn when the offset exceeds half of `maxDrift`. The warning is a notice which explains that this device's edits will be delayed on other devices by the skew. The service also reports the number of deferred operations. The offset is only reported. It is never used to stamp or judge operations.

@@ -385,6 +385,30 @@ extension GraphStore {
         #expect(try await b.clock().wall == fast.now)
     }
 
+    /// The carry can happen during receive or on the next local edit.
+    /// See verification/lean/Clock.lean.
+    @Test(arguments: [UInt32.max, UInt32.max - 1])
+    func carryAtTheDriftLimitDelaysTheNextEdit(counter: UInt32) async throws {
+        let time = ManualTime()
+        let devices = try await makeDevices(2, time: time)
+        let a = devices[0], b = devices[1]
+        let limit = time.now + HLC.maxDrift
+        let op = GraphOperation(
+            device: .random(), seq: 1, hlc: HLC(wall: limit, counter: counter),
+            actions: [.addNode(nid("x"))])
+        #expect(try await a.applyRemote([op.encoded()]).applied == 1)
+        let afterReceive = counter == .max
+            ? HLC(wall: limit + 1, counter: 0) : HLC(wall: limit, counter: .max)
+        #expect(try await a.clock() == afterReceive)
+        try await a.addNode(nid("y"))
+        #expect(try await a.clock().wall == limit + 1)
+        #expect(try await b.applyRemote(ownOperations(a)).deferred == 1)
+        #expect(try await b.deferredSummary().nextRetryAt == time.now + 1)
+        time.advance(by: 1)
+        #expect(try await b.retryDeferred() == 1)
+        #expect(try await b.nodes() == [NID.origin, nid("y")])
+    }
+
     /// A backlog of deferred operations costs each retry and each apply
     /// only the next operation of each device (seq = its version vector
     /// entry + 1): the rest is neither decoded nor rewritten.

@@ -620,6 +620,13 @@ These can change at any time, without a format change or a migration, so agents 
 - **The text assumes:** `copy diverged` only for different operations under one seq. No notice for a new identity because of a copy.
 - **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments) and [review question 16](../storage-sync-drafts/review-findings-questions.md#16-ids-a-device-used-to-hold)
 
+### clock-counter-carry
+
+- **New:** Suggest 4. The policy can change without altering stored timestamps, but qualifying decision 4.1 needs the owner's answer.
+- **Question:** When a counter overflows at the drift limit, should the device wait until the resulting clock also fits?
+- **The text assumes:** The device tests only the incoming wall time. A change exactly 60 seconds ahead with counter 2^32 − 1 passes, then the receiver's clock is 60.001 seconds ahead. With counter 2^32 − 2, the next local edit can cause the same carry. The stated clock bound in decision 4.1 therefore needs clarification. Keeping the steps as written preserves causal order and can delay that edit on a peer. A strict bound would also require guarding local writes, with a potentially longer wait if the physical clock moved back. Clamping the clock can break causal order.
+- **Details:** [Proof and prototype cases](../storage-sync-verification.md#clock-order-and-drift), [clock rule](identifiers-and-clocks.md#the-hybrid-logical-clock), [decision 4.1](../storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign).
+
 ### invalid-count-after-replay
 
 - **New:** Suggest 4
