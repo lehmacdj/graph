@@ -52,6 +52,24 @@ This failure needs neither stale reads nor two different operations at the same 
 
 The `hold` control never publishes the inherited add under a second ID. It passed the safety check in 23 states but can wait forever if A never uploads. This is a control for the single-add model, not a recovery protocol. The model omits edits after copying, remote loss, renumbering references, mismatched payloads and progress.
 
+## Progress when the original stays offline
+
+**Proved in Lean at `4d60902f` for decisions based only on silence.** [Silence.lean](../verification/lean/Silence.lean) takes any deterministic policy whose input is the history of observations of the original segment, present or absent. If the copy eventually publishes the inherited add under a fresh tag when A never returns, take the first such publication and let A publish one step later. The observations through the decision are identical. Both tags then exist. Removing just one leaves the other live. No choice of timeout avoids this outcome.
+
+This argument assumes the original remains able to publish and publication is permanent. It leaves open preserving the original tag, preventing the original from publishing, or obtaining independent evidence.
+
+**A bounded alternative.** [InheritedPrefix.tla](../verification/tla/InheritedPrefix.tla) tests a hypothetical user-requested recovery. B keeps A's first two operations with their original IDs, writes its own new edits under a fresh ID outside this model, and tries to publish A's prefix as history. A may have a third operation and may return at any point or never. The current [restore rule](storage-sync-next/devices-and-the-directory.md#statuses-that-restores-and-unions-write) assumes another device's operations were already announced. This experiment deliberately relaxes that premise for the inherited prefix.
+
+| Configuration | Result |
+|---|---|
+| `absent` | Waiting for A fails eventual publication. An execution where A stays offline forever is fair. |
+| `inherit` | Across 298 states, inherited bytes eventually become readable, a returning A eventually reaches head 3, every positive head has a segment ending there, and all visible segments agree at seq 2. |
+| `reused` | If seq 2 differs, both checks can succeed before either upload. A uploads 1–3 and raises the head to 3. B then uploads 1–2. The conflicting bytes are already visible under head 3 **before B attempts a status write**. |
+
+The positive result assumes identical operations throughout the overlapping prefix. Each uploader gets one possible interruption, including a lost reply. A continuously enabled engine step eventually runs. Only head increases change the status, the directory and status exist from the start, and objects cannot disappear. There is one segment per uploader. No key changes, retirement, out-of-order deliveries to readers or compaction are modeled.
+
+The [durability barrier](storage-sync-next/local-database.md#durability) before A uploads does not establish that an earlier file copy contained only durable operations. If A rolled back a pending change and reused its seq, B has no proof of shared history. The positive model therefore gives no general permission to upload an arbitrary copied suffix.
+
 ## Merge semantics
 
 **Proved in Lean** for [tag membership](../verification/lean/Tags.lean). Incremental replay of any finite list yields exactly the created tags minus all killed tags, with every kill recorded. Permuting changes preserves this result, including kills before adds and self-kills. Each input supplies its sets of created and killed tags. This assumes stable tag identities and leaves payloads and decoding outside the proof.
@@ -65,7 +83,7 @@ The `hold` control never publishes the inherited add under a second ID. It passe
 | Order | Property to check | Next experiment |
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Extend the prefix result to clock deferrals, downgrades and changing heads. Check whether retained rows block backfill or restoration. |
-| 2 | Readers agree on the operation at each announced ID | Extend the copy model to diverging suffixes and lost ranges from the [identity model](storage-sync-drafts/upload-identity-model/model.py). Check whether safe recovery can also progress without the original. |
+| 2 | Readers agree on the operation at each announced ID | Test what can be recovered when the bytes behind an announced head disappear. Distinguish an unavailable writer from an unprovable history. |
 | 3 | Compaction preserves readable history | Combine stale heads and restores with the [deletion model](storage-sync-drafts/compaction-model/model.py). |
 | 4 | Recovery preserves access to encrypted history | Separate interrupted rotation from loss of key records and test concurrent restorers. |
 | 5 | Pending uploads eventually progress | Specify fairness, available keys and eventual network recovery before checking liveness. |
@@ -79,9 +97,10 @@ From the repository root, use Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 relea
 
 ```sh
 lean +v4.32.2 verification/lean/Prefix.lean
+lean +v4.32.2 verification/lean/Silence.lean
 lean +v4.32.2 verification/lean/Tags.lean
 lean +v4.32.2 verification/lean/Times.lean
 TLA2TOOLS=/absolute/path/to/tla2tools.jar bash verification/tla/check.sh
 ```
 
-The runner requires each counterexample configuration to fail its named invariant and each positive control or combined candidate to finish without violations. A successful run reproduces the defect. After a decision, keep the failing configuration as a regression example and label the adopted rule explicitly.
+The runner requires each counterexample configuration to fail its named invariant or expected temporal check and each positive control or combined candidate to finish without violations. A successful run reproduces the defect. After a decision, keep the failing configuration as a regression example and label the adopted rule explicitly.
