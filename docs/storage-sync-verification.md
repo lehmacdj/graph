@@ -37,6 +37,34 @@ The proposed checks are stability on completion (`Stable`) and the existence of 
 
 **Proved in Lean** for arbitrary finite heads under those restrictions. [Prefix.lean](../verification/lean/Prefix.lean) proves that if catch-up stops only at the head or a gap in both sources, and the snapshot prefix is stored, then local replay ends at exactly the same seq. Retrying rows from that fetch cannot advance it. The proof assumes the final log contains the retained and applied rows and both passes use the same head. It establishes prefix equality, leaving byte identity and the correctness of snapshot contents as separate obligations.
 
+## Which prefix can an offline reader rebuild?
+
+**Counterexamples at `25845f23`.** A [complete log](storage-sync-next/compaction-and-snapshots.md#backfill) guarantees the bytes through the applied vector. It can also contain later rows. [ReplayBoundary.tla](../verification/tla/ReplayBoundary.tla) checks whether an offline rebuild of an undamaged graph reproduces that vector before ordinary retries. This is a proposed test of stability. The [owner's decision](storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) already selects the log as the source, to avoid reusing a buggy snapshot.
+
+**Unknown operations.** A new reader loads a snapshot through 4 from a builder that knows a field on operation 1. The reader understands the whole snapshot, including the field's effect, and backfills all four operations without applying them. The [step 4 example](storage-sync-next/compaction-and-snapshots.md#starting-from-a-snapshot) likewise covers an operation the reader wouldn't understand. The [clock columns](storage-sync-next/local-database.md#schema) explicitly allow such rows. Now [replay](storage-sync-next/rebuilding-and-recovery.md#rebuilding) clears the vector. The very first operation [waits for an upgrade](storage-sync-next/writing-and-applying-changes.md#receiving), blocking all four. Finishing at that point hides the four facts until an upgrade and catch-up or replay (`boundary-defer`). Insisting on applying every row can leave maintenance set forever (`boundary-block`). The same conflict can follow a downgrade.
+
+**A restored status.** Start with four known operations applied. A backup puts back a status at 2. [Reading that status](storage-sync-next/devices-and-the-directory.md#the-status-object) leaves 4 applied. An explicit rebuild from the remote through 2 instead leaves 2 applied and retains the other two rows. Both databases can have the same cached head and the same complete log. Applying every row would change the second graph (`boundary-all`). This reading of the replay step already conflicts with the permanent head cap. Capping at the cached head changes the first (`boundary-cached`). TLC finds both already at head 0. A later increase of the cached head before catch-up needn't describe the applied prefix either.
+
+| Candidate for another writer's rows | Result |
+|---|---|
+| Preflight the applied prefix, then remember the limit in memory only | Restarting from the partially rebuilt vector can finish at 0 after clearing a nonempty prefix (`boundary-volatile`). |
+| Refuse before clearing if the prefix exceeds the cached head or a row in it requires an upgrade. Otherwise persist the old vector with the source and replay through it on every restart. | Stable, capped and terminating in 428 distinct states (`boundary-saved`). Every refusal had one of the two stated causes. |
+| Same check, but restart under a less capable program | Progress can stop (`boundary-downgrade`). With a compatible reader eventually returning, all checks pass in 463 states (`boundary-upgrade`). |
+
+[Prefix.lean](../verification/lean/Prefix.lean) proves `replay_target_iff` for every finite target with arbitrary missing and unknown rows. Under a cap at the smaller of head and target, the replay loop can stop exactly at the target iff it doesn't exceed the head and every positive seq through it is stored and can be processed without an upgrade. This includes known invalid rows. This proves reachability of a prefix given the limit. It doesn't prove the saved vector is correct after a bug.
+
+**Scope.** One other writer, four distinct immutable adds, snapshot admission and backfill already complete. The model varies the first unsupported seq, the head and an optional remote rebuild. It allows at most one interruption, assumes weak fairness of the next step and models only the blocking effect of an unknown row. It omits deferred storage, drift, retries after the replay, concurrent writes and corrupted tables. `boundary-upgrade` enables a single return to a compatible engine if needed. It gives no guarantee of such an upgrade in practice. No candidate changes the rules for own pending writes.
+
+## A replacement waiting for the clock
+
+**Counterexample to applying every stored row without checking drift.** A Mac has applied another writer's operation 1. A [remote rebuild](storage-sync-next/rebuilding-and-recovery.md#rebuilding) finds a different valid operation there, replaces the old row and finds the new wall time 61 seconds ahead. The [receive rule](storage-sync-next/writing-and-applying-changes.md#the-steps) defers it for one second. The rebuild can finish with this vector entry at zero. The log covers that empty prefix. Before time advances the Mac goes offline and the user requests a local rebuild.
+
+[WaitingRow.tla](../verification/tla/WaitingRow.tla) checks combinations of the replacement, deferral and replay clauses. If the replacement is in both tables, replaying every `op` row without checking drift applies it early (`wait-all`). Unlike a row backfilled from a correct snapshot, this replacement's timestamp has never advanced the receiver's clock. Keeping the replacement only in `op` and replaying only through the old vector leaves nothing for the scheduled retry (`wait-op`).
+
+Two candidates retained the bytes, kept the change out until due and applied it on retry. One keeps both copies but skips the waiting row on replay, then reconciles them in the retry transaction (`wait-both`). The other puts the replacement into `deferred` alone until application (`wait-move`). Only the second checks disjointness. A move would also need to protect the [only surviving bytes on a later snapshot load](#snapshot-recovery) and account for backups that read only `op`. Neither choice is settled.
+
+The check starts with the difference that the remote rebuild rule explicitly handles. It does not model its origin, a second network fetch, a later snapshot, chunk storage or crashes. One seq, head 1, one replacement and one local replay. Weak fairness makes time advance and schedules any enabled retry.
+
 ## Copy marker and late announcements
 
 **Counterexample at `f86e1935`.** [CopyMarker.tla](../verification/tla/CopyMarker.tla) checks whether a single durable add can reappear after a reader removes it, with no second user edit adding it. TLC reproduced the [marker problem](storage-sync-next/open-questions.md#marker-renumbers-announced), including a backup taken after the original announced the add but before recording success.
@@ -148,7 +176,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | Rebuild and replay give the same graph | Extend the prefix result to clock deferrals, downgrades and changing heads. Check whether retained rows block backfill or restoration. |
+| 1 | Rebuild and replay give the same graph | Check whether overlapping or waiting rows block backfill or restoration, including chunked rows. |
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
 | 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. Check key availability independently of physical coverage. |
 | 4 | Recovery preserves access to encrypted history | Separate interrupted rotation from loss of key records and test concurrent restorers. |

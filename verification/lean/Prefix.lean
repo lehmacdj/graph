@@ -39,6 +39,34 @@ inductive Reaches (ops : Nat → Prop) (head : Nat) : Nat → Prop
 def Stops (ops : Nat → Prop) (head n : Nat) : Prop :=
   Reaches ops head n ∧ (n < head → ¬ops (n + 1))
 
+theorem reaches_iff (ops : Nat → Prop) (head n : Nat) :
+    Reaches ops head n ↔ n ≤ head ∧ (∀ s, 1 ≤ s → s ≤ n → ops s) := by
+  constructor
+  · intro r
+    induction r with
+    | start => exact ⟨Nat.zero_le _, fun _ _ _ => by omega⟩
+    | @step k _ lt row ih =>
+      refine ⟨lt, ?_⟩
+      intro s pos le
+      by_cases h : s = k + 1
+      · exact h.symm ▸ row
+      · exact ih.2 s pos (by omega)
+  · induction n with
+    | zero => exact fun _ => .start
+    | succ k ih =>
+      rintro ⟨le, all⟩
+      exact .step (ih ⟨by omega, fun s pos h => all s pos (by omega)⟩)
+        le (all _ (by omega) (by omega))
+
+-- Offline reconstruction of a saved vector entry for another writer.
+-- "known" includes invalid rows and excludes rows awaiting an upgrade.
+-- A full log alone doesn't establish either the cap or decodability.
+theorem replay_target_iff (stored known : Nat → Prop) (head target : Nat) :
+    Stops (fun s => stored s ∧ known s) (min head target) target ↔
+      target ≤ head ∧ (∀ s, 1 ≤ s → s ≤ target → stored s ∧ known s) := by
+  rw [Stops, reaches_iff]
+  simp [show ¬target < min head target by omega, Nat.le_min]
+
 -- Catch-up leaves `v + 1` out of the final table unless `v` is the head.
 theorem not_final_succ (c : CatchUp) (h : c.v < c.head) :
     ¬c.final (c.v + 1) := by
@@ -50,37 +78,21 @@ theorem not_final_succ (c : CatchUp) (h : c.v < c.head) :
     · exact n (Or.inl r)
     · omega
 
-theorem reaches_le_v (c : CatchUp) {k : Nat} (r : Reaches c.final c.head k) :
-    k ≤ c.v := by
-  induction r with
-  | start => omega
-  | @step k _ lt f ih =>
-    rcases Nat.lt_or_eq_of_le ih with h | rfl
-    · omega
-    · exact absurd f (not_final_succ c lt)
-
-theorem reaches_upto (c : CatchUp)
-    (covers : ∀ s, 1 ≤ s → s ≤ c.v → c.final s) :
-    ∀ k, k ≤ c.v → Reaches c.final c.head k
-  | 0, _ => .start
-  | k + 1, h =>
-    .step (reaches_upto c covers k (by omega)) (by have := c.v_le_head; omega)
-      (covers (k + 1) (by omega) h)
-
 -- Main result: if the final table covers `1..v`, local replay stops at
 -- exactly `v`.
 theorem replay_stops_iff (c : CatchUp)
     (covers : ∀ s, 1 ≤ s → s ≤ c.v → c.final s) (n : Nat) :
     Stops c.final c.head n ↔ n = c.v := by
+  rw [Stops, reaches_iff]
+  have := c.v_le_head
   constructor
-  · rintro ⟨r, s⟩
-    have le := reaches_le_v c r
-    rcases Nat.lt_or_eq_of_le le with lt | e
-    · exact absurd (covers (n + 1) (by omega) (by omega))
-        (s (by have := c.v_le_head; omega))
-    · exact e
+  · rintro ⟨⟨le, rows⟩, stopped⟩
+    rcases Nat.lt_trichotomy n c.v with h | h | h
+    · exact absurd (covers (n + 1) (by omega) h) (stopped (by omega))
+    · exact h
+    · exact absurd (rows (c.v + 1) (by omega) h) (not_final_succ c (by omega))
   · rintro rfl
-    exact ⟨reaches_upto c covers c.v (Nat.le_refl _), not_final_succ c⟩
+    exact ⟨⟨this, covers⟩, not_final_succ c⟩
 
 -- A retry of fetched-but-deferred rows after local replay cannot pass
 -- the stopping point either. No new bytes arrive between rebuilds.

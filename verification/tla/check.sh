@@ -50,6 +50,20 @@ check_model RestoredHead head-whole temporal
 check_model RestoredHead head-split temporal
 check_model RestoredHead head-cross
 
+check_model ReplayBoundary boundary-defer Stable
+check_model ReplayBoundary boundary-block temporal
+check_model ReplayBoundary boundary-all Stable
+check_model ReplayBoundary boundary-cached Stable
+check_model ReplayBoundary boundary-volatile Stable
+check_model ReplayBoundary boundary-saved
+check_model ReplayBoundary boundary-downgrade temporal
+check_model ReplayBoundary boundary-upgrade
+
+check_model WaitingRow wait-all Admitted
+check_model WaitingRow wait-op temporal
+check_model WaitingRow wait-both
+check_model WaitingRow wait-move
+
 if [[ $matched == 0 ]]; then
   echo "No TLC checks for model $MODEL" >&2
   exit 1

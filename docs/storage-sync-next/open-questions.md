@@ -220,9 +220,30 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### replay-past-gap
 
 - **New:** Suggest 2
-- **Question:** When a full log covers the applied vector but also holds rows beyond a gap, where does an offline rebuild stop for that writer?
-- **The text assumes:** Replay applies every row. If only seqs 2–4 remain after a remote rebuild resets the writer's vector entry to zero, this contradicts applying only the next seq. Stopping at the first gap would keep later rows for recovery. Another option is to require a contiguous log for offline rebuild eligibility.
-- **Details:** [Rebuilding twice](../storage-sync-verification.md#rebuilding-twice), [applying a change](writing-and-applying-changes.md#applying-a-change), [backfill](compaction-and-snapshots.md#backfill).
+- **Question:** When a full log holds rows of another writer beyond the applied vector, where does an offline rebuild stop for that writer?
+- **The text assumes:** Replaying every row in order is possible only where the next-seq rule and head limit allow it. With head 4 and only rows 2–4 left after a remote rebuild through a gap, no first step can apply 2. Stopping at the first gap through the head would keep those rows for recovery. Replaying through the pre-rebuild vector instead would distinguish reconstruction from new catch-up. It needs a trustworthy vector and a durable copy of the limit, since a restart finds the vector empty or only partly rebuilt.
+- **Details:** [Rebuilding twice](../storage-sync-verification.md#rebuilding-twice), [replay limits and restart](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild), [applying a change](writing-and-applying-changes.md#applying-a-change).
+
+### replay-unknown
+
+- **New:** Suggest 2
+- **Question:** Should an offline rebuild refuse before clearing the tables if a row it must replay requires an upgrade?
+- **The text assumes:** A complete log suffices. A full-log Mac can load a snapshot through 4 and backfill all four operations even when only the builder knows a field on operation 1. The snapshot can hold its entire effect. Replaying the bytes on the Mac then waits at 1. Finishing without that writer's changes hides visible facts until an upgrade and catch-up or replay. Waiting in maintenance blocks writes. A preflight costs another pass but keeps the tables usable until an upgrade. A downgrade after an interruption can still require a compatible engine to finish.
+- **Details:** [ReplayBoundary, including interrupted replay](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild), [snapshot example](compaction-and-snapshots.md#starting-from-a-snapshot), [classification](unknown-and-invalid-operations.md#how-a-reader-classifies-an-operation).
+
+### replay-rolled-back-head
+
+- **New:** Suggest 1 if reconstruction may exceed the head, otherwise 2
+- **Question:** Should offline replay refuse if the applied vector for another device exceeds its last readable head?
+- **The text assumes:** A reader never applies above the head and never lowers its vector on seeing an older status. After a backup puts back head 2, a Mac can still have 4 applied. Replaying through 2 loses two visible changes. Refusing before clearing preserves them but the Mac cannot repair its tables offline until the head is restored. Replaying through 4 would qualify the permanent head limit by exempting reconstruction. That would need the owner's answer before the format freeze. Refusing needs no change to that rule.
+- **Details:** [Status rule](devices-and-the-directory.md#the-status-object), [the two replay targets](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild), [rebuilding](rebuilding-and-recovery.md#rebuilding).
+
+### replay-waiting-row
+
+- **New:** Suggest 2
+- **Question:** Where should a full-log reader keep a row already in `op` that must now wait in `deferred`?
+- **The text assumes:** The remote's operation replaces the old row on a difference during `--from-remote`. If it is 61 seconds ahead, it must wait one second. Both tables could hold the bytes, provided local replay skips the waiting row and retry reconciles both copies and their chunks. Moving it to `deferred` alone simplifies replay but leaves a log export without those bytes. Keeping it only in `op` misses the ordinary retry. A row can also wait for an upgrade or behind a gap.
+- **Details:** [The two rebuilds and retry](../storage-sync-verification.md#a-replacement-waiting-for-the-clock), [applying a change](writing-and-applying-changes.md#the-steps), [keeping deferred history](#snapshot-deferred-history).
 
 ### rebuild-missing-own-operations
 

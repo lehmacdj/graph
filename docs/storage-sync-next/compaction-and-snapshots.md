@@ -260,7 +260,7 @@ After the load, a device that keeps the full log backfills the history below the
 A device that keeps the full log is **backfilling** while its `op` table lacks operations that its version vector covers. This happens to a new device that started from a snapshot, and to a device that has just been switched to keeping the full log. Its log is **complete** once `op` holds every operation that the version vector covers.
 
 - Backfill runs beside discovery, at low priority. It lists each device's prefix from the start and fetches the segments that hold covered operations that `op` lacks. It checks them as any reader does.
-- It inserts each operation's most reduced form into `op`, in short transactions, a large one in a transaction of its own, and never applies it. The operation's effect is already in the tables, through the snapshot or because it was applied before. The version vector covers the operation, so no later upgrade applies it either.
+- It inserts each operation's most reduced form into `op`, in short transactions, a large one in a transaction of its own, and never applies it. The operation's effect is already in the tables, through the snapshot or because it was applied before. While the vector covers it, an upgrade doesn't apply it either. A [local rebuild](rebuilding-and-recovery.md#rebuilding) clears that vector and can meet an operation the reader still doesn't understand. [OPEN: replay-unknown]
 - If a segment disappears during backfill, the engine lists that prefix again.
 - Backfill never blocks uploads, wants or discovery.
 - Until its log is complete, the device rebuilds from a snapshot, doesn't build snapshots [OPEN: snapshot-builders], and doesn't count as having the full log for restores and unions (see Rebuilding and recovery).
