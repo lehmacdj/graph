@@ -86,6 +86,47 @@ The first content is gone from the live versions and its tombstone is covered. A
 
 The proof assumes the surviving evidence contains no independent record of the first content and that a reused seq is possible. It does not apply to a source independently known to hold the original history. This is distinct from [a different current state after restoration](storage-sync-next/open-questions.md#divergence-over-lost-range).
 
+## Compaction with delayed writes
+
+**Counterexample at `b314815a`.** The [deletion rule](storage-sync-next/compaction-and-snapshots.md#deleting-segments) can lose the last two segments of an announced range even with acyclic key replacement. The missing condition is that comparisons made in different passes must all point in a consistent direction **on object names**. A name fixes the plaintext. It does not fix the [sealing key](storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects).
+
+[SegmentRank.tla](../verification/tla/SegmentRank.tla) starts with two names for an identical range and plaintext. Both are at the head, with no larger segment. All compactors can open every key. Key 3 replaces 2, which replaces 1. Keys 1 and 3 give name X. Key 2 gives name Y.
+
+| Step | X sealed with | Y sealed with | Outcome |
+|---|---|---|---|
+| First compactor opens both | 3 | 2 | Approves deleting Y because 3 replaces 2 |
+| Delayed PUT of X lands | 1 | 2 | Same name, unchanged plaintext |
+| Second compactor opens both | 1 | 2 | Approves deleting X because 2 replaces 1 |
+| Second compactor deletes X | absent | 2 | Its target still has the ETag it read |
+| First compactor deletes Y | absent | absent | Its target also still has the ETag it read |
+
+**Where the keys can come from.** The owner chose [one name key per chain](storage-sync-decisions.md#encryption). This setup assumes the proposed [restore procedure](storage-sync-next/encryption.md#keys-in-a-restore) and [replacement relation](storage-sync-next/encryption.md#key-records), excluding the pending key itself from its predecessors.
+
+1. A writer starts [repairing a missing segment](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations) under key 1. Its PUT has not landed.
+2. A user confirms a restore without keys. Key 2 records 1 as lost and gives a new name Y to the same segment. The restorer cannot issue a supersession record under 1.
+3. A second restorer has key 1, an unrecorded item left by an interrupted rotation, and no key 2. Key 1 is still current for it. The extra item causes a new key 3. It inherits the name key of 1 and lists 2 as lost. This example assumes [restore step 4](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) uploads X because it cannot verify the [unreadable Y](storage-sync-next/encryption.md#objects-that-need-a-key).
+4. Both compactors subsequently have all three keys. The PUT from step 1 finishes after the first compactor opens X and Y. The writer need never start another request under 1. Objects already sealed with [replaced keys remain valid](storage-sync-next/encryption.md#rotating-the-key).
+
+TLC starts at step 4. It assumes an upload can stay in flight that long. It checks neither provider timing nor the preceding restores and key delivery. The race requires only the three sealings and their replacement order once those assumptions hold.
+
+TLC found the loss both unconditionally and with ideal ETags on deletion targets. The overwritten object was the first compactor's **witness**. A simple candidate drops the key-only case, leaving duplicates until a larger span or more reduced form covers them. Another requires a larger immutable object name as well as a replacing key for this tie. In the two-name control this protects the higher name by construction (93 states across both orders). The general argument is below. See [the decision still needed](storage-sync-next/open-questions.md#stable-segment-rank).
+
+**Proved in Lean.** [Compaction.lean](../verification/lean/Compaction.lean) fixes one writer, seq and minimum reduced form. For any finite interleaving of inserts and deletes, a deletion may rely on a previously observed segment even if a different pass already deleted it. Coverage persists if all such justifications fit a single strict order on eligible names. The proof includes reinsertion. It works independently for each seq, so different operations can use different witnesses.
+
+`ranked_coverage` supplies that order for larger spans, strictly greater reduction across the same range, and identical forms with a larger immutable name. Both candidates above use a subset of that order. The proof assumes fixed plaintext per name, the same operation at a given seq, readable objects, no external deletion and no fall in the head. It proves that a qualifying segment survives, without guaranteeing that compaction will run or reduce storage.
+
+## A restored head inside a block
+
+**Counterexample.** Writing a segment through the restored head does not by itself keep a readable prefix. [RestoredHead.tla](../verification/tla/RestoredHead.tla) starts after a compactor read head 16 and opened 1–8 and 9–16. The status disappears. The compactor publishes 1–16. A restorer has only 1–8 and recreates the missing status at 8 with a matching prefix segment present. The compactor still uses its earlier head of 16 and deletes 1–8. The only surviving copy of the prefix now ends at 16.
+
+TLC found a fair execution in which a new reader never reaches 8 under the [whole-segment rule](storage-sync-next/discovery-and-upload.md#discovery), even if restoring the prefix and publishing its status are atomic. The same end state is possible when an older status is copied back. The compactor never deletes the last physical copy.
+
+**Candidate only.** Opening a crossing segment and applying only through the announced head reached 8 and never applied beyond it in all 22 states. The reader can lose a listed segment between listing and fetching, then list again. The restore and continuously enabled reads eventually run. Only one stale pass runs and the restored head stays fixed. See [restored-head-inside-segment](storage-sync-next/open-questions.md#restored-head-inside-segment).
+
+**Proved in Lean.** With a stable listing, [ReadPrefix.lean](../verification/lean/ReadPrefix.lean) proves a fresh reader can reach the head exactly when every seq through it has an eligible segment. Starting at any earlier vector entry, at most one advancing fetch per missing seq is needed. For whole-segment readers the eligible listing excludes all segments ending above the head. A block 1–16 plus a singleton 8 has an object ending exactly at head 8 but still cannot supply seq 1 to such a reader.
+
+Both results assume valid, readable segments that agree at every overlap. Fetching a crossing segment also exposes an unannounced suffix. A reader must be able to verify the whole object, skip that suffix and trust the identity of the prefix. A differently written prefix in an interrupted upload is outside these checks.
+
 ## Merge semantics
 
 **Proved in Lean** for [tag membership](../verification/lean/Tags.lean). Incremental replay of any finite list yields exactly the created tags minus all killed tags, with every kill recorded. Permuting changes preserves this result, including kills before adds and self-kills. Each input supplies its sets of created and killed tags. This assumes stable tag identities and leaves payloads and decoding outside the proof.
@@ -100,7 +141,7 @@ The proof assumes the surviving evidence contains no independent record of the f
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Extend the prefix result to clock deferrals, downgrades and changing heads. Check whether retained rows block backfill or restoration. |
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
-| 3 | Compaction preserves readable history | Combine stale heads and restores with the [deletion model](storage-sync-drafts/compaction-model/model.py). |
+| 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. Check key availability independently of physical coverage. |
 | 4 | Recovery preserves access to encrypted history | Separate interrupted rotation from loss of key records and test concurrent restorers. |
 | 5 | Pending uploads eventually progress | Specify fairness, available keys and eventual network recovery before checking liveness. |
 | 6 | Both stores agree with the models | Turn counterexamples into deterministic scenarios for the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
@@ -112,8 +153,10 @@ When a relevant rule changes, rerun the check and record the revision, assumptio
 From the repository root, use Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) jar (TLC 2.19, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`).
 
 ```sh
+lean +v4.32.2 verification/lean/Compaction.lean
 lean +v4.32.2 verification/lean/LostRange.lean
 lean +v4.32.2 verification/lean/Prefix.lean
+lean +v4.32.2 verification/lean/ReadPrefix.lean
 lean +v4.32.2 verification/lean/Silence.lean
 lean +v4.32.2 verification/lean/Tags.lean
 lean +v4.32.2 verification/lean/Times.lean

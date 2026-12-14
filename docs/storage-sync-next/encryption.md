@@ -33,11 +33,11 @@ Every graph key has a 32-byte **name key** `N`, which its key record carries. Na
 - The **blob tag** of the blob whose SHA-256 content hash is `H` is `hmac(N, 2 ‖ H)`. It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** Its domain byte 2 is the kind of blobs, so a blob tag shares its domain with the content tag that a blob would have. That is harmless only as long as no blob is named by its content tag.
 - The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)**
 
-Name keys follow the chain of keys **(permanent)**: [OPEN: rotation-confirmation]
+Name keys follow the chain of keys **(permanent)**:
 
 - The first key `K₁` of a graph has `N = hkdf(K₁, G, "io.github.lehmacdj.graph v1 object names", 32)`.
-- A key made by a rotation has the name key of the keys it replaces, so names never change at a rotation. [OPEN: rotation-confirmation]
-- A key made by a restore has the name key of the restore's current key, if it has one. A restore that holds no key of the graph derives a name key from the new key, as for a first key, because a name key is known only from a key record or from the first key. It holds none when every key is lost, and also when every key record is. [OPEN: rotation-confirmation]
+- A key made by a rotation has the name key of the keys it replaces, so names never change at a rotation.
+- A key made by a restore has the name key of the restore's current key, if it has one. A restore that holds no key of the graph derives a name key from the new key, as for a first key, because a name key is known only from a key record or from the first key. It holds none when every key is lost, and also when every key record is. Whether a restore can proceed when it has held keys but none is current is unsettled. [OPEN: restore-while-rotated-out]
 
 A device that holds any key of a chain gets that key's name key from its record. Writers use the name key of their current key. A device knows more than one name key only when it holds keys from both sides of a restore that started a new name key.
 
@@ -138,7 +138,7 @@ A first key's record lists no older and no lost keys, and its field 3 is derived
 
 A key that a device holds is a key of this graph exactly when its record is listed under the graph's `keys/v1/` and opens.
 
-**Replacing.** A key **replaces** every key that its record lists in field 4 or field 5, and every key that those keys replace. A record lists only keys that existed before its own key was made, so replacement has no cycles. [OPEN: concurrent-restore-key-cycle] Compaction's deletion rule uses this relation. [OPEN: rotation-confirmation]
+**Replacing.** A key **replaces** every key that its record lists in field 4 or field 5, and every key that those keys replace. A record lists only keys that existed before its own key was made, so replacement has no cycles. [OPEN: concurrent-restore-key-cycle] Compaction's proposed [key-only deletion case](compaction-and-snapshots.md#deleting-segments) uses this relation. [OPEN: rotation-confirmation, stable-segment-rank]
 
 ## Supersession records
 

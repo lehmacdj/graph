@@ -42,6 +42,14 @@ check_model InheritedPrefix absent temporal
 check_model InheritedPrefix reused Agreement
 check_model InheritedPrefix inherit
 
+check_model SegmentRank rank-key HistorySurvives
+check_model SegmentRank rank-target HistorySurvives
+check_model SegmentRank rank-ordered
+
+check_model RestoredHead head-whole temporal
+check_model RestoredHead head-split temporal
+check_model RestoredHead head-cross
+
 if [[ $matched == 0 ]]; then
   echo "No TLC checks for model $MODEL" >&2
   exit 1
