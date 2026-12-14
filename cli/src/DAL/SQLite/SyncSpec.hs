@@ -84,6 +84,28 @@ tagsOf g table =
   query g.connection ("SELECT device, seq, idx FROM " <> table) []
     >>= fmap sort . traverse tagFromValues
 
+-- | 'Tags.interpret' in verification/lean/Tags.lean, for a complete log
+-- of local writes. Data in this prototype has no tags. Count its actions
+-- in the index anyway, as well as actions that only remove tags.
+checkTagReplay :: SQLiteGraph -> IO ()
+checkTagReplay g = do
+  ops <- operations g
+  ops `shouldSatisfy` all fullyDecoded
+  let actions =
+        [ (Tag op.device op.seqNumber i, action)
+        | op <- ops,
+          (i, action) <- zip [0 ..] (knownActions op)
+        ]
+      dead = setFromList @(Set Tag) $ concatMap removed actions
+      removed = \case
+        (_, RemoveEdge _ tags) -> tags
+        (_, RemoveNode _ tags) -> tags
+        _ -> []
+      live = sort . filter (`notMember` dead)
+  tagsOf g "node" `shouldReturn` live [t | (t, AddNode _) <- actions]
+  tagsOf g "edge" `shouldReturn` live [t | (t, AddEdge _) <- actions]
+  tagsOf g "tombstone" `shouldReturn` toList dead
+
 -- | Run an action with a new graph that was switched to synced, and has
 -- seen these changes before
 withSyncedGraph :: (SQLiteGraph -> IO a) -> IO a
@@ -388,6 +410,30 @@ spec_takeNewIdentity = do
             "UPDATE meta SET value = zeroblob(24) WHERE key = 'copy_marker'"
             []
       reading g = readingSQLiteGraph g Store.allNodes
+  it "agrees with tag replay before and after renumbering a complete log" $
+    withEmptySQLiteGraph \dir -> do
+      let e = Edge n1 "x" n2 :: Edge Text
+      old <- withSQLiteGraph False dir \g -> do
+        _ <- enableSync g
+        runOnSQLite g (insertEdge e)
+        setSyncState g "uploaded_seq" (SQLInteger 1)
+        runOnSQLite g (insertEdge e)
+        checkTagReplay g
+        -- One removal spans the announced prefix and the pending suffix.
+        runOnSQLite g do
+          deleteEdge e
+          writeRawData n1 "one"
+          insertEdge e
+        checkTagReplay g
+        runOnSQLite g (deleteNode @Text n2)
+        checkTagReplay g
+        deviceOf g
+      copied dir
+      withSQLiteGraph False dir \g -> do
+        runOnSQLite g (insertEdge e)
+        new <- deviceOf g
+        new `shouldNotBe` old
+        checkTagReplay g
   it "renumbers the own operations that were not uploaded, under a new device id" $
     withEmptySQLiteGraph \dir -> do
       old <- withSQLiteGraph False dir \g -> do

@@ -81,6 +81,8 @@ import Testing
             }
         }
 
+        // Agreement alone wouldn't catch every reader losing the same tag.
+        try await devices[0].checkTagReplay(all)
         let expected = try await devices[0].materializedSnapshot()
         for d in devices {
             #expect(try await d.count("deferred") == 0)

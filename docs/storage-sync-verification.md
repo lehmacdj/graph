@@ -1,6 +1,6 @@
 # Storage and sync verification
 
-The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions. Neither model checks the Haskell or Swift implementation.
+The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions. [Prototype tests](#checking-the-prototypes) exercise the subset that the Haskell and Swift stores already implement.
 
 ## Snapshot recovery
 
@@ -135,6 +135,15 @@ Both results assume valid, readable segments that agree at every overlap. Fetchi
 
 **Proved in Lean** for [node time accumulation](../verification/lean/Times.lean). For one node, folding optional contributions gives the earliest known creation and latest known modification in any order. An empty or entirely unknown input gives unknown. Extending a cached prefix agrees with replay. The proof assumes a consistent time ordering and takes clamping, import flags and which actions touch the node as inputs. It works for any choice of those rules that gives each operation fixed contributions.
 
+## Checking the prototypes
+
+**Tag membership.** Compare the stored tags against the set definition in [Tags.lean](../verification/lean/Tags.lean). Agreement among replicas alone would miss a bug that loses the same tag everywhere. The two tests implement the predicate independently. Neither runs Lean or uses the materialized tables to decide which tags to expect.
+
+- [Swift](../Nodal/GraphKit/Tests/GraphStoreTests/TagReplayTests.swift) checks live node and edge rows, including their facts, tombstones and the version vector against the contiguous delivered prefix per writer. The script includes a kill before an add, an add and kill together, a concurrent add, duplicates, gaps and two rebuilds from the delivered bytes. [Random histories](../Nodal/GraphKit/Tests/GraphStoreTests/ConvergenceTests.swift) also check tag rows against the union of the writers' logs after delivery.
+- [Haskell](../cli/src/DAL/SQLite/SyncSpec.hs) checks the node, edge and tombstone tags against the decoded log of a synced graph after local writes and a simulated copy. A single removal names tags on both sides of the upload boundary. This checks internal consistency after renumbering. It cannot establish that it was safe to renumber in the first place.
+
+Both checks assume known operations, stable meanings within each comparison and a log covering all the expected tags. Neither exercises data versions, pruning or the proposed full-log rebuild. The prototype has untagged last-writer-wins data. The Haskell CLI leaves remote application to the Swift engine.
+
 ## Work queue
 
 | Order | Property to check | Next experiment |
@@ -144,7 +153,7 @@ Both results assume valid, readable segments that agree at every overlap. Fetchi
 | 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. Check key availability independently of physical coverage. |
 | 4 | Recovery preserves access to encrypted history | Separate interrupted rotation from loss of key records and test concurrent restorers. |
 | 5 | Pending uploads eventually progress | Specify fairness, available keys and eventual network recovery before checking liveness. |
-| 6 | Both stores agree with the models | Turn counterexamples into deterministic scenarios for the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
+| 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 When a relevant rule changes, rerun the check and record the revision, assumptions, result and any surviving counterexample here. Keep unresolved decisions in the specification.
 
@@ -164,3 +173,10 @@ TLA2TOOLS=/absolute/path/to/tla2tools.jar bash verification/tla/check.sh
 ```
 
 The runner requires each counterexample configuration to fail its named invariant or expected temporal check and each positive control or combined candidate to finish without violations. A successful run reproduces the defect. After a decision, keep the failing configuration as a regression example and label the adopted rule explicitly.
+
+Run the prototype checks on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`.
+
+```sh
+(cd cli && stack test --ta '-p SyncSpec')
+(cd Nodal/GraphKit && swift test --filter GraphStoreTests)
+```
