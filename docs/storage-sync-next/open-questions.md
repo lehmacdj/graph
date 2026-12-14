@@ -210,6 +210,20 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** It discards them. The snapshot retains their effect but backfill cannot recover their bytes if the remote lost them. Moving them into `op` without applying them would preserve the bytes. This would need to include chunk rows in the same transaction and handle any existing row at the same seq. If copies diverged, coverage alone cannot establish which bytes the snapshot represents.
 - **Details:** [Model, counterexample and bounds](../storage-sync-verification.md#snapshot-recovery), [starting from a snapshot](compaction-and-snapshots.md#starting-from-a-snapshot), [divergence over a lost range](#divergence-over-lost-range).
 
+### rebuild-retained-operations
+
+- **New:** Suggest 2
+- **Question:** When a snapshot or remote rebuild finds a missing operation of another device at or below its head, does it apply the retained `op` row for that seq?
+- **The text assumes:** The reader keeps the row. Only the fallback for its own operations is explicit. Without fallback for other devices, a subsequent local replay can restore facts the remote rebuild omitted. Using retained rows preserves the prefix when identities are stable, but cannot detect a different history over a lost range.
+- **Details:** [Rebuilding twice](../storage-sync-verification.md#rebuilding-twice), [divergence over a lost range](#divergence-over-lost-range).
+
+### replay-past-gap
+
+- **New:** Suggest 2
+- **Question:** When a full log covers the applied vector but also holds rows beyond a gap, where does an offline rebuild stop for that writer?
+- **The text assumes:** Replay applies every row. If only seqs 2–4 remain after a remote rebuild resets the writer's vector entry to zero, this contradicts applying only the next seq. Stopping at the first gap would keep later rows for recovery. Another option is to require a contiguous log for offline rebuild eligibility.
+- **Details:** [Rebuilding twice](../storage-sync-verification.md#rebuilding-twice), [applying a change](writing-and-applying-changes.md#applying-a-change), [backfill](compaction-and-snapshots.md#backfill).
+
 ### rebuild-missing-own-operations
 
 - **New:** Suggest 2

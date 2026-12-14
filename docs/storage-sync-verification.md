@@ -20,6 +20,23 @@ TLC found this execution of the [current rule](storage-sync-next/compaction-and-
 
 The model tracks operation IDs as bytes under an assumption of one immutable payload per ID. It allows arbitrary segment loss, ordered discovery across gaps, backfill and rebuild. It collapses the load to clearing and finishing, with a fixed newest snapshot. It omits divergent copies, partial coverage of deferred rows, repairs, key loss, local disk loss and progress guarantees. The gap cannot heal in this model. Deadlock checking is off because losing all segments can leave no work possible.
 
+## Rebuilding twice
+
+**Two counterexamples at `1d4d44aa`.** With no new information, can a [remote rebuild followed by local replay](storage-sync-next/rebuilding-and-recovery.md#rebuilding) change the graph or leave maintenance unable to finish? The specification explicitly uses local rows to fill missing *own* operations. It says to keep other writers' rows but leaves their use unclear. [RebuildReplay.tla](../verification/tla/RebuildReplay.tla) tests both readings.
+
+Take another writer whose head is still 4 after all four segments disappear. Each operation adds a separate fact. The reader keeps a full log. A remote rebuild without fallback applies nothing and clears maintenance. Its new vector covers nothing, so the [completeness test](storage-sync-next/compaction-and-snapshots.md#backfill) allows local replay in both cases below.
+
+| Rows retained before the remote rebuild | Result of the next local rebuild |
+|---|---|
+| 1–4 | Replay restores all four facts without any new input. |
+| 2–4, after joining from a snapshot through 1 before backfill | No legal first step applies 2. Waiting for 1 cannot complete an offline replay of every row. |
+
+The proposed checks are stability on completion (`Stable`) and the existence of a legal next step while replaying (`CanFinish`). The second checks for a stuck state, without promising eventual scheduling. TLC reproduced both failures. Testing [fallback to retained rows](storage-sync-next/open-questions.md#rebuild-retained-operations) alone still leaves the second failure. Testing [stopping at a gap](storage-sync-next/open-questions.md#replay-past-gap) alone still leaves the first.
+
+**Candidate only.** Catch up using both sources through the head, keeping the remote's precedence where applicable. Replay only the contiguous prefix locally and keep rows beyond it. Both checks passed across 950 distinct states from 80 initial states. The model varies the lost segments, the suffix held before backfill and the snapshot base (0 for no snapshot). Each operation has one immutable meaning. It excludes concurrent writes, crashes, changing heads, pre-existing deferred rows, upgrades, invalid operations and clock deferrals.
+
+**Proved in Lean** for arbitrary finite heads under those restrictions. [Prefix.lean](../verification/lean/Prefix.lean) proves that if catch-up stops only at the head or a gap in both sources, and the snapshot prefix is stored, then local replay ends at exactly the same seq. Retrying rows from that fetch cannot advance it. The proof assumes the final log contains the retained and applied rows and both passes use the same head. It establishes prefix equality, leaving byte identity and the correctness of snapshot contents as separate obligations.
+
 ## Merge semantics
 
 **Proved in Lean** for [tag membership](../verification/lean/Tags.lean). Incremental replay of any finite list yields exactly the created tags minus all killed tags, with every kill recorded. Permuting changes preserves this result, including kills before adds and self-kills. Each input supplies its sets of created and killed tags. This assumes stable tag identities and leaves payloads and decoding outside the proof.
@@ -32,7 +49,7 @@ The model tracks operation IDs as bytes under an assumption of one immutable pay
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | Rebuild and replay give the same graph | Model retained rows above a gap, partial snapshots and a second local rebuild. Track the applied prefix separately from stored bytes. |
+| 1 | Rebuild and replay give the same graph | Extend the prefix result to clock deferrals, downgrades and changing heads. Check whether retained rows block backfill or restoration. |
 | 2 | Readers agree on the operation at each announced ID | Reproduce lost responses and restored copies from the [identity model](storage-sync-drafts/upload-identity-model/model.py). Check when renumbering invalidates the pruning premise. |
 | 3 | Compaction preserves readable history | Combine stale heads and restores with the [deletion model](storage-sync-drafts/compaction-model/model.py). |
 | 4 | Recovery preserves access to encrypted history | Separate interrupted rotation from loss of key records and test concurrent restorers. |
@@ -46,9 +63,10 @@ When a relevant rule changes, rerun the check and record the revision, assumptio
 From the repository root, use Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) jar (TLC 2.19, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`).
 
 ```sh
+lean +v4.32.2 verification/lean/Prefix.lean
 lean +v4.32.2 verification/lean/Tags.lean
 lean +v4.32.2 verification/lean/Times.lean
 TLA2TOOLS=/absolute/path/to/tla2tools.jar bash verification/tla/check.sh
 ```
 
-The runner requires the current configuration to violate `HistoryAvailable` and the candidate to finish without violations. A successful run reproduces the defect. After a decision, keep the failing configuration as a regression example and label the adopted rule explicitly.
+The runner requires each counterexample configuration to fail its named invariant and each combined candidate to finish without violations. A successful run reproduces the defect. After a decision, keep the failing configuration as a regression example and label the adopted rule explicitly.
