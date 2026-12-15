@@ -10,7 +10,7 @@ The [specification](storage-sync-next.md) owns the rules. This tracker records e
 | Identity | [Copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block) |
 | Applying changes | [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
-| Encryption | [Replacement cycles](#concurrent-rotations-and-restores), [lost evidence](#losing-evidence-of-rotation), [partial key delivery](#which-device-can-use-a-key) |
+| Encryption | [Replacement cycles](#concurrent-rotations-and-restores), [lost evidence](#losing-evidence-of-rotation), [partial key delivery](#which-device-can-use-a-key), [interrupted uploads](#rotation-during-an-upload) |
 
 ## Snapshot recovery
 
@@ -247,6 +247,28 @@ If O's record was absent when N was made, N may not mention O at all. Let O's re
 
 **Supersession records.** Separately, let the Mac receive K2's item before K1's and read K1 through K2's record. The phone has only K1, and missed the now-deleted K1-to-K2 notice. Rotate from K2 to K3. Writing a notice only from held keys leaves the phone able to write with K1 (`visible-held`). Writing from all readable older keys stops it once it reads the K1-to-K3 notice (`visible-readable`). This checks a completed publication with no further loss. It can't keep the notice available or help a device that never checks again.
 
+## Rotation during an upload
+
+**Progress check at `cbb13973`.** [UploadCut.tla](../verification/tla/UploadCut.tla) tests the same-key requirement in [Upload](storage-sync-next/discovery-and-upload.md#upload) against the [proposed current-key rule](storage-sync-next/encryption.md#rotating-the-key). The owner [decided](storage-sync-decisions.md#encryption) against re-encrypting old segments after a rotation. How to retry **unannounced** segments is a [separate question](storage-sync-next/open-questions.md#status-key-during-rotation). The same name [can hold a fresh envelope around the same plaintext](storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects).
+
+1. The phone uploads the first of two segments under K1. It hasn't written its status.
+2. It learns of the Mac's rotation. It stops writing until K2 arrives.
+3. It uploads the second segment under K2. One status cannot match both keys. If both segments must match and neither is retried, the head can stay at zero forever (`upload-strict`). With a stable key the cut finishes (`upload-steady`).
+
+**Across a restart.** Suppose the phone crashes after step 1 and learns of the rotation before [checking its own segments](storage-sync-next/copies-and-device-identity.md#the-own-remote-check). K2 arrives. The first segment matches the log and the phone should announce it before continuing. Keeping the segment as is and requiring the same key for the status blocks (`upload-restart`). Pinning the status to K1 starts a new write with a replaced key (`upload-pin`).
+
+**Access check.** Does the key for the status, with its record, suffice to open each segment newly announced by that write? This is a candidate goal. An ordinary rotation to K2 includes K1. In contrast, two [concurrent rotations](storage-sync-next/encryption.md#rotating-the-key) can both replace K0 and neither list the other. The writer can start with K1, then receive K2 with the larger id. A reader with just K2 can open the new status but may have to [wait for K1](storage-sync-next/encryption.md#objects-that-need-a-key).
+
+| Pending segments before writing the status with the current key | Result |
+|---|---|
+| Leave all matching uploads alone | Finishes for one rotation and on restart (`upload-current`, `upload-resume`). Fails the access check for concurrent keys (`upload-sibling`). |
+| Retry every pending segment sealed with another key | Finishes and meets the access check on restart and with concurrent keys (`upload-repeat`, `upload-repeat-both`). Repeats work even when K2 opens K1. |
+| Retry only those the current key cannot open via its record | Finishes and meets the access check for a rotation and concurrent keys (`upload-selective`, `upload-selective-both`). Requires tracking which keys the status key gives access to, independently of which keys the writer holds. |
+
+An access failure here can delay a reader that already applied the earlier prefix. With a gap at an earlier K1 segment, the reader already has to wait even if every newly announced segment is readable. The model doesn't measure how often either situation arises.
+
+**Scope.** Two segments with fixed plaintexts, one writer, no missing blobs or remote losses, at most one change of current key. The cut stays fixed while later edits can continue forever. Each PUT is atomic. Interruptions can leave the last PUT committed or uncommitted, with a restart checking the status and matching bytes before recording anything. TLC checks that the recorded prefix never exceeds the announced prefix and that the latter never exceeds what reached the bucket. Progress assumes interruptions end, the new key is eventually received if needed, and a continuously enabled upload step eventually runs. The access check is at announcement only. Earlier history, delayed overwrites, key delivery order in the real Keychain and other status writers remain outside the model.
+
 ## Checking the prototypes
 
 **Tag membership.** Compare the stored tags against the set definition in [Tags.lean](../verification/lean/Tags.lean). Agreement among replicas alone would miss a bug that loses the same tag everywhere. The two tests implement the predicate independently. Neither runs Lean or uses the materialized tables to decide which tags to expect.
@@ -264,7 +286,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
 | 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. Check key availability independently of physical coverage. |
 | 4 | Recovery preserves access to encrypted history | Check competing first keys and the validity of records spanning different name keys. |
-| 5 | Pending uploads eventually progress | Specify fairness, available keys and eventual network recovery before checking liveness. |
+| 5 | Pending uploads eventually progress | Check retries when someone else writes the status and whether later edits can keep extending an active cut. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence

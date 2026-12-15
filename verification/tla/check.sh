@@ -135,6 +135,18 @@ check_model KeyVisibility visible-all
 check_model KeyVisibility visible-held Warned
 check_model KeyVisibility visible-readable
 
+check_model UploadCut upload-steady
+check_model UploadCut upload-strict temporal=Announced
+check_model UploadCut upload-restart temporal=Announced
+check_model UploadCut upload-pin Current
+check_model UploadCut upload-current
+check_model UploadCut upload-resume
+check_model UploadCut upload-sibling Readable
+check_model UploadCut upload-repeat
+check_model UploadCut upload-repeat-both
+check_model UploadCut upload-selective
+check_model UploadCut upload-selective-both
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1

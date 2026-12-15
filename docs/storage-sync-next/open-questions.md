@@ -362,6 +362,15 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Alternatives:** Refusing to seal until explicit recovery avoids choosing by chance but could stop both devices. A surviving object header can suggest O's id at restore, with the [limitations above](#resume-after-key-loss). Distinguishing a first key from a restore with no predecessors by a new field would need a decision before the format freeze.
 - **Details:** [One-way delivery and a returning record](../storage-sync-verification.md#which-device-can-use-a-key), [current key](encryption.md#finding-the-keys), [competing first keys](#concurrent-first-keys).
 
+### status-key-during-rotation
+
+- **New:** Suggest 2. A writer can get stuck with unannounced changes after a restart, even when the key and network are back. Retrying an unannounced upload needs no change to the envelope.
+- **Question:** If the current key changes during a cut, which already uploaded but unannounced segments should the engine upload again before writing its status?
+- **The text assumes:** No retry rule yet for a mid-cut key change. Suppose a phone uploads under K1, crashes before announcing, then receives K2. The engine should announce the matching segment before continuing. Requiring the same key for both writes without retrying can leave it stuck.
+- **Recommendation:** Keep matching uploads and use the current key for the status. An ordinary rotation to K2 includes K1. Two concurrent rotations from K0 can leave neither key able to open the other's segments. A reader that has only K2 may then [wait for K1](encryption.md#objects-that-need-a-key).
+- **Alternatives:** Retry every mismatch, or check which segments K2 and its record can open and retry only the rest. Both can spare that wait for newly announced segments. This helps the reader advance only if it can already get through the earlier prefix, for example when it has applied it. A gap at an earlier K1 segment still blocks it. How often the extra PUTs help is unmeasured. A benefit limited to this cut seems insufficient to justify either the extra uploads or the additional key checks.
+- **Details:** [Checks and limits](../storage-sync-verification.md#rotation-during-an-upload), [retrying the same name](object-storage.md#content-named-objects-and-bookkeeping-objects), [checking a partial upload](copies-and-device-identity.md#the-own-remote-check), [the proposed current-key rule](encryption.md#rotating-the-key).
+
 ### conditional-write-failures
 
 - **Question:** What should a writer do when a conditional write fails with something other than 412, such as 409, 429, 404 or a lost response?

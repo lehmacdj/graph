@@ -65,7 +65,7 @@ Operations are committed locally at once, and only uploads are batched. Uploads 
 **Segments.** The operations through `cut_seq` are split greedily, starting above `uploaded_seq`, into segments whose plaintext is at most 4 MiB, framing included. [OPEN: segment-cap] An operation that doesn't fit within 4 MiB with its framing goes alone in a segment of its own (see Object storage: Segments).
 
 - An uploaded segment never holds both seq `16·n` and seq `16·n + 1`, so segments line up with compaction's blocks. [AGENT CHOICE: compaction-fan-in]
-- Each segment is cut from `op`, and sealed with the current key, only when it is uploaded. The status that announces the cut is sealed with the same key.
+- Each segment is cut from `op`, and sealed with the current key, only when it is uploaded. When the current key stays the same, the status that announces the cut uses it too. A [rotation between writes](../storage-sync-verification.md#rotation-during-an-upload) can leave segments under different keys or an unannounced segment under a replaced key. Whether the engine retries any still-unannounced segment under the new key before writing the status is unsettled. [OPEN: status-key-during-rotation]
 - A retry normally writes the same names with the same plaintexts, so only the missing segments are new. If it doesn't, for instance because a newer program splits differently, the segments overlap, which readers and compaction tolerate.
 
 **Order.** For each segment, strictly in seq order and each only after the previous one succeeded:

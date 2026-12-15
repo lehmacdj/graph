@@ -194,7 +194,7 @@ A rotation makes everything written from then on unreadable to anyone who holds 
 - Every other device goes on writing with the old key until it finds the rotation. That happens at its next start or format check, or as soon as it fetches an object sealed with the new key, such as the rotating device's next status. [OPEN: rotation-confirmation]
 - From then on it writes with the new key if iCloud Keychain has delivered it. Otherwise it is rotated out until it arrives. [OPEN: rotation-confirmation]
 - Objects written with the old key in the meantime are valid, and every device applies them. No reader refuses an object because a replaced key sealed it: cutting off a lost device is done by revoking its credential.
-- Segments are cut from plaintext operations and sealed only when they are uploaded, so operations that waited are uploaded under the new key.
+- Segments are cut from plaintext operations and sealed only when they are uploaded, so operations that waited are uploaded under the new key. For segments uploaded before the rotation but still awaiting announcement, see [rotation during an upload](../storage-sync-verification.md#rotation-during-an-upload). [OPEN: status-key-during-rotation]
 - Old segments are never re-encrypted on purpose. An ordinary merge still seals its output with the compactor's current key. Compaction never touches blobs, so a blob stays under the key that first sealed it.
 - Paused devices learn of the rotation when they resume. Retired devices never need to. [OPEN: rotation-confirmation]
 
