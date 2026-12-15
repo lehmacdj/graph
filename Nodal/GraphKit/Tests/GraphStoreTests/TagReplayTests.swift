@@ -39,6 +39,83 @@ import Testing
         return TagState(live: added.filter { !killed.contains($0.tag) }, dead: killed)
     }
 
+    /// Tags.fixed_kill_misses_moved_add. Fabricate a removal the format
+    /// accepts. The local add has never been uploaded.
+    @Test func fixedRemovalBeforeRenumberedAdd() async throws {
+        let time = ManualTime()
+        let devices = try await makeDevices(2, time: time)
+        let store = devices[0], reader = devices[1]
+        let old = store.deviceID
+        let target = nid("target")
+        let tag = ActionTag(device: old, seq: 1, index: 0)
+        let removal = GraphOperation(
+            device: DeviceID(uncheckedBytes: Data(repeating: 0xaa, count: 16)),
+            seq: 1, hlc: HLC(wall: time.now, counter: 0),
+            actions: [.removeNode(target, removed: [tag])])
+        let fixed = removal.encoded()
+        try await store.applyRemote([fixed])
+        try await store.addNode(target)
+        #expect(try await store.uploadedSeq() == 0)
+        #expect(try await store.tagState() == TagState(live: [], dead: [tag]))
+
+        try await store.takeNewIdentity(replacing: old)
+        let renamed = try await ownOperations(store)
+        let moved = ActionTag(device: store.deviceID, seq: 1, index: 0)
+        try await reader.applyRemote([fixed] + renamed)
+        let replayed = try await reader.tagState()
+        let copied = try await store.tagState()
+        #expect(replayed == TagState(
+            live: [Row(tag: moved, fact: .node(target))], dead: [tag]))
+        withKnownIssue("The copy moved a tombstone from a fixed removal") {
+            #expect(copied == replayed)
+        } when: {
+            copied == TagState(live: [], dead: [moved])
+        }
+    }
+
+    /// Tags.old_add. Both writers remove the same observed add. Exercise
+    /// the store directly, independently of how a copy is detected.
+    @Test(arguments: [false, true])
+    func originalAddAfterRenumbering(removedElsewhere: Bool) async throws {
+        let devices = try await makeDevices(3)
+        let copy = devices[0], other = devices[1], reader = devices[2]
+        let old = copy.deviceID
+        let target = nid("target")
+        try await copy.addNode(target)
+        let original = try await ownOperations(copy)
+        #expect(try await copy.deleteNode(target))
+        if removedElsewhere {
+            try await other.applyRemote(original)
+            #expect(try await other.deleteNode(target))
+        }
+        let fixed = try await ownOperations(other)
+        try await copy.applyRemote(fixed)
+        let tag = ActionTag(device: old, seq: 1, index: 0)
+        #expect(try await copy.tagState() == TagState(live: [], dead: [tag]))
+        try await copy.takeNewIdentity(replacing: old)
+        let renamed = try await ownOperations(copy)
+        try await reader.applyRemote(fixed + renamed)
+        #expect(try await !copy.nodeExists(target))
+        #expect(try await !reader.nodeExists(target))
+
+        // The original now supplies its add but never its local removal.
+        try await copy.applyRemote(original)
+        try await reader.applyRemote(original)
+        let moved = ActionTag(device: copy.deviceID, seq: 1, index: 0)
+        let copied = try await copy.tagState()
+        let replayed = try await reader.tagState()
+        try await reader.checkTagReplay(fixed + renamed + original)
+        #expect(try await reader.nodeExists(target) == !removedElsewhere)
+        let resurrected = TagState(
+            live: [Row(tag: tag, fact: .node(target))], dead: [moved])
+        withKnownIssue("Moving the local removal lost the other device's kill") {
+            #expect(copied == replayed)
+        } when: {
+            removedElsewhere && copied == resurrected
+                && replayed == TagState(live: [], dead: [tag, moved])
+        }
+    }
+
     @Test func tagTablesMatchSetSemanticsOfApplicablePrefixes() async throws {
         let time = ManualTime()
         let store = try await makeDevices(1, time: time)[0]
