@@ -76,6 +76,26 @@ check_model KeyPlans keys-mixed-both
 check_model KeyPlans keys-late LargestSurvives
 check_model KeyPlans keys-rotations
 
+check_model KeyRollback rollback-notice NoReturn
+check_model KeyRollback rollback-record NoReturn
+check_model KeyRollback rollback-items NoReturn
+check_model KeyRollback rollback-orphan temporal
+check_model KeyRollback rollback-volatile NoReturn
+check_model KeyRollback rollback-last temporal
+check_model KeyRollback rollback-unlinked temporal
+check_model KeyRollback rollback-restart
+check_model KeyRollback rollback-missing
+check_model KeyRollback rollback-intact
+check_model KeyRollback rollback-resume
+check_model KeyRollback rollback-ignore
+
+check_model KeyVisibility visible-old OldArrived
+check_model KeyVisibility visible-new NewArrived
+check_model KeyVisibility visible-absent FullyDelivered
+check_model KeyVisibility visible-all
+check_model KeyVisibility visible-held Warned
+check_model KeyVisibility visible-readable
+
 if [[ $matched == 0 ]]; then
   echo "No TLC checks for model $MODEL" >&2
   exit 1

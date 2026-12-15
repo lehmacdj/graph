@@ -65,13 +65,6 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **The text assumes:** that an engine must not write a second first key if records exist, which a race doesn't catch.
 - **Details:** Astra review, round 1, finding 23. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
-### supersession-from-readable-keys
-
-- **New:** Suggest 1, with `rotation-confirmation`
-- **Question:** Should a new key's supersession records be written from every key the engine can read with, not only from held keys? A device that holds only `K2`, and reads `K1` through `K2`'s record, rotates to `K3`. If `K1.next-K2` was deleted, a device that holds only `K1` doesn't learn that `K1` was replaced until a newer key reaches its Keychain.
-- **The text assumes:** records from each held key that the new record lists as older.
-- **Details:** Neon review, round 1, finding 21.3. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
-
 ### first-name-key-recovery
 
 - **New:** Suggest 2 (no format version change needed; field 3 already carries any 32-byte name key and field 4 lists unrecorded keys)
@@ -336,11 +329,38 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** it keeps them, readers pass over them, and compaction leaves the blocks they overlap unmerged.
 - **Details:** [encryption question 3](../storage-sync-drafts/encryption-v2.md#3-a-restore-under-a-new-key-the-objects-sealed-with-the-lost-keys-new)
 
+### supersession-from-readable-keys
+
+- **New:** Suggest 2, alongside `rotation-confirmation`. The writer changes which records it publishes. Readers already understand them.
+- **Question:** Should a new key's supersession records be written from every older key the engine can read with, or only from held keys?
+- **The text assumes:** Only held keys. Suppose a Mac has received K2 before K1 through Keychain, so it can read K1 through K2's record but does not hold K1. A phone has only K1 and missed K1's now-deleted supersession record. If the Mac rotates to K3 and only publishes a notice from K2, the phone can keep writing with K1.
+- **Recommendation:** Publish from every readable key listed as older. One extra small write from K1 lets the phone learn of K3 even before another item reaches it. A phone that never checks again or loses this notice too can still miss the rotation.
+- **Premise:** Delivery in this order is unverified. The macOS 27 SDK's `Security/SecItem.h`, lines 219–256 on `kSecAttrSynchronizable`, gives no ordering rule. If a device that holds K2 always holds K1 here, the two policies send the same notices.
+- **Details:** [The two publication rules](../storage-sync-verification.md#which-device-can-use-a-key), [supersession records](encryption.md#supersession-records), [starting a key](encryption.md#starting-to-use-a-key). Neon review, round 1, finding 21.3, independently checked by Astra in round 3.
+
 ### newest-key-record-gone
 
-- **Question:** If the record of the newest key disappears from the bucket, should engines go back to an older key, remember the key they last wrote with and stop when its record is gone, or stop whenever the Keychain has a key without a record? If they remember it, two more things need settling: how an engine recognizes that a restore has ended the stop, since its remembered key's own record stays missing, and what the stored value is called. The first is harder if the restorer never received the remembered key, because the new record then doesn't list it.
-- **The text assumes:** engines remember the key they last wrote with, and stop uploading with `remote lost its keys` until a restore starts a new key. The text doesn't say how an engine recognizes that restore.
-- **Details:** [encryption question 10](../storage-sync-drafts/encryption-v2.md#10-a-bucket-whose-newest-key-record-is-gone-new-2026-11-14)
+- **Question:** What evidence of a replacement should survive locally when a key record or supersession record disappears?
+- **The text assumes:** The engine remembers only the id of the key it last wrote with and stops if that record disappears. A phone can learn that K2 replaced K1 while its last write was still with K1. If the supersession record disappears before K2 arrives, the engine can select K1 again at its next key check, with or without a restart. That conflicts with the decision that a rotated-out device stops uploading. Stopping on every unrecorded item misses the same case and can block forever on an abandoned setup.
+- **Recommendation:** Keep authenticated evidence of replacement across restarts, even before the first write using the new key. This needs durable state, including a rule for several concurrent replacements. It can't tell a device about a rotation it never observed.
+- **Details:** [Checked executions and scope](../storage-sync-verification.md#losing-evidence-of-rotation), [finding the keys](encryption.md#finding-the-keys), [rotated-out devices](../storage-sync-decisions.md#encryption).
+
+### resume-after-key-loss
+
+- **New:** Suggest 2
+- **Question:** When an engine stops because K2's record is missing, what evidence permits it to resume automatically with a new key?
+- **The text assumes:** No rule yet. The proposed last-written check alone can leave a phone blocked even when a Mac restores with K3 and K3 explicitly replaces K2. The phone may now read with K2 but still lacks K2's record.
+- **Recommendation:** Resume on a verified replacement of the missing key. Otherwise keep uploads stopped pending explicit recovery. A legitimate restore can miss K2 if the Mac never received its item and its record was gone. Publication order alone cannot distinguish that restore from an earlier plan delayed until after the loss.
+- **Alternative:** Also list ids from surviving object headers when preparing K3. This can link more restores, but the Mac cannot authenticate a header without its key, and sometimes no hint survives.
+- **Details:** [Blocking trace and indistinguishable plans](../storage-sync-verification.md#losing-evidence-of-rotation), [key records](encryption.md#key-records), [keys in a restore](encryption.md#keys-in-a-restore), [envelope](encryption.md#envelope).
+
+### unrelated-current-keys
+
+- **New:** Suggest 2 for a rule using the existing records
+- **Question:** Should the engine keep choosing the larger id when two eligible keys start different chains and neither replaces the other?
+- **The text assumes:** Yes. A Mac restoring without keys lists every remaining key record as lost. If the old record O was already missing, that procedure omits O from the new record N. When O returns from a backup, even after both devices receive both items, O wins if its id sorts higher. That can resume writes with a key the restore was meant to leave behind.
+- **Alternatives:** Refusing to seal until explicit recovery avoids choosing by chance but could stop both devices. A surviving object header can suggest O's id at restore, with the [limitations above](#resume-after-key-loss). Distinguishing a first key from a restore with no predecessors by a new field would need a decision before the format freeze.
+- **Details:** [One-way delivery and a returning record](../storage-sync-verification.md#which-device-can-use-a-key), [current key](encryption.md#finding-the-keys), [competing first keys](#concurrent-first-keys).
 
 ### conditional-write-failures
 

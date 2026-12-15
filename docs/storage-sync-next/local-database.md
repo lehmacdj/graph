@@ -203,7 +203,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `key_pending` | TEXT: the key id, in hex, of a key whose records the engine must write before it uploads anything else (see Encryption) |
 | `blob_repair` | Set while the engine must upload the blobs that it holds and the remote lacks (see Blobs: Blobs the remote lacks). [OPEN: missing-blob-uploads] |
 
-The engine also remembers the id of the key it last wrote with. Its key name is not assigned. [OPEN: newest-key-record-gone]
+The proposed record of the last key used for writes has no assigned name. [OPEN: newest-key-record-gone] It would miss a rotation already observed before the first write with the new key (see [losing evidence of rotation](../storage-sync-verification.md#losing-evidence-of-rotation)). [OPEN: newest-key-record-gone]
 
 **Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
 

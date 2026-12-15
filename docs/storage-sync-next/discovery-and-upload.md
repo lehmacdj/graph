@@ -51,7 +51,7 @@ Occasionally (the interval is policy), the engine lists `ops/`, `devices/`, `key
 
 ## Upload
 
-Operations are committed locally at once, and only uploads are batched. Uploads wait until the own-remote check has passed once. They also wait while the engine has no current key, while `key_pending` is set, while the key it last wrote with is missing from the bucket [OPEN: newest-key-record-gone], and while `maintenance` is set.
+Operations are committed locally at once, and only uploads are batched. Uploads wait until the own-remote check has passed once. They also wait while the engine has no current key, while `key_pending` is set and while `maintenance` is set. A rotated-out device stops uploading until the new key arrives. The check for a missing key record must account for a [rotation learned before the first write](../storage-sync-verification.md#losing-evidence-of-rotation). [OPEN: newest-key-record-gone] When a restore ends that stop is unsettled. [OPEN: resume-after-key-loss]
 
 **Cutting.** The engine makes a cut of its own operations above `uploaded_seq` when one of these holds:
 

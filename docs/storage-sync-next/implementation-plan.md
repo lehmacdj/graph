@@ -101,9 +101,12 @@ Which key is current is engine behavior, so GraphKit tests it with an in-memory 
 - a rotation where the second device gets the key late, and one where a device never gets it and keeps its edits;
 - two rotations at once, which converge; [OPEN: rotation-confirmation]
 - [two restores or a restore alongside a rotation](../storage-sync-verification.md#concurrent-rotations-and-restores), with items delivered before records, in one direction only, and on restart between making and publishing a key; [OPEN: concurrent-restore-key-cycle]
-- a rotation whose supersession record is then deleted, where every device keeps the new key;
+- a rotation whose supersession record is then deleted, both after key delivery and [while a device is rotated out](../storage-sync-verification.md#losing-evidence-of-rotation), including a restart; [OPEN: newest-key-record-gone]
+- a device blocked on K2's missing record after K3 arrives, with and without K2 in K3's record; [OPEN: resume-after-key-loss]
+- a rotation that can read with K1 through K2 and a device that holds only K1 and missed its earlier supersession record; [OPEN: supersession-from-readable-keys]
 - a rotation that is interrupted between its key record and its supersession records;
-- a restore into an emptied remote by a device that holds the keys, which starts a new key that the others follow;
+- a restore into an emptied remote by a device that holds the keys, which starts a new key, and the other devices' checks before they resume; [OPEN: resume-after-key-loss]
+- [one-way delivery](../storage-sync-verification.md#which-device-can-use-a-key) of each key after a no-key restore and the return of an older record that was absent during restore; [OPEN: unrelated-current-keys]
 - a restore under a new key by a device with the full log and an empty key store; [OPEN: restore-under-new-key]
 - a check that no object in the bucket contains a known label, node id, device name or blob hash in the clear.
 
