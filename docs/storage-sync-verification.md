@@ -9,7 +9,7 @@ The [specification](storage-sync-next.md) owns the rules. This tracker records e
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock) |
 | Identity | [Copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [conditional retries](#retrying-a-conditional-write) |
-| Applying changes | [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
+| Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 | Encryption | [Replacement cycles](#concurrent-rotations-and-restores), [lost evidence](#losing-evidence-of-rotation), [partial key delivery](#which-device-can-use-a-key), [interrupted uploads](#rotation-during-an-upload) |
 
 ## Snapshot recovery
@@ -172,6 +172,30 @@ Both results assume valid, readable segments that agree at every overlap. Fetchi
 `snapshot_correct` proves that a prefix with covered tombstones removed followed by incremental replay agrees with interpreting the entire log, comparing live tags and tombstones outside the covered set. The suffix must never create a covered tag. It may kill one. Whether [identity changes](storage-sync-next/copies-and-device-identity.md#taking-a-new-identity) preserve that premise remains unchecked.
 
 **Proved in Lean** for [node time accumulation](../verification/lean/Times.lean). For one node, folding optional contributions gives the earliest known creation and latest known modification in any order. An empty or entirely unknown input gives unknown. Extending a cached prefix agrees with replay. The proof assumes a consistent time ordering and takes clamping, import flags and which actions touch the node as inputs. It works for any choice of those rules that gives each operation fixed contributions.
+
+## Combining operation forms
+
+**Proved in Lean.** [Forms.lean](../verification/lean/Forms.lean) checks [the same-operation rule](storage-sync-next/operations.md#forms-of-an-operation) for byte-identical fields outside key 5 and equal-length action arrays. The [owner chose](storage-sync-decisions.md#labels-as-nodes) to keep the most reduced form even in readers that never initiate a trim.
+
+**Which form wins?** For any nonempty finite collection whose encodings agree pairwise, there is one most reduced form (`mostReduced`). At each index the output action comes from an input at that index. The whole result needn't occur in any input. Identical inputs remain unchanged. The proof needs only idempotence of trimming one action. Removing a consistent key 4 twice has the same result as removing it once. The trim function leaves other actions alone, including a key 4 with the wrong hash or length.
+
+**What must a decoder preserve?** [Deferring an unknown operation](storage-sync-next/unknown-and-invalid-operations.md#unknown-operations-wait) postpones its application. An old engine can still combine its forms before the upgrade. Suppose a hypothetical new field makes an operation valid only when some action carries inline content.
+
+| Two set-data actions | Action 1 | Action 2 | Hypothetical validity |
+|---|---|---|---|
+| First input | Inline | Omitted | Valid |
+| Second input | Omitted | Inline | Valid |
+| Most reduced form | Omitted | Omitted | Invalid |
+
+Both inline values agree with their hashes and sizes. The hypothetical field and all other bytes apart from the omissions and map counts agree. A reader applying an input would see actions. A reader applying the result as invalid would see none. Lean checks this example on the two presence bits. This is a test for a future extension. No current validation rule requires such a field. The example assumes both inputs are available to compare. It does not show how a writer following today's rules would produce the pair.
+
+`observe_iff_one` gives a test for any proposed interpretation. It agrees on all same-operation pairs exactly when dropping one consistent inline value at one position always preserves the observation, over **all** arrays, including invalid ones. Possible observations include validity and logical effects. Encoded size, cache state and blob requests are outside the intended guarantee. The proof does not settle the [scope of the owner's decision on new fields](storage-sync-next/open-questions.md#meaning-across-forms).
+
+**How to compare many inputs.** Two actions match if equal or if one is the trim of the other. This is transitive exactly when two different actions that both change under trimming never trim to the same action (`same_trans_iff`). For consistent inline values this would require excluding distinct bytes of equal length with the same hash and all other fields identical. No theorem here assumes that about SHA-256. In a toy example X and Y both trim to T. Comparing X with T and then only T with Y misses that X and Y differ.
+
+`scan_correct` and `Spans.pairwise` check a one-pass comparison per index. Start both representatives at the first input. Compare each next input with the **least** reduced representative and keep both extremes. Either the scan fails on incompatible actions, or the result witnesses pairwise agreement and gives the most reduced action to keep. No hash uniqueness assumption is needed, and neither is storing the least reduced form of the entire operation.
+
+**Scope.** The proof abstracts the action bytes and assumes the trim function above. It does not implement CBOR, compute hashes, judge when it is safe to remove inline content, guarantee blob availability or compare unreadable action arrays. The [byte equality fallback](storage-sync-next/operations.md#forms-of-an-operation) still matters for those arrays.
 
 ## Clock order and drift
 

@@ -40,9 +40,9 @@ For each seq, the merged segment holds the most reduced form of the inputs that 
 - When an object names a key it cannot read with, it finds the keys again before it goes on. So it never opens an object sealed with a key newer than its current key without first making that key current, and a merge never moves operations back under a replaced key. [OPEN: rotation-confirmation]
 - Two compactors with the same block and inputs write the same name and plaintext, even if their keys differ, as long as both keys have the same name key. The bytes may differ, and nothing needs cleaning up.
 
-**Operations the compactor cannot decode.** Merging needs only an operation's device and seq (keys 1 and 2), and the same-operation rule. So a compactor merges every operation whose device and seq it can read, invalid ones included, and ones of unknown kinds or unknown format versions. [OPEN: undecodable-operations]
+**Unknown and invalid operations.** Merging uses the operation's identity and the same-operation comparison. The proposal includes operations with unknown fields, kinds or versions. [OPEN: undecodable-operations] It also includes operations known to be invalid. [OPEN: merging-invalid-operations]
 
-- This makes the structure that the same-operation rule reads permanent in every later format version: key 5 is the action array, each action is a map whose key 0 is its kind, and key 4 of kind 5 is inline content that agrees with keys 2 and 3. **(permanent)** [OPEN: undecodable-operations]
+- Applying the same-operation rule to unknown versions would make [the fields it reads](operations.md#forms-of-an-operation) **(permanent)** across versions. [OPEN: cross-version-comparison] Even for a version the compactor knows, a new field could [distinguish an input from the combined result](../storage-sync-verification.md#combining-operation-forms). [OPEN: meaning-across-forms]
 - If that structure cannot be read, two encodings are the same operation only if their bytes are equal (see Operations: Forms of an operation).
 - A compactor never trims an operation that it cannot decode fully. A snapshot never covers one.
 
@@ -101,7 +101,7 @@ The Mac service runs a pass at most once an hour, after a discovery that applied
 
 A compactor may trim when it writes a merged segment, and a device may trim its own `op` row. Either may trim only the content of a version that no device will need again, which means that all of these hold:
 
-- The operation is valid, its format version is one the trimmer knows, and the trimmer has decoded it fully. Trimming an invalid operation could make it valid, and devices would then disagree on what it does.
+- The operation is valid, its format version is one the trimmer knows, and the trimmer has decoded it fully. In particular, dropping inconsistent inline bytes could hide the very error that makes an operation invalid. That removal would not meet the [definition of a trimmed form](operations.md#forms-of-an-operation).
 - A valid operation in object storage that the trimmer has opened replaces that version.
 - Every device in the directory that is not retired publishes a version vector that covers the replacing operation. Paused devices count, since they are not retired.
 
@@ -276,7 +276,7 @@ This list adds nothing new. It collects the rules of the chapters on the remote 
 - **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object or record never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments. [OPEN: segment-cap]
 - **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8; the key record and supersession record formats; and the key code. [OPEN: rotation-confirmation]
 - **Devices:** the status and directory names and kinds; status elements 0 to 7 and their meanings; the directory's contents [OPEN: directory-contents, directory-retirements, directory-id-removal]; that readers apply a device's operations only through its head; that writers never lower a head; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised.
-- **Compaction and snapshots:** complete history through every announced head; what trimming may do (see Trimming); the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. If undecodable operations may be merged, also the structure that the same-operation rule reads. [OPEN: undecodable-operations] The same-operation rule and the most reduced form themselves are under Operations.
+- **Compaction and snapshots:** complete history through every announced head; what trimming may do (see Trimming); the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. If comparison reads action fields in unknown versions, it also depends on their structure staying fixed. [OPEN: cross-version-comparison] The same-operation rule and the most reduced form themselves are under Operations.
 
 These can change without a new format version, but every engine follows them, so changing them needs care:
 

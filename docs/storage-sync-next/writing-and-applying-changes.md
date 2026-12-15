@@ -33,7 +33,7 @@ A device applies each other device's changes in seq order, each whole and in one
 Each received operation of that device is handled as follows. A fetched segment reaches the database only once it has opened whole and passed its checks (see Object storage: Segments).
 
 - **At or below `v`,** it is a duplicate. It is skipped, and removed from `deferred` if it is there.
-- **Of an unknown format version,** it waits in `deferred` with reason `unknown format version N`, and so does everything after it. Only its device and seq are read (keys 1 and 2), since its other keys may mean something else.
+- **Of an unknown format version,** it waits in `deferred` with reason `unknown format version N`, and so does everything after it. Deferral reads only the version, device and seq, since other keys may mean something else. Whether [comparing two encodings](operations.md#forms-of-an-operation) can read further is open. [OPEN: cross-version-comparison]
 - **With an action kind or a map key that the reader doesn't know,** in the operation or in an action, it waits in `deferred` with reason `unknown kind or key`, and so does everything after it. An operation is never applied in part. An operation that also breaks a rule for a known field waits too.
 - **Above `v + 1`,** it waits in `deferred` with reason `gap`.
 

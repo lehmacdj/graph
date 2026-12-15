@@ -31,7 +31,7 @@ Decoding has two phases, so that a reader can read the permanent keys of any wel
 | 1 | device | bytes(16) |
 | 2 | seq, in `1 ..< 2^63` | uint |
 
-An operation in which these three cannot be read this way has **no identity**, and the segment that holds it is invalid (see Object storage). This includes bytes that fail phase 1, which have no identity either. An operation of another format version is not applied or judged beyond these three keys (see Unknown and invalid operations). Only the same-operation rule reads further, in every version (see Forms of an operation). [OPEN: undecodable-operations]
+An operation in which these three cannot be read this way has **no identity**, and the segment that holds it is invalid (see Object storage). This includes bytes that fail phase 1, which have no identity either. An operation of another format version is not applied or judged beyond these three keys (see Unknown and invalid operations). Whether the same-operation comparison reads further in unknown versions is open (see Forms of an operation). [OPEN: cross-version-comparison]
 
 In a version-1 operation, every known field must have the type and meet the conditions stated below, and every field that is not optional must be present. Otherwise the operation is invalid. An action kind must be a uint below 2^63, of any action, known or not. A value under an unknown key may have any type. A map key that is not an unsigned integer, in the operation or in an action, is a key the reader does not know.
 
@@ -130,7 +130,7 @@ No other change is refused for its size.
 
 A stored operation may lack inline content without changing its meaning. The rules below say which forms an operation can have and when two encodings are the same operation.
 
-**Trimmed form (permanent).** The **trimmed form** of a set-data action that carries inline content consistent with it is that action with key 4 removed. Consistent means that the content's SHA-256 hash is key 2 and its length is key 3, as validity requires. Every other action is its own trimmed form.
+**Trimmed form (permanent).** The **trimmed form** of a set-data action that carries inline content consistent with it is that action with key 4 removed. Consistent means that key 4 is a byte string, key 2 is its SHA-256 hash as 32 bytes and key 3 is its length as a uint, as [validity requires](#set-data). Every other action is its own trimmed form.
 
 Removing a map entry from a deterministic encoding only removes its bytes and lowers the count in the map's header. So the trimmed form is a function of the bytes.
 
@@ -148,11 +148,13 @@ Two encodings in which this rule can't be read (key 5 is not an array, or one of
 
 Every comparison of operations of one `(device, seq)` uses this rule, after decrypting. This covers the own-remote check, compaction, unions, restores, backfill, and readers that meet two segments holding one seq.
 
-The rule is read in operations of every format version. So these facts are permanent for every version: key 5 is the array of actions, each action is a map whose key 0 is its kind, and key 4 of kind 5 is inline content consistent with keys 2 and 3 **(permanent)**. [OPEN: undecodable-operations]
+Applying the rule in every format version would make the fields it reads **(permanent)** across versions. [OPEN: cross-version-comparison] These are the action array at key 5, each action's kind at key 0, and kind 5's inline bytes at key 4 with their hash at key 2 and size at key 3. [OPEN: cross-version-comparison]
 
 **Example.** A set-data of 40 bytes of text has two forms: the original with key 4, and the trimmed form without it. A device that holds the original and receives the trimmed form trims its own copy, finds the two equal, and so knows that they are one action.
 
 **Keep the most reduced form (permanent).** The **most reduced form** of a set of encodings of the same operation has, at each index, the most reduced action among them. It is the same operation as each of them. A device that holds two encodings of the same operation keeps, uploads and merges their most reduced form. This applies to its `op` row, to a merged segment, to a restore and to a union.
+
+The result can combine actions from different encodings and match none of them byte for byte. [The proof and example](../storage-sync-verification.md#combining-operation-forms) show why comparing each later input only to the most reduced result so far needs an extra assumption. How new fields may depend on the presence of inline bytes is open. [OPEN: meaning-across-forms]
 
 **Large operations.** Version 1 compares two encodings of an operation larger than the item cap by this rule, action by action through two decoding windows in step, since a later program may trim without a new format version. It writes their most reduced form to a temporary file, which then replaces the stored rows in one transaction (see Local database: Schema).
 
@@ -160,4 +162,4 @@ The rule is read in operations of every format version. So these facts are perma
 
 **Bytes are not identity (permanent).** Nothing authenticates or names an operation by a hash of its bytes, except the segments and snapshots that hold it, which are rewritten.
 
-**Trimming** is stated in the format from version 1 on, but no version-1 program does it, so the policy can change without a new format version. Compaction and snapshots says when it would be allowed. Only a valid operation that the program fully decodes may be trimmed, so trimming never changes an operation's validity. Removing key 4 from a version that is still current is not trimming, and needs the blob in the bucket first (see Set data).
+**Trimming** is stated in the format from version 1 on, but no version-1 program does it, so the policy can change without a new format version. Compaction and snapshots says when it would be allowed. Only a valid operation that the program fully decodes may be trimmed. Omitting consistent inline bytes from today's set-data leaves the operation valid, since key 4 is optional and the hash and size stay in place. Whether future fields must preserve validity in the same way is open. [OPEN: meaning-across-forms] Removing key 4 from a version that is still current is not trimming, and needs the blob in the bucket first (see Set data).

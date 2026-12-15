@@ -21,9 +21,36 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 ### undecodable-operations
 
-- **Question:** May a compactor merge operations that it cannot decode (unknown kinds, unknown format versions, invalid operations), and may it rely on the parts of an operation that the same-operation rule reads staying the same in every later format version?
-- **The text assumes:** yes to both, which makes key 5, each action's key 0, and key 4 of kind 5 permanent in every later format version.
-- **Details:** [compaction question 7](../storage-sync-drafts/compaction-v2.md#7-compacting-operations-a-device-cannot-decode-and-what-comparisons-may-assume-of-future-versions-old-question-9-decision-66-is-tentative)
+- **New:** Narrowed to unknown operations. Consider with [known invalid operations](#merging-invalid-operations) and [comparison across versions](#cross-version-comparison) before the format freeze.
+- **Question:** May a compactor merge a block containing an operation whose identity it can read but whose fields, kinds or version it doesn't fully know?
+- **The text assumes:** Yes, tentatively. The [reason for allowing this](../storage-sync-decisions.md#blobs-and-evolution-batch-6) assumes verbatim copying. That works for a single form. With different forms a compactor may have to [combine them](../storage-sync-verification.md#combining-operation-forms), even if it never initiates a trim.
+- **Alternative:** Skip blocks containing unknown operations. They wait for a compactor that understands them. This can be relaxed later without a format change. The rule for comparing forms would still matter outside compaction.
+- **Details:** [Building a block](compaction-and-snapshots.md#building-a-block), [what an old reader can change](#meaning-across-forms).
+
+### merging-invalid-operations
+
+- **New:** Split from [undecodable operations](#undecodable-operations). The reader knows every field in this case.
+- **Question:** May a compactor merge blocks containing operations it knows are invalid?
+- **The text assumes:** Yes, as in [the compaction proposal, question 7](../storage-sync-drafts/compaction-v2.md#7-compacting-operations-a-device-cannot-decode-and-what-comparisons-may-assume-of-future-versions-old-question-9-decision-66-is-tentative). The [owner's tentative answer](../storage-sync-decisions.md#blobs-and-evolution-batch-6) mentions only operations the device cannot decode. A [known invalid operation](unknown-and-invalid-operations.md#invalid-operations) has an identity and applies as empty. A compactor would keep it in the history and never initiate a trim of it.
+- **Alternative:** Skip such blocks. This can be relaxed later without a format change. Unlike an unknown field, a known error won't be fixed by upgrading. One invalid operation could keep every block containing it unmerged indefinitely.
+- **Details:** [Building a block](compaction-and-snapshots.md#building-a-block), [comparison when the actions can't be read](operations.md#forms-of-an-operation).
+
+### cross-version-comparison
+
+- **New:** Suggest 1. A version-1 reader can continue comparing future operations after a new format ships.
+- **Question:** Should the comparison of two encodings of an unknown format version read the action fields it uses today?
+- **The text assumes:** Yes, which fixes the action array at operation key 5, action kinds at key 0, and kind 5's hash, size and inline content at keys 2, 3 and 4. Readers need all three to tell whether the content can be left out of a comparison.
+- **Alternative:** Compare only the bytes of unknown versions. A difference could mean two legitimate forms of the same operation, so an old reader would need to leave the case unresolved until upgrade. This affects copy detection, restores and backfill even if compaction skips unknown operations.
+- **Details:** [Every use of the comparison](operations.md#forms-of-an-operation), [what waits until upgrade](unknown-and-invalid-operations.md#unknown-operations-wait), [what structural agreement alone misses](#meaning-across-forms).
+
+### meaning-across-forms
+
+- **New:** Suggest 1. Once older programs can combine representations, an upgrade cannot tell which inputs they saw.
+- **Question:** Should we restrict new fields so that omitting consistent inline content can never change validity or logical effects?
+- **The text assumes:** The [decision on new fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) leaves their meaning unrestricted because old readers defer unknown operations. But [keeping the most reduced form](../storage-sync-decisions.md#labels-as-nodes) can change the bytes before the upgrade. Suppose a new field requires at least one of two actions to carry inline bytes. Two valid inputs omit opposite values. Their combined form has neither and fails that test.
+- **Recommendation:** Narrow the decision on new fields by requiring the same validity and logical effects across forms. Check every new field against [the single-action test](../storage-sync-verification.md#combining-operation-forms). This excludes the hypothetical rule. A convention for what a writer sends can still depend on size.
+- **Alternative:** Narrow the owner's decision on keeping the most reduced form to operations the reader fully understands. Leave different forms of unknown operations unresolved until upgrade, including within version 1. An old program could no longer reliably propagate a later trim. A program that knows the new field would also need to know whether the two forms still count as one operation.
+- **Details:** [Lean proof, example and limits](../storage-sync-verification.md#combining-operation-forms), [changing the format](unknown-and-invalid-operations.md#changing-the-format-later), [forms of an operation](operations.md#forms-of-an-operation).
 
 ### directory-contents
 
