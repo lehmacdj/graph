@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# > 1 )) || [[ $# == 1 && $1 != --lean-only ]]; then
+  echo "Usage: bash verification/check.sh [--lean-only]" >&2
+  exit 2
+fi
+
+# Each proof is standalone and needs only Lean.
+here=$(dirname "$0")
+python3 "$here/../docs/check-docs.py"
+for file in "$here"/lean/*.lean; do
+  echo "Checking $file"
+  timeout --kill-after=3s 30s lean +v4.32.2 -M 640 -j 1 \
+    -DwarningAsError=true "$file"
+done
+
+if [[ $# == 0 ]]; then
+  exec bash "$here/tla/check.sh"
+fi

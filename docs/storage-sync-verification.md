@@ -2,6 +2,16 @@
 
 The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions. [Prototype tests](#checking-the-prototypes) exercise the subset that the Haskell and Swift stores already implement.
 
+[Run the checks](#reproduce) · [Work queue](#work-queue) · [How to add evidence](#how-to-add-evidence)
+
+| Area | Evidence |
+|---|---|
+| Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock) |
+| Identity | [Copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block) |
+| Applying changes | [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
+| Encryption | [Replacement cycles](#concurrent-rotations-and-restores), [lost evidence](#losing-evidence-of-rotation), [partial key delivery](#which-device-can-use-a-key) |
+
 ## Snapshot recovery
 
 **Counterexample** to a proposed guarantee. Once a full-log reader has received an announced operation, its bytes should remain recoverable from that reader or the bucket through a snapshot rebuild, even if the bucket loses segments.
@@ -257,27 +267,34 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 5 | Pending uploads eventually progress | Specify fairness, available keys and eventual network recovery before checking liveness. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
-When a relevant rule changes, rerun the check and record the revision, assumptions, result and any surviving counterexample here. Keep unresolved decisions in the specification.
+## How to add evidence
+
+1. Name the property and the spec revision it tests. Separate owner decisions, proposed rules and assumptions about the environment.
+2. Write a short failure history and a positive control. Check the history in TLC when event order matters. In Lean, isolate the claim that should hold at every size and spell out its hypotheses.
+3. Link the trace and its limits from the affected rule or open question. Have a second reader check the decisive premise against its source, including any case the model excludes. Follow [the docs process](CLAUDE.md) for decisions.
+4. After a decision, keep the failing configuration as a regression example and identify which configuration represents the adopted rule. Translate the same history into an implementation test with an independent expected result, as in the [tag checks](#checking-the-prototypes).
 
 ## Reproduce
 
-From the repository root, use Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) jar (TLC 2.19, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`).
+From the repository root, use Python 3, GNU `timeout`, Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) jar (TLC 2.19, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`).
 
 ```sh
-lean +v4.32.2 verification/lean/Clock.lean
-lean +v4.32.2 verification/lean/Compaction.lean
-lean +v4.32.2 verification/lean/KeyRecovery.lean
-lean +v4.32.2 verification/lean/Keys.lean
-lean +v4.32.2 verification/lean/LostRange.lean
-lean +v4.32.2 verification/lean/Prefix.lean
-lean +v4.32.2 verification/lean/ReadPrefix.lean
-lean +v4.32.2 verification/lean/Silence.lean
-lean +v4.32.2 verification/lean/Tags.lean
-lean +v4.32.2 verification/lean/Times.lean
-TLA2TOOLS=/absolute/path/to/tla2tools.jar bash verification/tla/check.sh
+export TLA2TOOLS=/absolute/path/to/tla2tools.jar
+bash verification/check.sh
 ```
 
-The runner requires each counterexample configuration to fail its named invariant or expected temporal check and each positive control or combined candidate to finish without violations. A successful run reproduces the defect. After a decision, keep the failing configuration as a regression example and label the adopted rule explicitly.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+
+[The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
+
+```sh
+# Docs and proofs only
+bash verification/check.sh --lean-only
+
+# One model, or the full trace for just one configuration
+MODEL=KeyPlans bash verification/tla/check.sh
+CASE=keys-mixed TRACE=1 bash verification/tla/check.sh
+```
 
 Run the prototype checks on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`.
 

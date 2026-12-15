@@ -1,30 +1,69 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+: "${TLA2TOOLS:?Set TLA2TOOLS to the path of tla2tools.jar}"
+if [[ $TLA2TOOLS != /* ]]; then
+  TLA2TOOLS=$PWD/$TLA2TOOLS
+fi
 cd "$(dirname "$0")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-matched=0
+checked=0
 check_model() {
-  local model=$1 policy=$2 expected=${3:-}
-  [[ -z ${MODEL:-} || $MODEL == "$model" ]] || return 0
-  matched=1
-  local status=0
-  echo "Checking $model ($policy)"
-  java -Xmx256m -XX:+UseParallelGC -cp "${TLA2TOOLS:?Set TLA2TOOLS to tla2tools.jar}" \
-    tlc2.TLC -workers 1 -deadlock -metadir "$work/$policy" \
-    -config "$policy.cfg" "$model.tla" > "$work/log" 2>&1 || status=$?
-  cat "$work/log"
-  if [[ $expected == temporal ]]; then
-    [[ $status == 13 ]]
-    grep -q 'Temporal properties were violated' "$work/log"
-  elif [[ -n $expected ]]; then
-    [[ $status == 12 ]]
-    grep -q "Invariant $expected is violated" "$work/log"
-  else
-    [[ $status == 0 ]]
-    grep -q 'Model checking completed. No error has been found' "$work/log"
+  local model=$1 policy=$2 expected=${3:-} status=0
+  local name="$model ($policy)" message result states code
+  if [[ -e $work/$policy.cfg ]]; then
+    echo "Duplicate check for $policy.cfg" >&2
+    exit 1
   fi
+  touch "$work/$policy.cfg" "$work/$model.tla"
+  [[ -z ${MODEL:-} || $MODEL == "$model" ]] || return 0
+  [[ -z ${CASE:-} || $CASE == "$policy" ]] || return 0
+  if ! grep -Eq '^(INVARIANTS?|PROPERT(Y|IES)) ' "$policy.cfg"; then
+    echo "$name has no invariant or property to check" >&2
+    exit 1
+  fi
+  case $expected in
+    "")
+      code=0
+      result="passed"
+      message="Model checking completed. No error has been found" ;;
+    temporal=*)
+      # TLC 2.19 doesn't name the failed temporal property in its log.
+      # Require a single property on the last line of this config.
+      expected=${expected#temporal=}
+      if [[ $(sed -n '/PROPERT/,$p' "$policy.cfg") != "PROPERTY $expected" ]]; then
+        echo "$name must check just the temporal property $expected" >&2
+        exit 1
+      fi
+      code=13
+      result="reproduced $expected violation"
+      message="Temporal properties were violated" ;;
+    *)
+      code=12
+      result="reproduced $expected violation"
+      message="Invariant $expected is violated" ;;
+  esac
+
+  timeout --kill-after=3s 60s java -Xmx256m -XX:+UseParallelGC \
+    -cp "$TLA2TOOLS" tlc2.TLC -workers 1 -deadlock -metadir "$work/$policy" \
+    -config "$policy.cfg" "$model.tla" > "$work/log" 2>&1 || status=$?
+  states=$(awk '/^[0-9,]+ states generated, .* distinct states found/ {
+    gsub(/,/, "", $4)
+    print $4
+  }' "$work/log")
+  if [[ $status != "$code" || ! $states =~ ^[1-9][0-9]*$ ]] ||
+      ! grep -Fq "$message" "$work/log"; then
+    cat "$work/log" >&2
+    echo "$name expected '$message' (exit $code), got exit $status" >&2
+    exit 1
+  fi
+  if [[ ${TRACE:-0} == 1 ]]; then
+    cat "$work/log"
+  fi
+  echo "$name: $result ($states distinct states)"
+  checked=$((checked + 1))
 }
 
 check_model SnapshotRecovery current HistoryAvailable
@@ -38,7 +77,7 @@ check_model CopyMarker marker NoResurrection
 check_model CopyMarker lostResponse NoResurrection
 check_model CopyMarker check NoResurrection
 check_model CopyMarker hold
-check_model InheritedPrefix absent temporal
+check_model InheritedPrefix absent temporal=Recovered
 check_model InheritedPrefix reused Agreement
 check_model InheritedPrefix inherit
 
@@ -46,21 +85,21 @@ check_model SegmentRank rank-key HistorySurvives
 check_model SegmentRank rank-target HistorySurvives
 check_model SegmentRank rank-ordered
 
-check_model RestoredHead head-whole temporal
-check_model RestoredHead head-split temporal
+check_model RestoredHead head-whole temporal=CatchUp
+check_model RestoredHead head-split temporal=CatchUp
 check_model RestoredHead head-cross
 
 check_model ReplayBoundary boundary-defer Stable
-check_model ReplayBoundary boundary-block temporal
+check_model ReplayBoundary boundary-block temporal=Terminates
 check_model ReplayBoundary boundary-all Stable
 check_model ReplayBoundary boundary-cached Stable
 check_model ReplayBoundary boundary-volatile Stable
 check_model ReplayBoundary boundary-saved
-check_model ReplayBoundary boundary-downgrade temporal
+check_model ReplayBoundary boundary-downgrade temporal=Terminates
 check_model ReplayBoundary boundary-upgrade
 
 check_model WaitingRow wait-all Admitted
-check_model WaitingRow wait-op temporal
+check_model WaitingRow wait-op temporal=EventuallyApplied
 check_model WaitingRow wait-both
 check_model WaitingRow wait-move
 
@@ -79,10 +118,10 @@ check_model KeyPlans keys-rotations
 check_model KeyRollback rollback-notice NoReturn
 check_model KeyRollback rollback-record NoReturn
 check_model KeyRollback rollback-items NoReturn
-check_model KeyRollback rollback-orphan temporal
+check_model KeyRollback rollback-orphan temporal=Progress
 check_model KeyRollback rollback-volatile NoReturn
-check_model KeyRollback rollback-last temporal
-check_model KeyRollback rollback-unlinked temporal
+check_model KeyRollback rollback-last temporal=Progress
+check_model KeyRollback rollback-unlinked temporal=Progress
 check_model KeyRollback rollback-restart
 check_model KeyRollback rollback-missing
 check_model KeyRollback rollback-intact
@@ -96,7 +135,14 @@ check_model KeyVisibility visible-all
 check_model KeyVisibility visible-held Warned
 check_model KeyVisibility visible-readable
 
-if [[ $matched == 0 ]]; then
-  echo "No TLC checks for model $MODEL" >&2
+if [[ $checked == 0 ]]; then
+  echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1
 fi
+for file in *.cfg *.tla; do
+  if [[ ! -f $work/$file ]]; then
+    echo "Missing TLC check for $file" >&2
+    exit 1
+  fi
+done
+echo "$checked TLC checks matched their expected results."
