@@ -64,6 +64,18 @@ check_model WaitingRow wait-op temporal
 check_model WaitingRow wait-both
 check_model WaitingRow wait-move
 
+check_model KeyPlans keys-literal Acyclic
+check_model KeyPlans keys-exclude HasCurrent
+check_model KeyPlans keys-older Acyclic
+check_model KeyPlans keys-lost Acyclic
+check_model KeyPlans keys-forget Acyclic
+check_model KeyPlans keys-largest LargestSurvives
+check_model KeyPlans keys-both
+check_model KeyPlans keys-mixed HasCurrent
+check_model KeyPlans keys-mixed-both
+check_model KeyPlans keys-late LargestSurvives
+check_model KeyPlans keys-rotations
+
 if [[ $matched == 0 ]]; then
   echo "No TLC checks for model $MODEL" >&2
   exit 1

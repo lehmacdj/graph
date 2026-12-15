@@ -180,6 +180,28 @@ There is no strictly later pair with the same wall at the maximum counter (`no_c
 
 The proof assumes a clock step for every observation, a truthful snapshot maximum, durable clock state and results that fit the wall field. It permits a nonmonotone physical clock. It leaves out crashes, sequence reuse, invalid changes, deferred storage, numeric overflow of the 63-bit wall and whether a device can obtain every causal predecessor from its surviving log.
 
+## Concurrent rotations and restores
+
+**Counterexamples at `acdae4d4`.** [KeyPlans.tla](../verification/tla/KeyPlans.tla) checks the [proposed replacement relation](storage-sync-next/encryption.md#key-records). Both restorers have the same current key and an unrecorded item from a previously interrupted setup. That item is enough for [each to start a new key](storage-sync-next/encryption.md#keys-in-a-restore). Both inherit the same name key. There is no disagreement over names, record loss or invalid record in this example.
+
+1. A makes a key and stores its item. B receives the item before A's record exists.
+2. B makes its key, listing A's unrecorded key in field 4 (older keys). B writes its record. Delay the supersession records and delivery of B's item to A.
+3. A sees B's listed record but cannot open it. If A fills field 5 (lost keys) now, A lists B. Both fields count as replacement, so each key replaces the other.
+
+This trace works even if field 4 was fixed before each new item became visible (`keys-older`). It also works if both lists were fixed but a restart reconstructs them from the pending id and current listing (`keys-forget`). A list read after exposing the item can include the pending key itself (`keys-literal`). Excluding just that id, or fixing only field 5, permits two field-4 edges in opposite directions (`keys-exclude`, `keys-lost`). TLC found an order in `keys-exclude` that leaves **no current key even after both items and both records arrive**.
+
+**Rotations matter too.** Fixing both lists only for restores fails in `keys-mixed`. A rotates. B's restore receives A's item before its record, fixes its lists and publishes a record that names A as older. A receives B's item and sees B's record before preparing its own. B is then readable and A lists B as older, completing a cycle even if A excludes itself.
+
+**Candidate only.** Every maker chooses both lists before exposing a fresh key anywhere. Retain the plan in the transaction that records `key_pending`. One option is to keep the already sealed record for retry. This avoids [storing raw keys in SQLite](storage-sync-next/encryption.md#keys-on-devices) or relying on the original inputs still being available. A stop before that transaction leaves an orphan item that will never get its own record. The plan can miss a concurrent key. It needs local storage and a rule for any object already at its name.
+
+TLC checked 409 states for two restores (`keys-both`), 313 for a rotation and a restore (`keys-mixed-both`) and 161 for two rotations that both start before either record is published (`keys-rotations`). It allowed one restart per maker, independent item delivery and one publication per record. No cycle arose, the two writers finished under weak fairness and a current key existed after delivery.
+
+**Which key wins?** The larger id wins in the two-rotation control. If the lists are read at publication, the lower id can instead list the higher one as older (`keys-late`). Even with fixed lists, a restore can pick up a higher id's unrecorded item before either record is written (`keys-largest`). The id comparison is only between keys that remain eligible.
+
+**Proved in Lean.** [Keys.lean](../verification/lean/Keys.lean) orders plans by fresh key creation, including unrecorded keys, regardless of publication order. If every id in either field belongs to an earlier key, each transitive replacement goes strictly backwards, so no key replaces itself. A nonempty finite set of held keys has an unsuperseded member if all evidence against its members names a held replacement and is sound. This last premise excludes a device waiting for delivery of a newer key.
+
+The checks assume fresh ids, including no collision with an id seen in junk. They abstract key material and authentication and omit the cross-chain [name-key check](storage-sync-next/open-questions.md#name-key-check). The model ends with delivery and publication, before testing any subsequent key loss or how publication resumes after loss of a committed record. Acyclic replacement alone [doesn't make a key-based compaction order stable](#compaction-with-delayed-writes).
+
 ## Checking the prototypes
 
 **Tag membership.** Compare the stored tags against the set definition in [Tags.lean](../verification/lean/Tags.lean). Agreement among replicas alone would miss a bug that loses the same tag everywhere. The two tests implement the predicate independently. Neither runs Lean or uses the materialized tables to decide which tags to expect.
@@ -196,7 +218,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 1 | Rebuild and replay give the same graph | Check whether overlapping or waiting rows block backfill or restoration, including chunked rows. |
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
 | 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. Check key availability independently of physical coverage. |
-| 4 | Recovery preserves access to encrypted history | Separate interrupted rotation from loss of key records and test concurrent restorers. |
+| 4 | Recovery preserves access to encrypted history | Check loss of replacement evidence, interrupted rotation and competing first keys. |
 | 5 | Pending uploads eventually progress | Specify fairness, available keys and eventual network recovery before checking liveness. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
@@ -209,6 +231,7 @@ From the repository root, use Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 relea
 ```sh
 lean +v4.32.2 verification/lean/Clock.lean
 lean +v4.32.2 verification/lean/Compaction.lean
+lean +v4.32.2 verification/lean/Keys.lean
 lean +v4.32.2 verification/lean/LostRange.lean
 lean +v4.32.2 verification/lean/Prefix.lean
 lean +v4.32.2 verification/lean/ReadPrefix.lean

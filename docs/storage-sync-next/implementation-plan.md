@@ -100,6 +100,7 @@ Which key is current is engine behavior, so GraphKit tests it with an in-memory 
 
 - a rotation where the second device gets the key late, and one where a device never gets it and keeps its edits;
 - two rotations at once, which converge; [OPEN: rotation-confirmation]
+- [two restores or a restore alongside a rotation](../storage-sync-verification.md#concurrent-rotations-and-restores), with items delivered before records, in one direction only, and on restart between making and publishing a key; [OPEN: concurrent-restore-key-cycle]
 - a rotation whose supersession record is then deleted, where every device keeps the new key;
 - a rotation that is interrupted between its key record and its supersession records;
 - a restore into an emptied remote by a device that holds the keys, which starts a new key that the others follow;

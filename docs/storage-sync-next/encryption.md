@@ -138,7 +138,7 @@ A first key's record lists no older and no lost keys, and its field 3 is derived
 
 A key that a device holds is a key of this graph exactly when its record is listed under the graph's `keys/v1/` and opens.
 
-**Replacing.** A key **replaces** every key that its record lists in field 4 or field 5, and every key that those keys replace. A record lists only keys that existed before its own key was made, so replacement has no cycles. [OPEN: concurrent-restore-key-cycle] Compaction's proposed [key-only deletion case](compaction-and-snapshots.md#deleting-segments) uses this relation. [OPEN: rotation-confirmation, stable-segment-rank]
+**Replacing.** A key **replaces** every key that its record lists in field 4 or field 5, and every key that those keys replace. Acyclic replacement would follow if each record listed only keys made before its own, but the [pending-key procedure can give a cycle](../storage-sync-verification.md#concurrent-rotations-and-restores) through either field. [OPEN: concurrent-restore-key-cycle] Compaction's proposed [key-only deletion case](compaction-and-snapshots.md#deleting-segments) uses this relation. [OPEN: rotation-confirmation, stable-segment-rank]
 
 ## Supersession records
 
@@ -176,11 +176,11 @@ A record that does not authenticate (junk, or one sealed with a key the reader c
 
 Three things make a key: switching a graph to synced (its first key), a rotation [OPEN: rotation-confirmation], and a restore that starts a key. Each makes it in the step that runs while holding the engine lock (see Rebuilding and recovery). That step generates the key and stores its Keychain item. Only then does it record the key id in `sync_state.key_pending`, in the step's transaction. If the item cannot be stored, the step fails and changes nothing.
 
-While `key_pending` is set, the engine uploads nothing else. It first does these steps, each of which is idempotent:
+While `key_pending` is set, the engine uploads nothing else. Which instant determines the older and lost keys, including on restart, is unsettled for both rotations and restores. [OPEN: concurrent-restore-key-cycle] The engine does the following before uploading anything else.
 
 1. It writes the pending key's record, unless it is already there.
-   - Its older keys are every key the engine can read with. For a restore, they also include every unrecorded item of the graph. [OPEN: concurrent-restore-key-cycle] A first key has none.
-   - Its lost keys are the ids of the records listed under `keys/v1/` that the engine cannot open. Only a restore can have any.
+   - Its older keys are every key the engine can read with. [OPEN: concurrent-restore-key-cycle] For a restore, they also include every unrecorded item of the graph. [OPEN: concurrent-restore-key-cycle] A first key has none.
+   - Its lost keys are the ids of the records listed under `keys/v1/` that the engine cannot open. [OPEN: concurrent-restore-key-cycle] Only a restore can have any.
    - Its name key is that of the engine's current key if it has one, and otherwise the one derived from the pending key (see Names).
 2. It writes a supersession record to the pending key from each held key that the pending key's record, as it now stands in the bucket, lists as older. [OPEN: supersession-from-readable-keys] A first key has none, and neither does a restore that holds no key. The list is read back from the record so that the two agree even if a key arrives, or is superseded, between the steps or around a crash. [OPEN: rotation-confirmation]
 3. It deletes `key_pending`, in a transaction of its own.
@@ -198,14 +198,14 @@ A rotation makes everything written from then on unreadable to anyone who holds 
 - Old segments are never re-encrypted on purpose. An ordinary merge still seals its output with the compactor's current key. Compaction never touches blobs, so a blob stays under the key that first sealed it.
 - Paused devices learn of the rotation when they resume. Retired devices never need to. [OPEN: rotation-confirmation]
 
-**Two keys started at once** (two rotations, two restores, or one of each). Both new keys get records, and both supersede the old keys that their makers held. iCloud Keychain carries both to every device. Every device then takes the one with the larger key id as current, and both stay readable. Until a device holds both, objects sealed with the one it lacks need a key, so their changes are delayed, never lost. The user has nothing to do. [OPEN: rotation-confirmation]
+**Two keys started at once** (two rotations, two restores, or one of each). If both records are valid and available and both items arrive, a reader compares ids only among keys that are still eligible. [OPEN: rotation-confirmation] Even if neither record existed when the two keys were made, one key can already list the other's unrecorded item as older, or both can be superseded. [OPEN: concurrent-restore-key-cycle] If those are the only two eligible keys, the larger id wins and both keys stay readable. [OPEN: rotation-confirmation] Until then, objects sealed with a missing key wait unless the reader can read with it through another key's record. [OPEN: rotation-confirmation]
 
 ## Keys in a restore
 
 Rebuilding and recovery gives the steps of a restore. This section says which key a restore uses. A restore uploads under the graph's own id and seals everything it uploads with one key. It finds the keys as an engine does, without first requiring the key it last wrote with to be held, and compares the two logs before it makes or records a key. Then:
 
 - **Every item has a record.** If it has a current key, and every key item of this graph in its Keychain has a listed record, it uses the current key.
-- **Some item has no record.** The bucket lost records, or a copy of the remote from before a rotation was copied back. The restore starts a new key and never goes back to a key that may have been replaced. The new record lists every key the restore can read with and every unrecorded item as older keys, and every listed record it cannot open as lost. [OPEN: concurrent-restore-key-cycle] The new key takes the name key of the restore's current key if it has one. Otherwise it has a name key of its own. Blobs still in the bucket under the old names are then not found again, even though their keys are held, and they count as blobs that no device holds. [OPEN: first-name-key-recovery]
+- **Some item has no record.** The bucket might have lost a record, an old copy might have been copied back, or the item might belong to an unfinished or interrupted setup. The restore starts a new key and never goes back to a key that may have been replaced. The new record lists every key the restore can read with and every unrecorded item as older keys, and every listed record it cannot open as lost. [OPEN: concurrent-restore-key-cycle] The new key takes the name key of the restore's current key if it has one. Otherwise it has a name key of its own. Blobs still in the bucket under the old names are then not found again, even though their keys are held, and they count as blobs that no device holds. [OPEN: first-name-key-recovery]
 - **No key item at all.** The restore starts a new key with a name key of its own. Its record lists the key ids of any records still under `keys/v1/` as lost keys. This is a **restore under a new key**. It asks first, saying that blobs no device holds stay unreadable, and that this is right only when no device has a key any more.
 
 One case is not specified yet: every item has a listed record, but the device has no current key, for example because it is rotated out. [OPEN: restore-while-rotated-out]

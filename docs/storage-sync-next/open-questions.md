@@ -8,7 +8,7 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 
 ### rotation-confirmation
 
-- **Question:** Should key records that list older keys, supersession records, rotation that only goes forward, and one iCloud Keychain item per key be part of version 1 as described? After two rotations at once, every device takes the larger key id. The owner asked to understand rotation better before the format is frozen.
+- **Question:** Should key records that list older keys, supersession records, rotation that only goes forward, and one iCloud Keychain item per key be part of version 1 as described? If two rotations leave two eligible keys, every device that gets both takes the larger key id. The owner asked to understand rotation better before the format is frozen.
 - **The text assumes:** yes, all of it.
 - **Details:** [encryption, Keys in the bucket](../storage-sync-drafts/encryption-v2.md#keys-in-the-bucket-new-section-after-encryption), [rotation explainer](../storage-sync-drafts/encryption-rotation-explainer.md#how-replacing-a-graphs-key-works) (with the corrections in encryption-v2, Part 10)
 
@@ -53,9 +53,10 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 ### concurrent-restore-key-cycle
 
 - **New:** Suggest 1, with `rotation-confirmation`
-- **Question:** Two restores that each start a key can list each other's key as older, so that each key replaces the other. A restore stores its new key in iCloud Keychain before writing its record, and its record lists every unrecorded item of the graph as older. If each sees the other's item before either record is written, each key lists the other, and readers see two keys that both are superseded. The pending key's own item is itself unrecorded when its record is written, so the rule as written even lists a key as older than itself. An answer must cover both fields that list replaced keys (4, older keys, and 5, lost keys), and the proposed key-only deletion case has a [separate problem even without cycles](#stable-segment-rank). Should a restore persist the exact set of older keys when it makes the key, should records skip keys made after their own, or should readers break such a cycle by a rule (for example the larger key id wins)?
-- **The text assumes:** that a record lists only keys that existed before its own, so replacement has no cycles. Nothing enforces it.
-- **Details:** Astra review, round 1, finding 7. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
+- **Question:** Should every maker of a new key fix both its older and lost keys before exposing its new key to any other device, then preserve both lists for retry?
+- **The text assumes:** The current-key rule relies on there being no cycle. Reading the lists at publication can include the pending item itself, or two restores can list each other as older. Fixing only the older keys still allows a cycle. B receives A's new item and lists A as older. B publishes first. A cannot open B's record and lists B as lost. Even after all items arrive, neither key is current. Reconstructing the lists after a crash has the same problem. Fixing them only for restores still allows a rotation and a restore to replace each other.
+- **Recommendation:** Fix both lists and retain the sealed record with the pending id. This needs durable local storage and can miss a concurrent key. Breaking cycles at read time instead needs a common rule for supersession and transitive replacement. Even without cycles, [key-based deletion](#stable-segment-rank) has a separate problem.
+- **Details:** [Interleavings and proof](../storage-sync-verification.md#concurrent-rotations-and-restores), [starting a key](encryption.md#starting-to-use-a-key), [key records](encryption.md#key-records). Astra review, round 1, finding 7, independently checked in round 3.
 
 ### concurrent-first-keys
 
