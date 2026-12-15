@@ -10,7 +10,7 @@ There is no manifest of segments and no stored listing position. A discovery:
 2. Reads the status of every device it lists with a conditional `GET`, its own and those of retired devices included. For each status that changed, it records the fields, ETag and `LastModified` in the `device` table. A restore can raise a retired device's head, and a copied-back backup can undo a retirement, so retired devices are read too.
 3. For every other device whose head is above its version vector entry `v`, lists `ops/v1/<device>/`, starting after `ops/v1/<device>/<v>.`, with `v` padded to 20 digits. `.` sorts after `-` and before every digit, and that name never exists. So the listing holds exactly the segments whose last seq is above `v`, whether or not a provider's start position is inclusive.
 4. Fetches, checks and applies the listed segments whose seq end is at or below the head, in order of name. A segment that ends above the head is not fetched (but see After compaction). Applying is under Writing and applying changes.
-5. Compares the ETag of its own status with that of its own last write or read, before steps 3 and 4. If it differs, the engine reads that status. If it is retired, see Retiring, pausing and rejoining: A retired device. Otherwise the engine handles it as it handles a refused status write (see When a status write is refused). If the listing has no own status, the status was lost, and the engine handles it as it handles a 404 on a write of its own status (see Object storage). [OPEN: conditional-write-failures]
+5. Compares the ETag of its own status with that of its own last write or read, before steps 3 and 4. If it differs, the engine reads that status. If it is retired, see Retiring, pausing and rejoining: A retired device. Otherwise the engine handles it as it handles a refused status write (see When a status write is refused). If its own status is absent, the proposed response is the same as after confirming it missing on a write (see Object storage). [OPEN: missing-own-status]
 
 Details:
 
@@ -106,7 +106,7 @@ Besides announcing, a device writes its status:
 
 A salt is new at every write, so a write that changes nothing would still change the ETag and make every reader fetch the status again. The engine therefore compares plaintexts, and writes nothing when nothing would change.
 
-The engine never writes its status while it has no current key, while `maintenance` is set, or after it has been retired. The ETag of its status, as last read or written, is in `sync_state.status_etag`, so a restarted engine can write without fetching it first. When the status is written, apart from announcing, is policy, including the write before the first segment.
+The engine never writes its status while it has no current key, while `maintenance` is set, or after it has been retired. The ETag of its status, as last read or written, is in `sync_state.status_etag` for conditional writes. A restart still [checks the device's own status](copies-and-device-identity.md#the-own-remote-check) before uploading. When the status is written, apart from announcing, is policy, including the write before the first segment.
 
 ### At start
 
@@ -114,7 +114,7 @@ Before its first discovery and first upload, the engine fetches its own status, 
 
 ### When a status write is refused
 
-A 412 means that someone else has written the status since this engine last did, or that the response to this engine's own write was lost. The engine fetches the status and takes the first case that applies:
+A 412 means the condition failed. Another writer may have changed the status, or the response to this engine's own write may have been lost. The engine fetches the status. If it is absent, see [missing own status](object-storage.md#conditional-writes). [OPEN: missing-own-status] Otherwise the engine takes the first case that applies. After a failure with an unclear outcome the engine also uses these checks if [rereading](object-storage.md#conditional-writes) finds a changed version. [AGENT CHOICE: conditional-write-failures]
 
 1. **It needs a key this device lacks.** There is a newer key. The engine stops uploading, records `key needed`, and does not write. It cannot read whether the status is retired until the key arrives.
 2. **It is retired.** The device is retired, and stops syncing (see Retiring, pausing and rejoining: A retired device).

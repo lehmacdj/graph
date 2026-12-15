@@ -371,11 +371,12 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Alternatives:** Retry every mismatch, or check which segments K2 and its record can open and retry only the rest. Both can spare that wait for newly announced segments. This helps the reader advance only if it can already get through the earlier prefix, for example when it has applied it. A gap at an earlier K1 segment still blocks it. How often the extra PUTs help is unmeasured. A benefit limited to this cut seems insufficient to justify either the extra uploads or the additional key checks.
 - **Details:** [Checks and limits](../storage-sync-verification.md#rotation-during-an-upload), [retrying the same name](object-storage.md#content-named-objects-and-bookkeeping-objects), [checking a partial upload](copies-and-device-identity.md#the-own-remote-check), [the proposed current-key rule](encryption.md#rotating-the-key).
 
-### conditional-write-failures
+### missing-own-status
 
-- **Question:** What should a writer do when a conditional write fails with something other than 412, such as 409, 429, 404 or a lost response?
-- **The text assumes:** 409, 429 and server errors are retried with backoff after reading the object again. A 404 on the device's own status means the status was lost, so the engine runs the checks for lost own operations and then creates it. A directory write whose response was lost is repeated after reading the directory.
-- **Details:** [review question 17](../storage-sync-drafts/review-findings-questions.md#17-conditional-writes-that-fail-without-a-412)
+- **New:** Suggest 2. Publishing a head across missing history can block later edits.
+- **Question:** When a writer confirms that its own status is missing, including after a 404, should it check for lost own operations before recreating the status?
+- **The text assumes:** Yes. If the head was 120 but segments 101 to 120 were lost as well, writing the status back first can announce operations that no segment holds. A device that has them repairs the remote. One that has pruned them must take a new id if it detects the loss. A conditional create protects against another writer recreating the status meanwhile.
+- **Details:** [Lost own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations), [conditional writes](object-storage.md#conditional-writes), [when a reader waits for missing history](discovery-and-upload.md#missing-operations). This assumes the loss is detected. A device without a full log can miss a gap in the middle.
 
 ### compaction-design-base
 

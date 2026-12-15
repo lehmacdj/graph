@@ -193,7 +193,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `invalid_ops` | INTEGER: a count of invalid operations |
 | `notices` | TEXT: see below |
-| `status_etag` | TEXT: the ETag of the own status as last written or read, so that a restarted engine can write without fetching it |
+| `status_etag` | TEXT: the ETag of the own status as last written or read, for conditional writes. A restart still checks the status |
 | `rejoin_requested` | INTEGER 1: a client asked a retired device to rejoin |
 | `rebuild_source` | TEXT: `log`, `snapshot` or `remote` (see Rebuilding and recovery) |
 | `history_upload` | TEXT: `restore`, `restore <export directory>` or `union`, while the engine uploads a restore's or a union's operations. The recovery's local step writes it, and the engine clears it when the upload ends |

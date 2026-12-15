@@ -159,15 +159,23 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Add the action. It only deletes Keychain items, so it needs no format change or migration.
 - **Details:** [encryption question 9](../storage-sync-drafts/encryption-v2.md#9-a-forget-this-graphs-keys-on-every-device-action-old-question-7)
 
+## conditional-write-failures
+
+- **Chosen:** After an ambiguous status or directory write, back off and reread before retrying. Process a changed version as after a 412. Keep the usual checks on whether a write is still allowed.
+- **Instead of:** Retry the original proposal with its original condition, if still permitted. This can save a read if the first attempt never reached the store. If it committed or another writer intervened, it can cost an extra failed PUT before the read. Refreshing the condition alone can undo a retirement, lower a head or lose a directory entry.
+- **Why:** Rereading uses the same handling for changed versions as a 412, and can confirm an addition or retirement without another PUT. An unchanged version avoids a needless search for missing operations. The relative frequency of the two outcomes hasn't been measured.
+- **To change it later:** Change when the engine reads again. Both policies keep the condition with the proposal it protects, and both passed the checks. They require no new stored state or agreement on a retry schedule. What to do about a missing status remains [open](open-questions.md#missing-own-status).
+- **Details:** [Checked races and limits](../storage-sync-verification.md#retrying-a-conditional-write), [conditional writes](object-storage.md#conditional-writes), [refused status writes](discovery-and-upload.md#when-a-status-write-is-refused).
+
 ## retire-force-needs-bucket
 
-- **Chosen:** `ge sync retire --force` skips uploading, but not the status write. If the status can't be written as retired, the command refuses, and the device is not retired. It names `ge sync pause` and retiring the device from another one.
+- **Chosen:** `ge sync retire --force` skips uploading and still requires the status write. On a definite failure it refuses and names `ge sync pause` and retiring the device from another one. An unconfirmed result is reported as unknown. The status may already say retired.
 - **Instead of:**
   - A pending retirement, recorded locally. The engine writes it when it next reaches the bucket, and before any rejoin. That works offline, but adds a stored state and rules for carrying it out later.
   - A local-only retirement. That needs no bucket, but other devices would go on seeing the id as live, perhaps for good, and it would hold back trimming and blob collection.
 - **Why:** "Retired" always means that the status says so, on every device, and no new state is needed. `--force` still helps when the upload is blocked or too large but the bucket can be reached. To stop syncing offline, there is `ge sync pause`.
 - **To change it later:** Add the pending state, as a local schema change, and the rule that writes it before a rejoin. Statuses stay the same, so there is no format change or migration of stored data.
-- **Details:** [review question 12](../storage-sync-drafts/review-findings-questions.md#12-retire---force-when-the-bucket-cannot-be-reached)
+- **Details:** [review question 12](../storage-sync-drafts/review-findings-questions.md#12-retire---force-when-the-bucket-cannot-be-reached), [response lost before or after commit](../storage-sync-verification.md#retrying-a-conditional-write)
 
 ## former-device-ids
 

@@ -147,6 +147,19 @@ check_model UploadCut upload-repeat-both
 check_model UploadCut upload-selective
 check_model UploadCut upload-selective-both
 
+check_model StatusRetry retry-revive Retired
+check_model StatusRetry retry-lower HeadKept
+check_model StatusRetry retry-retired HeadKept
+check_model StatusRetry retry-committed Retired
+check_model StatusRetry retry-directory KeptAll
+check_model StatusRetry retry-412
+check_model StatusRetry retry-same
+check_model StatusRetry retry-checked
+check_model StatusRetry retry-union
+check_model StatusRetry retry-replay
+check_model StatusRetry retry-force-before
+check_model StatusRetry retry-force-after StillLive
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1

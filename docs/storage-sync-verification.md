@@ -8,7 +8,7 @@ The [specification](storage-sync-next.md) owns the rules. This tracker records e
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock) |
 | Identity | [Copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [conditional retries](#retrying-a-conditional-write) |
 | Applying changes | [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 | Encryption | [Replacement cycles](#concurrent-rotations-and-restores), [lost evidence](#losing-evidence-of-rotation), [partial key delivery](#which-device-can-use-a-key), [interrupted uploads](#rotation-during-an-upload) |
 
@@ -269,7 +269,32 @@ An access failure here can delay a reader that already applied the earlier prefi
 
 **Scope.** Two segments with fixed plaintexts, one writer, no missing blobs or remote losses, at most one change of current key. The cut stays fixed while later edits can continue forever. Each PUT is atomic. Interruptions can leave the last PUT committed or uncommitted, with a restart checking the status and matching bytes before recording anything. TLC checks that the recorded prefix never exceeds the announced prefix and that the latter never exceeds what reached the bucket. Progress assumes interruptions end, the new key is eventually received if needed, and a continuously enabled upload step eventually runs. The access check is at announcement only. Earlier history, delayed overwrites, key delivery order in the real Keychain and other status writers remain outside the model.
 
+## Retrying a conditional write
+
+**Counterexamples at `b0491f95`.** A [conditional write](storage-sync-next/object-storage.md#conditional-writes) is protected by the ETag of a version the writer has read. [StatusRetry.tla](../verification/tla/StatusRetry.tla) tests an ambiguity in “after reading the object again”. If the writer copies just the ETag into the retry and sends its old body, the condition can succeed even though the body ignores someone else's write.
+
+1. The phone prepares to announce head 120. The Mac prepares to retire the phone at head 100. Both read the same live status.
+2. The phone's first PUT fails before it commits. The Mac's PUT commits, retiring the phone.
+3. During retry the phone reads the retired status but uses only its ETag. Its prepared live status at 120 now passes the condition and undoes retirement (`retry-revive`). This violates the [permanent retirement rule](storage-sync-next/devices-and-the-directory.md#who-writes-a-status).
+
+The other direction matters too. The phone announces 120. The Mac's attempt fails before reaching the store. Reusing the prepared retirement with the fresh ETag lowers the head to 100 (`retry-lower`). Even checking the retirement bit alone misses the change (`retry-retired`). A correct [retirement](storage-sync-next/retiring-pausing-and-rejoining.md#retiring-another-device) would preserve 120.
+
+If the phone's announcement **commits but the response is lost**, the Mac can read the new head after a 412 and retire the phone there. Refreshing only the ETag on the phone can still undo that retirement (`retry-committed`). For concurrent [directory additions](storage-sync-next/devices-and-the-directory.md#the-directory), the same mistake can drop an id (`retry-directory`). A later listing could restore it.
+
+**What can the command report?** Consider just the first retirement attempt, with no competing write. If it failed before commit, the retiring writer has no success to report (`retry-force-before`). If it committed and the response was lost, the status already says retired in the very next state (`retry-force-after`). Both leave the writer in the same local state. Its phase says retry, its failure flag is set and its read and ETag are unchanged. The difference is in the remote status. The same ambiguity applies to [retiring this device with `--force`](storage-sync-next/retiring-pausing-and-rejoining.md#retiring-this-device). The model represents the retirement bit, regardless of who set it.
+
+**Retry policies.** With only success and 412, reevaluating the read after 412 suffices (`retry-412`). With ambiguous outcomes, both of these preserve all committed facts and terminate in the model.
+
+- Keep the original condition with the original body. A changed object gives a 412 when the condition is evaluated. This can cost another round trip (`retry-same`, `retry-replay`).
+- The [engine choice](storage-sync-next/choices-made-by-agents.md#conditional-write-failures) is to reread. With an unchanged ETag and the write still allowed, retry the original proposal. On a change, process what came back before using its ETag. This can require changing the body or stopping altogether. For example, rebuild a retirement from the new head, stop a live write if retired, or add an id to the directory now present (`retry-checked`, `retry-union`).
+
+**Proved in Lean.** [Status.lean](../verification/lean/Status.lean) considers the head and retirement bit of a readable status. A read is sufficient for **every** modeled proposal to preserve the current facts exactly when it covers at least the current head and already reflects any current retirement. A retirement preserves a stale low head, and a live announcement can lose a retirement. For arbitrarily many successful conditional writes made from matching reads, the head never falls and a retirement stays set, assuming equal ETags for this object imply equal values of both fields. This includes a successful PUT whose response never arrives.
+
+**Scope.** TLC has two writers, one object, distinct ETags per write, one possible ambiguous outcome per writer before or after commit, and otherwise successful operations or a failed condition. Every non-stuttering run has finitely many steps, so weak fairness of the next step suffices. A previously written matching head already confirms the phone's exact segment in this example. The checks don't cover other status fields, local pruning, conflicting copies, the [rejoin boundary](storage-sync-next/open-questions.md#retired-head-mismatch), key loss, missing objects or rollback. The errors model outcomes without assuming how any provider chooses an HTTP code.
+
 ## Checking the prototypes
+
+**Protocol boundary.** The Swift [object store](../Nodal/GraphKit/Sources/GraphSync/ObjectStore.swift) exposes unconditional writes and listings with names and sizes. The [prototype engine](../Nodal/GraphKit/Sources/GraphSync/SyncEngine.swift) calls `markUploaded` after each segment PUT and discovers devices from prefixes. The [Haskell CLI](../cli/src/DAL/SQLite/Sync.hs) delegates remote work to the engine. The [status retry checks](#retrying-a-conditional-write) therefore test the design. When the store supports conditions, replay both races against an in-memory store that can fail before or after commit, and test that two processes using the same ETag cannot both change the same file-backed status.
 
 **Tag membership.** Compare the stored tags against the set definition in [Tags.lean](../verification/lean/Tags.lean). Agreement among replicas alone would miss a bug that loses the same tag everywhere. The two tests implement the predicate independently. Neither runs Lean or uses the materialized tables to decide which tags to expect.
 
@@ -286,7 +311,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
 | 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. Check key availability independently of physical coverage. |
 | 4 | Recovery preserves access to encrypted history | Check competing first keys and the validity of records spanning different name keys. |
-| 5 | Pending uploads eventually progress | Check retries when someone else writes the status and whether later edits can keep extending an active cut. |
+| 5 | Pending uploads eventually progress | Check recovery when the status is absent and whether later edits can keep extending an active cut. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence
