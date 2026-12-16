@@ -9,7 +9,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 | Area | Evidence |
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock) |
-| Identity | [Copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
+| Identity | [Renumbering](#renumbering-a-pending-add), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [conditional retries](#retrying-a-conditional-write) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
@@ -75,6 +75,29 @@ The proposed checks are stability on completion (`Stable`) and the existence of 
 Two candidates retained the bytes, kept the change out until due and applied it on retry. One keeps both copies but skips the waiting row on replay, then reconciles them in the retry transaction (`wait-both`). The other puts the replacement into `deferred` alone until application (`wait-move`). Only the second checks disjointness. A move would also need to protect the [only surviving bytes on a later snapshot load](#snapshot-recovery) and account for backups that read only `op`. Neither choice is settled.
 
 The check starts with the difference that the remote rebuild rule explicitly handles. It does not model its origin, a second network fetch, a later snapshot, chunk storage or crashes. One seq, head 1, one replacement and one local replay. Weak fairness makes time advance and schedules any enabled retry.
+
+## Renumbering a pending add
+
+**Proved in Lean at `ca6e007c`.** [Tags.lean](../verification/lean/Tags.lean) gives sufficient conditions for [renumbering pending operations](storage-sync-next/copies-and-device-identity.md#taking-a-new-identity). Replaying the new log gives the renamed live tags and tombstones if both conditions hold.
+
+- Distinct tags anywhere in the history still have distinct images. Include tags that appear only in removal or replaces lists.
+- The renaming fixes every tag mentioned by the operations whose bytes stay unchanged. In the pending operations it renames both creations and references.
+
+This is a theorem about membership in a complete finite history. It assumes a deterministic tag mapping. It says nothing about time ordering, unknown actions, changes still to arrive, or whether the old identity can publish the same operations later.
+
+**Counterexample even without an announcement.** [The format](storage-sync-next/operations.md#tags-and-lists-of-tags) admits references to absent tags. Consider a synthetic, valid removal from R naming `(D, 1, 0)` before D creates that tag. [Remove-edge](storage-sync-next/merge-semantics.md#edges) and [remove-node writers](storage-sync-next/commands-that-rearrange-facts.md#rmnf) name tags they saw. The example tests the reader on a fabricated input. A normal writer would need to have seen that tag elsewhere, as can happen with [two databases using one id](storage-sync-next/copies-and-device-identity.md#copy-marker).
+
+1. D applies the removal, then writes a pending add of node N at that tag. The [tombstone](storage-sync-next/writing-and-applying-changes.md#tombstones) keeps N dead. D has never uploaded the add.
+2. D takes a new identity E. It renumbers the add and moves the tombstone to `(E, 1, 0)`. N stays dead locally.
+3. A fresh reader applies R's unchanged removal and the renumbered add. R kills only the old tag. N is live. [The Swift test](../Nodal/GraphKit/Tests/GraphStoreTests/TagReplayTests.swift) reproduces exactly this difference. `fixed_kill_misses_moved_add` proves it in the tag model.
+
+**Which live tags can diverge immediately?** Assume every moved tag is a pending creation, nothing fixed adds it, no fixed operation mentions its destination, and the mapping is injective on the history. `replay_rename_moved_iff` proves an exact test for the live set. For every moved tag that's dead before the change, some pending operation must kill it. If no pending one does, only a fixed operation can have killed it, and the moved add escapes. Check this from pending operations and tombstones, provided none of those tombstones are missing. [Local pruning](storage-sync-next/writing-and-applying-changes.md#tombstones) protects unannounced own tags. This test concerns tags, even when another tag keeps the same fact visible.
+
+**What about later delivery?** Suppose D both adds the tag and removes it locally. R's removal list can be empty or also name this tag. Both histories give the same pending operations and live and dead sets. The moved tag stays dead in both. After renumbering, replay kills the old tag only in the second history. The [old id's vector entry drops to `uploaded_seq`](storage-sync-next/copies-and-device-identity.md#taking-a-new-identity), so this matters if a later operation adds the old tag. `cannot_move_from_sets` and `old_add` prove that no function of the sets with this fixed pending log can reproduce both results. Keeping the foreign removal or a record of which pending tags it killed would distinguish this pair.
+
+`originalAddAfterRenumbering` exercises the later case with real store writes. A second store receives the original add and may remove it too. After renumbering, a fresh reader and the copy agree the node is gone. Delivering just the original add brings it back on the copy. If the second store removed it, the node stays gone on the fresh reader. Without that second removal both bring it back. The test drives delivery directly. It makes no assumption that the engine would schedule that history.
+
+[The immediate case](storage-sync-next/open-questions.md#fixed-removal-before-renumbering) affects devices even with a complete log. [Late delivery](storage-sync-next/open-questions.md#marker-renumbers-announced) creates an additional problem for devices that discarded the fixed operations.
 
 ## Copy marker and late announcements
 
@@ -265,7 +288,7 @@ MODEL=RestoredHead bash verification/tla/check.sh
 CASE=head-split TRACE=1 bash verification/tla/check.sh
 ```
 
-Run the prototype checks on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`.
+Run the prototype checks on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the [specific discrepancy](#renumbering-a-pending-add) shown above.
 
 ```sh
 (cd cli && stack test --ta '-p SyncSpec')

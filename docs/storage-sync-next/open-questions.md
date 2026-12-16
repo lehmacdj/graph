@@ -238,6 +238,14 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** nothing. A gap in its own operations stops every later own operation from being applied, the announced ones in the remote and those in `op` alike, so the unannounced ones can't be applied first. Options include taking a new identity that renumbers the rows still pending, sets the old id's version vector entry at the last seq actually applied, and replays them under the new id; or leaving the rebuild unfinished, with `maintenance` set and a notice, until a restore brings the operations back.
 - **Details:** this specification only; raised by a Neon review of the rebuild's catch-up step.
 
+### fixed-removal-before-renumbering
+
+- **New:** Suggest 2. The copy and a reader replaying its operations can permanently disagree on whether a node exists. Consider with [renumbering announced operations](#renumbering-announced-operations).
+- **Question:** May a device renumber a pending add killed only by a removal it cannot rewrite?
+- **The text assumes:** Move the tombstone with the add. A [valid removal](operations.md#tags-and-lists-of-tags) can name `(D, 1, 0)` before D ever writes it. D writes the add, then takes identity E, keeping the node dead. A reader replaying the unchanged removal and the new add sees the node live. This is a synthetic input. [Ordinary writers](commands-that-rearrange-facts.md#rmnf) remove tags they saw, which would require another source of that tag, such as a copy using the same id.
+- **Recommendation:** Stop the identity change in this case. The immediate mismatch can be detected from pending operations and their tombstones if the destination tags are fresh. Blocking would prevent every write on that copy indefinitely. The tombstone and pending add persist. Opening for writes would require a recovery procedure or a later relaxation. Recovering under the old tags would require evidence of agreement even [over missing ranges](#divergence-over-lost-range). Accepting the mismatch needs no new check and gives up agreement on these inputs.
+- **Details:** [Proof and Swift reproduction](../storage-sync-verification.md#renumbering-a-pending-add), [what is rewritten](copies-and-device-identity.md#taking-a-new-identity). [Later announcements](#marker-renumbers-announced) can require information beyond the pending log.
+
 ### marker-renumbers-announced
 
 - **New:** Suggest 2, since deleted facts come back and the duplicated operations stay in the history for good
@@ -264,7 +272,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2
 - **Question:** What happens if a merging device takes a new identity before its first announcement in the target? The merge resets `uploaded_seq` to 0, so the device also renumbers operations that its old remote announced. Example: an iPad deleted edge E, which the Mac added as `(mac, 10)`. The Mac applied that deletion and then merges. If it becomes a new id, E's add becomes `(new, 10)`. The Mac's tables have E's tag dead. Other devices apply `(new, 10)`, which the iPad's deletion doesn't name, so they show E. The same is true of replaces lists.
 - **The text assumes:** The sources' rules, with this problem stated. How to avoid it is missing.
-- **Details:** [operation log, merging graphs, step 2](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration) and [groups, taking a new identity](../storage-sync-drafts/groups-v2.md#copies-of-a-database-taking-a-new-identity-amends-the-second-and-third-bullets)
+- **Details:** [The same problem without an announcement](#fixed-removal-before-renumbering), [operation log, merging graphs, step 2](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration) and [groups, taking a new identity](../storage-sync-drafts/groups-v2.md#copies-of-a-database-taking-a-new-identity-amends-the-second-and-third-bullets)
 
 ### retired-head-mismatch
 
