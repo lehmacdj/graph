@@ -146,6 +146,31 @@ check_model CrossingScan scan-prior
 check_model CrossingScan scan-atomic
 check_model CrossingScan scan-twice
 
+check_model FirstDirectory first-cas
+check_model FirstDirectory first-overwrite Single
+check_model FirstDirectory first-volatile CreatorOnly
+check_model FirstDirectory first-member CreatorOnly
+check_model FirstDirectory first-sole
+check_model FirstDirectory first-expand temporal=Started
+check_model FirstDirectory first-stamp
+check_model FirstDirectory first-shared-stamp
+check_model FirstDirectory first-clone CreatorOnly
+check_model FirstDirectory first-distinct
+check_model FirstDirectory first-absent Existing
+check_model FirstDirectory first-retry
+check_model FirstDirectory first-stray
+check_model FirstDirectory first-loss Single
+check_model FirstDirectory first-restore EmptyAtCreate
+check_model FirstDirectory first-combined
+check_model FirstDirectory first-body
+check_model FirstDirectory first-changed temporal=Started
+check_model FirstDirectory first-gated temporal=Started
+check_model FirstDirectory first-due
+
+check_model FirstDirectory first-body-retry
+check_model FirstDirectory first-late
+check_model FirstDirectory first-latest temporal=Started
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1

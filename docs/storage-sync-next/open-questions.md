@@ -42,8 +42,17 @@ A wrong answer here needs a new format version. Some of these need only a yes.
 ### directory-contents
 
 - **Question:** What is the plaintext format of the directory object (`devices/v1/directory`), and how does a later version extend it?
-- **The text assumes:** It lists device ids and should name the graph id. Its encoding is left open. There is no recommendation beyond naming the graph id.
+- **The text assumes:** It lists device ids and should name the graph id. Its encoding is left open. Whether it needs to preserve [evidence of the first successful create](#first-sync-proof) is a separate decision.
 - **Details:** [encryption, Part 9, item 19](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
+
+### first-sync-proof
+
+- **New:** Suggest 1. If recovery needs a field, every program that rewrites the directory must preserve it.
+- **Question:** Must an engine be able to confirm its own first sync after losing the create response even if another device has since edited the directory?
+- **The text assumes:** No decision. A local copy B can win the create and add original A's id as shared history. A can open the directory with the same key and find itself listed without ever creating it. The conditional write serialized the creates. The later membership check still let A through.
+- **Recommendation:** Allow a conservative stop after a rewrite. Keep a digest of each sealed request locally from before sending it until the attempt is settled. Accept an authenticated reread only on a match. A timed-out request can commit after the next request is prepared. This costs local state per retry and can strand the creator until [recovery](#add-existing-graph). A singleton-id test needs less state but cannot distinguish separate attempts with the same device id.
+- **Alternative:** Preserve a distinct creation-attempt id in the authenticated directory. This changes what every writer must keep. Neither approach separates copies made after the same evidence was saved, or recovers evidence lost in a directory repair. The ordinary copy checks still matter after admission.
+- **Details:** [FirstDirectory and the proof for an id set](../storage-sync-verification.md#who-created-the-directory), [first sync and join](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [shared history](local-database.md#modes), [directory contents](#directory-contents).
 
 ### directory-retirements
 
@@ -152,7 +161,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### add-existing-graph
 
 - **Question:** What does `ge sync add` do when the remote already holds a graph with this id? In particular, what can the original do if its copy synced first, since neither adding nor merging works then?
-- **The text assumes:** `ge sync add` sets `sync_state.first_sync_pending`, checks that `<prefix>/<graph id hex>/` is empty before creating `devices/v1/directory` with `If-None-Match: *`, and stops durably with `graph-already-exists` if anything else is already there (including a winning copy's directory under another key or device id). What the user or losing copy can do next is missing.
+- **The text assumes:** `ge sync add` sets `sync_state.first_sync_pending`, checks that `<prefix>/<graph id hex>/` is empty before creating `devices/v1/directory` with `If-None-Match: *`, and stops durably with `graph-already-exists` if anything else is already there (including a winning copy's directory under another key or device id). What the user or losing copy can do next is missing. An existing directory can also be the caller's after a lost reply. [Membership alone cannot tell](#first-sync-proof).
 - **Details:** [operation log question 10](../storage-sync-drafts/oplog-v2.md#10-switching-to-synced-when-the-remote-already-holds-a-graph-of-that-id), [Encryption: Keys when a graph is first synced, joined or merged](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged)
 
 ### full-log-off-deletes

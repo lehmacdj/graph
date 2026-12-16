@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [conditional retries](#retrying-a-conditional-write), [upload cuts](#a-later-cut-during-an-upload) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [upload cuts](#a-later-cut-during-an-upload) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
 ## Snapshot recovery
@@ -273,6 +273,40 @@ There is no strictly later pair with the same wall at the maximum counter (`no_c
 
 The proof assumes a clock step for every observation, a truthful snapshot maximum, durable clock state and results that fit the wall field. It permits a nonmonotone physical clock. It leaves out crashes, sequence reuse, invalid changes, deferred storage, numeric overflow of the 63-bit wall and whether a device can obtain every causal predecessor from its surviving log.
 
+## Who created the directory?
+
+**The first write and the restart are separate checks.** [FirstDirectory.tla](../verification/tla/FirstDirectory.tla) starts after the local [`ge sync add` step](storage-sync-next/local-database.md#modes). Each copy has the same graph id and can use the graph's one key. The question is whether it may clear `first_sync_pending` and start the ordinary engine. Admission alone doesn't imply a successful status write or an upload.
+
+**A counterexample at `a66952c4` (`first-member`).** No lost reply, crash or reused device id is needed.
+
+1. B is a [detected copy of local A](storage-sync-next/copies-and-device-identity.md#copies-of-a-local-graph). It keeps A's operations, then writes new ones under B. Both can use the same Keychain item under the [first-sync rule](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged).
+2. B wins the conditional create. A's prefix listing finds an object.
+3. B publishes the shared history, adding A's id to the directory [as a union does](storage-sync-next/devices-and-the-directory.md#statuses-that-restores-and-unions-write).
+4. A opens the directory, sees A and clears its gate. A never even sent a create.
+
+The same test can admit A after a restart. The model ends at admission. By [the own-remote rule](storage-sync-next/copies-and-device-identity.md#the-own-remote-check), a retired status already written by B would retire A. A user-requested [rejoin](storage-sync-next/retiring-pausing-and-rejoining.md#rejoining) could then publish A's branch in B's graph without going through the merge checks. Between the directory addition and retirement, A's status may still be absent. The model doesn't check either consequence or [how to resume shared history](storage-sync-next/open-questions.md#resuming-history-upload) after the gate clears.
+
+**How much can the ids say?** [Directory.lean](../verification/lean/Directory.lean) assumes an initial singleton, distinct device ids, arbitrary additions and no removals or outside loss. Only the resulting set and the engine's own id are known. Every member is a possible creator (`possible_iff`). On a nonempty set the most permissive safe test is exactly the engine's own singleton (`sole_safe`, `safe_le_sole`). No such test also recovers every real creator (`no_safe_recovery`). A list sorted by id gives no more evidence.
+
+| Evidence after a lost reply | Result in the model |
+|---|---|
+| Own id alone | Excludes the losing original after B adds it (`first-sole`). Can stop the winner if another device joins before it rereads (`first-expand`). Two attempts using the same id can both enter (`first-clone`). |
+| Evidence of each exact sealed request, saved before sending | Distinguishes separate attempts even under one device id, assuming distinct bytes (`first-body`). A directory addition changes the bytes and can strand the winner (`first-changed`). |
+| Distinct attempt id saved locally and preserved in every directory rewrite | Distinguishes attempts after a join, with shared history or under one device id (`first-stamp`, `first-shared-stamp`, `first-distinct`). [The Lean variant](../verification/lean/Directory.lean) covers a preserved creator id when device ids already distinguish attempts. |
+
+**A late commit.** The first create times out. A read sees nothing and the engine prepares a fresh request. Now the first commits and the second loses. Checking only the latest envelope can strand the winner (`first-latest`). Keeping evidence of every request until the outcome is settled passed with failures before or after commit (`first-body-retry`) and with late commits (`first-late`). These runs allow two copies and publication of shared history by the winner. They exclude unrelated joins.
+
+These are [alternatives for the owner](storage-sync-next/open-questions.md#first-sync-proof). The last two assume local evidence survives restart and belongs to one attempt. Cloning that evidence or losing it is outside the checks. No directory format, recovery method or in-place rewrite of a lost directory is assumed to preserve it in the actual design.
+
+**Other checks.**
+
+- Without outside loss, conditional creation admits just one writer of the initial object (`first-cas`). Overwriting after a list permits two (`first-overwrite`). With only a volatile gate, a crash can start ordinary work before any create (`first-volatile`).
+- A failed request before commit can leave an empty remote. Reporting `graph-already-exists` on that observation is wrong (`first-absent`). Listing again before a conditional retry passed for a single writer (`first-retry`) and two with shared history and the singleton test (`first-combined`). The latter excludes unrelated joins.
+- A pre-existing stray object blocks creation (`first-stray`). The directory condition doesn't lock the whole prefix against an object copied back after the list (`first-restore`). Deletion of the directory between attempts can allow two creates (`first-loss`).
+- When the engine waits for its Keychain item, testing eligibility before checking the Keychain can leave it waiting through arbitrarily many discovery intervals (`first-gated`). The [chosen order](storage-sync-next/encryption.md#finding-the-key) resumes without a foreground event (`first-due`).
+
+**Bounds.** At most two attempts, one process restart and one ambiguous response per attempt. A failure is before commit or hides a committed write. The late cases permit the timed-out request to arrive later, with no guarantee it ever arrives. Each attempt's envelopes are identified by the attempt and a local request number. Matching an envelope is abstracted as recognizing that pair while the directory is unchanged. Weak fairness schedules each engine's work. In the Keychain cases the item eventually arrives. The join case permits one addition as soon as the directory exists. Loss, copy-back and shared history are separate scenarios. No provider, cryptography, Keychain implementation, power failure or status propagation is modeled.
+
 ## Retrying a conditional write
 
 **Counterexamples at `b0491f95`.** A [conditional write](storage-sync-next/object-storage.md#conditional-writes) is protected by the ETag of a version the writer has read. [StatusRetry.tla](../verification/tla/StatusRetry.tla) tests an ambiguity in “after reading the object again”. If the writer copies just the ETag into the retry and sends its old body, the condition can succeed even though the body ignores someone else's write.
@@ -331,7 +365,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 1 | Rebuild and replay give the same graph | Check what proves that a retained row may raise a restored head, including after an interrupted load or transfer of shared history. |
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
 | 3 | Compaction preserves readable history | Check whether a reader can protect a scan against repeated backward replacements without retaining every rightmost input. |
-| 5 | Pending uploads eventually progress | Check recovery from an absent own status and interruption of the first directory creation. |
+| 5 | Pending uploads eventually progress | Check recovery from an absent own status and resuming the upload of shared history once the directory exists. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence

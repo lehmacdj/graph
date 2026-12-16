@@ -201,7 +201,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `retired_repair` | INTEGER 1: this device's own id is retired, and the engine has not yet found every own operation that it holds through the retired head in a valid segment ending at or below that head (see Retiring, pausing and rejoining) [AGENT CHOICE: retired-repair-after-crash] |
 | `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) [AGENT CHOICE: merge-configuration-crash] |
 | `key_id` | TEXT: the 16-byte key id of the graph's key, in lowercase hex, used to look up the graph's Keychain item (see Encryption) [AGENT CHOICE: local-key-lookup] |
-| `first_sync_pending` | INTEGER 1: set by `ge sync add` until the engine creates `devices/v1/directory` or confirms it already created it; keeps crashed or losing first syncs out of directory repair and uploads (see Encryption) [AGENT CHOICE: first-sync-pending] |
+| `first_sync_pending` | INTEGER 1: set by `ge sync add` until the engine creates `devices/v1/directory` or confirms it already created it; forces the engine through the [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) after a crash [AGENT CHOICE: first-sync-pending] |
 | `blob_repair` | Set while the engine must upload the blobs that it holds and the remote lacks (see Blobs: Blobs the remote lacks). [OPEN: missing-blob-uploads] |
 
 **Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
@@ -246,7 +246,7 @@ Every write produces operations in both modes (see Writing and applying changes)
 
 **Switching a local graph to synced** sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and sets `sync_state.first_sync_pending = 1` (see Encryption). [AGENT CHOICE: first-sync-pending] It commits in one short transaction, and the upload is background work.
 
-1. While `first_sync_pending` is set, the engine checks that `<prefix>/<graph id hex>/` is empty, creates `devices/v1/directory` with `If-None-Match: *`, and clears `first_sync_pending` only once that succeeds or an existing directory is confirmed to be its own create (see Encryption: Keys when a graph is first synced, joined or merged). [AGENT CHOICE: first-sync-pending] If anything else is already there, it stops durably with `graph-already-exists`. [OPEN: add-existing-graph]
+1. While `first_sync_pending` is set, the engine checks that `<prefix>/<graph id hex>/` is empty, creates `devices/v1/directory` with `If-None-Match: *`, and clears `first_sync_pending` only once that succeeds or an existing directory is confirmed to be its own create (see Encryption: Keys when a graph is first synced, joined or merged). [AGENT CHOICE: first-sync-pending] [Membership in the directory](../storage-sync-verification.md#who-created-the-directory) cannot establish which attempt succeeded when another device can also add the id. How to confirm a lost reply is open. [OPEN: first-sync-proof] If anything else is already there, it stops durably with `graph-already-exists`. [OPEN: add-existing-graph]
 2. It then writes its own status (`If-None-Match: *`) and uploads the log from seq 1, as uploads of history (see Discovery and upload).
 
 - Nothing is rewritten: no tag changes, `next_seq` continues, and every fact keeps the operation that created it.
