@@ -28,7 +28,7 @@ The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It s
 |---|---|
 | `graph-syncd` on macOS | engine; waits for the lock; reads the credentials and the graph keys, and is the only program on a Mac that reads the credential secret |
 | Nodal on iOS and iPadOS | embedded engine while the app runs; reads the credentials and the graph keys |
-| Nodal on a Mac (Mac Catalyst) | client only, never an engine. It sets the credentials and the service's configuration, and reports if the service isn't running. It makes keys when it enables sync, rotates a key or restores, and may show a key after the device owner authenticates |
+| Nodal on a Mac (Mac Catalyst) | client only, never an engine. It sets the credentials and the service's configuration, and reports if the service isn't running. It makes the graph's key when it enables sync, and may show a key after the device owner authenticates |
 | `ge` | client only; never reads credentials or graph keys. `ge sync` runs `graph-syncd` |
 
 ## What the engine reconciles
@@ -39,9 +39,9 @@ The engine doesn't answer requests. It makes the database and the remote match t
 - Every wanted blob is in `blobs/`.
 - The remote has every own operation that this device holds (see Copies and device identity: When the remote lacks own operations).
 - `op` matches `meta.full_log`, by backfilling or deleting rows.
-- Unfinished work goes on: maintenance, `key_pending`, `history_upload`, and requests to retire a device or to rejoin. This includes `blob_repair`. [OPEN: missing-blob-uploads]
+- Unfinished work goes on: maintenance, `history_upload`, and requests to retire a device or to rejoin. This includes `blob_repair`. [OPEN: missing-blob-uploads]
 
-Own operations wait while the device is paused, rotated out, retired or lacks a key. The chapters on those states say what the engine may still do. It doesn't start work that they forbid.
+Own operations wait while the device is paused, retired or lacks the graph's key. The chapters on those states say what the engine may still do. It doesn't start work that they forbid.
 
 ## The macOS service
 

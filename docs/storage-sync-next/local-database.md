@@ -200,14 +200,13 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `retire_old_id` | BLOB: an id this device gave up because it no longer held its lost own operations, until the engine has retired it or found that it has no live status (see Copies and device identity) [AGENT CHOICE: old-id-retirement-after-crash] |
 | `retired_repair` | INTEGER 1: this device's own id is retired, and the engine has not yet found every own operation that it holds through the retired head in a valid segment ending at or below that head (see Retiring, pausing and rejoining) [AGENT CHOICE: retired-repair-after-crash] |
 | `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) [AGENT CHOICE: merge-configuration-crash] |
-| `key_pending` | TEXT: the key id, in hex, of a key whose records the engine must write before it uploads anything else (see Encryption) |
+| `key_id` | TEXT: the 16-byte key id of the graph's key, in lowercase hex, used to look up the graph's Keychain item (see Encryption) [AGENT CHOICE: local-key-lookup] |
+| `first_sync_pending` | INTEGER 1: set by `ge sync add` until the engine creates `devices/v1/directory` or confirms it already created it; keeps crashed or losing first syncs out of directory repair and uploads (see Encryption) [AGENT CHOICE: first-sync-pending] |
 | `blob_repair` | Set while the engine must upload the blobs that it holds and the remote lacks (see Blobs: Blobs the remote lacks). [OPEN: missing-blob-uploads] |
-
-The proposed record of the last key used for writes has no assigned name. [OPEN: newest-key-record-gone] It would miss a rotation already observed before the first write with the new key (see [losing evidence of rotation](../storage-sync-verification.md#losing-evidence-of-rotation)). [OPEN: newest-key-record-gone]
 
 **Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
 
-- The kinds are `data lost before upload`, `upgrade needed`, `invalid operation`, `invalid segment`, `invalid device status`, `upload blocked`, `copy diverged`, `remote repaired`, `retired`, `key needed`, `invalid key record` and `remote lost its keys`. Other chapters describe further notices without naming their kinds.
+- The kinds are `data lost before upload`, `upgrade needed`, `invalid operation`, `invalid segment`, `invalid device status`, `upload blocked`, `copy diverged`, `remote repaired`, `retired` and `key needed`. Other chapters describe further notices without naming their kinds.
 - `deleted node kept` is a kind too, unless it becomes a query over the state (see Data conflicts in use). [OPEN: deletion-leaves-a-mark]
 - Whether a database that takes a new identity because it is a copy tells the user, and with which kind, is not settled. [OPEN: new-identity-notice]
 - The engine adds each notice once and keeps the latest 50.
@@ -245,10 +244,10 @@ Statuses do not publish whether a device keeps the full log, and neither `ge syn
 
 Every write produces operations in both modes (see Writing and applying changes). In synced mode, the writer also posts the change notification, and clients may want blobs.
 
-**Switching a local graph to synced** sets `mode` and makes the graph's first key (see Encryption). It commits in one short transaction, and the upload is background work.
+**Switching a local graph to synced** sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and sets `sync_state.first_sync_pending = 1` (see Encryption). [AGENT CHOICE: first-sync-pending] It commits in one short transaction, and the upload is background work.
 
-1. The engine writes the key record, its entry in the directory and its status, in that order.
-2. It then uploads the log from seq 1, as uploads of history (see Discovery and upload).
+1. While `first_sync_pending` is set, the engine checks that `<prefix>/<graph id hex>/` is empty, creates `devices/v1/directory` with `If-None-Match: *`, and clears `first_sync_pending` only once that succeeds or an existing directory is confirmed to be its own create (see Encryption: Keys when a graph is first synced, joined or merged). [AGENT CHOICE: first-sync-pending] If anything else is already there, it stops durably with `graph-already-exists`. [OPEN: add-existing-graph]
+2. It then writes its own status (`If-None-Match: *`) and uploads the log from seq 1, as uploads of history (see Discovery and upload).
 
 - Nothing is rewritten: no tag changes, `next_seq` continues, and every fact keeps the operation that created it.
 - The log may hold operations of other device ids. For example, the copy of a local graph holds the original's operations as shared history. The engine uploads these too, and writes statuses for their ids, as a union into an empty remote does (see Rebuilding and recovery: Merging graphs).

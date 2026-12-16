@@ -77,7 +77,6 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 | `rejoin <dir>` | lets this retired device take a new identity, only on request (see Retiring, pausing and rejoining) |
 | `pause <dir>`, `resume <dir>` | stop and resume syncing, keeping the device's id and membership (see Retiring, pausing and rejoining) |
 | `snapshot <dir>` | builds a snapshot (see Compaction and snapshots) |
-| `rotate-key <dir>` | replaces the graph's key (see Encryption) [OPEN: rotation-confirmation] |
 | `help` | lists the commands |
 
 Local database and Rebuilding and recovery give the commands for the full-log setting and for checking a backup. Blobs gives `ge sync repair-blobs`. [OPEN: missing-blob-uploads] `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
@@ -104,13 +103,13 @@ Syncing /Users/devin/Graphs/main (graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60) with h
 On another device: ge sync join <dir> 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
 ```
 
-**`join`** checks the graph's key records before it changes anything, so a mistyped id doesn't create an empty graph. If there are none, it refuses:
+**`join`** checks `devices/v1/directory` and the graph's key before it changes anything, so a mistyped id doesn't create an empty graph. If the directory is absent, it refuses:
 
 ```
-ge sync: graph 5e0c… has nothing at https://… bucket graphs prefix main (graph-not-found): check the id (ge sync status on a device that syncs it shows it)
+ge sync: graph 5e0c… has nothing at https://… bucket graphs prefix main (graph-not-found): check the id (ge sync status on a device that syncs it shows it), or wait for a syncing device to repair a temporarily missing directory
 ```
 
-It refuses a missing key as Encryption says. Remote options are required for a new directory. `--merge` is required if `<dir>` already holds a graph (`merge-needed`), since a merge can't be undone.
+If the directory object is damaged or fails to open under the key, it refuses with `invalid-directory`, and it refuses a missing key with `key-not-here` as Encryption says. Remote options are required for a new directory. `--merge` is required if `<dir>` already holds a graph (`merge-needed`), since a merge can't be undone.
 
 **`status`** shows, at the top:
 
@@ -128,7 +127,7 @@ For each graph, it shows:
 - the clock offset;
 - its notices;
 - this device's log, such as `log: full, complete (412,118 changes, 27 MB)`, `log: full, backfilling (31% of 412,118)` or `log: changes in transit only` (see Local database);
-- its current key id, how many keys the engine can read with, whether a key is needed, and whether this device has been rotated out (see Encryption);
+- its key id and whether the key is needed (see Encryption);
 - its devices, and how far behind each is (below).
 
 With a `<dir>`, it shows only that graph, even if it isn't configured.
@@ -192,7 +191,7 @@ The app has one screen with the sync settings of a graph, on iOS and on the Mac.
 - **Status and notices:** what `ge sync status` shows for the graph. Notices can be dismissed, and a `deleted node kept` notice links to its node.
 - **Devices:** the devices, with their actions to retire, rejoin, pause and resume. On iOS there is also a field for this device's name (see Devices and the directory, and Retiring, pausing and rejoining).
 - **The full-log setting** (see Local database).
-- **Keys:** replacing the graph's key, and showing it after device authentication (see Encryption). [OPEN: rotation-confirmation]
+- **Keys:** showing the graph's key code after device authentication (see Encryption).
 - **Recovery** (synced graphs): rebuilding, restoring and merging. Each asks for confirmation and says what it does (see Rebuilding and recovery).
 
 The app's large-merge question and the question before a merge switches a device to the full log have the same text as in `ge`.

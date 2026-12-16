@@ -32,7 +32,7 @@
 
 - Check its facts first: read the code for claims about the code, primary documentation or SDK headers for claims about providers and platforms, and measure the owner's graph (read only) for claims about its data. For a subtle protocol rule, consider a small executable model. Claims about a design that isn't built yet are checked against the specification, the decision log and the drafts. Name anything you couldn't check.
 - Find the decisive premise of each question: the fact that would change the recommendation if it were false. State it in the question with its exact source (file and line, documentation page, measurement, or model and its output). If it is unchecked, say so and how the answer depends on it. For questions before the format freeze or before real data syncs, have a second agent, which didn't write the question, check that each cited source establishes its premise before the owner sees it.
-- Before asking, bring any explainer or draft that the question links to up to date with the specification, or link to the specification instead. For example, corrections to the rotation explainer are in encryption-v2 Part 10.
+- Before asking, bring any explainer or draft that the question links to up to date with the specification, or link to the specification instead.
 - Ask in the order of the specification's Open questions (check the suggested place of each New one first), with three to five related questions at a time and one decision per question. Aim for 150 to 250 words each:
   1. A plain title, and what changing the answer later would cost (a format version, a migration, or nothing).
   2. The question in a sentence or two that makes sense on its own. Say what a rule does instead of citing its code; a code may follow in parentheses.

@@ -10,7 +10,7 @@ The [specification](storage-sync-next.md) owns the rules. This tracker records e
 | Identity | [Copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [conditional retries](#retrying-a-conditional-write) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
-| Encryption | [Replacement cycles](#concurrent-rotations-and-restores), [lost evidence](#losing-evidence-of-rotation), [partial key delivery](#which-device-can-use-a-key), [interrupted uploads](#rotation-during-an-upload) |
+| Encryption *(superseded multi-key drafts)* | [Replacement cycles](#concurrent-rotations-and-restores), [lost evidence](#losing-evidence-of-rotation), [partial key delivery](#which-device-can-use-a-key), [interrupted uploads](#rotation-during-an-upload) |
 
 ## Snapshot recovery
 
@@ -126,7 +126,7 @@ The proof assumes the surviving evidence contains no independent record of the f
 
 ## Compaction with delayed writes
 
-**Counterexample at `b314815a`.** The [deletion rule](storage-sync-next/compaction-and-snapshots.md#deleting-segments) can lose the last two segments of an announced range even with acyclic key replacement. The missing condition is that comparisons made in different passes must all point in a consistent direction **on object names**. A name fixes the plaintext. It does not fix the [sealing key](storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects).
+**Counterexample at `b314815a` (earlier multi-key deletion rule; superseded by single-key v1).** Under the earlier multi-key [deletion rule](storage-sync-next/compaction-and-snapshots.md#deleting-segments), compaction could lose the last two segments of an announced range even with acyclic key replacement. The missing condition was that comparisons made in different passes must all point in a consistent direction **on object names**. A name fixes the plaintext, not the [sealing key](storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects). With a single fixed key per graph in version 1, the key-replacement clause is gone; the Lean proof `ranked_coverage` below still governs span and reduced-form ranking.
 
 [SegmentRank.tla](../verification/tla/SegmentRank.tla) starts with two names for an identical range and plaintext. Both are at the head, with no larger segment. All compactors can open every key. Key 3 replaces 2, which replaces 1. Keys 1 and 3 give name X. Key 2 gives name Y.
 
@@ -138,16 +138,16 @@ The proof assumes the surviving evidence contains no independent record of the f
 | Second compactor deletes X | absent | 2 | Its target still has the ETag it read |
 | First compactor deletes Y | absent | absent | Its target also still has the ETag it read |
 
-**Where the keys can come from.** The owner chose [one name key per chain](storage-sync-decisions.md#encryption). This setup assumes the proposed [restore procedure](storage-sync-next/encryption.md#keys-in-a-restore) and [replacement relation](storage-sync-next/encryption.md#key-records), excluding the pending key itself from its predecessors.
+**Where the keys can come from.** *(Historical: key rotation and multi-key restores were dropped from version 1 on 2026-12-16; see [Encryption decisions](storage-sync-decisions.md#encryption). The Lean proof below still applies to span and form ranking.)* This setup assumed the earlier proposed multi-key restore procedure and replacement relation, excluding the pending key itself from its predecessors.
 
 1. A writer starts [repairing a missing segment](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations) under key 1. Its PUT has not landed.
 2. A user confirms a restore without keys. Key 2 records 1 as lost and gives a new name Y to the same segment. The restorer cannot issue a supersession record under 1.
-3. A second restorer has key 1, an unrecorded item left by an interrupted rotation, and no key 2. Key 1 is still current for it. The extra item causes a new key 3. It inherits the name key of 1 and lists 2 as lost. This example assumes [restore step 4](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) uploads X because it cannot verify the [unreadable Y](storage-sync-next/encryption.md#objects-that-need-a-key).
-4. Both compactors subsequently have all three keys. The PUT from step 1 finishes after the first compactor opens X and Y. The writer need never start another request under 1. Objects already sealed with [replaced keys remain valid](storage-sync-next/encryption.md#rotating-the-key).
+3. A second restorer has key 1, an unrecorded item left by an interrupted rotation, and no key 2. Key 1 is still current for it. The extra item causes a new key 3. It inherits the name key of 1 and lists 2 as lost. This example assumes [restore step 4](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) uploads X because it cannot verify the unreadable Y.
+4. Both compactors subsequently have all three keys. The PUT from step 1 finishes after the first compactor opens X and Y. The writer need never start another request under 1. Objects already sealed with replaced keys remained valid under that draft.
 
 TLC starts at step 4. It assumes an upload can stay in flight that long. It checks neither provider timing nor the preceding restores and key delivery. The race requires only the three sealings and their replacement order once those assumptions hold.
 
-TLC found the loss both unconditionally and with ideal ETags on deletion targets. The overwritten object was the first compactor's **witness**. A simple candidate drops the key-only case, leaving duplicates until a larger span or more reduced form covers them. Another requires a larger immutable object name as well as a replacing key for this tie. In the two-name control this protects the higher name by construction (93 states across both orders). The general argument is below. See [the decision still needed](storage-sync-next/open-questions.md#stable-segment-rank).
+TLC found the loss both unconditionally and with ideal ETags on deletion targets. The overwritten object was the first compactor's **witness**. A simple candidate drops the key-only case, leaving duplicates until a larger span or more reduced form covers them. Another requires a larger immutable object name as well as a replacing key for this tie. In the two-name control this protects the higher name by construction (93 states across both orders). The general argument is below. (The key-only case was subsequently dropped with key rotation in [Encryption decisions](storage-sync-decisions.md#encryption).)
 
 **Proved in Lean.** [Compaction.lean](../verification/lean/Compaction.lean) fixes one writer, seq and minimum reduced form. For any finite interleaving of inserts and deletes, a deletion may rely on a previously observed segment even if a different pass already deleted it. Coverage persists if all such justifications fit a single strict order on eligible names. The proof includes reinsertion. It works independently for each seq, so different operations can use different witnesses.
 
@@ -216,7 +216,9 @@ The proof assumes a clock step for every observation, a truthful snapshot maximu
 
 ## Concurrent rotations and restores
 
-**Counterexamples at `acdae4d4`.** [KeyPlans.tla](../verification/tla/KeyPlans.tla) checks the [proposed replacement relation](storage-sync-next/encryption.md#key-records). Both restorers have the same current key and an unrecorded item from a previously interrupted setup. That item is enough for [each to start a new key](storage-sync-next/encryption.md#keys-in-a-restore). Both inherit the same name key. There is no disagreement over names, record loss or invalid record in this example.
+*(Superseded on 2026-12-16: version 1 uses a single fixed key per graph with no rotation or `keys/v1/`; see [Encryption decisions](storage-sync-decisions.md#encryption).)*
+
+**Counterexamples at `acdae4d4`.** [KeyPlans.tla](../verification/tla/KeyPlans.tla) checked the earlier proposed key-replacement relation. Both restorers have the same current key and an unrecorded item from a previously interrupted setup. That item was enough for each to start a new key. Both inherit the same name key. There is no disagreement over names, record loss or invalid record in this example.
 
 1. A makes a key and stores its item. B receives the item before A's record exists.
 2. B makes its key, listing A's unrecorded key in field 4 (older keys). B writes its record. Delay the supersession records and delivery of B's item to A.
@@ -234,32 +236,36 @@ TLC checked 409 states for two restores (`keys-both`), 313 for a rotation and a 
 
 **Proved in Lean.** [Keys.lean](../verification/lean/Keys.lean) orders plans by fresh key creation, including unrecorded keys, regardless of publication order. If every id in either field belongs to an earlier key, each transitive replacement goes strictly backwards, so no key replaces itself. A nonempty finite set of held keys has an unsuperseded member if all evidence against its members names a held replacement and is sound. This last premise excludes a device waiting for delivery of a newer key.
 
-The checks assume fresh ids, including no collision with an id seen in junk. They abstract key material and authentication and omit the cross-chain [name-key check](storage-sync-next/open-questions.md#name-key-check). The model ends with delivery and publication, before testing any subsequent key loss or how publication resumes after loss of a committed record. Acyclic replacement alone [doesn't make a key-based compaction order stable](#compaction-with-delayed-writes).
+The checks assume fresh ids, including no collision with an id seen in junk. They abstract key material and authentication and omit the cross-chain name-key check. The model ends with delivery and publication, before testing any subsequent key loss or how publication resumes after loss of a committed record. Acyclic replacement alone [doesn't make a key-based compaction order stable](#compaction-with-delayed-writes).
 
 ## Losing evidence of rotation
 
-**Counterexamples at `54346add`.** The owner [decided that a rotated-out device stops uploading](storage-sync-decisions.md#encryption). [KeyRollback.tla](../verification/tla/KeyRollback.tla) tests a consequence for new writes. After observing that K2 replaced K1, a device must not start another upload under K1 just because the evidence disappeared. This says nothing about other devices that haven't learned of the rotation yet, or a request already in flight.
+*(Superseded on 2026-12-16: version 1 uses a single fixed key per graph with no rotation or `keys/v1/`; see [Encryption decisions](storage-sync-decisions.md#encryption).)*
+
+**Counterexamples at `54346add`.** [KeyRollback.tla](../verification/tla/KeyRollback.tla) tested the earlier rotated-out rule: after observing that K2 replaced K1, a device must not start another upload under K1 just because the evidence disappeared. This says nothing about other devices that haven't learned of the rotation yet, or a request already in flight.
 
 1. The phone last wrote with K1. A Mac publishes K2's record and then K1's supersession record pointing to K2.
 2. The phone opens the supersession record. It sees K2 listed but doesn't yet have its Keychain item. The phone is rotated out.
-3. The supersession record disappears. Alternatively K2's record disappears, making the surviving supersession record [ineffective](storage-sync-next/encryption.md#supersession-records).
+3. The supersession record disappears. Alternatively K2's record disappears, making the surviving supersession record ineffective.
 4. On the next key check K1 is still held and the last-written id still says K1. Deriving permission afresh from those inputs can authorize a new write with K1 (`rollback-notice`, `rollback-record`).
 
 Stopping on every unrecorded item misses step 4 when K2 hasn't arrived (`rollback-items`). It can also block forever on the orphan item of a setup that never committed (`rollback-orphan`). Remembering the observation only in memory fails across a restart (`rollback-volatile`). A [notice](storage-sync-next/local-database.md#sync-state) can age out of the latest 50.
 
 **Candidate only.** Preserve authenticated replacement evidence across key checks and restarts. Here the obligation is a single K2 id. Require K2 to be held, or an available successor that explicitly replaces K2, before allowing a new write. This preserves the stop across loss of the supersession record, even over restart, then allows progress when K2 arrives (`rollback-restart`). It ignores unrelated orphan items (`rollback-ignore`). With K2's record gone and no replacement, only safety was checked (`rollback-missing`). An intact rotation permits progress even with the original last-written rule (`rollback-intact`).
 
-**Resuming after restore.** Suppose the phone actually wrote with K2 before its record was lost. Another device restores using K3 and lists the unrecorded K2 among the keys it replaces. K2 is readable via K3 but [held](storage-sync-next/encryption.md#finding-the-keys) still requires K2's own record. The last-written guard alone can therefore block forever (`rollback-last`), whereas the explicit link lets the candidate resume (`rollback-resume`).
+**Resuming after restore.** Suppose the phone actually wrote with K2 before its record was lost. Another device restores using K3 and lists the unrecorded K2 among the keys it replaces. K2 is readable via K3 but being held still required K2's own record. The last-written guard alone can therefore block forever (`rollback-last`), whereas the explicit link lets the candidate resume (`rollback-resume`).
 
-If the restorer has neither K2's item nor its listed record, the [proposed procedure](storage-sync-next/encryption.md#starting-to-use-a-key) needn't list K2 in K3. The candidate stays blocked even after K3 arrives (`rollback-unlinked`). [KeyRecovery.lean](../verification/lean/KeyRecovery.lean) shows why publication order alone can't resolve this. A restorer with K1 and an orphan can prepare K3 before K2 exists, or after K2's record disappears. Delay K3's publication and delivery until after the loss in both runs. The same K1 is still current for that restorer. The device that wrote with K2 can see the same published records, write and loss events in the same order. No deterministic test on those observations can reject the earlier plan while accepting the later one.
+If the restorer has neither K2's item nor its listed record, the earlier procedure needn't list K2 in K3. The candidate stays blocked even after K3 arrives (`rollback-unlinked`). [KeyRecovery.lean](../verification/lean/KeyRecovery.lean) shows why publication order alone can't resolve this. A restorer with K1 and an orphan can prepare K3 before K2 exists, or after K2's record disappears. Delay K3's publication and delivery until after the loss in both runs. The same K1 is still current for that restorer. The device that wrote with K2 can see the same published records, write and loss events in the same order. No deterministic test on those observations can reject the earlier plan while accepting the later one.
 
 **Can a surviving object help?** The [envelope](storage-sync-next/encryption.md#envelope) exposes a key id. A [restore](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) can see K2's id in a segment it fetches to compare overlapping operations, even without K2's record. If the restorer includes such ids as lost at preparation, Lean checks that this distinguishes the two plans when the object survives. But the header of an object the restorer cannot open is unauthenticated to it. A credential holder can plant junk. And if the object also vanished and no other hint survives, Lean checks that even this extra source leaves the two plans indistinguishable. Neither example delivers the K3 item to the observer before publication.
 
-**Scope.** One rotation, one observer, one possible restart, and at most one loss and one restore. The model separates record publication, supersession and item delivery. Publication of the first record has already happened except in the orphan test. A pending write is always available, all other gates permit it, and a fresh view is used for every attempt. Weak fairness suffices because only finitely many state changes are possible. The candidate does not cover multiple concurrent replacements, rollback of local storage or evidence outside the modeled events. The choices of [what to remember](storage-sync-next/open-questions.md#newest-key-record-gone) and [when to resume](storage-sync-next/open-questions.md#resume-after-key-loss) remain open.
+**Scope.** One rotation, one observer, one possible restart, and at most one loss and one restore. The model separates record publication, supersession and item delivery. Publication of the first record has already happened except in the orphan test. A pending write is always available, all other gates permit it, and a fresh view is used for every attempt. Weak fairness suffices because only finitely many state changes are possible. The candidate does not cover multiple concurrent replacements, rollback of local storage or evidence outside the modeled events.
 
 ## Which device can use a key?
 
-[KeyVisibility.tla](../verification/tla/KeyVisibility.tla) separates the choice of a current key from the ability to read older objects. Item deliveries in these tests are independent inputs. Actual iCloud Keychain delivery order hasn't been established (see [the assumption about K2 before K1](storage-sync-next/open-questions.md#supersession-from-readable-keys)). A phone holds only O. A Mac restores without any key, creating N. O's record is listed, so N lists O as lost. This conveys O's id alone. Nothing supersedes O for the phone until it can authenticate the replacement.
+*(Superseded on 2026-12-16: version 1 uses a single fixed key per graph with no rotation or `keys/v1/`; see [Encryption decisions](storage-sync-decisions.md#encryption).)*
+
+[KeyVisibility.tla](../verification/tla/KeyVisibility.tla) separated the choice of a current key from the ability to read older objects. Item deliveries in these tests are independent inputs. Actual iCloud Keychain delivery order hasn't been established (`Security/SecItem.h`, lines 219–256 on `kSecAttrSynchronizable`, gives no ordering rule). A phone holds only O. A Mac restores without any key, creating N. O's record is listed, so N lists O as lost. This conveys O's id alone. Nothing supersedes O for the phone until it can authenticate the replacement.
 
 | Delivered items | Current keys after both devices refresh | Access |
 |---|---|---|
@@ -267,13 +273,15 @@ If the restorer has neither K2's item nor its listed record, the [proposed proce
 | N to the phone only | Both N | The Mac still lacks O (`visible-new`). |
 | Both directions | Both N | Both can read both keys' objects (`visible-all`). |
 
-If O's record was absent when N was made, N may not mention O at all. Let O's record return, with the larger id. Even after both deliveries, [both keys can be eligible](storage-sync-next/open-questions.md#unrelated-current-keys) and O then wins (`visible-absent`). These cases assume each available record opens with its key and omit other keys, additional losses, scheduling of object downloads and any extra protection for a device that previously observed supersession.
+If O's record was absent when N was made, N may not mention O at all. Let O's record return, with the larger id. Even after both deliveries, both keys could be eligible and O then wins (`visible-absent`). These cases assume each available record opens with its key and omit other keys, additional losses, scheduling of object downloads and any extra protection for a device that previously observed supersession.
 
 **Supersession records.** Separately, let the Mac receive K2's item before K1's and read K1 through K2's record. The phone has only K1, and missed the now-deleted K1-to-K2 notice. Rotate from K2 to K3. Writing a notice only from held keys leaves the phone able to write with K1 (`visible-held`). Writing from all readable older keys stops it once it reads the K1-to-K3 notice (`visible-readable`). This checks a completed publication with no further loss. It can't keep the notice available or help a device that never checks again.
 
 ## Rotation during an upload
 
-**Progress check at `cbb13973`.** [UploadCut.tla](../verification/tla/UploadCut.tla) tests the same-key requirement in [Upload](storage-sync-next/discovery-and-upload.md#upload) against the [proposed current-key rule](storage-sync-next/encryption.md#rotating-the-key). The owner [decided](storage-sync-decisions.md#encryption) against re-encrypting old segments after a rotation. How to retry **unannounced** segments is a [separate question](storage-sync-next/open-questions.md#status-key-during-rotation). The same name [can hold a fresh envelope around the same plaintext](storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects).
+*(Superseded on 2026-12-16: version 1 uses a single fixed key per graph with no rotation or `keys/v1/`; see [Encryption decisions](storage-sync-decisions.md#encryption).)*
+
+**Progress check at `cbb13973`.** [UploadCut.tla](../verification/tla/UploadCut.tla) tested the earlier same-key requirement in [Upload](storage-sync-next/discovery-and-upload.md#upload) against the earlier rotation rule. The same name [can hold a fresh envelope around the same plaintext](storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects).
 
 1. The phone uploads the first of two segments under K1. It hasn't written its status.
 2. It learns of the Mac's rotation. It stops writing until K2 arrives.
@@ -281,7 +289,7 @@ If O's record was absent when N was made, N may not mention O at all. Let O's re
 
 **Across a restart.** Suppose the phone crashes after step 1 and learns of the rotation before [checking its own segments](storage-sync-next/copies-and-device-identity.md#the-own-remote-check). K2 arrives. The first segment matches the log and the phone should announce it before continuing. Keeping the segment as is and requiring the same key for the status blocks (`upload-restart`). Pinning the status to K1 starts a new write with a replaced key (`upload-pin`).
 
-**Access check.** Does the key for the status, with its record, suffice to open each segment newly announced by that write? This is a candidate goal. An ordinary rotation to K2 includes K1. In contrast, two [concurrent rotations](storage-sync-next/encryption.md#rotating-the-key) can both replace K0 and neither list the other. The writer can start with K1, then receive K2 with the larger id. A reader with just K2 can open the new status but may have to [wait for K1](storage-sync-next/encryption.md#objects-that-need-a-key).
+**Access check.** Does the key for the status, with its record, suffice to open each segment newly announced by that write? This is a candidate goal. An ordinary rotation to K2 includes K1. In contrast, two concurrent rotations can both replace K0 and neither list the other. The writer can start with K1, then receive K2 with the larger id. A reader with just K2 can open the new status but may have to wait for K1.
 
 | Pending segments before writing the status with the current key | Result |
 |---|---|
@@ -333,8 +341,8 @@ Both checks assume known operations, stable meanings within each comparison and 
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Check whether overlapping or waiting rows block backfill or restoration, including chunked rows. |
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
-| 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. Check key availability independently of physical coverage. |
-| 4 | Recovery preserves access to encrypted history | Check competing first keys and the validity of records spanning different name keys. |
+| 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. |
+| 4 | First sync prevents split keys | Model the `first_sync_pending` gate across crashes before creating `devices/v1/directory`, lost responses, loser restarts, and a pre-existing non-empty prefix. |
 | 5 | Pending uploads eventually progress | Check recovery when the status is absent and whether later edits can keep extending an active cut. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 

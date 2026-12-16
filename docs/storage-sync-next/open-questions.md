@@ -4,20 +4,7 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 ## Before the format is frozen
 
-A wrong answer here needs a new format version. Some of these need only a yes, and some are sync rules that go with a format question, such as what a rotated-out device does, which goes with rotation.
-
-### rotation-confirmation
-
-- **Question:** Should key records that list older keys, supersession records, rotation that only goes forward, and one iCloud Keychain item per key be part of version 1 as described? If two rotations leave two eligible keys, every device that gets both takes the larger key id. The owner asked to understand rotation better before the format is frozen.
-- **The text assumes:** yes, all of it.
-- **Details:** [encryption, Keys in the bucket](../storage-sync-drafts/encryption-v2.md#keys-in-the-bucket-new-section-after-encryption), [rotation explainer](../storage-sync-drafts/encryption-rotation-explainer.md#how-replacing-a-graphs-key-works) (with the corrections in encryption-v2, Part 10)
-
-### name-key-check
-
-- **New:** Suggest 1, with rotation, since readers must agree on which key records are valid
-- **Question:** What should a reader check about name keys when a key record lists older keys with different name keys? This happens if a lost key is found after a restore under a new key, or if two restores each start a name key. The next rotation then makes a record that the current check calls junk, and no device can use its key.
-- **The text assumes:** the check as drafted, with this problem stated. There is no recommendation.
-- **Details:** [encryption, Key records](../storage-sync-drafts/encryption-v2.md#keys-in-the-bucket-new-section-after-encryption) and [Part 9, item 3](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
+A wrong answer here needs a new format version. Some of these need only a yes.
 
 ### undecodable-operations
 
@@ -76,28 +63,6 @@ A wrong answer here needs a new format version. Some of these need only a yes, a
 - **Question:** When a later program needs a new object format, for example `ops/v2/` for a larger item cap, where does it announce the operations that only that format can hold? The rule that every seq through an announced head is in some segment under `ops/v1/<D>/` is permanent. A device whose operation 100 fits only in `ops/v2/` breaks it if it raises its status's head to 100, and version-1 readers then report changes missing from the remote instead of an upgrade.
 - **The text assumes:** nothing. One option is that a status's head counts only `ops/v1/`, and a later format announces its operations in a field or object that version-1 readers ignore; the status format would then need to allow that field now. Another is that a version-1 reader that finds a newer format directory reports a gap as an upgrade, not as a loss.
 - **Details:** this specification, Object storage: Segments and Compaction and snapshots: History is complete; raised by an Astra review, not checked against the drafts.
-
-### concurrent-restore-key-cycle
-
-- **New:** Suggest 1, with `rotation-confirmation`
-- **Question:** Should every maker of a new key fix both its older and lost keys before exposing its new key to any other device, then preserve both lists for retry?
-- **The text assumes:** The current-key rule relies on there being no cycle. Reading the lists at publication can include the pending item itself, or two restores can list each other as older. Fixing only the older keys still allows a cycle. B receives A's new item and lists A as older. B publishes first. A cannot open B's record and lists B as lost. Even after all items arrive, neither key is current. Reconstructing the lists after a crash has the same problem. Fixing them only for restores still allows a rotation and a restore to replace each other.
-- **Recommendation:** Fix both lists and retain the sealed record with the pending id. This needs durable local storage and can miss a concurrent key. Breaking cycles at read time instead needs a common rule for supersession and transitive replacement. Even without cycles, [key-based deletion](#stable-segment-rank) has a separate problem.
-- **Details:** [Interleavings and proof](../storage-sync-verification.md#concurrent-rotations-and-restores), [starting a key](encryption.md#starting-to-use-a-key), [key records](encryption.md#key-records). Astra review, round 1, finding 7, independently checked in round 3.
-
-### concurrent-first-keys
-
-- **New:** Suggest 1, with `add-existing-graph`
-- **Question:** Two databases with the same graph id (copies of a local graph) that both switch to synced into one empty prefix both see no key records, and both write a first key. Each conditional create succeeds, since key ids differ, so the graph has two chains with different name keys. Should the first key be elected at one fixed name with a conditional create, so that the loser adopts the winner's key or stops before uploading?
-- **The text assumes:** that an engine must not write a second first key if records exist, which a race doesn't catch.
-- **Details:** Astra review, round 1, finding 23. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
-
-### first-name-key-recovery
-
-- **New:** Suggest 2 (no format version change needed; field 3 already carries any 32-byte name key and field 4 lists unrecorded keys)
-- **Question:** When a restore starts a new key because records were lost, but the graph never rotated and the restorer holds its first key, should it derive the first key's name key again and find the old blobs, instead of counting them as held by no device? The first name key is derived from the first key and the graph id, so it can be recovered without its record. A key item doesn't say whether it is the first key, so the restore would derive a name key from each held key and try each.
-- **The text assumes:** that blobs under the old names are not found again.
-- **Details:** Astra review, round 1, finding 19. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### snapshot-shape-classification
 
@@ -187,8 +152,8 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### add-existing-graph
 
 - **Question:** What does `ge sync add` do when the remote already holds a graph with this id? In particular, what can the original do if its copy synced first, since neither adding nor merging works then?
-- **The text assumes:** nothing
-- **Details:** [operation log question 10](../storage-sync-drafts/oplog-v2.md#10-switching-to-synced-when-the-remote-already-holds-a-graph-of-that-id)
+- **The text assumes:** `ge sync add` sets `sync_state.first_sync_pending`, checks that `<prefix>/<graph id hex>/` is empty before creating `devices/v1/directory` with `If-None-Match: *`, and stops durably with `graph-already-exists` if anything else is already there (including a winning copy's directory under another key or device id). What the user or losing copy can do next is missing.
+- **Details:** [operation log question 10](../storage-sync-drafts/oplog-v2.md#10-switching-to-synced-when-the-remote-already-holds-a-graph-of-that-id), [Encryption: Keys when a graph is first synced, joined or merged](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged)
 
 ### full-log-off-deletes
 
@@ -207,13 +172,13 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** It is in group 4 as half of operation log question 7; suggest 2
 - **Question:** Does `ge sync restore <new dir> --from <export>` make a local graph? If so, how does it handle gaps, operations ahead of the clock or waiting for an upgrade, and devices that are alive and had announced more than the export holds? A local graph has no engine to retry deferred changes. Syncing it can leave out operations and publish heads that are too low, so this failed the conditions for an agent choice.
-- **The text assumes:** It makes a local graph with a new device id, replays the export, and can be synced with `ge sync add`. The rules for the cases above are missing.
+- **The text assumes:** It makes a local graph with a new device id, replays the export, and can be synced with `ge sync add` (reusing a single existing valid Keychain item for that graph id if one is present, or refusing with `ambiguous-graph-key` if several exist). The rules for the cases above are missing.
 - **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md#7-graphs-without-a-remote-rebuilding-and-restoring-a-local-graph)
 
 ### merge-leaves-old-remote
 
 - **New:** Operation log question 9, listed in group 4; suggest 2
-- **Question:** Before a synced source merges, does it upload its pending changes to its old remote, retire there, or do neither? The recommendation retires its id there and keeps using the id in the target. That breaks the decided rule that a device that has read its own status as retired never writes a live status under that id again. Doing nothing leaves its unannounced changes out of the old graph, so this failed the conditions for an agent choice.
+- **Question:** Before a synced source merges, does it upload its pending changes to its old remote, retire there, or do neither? The recommendation retires its id there and keeps using the id in the target. That breaks the decided rule that a device that has read its own status as retired never writes a live status under that id again. Doing nothing leaves its unannounced changes out of the old graph, so this failed the conditions for an agent choice. When merging into a new graph after total key loss, the source lacks the old graph's key and cannot upload to or retire in its old remote at all.
 - **The text assumes:** nothing
 - **Details:** [operation log question 9](../storage-sync-drafts/oplog-v2.md#9-what-a-merge-does-to-the-remote-the-graph-leaves)
 
@@ -350,54 +315,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** nothing
 - **Details:** [decision log, newer-format segments](../storage-sync-decisions.md#devices-and-discovery-batch-5) and [unknown operations](../storage-sync-decisions.md#blobs-and-evolution-batch-6) and [groups, invalid operations and unknown data](../storage-sync-drafts/groups-v2.md#invalid-operations-and-unknown-data-amendments)
 
-### restore-under-new-key
-
-- **Question:** When every copy of a graph's keys is lost and a restore starts a new key, should it keep the objects sealed with the lost keys, delete them, or require an empty remote?
-- **The text assumes:** it keeps them, readers pass over them, and compaction leaves the blocks they overlap unmerged.
-- **Details:** [encryption question 3](../storage-sync-drafts/encryption-v2.md#3-a-restore-under-a-new-key-the-objects-sealed-with-the-lost-keys-new)
-
-### supersession-from-readable-keys
-
-- **New:** Suggest 2, alongside `rotation-confirmation`. The writer changes which records it publishes. Readers already understand them.
-- **Question:** Should a new key's supersession records be written from every older key the engine can read with, or only from held keys?
-- **The text assumes:** Only held keys. Suppose a Mac has received K2 before K1 through Keychain, so it can read K1 through K2's record but does not hold K1. A phone has only K1 and missed K1's now-deleted supersession record. If the Mac rotates to K3 and only publishes a notice from K2, the phone can keep writing with K1.
-- **Recommendation:** Publish from every readable key listed as older. One extra small write from K1 lets the phone learn of K3 even before another item reaches it. A phone that never checks again or loses this notice too can still miss the rotation.
-- **Premise:** Delivery in this order is unverified. The macOS 27 SDK's `Security/SecItem.h`, lines 219–256 on `kSecAttrSynchronizable`, gives no ordering rule. If a device that holds K2 always holds K1 here, the two policies send the same notices.
-- **Details:** [The two publication rules](../storage-sync-verification.md#which-device-can-use-a-key), [supersession records](encryption.md#supersession-records), [starting a key](encryption.md#starting-to-use-a-key). Neon review, round 1, finding 21.3, independently checked by Astra in round 3.
-
-### newest-key-record-gone
-
-- **Question:** What evidence of a replacement should survive locally when a key record or supersession record disappears?
-- **The text assumes:** The engine remembers only the id of the key it last wrote with and stops if that record disappears. A phone can learn that K2 replaced K1 while its last write was still with K1. If the supersession record disappears before K2 arrives, the engine can select K1 again at its next key check, with or without a restart. That conflicts with the decision that a rotated-out device stops uploading. Stopping on every unrecorded item misses the same case and can block forever on an abandoned setup.
-- **Recommendation:** Keep authenticated evidence of replacement across restarts, even before the first write using the new key. This needs durable state, including a rule for several concurrent replacements. It can't tell a device about a rotation it never observed.
-- **Details:** [Checked executions and scope](../storage-sync-verification.md#losing-evidence-of-rotation), [finding the keys](encryption.md#finding-the-keys), [rotated-out devices](../storage-sync-decisions.md#encryption).
-
-### resume-after-key-loss
-
-- **New:** Suggest 2
-- **Question:** When an engine stops because K2's record is missing, what evidence permits it to resume automatically with a new key?
-- **The text assumes:** No rule yet. The proposed last-written check alone can leave a phone blocked even when a Mac restores with K3 and K3 explicitly replaces K2. The phone may now read with K2 but still lacks K2's record.
-- **Recommendation:** Resume on a verified replacement of the missing key. Otherwise keep uploads stopped pending explicit recovery. A legitimate restore can miss K2 if the Mac never received its item and its record was gone. Publication order alone cannot distinguish that restore from an earlier plan delayed until after the loss.
-- **Alternative:** Also list ids from surviving object headers when preparing K3. This can link more restores, but the Mac cannot authenticate a header without its key, and sometimes no hint survives.
-- **Details:** [Blocking trace and indistinguishable plans](../storage-sync-verification.md#losing-evidence-of-rotation), [key records](encryption.md#key-records), [keys in a restore](encryption.md#keys-in-a-restore), [envelope](encryption.md#envelope).
-
-### unrelated-current-keys
-
-- **New:** Suggest 2 for a rule using the existing records
-- **Question:** Should the engine keep choosing the larger id when two eligible keys start different chains and neither replaces the other?
-- **The text assumes:** Yes. A Mac restoring without keys lists every remaining key record as lost. If the old record O was already missing, that procedure omits O from the new record N. When O returns from a backup, even after both devices receive both items, O wins if its id sorts higher. That can resume writes with a key the restore was meant to leave behind.
-- **Alternatives:** Refusing to seal until explicit recovery avoids choosing by chance but could stop both devices. A surviving object header can suggest O's id at restore, with the [limitations above](#resume-after-key-loss). Distinguishing a first key from a restore with no predecessors by a new field would need a decision before the format freeze.
-- **Details:** [One-way delivery and a returning record](../storage-sync-verification.md#which-device-can-use-a-key), [current key](encryption.md#finding-the-keys), [competing first keys](#concurrent-first-keys).
-
-### status-key-during-rotation
-
-- **New:** Suggest 2. A writer can get stuck with unannounced changes after a restart, even when the key and network are back. Retrying an unannounced upload needs no change to the envelope.
-- **Question:** If the current key changes during a cut, which already uploaded but unannounced segments should the engine upload again before writing its status?
-- **The text assumes:** No retry rule yet for a mid-cut key change. Suppose a phone uploads under K1, crashes before announcing, then receives K2. The engine should announce the matching segment before continuing. Requiring the same key for both writes without retrying can leave it stuck.
-- **Recommendation:** Keep matching uploads and use the current key for the status. An ordinary rotation to K2 includes K1. Two concurrent rotations from K0 can leave neither key able to open the other's segments. A reader that has only K2 may then [wait for K1](encryption.md#objects-that-need-a-key).
-- **Alternatives:** Retry every mismatch, or check which segments K2 and its record can open and retry only the rest. Both can spare that wait for newly announced segments. This helps the reader advance only if it can already get through the earlier prefix, for example when it has applied it. A gap at an earlier K1 segment still blocks it. How often the extra PUTs help is unmeasured. A benefit limited to this cut seems insufficient to justify either the extra uploads or the additional key checks.
-- **Details:** [Checks and limits](../storage-sync-verification.md#rotation-during-an-upload), [retrying the same name](object-storage.md#content-named-objects-and-bookkeeping-objects), [checking a partial upload](copies-and-device-identity.md#the-own-remote-check), [the proposed current-key rule](encryption.md#rotating-the-key).
-
 ### missing-own-status
 
 - **New:** Suggest 2. Publishing a head across missing history can block later edits.
@@ -408,18 +325,10 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### compaction-design-base
 
 - **New:** Suggest 2, before any engine merges or deletes segments; it needs only a yes
-- **Question:** Are the main choices of the compaction design right? They are: build blocks only from segments opened in the same pass; delete a segment only when segments that outrank it hold all its operations in forms at least as reduced; require every input's key; build snapshots from a log in a scratch database. The decision log says they are carried into the draft "but not decided", and they are not a numbered question. A wrong deletion rule could lose history.
-- **The text assumes:** all of them. (The fan-in, and how and by whom snapshots are built, are separate choices. The 4 MiB cap and the replaced-key case have their own questions.)
+- **Question:** Are the main choices of the compaction design right? They are: build blocks only from segments opened in the same pass; delete a segment only when segments that outrank it hold all its operations in forms at least as reduced; build snapshots from a log in a scratch database. The decision log says they are carried into the draft "but not decided", and they are not a numbered question. A wrong deletion rule could lose history.
+- **The text assumes:** all of them. (The fan-in, and how and by whom snapshots are built, are separate choices. The 4 MiB cap has its own question.)
 - **Checked:** the [compaction model](../storage-sync-drafts/compaction-model/model.py) ([output](../storage-sync-drafts/compaction-model/output.txt)) found two ways the draft's deletion rule lost history, both raised first by an Astra review. Three segments of one range, trimmed at different operations, each outranked the others when "strictly more reduced at some operation" was enough, so one pass deleted all three; and a segment above the head, from an interrupted upload of history, justified deleting the only segment readers fetch. The text requires a same-range witness to be at least as reduced everywhere, and every witness to end at or below the head. With both, the model found no loss in exhaustive checks of one range and in random runs with trimmers, stale passes, crashes and mixed fan-ins. It doesn't model keys, diverged copies or the trimming conditions. A head below the end of a surviving merged segment, which a restore that writes a lost status or a copied-back old status can leave, still strands readers under any rule (`restored-head-inside-segment`).
 - **Details:** [compaction, Part 1](../storage-sync-drafts/compaction-v2.md#part-1-specification-text) and [Part 4](../storage-sync-drafts/compaction-v2.md#part-4-failure-and-concurrency-for-what-is-new)
-
-### stable-segment-rank
-
-- **New:** Suggest 2, before any compactor can delete segments
-- **Question:** When two names hold the same range and forms, should a compactor ever delete one solely because the other uses a replacing key?
-- **The text assumes:** Yes. A [five-step counterexample](../storage-sync-verification.md#compaction-with-delayed-writes) loses both segments, even if key replacement has no cycles and each delete checks its target's ETag. A delayed upload changes the key on the object that justified the first deletion. Keys 1 and 3 share a name key, key 2 with a different name key sits between them in replacement order, and a late write uses key 1.
-- **Recommendation:** Drop that reason for deletion. This leaves duplicate objects from some restores until a larger segment or a more reduced form covers them. Requiring the replacement to also have a larger object name would safely remove some duplicates but adds a comparison. Either restriction can be relaxed later without changing the format if another safe rule is found.
-- **Details:** [Deleting segments](compaction-and-snapshots.md#deleting-segments), [allowed overwrites](object-storage.md#content-named-objects-and-bookkeeping-objects), [keys in a restore](encryption.md#keys-in-a-restore), [model assumptions and proof](../storage-sync-verification.md#compaction-with-delayed-writes).
 
 ### restored-head-inside-segment
 
@@ -434,13 +343,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** What should the required fields of a status written by a restore or a union contain when the writer lacks the values? This covers the version vector, the name, the program text, and the time and device of the retirement. The vector matters for a live status, because it feeds the conditions for trimming and collection. A union writes retired statuses for ids it may know nothing about, such as a local copy's original.
 - **The text assumes:** names and retirements from the writer's `device` table, and the decided program text for a restore. It leaves the version vector unspecified, and for unknown devices the name, the retirement fields and a union's program text.
 - **Details:** [devices, section 2](../storage-sync-drafts/devices.md#2-the-status-object-new-subsection-under-object-storage), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
-
-### restore-while-rotated-out
-
-- **New:** Suggest 2, together with restore-under-new-key
-- **Question:** Which key should a restore use when every key item of this device has a listed record, but it has no current key? The usual case is a rotated-out device: its keys are replaced, and the new one has not arrived. Should the restore wait, refuse, or start a new key?
-- **The text assumes:** nothing. The draft's three cases don't cover this one.
-- **Details:** [encryption, Restoring a remote](../storage-sync-drafts/encryption-v2.md#restoring-a-remote-encryption-paragraphs-replaces-the-encryption-amendments-to-re-seeding-a-lost-remote)
 
 ### divergence-over-lost-range
 
@@ -544,13 +446,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** How does a reader know that a version's time is unknown because it was imported? The import flag is on the operation, but the rows of versions, in the tables and in snapshots, don't have it. Review question 18 wants to show "imported" instead of a time.
 - **The text assumes:** The time is unknown, and nothing records that.
 - **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
-
-### lost-key-restore-statuses
-
-- **New:** Suggest 2, with `restore-under-new-key`
-- **Question:** A restore under a new key can't read the statuses and the directory, which are sealed with the lost key. It can't tell whether a device was retired, or how far its head stood. Leaving them gives new devices no readable head; rewriting them may undo a retirement or lower a head. What does such a restore write for other devices?
-- **The text assumes:** that a restore writes the statuses that are lost or behind what it knows, and keeps the retirements it knows of. Nothing says what it writes for a device whose status it can't open.
-- **Details:** Astra review, round 1, finding 5. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### system-label-typed-by-name
 

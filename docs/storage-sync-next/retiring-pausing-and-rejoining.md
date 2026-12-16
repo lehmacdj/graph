@@ -9,7 +9,7 @@ A device that is neither syncing nor retired holds back trimming, and later blob
 The user picks a device on the sync page of any device, or runs `ge sync retire <dir> <device>` on a Mac. The client records the request in the `device` table (`retire_requested_ms`) and posts the change notification. The engine carries the request out:
 
 1. It fetches the target's status and its ETag. If there is no status, the request fails with `device-has-no-status`: the target never announced anything, and is in no device list. If the status is already retired, the request is done.
-2. It writes the status back with only element 7 changed, to `[now, own device]`, with `If-Match` on that ETag and sealed with its own current key. A 412 means that the target, or someone else, has written the status meanwhile, and the engine starts again from step 1. So the retired status carries the last head the target announced.
+2. It writes the status back with only element 7 changed, to `[now, own device]`, with `If-Match` on that ETag and sealed with the graph's key. A 412 means that the target, or someone else, has written the status meanwhile, and the engine starts again from step 1. So the retired status carries the last head the target announced.
 3. It records the result in the `device` row (retired, or a readable error with its code) and posts the notification. The client waits for the result, as it waits for a blob, and reports it.
 
 The directory is also written when a device is retired. What it records then, and whether that write comes before or after the status, is not specified. [OPEN: directory-retirements]
@@ -63,6 +63,6 @@ A database that takes a new identity leaves its old id's status alone, since ano
 
 ## Pausing
 
-`ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again. The device keeps its id, its place in the graph and its keys. Its head stays where it is. Its changes wait in its database, and any segments it has not announced stay invisible. Other devices go on compacting its segments. When it resumes, it catches up like any device that was away.
+`ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again. The device keeps its id, its place in the graph and its key. Its head stays where it is. Its changes wait in its database, and any segments it has not announced stay invisible. Other devices go on compacting its segments. When it resumes, it catches up like any device that was away.
 
 A paused engine neither uploads, downloads, compacts nor builds snapshots. `ge sync status` and the sync page show "paused since <date>". The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while. How pausing relates to the pause that a recovery uses is under Rebuilding and recovery. [OPEN: recovery-pause-flag]

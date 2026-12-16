@@ -14,7 +14,7 @@ The rules for building blocks and deleting segments are the main choices of the 
 
 **Blocks.** For each level `k ≥ 1`, a device's seqs are divided into blocks of `16^k` seqs: 16, 256, 4,096 and so on. Block `j` of level `k` (`j ≥ 0`) holds seqs `j·16^k + 1` through `(j + 1)·16^k`. [AGENT CHOICE: compaction-fan-in]
 
-- The **merged segment** of a block is the segment of that device whose range is the block's. It holds the block's operations in seq order. It is sealed with the compactor's current key, and named as every segment is.
+- The **merged segment** of a block is the segment of that device whose range is the block's. It holds the block's operations in seq order. It is sealed with the graph's key, and named as every segment is.
 - The **span** of a segment is `seq end − seq start + 1`.
 - Compactors with different fan-ins can work beside each other, because the rule for deleting goes by spans and forms, not by levels.
 
@@ -27,18 +27,13 @@ A compactor may write the merged segment of a level-`k` block of device `D` only
 3. **Opened.** In this pass, it has fetched and opened each of them, and each passed the checks that a reader makes before it applies a segment (see Object storage: Segments).
 4. **The same operations.** Wherever two of them hold the same seq, they hold the same operation (see Operations). Inline content is left out of the comparison only when it agrees with its action's hash and size. If they hold different operations, two databases wrote under one device id. The compactor then writes nothing for the block, deletes none of those segments, and adds a `copy diverged` notice that names the device and the seq.
 5. **Small enough.** The merged segment's plaintext, framing included, is at most 4 MiB. [OPEN: segment-cap] A block that would be larger is never merged, and neither is any block that contains it. A compactor may skip a block before fetching only when the plaintext sizes implied by the listed envelope sizes already exceed the limit.
-6. **Something new.** The merged segment differs from every input. Either it holds more operations than each input, or it holds some operation in a strictly more reduced form than an input of the block's own range does. A change of key alone is never a reason to write a block again.
+6. **Something new.** The merged segment differs from every input. Either it holds more operations than each input, or it holds some operation in a strictly more reduced form than an input of the block's own range does.
 
 A compactor may build a block of any level straight from smaller segments, without building the levels between.
 
 For each seq, the merged segment holds the most reduced form of the inputs that hold it, action by action, which may be none of them. A compactor that keeps the full log includes its own `op` row in that form. Apart from that, operations are copied byte for byte. Building from the local log would save no fetches, because deleting an input requires it to have been opened.
 
-**Keys.** A compactor needs the key of every input, and finds it as any reader does (see Encryption). [OPEN: compaction-design-base]
-
-- If it lacks the key of an input, it leaves that block alone.
-- It writes only while it has a current key. A device that is rotated out compacts nothing.
-- When an object names a key it cannot read with, it finds the keys again before it goes on. So it never opens an object sealed with a key newer than its current key without first making that key current, and a merge never moves operations back under a replaced key. [OPEN: rotation-confirmation]
-- Two compactors with the same block and inputs write the same name and plaintext, even if their keys differ, as long as both keys have the same name key. The bytes may differ, and nothing needs cleaning up.
+**Keys.** A compactor needs the graph's key (see Encryption). [OPEN: compaction-design-base] Two compactors with the same block and inputs write the same name and plaintext. The bytes may differ because each write draws a fresh salt, and nothing needs cleaning up.
 
 **Unknown and invalid operations.** Merging uses the operation's identity and the same-operation comparison. The proposal includes operations with unknown fields, kinds or versions. [OPEN: undecodable-operations] It also includes operations known to be invalid. [OPEN: merging-invalid-operations]
 
@@ -57,18 +52,13 @@ A compactor may delete a segment `X` of device `D` only when, for every operatio
 - `Y` ends at or below `D`'s head as the compactor read it in this pass. A segment above the head, such as one of an interrupted upload of history, is never fetched by readers, so it can't stand in for a segment they read.
 - `Y` **outranks** `X`, in one of these ways:
   - `Y`'s span is larger than `X`'s;
-  - `Y` has the same seq range, holds every operation in a form at least as reduced as `X`'s, and some operation in a strictly more reduced form;
-  - `Y` has the same seq range and the same forms, and is sealed with a key that replaces `X`'s key, directly or through other keys (see Encryption: Key records). [OPEN: rotation-confirmation, stable-segment-rank]
+  - `Y` has the same seq range, holds every operation in a form at least as reduced as `X`'s, and some operation in a strictly more reduced form.
 
 A compactor never deletes a segment that it cannot open. It also never deletes one just because an object exists under a name it expects: it must have written or opened the `Y`. Under `ops/`, compaction deletes only the segments it has justified this way, and writes only merged segments.
 
-**When a stale witness is safe.** Fix one operation and a minimum reduced form. If every allowed witness outranks its target in a single strict order on object names, then every segment that held the operation in at least that form either survives or has a higher surviving replacement. A deletion preserves this property even if its witness has since been deleted. The witness then has a higher replacement, which also outranks the target and cannot be the target itself. The [proof](../storage-sync-verification.md#compaction-with-delayed-writes) assumes the head does not fall and no outside deletion removes a witness. Under these conditions the passes need no coordination and a crash simply ends a pass after some of its atomic writes or deletions. [OPEN: compaction-design-base]
-
-Span and form depend only on plaintext, but the key that sealed it can change under the same name. Two compactors can therefore justify opposite deletions even when key replacement has no cycles. The [checked example](../storage-sync-verification.md#compaction-with-delayed-writes) loses both objects under the proposed key-only rule. [OPEN: stable-segment-rank]
+**When a stale witness is safe.** Fix one operation and a minimum reduced form. Span and form depend only on plaintext, and every allowed witness outranks its target in a single strict order on object names. Therefore every segment that held the operation in at least that form either survives or has a higher surviving replacement. A deletion preserves this property even if its witness has since been deleted. The witness then has a higher replacement, which also outranks the target and cannot be the target itself. The [proof](../storage-sync-verification.md#compaction-with-delayed-writes) assumes the head does not fall and no outside deletion removes a witness. Under these conditions the passes need no coordination and a crash simply ends a pass after some of its atomic writes or deletions. [OPEN: compaction-design-base]
 
 **Why the form matters.** Suppose a later program with trimming on replaces segment `A` (seqs 33 to 48) with a trimmed segment `A'` of the same range, and deletes `A`. An older compactor had already fetched `A`, and writes its merged segment for seqs 1 to 256 with the untrimmed operation. If only spans counted, it could then delete `A'`, the only trimmed copy, and undo the trim. Instead `A'` stays. A later pass that opens both writes the block for seqs 1 to 256 again, with the trimmed operation, and then deletes both. Until then, readers may fetch the untrimmed form, which costs only space.
-
-**When the replaced-key case matters.** While one name key serves a whole chain of keys, segments with the same range and the same plaintext have the same name, so the name condition already excludes them. The case matters only after a restore that started a new name key, if a compactor later holds a lost key that has been found again and can open segments from both sides of the restore. [OPEN: restore-under-new-key]
 
 **Example.** Seqs 1 to 16 are in segments 1 to 5, 6 to 12 and 13 to 16. A pass fetches the three, writes the merged segment for seqs 1 to 16, and deletes them, since the new segment holds every operation and has a larger span. A second compactor, which had fetched the three a moment earlier, writes the same name and plaintext. It finds the three already gone, which counts as success.
 
@@ -90,7 +80,7 @@ An engine does not compact:
 
 - while `meta.maintenance` is set;
 - while it is paused or retired;
-- while it lacks the graph's current key;
+- while it lacks the graph's key;
 - on a constrained network (iOS Low Data Mode, or an expensive network).
 
 The Mac service runs a pass at most once an hour, after a discovery that applied operations or after an upload of its own. Without the second case, a graph with only one device would never be compacted. The iOS app runs a pass only in a `BGProcessingTask` that requires network connectivity, usually overnight while charging. Compaction never touches `blobs/`. No compaction rule deletes blobs. (Blobs covers later blob collection, and Writing and applying changes covers tombstone pruning.)
@@ -150,7 +140,7 @@ A snapshot is **complete** when its directory holds a manifest whose parts are a
 - the snapshot is complete, and the engine can open its manifest;
 - the manifest passes the checks that need no part: its graph id, its `V` against the directory name, and its `V` against the heads.
 
-Building and pruning go by whether the engine can use a snapshot, not only by whether it is complete. A complete snapshot that no engine can use would otherwise stop every later build and push usable ones out. One whose `V` is above heads that a restore wrote too low is an example, and so is one sealed with a lost key. If two builders disagree about the state at `V`, the directory may hold two manifests, or two objects for one part index. A reader then tries each manifest, and for each index uses the object with the hash that the manifest lists. Neither check sees a part that is present but fails to open, which a load rejects. What building and pruning do about such a snapshot is not settled. [OPEN: damaged-snapshot-part]
+Building and pruning go by whether the engine can use a snapshot, not only by whether it is complete. A complete snapshot that no engine can use would otherwise stop every later build and push usable ones out. One whose `V` is above heads that a restore wrote too low is an example. If two builders disagree about the state at `V`, the directory may hold two manifests, or two objects for one part index. A reader then tries each manifest, and for each index uses the object with the hash that the manifest lists. Neither check sees a part that is present but fails to open, which a load rejects. What building and pruning do about such a snapshot is not settled. [OPEN: damaged-snapshot-part]
 
 ### Snapshot format 1
 
@@ -273,15 +263,13 @@ The history stays under `ops/v1/` and never moves to other names. It may be move
 
 This list adds nothing new. It collects the rules of the chapters on the remote that all readers rely on.
 
-- **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object or record never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments. [OPEN: segment-cap]
-- **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8; the key record and supersession record formats; and the key code. [OPEN: rotation-confirmation]
+- **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments. [OPEN: segment-cap]
+- **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8 (with 3 and 4 reserved and unused in version 1); and the key code.
 - **Devices:** the status and directory names and kinds; status elements 0 to 7 and their meanings; the directory's contents [OPEN: directory-contents, directory-retirements, directory-id-removal]; that readers apply a device's operations only through its head; that writers never lower a head; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised.
 - **Compaction and snapshots:** complete history through every announced head; what trimming may do (see Trimming); the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. If comparison reads action fields in unknown versions, it also depends on their structure staying fixed. [OPEN: cross-version-comparison] The same-operation rule and the most reduced form themselves are under Operations.
 
 These can change without a new format version, but every engine follows them, so changing them needs care:
 
-- which key is current, when an engine looks for keys, when a rotated-out device stops uploading, and when a restore starts a key;
-- which name a reader tries first when it knows several name keys;
 - the rules for building blocks and deleting segments.
 
 The following are policy, so each device can change them without a migration:

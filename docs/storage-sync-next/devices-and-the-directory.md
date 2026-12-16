@@ -35,7 +35,7 @@ A reader ignores the elements after those it knows, so a later version may appen
 - the version vector is sorted and has no duplicates;
 - the texts contain no U+0000.
 
-A status that fails is junk. The engine adds an `invalid device status` notice and treats the device as having no status, so its operations are not announced. A status that needs a key is neither junk nor usable: the values last read stay in force (see Encryption: Objects that need a key). If none were ever read, the device's head is unknown.
+A status that fails is junk. The engine adds an `invalid device status` notice and treats the device as having no status, so its operations are not announced.
 
 **Readers believe the bucket about other devices.** They keep no record that overrides a status they can read. Nothing in the graph's state depends on a status going back. A reader never lowers its own version vector, and retirement only affects the device list, the conditions for trimming and blob collection, and when snapshots are built. So a device wrongly shown as live only errs on the safe side. A device may see an id that it had seen retired shown as live again. It then adds a notice: the remote's record of that device went back, perhaps because an old backup was copied back, and the user should run `ge sync restore` or retire the device again.
 
@@ -55,9 +55,9 @@ The **directory** is an envelope of kind 6 at `devices/v1/directory` **(permanen
 
 - It must list every device that writes. It also lists every device id that ever announced operations, retired or not. [OPEN: directory-id-removal] A new device finds the history of retired devices only through it, and compaction finds the devices to compact in it.
 - A device writes its id into the directory when it joins, before its first status. Readers rely only on heads, so segments without a status are simply not read yet. A new device writes its status before its first segment, as policy (see Discovery and upload), while restores and unions upload operations first and write the status for them afterwards. A retirement writes the directory too. [OPEN: directory-retirements]
-- An engine that has reason to distrust or complete the directory lists `devices/v1/` and adds every id it finds that is missing. A joining device, a rebuild from the remote, a restore and the occasional format check always do this. So does an engine that finds the directory missing or junk. The listing costs one request per 1,000 ids. The directory's own name in the listing is not a device id.
+- An engine that has reason to distrust or complete the directory lists `devices/v1/` and adds every id it finds that is missing. A joining device, a rebuild from the remote, a restore and the occasional format check always do this. So does an engine that finds the directory missing or junk, except while `sync_state.first_sync_pending` is set (then it runs the first-sync gate instead, see Encryption). [AGENT CHOICE: first-sync-pending] The listing costs one request per 1,000 ids. The directory's own name in the listing is not a device id.
 - An engine also adds any id that its own `device` table knows and the directory lacks. It adds its own id, if it is missing, before its next status write. Copying back a backup that is older than a join is the usual cause.
-- A directory that needs a key leaves the ids that the reader already knows in force. A device without a current key writes neither the directory nor a status.
+- A device without the graph's key writes neither the directory nor a status. While `first_sync_pending` is set, an engine runs only the first-sync gate and never repairs an existing directory or writes a status (see Encryption). [AGENT CHOICE: first-sync-pending]
 
 Every directory write is conditional, so when two devices add ids at once, the loser reads the directory again and adds its id to the new version (see Object storage: Conditional writes).
 

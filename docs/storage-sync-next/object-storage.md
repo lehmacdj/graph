@@ -12,8 +12,6 @@ The object names below are **(permanent)**. The names inside `snapshots/v1/` bel
 |---|---|---|
 | segment | `ops/v1/<device hex>/<seq end>-<seq start>-<tag prefix>.seg` | 1 |
 | blob | `blobs/v1/<blob tag hex>` | 2 |
-| key record | `keys/v1/<key id hex>.key` | 3 |
-| supersession record | `keys/v1/<old key id hex>.next-<new key id hex>` | 4 |
 | device status | `devices/v1/<device hex>` | 5 |
 | device directory | `devices/v1/directory` | 6 |
 | snapshot manifest | `snapshots/v1/<total>-<vv name>/manifest-<tag prefix>.snap` | 7 |
@@ -28,10 +26,10 @@ The `v1` path component is the object format version, which includes the envelop
 
 ## Content-named objects and bookkeeping objects
 
-**The name of a content-named object or of a key record or supersession record never holds two different plaintexts (permanent).** The content-named objects are segments, blobs, and snapshot manifests and parts. Their names come from their content, so the rule holds by construction. It holds for key and supersession records because their writers never replace them, except to repair junk (see Encryption: Writing records).
+**The name of a content-named object never holds two different plaintexts (permanent).** The content-named objects are segments, blobs, and snapshot manifests and parts. Their names come from their content, so the rule holds by construction.
 
 - Retried uploads, `uploaded_key`, compaction and concurrent snapshot builders all rely on this rule.
-- The bytes under such a name may change. A retried upload, or a second compactor of the same block, may put different bytes with the same plaintext there, because each write draws a new salt. Writers that hold different keys may do the same.
+- The bytes under such a name may change. A retried upload, or a second compactor of the same block, may put different bytes with the same plaintext there, because each write draws a new salt.
 - Statuses and the directory are named by role instead. They are overwritten in place, and their plaintext changes. Every write of one is conditional, which is what orders its versions (see Conditional writes).
 
 ## What a provider must offer
@@ -69,7 +67,7 @@ Storing the credentials is under Commands and configuration.
 
 ## Conditional writes
 
-Every write of a status or of the directory is conditional. It carries `If-Match` with the ETag of the version that the writer last read or wrote, or `If-None-Match: *` when it knows of none. After a successful write the writer records the new ETag. Key and supersession records are written with `If-None-Match: *` (see Encryption: Writing records). Content-named objects need no condition, since a name holds one plaintext.
+Every write of a status or of the directory is conditional. It carries `If-Match` with the ETag of the version that the writer last read or wrote, or `If-None-Match: *` when it knows of none. After a successful write the writer records the new ETag. Content-named objects need no condition, since a name holds one plaintext.
 
 - **412** means that the condition failed. The writer reads the object again and decides by what it finds. For the device's own status, see Discovery and upload: When a status write is refused. For another device's, see Retiring, pausing and rejoining: Retiring another device. For the directory, see Devices and the directory: The directory.
 - **409, 429 and server errors** alone establish neither success nor a competing write. (S3 may answer 409 to concurrent conditional writes, and R2 answers 429 when one key is written more than about once a second.) A lost response can also hide a successful write.
@@ -115,7 +113,6 @@ The outcomes are:
 
 - **Invalid.** A segment that fails a check is not applied, and the engine adds an `invalid segment` notice. An operation whose keys 0, 1 and 2 cannot be read has no identity, so it makes its whole segment invalid. Any other invalid operation does not (see Operations).
 - **Unknown format version.** A segment that opens, but whose plaintext names an unknown format version, is not applied, and the engine reports that an upgrade is needed. An unknown envelope version is junk instead.
-- **Needs a key.** A segment sealed with a key the reader does not hold is passed over (see Encryption: Objects that need a key).
 
 A segment's name holds one plaintext, so while it runs an engine fetches an invalid segment, or one of an unknown format version, only once and not at every discovery. Junk is the exception, since it may be damage from transit. An object that opens as junk is fetched once more in the same run, and is invalid only if the second fetch gives junk too. For a large segment, that is two whole downloads. The limit is needed because an object that was never a segment also fails every time, and must not keep the own-remote check from ever passing: discovery and upload wait for that check. Until the second fetch, junk counts as a failed download:
 

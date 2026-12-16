@@ -25,7 +25,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## backup-check
 
-- **Chosen:** `ge sync verify-backup <dir> <backup>` checks exports, and copies of the remote if their keys are held. It compares them with the heads in the devices' statuses and reports missing ranges. `--from` reads exports only.
+- **Chosen:** `ge sync verify-backup <dir> <backup>` checks exports, and copies of the remote if the graph's key is held. It compares them with the heads in the devices' statuses and reports missing ranges. `--from` reads exports only.
 - **Instead of:** (a) No check, which needs no new command. The documentation tells the owner to run a copy twice, and a hole in it may be found only once the copy is needed. (c) The check, with `--from` reading copies of the remote too. Restores then need no separate copying tool, but need a second input format and another way to read envelopes.
 - **Why:** Copying a remote during compaction can miss operations. Found early, such a hole can still be repaired, but after a loss it may not be. This outweighs having one command fewer. A copy of the remote can already be copied back, so a second input format for restores isn't needed.
 - **To change it later:** Add, remove or extend a command that only reads. No backup, object, operation or local schema changes. Existing backups can be checked by a later version, and `--from` can read copies of the remote later.
@@ -129,7 +129,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## join-before-key
 
-- **Chosen:** `ge sync join`, with or without `--merge`, refuses with `key-not-here` before it changes anything if this device has no key that opens a key record.
+- **Chosen:** `ge sync join`, with or without `--merge`, refuses with `key-not-here` before it changes anything if this device has no key that opens `devices/v1/directory`.
 - **Instead of:** Creating the store (or switching the graph, with `--merge`) and waiting with `key needed` until the key arrives. The user wouldn't have to retry. But a mistyped graph id, or iCloud Keychain being off, could leave an empty store that never syncs. A merge could leave a graph switched to a remote that it can't read.
 - **Why:** Nothing is left half done, and the command fails with the reason. Only the check is needed.
 - **To change it later:** Change the two commands to wait. Waiting for a key is something engines already do, and nothing about the choice is stored. No format change or migration.
@@ -145,17 +145,17 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## keychain-recheck
 
-- **Chosen:** While an engine lacks a key it needs, it reads its Keychain again at every discovery and whenever the app comes to the foreground. It was settled without the owner in the combined design.
-- **Instead of:** Reading the Keychain only at the times it finds the keys anyway: at start, at each occasional format check, and when an object names a key it can't read with. That reads the Keychain less often. But an engine with no held key fetches nothing, so a key that iCloud Keychain delivers could wait until the next start or format check.
+- **Chosen:** While an engine lacks the graph's key, it reads its Keychain again whenever the app comes to the foreground and when a discovery falls due, before testing whether it holds the key. It was settled without the owner in the combined design.
+- **Instead of:** Reading the Keychain only at start and at each occasional format check. That reads the Keychain less often. But an engine without the graph's key does not run discovery, so a key that iCloud Keychain delivers could wait until the next start or format check.
 - **Why:** Reading the Keychain is local and makes no request, and a device that needs a key starts syncing soon after the key arrives.
 - **To change it later:** Change when the engine reads the Keychain. Nothing is stored and devices need not agree, so it needs no format change or migration.
 - **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Keys on devices](../storage-sync-drafts/encryption-v2.md#keys-on-devices-new-paragraphs-in-sync-configuration)
 
 ## forget-keys-action
 
-- **Chosen:** Version 1 has no action that deletes a graph's keys on every device.
-- **Instead of:** A "Forget this graph's keys on every device" action. It could clean up the keys of a graph the owner no longer wants. But it would be the one way to lose every key with a click, and it would need warnings. Version 1 has no command that deletes a graph for good, so nothing else needs it.
-- **Why:** Key items cost nothing to keep, and nothing in version 1 needs to delete them.
+- **Chosen:** Version 1 has no action that deletes a graph's key on every device.
+- **Instead of:** A "Forget this graph's keys on every device" action. It could clean up the key of a graph the owner no longer wants, including old graphs left behind after moving to a new graph to replace a key or after an aborted `ge sync add`. But it would be the one way to lose a graph's key everywhere with a click, and it would need warnings.
+- **Why:** Key items are tiny and cost nothing to keep, and avoiding a one-click irreversible key deletion outweighs tidying up leftover items in version 1.
 - **To change it later:** Add the action. It only deletes Keychain items, so it needs no format change or migration.
 - **Details:** [encryption question 9](../storage-sync-drafts/encryption-v2.md#9-a-forget-this-graphs-keys-on-every-device-action-old-question-7)
 
@@ -302,7 +302,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## merge-configuration-crash
 
 - **Chosen:** The merge's local transaction records the target's remote in `sync_state.merge_remote`. The configuration entry, still paused, is changed afterwards, and `merge_remote` deleted. An engine doesn't start while `merge_remote` is set. If the program stops in between, `ge sync resume` writes `merge_remote` into the configuration, creating the entry for a source that was a local graph, deletes `merge_remote` once that is saved, and only then clears `paused`. The iOS app does the same before it starts its engine in the foreground or a background task.
-- **Instead of:** (a) Change the configuration first. A crash then leaves an entry that names the target's remote with a database that still has the source's graph id; the target's key records fail the graph-id check, and nothing in the database says that a merge was meant. (b) Let the engine detect the mismatch at start from the key records alone. It can tell that something is wrong, but not which remote is right.
+- **Instead of:** (a) Change the configuration first. A crash then leaves an entry that names the target's remote with a database that still has the source's graph id; the target's directory fails the graph-id check, and nothing in the database says that a merge was meant. (b) Let the engine detect the mismatch at start from the directory alone. It can tell that something is wrong, but not which remote is right.
 - **Why:** The database transaction already decides whether the merge happened, so making it carry the one piece of configuration that must follow it gives one commit point and one repair step in a command that recoveries already use.
 - **To change it later:** Only local state and the recovery commands change; no operation or object does.
 - **Details:** [operation log, merging graphs, step 2](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
@@ -330,3 +330,19 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The listing the check makes anyway carries ETags (see Object storage), so this costs one stored value and no request. The upload records the ETag that the segment's `PUT` returned.
 - **To change it later:** Local state and engine behavior only. An engine without a recorded ETag fetches the segment once.
 - **Details:** this specification, Copies and device identity: The own-remote check; raised by an Astra review.
+
+## local-key-lookup
+
+- **Chosen:** Record the non-secret `sync_state.key_id` locally on `add`, `join` and `join --merge`. When reading any Keychain item `<graph id hex>.<key id hex>`, verify that `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)` equals `<key id hex>` (refusing with `invalid-key-item` if not). If `sync_state.key_id` is recorded and that item is absent, wait with `key needed` instead of switching keys. If `sync_state.key_id` is absent, discover the key id from offset 5 of `devices/v1/directory` (or in a restore, any surviving object) and open that object before recording `sync_state.key_id`; on an empty remote, use the sole valid `<graph id hex>.*` item if exactly one exists, or refuse with `ambiguous-graph-key`.
+- **Instead of:** (a) Storing the Keychain item under `<graph id hex>` alone. That needs no `sync_state.key_id`, but two copies racing `ge sync add` would write different keys under the same iCloud Keychain account and create a Keychain conflict, and adding rotation later would need a Keychain migration. (b) Falling back to the remote's header whenever the recorded Keychain item is absent. That could silently switch a database to a different key than the one it was initialized with.
+- **Why:** Storing `key_id` in `sync_state` keeps raw keys out of SQLite, avoids extra remote fetches on startup, prevents silent key switching, and verifying `hkdf(K, G)` stops a corrupted Keychain item from causing an engine to treat valid objects as junk and overwrite them.
+- **To change it later:** Local `sync_state` and Keychain lookup logic only; no bucket format or operation changes.
+- **Details:** [Encryption: Finding the key](encryption.md#finding-the-key), [decision log, Encryption](../storage-sync-decisions.md#encryption).
+
+## first-sync-pending
+
+- **Chosen:** `ge sync add`'s local transaction sets `sync_state.first_sync_pending = 1`. While it is set, the engine runs no own-remote check, discovery, directory repair, status write or upload; it first lists `<prefix>/<graph id hex>/` and then creates `devices/v1/directory` with `If-None-Match: *`. It clears `first_sync_pending` only when the create succeeds or an existing directory opens under `K` and lists this device's own device id (covering a lost response). On any other pre-existing object or 412 mismatch, it leaves `first_sync_pending` set, records `graph-already-exists` in `last_error`, and stops durably.
+- **Instead of:** (a) No durable marker in `sync_state`, stopping only in memory on 412. A crash before the create or a restart of the losing copy then falls through to the ordinary path, treats the winner's directory as junk, and overwrites it under the loser's key. (b) Creating `devices/v1/directory` synchronously inside `ge sync add` before committing `mode = 'synced'`. That requires network availability to enable sync and still needs a durable marker if the command crashes after creating the directory.
+- **Why:** One local flag keeps first-sync serialization safe across crashes, lost responses and restarts without changing the bucket format. What the losing copy can do next stays open under `add-existing-graph`.
+- **To change it later:** Local `sync_state` and engine startup logic only; no bucket format or operation changes.
+- **Details:** [Encryption: Keys when a graph is first synced, joined or merged](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [decision log, Encryption](../storage-sync-decisions.md#encryption).

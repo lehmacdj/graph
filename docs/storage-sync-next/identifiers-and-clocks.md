@@ -32,11 +32,11 @@ Every other new node gets a random id, plain label nodes included. No command cr
 
 A device id identifies one sequence of operations, so no two databases may ever write under the same device id (see Copies and device identity). This binds local graphs too, since their operations are kept and may be uploaded later.
 
-**Graph id (permanent):** 16 random bytes, generated when the graph is created. It names the graph's prefix in object storage. Together with the key records (see Encryption), it guards against syncing a database with another graph's remote.
+**Graph id (permanent):** 16 random bytes, generated when the graph is created. It names the graph's prefix in object storage. Together with the graph's encryption key (see Encryption), it guards against syncing a database with another graph's remote.
 
 **No operation names its graph (permanent).** No field of an operation or an action holds a graph id, so the logs of two graphs can be united. Segments, snapshots and statuses do name their graph, and an upload writes them for the remote it uploads to.
 
-A graph keeps its id for good. A restore keeps it, a new key is a new key record under the same id, and no command changes the id that a synced graph uses. A database takes another id in only one case: when it merges into another graph, it takes that graph's id. A copy of a database keeps the graph id; only its device id changes.
+A graph keeps its id for good. A restore keeps it, and no command changes the id that a synced graph uses. A database takes another id in only one case: when it merges into another graph, it takes that graph's id (which is also how a graph moves to a new key; see Encryption). A copy of a database keeps the graph id; only its device id changes.
 
 **Operation id (permanent):** `(device, seq)`. The seq is a counter for each device that starts at 1 and has no gaps. Operations of one device are applied in seq order, so one integer says what has been applied from it. The set of everything a device has applied is its **version vector**: for each device id, the highest seq applied. Every seq is one change (see Changes), so an entry may stand at any seq.
 

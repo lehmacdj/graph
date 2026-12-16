@@ -35,7 +35,7 @@ It takes one in a single transaction with `maintenance = 'new-identity'`:
 4. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, and delete `uploaded_key`, `uploaded_etag` and `status_etag`, since they belong to the old id.
 5. **Clear** `maintenance`.
 
-The new id has no status yet. Its directory entry and status come before its first segment, and its first status write uses `If-None-Match: *`, whatever `status_etag` was recorded for the old id. Except where a rule below says otherwise, the old id's status is left alone, since the other copy may be its rightful writer. Graph keys aren't part of the database. A copied or restored database finds them in the Keychain if iCloud Keychain or an encrypted backup brought them there. Otherwise, its engine reports `key needed` (see Encryption).
+The new id has no status yet. Its directory entry and status come before its first segment, and its first status write uses `If-None-Match: *`, whatever `status_etag` was recorded for the old id. Except where a rule below says otherwise, the old id's status is left alone, since the other copy may be its rightful writer. The graph key isn't part of the database. A copied or restored database finds it in the Keychain if iCloud Keychain or an encrypted backup brought it there. Otherwise, its engine reports `key needed` (see Encryption).
 
 Renumbering is safe only if no other device has seen the old operations. Even then, another copy that publishes them later under the old id can make a removed fact reappear (see the [late announcement example](../storage-sync-verification.md#copy-marker-and-late-announcements)). [OPEN: marker-renumbers-announced] These cases break this, and what to do about them is not settled:
 
@@ -57,7 +57,7 @@ After a local graph switches to synced, `uploaded_seq` stays 0 until its first a
 
 ## The own-remote check
 
-Each time the engine starts, it checks its own id in the remote before its first discovery and its first upload, whether or not anything is pending. First it finds its keys (see Encryption). Discovery and upload wait until the check has succeeded once.
+Each time the engine starts, it checks its own id in the remote before its first discovery and its first upload, whether or not anything is pending. First it finds the graph's key (see Encryption). Discovery and upload wait until the check has succeeded once.
 
 The engine fetches its own status and lists its own segments ending at or above `uploaded_seq`. A device that keeps the full log also lists its whole own prefix, one request per 1,000 names, to find operations lost below `uploaded_seq`. That is policy. The check compares opened segments with `op`, by the same-operation rule, at every seq that both hold. A device that doesn't keep the full log no longer holds its announced operations, so missing them says nothing about a copy.
 
@@ -68,7 +68,6 @@ The engine fetches its own status and lists its own segments ending at or above 
 - **Segments with exactly the local operations.** The engine crashed between an upload and recording it, or the response to its status write was lost. These operations are confirmed. Up to the head that its status shows, they are already announced, and the engine records `uploaded_seq` at the last of them that follows `uploaded_seq` without a gap. Confirmed operations that go on without a gap above that head are not announced yet: the engine first writes its status with the head at the last of them, and records `uploaded_seq` only after that write succeeds, since on a device that doesn't keep the full log the recording deletes them from `op`. Then it uploads the rest of the cut, if any. Because the cut is recorded and is split greedily from `uploaded_seq`, the retry normally uses the same names. If it splits differently, for example because the program is newer, the segments overlap, which is harmless.
 - **Segments with a different operation, or with operations that this database doesn't have above `uploaded_seq`.** The database is a copy that the marker missed. The engine takes a new identity before it downloads or uploads anything.
 - **A segment that opens but has a plaintext of an unknown format version.** A newer program wrote it while holding this id, so the engine takes a new identity. That is right for a copy, such as a whole-disk restore or a VM clone running an older program than the one that had synced. The other cause is a crash followed by a downgrade. That costs only a new id and the unrecorded operations arriving under both ids, where they add and remove the same facts. Waiting for an upgrade would hold back every edit of the device. After a downgrade, the operations to renumber may be ones that this program doesn't know. [OPEN: own-operations-after-downgrade]
-- **A segment that needs a key:** its key's record is listed, but this device doesn't hold the key. Another database wrote it under this id, with a key that this database has never used. The engine takes a new identity.
 
 **Junk.** Any other object that fails the checks on segments can't be one of this device's uploads. The engine skips it and adds an `invalid segment` notice. It looks for a copy, and for lost operations, in the valid segments alone, so junk can't hide a loss. An object that fails as junk is fetched a second time, after the check's backoff, and counts as junk only if that fetch fails too (see Object storage). Without that bound, an object that can never pass would keep the check from ever succeeding. An envelope of an unknown version is junk too, since that byte isn't authenticated.
 
@@ -86,7 +85,7 @@ The remote has lost own operations in either of these cases:
 - no valid segment of this device ends at or above `uploaded_seq`, when `uploaded_seq` is above 0;
 - the device's listing of its own prefix finds seqs at or below `uploaded_seq` that no segment holds.
 
-A remote of another graph never gets this far, because its key records and segments fail the checks of the graph id and the keys. If the remote has lost its key records, the engine has no usable key and uploads nothing. It reports `remote lost its keys` (see Encryption), and only a restore makes a new key. [OPEN: newest-key-record-gone]
+A remote of another graph never gets this far, because its directory and segments fail the checks of the graph id and key.
 
 Before it writes a status, the engine checks whether it still holds every missing own operation.
 
