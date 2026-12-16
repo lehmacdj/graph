@@ -224,12 +224,20 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** A reader never applies above the head and never lowers its vector on seeing an older status. After a backup puts back head 2, a Mac can still have 4 applied. Replaying through 2 loses two visible changes. Refusing before clearing preserves them but the Mac cannot repair its tables offline until the head is restored. Replaying through 4 would qualify the permanent head limit by exempting reconstruction. That would need the owner's answer before the format freeze. Refusing needs no change to that rule.
 - **Details:** [Status rule](devices-and-the-directory.md#the-status-object), [the two replay targets](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild), [rebuilding](rebuilding-and-recovery.md#rebuilding).
 
+### backfill-past-vector
+
+- **New:** Suggest 2
+- **Question:** When backfill opens a segment to fill a hole in history, may it create a new `op` row for a seq beyond the current vector?
+- **The text assumes:** No. Check coverage for each seq inside the store transaction. A Mac has loaded a snapshot through 1 and fetches 1–2. Even at head 2, operation 2 may still be waiting for the clock. Inserting 2 duplicates the waiting row. A replay that reaches it and skips the drift check can admit it early. If 2 is announced but absent from both tables, saving it now can spare a download or even preserve the last copy if the remote loses it. That choice needs a [replay limit](#replay-past-gap). If readers also open segments across head 1, inserting all their rows could even put an unannounced 2 into an export.
+- **Checked:** [Backfill](compaction-and-snapshots.md#backfill) defines completeness through the vector. [The log](local-database.md#the-log) requires keeping written and applied operations. Neither expressly forbids saving more. [BackfillRows](../storage-sync-verification.md#backfill-across-a-waiting-row) tests insertion under each reading. The later consequences depend on [replay step 2](rebuilding-and-recovery.md#rebuilding) and [exporting other devices' rows](rebuilding-and-recovery.md#log-exports). The model assumes the [crossing segment](#restored-head-inside-segment) in that case. Discovery currently skips it.
+- **Details:** [Waiting rows](#replay-waiting-row), [storing a large row](../storage-sync-verification.md#moving-chunked-rows).
+
 ### replay-waiting-row
 
 - **New:** Suggest 2
 - **Question:** Where should a full-log reader keep a row already in `op` that must now wait in `deferred`?
 - **The text assumes:** The remote's operation replaces the old row on a difference during `--from-remote`. If it is 61 seconds ahead, it must wait one second. Both tables could hold the bytes, provided local replay skips the waiting row and retry reconciles both copies and their chunks. Moving it to `deferred` alone simplifies replay but leaves a log export without those bytes. Keeping it only in `op` misses the ordinary retry. A row can also wait for an upgrade or behind a gap.
-- **Details:** [The two rebuilds and retry](../storage-sync-verification.md#a-replacement-waiting-for-the-clock), [applying a change](writing-and-applying-changes.md#the-steps), [keeping deferred history](#snapshot-deferred-history).
+- **Details:** [The two rebuilds and retry](../storage-sync-verification.md#a-replacement-waiting-for-the-clock), [backfill during a retry](../storage-sync-verification.md#backfill-across-a-waiting-row), [applying a change](writing-and-applying-changes.md#the-steps), [keeping deferred history](#snapshot-deferred-history).
 
 ### rebuild-missing-own-operations
 

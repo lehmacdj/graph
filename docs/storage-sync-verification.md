@@ -8,7 +8,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 
 | Area | Evidence |
 |---|---|
-| Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock) |
+| Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [conditional retries](#retrying-a-conditional-write) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
@@ -75,6 +75,35 @@ The proposed checks are stability on completion (`Stable`) and the existence of 
 Two candidates retained the bytes, kept the change out until due and applied it on retry. One keeps both copies but skips the waiting row on replay, then reconciles them in the retry transaction (`wait-both`). The other puts the replacement into `deferred` alone until application (`wait-move`). Only the second checks disjointness. A move would also need to protect the [only surviving bytes on a later snapshot load](#snapshot-recovery) and account for backups that read only `op`. Neither choice is settled.
 
 The check starts with the difference that the remote rebuild rule explicitly handles. It does not model its origin, a second network fetch, a later snapshot, chunk storage or crashes. One seq, head 1, one replacement and one local replay. Weak fairness makes time advance and schedules any enabled retry.
+
+## Backfill across a waiting row
+
+**At `02859fc9`, which rows of a segment belong in history?** A full-log reader has loaded a snapshot but lacks the bytes of 1. [Backfill](storage-sync-next/compaction-and-snapshots.md#backfill) tells it to fetch segments containing missing covered operations, then insert each operation's most reduced form. This leaves the unit of selection implicit. Suppose a segment holds 1 and 2. The [head filter for discovery](storage-sync-next/discovery-and-upload.md#discovery) and the [limit on application](storage-sync-next/writing-and-applying-changes.md#receiving) leave a question for backfill, which applies nothing.
+
+[BackfillRows.tla](../verification/tla/BackfillRows.tla) checks the following readings and implementation choices. The reader's vector starts at 1 except in the last row.
+
+| Policy tested | Result |
+|---|---|
+| Insert every operation from the segment | If backfill can open a segment across head 1, an unannounced 2 can get into `op` (`rows-whole`). A [log export](storage-sync-next/rebuilding-and-recovery.md#log-exports) would then include it. The model checks the insertion, assuming the crossing input. |
+| Insert everything through head 2 | With the clock still blocking 2, the new history row duplicates a waiting one (`rows-head`). This violates our proposed limit on *new backfill rows*. The bytes are identical. Replaying every `op` row can now [admit 2 early](#a-replacement-waiting-for-the-clock). |
+| Ignore everything above the vector | A waiting 2 can miss a reduction found in the fetched segment (`rows-skip`) if that comparison is required. |
+| Choose the destination before the store transaction | A retry can apply 2 in between. Backfill then recreates a deferred row at or below the vector (`rows-stale`). |
+| Keep 2 in both tables, updating only `op` | A retry that replaces `op` from `deferred` can put omitted inline content back (`rows-one`). |
+| For 2, update only existing rows | With a snapshot through 2 and neither row of 2 present, 2 never enters history during that pass (`rows-existing`). |
+
+**Candidate only.** Inside the write transaction, check the current vector and which copies exist. Create missing history only for covered operations. When comparing admitted forms of the same operation, keep their [most reduced combination](#combining-operation-forms) in every copy already held, without changing whether the operation waits. Never admit a suffix just because it arrived with a prefix. This passed `rows-cross`, `rows-plain`, `rows-wait` and `rows-both`. With neither row of 2 present, backfill left it absent at vector 1 and stored it at vector 2 (`rows-missing`, `rows-covered`). With [two copies](#a-replacement-waiting-for-the-clock), combining at promotion also kept every omission (`rows-join`), though the copies can differ before then.
+
+**When to compare.** [Operations](storage-sync-next/operations.md#forms-of-an-operation) and [object storage](storage-sync-next/object-storage.md#segments) require comparison on a backfill fetch of a seq the device already holds. The [owner's rule](storage-sync-decisions.md#label-text-inline-data-and-blobs) requires retaining the most reduced form. Version 1 never initiates trims, but can meet forms trimmed by a later program. This leaves the [choice of new rows](storage-sync-next/open-questions.md#backfill-past-vector) and [where waiting copies live](storage-sync-next/open-questions.md#replay-waiting-row) open.
+
+**Scope.** Two seqs, one backfill segment, one possible abort before a short transaction, at most one retry when the clock permits, and a fixed head. Weak fairness eventually schedules the enabled steps. `rows-plain` requires no trimming. The cases that distinguish forms assume two fully understood actions with consistent inline content omitted at opposite positions. The model starts with the stated rows and assumes atomic writes. It doesn't generate the input via a rebuild, choose the waiting representation, compare unknown or conflicting operations, or split a large change across chunks. A [large operation](storage-sync-next/local-database.md#schema) gets its own transaction, including its chunks.
+
+## Moving chunked rows
+
+**SQLite checks at `02859fc9`.** [The tests](../verification/test_history_rows.py) execute the [schema](storage-sync-next/local-database.md#schema) for `op`, `deferred`, their two chunk tables and `version_vector`. The bytes stand for checked operations. The checks follow the stored chunks in order against the source bytes, accounting for the actual length of each chunk. At the [item cap](storage-sync-next/operations.md#limits) of 4,128,768 bytes and one byte below, the parent holds the bytes. One byte over, its bytes column is NULL. Replacing three chunks by two, then by inline storage, preserves the neighbouring seq and device. A control replacing only the parent leaves three stale chunks. Deleting a deferred parent alone leaves two.
+
+Two storage transactions illustrate [moving a waiting row](#a-replacement-waiting-for-the-clock) and [keeping covered history](#snapshot-recovery). The first admits only the next seq after the other checks have succeeded. The second transfers all deferred rows covered by a two-device snapshot, including through a gap, leaving later rows and a third writer alone. Neither assumes the snapshot supplies missing operation bytes. Interrupting each SQL step before commit and rolling back restored the original rows and vector. Retrying succeeded and repeating the transfer made no further change. An existing history row made the plain insert fail and roll back. The test assumes a separate comparison would be needed there.
+
+The tests use one in-memory connection, separate from the prototypes. They don't decode CBOR, validate clocks, apply a graph, test WAL durability or simulate loss of power. Long values are compared by size and SHA-256.
 
 ## Renumbering a pending add
 
@@ -253,7 +282,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | Rebuild and replay give the same graph | Check whether overlapping or waiting rows block backfill or restoration, including chunked rows. |
+| 1 | Rebuild and replay give the same graph | Check what proves that a retained row may raise a restored head, including after an interrupted load or transfer of shared history. |
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
 | 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. |
 | 5 | Pending uploads eventually progress | Check recovery from an absent own status, later cuts and interruption of the first directory creation. |
