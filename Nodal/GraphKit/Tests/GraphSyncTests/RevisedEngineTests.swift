@@ -1034,6 +1034,64 @@ func uploadedOperations(_ remote: InMemoryObjectStore, _ device: DeviceID) async
         #expect(try await a.store.uploadedSeq() == 0)
     }
 
+    /// Record a later cut after the first PUT lands but before it returns.
+    /// The engine can acknowledge only the bytes it actually sent.
+    @Test func anUploadAcknowledgesOnlyWhatItSent() async throws {
+        let remote = HookedObjectStore()
+        let store = try await GraphStore.create(at: temporaryGraphDirectory(), mode: .synced)
+        let a = try await engine(store, remote)
+        let device = store.deviceID
+        try await store.addNode(nid("a"))
+
+        remote.afterPut.withLock {
+            $0 = { key in
+                guard key.hasSuffix(".seg") else { return }
+                let uploaded = try await store.uploadedSeq()
+                if try await store.lastOwnSeq() == 1 {
+                    #expect(uploaded == 0)
+                    try await store.addNode(nid("b"))
+                    try await store.recordCut(2, device: device)
+                } else {
+                    #expect(uploaded == 1)
+                }
+            }
+        }
+
+        func coverage() async throws -> [ClosedRange<UInt64>] {
+            var ranges: [ClosedRange<UInt64>] = []
+            for key in await remote.inner.segmentKeys() {
+                let name = try #require(a.layout.parseSegmentKey(key))
+                let segment = try Segment.validated(
+                    try #require(await remote.inner.object(key)), key: key, name: name,
+                    graph: store.graphID)
+                #expect(segment.device == device)
+                ranges.append(segment.seqStart...segment.seqEnd)
+            }
+            return ranges
+        }
+
+        try await a.flush()
+        #expect(try await store.cutSeq() == 2)
+        #expect(try await store.lastOwnSeq() == 2)
+        // The prototype handles one cut per pass. Even if a pass later
+        // drains several cuts, the second PUT must still happen.
+        if await remote.inner.count(.put) == 1 {
+            #expect(try await coverage() == [1...1])
+            #expect(try await store.uploadedSeq() == 1)
+            #expect(try await store.syncText(SyncStateKey.uploadedKey)
+                == remote.inner.segmentKeys().first)
+            #expect(try await store.operations(device: device, after: 0).map(\.id.seq) == [2])
+            #expect(try await a.status().pendingOperations == 1)
+        }
+
+        try await a.flush()
+        #expect(try await coverage() == [1...1, 2...2])
+        #expect(await remote.inner.count(.put) == 2)
+        #expect(try await store.uploadedSeq() == 2)
+        #expect(try await store.operations(device: device, after: 0).isEmpty)
+        #expect(try await a.status().pendingOperations == 0)
+    }
+
     @Test func invalidOwnOperationsAreNotUploaded() async throws {
         let remote = InMemoryObjectStore()
         let a = try await makeDevices(1, remote: remote)[0]

@@ -174,6 +174,13 @@ check_model BackfillRows rows-existing CoveredStored
 check_model BackfillRows rows-missing
 check_model BackfillRows rows-covered
 
+check_model ActiveCut cut-head HeadCovered
+check_model ActiveCut cut-record Recorded
+check_model ActiveCut cut-loss Recoverable
+check_model ActiveCut cut-freeze
+check_model ActiveCut cut-early
+check_model ActiveCut cut-extend
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1
