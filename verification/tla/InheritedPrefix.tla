@@ -38,9 +38,8 @@ Read(w) ==
   /\ w = "A" \/ Restore \/ head >= End(w)
   /\ cached' = [cached EXCEPT ![w] = head]
   /\ pc' = [pc EXCEPT ![w] =
-       CASE (\E s \in segments : Value(s) # Value(w)) -> "refuse"
-         [] head >= End(w) -> "done"
-         [] OTHER -> "upload"]
+       IF \E s \in segments : Value(s) # Value(w) THEN "refuse"
+       ELSE IF head >= End(w) THEN "done" ELSE "upload"]
   /\ UNCHANGED <<segments, head, interrupted>>
 
 Upload(w) ==

@@ -26,9 +26,8 @@ Later ==
 Begin ==
   /\ phase = "idle" /\ local < cut
   /\ target' = IF local < sent THEN sent ELSE cut
-  /\ phase' = CASE local < head -> "record"
-                [] local < sent -> "confirm"
-                [] OTHER -> "sending"
+  /\ phase' = IF local < head THEN "record"
+              ELSE IF local < sent THEN "confirm" ELSE "sending"
   /\ UNCHANGED <<cut, sent, head, local, restarted>>
 
 Send ==
