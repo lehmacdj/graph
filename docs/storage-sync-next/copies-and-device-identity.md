@@ -26,7 +26,7 @@ A device takes a new identity:
 It takes one in a single transaction with `maintenance = 'new-identity'`:
 
 1. **Generate** a fresh device id, and record the current copy marker.
-2. **Renumber**, in a synced graph, the own operations in `op` above `uploaded_seq`, which this copy hasn't announced. Number them by position, in seq order, as seq 1, 2, … under the new id. Their old seqs need not be contiguous or start at `uploaded_seq + 1`.
+2. **Renumber**, in a synced graph, the own operations in `op` above `uploaded_seq`. This copy hasn't recorded an announcement for them. Number them by position, in seq order, as seq 1, 2, … under the new id. Their old seqs need not be contiguous or start at `uploaded_seq + 1`.
    - Rewrite every reference to a tag or a data version that one of these operations created, and no other reference. Other tags of the old id belong to operations that other devices may have. References occur in the renumbered operations' own encodings (removal lists and replaces lists) and in `edge`, `node`, `data` and `tombstone`. Sort each rewritten list again, since a list of tags must be ascending by device bytes and the new id may sort elsewhere than the old one; an unsorted list would make the operation invalid.
    - Keep the timestamps. This step re-encodes pending operations. Whether all of them are safe to renumber is unsettled. [OPEN: marker-renumbers-announced]
    - Re-encode an operation larger than the item cap one item at a time, through the decoding window (see Operations: Decoding).
@@ -42,7 +42,7 @@ Renumbering is safe only if no other device has seen the old operations. Even th
 - An unchanged removal can name a pending tag before this device even creates it. Moving that tombstone without changing the removal can [leave a node dead here and live on replay](../storage-sync-verification.md#renumbering-a-pending-add). [OPEN: fixed-removal-before-renumbering]
 - A merge resets `uploaded_seq` to 0, although the source's old remote already announced some of its own operations. If the source takes a new identity before its first announcement in the target, it renumbers these too. Other devices' removals and replaces lists that name the old tags don't reach the renumbered ones, so the devices come to differ. [OPEN: renumbering-announced-operations]
 - A copy that the marker catches may hold operations that the original has announced since, or whose announcement's response was lost. [OPEN: marker-renumbers-announced]
-- A retired head can differ from the device's `uploaded_seq`. If the response to its last status write was lost, the head is higher, and announced operations would be renumbered. If a restore wrote the status, the head may be lower, and the operations in between reach nobody unless a later restore holds them. [OPEN: retired-head-mismatch]
+- A retired head can differ from the device's `uploaded_seq`. If the response to its last status write was lost, the head is higher, and announced operations would be renumbered. If a restore wrote the status, the head may be lower. The operations in between reach nobody unless a later restore holds them. [Renumbering those too](../storage-sync-verification.md#which-operations-should-keep-their-old-tags) duplicates them if that restore does happen. [OPEN: retired-head-mismatch]
 
 ### Copies of a local graph
 

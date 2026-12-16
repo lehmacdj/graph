@@ -9,7 +9,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 | Area | Evidence |
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
-| Identity | [Renumbering](#renumbering-a-pending-add), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
+| Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [upload cuts](#a-later-cut-during-an-upload) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
@@ -127,6 +127,20 @@ This is a theorem about membership in a complete finite history. It assumes a de
 `originalAddAfterRenumbering` exercises the later case with real store writes. A second store receives the original add and may remove it too. After renumbering, a fresh reader and the copy agree the node is gone. Delivering just the original add brings it back on the copy. If the second store removed it, the node stays gone on the fresh reader. Without that second removal both bring it back. The test drives delivery directly. It makes no assumption that the engine would schedule that history.
 
 [The immediate case](storage-sync-next/open-questions.md#fixed-removal-before-renumbering) affects devices even with a complete log. [Late delivery](storage-sync-next/open-questions.md#marker-renumbers-announced) creates an additional problem for devices that discarded the fixed operations.
+
+## Which operations should keep their old tags?
+
+**Proved in Lean.** [Handoff in Tags.lean](../verification/lean/Tags.lean) starts with n separate adds of different facts, at seqs 1 through n on A. A [new identity](storage-sync-next/copies-and-device-identity.md#taking-a-new-identity) R keeps the tags through b, renumbers everything above b in order and removes everything it sees. A fresh reader gets the entire new suffix and the old prefix through h, possibly from a later restore. Both numbers are between 0 and n. Assume matching contents at common seqs and no other edits.
+
+| Old history the reader gets | Before applying R's removal | After applying it |
+|---|---|---|
+| h < b | Missing edits h + 1 through b | Nothing live |
+| h = b | Each edit once | Nothing live |
+| h > b | Two tags each for edits b + 1 through h | Exactly those old tags live |
+
+`dup_iff`, `gap_iff` and `residue` give the individual tags. `replay_eq` covers any order and repeats of the same changes. `exact_iff` gives the equality test for all edits together. `no_b_fits_two` shows why choosing the boundary from a retired status alone can fail. Suppose the status says 500 and the log reaches 600. Keeping 600 leaves a gap if the old prefix stops at 500. Keeping 500 duplicates 100 adds if a restore later raises the old head to 600. No intermediate boundary works in both cases. Keeping 600 avoids duplication throughout recovery **if** the old prefix never passes 600 and eventually reaches it. Neither a file copy nor an observation of the current head establishes that promise. These are necessary tests for a general policy. Other histories can also have [unchanged removals](#renumbering-a-pending-add) or different contents under one id.
+
+**Prototype checks.** With four adds, both tests try each boundary from 0 to 4 and all five old prefixes. [Swift](../Nodal/GraphKit/Tests/GraphStoreTests/TagReplayTests.swift) `removalAfterHandoff` checks the writer's tags and the reader's live facts and tombstones. It rebuilds with the new log first and old adds last. It uses one removal per node with the same combined kill set. [Haskell](../cli/src/DAL/SQLite/SyncSpec.hs) “hands off four adds” simulates discarding the acknowledged operations, changes the marker, reopens the database and checks the emitted adds and a single four-action removal. It computes the reader's resulting tag set from the decoded operations. These tests supply the old prefix directly or by calculation. Neither implements a remote restore.
 
 ## Copy marker and late announcements
 

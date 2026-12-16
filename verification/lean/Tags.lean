@@ -37,11 +37,17 @@ theorem replay_correct (xs : List (Change Tag)) :
     congr 1 <;> funext t <;> apply propext <;>
       simp [or_and_right, exists_or] <;> grind
 
+-- Only membership counts, including when a reader gets matching
+-- copies in different orders or receives a removal before its add.
+theorem replay_eq {xs ys : List (Change Tag)}
+    (h : ∀ c, c ∈ xs ↔ c ∈ ys) :
+    replay (interpret []) xs = interpret ys := by
+  rw [replay_correct]
+  simp only [interpret, h]
+
 theorem convergence {xs ys : List (Change Tag)} (h : xs.Perm ys) :
     replay (interpret []) xs = replay (interpret []) ys := by
-  rw [replay_correct, replay_correct]
-  unfold interpret
-  simp only [h.mem_iff]
+  rw [replay_eq (ys := ys) (fun _ => h.mem_iff), replay_correct]
 
 -- A snapshot forgets tombstones of covered operations. Its future
 -- may kill a covered tag again but can never create it again.
@@ -239,3 +245,237 @@ theorem cannot_move_from_sets (move : State Bool → State Bool) :
   contradiction
 
 end Tags
+
+-- Handing a log from an old device D to a new device R.
+-- Original edits 1..n each create, at index 0, a different fact that
+-- is initially absent, tagged D:i. At handoff R keeps D:1..b and
+-- renumbers b+1..n in order to R:1..n-b; nothing else creates R tags.
+-- Right after renumbering R issues one removal of every tag it holds.
+-- A fresh reader eventually receives the whole new suffix, the removal
+-- and the old prefix D:1..h. Assumed, not proved: every copy of a seq
+-- has the same contents (so a restored or late copy is the same
+-- change), the old prefix is stable and the new suffix is complete.
+-- There are no other adds or removals.
+namespace Handoff
+
+open Tags
+
+inductive Dev
+  | D
+  | R
+
+abbrev Tag := Dev × Nat
+
+def add (t : Tag) : Change Tag := ⟨(· = t), fun _ => False⟩
+
+-- The tags D:1..p and R:1..q.
+def held (p q : Nat) : Tag → Prop
+  | (.D, k) => 1 ≤ k ∧ k ≤ p
+  | (.R, j) => 1 ≤ j ∧ j ≤ q
+
+-- The old prefix D:1..h and the new suffix R:1..n-b.
+def received (n b h : Nat) : List (Change Tag) :=
+  (List.range' 1 h).map (fun k => add (.D, k)) ++
+    (List.range' 1 (n - b)).map (fun j => add (.R, j))
+
+def before (n b h : Nat) := interpret (received n b h)
+
+-- What R holds right after renumbering is exactly before n b b.
+def removal (n b : Nat) : Change Tag :=
+  ⟨fun _ => False, (before n b b).live⟩
+
+def after (n b h : Nat) := interpret (received n b h ++ [removal n b])
+
+-- The tags of edit i: its old tag, and its new tag if renumbered.
+def copy (b i : Nat) (t : Tag) : Prop :=
+  t = (.D, i) ∨ (b < i ∧ t = (.R, i - b))
+
+-- An occurrence of edit i at the reader, before the removal.
+def occ (n b h i : Nat) (t : Tag) : Prop :=
+  copy b i t ∧ (before n b h).live t
+
+def Dup (n b h i : Nat) : Prop :=
+  ∃ t u, t ≠ u ∧ occ n b h i t ∧ occ n b h i u
+def Gap (n b h i : Nat) : Prop := ¬∃ t, occ n b h i t
+def Once (n b h i : Nat) : Prop :=
+  ∃ t, occ n b h i t ∧ ∀ u, occ n b h i u → u = t
+-- The fact of edit i is still live after the removal.
+def Revived (n b h i : Nat) : Prop :=
+  ∃ t, copy b i t ∧ (after n b h).live t
+
+-- p holds of every edit 1..n.
+def All (n : Nat) (p : Nat → Prop) : Prop := ∀ i, 1 ≤ i → i ≤ n → p i
+
+def Exact (n b h : Nat) : Prop := All n (Once n b h)
+
+theorem exists_append {P : Change Tag → Prop} (xs ys : List (Change Tag)) :
+    (∃ c ∈ xs ++ ys, P c) ↔ (∃ c ∈ xs, P c) ∨ ∃ c ∈ ys, P c := by
+  simp only [List.mem_append, or_and_right, exists_or]
+
+theorem exists_map {P : Change Tag → Prop} (l : List Nat)
+    (f : Nat → Change Tag) : (∃ c ∈ l.map f, P c) ↔ ∃ k ∈ l, P (f k) :=
+  ⟨fun ⟨_, hc, p⟩ =>
+      have ⟨k, hk, e⟩ := List.mem_map.1 hc
+      ⟨k, hk, e ▸ p⟩,
+    fun ⟨k, hk, p⟩ => ⟨f k, List.mem_map_of_mem hk, p⟩⟩
+
+theorem adds_received (n b h : Nat) (t : Tag) :
+    (∃ c ∈ received n b h, c.adds t) ↔ held h (n - b) t := by
+  rw [received, exists_append, exists_map, exists_map]
+  obtain ⟨d, k⟩ := t
+  cases d <;> simp [add, held] <;> omega
+
+theorem kills_received (n b h : Nat) (t : Tag) :
+    ¬∃ c ∈ received n b h, c.kills t := by
+  rw [received, exists_append, exists_map, exists_map]
+  simp [add]
+
+theorem live_before (n b h : Nat) (t : Tag) :
+    (before n b h).live t ↔ held h (n - b) t :=
+  ⟨fun l => (adds_received n b h t).1 l.1,
+    fun l => ⟨(adds_received n b h t).2 l, kills_received n b h t⟩⟩
+
+theorem live_after (n b h : Nat) (t : Tag) :
+    (after n b h).live t ↔ held h (n - b) t ∧ ¬held b (n - b) t := by
+  show (_ ∧ _) ↔ _
+  rw [exists_append, exists_append, adds_received]
+  simp [kills_received, removal, live_before]
+
+-- Exactly the old tags D:i with b < i ≤ h survive the removal.
+theorem residue (n b h : Nat) (t : Tag) :
+    (after n b h).live t ↔ ∃ i, b < i ∧ i ≤ h ∧ t = (.D, i) := by
+  obtain ⟨d, k⟩ := t
+  cases d <;> simp [live_after, held] <;> omega
+
+-- Every tag the reader holds is a copy of some edit 1..n.
+theorem only_copies {n b h : Nat} (hh : h ≤ n) {t : Tag}
+    (live : (before n b h).live t) : ∃ i, 1 ≤ i ∧ i ≤ n ∧ copy b i t := by
+  obtain ⟨d, k⟩ := t
+  rw [live_before] at live
+  cases d with
+  | D => exact ⟨k, live.1, by simp [held] at live; omega, .inl rfl⟩
+  | R =>
+    simp only [held] at live
+    exact ⟨b + k, by omega, by omega, .inr ⟨by omega, by simp⟩⟩
+
+-- Per-edit criteria, for 1 ≤ i ≤ n.
+section
+variable {n b h i : Nat} (hb : b ≤ n) (hi : 1 ≤ i) (hn : i ≤ n)
+include hb hi hn
+
+theorem dup_iff : Dup n b h i ↔ b < i ∧ i ≤ h := by
+  constructor
+  · rintro ⟨t, u, ne, ⟨ct, lt⟩, ⟨cu, lu⟩⟩
+    rcases ct with rfl | ⟨_, rfl⟩ <;> rcases cu with rfl | ⟨_, rfl⟩ <;>
+      simp_all [live_before, held]
+  · intro ⟨lt, le⟩
+    refine ⟨(.D, i), (.R, i - b), by simp, ⟨.inl rfl, ?_⟩,
+      ⟨.inr ⟨lt, rfl⟩, ?_⟩⟩ <;> simp [live_before, held] <;> omega
+
+theorem gap_iff : Gap n b h i ↔ h < i ∧ i ≤ b := by
+  constructor
+  · intro g
+    refine ⟨Nat.lt_of_not_le fun le => g ⟨(.D, i), .inl rfl, ?_⟩,
+      Nat.le_of_not_lt fun lt => g ⟨(.R, i - b), .inr ⟨lt, rfl⟩, ?_⟩⟩
+    all_goals simp [live_before, held]; omega
+  · rintro ⟨lt, le⟩ ⟨t, ct, lt'⟩
+    rcases ct with rfl | ⟨_, rfl⟩ <;> simp [live_before, held] at lt' <;>
+      omega
+
+omit hb hi hn in
+theorem revived_iff : Revived n b h i ↔ b < i ∧ i ≤ h := by
+  simp only [Revived, residue]
+  constructor
+  · rintro ⟨t, ct, j, lt, le, rfl⟩
+    rcases ct with ct | ⟨_, ct⟩ <;> simp at ct
+    omega
+  · intro ⟨lt, le⟩
+    exact ⟨(.D, i), .inl rfl, i, lt, le, rfl⟩
+
+end
+
+theorem once_iff {n b h i : Nat} :
+    Once n b h i ↔ ¬Gap n b h i ∧ ¬Dup n b h i :=
+  ⟨fun ⟨t, ot, uniq⟩ => ⟨fun g => g ⟨t, ot⟩,
+      fun ⟨u, v, ne, ou, ov⟩ => ne ((uniq u ou).trans (uniq v ov).symm)⟩,
+    fun ⟨ng, nd⟩ =>
+      have ⟨t, ot⟩ := Classical.not_not.mp ng
+      ⟨t, ot, fun u ou => Classical.byContradiction fun ne =>
+        nd ⟨u, t, ne, ou, ot⟩⟩⟩
+
+-- Edit i occurs once iff it lies on the same side of h as of b.
+theorem once_index {n b h i : Nat} (hb : b ≤ n) (hi : 1 ≤ i)
+    (hn : i ≤ n) : Once n b h i ↔ (i ≤ h ↔ i ≤ b) := by
+  rw [once_iff, gap_iff hb hi hn, dup_iff hb hi hn]
+  omega
+
+-- Over all edits 1..n.
+section
+variable {n b h : Nat} (hb : b ≤ n) (hh : h ≤ n)
+include hb
+
+include hh in
+theorem no_dup_iff : All n (¬Dup n b h ·) ↔ h ≤ b := by
+  constructor
+  · intro none
+    refine Nat.le_of_not_lt fun lt => none (b + 1) (by omega) (by omega) ?_
+    exact (dup_iff hb (by omega) (by omega)).2 ⟨by omega, by omega⟩
+  · intro le i hi hn d
+    have := (dup_iff hb hi hn).1 d
+    omega
+
+theorem no_gap_iff : All n (¬Gap n b h ·) ↔ b ≤ h := by
+  constructor
+  · intro none
+    refine Nat.le_of_not_lt fun lt => none (h + 1) (by omega) (by omega) ?_
+    exact (gap_iff hb (by omega) (by omega)).2 ⟨by omega, by omega⟩
+  · intro le i hi hn g
+    have := (gap_iff hb hi hn).1 g
+    omega
+
+include hh in
+theorem no_revival_iff : All n (¬Revived n b h ·) ↔ h ≤ b := by
+  rw [← no_dup_iff hb hh]
+  simp only [All, revived_iff]
+  exact forall_congr' fun i => forall_congr' fun hi =>
+    forall_congr' fun hn => not_congr (dup_iff hb hi hn).symm
+
+include hh in
+theorem exact_iff : Exact n b h ↔ b = h := by
+  have split : Exact n b h ↔ All n (¬Gap n b h ·) ∧ All n (¬Dup n b h ·) :=
+    ⟨fun e => ⟨fun i hi hn => (once_iff.1 (e i hi hn)).1,
+        fun i hi hn => (once_iff.1 (e i hi hn)).2⟩,
+      fun ⟨g, d⟩ i hi hn => once_iff.2 ⟨g i hi hn, d i hi hn⟩⟩
+  rw [split, no_gap_iff hb, no_dup_iff hb hh]
+  omega
+
+end
+
+-- If the final h may be either of two values, no b is exact for both.
+theorem no_b_fits_two {n b h₁ h₂ : Nat} (hb : b ≤ n) (h₁n : h₁ ≤ n)
+    (h₂n : h₂ ≤ n) (ne : h₁ ≠ h₂) :
+    ¬(Exact n b h₁ ∧ Exact n b h₂) :=
+  fun ⟨e₁, e₂⟩ =>
+    ne (((exact_iff hb h₁n).1 e₁).symm.trans ((exact_iff hb h₂n).1 e₂))
+
+-- Every prefix the reader passes through on the way to b is
+-- safe, and restoring the old prefix through b makes it complete.
+theorem safe_prefixes {n b : Nat} (hb : b ≤ n) (h : Nat) (le : h ≤ b)
+    (i : Nat) (hi : 1 ≤ i) (hn : i ≤ n) :
+    ¬Dup n b h i ∧ ¬Revived n b h i :=
+  ⟨(no_dup_iff hb (by omega)).2 le i hi hn,
+    (no_revival_iff hb (by omega)).2 le i hi hn⟩
+
+theorem complete {n b : Nat} (hb : b ≤ n) : Exact n b b :=
+  (exact_iff hb hb).2 rfl
+
+-- Empty old prefix (b = 0) and empty new suffix (b = n) need no cases.
+example : received 2 0 0 = [add (.R, 1), add (.R, 2)] := rfl
+example : received 2 2 2 = [add (.D, 1), add (.D, 2)] := rfl
+example (n : Nat) : Exact n 0 0 := complete (Nat.zero_le n)
+example (n : Nat) : Exact n n n := complete (Nat.le_refl n)
+-- A reader restored to an empty prefix misses edit 1 when b = 2.
+example : Gap 3 2 0 1 := (gap_iff (by omega) (by omega) (by omega)).2
+  ⟨by omega, by omega⟩
+
+end Handoff

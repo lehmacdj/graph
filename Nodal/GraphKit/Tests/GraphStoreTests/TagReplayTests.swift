@@ -116,6 +116,66 @@ import Testing
         }
     }
 
+    /// Handoff in Tags.lean. The writer keeps tags through "boundary" and
+    /// renumbers the rest. Supply an old prefix directly to each
+    /// reader, as a later restore could. This exercises the tag algebra
+    /// without assuming the prototype has a status or export format.
+    @Test(arguments: 0...4)
+    func removalAfterHandoff(boundary: Int) async throws {
+        let devices = try await makeDevices(6)
+        let writer = devices[0]
+        let old = writer.deviceID
+        let edits = 1...4
+        func name(_ i: Int) -> String { nid("n\(i)") }
+        for i in edits { try await writer.addNode(name(i)) }
+        let original = try await ownOperations(writer)
+        try #require(original.count == edits.count)
+        if boundary > 0 {
+            try await writer.markUploaded(
+                device: old, through: UInt64(boundary), key: nil)
+        }
+        try await writer.takeNewIdentity(replacing: old)
+        let new = writer.deviceID
+        try #require(new != old)
+        let suffix = try await ownOperations(writer)
+        try #require(suffix.count == edits.count - boundary)
+
+        func added(_ i: Int, under device: DeviceID) -> Row {
+            let seq = device == old ? i : i - boundary
+            let tag = ActionTag(device: device, seq: UInt64(seq), index: 0)
+            return Row(tag: tag, fact: .node(name(i)))
+        }
+        let retained = Set(edits.prefix(boundary).map { added($0, under: old) })
+        let moved = Set(edits.dropFirst(boundary).map { added($0, under: new) })
+        let known = retained.union(moved)
+        #expect(try await writer.tagState() == TagState(live: known, dead: []))
+
+        for i in edits { #expect(try await writer.deleteNode(name(i))) }
+        let log = try await ownOperations(writer)
+        let kills = Set(known.map(\.tag))
+        #expect(try await writer.tagState() == TagState(live: [], dead: kills))
+
+        for (head, reader) in devices.dropFirst().enumerated() {
+            let prefix = Array(original.prefix(head))
+            let seen = Set(edits.prefix(head).map { added($0, under: old) })
+            try await reader.applyRemote(prefix + suffix)
+            #expect(try await reader.tagState() ==
+                TagState(live: seen.union(moved), dead: []), "head \(head)")
+
+            // Old tags beyond the boundary escaped every removal.
+            let remaining = seen.subtracting(retained)
+            let expected = TagState(live: remaining, dead: kills)
+            try await reader.applyRemote(Array(log.dropFirst(suffix.count)))
+            #expect(try await reader.tagState() == expected, "head \(head)")
+
+            // Replay the whole new log first, with the old adds last.
+            try await reader.beginRebuild()
+            try await reader.applyRemote(log + prefix)
+            try await reader.finishRebuild()
+            #expect(try await reader.tagState() == expected, "head \(head)")
+        }
+    }
+
     @Test func tagTablesMatchSetSemanticsOfApplicablePrefixes() async throws {
         let time = ManualTime()
         let store = try await makeDevices(1, time: time)[0]

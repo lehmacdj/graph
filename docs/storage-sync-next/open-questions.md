@@ -295,7 +295,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** Suggest 2
 - **Question:** What does a retired device do before it rejoins if its retired head differs from `uploaded_seq`? Example 1: a status write raised the head to 600, its response was lost, and another device then retired it. Its `uploaded_seq` is still 500, so rejoining renumbers 501 to 600, which others may already have applied. Example 2: a restore from an old export retires the id at 500, but the device had announced through 600. Rejoining renumbers only operations above 600. Operations 501 to 600 reach nobody unless a complete log restores them.
-- **The text assumes:** The old id uses `uploaded_seq` as the boundary, as in the sources, with both cases stated. The answer is missing.
+- **The text assumes:** The old id uses `uploaded_seq` as the boundary. In example 2, reducing the boundary to 500 duplicates those 100 edits if a later restore supplies them. [The proof and both prototype checks](../storage-sync-verification.md#which-operations-should-keep-their-old-tags) show why the final old prefix matters even when every overlapping operation agrees. The answer is missing.
 - **Details:** [devices, rejoining](../storage-sync-drafts/devices.md#a-retired-device) and [operation log question 5](../storage-sync-drafts/oplog-v2.md#5-exports-of-an-incomplete-log-and-what-an-export-holds-besides-segments)
 
 ### invalid-own-operation-repair

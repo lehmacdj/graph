@@ -561,6 +561,53 @@ spec_takeNewIdentity = do
                          ]
         versionVector g `shouldReturn` sortOn fst [(old, 2), (new, 3)]
         metaOf g "next_seq" `shouldReturn` SQLInteger 4
+  -- Handoff in verification/lean/Tags.lean
+  for_ [0 .. 4 :: Int64] \b ->
+    it ("hands off four adds, acknowledged through " <> show b) $
+      withEmptySQLiteGraph \dir -> do
+        let numbered = zip [1 ..] (map smallNID [1 .. 4])
+        (old, originals) <- withSQLiteGraph False dir \g -> do
+          _ <- enableSync g
+          for_ numbered \(_, n) -> runOnSQLite g (touchNode @Text n)
+          originals <- operations g
+          map (\op -> (op.seqNumber, knownActions op)) originals
+            `shouldBe` [(i, [AddNode n]) | (i, n) <- numbered]
+          -- the engine has the first b acknowledged, and forgot their rows
+          setSyncState g "uploaded_seq" (SQLInteger b)
+          setSyncState g "cut_seq" (SQLInteger b)
+          execute g.connection "DELETE FROM op WHERE seq <= ?" [SQLInteger b]
+          (,) <$> deviceOf g <*> pure originals
+        copied dir
+        withSQLiteGraph False dir \g -> do
+          runOnSQLite g (pure ())
+          new <- deviceOf g
+          new `shouldNotBe` old
+          -- the tag that the add of the i-th node has after the change
+          let tagOf i = if i <= b then Tag old i 0 else Tag new (i - b) 0
+          adds <- operations g
+          map (\op -> (Tag op.device op.seqNumber 0, knownActions op)) adds
+            `shouldBe` [(tagOf i, [AddNode n]) | (i, n) <- numbered, i > b]
+          tagsOf g "node" `shouldReturn` sort (map (tagOf . fst) numbered)
+          runOnSQLite g (for_ numbered \(_, n) -> deleteNode @Text n)
+          removes <- filter ((> 4 - b) . (.seqNumber)) <$> operations g
+          map (\op -> (op.device, op.seqNumber, knownActions op)) removes
+            `shouldBe` [(new, 5 - b, [RemoveNode n [tagOf i] | (i, n) <- numbered])]
+          -- A peer also offered the old operations through h keeps exactly
+          -- the old adds beyond b in that prefix.
+          let addTags ops =
+                [ Tag op.device op.seqNumber i
+                | op <- ops,
+                  (i, AddNode _) <- zip [0 ..] (knownActions op)
+                ]
+              removed =
+                setFromList @(Set Tag)
+                  [t | op <- removes, RemoveNode _ ts <- knownActions op, t <- ts]
+              live h =
+                setFromList (addTags (take (fromIntegral h) originals <> adds))
+                  `difference` removed
+              survivors h = setFromList [Tag old i 0 | i <- [b + 1 .. h]]
+          [(h, live h) | h <- [0 .. 4]]
+            `shouldBe` [(h, survivors h) | h <- [0 .. 4]]
   it "records the marker of a database made before markers, and keeps its id" $
     withEmptySQLiteGraph \dir -> do
       old <- withSQLiteGraph False dir \g -> do

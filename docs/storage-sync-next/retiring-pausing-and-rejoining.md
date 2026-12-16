@@ -51,11 +51,11 @@ A device learns that its own id is retired from its own status: at start, when a
 
 A retired device rejoins only when the user asks: `ge sync rejoin <dir>`, or "Rejoin as a new device" on its sync page. It never rejoins automatically, because that would undo a deliberate retirement, for example of a device that is being given away. The client records the request in `sync_state.rejoin_requested`. The engine carries it out only once `retired_repair` is cleared, since the repair uploads under the old id. [AGENT CHOICE: retired-repair-after-crash] The engine then takes a new identity, as a copy does (see Copies and device identity):
 
-- The operations above `uploaded_seq` are renumbered under a new device id. They were never announced, so no device applies them twice. The old id's version vector entry is set to `uploaded_seq`.
-- `uploaded_seq` is taken to be the retired head. That fails if the retired head is above it. For example, the response to this device's last status write may have been lost before another device retired it. Those operations would then be renumbered although other devices may have applied them. Not specified yet: how the device first brings `uploaded_seq` up to the retired head. [OPEN: retired-head-mismatch]
+- The operations above `uploaded_seq` are renumbered under a new device id. The old id's version vector entry is set to `uploaded_seq`.
+- This assumes the retired head equals `uploaded_seq` and no later restore or union announces the renumbered operations under the old id. A lost reply can leave the head higher. A restore from an old log can leave it lower. The [two cases](../storage-sync-verification.md#which-operations-should-keep-their-old-tags) can respectively duplicate edits or leave gaps. How to reconcile the two numbers before rejoining is open. [OPEN: retired-head-mismatch]
 - The device writes its new id into the directory, creates the new id's status, and uploads. The old id's status stays retired. Both ids show the same name, so their short ids tell them apart.
 
-A rejoin doesn't join the graph again from nothing. The remote still has its history, and the device has kept everything it applied. The only things the remote lacks are the device's operations that it had not announced.
+A rejoin keeps the local graph. When the remote still has the announced history, the device need only send the remaining operations.
 
 ## Ids a device used to hold
 
