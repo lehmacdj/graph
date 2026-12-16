@@ -83,8 +83,10 @@ The engine fetches its own status and lists its own segments ending at or above 
 
 The remote has lost own operations in either of these cases:
 
-- no valid segment of this device ends at or above `uploaded_seq`, when `uploaded_seq` is above 0;
-- the device's listing of its own prefix finds seqs at or below `uploaded_seq` that no segment holds.
+- `uploaded_seq` is above 0 and no valid segment of this device contains that seq. A [later segment alone](../storage-sync-verification.md#recreating-a-missing-status) doesn't count. With 2 recorded, segments holding just 1 and just 3 leave 2 missing.
+- The device's listing of its own prefix finds earlier seqs that no valid segment holds.
+
+These tests concern whether the operations exist. If a segment crosses the head the engine is about to write, [readers that skip that segment](../storage-sync-verification.md#a-restored-head-inside-a-block) can still face a gap. [OPEN: restored-head-inside-segment]
 
 A remote of another graph never gets this far, because its directory and segments fail the checks of the graph id and key.
 
@@ -93,7 +95,7 @@ Before it writes a status, the engine checks whether it still holds every missin
 **If it holds them all**, it repairs the remote:
 
 1. It uploads them again as uploads of history. First it uploads the blobs that they refer to, that it holds and that the remote lacks.
-2. It adds its directory entry if it is missing. Then it writes its status, or creates it if it is missing, with the head at `uploaded_seq`, or at the head its status shows if that is higher.
+2. It adds its directory entry if it is missing. Then it writes its status with the head at `uploaded_seq`, or at the head its status shows if that is higher. If the status is missing, [whether to recreate it](devices-and-the-directory.md#who-writes-a-status) can depend on a retirement the device never saw. [OPEN: unseen-retirement] When recreating it, whether to include confirmed operations above `uploaded_seq` in that first write matters if [a retirement follows immediately](../storage-sync-verification.md#recreating-a-missing-status). [OPEN: recreated-head]
 3. It adds a `remote repaired` notice: "the remote had lost 312 of this device's changes (seqs 1,201 to 1,512); they were uploaded again from this device".
 
 A complete full log holds every own operation, so a device with one can always repair its own prefix.
@@ -106,7 +108,7 @@ A complete full log holds every own operation, so a device with one can always r
    - It then deletes `retire_old_id`, also when the old id has no status. An engine that finds the key set when it starts does this step first, so a crash before it only delays it. [AGENT CHOICE: old-id-retirement-after-crash]
 4. It adds a notice: "the remote lost 301 of this device's changes (seqs 600 to 900), which this device no longer holds; run `ge sync restore` on a device that keeps the full history".
 
-The lost operations come back only if a restore uploads them from a log that holds them. The restore also raises the old id's head, and the id stays retired.
+The lost operations come back only if a restore uploads them from a log that holds them. The restore also raises the old id's head. If the old status is retired it stays retired. If there was no status to retire, the restore follows the rules for [lost statuses](devices-and-the-directory.md#statuses-that-restores-and-unions-write).
 
 A device that doesn't keep the full log checks only the end of its history, so it doesn't notice a loss in the middle. Such a loss is rare, and is accepted. A device that waits at any lost range reports it: "50 changes of iPhone (seqs 851 to 900) are missing from the remote; a restore from a device or backup that holds them brings them back". Discovery and upload says how it knows this. A head is never moved back over a gap. Otherwise, the missing seqs would be reused, and devices that applied the old operations would skip the new ones. Filling a gap with empty operations can be added later without a format change.
 

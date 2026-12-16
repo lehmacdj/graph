@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [upload cuts](#a-later-cut-during-an-upload) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
 ## Snapshot recovery
@@ -344,6 +344,30 @@ If the phone's announcement **commits but the response is lost**, the Mac can re
 
 **Scope.** TLC has two writers, one object, distinct ETags per write, one possible ambiguous outcome per writer before or after commit, and otherwise successful operations or a failed condition. Every non-stuttering run has finitely many steps, so weak fairness of the next step suffices. A previously written matching head already confirms the phone's exact segment in this example. The checks don't cover other status fields, local pruning, conflicting copies, the [rejoin boundary](storage-sync-next/open-questions.md#retired-head-mismatch), key loss, missing objects or rollback. The errors model outcomes without assuming how any provider chooses an HTTP code.
 
+## Recreating a missing status
+
+**Checked against `8c355748`.** [MissingStatus.tla](../verification/tla/MissingStatus.tla) starts with a directory entry, no status, `uploaded_seq` = 2 and a cut through 3. The device still has operation 3. A full log also has 1 and 2. Each segment holds one operation. The checks distinguish three questions.
+
+**Does a new head describe readable history?** Recreating 2 before the [own-remote check](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) can leave a gap (`own-rush`). Repairing first and finishing the upload passed for every initial subset of the three segments (`own-full`). With rows 1 and 2 pruned, checking the whole prefix would also let the writer switch ids on any detected gap instead of writing a live status (`own-transit`, `own-switch`). The model stops at that decision.
+
+- With 1 and 3 present, a segment ending above 2 doesn't establish that 2 is present (`own-later`). Checking for a segment **containing** 2 catches this (`own-tail`).
+- With just 2 present, that check passes. The writer can finish announcing 3 while a new reader still lacks 1 (`own-limited`, `own-middle`). The [owner accepts](storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) that a device without a full log can miss a loss in the middle. Neither test covers [a segment crossing the chosen head](#a-restored-head-inside-a-block).
+
+**Does a racing restore win?** An unconditional PUT can replace a live head of 3 with 2 or erase a restored retirement (`own-raise`, `own-revive`). Conditional creation, rereading on failure and respecting the restored status passed (`own-etag`, `own-stop`). These cases assume the status stays present after the first successful write.
+
+**Does recreation preserve what was lost?** This is stronger than respecting a status that still exists.
+
+1. A writer announces 3 and loses the reply. Its status and segment 2 disappear. Segment 3 still matches its log. It repairs 2.
+2. The [repair step](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations) suggests creating at 2. The [confirmation rule](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) would also announce 3. A retirement between these writes fixes the lower head in the retired status (`own-retire-window`). Ordinary uploads then stop. A later restore or union could still raise it.
+3. Creating directly at 3 after repair passed with or without concurrent retirement (`own-repair-confirm`). Even without a gap at 2, creating at 2 can lower a lost head of 3 (`own-lower`, `own-confirm`).
+4. If segment 3 was lost too, uploading it **after** recreation eventually catches up without interference, but exposes head 2 temporarily (`own-resume`, `own-transient`). Uploading it before recreation avoids that drop in this example (`own-stage`). The example has just one pending operation, already cut and available.
+
+Respecting a recorded retirement stops the writer. Ignoring it can revive the id (`own-known`, `own-forget`). When it never saw that retirement and no evidence survives, the observations are identical to losing a live status (`own-unseen`). Even a full log doesn't help. Refusing all recreations can stall a live writer forever (`own-wait`).
+
+**Proved in Lean.** [Absent.lean](../verification/lean/Absent.lean) asks when a single live recreation could preserve *every* possible prior status. Fix a bound N on heads, the recorded announcement k ≤ N, a set of possible statuses and which operations can be made readable together. A robust head must cover k and every possible previous head without gaps, and must preserve every possible retirement. `robust_iff` proves such a live head exists exactly when all possibilities are live and every required prefix can be supplied. `least_min` gives the least such head, the maximum of k and the possible heads. This is a criterion for a chosen set of possibilities. It cannot infer them from a listing.
+
+**Limits.** TLC allows one restart, at most one racing creation or retirement in the relevant cases and weakly fair work. Matching contents, accessible blobs, successful storage after the initial losses and no second deletion are assumptions. No competing copy, directory rollback or repair of another device is modeled.
+
 ## A later cut during an upload
 
 **At `620e3a6b`.** A [cut](storage-sync-next/discovery-and-upload.md#upload) records how far the log has been made durable for upload. A later cut can move that number. The acknowledged head says how much was actually announced. [ActiveCut.tla](../verification/tla/ActiveCut.tla) tests implementation errors that would confuse them.
@@ -379,7 +403,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 1 | Rebuild and replay give the same graph | Check what proves that a retained row may raise a restored head, including after an interrupted load or transfer of shared history. |
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
 | 3 | Compaction preserves readable history | Check whether a reader can protect a scan against repeated backward replacements without retaining every rightmost input. |
-| 5 | Pending uploads eventually progress | Check recovery from an absent own status and resuming the upload of shared history once the directory exists. |
+| 5 | Pending uploads eventually progress | Test resuming the upload of shared history once the directory exists, including a restart while a status write is outstanding. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence

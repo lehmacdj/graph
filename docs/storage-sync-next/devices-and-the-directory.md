@@ -37,7 +37,7 @@ A reader ignores the elements after those it knows, so a later version may appen
 
 A status that fails is junk. The engine adds an `invalid device status` notice and treats the device as having no status, so its operations are not announced.
 
-**Readers believe the bucket about other devices.** They keep no record that overrides a status they can read. Nothing in the graph's state depends on a status going back. A reader never lowers its own version vector, and retirement only affects the device list, the conditions for trimming and blob collection, and when snapshots are built. So a device wrongly shown as live only errs on the safe side. A device may see an id that it had seen retired shown as live again. It then adds a notice: the remote's record of that device went back, perhaps because an old backup was copied back, and the user should run `ge sync restore` or retire the device again.
+**Readers believe the bucket about other devices.** They keep no record that overrides a status they can read. Reading a lower head doesn't roll back applied operations or lower the reader's version vector. A new reader or a [rebuild from the remote](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild) can see less history. Treating a retired id as live is conservative for trimming and blob collection. Retirement also affects the device list and when snapshots are built. A device may see an id that it had seen retired shown as live again. It then adds a notice: the remote's record of that device went back, perhaps because an old backup was copied back, and the user should run `ge sync restore` or retire the device again.
 
 ## Who writes a status
 
@@ -48,6 +48,8 @@ A status is written only in the ways below, and always with a conditional write 
 - **A restore or a union** writes statuses for other devices, as described below.
 
 After a status is retired, nothing writes it again, except that a restore or a union may raise its head. It stays retired **(permanent)**. Once a device has read its own status as retired, it never writes a live status under that id again.
+
+If the status disappears before the device sees its retirement, even a complete set of segments [cannot distinguish that history from losing a live status](../storage-sync-verification.md#recreating-a-missing-status). Whether the device may then recreate a live status is open. [OPEN: unseen-retirement]
 
 ## The directory
 
