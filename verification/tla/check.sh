@@ -160,6 +160,20 @@ check_model StatusRetry retry-replay
 check_model StatusRetry retry-force-before
 check_model StatusRetry retry-force-after StillLive
 
+check_model BackfillRows rows-whole Exportable
+check_model BackfillRows rows-head NoNewHistory
+check_model BackfillRows rows-skip Reduced
+check_model BackfillRows rows-stale NoStaleWait
+check_model BackfillRows rows-one Reduced
+check_model BackfillRows rows-cross
+check_model BackfillRows rows-plain
+check_model BackfillRows rows-wait
+check_model BackfillRows rows-both
+check_model BackfillRows rows-join
+check_model BackfillRows rows-existing CoveredStored
+check_model BackfillRows rows-missing
+check_model BackfillRows rows-covered
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1
