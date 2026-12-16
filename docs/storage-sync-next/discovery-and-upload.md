@@ -61,7 +61,9 @@ Operations are committed locally at once, and only uploads are batched. Uploads 
 
 `sync_state.cut_seq` records the cut, and that commit also makes the operations durable before any of them is uploaded (see Local database). While the device is offline, cuts go on being recorded. Before uploading, the engine checks each operation (see Writing and applying changes). It uploads only the operations through `cut_seq`. What the engine does with its own operations that it no longer understands, for example after a downgrade, is not specified. [OPEN: own-operations-after-downgrade]
 
-**Segments.** The operations through `cut_seq` are split greedily, starting above `uploaded_seq`, into segments whose plaintext is at most 4 MiB, framing included. [OPEN: segment-cap] An operation that doesn't fit within 4 MiB with its framing goes alone in a segment of its own (see Object storage: Segments).
+At the start of an upload the engine reads `cut_seq` and keeps that end fixed in memory for this upload, even as it records [later cuts](../storage-sync-verification.md#a-later-cut-during-an-upload). [AGENT CHOICE: active-cut] After an interruption it can choose a fresh end once it has checked what was uploaded. [AGENT CHOICE: active-cut]
+
+**Segments.** The operations through the chosen cut are split greedily, starting above `uploaded_seq`, into segments whose plaintext is at most 4 MiB, framing included. [OPEN: segment-cap] An operation that doesn't fit within 4 MiB with its framing goes alone in a segment of its own (see Object storage: Segments).
 
 - An uploaded segment never holds both seq `16·n` and seq `16·n + 1`, so segments line up with compaction's blocks. [AGENT CHOICE: compaction-fan-in]
 - Each segment is cut from `op`, and sealed with the graph's key, only when it is uploaded. The status that announces the cut uses the same key.
@@ -74,10 +76,10 @@ Operations are committed locally at once, and only uploads are batched. Uploads 
 
 After the last segment of the cut:
 
-3. Write the status, with the head at the cut's last seq. This announces the whole cut.
-4. Record `uploaded_seq` and `uploaded_key` (the name of the uploaded segment that ends there) in one transaction, with `uploaded_etag`, the ETag that the segment's upload returned. [AGENT CHOICE: uploaded-segment-etag] On a device that does not keep the full log, this transaction also deletes the announced operations from `op`. A device that keeps the full log deletes nothing. No device deletes an operation before it is announced.
+3. Write the status, with the head at the last seq of the last segment of this cut. This announces the whole cut.
+4. Record that head as `uploaded_seq` and the corresponding `uploaded_key` (the name of the uploaded segment that ends there) in one transaction, with `uploaded_etag`, the ETag that the segment's upload returned. [AGENT CHOICE: uploaded-segment-etag] On a device that does not keep the full log, this transaction also deletes the announced operations from `op`. A device that keeps the full log deletes nothing. No device deletes an operation before it is announced.
 
-In a long cut, the engine may also write its status after any segment, so that a large backlog becomes visible bit by bit. This is policy.
+In a long cut, the engine may also write its status after any segment, so that a large backlog becomes visible bit by bit. This is policy. For each such announcement the same steps use the end of that segment. Rereading `cut_seq` for either step could announce or discard operations that have yet to be uploaded.
 
 A crash between a segment and its announcement, or between the announcement and recording it, costs at most repeated requests. At the next start, the own-remote check confirms the segments above `uploaded_seq` that hold exactly the local operations. The engine then records the ones that follow `uploaded_seq` without a gap as announced, first raising the head with a status write where they go beyond it (see Copies and device identity: The own-remote check). For example, say seqs 41 to 46 take six segments, and the engine crashes after three. The head rises to 43, and the upload goes on from 44.
 

@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [conditional retries](#retrying-a-conditional-write) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [conditional retries](#retrying-a-conditional-write), [upload cuts](#a-later-cut-during-an-upload) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
 ## Snapshot recovery
@@ -267,6 +267,23 @@ If the phone's announcement **commits but the response is lost**, the Mac can re
 
 **Scope.** TLC has two writers, one object, distinct ETags per write, one possible ambiguous outcome per writer before or after commit, and otherwise successful operations or a failed condition. Every non-stuttering run has finitely many steps, so weak fairness of the next step suffices. A previously written matching head already confirms the phone's exact segment in this example. The checks don't cover other status fields, local pruning, conflicting copies, the [rejoin boundary](storage-sync-next/open-questions.md#retired-head-mismatch), key loss, missing objects or rollback. The errors model outcomes without assuming how any provider chooses an HTTP code.
 
+## A later cut during an upload
+
+**At `620e3a6b`.** A [cut](storage-sync-next/discovery-and-upload.md#upload) records how far the log has been made durable for upload. A later cut can move that number. The acknowledged head says how much was actually announced. [ActiveCut.tla](../verification/tla/ActiveCut.tla) tests implementation errors that would confuse them.
+
+1. A writer sends a segment through 1. Another edit and a durable cut through 2 follow.
+2. Reading `cut_seq` again to choose the status can publish head 2 with no segment for 2 (`cut-head`).
+3. Even if the status correctly announces 1, reading the new cut when recording the response can raise `uploaded_seq` to 2 (`cut-record`). A writer that deletes announced rows then discards its only copy of 2 (`cut-loss`). The later edit can arrive between the status write and this transaction.
+
+Announcing only through a completed segment, then recording exactly the acknowledged head, passed with a fixed active cut (`cut-freeze`), optional earlier announcements (`cut-early`) and finite extension (`cut-extend`). At most three durable edits, one segment each, one possible restart, no concurrent status writers, no remote loss and weak fairness of work. On restart the writer confirms the contiguous prefix, which exactly matches its log. The checks at `23e94e81` cover lost replies to a segment or a status write. They assume working credentials, valid operations and available blobs.
+
+**Can later edits delay the announcement?** The [scheduling choice](storage-sync-next/choices-made-by-agents.md#active-cut) fixes the end for this upload. [Cut.lean](../verification/lean/Cut.lean) counts successful service steps for one active upload with no early announcements. Each step sends one segment if any remain, otherwise it writes the status. Count additional segments admitted to this cut just before each step. `published_iff` proves that a status has been written by step n exactly when some prefix of the first n steps is longer than the total segment work admitted through that prefix, initial work included.
+
+- Holding the active end fixed until a status is written costs exactly N + 1 steps for N segments (`frozen`). Admitting at most B extra segments costs at most N + B + 1 (`bounded`).
+- Admitting one new segment before every step keeps the backlog constant (`chasing`). Each step succeeds and no status is written during that stretch. This gives delays limited only by available seqs in this example. The proof uses natural numbers and assumes a fixed split. It gives no wall-time or crash bound.
+
+**Prototype check.** [The Swift test](../Nodal/GraphKit/Tests/GraphSyncTests/RevisedEngineTests.swift) `anUploadAcknowledgesOnlyWhatItSent` adds a second edit and records a cut through 2 inside the first segment's PUT, after storage but before the response. The prototype records only 1, keeps 2 and sends exactly that suffix on the next pass. It has no remote status for this test to check.
+
 ## Checking the prototypes
 
 **Protocol boundary.** The Swift [object store](../Nodal/GraphKit/Sources/GraphSync/ObjectStore.swift) exposes unconditional writes and listings with names and sizes. The [prototype engine](../Nodal/GraphKit/Sources/GraphSync/SyncEngine.swift) calls `markUploaded` after each segment PUT and discovers devices from prefixes. The [Haskell CLI](../cli/src/DAL/SQLite/Sync.hs) delegates remote work to the engine. The [status retry checks](#retrying-a-conditional-write) therefore test the design. When the store supports conditions, replay both races against an in-memory store that can fail before or after commit, and test that two processes using the same ETag cannot both change the same file-backed status.
@@ -285,7 +302,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 1 | Rebuild and replay give the same graph | Check what proves that a retained row may raise a restored head, including after an interrupted load or transfer of shared history. |
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
 | 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. |
-| 5 | Pending uploads eventually progress | Check recovery from an absent own status, later cuts and interruption of the first directory creation. |
+| 5 | Pending uploads eventually progress | Check recovery from an absent own status and interruption of the first directory creation. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence
@@ -322,4 +339,5 @@ Run the prototype checks on a Mac with the repository's Swift and Stack toolchai
 ```sh
 (cd cli && stack test --ta '-p SyncSpec')
 (cd Nodal/GraphKit && swift test --filter GraphStoreTests)
+(cd Nodal/GraphKit && swift test --filter GraphSyncTests)
 ```

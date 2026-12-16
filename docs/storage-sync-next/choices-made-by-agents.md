@@ -323,6 +323,14 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** A local schema migration, or a rebuild, which recomputes the times from the operations.
 - **Details:** [compaction, what a snapshot holds](../storage-sync-drafts/compaction-v2.md#snapshots)
 
+## active-cut
+
+- **Chosen:** At the start of an ordinary upload, remember the current `cut_seq` in memory. Keep that end fixed until the upload finishes or is interrupted. New cuts still commit as usual.
+- **Instead of:** Extend the current batch on every new cut. It may save a status write when edits stop, but a steady flow of edits can keep a sender busy sending segments without ever reaching that write. Extending a bounded number of times also works, at the cost of another policy setting or an extra rule for early announcements.
+- **Why:** One number gives a bound on work to the next announcement even as edits continue. It can cost one more status write and a second batch for an edit that arrived during the first. Recording only what the status actually announced is required under either policy.
+- **To change it later:** Change only the engine's scheduling. No reader needs to know how the batch ended. A restart already checks the remote for completed work.
+- **Details:** [Progress and the checks for a later cut](../storage-sync-verification.md#a-later-cut-during-an-upload), [upload](discovery-and-upload.md#upload).
+
 ## uploaded-segment-etag
 
 - **Chosen:** The engine records the ETag of the segment that ends at `uploaded_seq` with its name, and the own-remote check skips fetching that segment only while the listing shows the same ETag.
