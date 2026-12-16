@@ -18,7 +18,7 @@ Details:
 - **Prefixes without a status.** A prefix under `ops/v1/` that has no status is never listed, since its operations are not announced.
 - **Overlaps and repeats.** Segments may overlap. Operations at or below the version vector are skipped. A segment whose operations are all in `deferred` already is not fetched again.
 - **Failures.** The version vector advances only when operations are applied, so a failed download or apply is simply tried again at the next discovery.
-- **Pagination.** Listings are paginated with the provider's continuation tokens.
+- **Pagination.** Listings are paginated with the provider's continuation tokens. If a continuation resumes after the last name, [one scan can miss a conflict](../storage-sync-verification.md#a-conflict-split-across-pages) even when all its fetches succeed. What a reader can conclude from agreement on the pages it saw is open. [OPEN: two-segments-one-seq]
 
 ### After compaction
 

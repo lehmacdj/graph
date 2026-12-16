@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [conditional retries](#retrying-a-conditional-write), [upload cuts](#a-later-cut-during-an-upload) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [conditional retries](#retrying-a-conditional-write), [upload cuts](#a-later-cut-during-an-upload) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
 ## Snapshot recovery
@@ -195,6 +195,31 @@ TLC found a fair execution in which a new reader never reaches 8 under the [whol
 
 Both results assume valid, readable segments that agree at every overlap. Fetching a crossing segment also exposes an unannounced suffix. A reader must be able to verify the whole object, skip that suffix and trust the identity of the prefix. A differently written prefix in an interrupted upload is outside these checks.
 
+## A conflict split across pages
+
+**Counterexample to comparing everything seen in one listing.** Even while the announced operation always has a live copy, a complete scan can see only a different operation at the same seq. This requires a conflicting upload, such as a [missed VM clone](storage-sync-next/copies-and-device-identity.md#copy-marker). When all overlaps agree, missing a matching segment can instead look like a gap.
+
+Consider this input to [CrossingScan.tla](../verification/tla/CrossingScan.tla). The original has announced 998 singletons. Copy its database with 999–1001 pending. Both engines pass their own checks before either uploads again. The original sends 999–1001 as one cut, then X for 1002–1008 and announces 1008. The copy makes a single cut and sends B for 999–1008 in one delayed PUT. The first three operations agree. Operation 1002 differs. All 16 operations of the last block fit together. The [segment names](storage-sync-next/object-storage.md#layout) sort by end, then start, then tag.
+
+| Order at end 1008 | Range | Operation at 1002 |
+|---|---|---|
+| Y, the merged block | 993–1008 | Original |
+| B, the delayed upload | 999–1008 | Copy |
+| X, the last input | 1002–1008 | Original |
+
+1. A compactor reads 1008 and opens all inputs before B lands. B then arrives. The copy need never win a status write.
+2. A reader starting at 0 lists and opens page one, **998 + 1 + B = 1,000 names**. X is on the far side of the cursor.
+3. The compactor publishes Y from the inputs it opened and deletes those inputs, including X. Y has larger span, agrees on every input and ends at the head the compactor read. The conflict check in [building a block](storage-sync-next/compaction-and-snapshots.md#building-a-block) never saw B.
+4. A continuation after B returns nothing. Y sorts before B. All GETs succeeded, so no 404 triggers a fresh listing. The only value seen at 1002 comes from B (`scan-pages`). A reader starting afterwards sees Y first.
+
+**Two possible heads.** At head 1008 a whole-segment reader can use B. Alternatively, before B arrives, the status disappears. A Mac that applied through 1002 and stopped partway through X restores that head, comparing before B lands. X still exists, so restore sends nothing there. A whole-segment reader then stops at 1001. The proposed crossing reader meets the same race at 1002. The model checks the choice at that one seq given access to the segments. It assumes the cuts, compactor's earlier view and visible head. It doesn't simulate their creation.
+
+**Controls.** A single atomic listing (`scan-atomic`) and two scans retaining both sets of observations (`scan-twice`) both detect the conflict with this one merge. The latter says nothing about repeated races. Even in a static listing, picking the first or last name can disagree with the announcing writer (`scan-first`, `scan-last`). Comparing both can stop (`scan-conflict`). After external loss the same lone B can be genuine or a stray upload (`scan-single`, `scan-lost`). Independent evidence of the expected operation allows a match or a wait (`scan-known`, `scan-hold`, `scan-prior`). A head alone supplies no such evidence.
+
+**Candidate with a proof.** Require a covering segment for each deletion to sort strictly *later by name* as well as [outranking the input](storage-sync-next/compaction-and-snapshots.md#deleting-segments). Then X stays (`scan-forward`). [Scan.lean](../verification/lean/Scan.lean) proves that a scan has either checked a matching name or still has a live one ahead (`reach_found`). Every earlier matching name has a live replacement at least as far along, even when a deletion relies on a stale witness. At completion, agreement among the checked segments carrying that seq implies that they all hold the original operation (`end_value`). This extra condition would often keep the rightmost input of a block, because the larger block with the same end sorts earlier. It can also retain an untrimmed copy whose name sorts after a trimmed one.
+
+**Limits.** Immutable plaintext per name, fixed operation identity, at least one matching object at the start of the scan and no outside loss for the proof. Each page observes the then-live names in its interval. The reader checks all relevant names and retains their results before deciding, or starts over if fetching fails. The proof covers arbitrary finite runs with insertions, deletions and restarts. It doesn't guarantee completion. TLC uses weak fairness for reading, one possible merge and a continuation by last name. This is a listing model, with no claim about a particular provider's pagination during writes.
+
 ## Merge semantics
 
 **Proved in Lean** for [tag membership](../verification/lean/Tags.lean). Incremental replay of any finite list yields exactly the created tags minus all killed tags, with every kill recorded. Permuting changes preserves this result, including kills before adds and self-kills. Each input supplies its sets of created and killed tags. This assumes stable tag identities and leaves payloads and decoding outside the proof.
@@ -301,7 +326,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Check what proves that a retained row may raise a restored head, including after an interrupted load or transfer of shared history. |
 | 2 | Readers agree on the operation at each announced ID | Check whether an inherited prefix can be certified before handoff, including rollback after a file copy and a later restore of old statuses. |
-| 3 | Compaction preserves readable history | Test which crossing prefixes are safe when unannounced uploads can disagree. |
+| 3 | Compaction preserves readable history | Check whether a reader can protect a scan against repeated backward replacements without retaining every rightmost input. |
 | 5 | Pending uploads eventually progress | Check recovery from an absent own status and interruption of the first directory creation. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 

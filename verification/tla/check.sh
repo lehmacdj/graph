@@ -133,6 +133,19 @@ check_model ActiveCut cut-freeze
 check_model ActiveCut cut-early
 check_model ActiveCut cut-extend
 
+check_model CrossingScan scan-first Safe
+check_model CrossingScan scan-last Safe
+check_model CrossingScan scan-conflict
+check_model CrossingScan scan-known
+check_model CrossingScan scan-single
+check_model CrossingScan scan-lost Safe
+check_model CrossingScan scan-hold
+check_model CrossingScan scan-pages Safe
+check_model CrossingScan scan-forward
+check_model CrossingScan scan-prior
+check_model CrossingScan scan-atomic
+check_model CrossingScan scan-twice
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1
