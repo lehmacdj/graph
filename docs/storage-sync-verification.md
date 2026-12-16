@@ -220,6 +220,10 @@ Consider this input to [CrossingScan.tla](../verification/tla/CrossingScan.tla).
 
 **Limits.** Immutable plaintext per name, fixed operation identity, at least one matching object at the start of the scan and no outside loss for the proof. Each page observes the then-live names in its interval. The reader checks all relevant names and retains their results before deciding, or starts over if fetching fails. The proof covers arbitrary finite runs with insertions, deletions and restarts. It doesn't guarantee completion. TLC uses weak fairness for reading, one possible merge and a continuation by last name. This is a listing model, with no claim about a particular provider's pagination during writes.
 
+**Swift reproduction.** [ScanTests.swift](../Nodal/GraphKit/Tests/GraphSyncTests/ScanTests.swift) uses the same ordering with a page size of three. The first page holds 1, 2 and B (2–16). A hook puts Y (1–16) and deletes 1, 2 and X (3–16) between the engine's requests. The [in-memory store](../Nodal/GraphKit/Sources/GraphSync/InMemoryObjectStore.swift) resumes after the last name. Opening every listed segment finds just B's operation 3. A subsequent scan finds Y's and B's.
+
+Two real prototype engines reach 16 with no error and different nodes at 3. The reader crossing the merge has B's node. A fresh reader has Y's. They agree on every other node. With identical operations both produce the expected set. The engine applies as it reads and skips segments already covered, so even a reader that finished before the merge could have taken B first. The manual listing in the test also checks the stronger candidate that examines every listed overlap. The test supplies the segments and compaction by hand. The prototype has no status gate.
+
 ## Merge semantics
 
 **Proved in Lean** for [tag membership](../verification/lean/Tags.lean). Incremental replay of any finite list yields exactly the created tags minus all killed tags, with every kill recorded. Permuting changes preserves this result, including kills before adds and self-kills. Each input supplies its sets of created and killed tags. This assumes stable tag identities and leaves payloads and decoding outside the proof.
@@ -359,7 +363,7 @@ MODEL=RestoredHead bash verification/tla/check.sh
 CASE=head-split TRACE=1 bash verification/tla/check.sh
 ```
 
-Run the prototype checks on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the [specific discrepancy](#renumbering-a-pending-add) shown above.
+Run the prototype checks on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the [specific discrepancy](#renumbering-a-pending-add) shown above. In `GraphSyncTests` expect one known issue in the `true` case of [listingAcrossACompaction](#a-conflict-split-across-pages).
 
 ```sh
 (cd cli && stack test --ta '-p SyncSpec')
