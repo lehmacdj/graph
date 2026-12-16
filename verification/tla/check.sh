@@ -81,10 +81,6 @@ check_model InheritedPrefix absent temporal=Recovered
 check_model InheritedPrefix reused Agreement
 check_model InheritedPrefix inherit
 
-check_model SegmentRank rank-key HistorySurvives
-check_model SegmentRank rank-target HistorySurvives
-check_model SegmentRank rank-ordered
-
 check_model RestoredHead head-whole temporal=CatchUp
 check_model RestoredHead head-split temporal=CatchUp
 check_model RestoredHead head-cross
@@ -102,50 +98,6 @@ check_model WaitingRow wait-all Admitted
 check_model WaitingRow wait-op temporal=EventuallyApplied
 check_model WaitingRow wait-both
 check_model WaitingRow wait-move
-
-check_model KeyPlans keys-literal Acyclic
-check_model KeyPlans keys-exclude HasCurrent
-check_model KeyPlans keys-older Acyclic
-check_model KeyPlans keys-lost Acyclic
-check_model KeyPlans keys-forget Acyclic
-check_model KeyPlans keys-largest LargestSurvives
-check_model KeyPlans keys-both
-check_model KeyPlans keys-mixed HasCurrent
-check_model KeyPlans keys-mixed-both
-check_model KeyPlans keys-late LargestSurvives
-check_model KeyPlans keys-rotations
-
-check_model KeyRollback rollback-notice NoReturn
-check_model KeyRollback rollback-record NoReturn
-check_model KeyRollback rollback-items NoReturn
-check_model KeyRollback rollback-orphan temporal=Progress
-check_model KeyRollback rollback-volatile NoReturn
-check_model KeyRollback rollback-last temporal=Progress
-check_model KeyRollback rollback-unlinked temporal=Progress
-check_model KeyRollback rollback-restart
-check_model KeyRollback rollback-missing
-check_model KeyRollback rollback-intact
-check_model KeyRollback rollback-resume
-check_model KeyRollback rollback-ignore
-
-check_model KeyVisibility visible-old OldArrived
-check_model KeyVisibility visible-new NewArrived
-check_model KeyVisibility visible-absent FullyDelivered
-check_model KeyVisibility visible-all
-check_model KeyVisibility visible-held Warned
-check_model KeyVisibility visible-readable
-
-check_model UploadCut upload-steady
-check_model UploadCut upload-strict temporal=Announced
-check_model UploadCut upload-restart temporal=Announced
-check_model UploadCut upload-pin Current
-check_model UploadCut upload-current
-check_model UploadCut upload-resume
-check_model UploadCut upload-sibling Readable
-check_model UploadCut upload-repeat
-check_model UploadCut upload-repeat-both
-check_model UploadCut upload-selective
-check_model UploadCut upload-selective-both
 
 check_model StatusRetry retry-revive Retired
 check_model StatusRetry retry-lower HeadKept

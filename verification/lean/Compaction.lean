@@ -11,9 +11,8 @@
 -- be eligible. Use the final head for a run with nondecreasing heads.
 --
 -- R y x is a stable strict order on names that contains every allowed
--- witness pair. Acyclic replacement of keys alone does not supply it:
--- a different key can seal the same plaintext under the same name.
--- See SegmentRank.tla and the candidate order below.
+-- witness pair. In version 1, span and omissions are properties of
+-- the plaintext, which is fixed by the segment name.
 --
 -- Events, interleaved freely across compactors:
 -- * `insert z`: a `PUT` of `z`, including one that re-creates a name
@@ -25,7 +24,7 @@
 --
 -- Limits. Only compactor deletions are modelled: no external loss
 -- (bucket failure, manual deletion, lifecycle rules; see "History is
--- complete"). Payloads, keys and the per-operation choice of `Y` are
+-- complete"). Payloads and the per-operation choice of `Y` are
 -- abstracted into `Seg` and `R`. Liveness of compaction is not covered.
 namespace Compaction
 
@@ -96,26 +95,22 @@ theorem reach_some_live
   let ⟨w, hw, _⟩ := reach_covered R irrefl trans h e he
   ⟨w, hw⟩
 
--- A possible stable order. For one writer, a name fixes its span,
+-- The span and form order. For one writer, a name fixes its span,
 -- start seq and plaintext. "trimmed" indexes individual actions in
--- the range by (seq, action index). Compare unchanging name bytes in
--- a fixed total order, here represented by ranks in a finite run.
+-- the range by (seq, action index).
 structure Rank where
   span : Nat
   start : Nat
   trimmed : Nat × Nat → Prop
-  name : Nat
 
 def Includes (y x : Rank) : Prop :=
   ∀ i, x.trimmed i → y.trimmed i
 
--- For equal ranges, the same forms can justify deletion only towards
--- a larger name. The key replacement test may further restrict such
--- deletions; this order deliberately does not depend on a sealing key.
+-- An equal range has to reduce at least one action strictly.
 def Higher (y x : Rank) : Prop :=
   y.span > x.span ∨
     (y.span = x.span ∧ y.start = x.start ∧ Includes y x ∧
-      (¬Includes x y ∨ y.name > x.name))
+      ¬Includes x y)
 
 theorem higher_irrefl (x : Rank) : ¬Higher x x := by
   simp [Higher, Includes]
@@ -126,16 +121,12 @@ theorem higher_trans (z y x : Rank) :
     fun _ _ _ ab bc i h => ab i (bc i h)
   unfold Higher
   rintro (larger | ⟨eq, start, zy, strict⟩)
-    (other | ⟨eq', start', yx, strict'⟩)
+    (other | ⟨eq', start', yx, _⟩)
   · left; omega
   · left; omega
   · left; omega
   · refine Or.inr ⟨eq.trans eq', start.trans start', chain z y x zy yx, ?_⟩
-    by_cases xz : Includes x z
-    · exact Or.inr (Nat.lt_trans
-        (strict'.resolve_left (fun h => h (chain x z y xz zy)))
-        (strict.resolve_left (fun h => h (chain y x z yx xz))))
-    · exact Or.inl xz
+    exact fun xz => strict (chain y x z yx xz)
 
 theorem ranked_coverage (rank : Seg → Rank)
     {s : St Seg} (h : Reach (fun y x => Higher (rank y) (rank x)) s)
