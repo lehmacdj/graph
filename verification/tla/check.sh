@@ -260,6 +260,17 @@ check_model GroupScan group-transient-progress temporal=Completes
 check_model GroupScan group-transient-safe
 check_model GroupScan group-guard
 
+check_model LocalHandoff handoff-match
+check_model LocalHandoff handoff-fence
+check_model LocalHandoff handoff-backup NoByteConflict
+check_model LocalHandoff handoff-same-bytes NoByteConflict
+check_model LocalHandoff handoff-same-readers ReadersAgree
+check_model LocalHandoff handoff-third-readers ReadersAgree
+check_model LocalHandoff handoff-retire-put NoPostRetireConflict
+check_model LocalHandoff handoff-digest-bytes NoByteConflict
+check_model LocalHandoff handoff-digest-readers
+check_model LocalHandoff handoff-digest-local LocalMatchesRemote
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1
