@@ -133,4 +133,222 @@ import Testing
             differs && crossingNodes == competing && freshNodes == expected
         }
     }
+
+    private struct GroupedScan: Sendable, Equatable {
+        var keys: [String] = [], opsAtTarget: [Data] = []
+        var stalledEnd: UInt64? = nil, pages = 0, restarts = 0
+        /// The values seen at the target, or nil when the scan stalled.
+        var verdict: Set<Data>? { stalledEnd == nil ? Set(opsAtTarget) : nil }
+    }
+
+    private struct ScanFixture: Sendable {
+        let wall = ManualTime().now
+        let graph = GraphID(uncheckedBytes: Data(repeating: 0x67, count: 16))
+        let device = DeviceID(uncheckedBytes: Data(repeating: 0xdd, count: 16))
+        var layout: RemoteLayout { RemoteLayout(prefix: "graphs", graph: graph) }
+        func op(_ seq: UInt64, _ name: String) -> Data {
+            GraphOperation(
+                device: device, seq: seq,
+                hlc: HLC(wall: wall, counter: UInt32(seq)),
+                actions: [.addNode(nid(name))]).encoded()
+        }
+        func seg(_ start: UInt64, _ ops: [Data]) -> (key: String, data: Data) {
+            let s = Segment(
+                graph: graph, device: device, seqStart: start,
+                seqEnd: start + UInt64(ops.count) - 1, operations: ops)
+            let data = s.encoded()
+            return (layout.segmentKey(s, encoded: data), data)
+        }
+        func put(
+            _ start: UInt64, _ ops: [Data], in s: InMemoryObjectStore
+        ) async throws -> String {
+            let (key, data) = seg(start, ops)
+            try await s.put(key, data: data)
+            return key
+        }
+        /// Candidate grouped-end reader from GroupScan.tla and Scan.Grouped.
+        /// Lists by startAfter, drops the trailing end group on truncation,
+        /// restarts on 404, and stalls on a single-end truncated page.
+        func scan(
+            _ remote: any ObjectStore, targetSeq: UInt64,
+            maxKeys: Int? = nil, maxPages: Int = 16
+        ) async throws -> GroupedScan {
+            var afterEnd: UInt64 = 0, out = GroupedScan()
+            while out.pages < maxPages {
+                out.pages += 1
+                let page = try await remote.list(
+                    prefix: layout.devicePrefix(device), delimiter: nil,
+                    startAfter: layout.startAfter(device: device, seq: afterEnd),
+                    continuationToken: nil, maxKeys: maxKeys)
+                let truncated = page.nextContinuationToken != nil
+                let items = try page.objects.map { obj in
+                    (key: obj.key, name: try #require(layout.parseSegmentKey(obj.key)))
+                }
+                guard let lo = items.first?.name.seqEnd, let hi = items.last?.name.seqEnd
+                else { try #require(!truncated); return out }
+                if truncated, lo == hi { out.stalledEnd = hi; return out }
+                do {
+                    for item in truncated ? items.filter({ $0.name.seqEnd < hi }) : items {
+                        let s = try Segment.validated(
+                            try await remote.get(item.key), key: item.key,
+                            name: item.name, graph: graph)
+                        out.keys.append(item.key)
+                        if s.seqStart <= targetSeq, targetSeq <= s.seqEnd {
+                            out.opsAtTarget.append(
+                                s.operations[Int(targetSeq - s.seqStart)])
+                        }
+                    }
+                } catch ObjectStoreError.notFound {
+                    out = GroupedScan(pages: out.pages, restarts: out.restarts + 1)
+                    afterEnd = 0
+                    continue
+                }
+                guard truncated else { return out }
+                afterEnd = hi - 1
+            }
+            Issue.record("Grouped scan hit page limit \(maxPages)")
+            return out
+        }
+    }
+
+    /// Proposed grouped-end scan across the same compaction replacement as
+    /// `listingAcrossACompaction`, using `InMemoryObjectStore` with page size 3.
+    @Test(arguments: [true, false])
+    func groupedScanAcrossACompaction(differs: Bool) async throws {
+        let f = ScanFixture()
+        let original = (1...16).map { f.op($0, "n\($0)x") }
+        var other = original
+        if differs { other[2] = f.op(3, "b3") }
+        let remote = HookedObjectStore(InMemoryObjectStore(pageSize: 3))
+        let inner = remote.inner
+        let one = try await f.put(1, [original[0]], in: inner)
+        let two = try await f.put(2, [original[1]], in: inner)
+        let x = try await f.put(3, Array(original[2...]), in: inner)
+        let b = try await f.put(2, Array(other[1...]), in: inner)
+        let y = f.seg(1, original)
+        let devicePrefix = f.layout.devicePrefix(f.device)
+        let lists = Mutex(0)
+        remote.beforeList.withLock {
+            $0 = { prefix in
+                guard prefix == devicePrefix, lists.withLock({ $0 += 1; return $0 }) == 2
+                else { return }
+                try await inner.put(y.key, data: y.data)
+                for key in [one, two, x] { try await inner.delete(key) }
+            }
+        }
+        let result = try await f.scan(remote, targetSeq: 3)
+        #expect(result == GroupedScan(
+            keys: [one, two, y.key, b], opsAtTarget: [original[2], other[2]], pages: 2))
+        #expect(await [inner.count(.list), inner.count(.get)] == [2, 4])
+        #expect(await inner.segmentKeys() == [y.key, b])
+        #expect((original[2] != other[2]) == differs)
+        #expect(Set(result.opsAtTarget) == (
+            differs ? [original[2], other[2]] : [original[2]]))
+    }
+
+    /// Single-end truncated pages stall safely while a slightly larger limit
+    /// makes progress across the same live segments.
+    @Test func groupedScanStallsOnSingleEndTruncatedPage() async throws {
+        let f = ScanFixture()
+        let original = (1...16).map { f.op($0, "n\($0)x") }
+        var other = original
+        other[2] = f.op(3, "b3")
+        let store = InMemoryObjectStore(pageSize: 4)
+        let y = try await f.put(1, original, in: store)
+        let b = try await f.put(2, Array(other[1...]), in: store)
+        let x = try await f.put(3, Array(original[2...]), in: store)
+        let w = try await f.put(17, [f.op(17, "n17x")], in: store)
+        let z = try await f.put(18, [f.op(18, "n18x")], in: store)
+        let stalled = GroupedScan(stalledEnd: 16, pages: 1)
+        for (limit, lists) in [(2, 1), (3, 2)] {
+            let res = try await f.scan(store, targetSeq: 3, maxKeys: limit)
+            #expect(res == stalled)
+            #expect(await [store.count(.list), store.count(.get)] == [lists, 0])
+        }
+        let progress = try await f.scan(store, targetSeq: 3, maxKeys: 4)
+        #expect(progress == GroupedScan(
+            keys: [y, b, x, w, z],
+            opsAtTarget: [original[2], other[2], original[2]], pages: 2))
+        #expect(Set(progress.opsAtTarget) == [original[2], other[2]])
+        #expect(await [store.count(.list), store.count(.get)] == [4, 5])
+    }
+
+    /// A stall after earlier pages passed leaves partial results that look
+    /// like one value at seq 3 yet give no verdict. Without the later end the
+    /// same last page is exactly full but untruncated, so the scan completes.
+    @Test func groupedScanStallsAfterPartialProgress() async throws {
+        let f = ScanFixture()
+        let original = (1...16).map { f.op($0, "n\($0)x") }
+        var other = original
+        other[2] = f.op(3, "b3")
+        let store = InMemoryObjectStore(pageSize: 3)
+        let a = try await f.put(1, Array(original[..<2]), in: store)
+        let c = try await f.put(3, Array(original[2..<4]), in: store)
+        let y = try await f.put(1, original, in: store)
+        let b = try await f.put(2, Array(other[1...]), in: store)
+        let x = try await f.put(3, Array(original[2...]), in: store)
+        let w = try await f.put(17, [f.op(17, "n17x")], in: store)
+        let stalled = try await f.scan(store, targetSeq: 3)
+        #expect(stalled == GroupedScan(
+            keys: [a, c], opsAtTarget: [original[2]], stalledEnd: 16, pages: 2))
+        #expect(stalled.verdict == nil)
+        #expect(await [store.count(.list), store.count(.get)] == [2, 2])
+        try await store.delete(w)
+        let done = try await f.scan(store, targetSeq: 3)
+        #expect(done == GroupedScan(
+            keys: [a, c, y, b, x],
+            opsAtTarget: [original[2], original[2], other[2], original[2]], pages: 2))
+        #expect(done.verdict == [original[2], other[2]])
+    }
+
+    /// The trailing end group has several segments on the first page, so
+    /// dropping just the last name would fetch part of the group twice.
+    @Test func groupedScanDropsTheWholeTrailingGroup() async throws {
+        let f = ScanFixture()
+        let original = (1...16).map { f.op($0, "n\($0)x") }
+        var other = original
+        other[2] = f.op(3, "b3")
+        let store = InMemoryObjectStore(pageSize: 4)
+        let a = try await f.put(1, Array(original[..<2]), in: store)
+        let y = try await f.put(1, original, in: store)
+        let b = try await f.put(2, Array(other[1...]), in: store)
+        let x = try await f.put(3, Array(original[2...]), in: store)
+        let w = try await f.put(17, [f.op(17, "n17x")], in: store)
+        let result = try await f.scan(store, targetSeq: 3)
+        #expect(result == GroupedScan(
+            keys: [a, y, b, x, w],
+            opsAtTarget: [original[2], other[2], original[2]], pages: 2))
+        #expect(await [store.count(.list), store.count(.get)] == [2, 5])
+    }
+
+    /// A 404 between LIST and GET restarts the scan from the beginning and
+    /// discards what the first attempt fetched. The GET of x on page two
+    /// lands after a compaction put Y and deleted 2-2 and x. The surviving
+    /// 1-1 is behind the first attempt's cursor, so only a restart from 0
+    /// lists it again.
+    @Test func groupedScanRestartsAfterANotFoundBetweenListAndGet() async throws {
+        let f = ScanFixture()
+        let original = (1...16).map { f.op($0, "n\($0)x") }
+        var other = original
+        other[2] = f.op(3, "b3")
+        let remote = HookedObjectStore(InMemoryObjectStore(pageSize: 3))
+        let inner = remote.inner
+        let one = try await f.put(1, [original[0]], in: inner)
+        let two = try await f.put(2, [original[1]], in: inner)
+        let b = try await f.put(2, Array(other[1...]), in: inner)
+        let x = try await f.put(3, Array(original[2...]), in: inner)
+        let y = f.seg(1, original)
+        remote.beforeGet.withLock {
+            $0 = { key in
+                guard key == x else { return }
+                try await inner.put(y.key, data: y.data)
+                for gone in [two, x] { try await inner.delete(gone) }
+            }
+        }
+        let result = try await f.scan(remote, targetSeq: 3)
+        #expect(result == GroupedScan(
+            keys: [one, y.key, b], opsAtTarget: [original[2], other[2]],
+            pages: 3, restarts: 1))
+        #expect(await [inner.count(.list), inner.count(.get)] == [3, 7])
+    }
 }
