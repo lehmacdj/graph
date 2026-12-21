@@ -249,6 +249,17 @@ check_model ForeignCreate foreign-restore
 check_model ForeignCreate foreign-live RestoresLive
 check_model ForeignCreate foreign-retired RestoresRetired
 
+check_model GroupScan group-complete
+check_model GroupScan group-dynamic
+check_model GroupScan group-earlier Safe
+check_model GroupScan group-naive Safe
+check_model GroupScan group-oversized-unsafe Safe
+check_model GroupScan group-stall-progress temporal=Completes
+check_model GroupScan group-stall-safe
+check_model GroupScan group-transient-progress temporal=Completes
+check_model GroupScan group-transient-safe
+check_model GroupScan group-guard
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1
