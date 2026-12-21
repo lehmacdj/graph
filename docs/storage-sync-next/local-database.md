@@ -196,7 +196,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `status_etag` | TEXT: the ETag of the own status as last written or read, for conditional writes. A restart still checks the status |
 | `rejoin_requested` | INTEGER 1: a client asked a retired device to rejoin |
 | `rebuild_source` | TEXT: `log`, `snapshot` or `remote` (see Rebuilding and recovery) |
-| `history_upload` | TEXT: `restore`, `restore <export directory>` or `union`, while the engine uploads a restore's or a union's operations. The recovery's local step writes it, and the engine clears it when the upload ends |
+| `history_upload` | TEXT: `restore`, `restore <export directory>` or `union`, while the engine uploads a restore's or a union's operations. The recovery's local step writes it, and the engine clears it when the upload ends. [Recording a switch or a union's own boundary](rebuilding-and-recovery.md#resuming-uploads-of-history) is open. [OPEN: resuming-history-upload, union-history-boundary] |
 | `retire_old_id` | BLOB: an id this device gave up because it no longer held its lost own operations, until the engine has retired it or found that it has no live status (see Copies and device identity) [AGENT CHOICE: old-id-retirement-after-crash] |
 | `retired_repair` | INTEGER 1: this device's own id is retired, and the engine has not yet found every own operation that it holds through the retired head in a valid segment ending at or below that head (see Retiring, pausing and rejoining) [AGENT CHOICE: retired-repair-after-crash] |
 | `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) [AGENT CHOICE: merge-configuration-crash] |
@@ -250,7 +250,7 @@ Every write produces operations in both modes (see Writing and applying changes)
 2. It then writes its own status (`If-None-Match: *`) and uploads the log from seq 1, as uploads of history (see Discovery and upload).
 
 - Nothing is rewritten: no tag changes, `next_seq` continues, and every fact keeps the operation that created it.
-- The log may hold operations of other device ids. For example, the copy of a local graph holds the original's operations as shared history. The engine uploads these too, and writes statuses for their ids, as a union into an empty remote does (see Rebuilding and recovery: Merging graphs).
+- The log may hold operations of other device ids. For example, the copy of a local graph holds the original's operations as shared history. The engine uploads these too, and writes statuses for their ids, as a union into an empty remote does (see Rebuilding and recovery: Merging graphs). How a restart [finishes that upload](../storage-sync-verification.md#resuming-a-history-upload) after the directory gate clears is open. [OPEN: resuming-history-upload]
 - What `ge sync add` does when the remote already holds a graph of this id is not settled. In particular, nothing says what an original can do when its copy synced first. [OPEN: add-existing-graph]
 
 Importing node files makes a new local graph. The whole import is the first change of its log (see Imports, types and migration). Nothing else re-adds a graph's worth of facts.

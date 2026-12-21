@@ -122,7 +122,11 @@ After that, the device syncs the target as any device does, and downloads the op
 
 ### Resuming uploads of history
 
-`history_upload` lets an engine resume an interrupted restore or union. It doesn't hold the last own seq at the local step, which a resumed union needs. The sources also don't say how a switch to synced resumes uploading another device's operations. [OPEN: resuming-history-upload]
+`history_upload` records that an interrupted restore or union must go on. Once the local step has committed, the target can know the merging id because this very union wrote its entry. [Starting the command from scratch](../storage-sync-verification.md#resuming-a-history-upload) can then refuse its own unfinished work.
+
+The recorded value `union` doesn't say where step 3's own history ends. Clients can keep writing. Neither the current log nor the latest cut necessarily ends at the local step. Whether to save that boundary across restarts is open. [OPEN: union-history-boundary]
+
+When a local graph switches to synced, its log can include shared history too. `first_sync_pending` ends with the directory create, before the shared operations are announced. How a restart remembers that the user requested this upload is open. [OPEN: resuming-history-upload]
 
 ## Log exports
 

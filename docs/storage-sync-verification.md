@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
 ## Snapshot recovery
@@ -408,6 +408,34 @@ Announcing only through a completed segment, then recording exactly the acknowle
 
 **Prototype check.** [The Swift test](../Nodal/GraphKit/Tests/GraphSyncTests/RevisedEngineTests.swift) `anUploadAcknowledgesOnlyWhatItSent` adds a second edit and records a cut through 2 inside the first segment's PUT, after storage but before the response. The prototype records only 1, keeps 2 and sends exactly that suffix on the next pass. It has no remote status for this test to check.
 
+## Resuming a history upload
+
+**Checked against `8f984d93`.** A [switch to synced](storage-sync-next/local-database.md#modes) can include changes from other ids. The user authorized those uploads. The [ordinary engine](storage-sync-next/processes-on-one-device.md#what-the-engine-reconciles) only repairs its own operations automatically. [ResumeHistory.tla](../verification/tla/ResumeHistory.tla) separates the question of **which work is authorized** from **how far it has got**.
+
+**Switch.** R inherits A:1 and A:2 from a local copy. The first directory create succeeds. R has no own edits. The target lacks A's status.
+
+| Restart policy | Result |
+|---|---|
+| Clear `first_sync_pending`, keep the rest in memory | A crash can leave no work scheduled (`resume-none`). Recording the job in a later transaction leaves the same window (`resume-later`). |
+| Infer work from retained foreign rows whose remote copies are absent | Finishes the switch (`resume-guess`). An ordinary full-log device after outside loss would also upload A without a request (`resume-infer`). |
+| Upload such rows only above the cached head | Finishes a new switch and skips an ordinary Mac with A:2 cached (`resume-above`, `resume-cached`). After seeing a status copied back at 0, the Mac can have both rows applied and retained, a lower cached head and both segments missing. It uploads A without a request (`resume-rolled`). A saved job check leaves that Mac alone (`resume-passive`). |
+| Treat no scheduled work as permission to prune | With full history off, a restart can discard the last local copies before upload (`resume-prune`). This is an implementation error. The [log rule](storage-sync-next/local-database.md#the-log) protects rows in transit. |
+| Stop tracking once the segments exist | A crash strands both files without a status (`resume-segments`). |
+| Finish on sending the status | The request can fail before commit. A crash can leave no retry, and a device keeping only operations in transit can discard A before announcement (`resume-sent`, `resume-discard`). |
+| Start after a successful create with the request already recorded, retain rows until confirmation, then clear the request | Passed for a device keeping only operations in transit and for one keeping the full log. An ordinary device without a request sent nothing (`resume-switch`, `resume-full`, `resume-idle`). |
+
+The last policy needs no separate progress counter in this model. A restart checks for matching segments and the directory entry, then checks the status. An outstanding conditional create may finish after a retry. Here both propose the same retirement and head. These tests assume the source rows and the target are still the ones the user chose. Inferring authorization from a lost prefix alone is unsafe even if a device with additional durable information could tell the cases apart.
+
+**Union.** [Step 3](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) assigns own operations through the last seq at the local step to the history upload. Suppose R:1 existed then, a client adds R:2, and a later cut covers 2. Reconstructing the boundary from the latest cut includes R:2 in history (`resume-latest`). A local source can even have no recorded cut yet. Reading that as 0 excludes R:1 (`resume-nocut`). These are errors in the specified split. Neither example establishes data loss. If R has already published its own status, repeating the initial refusal because the target now knows R can strand A's work (`resume-known`). With a saved boundary and resuming after the local step, both prefixes finish (`resume-union`, `resume-local`).
+
+[Origin.lean](../verification/lean/Origin.lean) proves when exact recovery of a value from stored evidence is possible. Any two histories that look the same must require the same value (`exact_iff`). For n own operations, **if** all n + 1 splits before and after the local step can lead to the same remaining fields, the distinguishing information must encode n + 1 possibilities (`boundaries`). Saving the end suffices for this number. The theorem doesn't require a new column or decide whether a different split would also work.
+
+**Restarting SQLite.** [The tests](../verification/test_history_resume.py) close the database after each statement of the candidate transactions. With either full-log setting, recording the job when the mode changes keeps it present on both sides of the directory gate. Recording it in the same transaction that clears the gate also closes the immediate restart window, but needs some other protection for in-transit rows before then. Splitting either the handoff or the final release of in-transit rows across commits exposes an intermediate state.
+
+For a union, let 0, 1 or 2 of two own edits precede the local step and record a later cut through 2. The test compares every row of `meta`, `op`, `op_chunk`, `version_vector`, `deferred`, `deferred_chunk` and `sync_state`, and the schema version. All three cases agree. Adding the end to the local transaction distinguishes all three. This compares the named fields only. The fixtures use opaque operations, omit materialized facts and open no files outside the test databases.
+
+**Limits.** One foreign writer, two matching segments, at most one process restart and one ambiguous conditional create. The create can fail before commit, succeed with a lost response or arrive late. Work and outstanding requests have weak fairness. The union's own upload is one abstract step, with one optional later cut. No loss during a job, target change, divergent operations, competing status writers, renumbering or new foreign arrivals. The model starts after a successful directory create or committed merge. It leaves out a refused gate, failures of later own operations and power loss.
+
 ## Checking the prototypes
 
 **Protocol boundary.** The Swift [object store](../Nodal/GraphKit/Sources/GraphSync/ObjectStore.swift) exposes unconditional writes and listings with names and sizes. The [prototype engine](../Nodal/GraphKit/Sources/GraphSync/SyncEngine.swift) calls `markUploaded` after each segment PUT and discovers devices from prefixes. The [Haskell CLI](../cli/src/DAL/SQLite/Sync.hs) delegates remote work to the engine. The [status retry checks](#retrying-a-conditional-write) therefore test the design. When the store supports conditions, replay both races against an in-memory store that can fail before or after commit, and test that two processes using the same ETag cannot both change the same file-backed status.
@@ -426,7 +454,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 1 | Rebuild and replay give the same graph | Check the first and last transactions of a snapshot load and a restart that selects a different snapshot. |
 | 2 | Readers agree on the operation at each announced ID | Test when an inherited prefix is safe to finish under its original tags, including a rollback that permits seq reuse after a file copy. |
 | 3 | Compaction preserves readable history | Check whether a reader can protect a scan against repeated backward replacements without retaining every rightmost input. |
-| 5 | Pending uploads eventually progress | Test resuming the upload of shared history once the directory exists, including a restart while a status write is outstanding. |
+| 5 | Pending uploads eventually progress | Check a status another device creates after a merge passes its initial checks. Include the first status for a live source. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence
@@ -445,7 +473,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the [SQLite checks](../verification/test_history_rows.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the SQLite checks for [row moves](../verification/test_history_rows.py) and [history restarts](../verification/test_history_resume.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 

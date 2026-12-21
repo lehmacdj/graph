@@ -16,6 +16,7 @@ for file in "$here"/lean/*.lean; do
 done
 
 if [[ $# == 0 ]]; then
-  timeout --kill-after=3s 30s python3 -B "$here/test_history_rows.py"
+  timeout --kill-after=3s 30s python3 -B -m unittest discover \
+    -s "$here" -p 'test_*.py'
   exec bash "$here/tla/check.sh"
 fi

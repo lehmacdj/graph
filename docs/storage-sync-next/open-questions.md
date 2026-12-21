@@ -317,10 +317,12 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### resuming-history-upload
 
-- **New:** Suggest 2
-- **Question:** What must a device record to resume an upload of history after a crash? `history_upload` doesn't hold the union's last own seq at the local step. A switch to synced with shared history doesn't record that upload at all.
-- **The text assumes:** `history_upload` only starts a restore or union again. What else is needed is missing.
-- **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments) and [merging graphs](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
+- **New:** Suggest 2. Shared edits can remain invisible, or the engine can upload another device's history without a request.
+- **Question:** When a local graph with shared history switches to synced, how does a restart know the user still wants that history uploaded?
+- **The text assumes:** The engine finishes the switch in the background. `history_upload` covers only restores and unions. If the engine clears the directory gate and crashes before publishing A's inherited edits, the [ordinary reconciliation rules](processes-on-one-device.md#what-the-engine-reconciles) don't schedule that work. Just looking for missing foreign segments would also repair an unrelated loss without permission.
+- **Recommendation:** Set `history_upload` to `switch` in the same transaction that switches modes. Protect the source rows even before the gate clears. Still wait for the gate before uploading. On restart check the same target for those operations, directory entries and statuses. That costs reads but needs no progress counter if the source stays fixed. Clear the job only after confirmation. Recording it in a separate transaction after the gate leaves a crash window.
+- **Cost:** If the gate stops at [`graph-already-exists`](#add-existing-graph), this keeps the rows and blocks turning off the full log until recovery. The SQLite check covers the local commits. The model of uploads starts after successful creation.
+- **Details:** [Checked restarts and limits](../storage-sync-verification.md#resuming-a-history-upload), [switching](local-database.md#modes), [upload scope](discovery-and-upload.md#uploads-of-history).
 
 ### remote-change-bookkeeping
 
@@ -602,6 +604,15 @@ The migration writes the answer into history.
 ## Can change at any time, but not chosen
 
 These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. These have no recommendation or design yet, came up while this document was written, or need the owner because they would replace an earlier decision.
+
+### union-history-boundary
+
+- **New:** Suggest 4 for scheduling alone. This assumes all own operations are valid, have passed a durable cut and keep their blob checks and notices under either schedule. It also assumes later edits can actually upload. An [invalid later edit](#invalid-own-operation-repair) or an unreadable file can otherwise block the first status and delay shared history indefinitely. The [order of the first status and the first segment](../storage-sync-decisions.md#devices-and-discovery-batch-5) is policy.
+- **Question:** Should a resumed union still send as history exactly the own operations through the last seq at its local step?
+- **The text assumes:** Yes. A Mac merges with one own operation, then writes another. After a crash, the log and latest cut can look just as if both were there at the local step. `history_upload = 'union'` doesn't distinguish these histories.
+- **Recommendation:** Save the last own seq in the local transaction, tied to the source device id. A later cut can then advance independently. A change of identity [can renumber those operations](#renumbering-announced-operations), so the old number alone doesn't define the work under a new id.
+- **Alternative:** Allow a restart to take a fresh durable cut, including later edits. That avoids saving this number but can delay the first announcement and would change step 3. The checked example changes only the split. Keep the [rules for missing or unreadable blobs](blobs.md) on later writes even if the upload batches them with earlier ones.
+- **Details:** [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the two cuts and the evidence needed to distinguish them](../storage-sync-verification.md#resuming-a-history-upload).
 
 ### idempotence-requirement
 

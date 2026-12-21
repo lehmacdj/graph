@@ -214,6 +214,28 @@ check_model ExportOrigin origin-reply NoReturn
 check_model ExportOrigin origin-cap EarlierHead
 check_model ExportOrigin origin-safe
 
+check_model ResumeHistory resume-none temporal=Completed
+check_model ResumeHistory resume-later temporal=Completed
+check_model ResumeHistory resume-infer Authorized
+check_model ResumeHistory resume-segments temporal=Completed
+check_model ResumeHistory resume-discard Kept
+check_model ResumeHistory resume-sent temporal=Completed
+check_model ResumeHistory resume-latest OwnBound
+check_model ResumeHistory resume-switch
+check_model ResumeHistory resume-union
+check_model ResumeHistory resume-idle
+check_model ResumeHistory resume-guess
+check_model ResumeHistory resume-full
+check_model ResumeHistory resume-known temporal=Completed
+
+check_model ResumeHistory resume-nocut OwnBound
+check_model ResumeHistory resume-local
+check_model ResumeHistory resume-prune Kept
+check_model ResumeHistory resume-cached
+check_model ResumeHistory resume-rolled Authorized
+check_model ResumeHistory resume-passive
+check_model ResumeHistory resume-above
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1

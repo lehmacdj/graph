@@ -115,4 +115,43 @@ example : ¬∃ h, Fits ⟨1, 0⟩ h := by
   rw [can_restore]
   decide
 
+-- A union's history upload has an exact boundary: which operations
+-- were already written under the source id at the local step? This
+-- specialization also applies to the job flag (no job = 0, job = 1).
+theorem exact_iff (observe : History → View) (endAt : History → Nat) :
+    (∃ choose : View → Nat, ∀ x, choose (observe x) = endAt x) ↔
+      ∀ x y, observe x = observe y → endAt x = endAt y := by
+  let b := fun x => Bounds.mk (endAt x) (endAt x)
+  constructor
+  · rintro ⟨choose, works⟩ x y e
+    rw [← works x, ← works y, e]
+  · intro determines
+    have aligned : ∀ x y, observe x = observe y → (b x).needed ≤ (b y).limit :=
+      fun x y e => Nat.le_of_eq (determines x y e)
+    obtain ⟨choose, works⟩ := (exists_iff observe b).2 aligned
+    exact ⟨choose, fun x => Nat.le_antisymm (works x).2 (works x).1⟩
+
+-- Assume the current log, cut, vector and other fixed fields can be
+-- the same for every split of n edits before/after the local step.
+-- Whatever *additional* state is available must then distinguish all
+-- n+1 boundaries. A cursor that only tracks progress need not do so.
+theorem boundaries (n : Nat) (record : Fin (n + 1) → View) :
+    (∃ choose : View → Nat, ∀ i, choose (record i) = i.val) ↔
+      ∀ i j, record i = record j → i = j := by
+  rw [exact_iff]
+  exact ⟨fun h i j eq => Fin.ext (h i j eq),
+    fun h i j eq => congrArg Fin.val (h i j eq)⟩
+
+-- Current metadata alone, and then an explicit stored end.
+example (state : View) :
+    ¬∃ choose : View → Nat, ∀ i : Fin 3, choose state = i.val := by
+  rintro ⟨_, h⟩
+  have : 1 = (2 : Nat) := (h 1).symm.trans (h 2)
+  exact absurd this (by decide)
+
+example (state : View) (n : Nat) :
+    ∃ choose : View × Nat → Nat,
+      ∀ i : Fin (n + 1), choose (state, i.val) = i.val :=
+  ⟨Prod.snd, fun _ => rfl⟩
+
 end Origin
