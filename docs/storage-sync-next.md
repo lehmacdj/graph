@@ -15,7 +15,7 @@ A marker covers the sentence or bullet it ends.
 
 The chapters are in `storage-sync-next/`, listed below. A reference such as "see Encryption: Names" means the section Names in the chapter Encryption.
 
-The [verification tracker](storage-sync-verification.md) lists formal checks, counterexamples, assumptions and work still to do.
+The [verification tracker](storage-sync-verification.md) lists formal checks, counterexamples, assumptions and work still to do. Its [advice before building](storage-sync-verification.md#what-to-decide-before-building) links the most consequential findings to the decisions and tests they affect.
 
 **What has been checked.** Two independent agents compared this document with its sources, and the differences they found are fixed or listed as open questions:
 

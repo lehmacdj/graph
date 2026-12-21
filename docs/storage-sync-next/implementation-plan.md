@@ -1,5 +1,7 @@
 # Implementation plan
 
+The [verification guide](../storage-sync-verification.md#what-to-decide-before-building) suggests where to start, which design decisions affect several components and which failure cases to use as acceptance tests.
+
 ## What is built, and in what order
 
 The order of all the work is not decided. These constraints are known. [OPEN: build-order]

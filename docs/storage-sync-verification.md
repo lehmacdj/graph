@@ -4,7 +4,7 @@ The [specification](storage-sync-next.md) owns the rules. This tracker records e
 
 Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). The earlier rotation and key-dependent deletion experiments are archived in revision `b60a616d` under `verification/` and in that revision's copy of this tracker.
 
-[Run the checks](#reproduce) · [Work queue](#work-queue) · [How to add evidence](#how-to-add-evidence)
+[Before building](#what-to-decide-before-building) · [Run the checks](#reproduce) · [Work queue](#work-queue) · [How to add evidence](#how-to-add-evidence)
 
 | Area | Evidence |
 |---|---|
@@ -12,6 +12,33 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
+
+## What to decide before building
+
+**Advice from the checks.** Start the local store and the reference replay tests now, on disposable data. The biggest risk is fixing the meaning of a device id and seq in several places before deciding which histories a copy may publish. The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [open questions](storage-sync-next/open-questions.md) still govern the release. The recommendations below are proposals.
+
+### Decisions that shape the protocol
+
+1. **Give an edit one lasting identity.** Even on [one Mac](#can-an-export-restore-a-deleted-edge), exporting an add, moving the database, removing the renumbered add and restoring the export can bring the edge back. Every reader can agree on that wrong result. Decide what makes an edit safe to renumber **before** implementing copy, rejoin, merge or export. I would make edits durable before handing them on, preserve inherited tags and use a fresh id only for new edits. Where provenance or the right to finish a prefix is uncertain, retain those rows for explicit recovery. A hold can also block later edits that refer to them. That cost matters given [decision 5.5](storage-sync-decisions.md#devices-and-discovery-batch-5) on taking a fresh identity for newer-format segments. [Silence](#progress-when-the-original-stays-offline), a marker and a recorded upload number cannot prove exclusivity.
+2. **Decide what establishes the contents of an announced prefix.** A head gives a limit. [Two Swift readers](#a-conflict-split-across-pages) reached 16 with different nodes at 3 given conflicting uploads and a merge inserted between pages. The test supplies the objects. The prototype has no status gate. Collect and compare the candidates before applying one. Stop if they disagree. That handles visible disagreement only.
+
+   If v1 must also handle missed clones and repair gaps automatically, decide before the freeze how readers verify which operations belong to the prefix. One option to investigate is a status that commits to the logical operations through its head, independent of segment boundaries and allowed trimming. That would require revisiting the [decision about operation hashes](storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) and would only help if the commitment itself survives. Otherwise spell out which failures require a trusted source or remain outside the guarantee. [Matching the snapshot](#a-missing-operation-behind-a-surviving-snapshot) cannot settle a lost range.
+3. **Settle what every directory rewrite must preserve.** Keep `If-None-Match: *` on `devices/v1/directory`. [Membership can admit a device that never tried to create the directory](#who-created-the-directory). If the winner must recover automatically after a lost reply and subsequent joins, preserve an attempt id across retries and directory rewrites. Otherwise keep evidence of every create request and stop on ambiguity. Separately decide whether to stop if a [missing status could have been retired](#recreating-a-missing-status). An id in the directory proves neither fact.
+4. **Constrain changes to operation encodings.** Old programs can [combine two forms into a third](#combining-operation-forms) before an upgrade. Require every permitted omission of consistent inline data to preserve validity and logical effects, even for a future field. If that is too restrictive, keep differing unknown forms unresolved. Make this choice before the shared fixtures freeze.
+5. **Keep the head limit precise.** I would [refuse offline replay before clearing](storage-sync-next/open-questions.md#replay-rolled-back-head) if a restored head of 2 would hide two of four applied edits. Allowing reconstruction above it would change a permanent rule. Also settle [what the head promises across object versions](storage-sync-next/open-questions.md#head-across-object-formats), which the models don't cover.
+
+### Proposed acceptance tests
+
+These test the recommendations, including alternatives to open rules. Use the controls to compare the outcomes before adopting a rule.
+
+| Build | Acceptance test |
+|---|---|
+| One reference interpreter and the two local stores | Compare live facts, tags, replacements, tombstones and times after every step and a fresh replay. Include [old adds arriving after removals](#which-operations-should-keep-their-old-tags). With proven origins, keep a removed add dead and an independent unseen add live. When the evidence is identical, test stopping before the ambiguous change. |
+| Restartable SQLite maintenance | Preflight the intended applied prefix before clearing anything. Persist the source and target vector with maintenance. [Interrupt recovery](#which-prefix-can-an-offline-reader-rebuild) and rebuild twice. Keep the only surviving deferred operation [including its chunks](#moving-chunked-rows), respect clock waits and expose gaps or upgrade requirements. |
+| A fault-injecting object store | Delay a conditional write, lose the reply, add another member, roll a head back to 8 inside 1–16 and replace objects between pages. Require evidence before admitting the creator or advancing a prefix. For [matching operations](#a-restored-head-inside-a-block), try verifying the whole segment and applying only through 8. This relaxes the current fetch rule and exposes an unannounced suffix. Hold off on deleting inputs until the scan is safe under concurrent replacement. |
+| The upload engine | Keep the [active upload end](#a-later-cut-during-an-upload) separate from a newer cut. Persist [the requested history upload](#resuming-a-history-upload) until the corresponding entries and statuses are confirmed. Crash at every local commit and remote reply. For a fixed source and target with matching rows and eventual success, require all requested rows to become visible and no unrequested repair of another device's history. |
+
+Keep a failing history, a passing control and the same tests in both implementations for each adopted rule. A proof about matching operations cannot discharge the separate requirement that the two writers actually agree. A passing model run can also mean a known counterexample reproduced exactly.
 
 ## Snapshot recovery
 
