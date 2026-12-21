@@ -324,6 +324,14 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Cost:** If the gate stops at [`graph-already-exists`](#add-existing-graph), this keeps the rows and blocks turning off the full log until recovery. The SQLite check covers the local commits. The model of uploads starts after successful creation.
 - **Details:** [Checked restarts and limits](../storage-sync-verification.md#resuming-a-history-upload), [switching](local-database.md#modes), [upload scope](discovery-and-upload.md#uploads-of-history).
 
+### merge-first-status
+
+- **New:** Suggest 2. A committed merge can stall. Rejoining can then duplicate shared history.
+- **Question:** How should a device recover its committed merge if a concurrent union has just created a retired status for it?
+- **The text assumes:** The device stops syncing under its retired id. Already uploaded segments above the retired head [stay in the bucket](retiring-pausing-and-rejoining.md#a-retired-device). The local step reset `uploaded_seq` to 0. If the other union announced this device's first edit as shared history, rejoining can renumber it. A `history_upload` for other ids may still be pending.
+- **Options:** Keep the stop and define how to resume the job after the user rejoins. This needs an answer for [a retired head above the recorded upload](#retired-head-mismatch). Automatically switching identity would reopen [the decision to rejoin only on request](../storage-sync-decisions.md#devices-and-discovery-batch-5) and still needs a [safe boundary](#renumbering-announced-operations). Claiming the status before committing can leave a live status after a crash. Registering in the directory first can change the target before a refusal, while claiming the status first violates the [directory order](devices-and-the-directory.md#the-directory).
+- **Details:** [Two races and controls](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation), [merging graphs](rebuilding-and-recovery.md#merging-graphs), [statuses that restores and unions write](devices-and-the-directory.md#statuses-that-restores-and-unions-write), [D10, D8 and D2](../storage-sync-decisions.md#devices-and-discovery-batch-5).
+
 ### remote-change-bookkeeping
 
 - **New:** Suggest 2

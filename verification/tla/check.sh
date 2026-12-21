@@ -236,6 +236,19 @@ check_model ResumeHistory resume-rolled Authorized
 check_model ResumeHistory resume-passive
 check_model ResumeHistory resume-above
 
+check_model ForeignCreate foreign-race NoStop
+check_model ForeignCreate foreign-bytes NoStranded
+check_model ForeignCreate foreign-early NoStop
+check_model ForeignCreate foreign-revive Preserved
+check_model ForeignCreate foreign-valid
+check_model ForeignCreate foreign-original
+check_model ForeignCreate foreign-copy
+check_model ForeignCreate foreign-claim
+check_model ForeignCreate foreign-orphan NoClaimBeforeCommit
+check_model ForeignCreate foreign-restore
+check_model ForeignCreate foreign-live RestoresLive
+check_model ForeignCreate foreign-retired RestoresRetired
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1

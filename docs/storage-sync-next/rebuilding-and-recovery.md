@@ -126,6 +126,8 @@ After that, the device syncs the target as any device does, and downloads the op
 
 The recorded value `union` doesn't say where step 3's own history ends. Clients can keep writing. Neither the current log nor the latest cut necessarily ends at the local step. Whether to save that boundary across restarts is open. [OPEN: union-history-boundary]
 
+If a concurrent union creates a retired status for this device's own id after the local step commits, this device must still stop syncing under that id once it reads the retirement. How the committed union job finishes or recovers after that [first-status race](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation) is open. [OPEN: merge-first-status]
+
 When a local graph switches to synced, its log can include shared history too. `first_sync_pending` ends with the directory create, before the shared operations are announced. How a restart remembers that the user requested this upload is open. [OPEN: resuming-history-upload]
 
 ## Log exports

@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
@@ -463,6 +463,24 @@ For a union, let 0, 1 or 2 of two own edits precede the local step and record a 
 
 **Limits.** One foreign writer, two matching segments, at most one process restart and one ambiguous conditional create. The create can fail before commit, succeed with a lost response or arrive late. Work and outstanding requests have weak fairness. The union's own upload is one abstract step, with one optional later cut. No loss during a job, target change, divergent operations, competing status writers, renumbering or new foreign arrivals. The model starts after a successful directory create or committed merge. It leaves out a refused gate, failures of later own operations and power loss.
 
+## Concurrent merges and foreign status creation
+
+**Two races on an absent status.** The rule that a union never retires a live device applies to an existing live status ([statuses that restores and unions write](storage-sync-next/devices-and-the-directory.md#statuses-that-restores-and-unions-write)). Neither race changes an existing live status to retired. Both start with A's status missing. Two writers try to create it using `If-None-Match: *` in [ForeignCreate.tla](../verification/tla/ForeignCreate.tla).
+
+**Concurrent merges.** A writes A:1. A [local copy](storage-sync-next/copies-and-device-identity.md#copies-of-a-local-graph) keeps A:1 under A's id and takes id B for new edits. A writes A:2. Both pass [merge preflight](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) in a third graph which knows neither id. A commits locally with `uploaded_seq` at 0. If B creates a retired status for A at head 1 before A's startup [own-remote check](storage-sync-next/copies-and-device-identity.md#the-own-remote-check), A stops in five steps at `OwnCheck` without uploading seq 2 (`foreign-race`).
+
+If A passes `OwnCheck` first, uploads seqs 1 and 2, and meets B's retired status at `AWrite`, A stops permanently under id A, leaving seq 2 above head 1 (`foreign-bytes`, kept under [D8](storage-sync-decisions.md#devices-and-discovery-batch-5)). Head-0 creation right after commit still loses (`foreign-early`), and overwriting retirement breaks the permanent rule (`foreign-revive`).
+
+**Merge controls and costs.** The announced prefix stays readable, the first retirement state is preserved and both commands reach a terminal state, which can include stopping (`foreign-valid`). Serializing the two commands lets A finish or refuse before committing (`foreign-original`, `foreign-copy`).
+
+Trying to claim a live status at 0 before the local step avoided stopping after commit (`foreign-claim`). A is then visible in the target before committing (`foreign-orphan`). The model shows that window. A crash there could leave an orphaned status and block a retry ([merge-first-status](storage-sync-next/open-questions.md#merge-first-status)).
+
+**Restore racing a union.** A third device knows A live with seqs 1 and 2, A is in the directory, and A's status is missing. A concurrent [restore](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) and union B holding seq 1 reach head 2 (`foreign-restore`), while the first creator decides live or retired (`foreign-live`, `foreign-retired`).
+
+**Proved in Lean.** `ForeignStatus` in [Status.lean](../verification/lean/Status.lean) uses atomic `Option State` updates abstracting conditional writes for a restore knowing no retirement and a union (`Status.Writes` covers existing statuses only). On an existing status, every order and repeat keeps retirement and gives the exact maximum head (`apply_keeps`, `run_some`, `run_some_congr`). When the status is absent, reversing two updates gives the same result exactly when their retirement bits agree (`commute_iff`). The first update fixes retirement and the head reaches the maximum (`run_none_cons`).
+
+**Assumptions and limits.** `ForeignCreate.tla` tracks only A's history and status, assumes matching seq 1 bytes, and merges B's commit, upload, and directory write into one step. It omits errors, lost replies, claim-to-commit crashes, stale directories, ETag retries, other foreign ids, rejoin, and the [own-remote check](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) branch announcing confirmed seq 1 if B uploads before creating A's status. `ForeignStatus` assumes confirmed matching prefixes and atomic updates, and omits restores reasserting retirements, [unknown-id exports](storage-sync-next/open-questions.md#export-unknown-ids), explicit retirements, live writes, loss, and [restored heads inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment).
+
 ## Checking the prototypes
 
 **Protocol boundary.** The Swift [object store](../Nodal/GraphKit/Sources/GraphSync/ObjectStore.swift) exposes unconditional writes and listings with names and sizes. The [prototype engine](../Nodal/GraphKit/Sources/GraphSync/SyncEngine.swift) calls `markUploaded` after each segment PUT and discovers devices from prefixes. The [Haskell CLI](../cli/src/DAL/SQLite/Sync.hs) delegates remote work to the engine. The [status retry checks](#retrying-a-conditional-write) therefore test the design. When the store supports conditions, replay both races against an in-memory store that can fail before or after commit, and test that two processes using the same ETag cannot both change the same file-backed status.
@@ -481,7 +499,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 1 | Rebuild and replay give the same graph | Check the first and last transactions of a snapshot load and a restart that selects a different snapshot. |
 | 2 | Readers agree on the operation at each announced ID | Test when an inherited prefix is safe to finish under its original tags, including a rollback that permits seq reuse after a file copy. |
 | 3 | Compaction preserves readable history | Check whether a reader can protect a scan against repeated backward replacements without retaining every rightmost input. |
-| 5 | Pending uploads eventually progress | Check a status another device creates after a merge passes its initial checks. Include the first status for a live source. |
+| 5 | Pending uploads eventually progress | Check recovery and `history_upload` resumption after a committed merge meets a retired own status, including rejoin above the retired head and remaining foreign ids. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence
