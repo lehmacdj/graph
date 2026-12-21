@@ -90,7 +90,7 @@ These tests concern whether the operations exist. If a segment crosses the head 
 
 A remote of another graph never gets this far, because its directory and segments fail the checks of the graph id and key.
 
-Before it writes a status, the engine checks whether it still holds every missing own operation.
+Once it detects a loss, the engine checks whether it still holds every missing own operation before writing a status. Whether [finding the status absent](object-storage.md#conditional-writes) by itself triggers the search for lost operations is open. [OPEN: missing-own-status]
 
 **If it holds them all**, it repairs the remote:
 

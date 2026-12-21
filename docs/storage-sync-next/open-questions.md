@@ -57,9 +57,10 @@ A wrong answer here needs a new format version. Some of these need only a yes.
 ### unseen-retirement
 
 - **New:** Suggest 1, with [directory retirements](#directory-retirements). Preserving additional evidence may affect the format.
-- **Question:** May a writer recreate a live status for an established id if it never saw a retirement and the remote no longer has a status or evidence of one?
-- **The text assumes:** No decision for this case. A Mac retires an offline phone. The status is lost before the phone reconnects. Even if every segment survives, the phone sees exactly what it would see after losing a live status. Conditional creation protects against a racing restore while that restore's status remains present. It cannot distinguish these histories. The [owner's rule](../storage-sync-decisions.md#devices-and-discovery-batch-5) makes a device's knowledge of **its own** retirement final. The phone has no such knowledge.
-- **Options:** Accept that loss can undo an unseen retirement, or stop the writer pending independent evidence or explicit recovery. Stopping also blocks a live phone after an ordinary loss. A second record helps only if readers can depend on it surviving, including across a crash between writes. The directory is currently an index. Its absence of a retirement proves nothing.
+- **Question:** May a device recreate a live status it previously read or wrote if it never saw a retirement and no evidence of one remains?
+- **The text assumes:** An existing retired status stays retired. The [owner's rule](../storage-sync-decisions.md#devices-and-discovery-batch-5) makes the device's own knowledge of retirement final. There is no recommendation for a retirement the device never saw.
+- **Example:** A Mac retires an offline phone. Its status disappears before the phone reconnects. Even if every segment survives, the phone sees the same thing as after losing a live status.
+- **Options:** Accept that a phone with credentials can resume syncing, even one given away. A Mac that saw the retirement [reports the reversal](devices-and-the-directory.md#the-status-object) and a restore that knows of it can reinstate it. Or stop pending independent evidence or explicit recovery, which can also block a live phone indefinitely. Another record helps only if the device can rely on it, including across a crash between writes. The directory is currently an index.
 - **Details:** [Two histories and proof](../storage-sync-verification.md#recreating-a-missing-status) (`own-known`, `own-unseen`, `own-wait`), [who writes a status](devices-and-the-directory.md#who-writes-a-status).
 
 ### directory-retirements
@@ -350,18 +351,19 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### missing-own-status
 
-- **New:** Suggest 2. Publishing a head across missing history can block later edits.
-- **Question:** When a writer confirms that its own status is missing, including after a 404, should it check for lost own operations before recreating the status?
-- **The text assumes:** Yes. If the head was 120 but segments 101 to 120 were lost as well, writing the status back first can announce operations that no segment holds. A device that has them repairs the remote. One that has pruned them must take a new id if it detects the loss. A conditional create protects against another writer recreating the status meanwhile.
-- **Details:** [Checked cases](../storage-sync-verification.md#recreating-a-missing-status) `own-rush`, `own-full`, `own-transit` and `own-middle`, [lost own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations), [conditional writes](object-storage.md#conditional-writes). A device without a full log can miss a gap in the middle. This question concerns the order of the check, assuming a [live creation is allowed](#unseen-retirement).
+- **New:** Suggest 2. Needs only a yes. Publishing a head across missing history can block later edits.
+- **Question:** When discovery or a reread confirms that a device's own status is absent, including after a 404, does that trigger the check for lost own operations before a [permitted recreation](#unseen-retirement)?
+- **The text assumes:** Yes. The engine already checks at start. [D10](../storage-sync-decisions.md#devices-and-discovery-batch-5) covers a refused write with a readable head at or below `uploaded_seq`. Here there is no head to compare. A conditional create protects against a racing restore while its status stays present.
+- **Example:** With 120 recorded but segments 101 to 120 gone, recreating at 120 first announces a gap. A device that still holds them repairs the remote. One that pruned them [changes id](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) if it detects the loss. It can miss a loss in the middle. Even a complete local log through 100 cannot reveal that a different copy announced 120 if all evidence above 100 vanished.
+- **Details:** [Checked cases](../storage-sync-verification.md#recreating-a-missing-status) `own-rush`, `own-full`, `own-transit`, `own-middle` and the last example in Absent.lean. [Lost own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations), [the equal-head case](#lost-operations-trigger).
 
 ### recreated-head
 
-- **New:** Suggest 2. A retirement can preserve a lower head and leave readers missing edits until a restore or union.
+- **New:** Suggest 2. A retirement can preserve a lower head. A restore or union may raise it later. Rejoining can also send the same edits under a new id.
 - **Question:** How far should the first live status after a loss announce when the writer has a cut beyond `uploaded_seq`?
 - **The text assumes:** The [own-remote check](copies-and-device-identity.md#the-own-remote-check) announces confirmed operations, but the order matters. With 2 recorded, a lost reply for head 3 and segments 1 and 3 remaining, the [repair step](copies-and-device-identity.md#when-the-remote-lacks-own-operations) suggests recreating at 2 after replacing segment 2. A retirement between that write and announcing 3 can keep the retired head at 2.
-- **Recommendation:** Once the repairs are done, include at least the contiguous matching operations the check confirmed in the first write. Announcing through 3 at once removes the window without a second status write.
-- **Tradeoff:** If segment 3 is missing too, the same rule can still expose 2 temporarily. Uploading all the way to the active cut before recreating also covers that case if this writer held every previously announced operation above 2. It delays making 1 and 2 visible if a later upload stalls. No choice based on this writer's log alone recovers operations that only a different copy held.
+- **Recommendation:** Change repair step 2 to recreate at the last contiguous matching operation confirmed after the repair, without waiting for further uploads. Announcing through 3 at once removes the window without a second status write.
+- **Alternative:** Upload through the active cut before recreating. If segment 3 is missing too, this avoids exposing 2 temporarily, assuming this device holds every previously announced operation through the cut. It delays making 1 and 2 visible if a later upload stalls. No choice based on this writer's log alone recovers operations that only a different copy held.
 - **Details:** [Checked interleavings and limits](../storage-sync-verification.md#recreating-a-missing-status), especially `own-retire-window`, `own-repair-confirm` and `own-stage`. [Choosing whether to recreate](#unseen-retirement) is separate.
 
 ### compaction-design-base

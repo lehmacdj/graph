@@ -47,7 +47,7 @@ A status is written only in the ways below, and always with a conditional write 
 - **A device that retires another** writes that device's status once more, with element 7 set (see Retiring, pausing and rejoining).
 - **A restore or a union** writes statuses for other devices, as described below.
 
-After a status is retired, nothing writes it again, except that a restore or a union may raise its head. It stays retired **(permanent)**. Once a device has read its own status as retired, it never writes a live status under that id again.
+A writer that finds a retired status leaves it alone, except that a restore or a union may raise its head. Any such update preserves the retirement **(permanent)**. Once a device has read its own status as retired, it never writes a live status under that id again.
 
 If the status disappears before the device sees its retirement, even a complete set of segments [cannot distinguish that history from losing a live status](../storage-sync-verification.md#recreating-a-missing-status). Whether the device may then recreate a live status is open. [OPEN: unseen-retirement]
 
