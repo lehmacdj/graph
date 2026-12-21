@@ -54,7 +54,7 @@ A power loss can break this. It can roll back the original's newest operations a
 
 ### Copies made before the first announcement
 
-After a local graph switches to synced, `uploaded_seq` stays 0 until its first announcement. A copy or a moved database that is detected in that time renumbers the whole log under its new id. If the other copy announces the log too, every fact gets two tags, and the history is stored twice for good. Removing a fact on the other copy after the two separated kills only one of its tags, so the fact comes back. [OPEN: copy-before-first-announcement]
+After a local graph switches to synced, `uploaded_seq` stays 0 until its first announcement. A copy or a moved database that is detected in that time renumbers the whole log under its new id. If the other copy announces the log too, every fact gets two tags, and the history is stored twice for good. Removing a fact on the other copy after the two separated kills only one of its tags, so the fact comes back. [OPEN: copy-before-first-announcement] A [log export made before the switch](../storage-sync-verification.md#can-an-export-restore-a-deleted-edge) can supply the original even if no second database survives. [OPEN: copy-before-first-announcement]
 
 ## The own-remote check
 

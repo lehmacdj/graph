@@ -195,6 +195,25 @@ check_model MissingStatus own-resume
 check_model MissingStatus own-retire-window RetirementKeepsHead
 check_model MissingStatus own-repair-confirm
 
+check_model ExportOrigin origin-local NoReturn
+check_model ExportOrigin origin-update NoReturn
+check_model ExportOrigin origin-staged NoReturn
+check_model ExportOrigin origin-fresh
+check_model ExportOrigin origin-uncapped NoReturn
+check_model ExportOrigin origin-retained OnlyAnnounced
+check_model ExportOrigin origin-shared OnlyAnnounced
+check_model ExportOrigin origin-wait
+check_model ExportOrigin origin-keep
+check_model ExportOrigin origin-recover
+check_model ExportOrigin origin-current Recovered
+check_model ExportOrigin origin-present NoReturn
+check_model ExportOrigin origin-gone Recovered
+check_model ExportOrigin origin-evidence
+check_model ExportOrigin origin-evidence-lost
+check_model ExportOrigin origin-reply NoReturn
+check_model ExportOrigin origin-cap EarlierHead
+check_model ExportOrigin origin-safe
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1
