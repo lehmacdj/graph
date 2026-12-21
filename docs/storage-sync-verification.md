@@ -8,7 +8,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 
 | Area | Evidence |
 |---|---|
-| Recovery | [Snapshots](#snapshot-recovery), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
+| Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
@@ -57,6 +57,18 @@ TLC found this execution of the [current rule](storage-sync-next/compaction-and-
 **Candidate only.** Moving covered deferred rows into history in the final transaction preserved availability and disjointness of the two tables in all 676 distinct states TLC explored. This saves 3. It cannot recover 2. See [the open decision](storage-sync-next/open-questions.md#snapshot-deferred-history).
 
 The model tracks operation IDs as bytes under an assumption of one immutable payload per ID. It allows arbitrary segment loss, ordered discovery across gaps, backfill and rebuild. It collapses the load to clearing and finishing, with a fixed newest snapshot. It omits divergent copies, partial coverage of deferred rows, repairs, key loss, local disk loss and progress guarantees. The gap cannot heal in this model. Deadlock checking is off because losing all segments can leave no work possible.
+
+### Restarting a snapshot load
+
+Five SQLite tests in WAL mode in [test_snapshot_restart.py](../verification/test_snapshot_restart.py) check multi-transaction loads on an incomplete full-log database using the [v1 schema](storage-sync-next/local-database.md#schema) (`meta`, `sync_state`, `version_vector`, `op`, `op_chunk`, `deferred`, `deferred_chunk`, `edge`, `node` and `tombstone`).
+
+Before step 4 commits, repeating step 1 clears partial rows so a newer snapshot never mixes with earlier parts. Skipping step 1 after part 0 leaks a deleted node and covered tombstone. Splitting step 1 leaves `maintenance` set and `version_vector` empty without `rebuild_source`, while splitting step 4 changes chunked deferred rows before `version_vector` commits.
+
+The fixture starts with A:2 missing and A:3 waiting behind it. In [step 4](storage-sync-next/compaction-and-snapshots.md#starting-from-a-snapshot) a snapshot through 3 deletes the waiting row and its chunks. Restarting with an older snapshot through 1 while `maintenance` is still set cannot bring those bytes back.
+
+The [candidate](storage-sync-next/open-questions.md#snapshot-deferred-history) moves covered rows and chunks into the log in the last transaction. Bytes and clocks survive. No chunks are orphaned, and a collision with an existing chunked row rolls back the transaction. After falling back to 1, A:3 now sits above the vector in `op` with no `deferred` row or wait reason. The test leaves open [whether step 5 will use it](storage-sync-next/open-questions.md#rebuild-retained-operations) and how to handle a second deferral.
+
+Scope covers opaque bytes, chunk layout and covered tag effects only, excluding CBOR, form comparison, HLC updates, `data`, `node_time`, `blob_want`, status selection, segment fetches, step 5 catch-up, `full_log = 0`, power loss and engine behavior.
 
 ## Rebuilding twice
 
@@ -508,7 +520,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | Rebuild and replay give the same graph | Check the first and last transactions of a snapshot load and a restart that selects a different snapshot. |
+| 1 | Rebuild and replay give the same graph | Check step 5 catch-up and re-deferral after a snapshot load restarts onto an older snapshot, plus full-log-off pruning on fallback. |
 | 2 | Readers agree on the operation at each announced ID | Test when an inherited prefix is safe to finish under its original tags, including a rollback that permits seq reuse after a file copy. |
 | 3 | Compaction preserves readable history | Verify [grouped end scans](#scanning-complete-end-groups) against real provider pagination under concurrent writes, stall recovery policy, and restored heads inside merged blocks. |
 | 5 | Pending uploads eventually progress | Check recovery and `history_upload` resumption after a committed merge meets a retired own status, including rejoin above the retired head and remaining foreign ids. |
@@ -530,7 +542,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the SQLite checks for [row moves](../verification/test_history_rows.py) and [history restarts](../verification/test_history_resume.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the SQLite checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
