@@ -102,7 +102,7 @@ def build(lo, hi, known, opened, head, skip):
         return None
     inputs = [x for x in known if x.overlaps(lo, hi)]
     if any(x.span > hi - lo + 1 for x in inputs):
-        if "larger stops" not in skip:
+        if "larger inputs" not in skip:
             return None
         inputs = [x for x in inputs if x.span <= hi - lo + 1]
     if not set(inputs) <= opened:
@@ -280,6 +280,11 @@ class Compaction(unittest.TestCase):
                            ("rank", "operation")):
             self.assertIn(kind, self.outcomes({rule})[0], rule)
         self.assertGreater(self.outcomes({"new"}, runs=100)[1], 0)
+        # These lose nothing, but the copy's operations spread.
+        for rule in "announced", "larger inputs", "agree":
+            lost, _, worlds = self.outcomes({rule})
+            self.assertEqual(lost, {}, rule)
+            self.assertGreater(self.foreign(worlds), 0, rule)
 
     def test_paged_listing(self):
         """A pass that lists by name can write the copy's operations."""

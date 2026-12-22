@@ -152,7 +152,7 @@ NotFooled == outcome # "b"
 \* An original segment within the top survives at every moment.
 Covered == \E s \in live : Value(s) = "x" /\ End(s) <= top
 Halts == <>(outcome # "pending")
-\* Checks that fail when the reader never gets that far.
+\* Its violation shows a reader that relied on a merged segment alone.
 NoLate == ~(outcome = "x" /\ checked \cap {"X", "Y"} = {})
 \* A conflict that no segment within the head shows.
 NoNeedlessStop ==

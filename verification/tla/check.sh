@@ -265,6 +265,21 @@ check_model GroupScan group-stall-safe
 check_model GroupScan group-transient-progress temporal=Completes
 check_model GroupScan group-transient-safe
 check_model GroupScan group-guard
+check_model BranchUnion branch-split NoSplit
+check_model BranchUnion branch-crash NoSilentSplit
+check_model BranchUnion branch-quiet QuietLocal
+check_model BranchUnion branch-hidden NoHidden
+check_model BranchUnion branch-reply NoRepeat
+check_model BranchUnion branch-recorded NoLow
+check_model BranchUnion branch-raise NoRaise
+check_model BranchUnion branch-resume NoLate
+check_model BranchUnion branch-blocked temporal=CatchUp
+check_model BranchUnion branch-stop temporal=CatchUp
+check_model BranchUnion branch-match NoSuccess
+check_model BranchUnion branch-agree
+check_model BranchUnion branch-repairing
+check_model BranchUnion branch-progress
+check_model BranchUnion branch-safety
 check_model BlockedMerge blocked-own temporal=Rejoined
 check_model BlockedMerge blocked-foreign temporal=Rejoined
 check_model BlockedMerge blocked-invalid temporal=Rejoined
