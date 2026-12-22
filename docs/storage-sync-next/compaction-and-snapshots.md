@@ -127,7 +127,7 @@ snapshots/v1/<total>-<vv name>/<part>-<tag prefix>.part
 - `<part>` is the part's index, starting at 0, zero-padded to 6 digits.
 - `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag.
 
-Manifests and parts are envelopes of kinds 7 and 8. A part's plaintext names its snapshot's version vector, so no part is shared between snapshots at different version vectors. Builders of the same `V` that hold the same operations, or one build that is retried, make the same parts (see Snapshot format 1). A snapshot is a manifest and parts of at most 4 MiB each, without compression. [AGENT CHOICE: snapshot-shape] Whether that shape may be an agent's choice is not settled, since changing it takes a new snapshot format. [OPEN: snapshot-shape-classification]
+Manifests and parts are envelopes of kinds 7 and 8. A part's plaintext names its snapshot's version vector, so no part is shared between snapshots at different version vectors. Builders of the same `V` that hold the same operations, or one build that is retried, make the same parts (see Snapshot format 1). A snapshot is a manifest and parts of at most 4 MiB each, without compression. [AGENT CHOICE: snapshot-shape] Whether a snapshot should be one object instead is open. [OPEN: snapshot-one-object]
 
 A snapshot is **complete** when its directory holds a manifest whose parts are all present. An engine can **use** a snapshot when:
 

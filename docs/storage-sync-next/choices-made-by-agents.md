@@ -115,7 +115,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** A manifest and parts of at most 4 MiB each, without compression.
 - **Instead of:** One object. It needs no manifest, part names or rule for a missing part. A reader would fetch and decode it as it does a large segment, with ranged requests into a cache file and a decoding window, but an interrupted upload starts again whole, and a load needs a rule of its own to stay in short transactions. Compression with zlib. It would roughly halve the download (6.0 MB became 3.3 MB on the reference graph) but adds a codec to the format and the shared vectors, and it can be combined with either shape.
-- **Why:** One object is the simpler format. With parts, loads fit in short transactions, and a retried upload reuses the parts already uploaded. Compression only saves download time. Whether this may be an agent's choice at all is open (`snapshot-shape-classification`), since changing it takes a new snapshot format.
+- **Why:** One object is the simpler format. With parts, loads fit in short transactions, and a retried upload reuses the parts already uploaded. Compression only saves download time. Changing it takes a new snapshot format, so [the owner is asked](open-questions.md#snapshot-one-object).
 - **To change it later:** Write the new shape under `snapshots/v2/` and keep reading v1 for a while. Older readers never list v2, and they replay more of the log if v1 snapshots stop being built. A different shape can also take new envelope kind numbers. Snapshots can always be built again from the log, so nothing migrates.
 - **Details:** [compaction question 4](../storage-sync-drafts/compaction-v2.md#4-snapshot-shape-and-compression-old-question-2)
 

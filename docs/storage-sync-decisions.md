@@ -503,6 +503,7 @@ Each slug was an open question or an agent choice in the specification. When a q
 | `directory-retirements` | Part 1, Devices and discovery |
 | `directory-id-removal` | Part 1, Devices and discovery |
 | `unseen-retirement` | Part 1, Devices and discovery |
+| `snapshot-shape-classification` | Not answered: replaced by `snapshot-one-object` |
 
 # Not carried over
 

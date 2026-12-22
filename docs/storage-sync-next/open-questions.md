@@ -8,18 +8,63 @@ A wrong answer here needs a new format version. Some of these need only a yes.
 
 **Conversations.** These are the sittings to ask this group in, in order. Later answers in a sitting assume the earlier ones.
 
-1. **Exceptions to permanent rules.** Ask whether replay may ever exceed a head ([replay-rolled-back-head](#replay-rolled-back-head)) and whether a device may raise its own retired head to finish a merge ([merge-first-status](#merge-first-status)). Refusing both changes no permanent rule, and the rest of those two entries can wait for the next group. Ask [snapshot-shape-classification](#snapshot-shape-classification) here too.
+1. **The last three before the freeze.** [snapshot-one-object](#snapshot-one-object), [replay-rolled-back-head](#replay-rolled-back-head) and [finish-merge-when-retired](#finish-merge-when-retired). They don't depend on each other.
 
-### snapshot-shape-classification
+### snapshot-one-object
 
-- **New:** Suggest 1, since envelope kinds 7 and 8 are permanent
-- **Question:** Should the shape of a snapshot (a manifest and parts of at most 4 MiB) stay an agent's choice? Agents may choose only what changes without a new format version, and changing this shape takes a new snapshot format (`snapshots/v2/`), though old readers would replay the log instead of failing. Two of the choice's reasons against one object no longer hold: a reader already fetches large objects with ranged requests into a cache file and decodes them through a window, so one object needs neither much memory on iOS nor a decoder of its own, and an interrupted download resumes. Parts still let a load use short transactions and a retried upload reuse what it uploaded.
-- **The text assumes:** the agent's choice `snapshot-shape`.
-- **Details:** Neon review, round 1, finding 16. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
+- **Question:** Should a snapshot be one object, instead of a manifest and parts of at most 4 MiB?
+- **The text assumes:** A manifest and parts, as the agent's choice `snapshot-shape`. Agents may choose only what changes without a new format version, and this shape takes one (`snapshots/v2/`).
+- **Recommendation:** One object, `snapshots/v1/<total>-<tag prefix>.snap`, holding `[1, graph id, V, largest timestamp, device table, rows]` with the rows as they are now. The manifest, the part names, the parts table, the version vector tag and the rules for incomplete snapshots all go. A loader deletes an object that twice fails to open although its key is right, and tries the next, since a snapshot is only a cache. One rejected for a head, the clock or its rows is skipped, not deleted. Building and pruning read only the first chunks, enough for `V`.
+- **What it gives up:** An interrupted upload starts again whole. The owner's graph gave [6 MB](../storage-sync-decisions.md#compaction-and-snapshots), which is seconds. At 100 times that size and 20 Mbit/s it is up to 4 minutes, and an upload that is interrupted every time never finishes. A damaged object costs a whole second download. Upload in pieces that the provider joins can be added later with no format change, as for [large segments](object-storage.md#segments).
+- **Alternative:** Keep the parts. A retry then loses at most 4 MiB, at the cost of two object kinds, a completeness rule, and a [rule for damaged parts](#damaged-snapshot-part). One object narrows that question, but bad rows in an object that opens remain.
+- **Decisive premise:** Snapshots are built where sending one again whole is acceptable. By default only Macs build them, since [a builder needs a complete log](compaction-and-snapshots.md#building-a-snapshot) and iOS doesn't keep one. Who builds is [still open](#snapshot-builders). Short transactions don't need parts: a load already inserts [in transactions of about a second](compaction-and-snapshots.md#starting-from-a-snapshot).
+- **Would change:** The owner's permanent object names, kind 8 (reserved instead) and the version vector tag, in the [decision log](../storage-sync-decisions.md#encryption).
+- **Details:** [Snapshot layout](compaction-and-snapshots.md#snapshot-layout), [the agent's choice](choices-made-by-agents.md#snapshot-shape). A single upload has a provider limit, which hasn't been checked for Azure.
+
+### replay-rolled-back-head
+
+- **New:** A yes keeps the permanent rule as it is.
+- **Question:** If a device's own tables hold more of another device's edits than the bucket now announces, should a rebuild from the device's own log refuse to start?
+- **The text assumes:** A reader never applies operations above a device's head, and never undoes applied ones when a head falls. A rebuild empties the tables first, so the two rules can conflict.
+- **Example:** A Mac has applied an iPhone's edits 1 to 4. An old backup of the bucket is copied back, and the iPhone's head is 2 again. A rebuild on the Mac through 2 would hide two edits.
+- **Recommendation:** Yes. It refuses before it empties anything. If the iPhone still syncs, it repairs its own head. Otherwise `ge sync restore` on the Mac raises the head to 4, if the Mac has the graph's key, isn't retired, and its log agrees with the bucket. The rebuild works once the Mac has read the new head.
+- **What it gives up:** The Mac can't repair its tables until the head is raised, which needs the network. Rebuilds from a snapshot or from the remote still stop at the lower head, which is [a separate question](#remote-rebuild-below-applied).
+- **Alternative:** Let a rebuild go above the head, through what was applied before. It works offline, but is the only exception to the rule that nothing above a head is applied.
+- **Decisive premise:** A restore may [raise any device's head](devices-and-the-directory.md#statuses-that-restores-and-unions-write) to the last seq that the restorer holds without a gap. The conflict is [modelled](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild) (`boundary-cached`, `boundary-all`), and refusing passes together with saving the old limit across restarts (`boundary-saved`). The model assumes undamaged tables.
+- **Details:** [Status rule](devices-and-the-directory.md#the-status-object), [rebuilding](rebuilding-and-recovery.md#rebuilding). Rows that need an upgrade are [a separate question](#replay-unknown).
+
+### finish-merge-when-retired
+
+- **New:** A yes keeps the permanent rule as it is.
+- **Question:** If a device finds that it was retired while its own merge into another graph is still uploading, should it stop at once, as any retired device does?
+- **The text assumes:** Yes, but what happens to the unfinished merge is open.
+- **Example:** Your Mac and a copy of its graph merge into the same third graph. The Mac writes its status only after uploading all its history, and the copy publishes the Mac's id as retired before that. The Mac stops with its merge half done.
+- **Recommendation:** Yes, and it refuses to rejoin while the merge is unfinished. The user exports the log, restores it into a new directory, which gets a new device id, and merges that. The merge finds what is already uploaded and raises the old id's head. This uses only commands that are already planned, but it hasn't been modelled, and [restoring into a new directory](#export-into-new-directory) has open details. An exception can be added later without a format change, since readers already accept a retired head that a restore raises.
+- **What it gives up:** The Mac's remaining edits, and any other history it was merging, stay out of the target until the user does this. Without the refusal, rejoining could bring back deleted facts (`merge-text`) and drop that other history (`merge-head-lost`).
+- **Alternative:** Let the device finish the merge first, raising its own retired head. This is the only option that passed every check. It needs an exception to who may write a status and what a retired device may upload, and a [saved boundary](#union-history-boundary). It also finishes a merge after a deliberate retirement.
+- **Decisive premise:** It takes another graph that holds this device's history merging into the same target before this device's upload finishes, or a user who retires the device during its merge. A merge is refused [once the target knows the device's id](rebuilding-and-recovery.md#merging-graphs). The race is [modelled](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation) (`foreign-race`, `foreign-bytes`).
+- **Details:** [Who writes a status](devices-and-the-directory.md#who-writes-a-status), [rejoining with an unfinished merge](../storage-sync-verification.md#rejoining-with-an-unfinished-merge).
 
 ## Before real data syncs
 
 No format change, but devices could disagree, or data could be lost. Some of these need only a yes before such operations enter real history.
+
+### remote-rebuild-below-applied
+
+- **New:** Suggest 2. It hides edits until the head is raised, and loses none that a device or the bucket still holds.
+- **Question:** What should a rebuild from a snapshot or from the remote do when the device has applied another device's operations above the head that the bucket now shows?
+- **The text assumes:** It stops at the head. The operations above it disappear from the tables until a restore, or the device that wrote them, raises the head. A device without the full log can't run a restore, and has no other source for a rebuild.
+- **Details:** [Starting from a snapshot](compaction-and-snapshots.md#starting-from-a-snapshot), [the same conflict for a rebuild from the log](#replay-rolled-back-head).
+
+### merge-first-status
+
+- **New:** Suggest 2. A committed merge can stall. Rejoining can then duplicate shared history.
+- **Question:** How should a device recover its committed merge if a concurrent union has just created a retired status for it?
+- **The text assumes:** The device stops syncing under its retired id. Already uploaded segments above the retired head [stay in the bucket](retiring-pausing-and-rejoining.md#a-retired-device). The local step reset `uploaded_seq` to 0. If the other union announced this device's first edit as shared history, rejoining can renumber it. A `history_upload` for other ids may still be pending.
+- **Recommendation:** None yet. It depends on [whether the device may finish first](#finish-merge-when-retired).
+- **Permanent rule that finishing first would change:** [Who writes a status](devices-and-the-directory.md#who-writes-a-status) lets a union write statuses only for other devices. Finishing first lets a union also raise the head of its own retired status. The status stays retired, so the rule that a retired id never gets a live status again is kept.
+- **Options:** Finish the committed union before stopping, raising the device's own retired head as for any other id, and let a rejoin renumber only what lies above it. This passed the checks, also when the user never rejoins. It needs the last own seq at the local step to be [saved](#union-history-boundary), and an exception to what a retired device may upload and write. It would also finish a merge after someone retired the device on purpose. Or keep the stop and define how to resume the job after the user rejoins. This needs an answer for [a retired head above the recorded upload](#retired-head-mismatch), `history_upload` has to survive the new identity, and another union that raises the retired head later can still duplicate an edit. Automatically switching identity would reopen [the decision to rejoin only on request](../storage-sync-decisions.md#devices-and-discovery-batch-5) and still needs a [safe boundary](#renumbering-announced-operations). Claiming the status before committing can leave a live status after a crash. Registering in the directory first can change the target before a refusal, while claiming the status first violates the [directory order](devices-and-the-directory.md#the-directory).
+- **Details:** [Two races and controls](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](../storage-sync-verification.md#rejoining-with-an-unfinished-merge), [merging graphs](rebuilding-and-recovery.md#merging-graphs), [statuses that restores and unions write](devices-and-the-directory.md#statuses-that-restores-and-unions-write), [D10, D8 and D2](../storage-sync-decisions.md#devices-and-discovery-batch-5).
 
 ### deleted-node-times
 
@@ -163,13 +208,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** A complete log suffices. A full-log Mac can load a snapshot through 4 and backfill all four operations even when only the builder knows a field on operation 1. The snapshot can hold its entire effect. Replaying the bytes on the Mac then waits at 1. Finishing without that writer's changes hides visible facts until an upgrade and catch-up or replay. Waiting in maintenance blocks writes. A preflight costs another pass but keeps the tables usable until an upgrade. A downgrade after an interruption can still require a compatible engine to finish.
 - **Details:** [ReplayBoundary, including interrupted replay](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild), [snapshot example](compaction-and-snapshots.md#starting-from-a-snapshot), [classification](unknown-and-invalid-operations.md#how-a-reader-classifies-an-operation).
 
-### replay-rolled-back-head
-
-- **New:** Suggest 1 if reconstruction may exceed the head, otherwise 2
-- **Question:** Should offline replay refuse if the applied vector for another device exceeds its last readable head?
-- **The text assumes:** A reader never applies above the head and never lowers its vector on seeing an older status. After a backup puts back head 2, a Mac can still have 4 applied. Replaying through 2 loses two visible changes. Refusing before clearing preserves them but the Mac cannot repair its tables offline until the head is restored. Replaying through 4 would qualify the permanent head limit by exempting reconstruction. That would need the owner's answer before the format freeze. Refusing needs no change to that rule.
-- **Details:** [Status rule](devices-and-the-directory.md#the-status-object), [the two replay targets](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild), [rebuilding](rebuilding-and-recovery.md#rebuilding).
-
 ### backfill-past-vector
 
 - **New:** Suggest 2
@@ -282,16 +320,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Decisive premise:** Nothing stored tells the source's rows from rows downloaded later. `history_upload` holds only the kind of job ([sync state](local-database.md#sync-state)), and an `op` row has no field for where it came from ([schema](local-database.md#schema)). If the job recorded its rows, the wait wouldn't be needed. No second agent has checked this yet.
 - **Not covered:** A restore runs on a device that already syncs its remote, so its rows can't be told apart this way.
 - **Details:** [The checked rules](../storage-sync-verification.md#which-rows-a-restart-may-upload), [remembering a switch](#resuming-history-upload), [merging graphs](rebuilding-and-recovery.md#merging-graphs).
-
-### merge-first-status
-
-- **New:** Suggest 2. A committed merge can stall. Rejoining can then duplicate shared history.
-- **Question:** How should a device recover its committed merge if a concurrent union has just created a retired status for it?
-- **The text assumes:** The device stops syncing under its retired id. Already uploaded segments above the retired head [stay in the bucket](retiring-pausing-and-rejoining.md#a-retired-device). The local step reset `uploaded_seq` to 0. If the other union announced this device's first edit as shared history, rejoining can renumber it. A `history_upload` for other ids may still be pending.
-- **Recommendation:** None yet. Finishing first is the only option that passed every check, but it changes a permanent rule and would also finish a merge after a deliberate retirement.
-- **Permanent rule it would change:** [Who writes a status](devices-and-the-directory.md#who-writes-a-status) lets a union write statuses only for other devices. Finishing first lets a union also raise the head of its own retired status. The status stays retired, so the rule that a retired id never gets a live status again is kept.
-- **Options:** Finish the committed union before stopping, raising the device's own retired head as for any other id, and let a rejoin renumber only what lies above it. This passed the checks, also when the user never rejoins. It needs the last own seq at the local step to be [saved](#union-history-boundary), and an exception to what a retired device may upload and write. It would also finish a merge after someone retired the device on purpose. Or keep the stop and define how to resume the job after the user rejoins. This needs an answer for [a retired head above the recorded upload](#retired-head-mismatch), `history_upload` has to survive the new identity, and another union that raises the retired head later can still duplicate an edit. Automatically switching identity would reopen [the decision to rejoin only on request](../storage-sync-decisions.md#devices-and-discovery-batch-5) and still needs a [safe boundary](#renumbering-announced-operations). Claiming the status before committing can leave a live status after a crash. Registering in the directory first can change the target before a refusal, while claiming the status first violates the [directory order](devices-and-the-directory.md#the-directory).
-- **Details:** [Two races and controls](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](../storage-sync-verification.md#rejoining-with-an-unfinished-merge), [merging graphs](rebuilding-and-recovery.md#merging-graphs), [statuses that restores and unions write](devices-and-the-directory.md#statuses-that-restores-and-unions-write), [D10, D8 and D2](../storage-sync-decisions.md#devices-and-discovery-batch-5).
 
 ### remote-change-bookkeeping
 
@@ -695,8 +723,6 @@ These can change at any time, without a format change or a migration, so agents 
 - **Question:** How large may a merged segment be, 4 MiB or 16 MiB?
 - **The text assumes:** 4 MiB for the whole plaintext of any segment with more than one operation.
 - **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the cap only
-
-
 
 ## Reserved for the owner
 
