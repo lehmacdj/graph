@@ -733,14 +733,17 @@ With pending changes that keep their id, 1 of 119,540 runs with waiting changes 
 
 | Before the move | Rules | Runs that failed |
 |---|---|---|
-| The first device has downloaded everything | As the text says | 31, with an edit that comes back |
-| The same, with losses before the move and restores after it | As the text says | 41 |
-| The same | [The three rules](#when-only-a-conflict-renumbers), and changes behind a lost one wait | 0 |
 | The first device [may lack changes](storage-sync-next/open-questions.md#move-from-synced-device) | As the text says | 8,773 |
-| The same, with losses | The three rules | 11,612 |
+| The same, with losses | The [three rules](#when-only-a-conflict-renumbers) | 11,612 |
 | The others aren't paused, with losses | The three rules | 16,022 |
+| The first device has downloaded everything | As the text says | 31, with an edit that comes back |
+| The same, and the others change their settings [only after the restore](storage-sync-next/open-questions.md#switch-after-restore) | As the text says | 0 |
+| The first device has downloaded everything, but some changes [wait for the clock or an upgrade](storage-sync-next/open-questions.md#restore-waiting-changes) | The three rules | 5,700 |
+| The same, and the restore uploads waiting changes too | The three rules | 0 |
 
 The text warns about devices that aren't paused. It doesn't say that the first device must be up to date. Changes that only the old bucket holds then never reach the new one.
+
+**A move that never failed.** The first device holds the complete log and has applied everything. The others change their settings only after its restore has finished. Then 0 of 24,000 runs fail, also with changes that waited, under the text's rules and under the three rules if changes behind a lost one are renumbered at once. With losses before and after the move, 2 and 5 of 24,000 still bring a deleted edit back.
 
 With an up-to-date first device, it doesn't matter whether devices [forget the statuses](storage-sync-next/open-questions.md#remote-change-bookkeeping) that they had read in the old bucket. With the three rules, 24,000 runs pass either way. The runs cover no blobs and no directory.
 

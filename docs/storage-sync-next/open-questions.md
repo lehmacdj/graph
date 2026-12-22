@@ -33,9 +33,9 @@ No format change, but devices could disagree, or data could be lost. Some of the
 5. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [invalid-own-operation-repair](#invalid-own-operation-repair).
 6. **Taking a new device id.** [flush-every-edit](#flush-every-edit), [pending-changes-keep-their-id](#pending-changes-keep-their-id), [renumber-after-lost-changes](#renumber-after-lost-changes), [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
 7. **Two histories under one id, and compaction.** [two-segments-one-seq](#two-segments-one-seq), [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
-8. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [restored-head-from-bucket](#restored-head-from-bucket), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
+8. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [restored-head-from-bucket](#restored-head-from-bucket), [restore-waiting-changes](#restore-waiting-changes), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
 9. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-unknown-ids](#export-unknown-ids), [export-into-new-directory](#export-into-new-directory), [durable-before-handing-on](#durable-before-handing-on).
-10. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [move-from-synced-device](#move-from-synced-device), [remote-change-bookkeeping](#remote-change-bookkeeping).
+10. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [move-from-synced-device](#move-from-synced-device), [switch-after-restore](#switch-after-restore), [remote-change-bookkeeping](#remote-change-bookkeeping).
 11. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
 12. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
 
@@ -196,6 +196,18 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **What it gives up:** A device with little history may restore first and report success, while another one could have filled a gap. The report has to name the gaps that remain.
 - **Checked:** In 480,000 [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), any device could restore, and none failed if changes behind a lost one wait. A second agent repeated 48,000 of them. It found that two such restores at once can leave a head too low, unless each [lists the bucket again](../storage-sync-verification.md#when-only-a-conflict-renumbers) before it writes a status.
 - **Details:** [operation log question 3](../storage-sync-drafts/oplog-v2.md#3-what-a-restore-needs-and-how-it-runs), part A
+
+### restore-waiting-changes
+
+- **New:** Suggest 2. A restore can leave out changes that the device holds.
+- **Question:** Does a restore also upload changes that the device has downloaded but can't apply yet?
+- **The text assumes:** No. It uploads what the [log](local-database.md#the-log) holds. Changes that wait for an upgrade or for the clock are kept in another table.
+- **Example:** The iPhone runs a newer version and sends 3 changes that the Mac can't read yet. The Mac downloads them and keeps them for its next upgrade. Then the bucket loses them. You restore from the Mac, which uploads everything but those 3, and doesn't say that it has them.
+- **Recommendation:** Yes. It uploads them unchanged, as it does with the rest, and counts them for the head.
+- **What it gives up:** The restore reads one more table. A device uploads changes that it can't check completely, although it did check them as far as any reader does before it stored them.
+- **Alternative:** Leave them out, and name them in the report. You then have to upgrade the Mac and restore again.
+- **Decisive premise:** Received changes that can't apply yet are [kept in `deferred`, not in `op`](local-database.md#the-log). In 24,000 [runs of moves](../storage-sync-verification.md#moving-a-graph-to-another-bucket) with such changes, 5,700 fail without this rule and none with it. No second agent has checked this wording. A second agent found the case.
+- **Details:** [the runs](../storage-sync-verification.md#moving-a-graph-to-another-bucket).
 
 ### restored-head-from-bucket
 
@@ -446,16 +458,28 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Not covered:** A restore runs on a device that already syncs its remote, so its rows can't be told apart this way.
 - **Details:** [The checked rules](../storage-sync-verification.md#which-rows-a-restart-may-upload), [remembering a switch](#resuming-history-upload), [merging graphs](rebuilding-and-recovery.md#merging-graphs).
 
+### switch-after-restore
+
+- **New:** Suggest 2. Deleted edits can come back in an ordinary move. It needs only a yes.
+- **Question:** When a graph moves to another bucket, do the other devices get their new settings only after the first restore into it has finished?
+- **The text assumes:** nothing. Its [steps](rebuilding-and-recovery.md#restoring-a-remote) name the restore first, but don't say to wait for its end.
+- **Example:** The Mac is still uploading into the new bucket when you change the iPhone's settings. The iPhone finds that its earlier changes are missing there. It no longer holds them, so it takes a new id and sends its newest edit under that. The Mac then uploads the same edit under the old id. If you delete the edit on a device that has seen only one of the two, it comes back.
+- **Recommendation:** Yes. The steps say so, and the restore's report ends with "you can now change the settings on your other devices".
+- **What it gives up:** You wait for the first upload, which can take a while for a large graph. Nothing stops you from going ahead anyway.
+- **Alternative:** Say nothing, and accept the rare case.
+- **Decisive premise:** In 24,000 [runs of moves](../storage-sync-verification.md#moving-a-graph-to-another-bucket) from an up-to-date device, a deleted edit came back in 31 under the text's rules, and in none if the others waited. No second agent has checked this.
+- **Details:** [the runs](../storage-sync-verification.md#moving-a-graph-to-another-bucket).
+
 ### move-from-synced-device
 
 - **New:** Suggest 2. Edits can go missing in an ordinary move.
-- **Question:** Before a graph moves to another bucket, must the device that restores into the new one have applied everything from the old one?
+- **Question:** Before a graph moves to another bucket, must the device that restores into the new one hold the complete log, and have applied everything from the old one?
 - **The text assumes:** nothing. The [steps for moving](rebuilding-and-recovery.md#restoring-a-remote) say to pause the other devices, change the settings on one device and restore from it.
 - **Example:** The iPhone sends 5 edits to the old bucket and is then paused. The Mac hasn't downloaded them, and moves the graph. The iPhone keeps only recent changes, so it no longer has the 5 edits. They are in the old bucket only. The iPhone still shows them, and the Mac never does.
-- **Recommendation:** Yes, and let the program check it. When you change the settings on that device, it reads the old bucket once more, after the other devices have stopped. It downloads and applies what it lacks, blobs included, and refuses to go on if it can't. A change that waits for the clock or an upgrade stops it too, since a restore doesn't upload waiting changes.
+- **Recommendation:** Yes, and let the program check it. When you change the settings on that device, it reads the old bucket once more, after the other devices have stopped. It downloads and applies what it lacks, blobs included, and refuses to go on if it can't. A change that waits for the clock or an upgrade stops it too, unless [a restore uploads waiting changes](#restore-waiting-changes). The complete log is needed here even if [other restores do without](#restore-needs-complete-log), since the new bucket starts empty.
 - **What it gives up:** You can't move away from a bucket that you can no longer reach with this check. An option to go on anyway covers that, and says what may be missing.
 - **Alternative:** Copy the objects to the new bucket with a tool, as when putting a copy back, and then change every device's settings. That needs no complete log and brings the blobs along, but it needs a tool outside the program.
-- **Decisive premise:** A device that doesn't keep the full log [deletes changes once they are announced](local-database.md). In [runs of moves](../storage-sync-verification.md#moving-a-graph-to-another-bucket), 8,773 of 24,000 lose sight of edits if the first device may lack some, and 31 fail if it is up to date. A second agent confirmed the case in the text. It added the blobs, since a restore [uploads only those that the device holds](rebuilding-and-recovery.md#restoring-a-remote). The runs leave them out. A further check found that changes that wait on the first device are missing too, in 5,700 of 24,000 runs.
+- **Decisive premise:** A device that doesn't keep the full log [deletes changes once they are announced](local-database.md). In [runs of moves](../storage-sync-verification.md#moving-a-graph-to-another-bucket), 8,773 of 24,000 lose sight of edits if the first device may lack some. None fail with this rule, if the others also [change their settings only after the restore](#switch-after-restore). A second agent confirmed the case in the text. It added the blobs, since a restore [uploads only those that the device holds](rebuilding-and-recovery.md#restoring-a-remote). The runs leave them out. A further check found that changes that wait on the first device are missing too, in 5,700 of 24,000 runs.
 - **Details:** [the runs](../storage-sync-verification.md#moving-a-graph-to-another-bucket).
 
 ### remote-change-bookkeeping
