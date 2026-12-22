@@ -265,6 +265,12 @@ check_model GroupScan group-stall-safe
 check_model GroupScan group-transient-progress temporal=Completes
 check_model GroupScan group-transient-safe
 check_model GroupScan group-guard
+check_model HeadScan headscan-once NotFooled
+check_model HeadScan headscan-listing NotFooled
+check_model HeadScan headscan-relist
+check_model HeadScan headscan-keep
+check_model HeadScan headscan-fallen NotFooled
+check_model HeadScan headscan-late NoLate
 
 check_model LocalHandoff handoff-match
 check_model LocalHandoff handoff-fence

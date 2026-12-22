@@ -319,6 +319,19 @@ The receipts come from an Astra review, which proved the matching agreement prop
 
 `ranked_coverage` supplies that order for larger spans or strictly greater reduction across the same range. The draft now allows only a larger span with equal bytes, which is a special case. The proof assumes fixed plaintext per name, witnesses holding the same operation at that seq, readable objects, no external deletion and no fall in the head. It proves that a qualifying segment survives. It doesn't guarantee that a particular scan will find it or that compaction will run or reduce storage.
 
+**Whole passes, in random interleavings.** [test_compaction.py](../verification/test_compaction.py) runs up to three passes beside a writer, a copy that uploads other operations from some seq on, and an interrupted upload of history. It scales the blocks down to powers of 2 and 4 and follows the draft's rules for [building](storage-sync-next/compaction-and-snapshots.md#building-a-block) and [deleting](storage-sync-next/compaction-and-snapshots.md#deleting-segments) with byte equality.
+
+- In 1,500 runs of each variant, no pass removed the last segment of an operation, or the last one that ends at or below the head. Afterwards, at most three passes in a row still changed anything.
+- When no operations differ and all 16 seqs are announced, one merged segment remains.
+- No merged block held an operation of the copy. The writer has uploaded everything through the head, so a pass that lists its segments sees the difference and builds nothing.
+- Requiring each witness to end at or after the segment it replaces changed none of this.
+
+**What each rule is for.** Without byte equality or the larger span, passes delete the only copy of an operation. Without the head limit, readers lose one they could fetch. Without "something new", passes never stop. Without "announced", "small enough segments" or "the same operations", nothing is lost, but blocks with the copy's operations appear.
+
+**A compactor has the same paging problem as a reader.** A writer has uploaded 1–2 and 3–4, and a copy uploads 2–4 with a different 3 and 4. A pass lists 1–2 and the copy's 2–4. Before its next page, another pass writes 1–4 and deletes 3–4. The new name sorts before the pass's cursor. The first pass sees no difference and writes a second 1–4 with the copy's 3 and 4. No operation is lost. Reading all names with one end together, as in the [grouped scan](#scanning-complete-end-groups), prevents it (`test_paged_listing`).
+
+**Limits.** Random runs aren't exhaustive. They leave out sizes, segments that don't open, a head that falls, retries and snapshots. The model deletes by the deletion rule alone. The [draft](storage-sync-next/compaction-and-snapshots.md#building-a-block) also says that a pass deletes none of the inputs of a block it refuses because they differ, even if another segment could justify it.
+
 ## A restored head inside a block
 
 **Counterexample.** Writing a segment through the restored head does not by itself keep a readable prefix. [RestoredHead.tla](../verification/tla/RestoredHead.tla) starts after a compactor read head 16 and opened 1–8 and 9–16. The status disappears. The compactor publishes 1–16. A restorer has only 1–8 and recreates the missing status at 8 with a matching prefix segment present. The compactor still uses its earlier head of 16 and deletes 1–8. The only surviving copy of the prefix now ends at 16.
@@ -375,7 +388,19 @@ The proposed reader keeps its observations and compares all relevant operations 
 
 **Listing a segment isn't checking it.** Suppose the head rises and the merge finishes before the first page. That page then lists B and 1–32, and nothing comes after them. A reader that [skips 1–32](storage-sync-next/discovery-and-upload.md#discovery) as above head 16 has checked only through 16, although its listing has ended. On reading head 32 it must fetch 1–32 from the names it kept, or list again from 17.
 
-**Proved for one seq.** For the head read last, `end_checked_below` shows that the reader has checked a segment with the original operation that ends at or below it. If all the segments it checked up to that head agree, they hold the original operation (`end_value_below`). Segments above the head may conflict. The proof assumes that heads never fall and that a segment with the original operation ended at or below that head when the run began. A [head restored inside its only segment](#a-restored-head-inside-a-block) breaks the second assumption even if no head falls during the scan. The proof doesn't show that the loop ends while the head keeps rising. The TLC runs keep the head fixed and don't cover any of this.
+**Proved for one seq.** For the head read last, `end_checked_below` shows that the reader has checked a segment with the original operation that ends at or below it. If all the segments it checked up to that head agree, they hold the original operation (`end_value_below`). Segments above the head may conflict. The proof assumes that heads never fall and that a segment with the original operation ended at or below that head when the run began. A [head restored inside its only segment](#a-restored-head-inside-a-block) breaks the second assumption even if no head falls during the scan. The proof doesn't show that the loop ends while the head keeps rising.
+
+**Checked with a head that rises.** [HeadScan.tla](../verification/tla/HeadScan.tla) raises the head from 16 to 32 to 64 while passes merge behind it, with one conflicting upload at end 16 and one at end 64.
+
+| What the reader does | Result |
+|---|---|
+| Stops after checking through the first head | Can accept the conflicting operation alone (`headscan-once`) |
+| Reads the status again and compares it with the end of its listing | The same (`headscan-listing`) |
+| Counts only what it checked, and lists again from there | Finds the original or reports the conflict, and finishes (`headscan-relist`) |
+| Keeps the names it skipped and fetches them when the head rises | The same (`headscan-keep`) |
+| Lists again, but the head was restored inside 1–32 before the scan | Accepts the conflicting operation alone (`headscan-fallen`) |
+
+A 404 restarts the scan in each. The head rises twice at most, and a page returns complete end groups. The [GroupScan](../verification/tla/GroupScan.tla) runs check how to get such pages, with a fixed head.
 
 **One page, proved in Lean.** [GroupPage.lean](../verification/lean/GroupPage.lean) takes any fixed listing sorted by end and full pages of P > 0 names. A continuing page keeps exactly the objects with ends from the cursor up to the dropped end, and the next call starts at that end (`more_refines`). These are the facts about a page that `Scan.Grouped` consumes. A page stalls exactly when it is truncated and its P names share one end (`stall_iff`). If no end has more than P names, and every end below the last has fewer than P, the scan finishes within one page more than the number of objects (`runScan_complete`). A group of exactly P followed by a later end stalls. The proof excludes concurrent writes, truncated pages with fewer than P names, and other keys in the prefix.
 
@@ -632,7 +657,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Once the [order of the own-remote check](storage-sync-next/open-questions.md#own-check-during-rebuild) is chosen, run it with the [SQLite restart tests](#restarting-a-snapshot-load) and a new identity taken during maintenance. |
 | 2 | Readers agree on the operation at each announced ID | Check multi-seq unequal cuts and startup own-remote checks on [local rollback merges](#same-id-conflicts-with-a-working-marker). Check whether comparing a snapshot builder's rows with the segments [closes the snapshot gap](#committing-to-an-announced-prefix). |
-| 3 | Compaction preserves readable history | Verify [grouped end scans](#scanning-complete-end-groups) against real provider pagination under concurrent writes. Model the scan with a head that rises. Rerun the [compaction model](storage-sync-drafts/compaction-model/model.py) with the byte-equality rule. Define recovery from a stall caused by junk names, and check restored heads inside merged blocks. |
+| 3 | Compaction preserves readable history | Verify [grouped end scans](#scanning-complete-end-groups) against real provider pagination under concurrent writes. Define recovery from a stall caused by junk names, and check restored heads inside merged blocks. |
 | 5 | Pending uploads eventually progress | Check [finishing a merge under a retired id](#rejoining-with-an-unfinished-merge) when a blob can't be read, an own operation is invalid or the copies disagree. |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
@@ -652,7 +677,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the SQLite checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py) and the [compaction runs](../verification/test_compaction.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
