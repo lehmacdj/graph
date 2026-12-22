@@ -819,7 +819,7 @@ Changes that remove themselves have costs too. If the old tag is already dead on
 
 **Forgetting tombstones.** Devices may later [delete old tombstones](storage-sync-next/writing-and-applying-changes.md#tombstones). In 24,000 runs each, that changed no outcome: not under the text's rules with retirement, rebuilds or copies, nor under the three rules with every fault. The text keeps the tombstones of own changes that aren't announced yet. Leaving out that exception, or extending it to changes under earlier ids, made no difference either.
 
-[Merges of graphs](#merging-graphs-with-whole-engines) and [moves](#moving-a-graph-to-another-bucket) pass with the three rules too, also with losses, if changes behind a lost one wait. If they are renumbered at once, a deleted edit comes back in 33 and 80 of 24,000 runs. That is more than under the text's rules, 11 and 41, since restores count more of what the bucket holds.
+[Merges of graphs](#merging-graphs-with-whole-engines) and [moves](#moving-a-graph-to-another-bucket) pass with the three rules too, also with losses, if changes behind a lost one wait. If they are renumbered at once, a deleted edit comes back in 33 and 80 of 24,000 runs. The merges had losses, copies, retirement, rebuilds, moved databases, and devices that are retired in their old graph before they leave it. That is more than under the text's rules, 11 and 41, since restores count more of what the bucket holds.
 
 **Two restores at once.** Each may hold half of what the bucket lost. Each then has to list the bucket again after its uploads and before it writes a status, or the head can stay too low until someone restores again (`test_two_restores_at_once`).
 
