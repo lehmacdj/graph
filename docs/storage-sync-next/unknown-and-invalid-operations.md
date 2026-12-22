@@ -35,7 +35,7 @@ An invalid own operation is not uploaded. The engine records the error, and its 
 
 **An operation is never applied in part.** An operation that a reader doesn't fully know is kept as its bytes and deferred whole until an upgrade. The device's later operations wait behind it, since they may depend on it.
 
-- **An unknown format version:** the reader uses the version, device and seq to identify and defer the operation. It doesn't judge its validity or apply any part. Whether the comparison of two encodings may read further is open (see Operations: Forms of an operation). [OPEN: cross-version-comparison]
+- **An unknown format version:** the reader uses the version, device and seq to identify and defer the operation. It doesn't judge its validity or apply any part. Two encodings are compared by their bytes alone, as for every operation (see Operations: Comparing operations).
 - **An unknown action kind or map key** in a version-1 operation: the reader applies nothing of the operation, not even the actions that it knows. This includes kind 0.
 
 Writing and applying changes says how these operations are stored and retried. After an upgrade, a change that waited applies whole, by the ordinary rules. If the newer program finds it invalid, it applies as nothing, as on every other device. So a device that applied an operation before an upgrade applied it correctly, and otherwise it deferred it whole. It never needs the full history to catch up.
@@ -53,13 +53,13 @@ Two consequences are accepted. A deferred operation holds back its device's late
 - It may ignore keys that don't change an operation's meaning. Readers released before it only wait, and reach the same state once they are upgraded. Treating unknown keys as invalid could not be relaxed, since an invalid operation is dropped for good.
 - It may apply the known parts of an operation early. An upgraded device that then finds an operation it partly applied invalid must record a notice and rebuild. The reverse is impossible once such readers are released.
 
-Whether compaction may copy operations that a device can't decode is in Compaction and snapshots.
+Compaction copies operations that a device can't decode, byte for byte (see Compaction and snapshots: Building a block).
 
 ## Changing the format later
 
 Anything permanent can change only with a new format version, which older readers keep but don't apply until they are upgraded. The permanent keys stay the same in every version. New action kinds and new keys can be added to version 1, and older readers defer the operations that use them.
 
-The [decision on unknown fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) puts no writer restriction on what a new field may mean. How this fits with [combining forms before the upgrade](../storage-sync-verification.md#combining-operation-forms) is unsettled if a field can distinguish consistent inline content from its omission. [OPEN: meaning-across-forms] Readers ignore no field, so a later format version that wants some fields to be ignorable introduces that with its own marking.
+The [decision on unknown fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) puts no writer restriction on what a new field may mean. None is needed, because version-1 programs pass on operations byte for byte. Readers ignore no field, so a later format version that wants some fields to be ignorable introduces that with its own marking.
 
 These are deliberately left for later:
 

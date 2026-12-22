@@ -65,8 +65,7 @@ CREATE TABLE op (                   -- the log (see The log)
   hlc_wall INTEGER, hlc_counter INTEGER,  -- NULL unless this is a valid
                                           --   version-1 operation
   length INTEGER NOT NULL,          -- of the operation, in bytes
-  bytes BLOB,                       -- as written or received, or a more
-                                    --   reduced form (see Operations);
+  bytes BLOB,                       -- as written or received;
                                     --   NULL when it is in op_chunk
   PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
 
@@ -220,11 +219,11 @@ Every graph keeps a log, and local graphs do too. The `op` table is this device'
 
 What `op` holds depends on the mode and on a setting of the device:
 
-- **A device that keeps the full log** keeps every operation it writes and every operation it applies, from every device. It keeps each in its most reduced form, invalid operations included, and deletes none. An invalid operation keeps its bytes, because the log keeps bytes and not interpretations.
+- **A device that keeps the full log** keeps every operation it writes and every operation it applies, from every device. It keeps invalid operations too, and deletes none. An invalid operation keeps its bytes, because the log keeps bytes and not interpretations.
 - **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, and operations of other device ids that a switch to synced or a merge still has to upload. Received operations that can't apply yet are in `deferred`, not in `op`. They include changes that wait for an upgrade or behind a gap.
 - **A local graph keeps every operation**, whatever the setting, because its log has no other copy.
 
-Replacing a stored operation with a more reduced form, taking a new identity, and a rebuild from the remote that finds another device's operation different there (see Rebuilding and recovery) are the only cases in which a device stores an operation with other bytes than it first had.
+Taking a new identity and a rebuild from the remote that finds another device's operation different there (see Rebuilding and recovery) are the only cases in which a device stores an operation with other bytes than it first had.
 
 ### The full-log setting
 

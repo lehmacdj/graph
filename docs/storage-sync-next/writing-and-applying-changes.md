@@ -33,7 +33,7 @@ A device applies each other device's changes in seq order, each whole and in one
 Each received operation of that device is handled as follows. A fetched segment reaches the database only once it has opened whole and passed its checks (see Object storage: Segments).
 
 - **At or below `v`,** it is a duplicate. It is skipped, and removed from `deferred` if it is there.
-- **Of an unknown format version,** it waits in `deferred` with reason `unknown format version N`, and so does everything after it. Deferral reads only the version, device and seq, since other keys may mean something else. Whether [comparing two encodings](operations.md#forms-of-an-operation) can read further is open. [OPEN: cross-version-comparison]
+- **Of an unknown format version,** it waits in `deferred` with reason `unknown format version N`, and so does everything after it. Deferral reads only the version, device and seq, since other keys may mean something else. [Comparing two encodings](operations.md#comparing-operations) compares their bytes.
 - **With an action kind or a map key that the reader doesn't know,** in the operation or in an action, it waits in `deferred` with reason `unknown kind or key`, and so does everything after it. An operation is never applied in part. An operation that also breaks a rule for a known field waits too.
 - **Above `v + 1`,** it waits in `deferred` with reason `gap`.
 
@@ -81,7 +81,6 @@ These transactions may hold the write lock for longer than about a second, becau
 - applying another device's large change, including one that a union or a restore brought in;
 - replaying a large change from the local log during a rebuild;
 - applying a large change that waited for an upgrade;
-- replacing a large operation with a more reduced form;
 - taking a new identity when many own operations must be renumbered.
 
 A **large** change is one whose operation is larger than the item cap. [AGENT CHOICE: large-change-threshold] All other long work is split. Small changes are applied in batches of about a second, and snapshot loads and backfill insert in batches. An import of node files writes its graph in a directory that no other process opens until the graph is complete, so it blocks nobody.

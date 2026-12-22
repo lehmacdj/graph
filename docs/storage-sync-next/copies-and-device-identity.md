@@ -2,7 +2,7 @@
 
 No two databases may ever write under the same device id. Restoring a backup (iOS backs up Application Support, Time Machine backs up a Mac), moving to a new phone, or copying a graph directory makes a second database with the same id. If both wrote, the same `(device, seq)` would name different operations, every other device would keep whichever it saw first, and the devices would differ for good. So a database checks whether it is a copy, and takes a fresh device id before it writes.
 
-Agreement between devices depends on this. A reader that can see only the wrong one of two conflicting uploads doesn't notice. [OPEN: conflict-it-cannot-see]
+**Agreement between devices depends on no `(device, seq)` ever naming two operations.** Two databases that write under one id break this. So does one database that reuses a seq after a power loss rolled back an operation that a copy already holds. The copy marker and the own-remote check catch most of these cases, not all. Version 1 doesn't notice a conflict when a reader can see only the wrong one of two operations at a seq, and devices can then differ for good without a notice. For example, a local graph is copied, and a power loss then rolls back the original's last edit, which writes another under the same seq. Both merge into one remote. If the copy builds a snapshot from its own log, a new device that loads it gets the rolled-back edit. What a reader does when it can see both operations is open. [OPEN: two-segments-one-seq]
 
 ## Copy marker
 

@@ -124,7 +124,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A fan-in of 16: blocks of 16, 256, 4,096 seqs and so on. Uploads are cut at the block boundaries. (The 4 MiB cap is a separate, open question.)
 - **Instead of:** A fan-in of 64. In the draft's comparison (64 with a 16 MiB cap), it needs about a quarter as many merge uploads (1,573 against 6,785 a year). But it leaves more objects (322 against 145 after a year), and catching up after a week takes about twice as many requests (104 against 54). 64 with a 4 MiB cap was not measured.
 - **Why:** The rules are the same for either number. Compaction exists to make catching up cheap, and 16 does that better. Both fit in the free tier.
-- **To change it later:** Change the number. Compactors with different fan-ins work side by side, because deleting depends on spans and forms, not on levels. Log exports may use the same block boundaries, but readers accept any segment files, and later files can use other boundaries. No format change or migration.
+- **To change it later:** Change the number. Compactors with different fan-ins work side by side, because deleting depends on spans, not on levels. Log exports may use the same block boundaries, but readers accept any segment files, and later files can use other boundaries. No format change or migration.
 - **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the fan-in only
 
 ## join-before-key
@@ -183,7 +183,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:**
   - Keep a local list of former ids, mark them "formerly this device" in the device list, and offer to retire the old id when a new identity is taken. It helps when there is no other copy. But when there is one, the mark and the offer point at the original device's live id, on the copy. Only the user knows which case it is.
   - Retire the old id automatically. That would retire the original device whenever a copy takes a new identity, and the original would have to rejoin under yet another id.
-- **Why:** It needs no stored list and no display rule, and it never points the user at a live device's id as though it were this device's old one. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery. It also holds back trimming, which is off in version 1, and blob collection, which isn't built yet.
+- **Why:** It needs no stored list and no display rule, and it never points the user at a live device's id as though it were this device's old one. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery. It also holds back trimming, which version 1 doesn't have, and blob collection, which isn't built yet.
 - **To change it later:** Add a local list that records ids from then on, and the mark. Ids from before are still recognizable by name and date. This would be a local schema change; stored objects and other devices don't change.
 - **Details:** [review question 16](../storage-sync-drafts/review-findings-questions.md#16-ids-a-device-used-to-hold)
 

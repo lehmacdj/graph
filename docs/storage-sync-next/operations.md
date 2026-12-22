@@ -31,7 +31,7 @@ Decoding has two phases, so that a reader can read the permanent keys of any wel
 | 1 | device | bytes(16) |
 | 2 | seq, in `1 ..< 2^63` | uint |
 
-An operation in which these three cannot be read this way has **no identity**, and the segment that holds it is invalid (see Object storage). This includes bytes that fail phase 1, which have no identity either. An operation of another format version is not applied or judged beyond these three keys (see Unknown and invalid operations). Whether the same-operation comparison reads further in unknown versions is open (see Forms of an operation). [OPEN: cross-version-comparison]
+An operation in which these three cannot be read this way has **no identity**, and the segment that holds it is invalid (see Object storage). This includes bytes that fail phase 1, which have no identity either. An operation of another format version is not applied or judged beyond these three keys (see Unknown and invalid operations). Two encodings are compared by their bytes, whatever their version (see Comparing operations).
 
 In a version-1 operation, every known field must have the type and meet the conditions stated below, and every field that is not optional must be present. Otherwise the operation is invalid. An action kind must be a uint below 2^63, of any action, known or not. A value under an unknown key may have any type. A map key that is not an unsigned integer, in the operation or in an action, is a key the reader does not know.
 
@@ -109,7 +109,7 @@ A set-data writes one **data version** of its node. A **content** is either the 
 **When content travels inline:**
 
 - A set-data with key 4 needs no blob.
-- A set-data of a current version without key 4 promises that the version's blob is in the bucket **(permanent)**. A writer that writes a set-data without key 4 uploads the blob first, whatever its size. So does a program that removes key 4 from a stored operation whose version is still current. Blobs says how this works when an upload is pending or a blob is lost.
+- A set-data of a current version without key 4 promises that the version's blob is in the bucket **(permanent)**. A writer that writes a set-data without key 4 uploads the blob first, whatever its size. Blobs says how this works when an upload is pending or a blob is lost.
 - Writers include key 4 for content of at most 1 KiB (1,024 bytes). This is a convention of writers, not part of the format. It also holds for copies by hash: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline` column, so they still read no blob.
 - A writer refers to a hash only when it holds the blob, or when the hash is current. Version-1 writers must follow this already, so that `ge blob gc` can be added later (see Blobs). [OPEN: blob-collection-fence]
 
@@ -126,42 +126,16 @@ Small values travel inline because every label's text is node data. Without inli
 
 No other change is refused for its size.
 
-## Forms of an operation
+## Comparing operations
 
-A stored operation may lack inline content without changing its meaning. The rules below say which forms an operation can have and when two encodings are the same operation.
+**The same operation (permanent).** Two encodings of one `(device, seq)` are **the same operation** only when their bytes are equal. This holds for every format version, and for unknown and invalid operations too. A later program may relax this without a new format version, but only once every device that isn't retired supports it (see Compaction and snapshots: Trimming). Every comparison uses this rule, after decrypting: the own-remote check, compaction, unions, restores, backfill, and readers that meet two segments holding one seq.
 
-**Trimmed form (permanent).** The **trimmed form** of a set-data action that carries inline content consistent with it is that action with key 4 removed. Consistent means that key 4 is a byte string, key 2 is its SHA-256 hash as 32 bytes and key 3 is its length as a uint, as [validity requires](#set-data). Every other action is its own trimmed form.
+**One encoding (permanent).** No version-1 program writes a second encoding of an operation. It removes no inline content from a stored operation, and a repair never gives different bytes to a seq that is already used.
 
-Removing a map entry from a deterministic encoding only removes its bytes and lowers the count in the map's header. So the trimmed form is a function of the bytes.
+**When bytes differ,** a program never combines the encodings. Compaction merges and deletes nothing there and reports the difference, and a restore or union refuses. The own-remote check and a rebuild from the remote have rules of their own. The notice says that two databases used one device id, that a power loss rolled back an operation that a copy still holds, or that a newer program shortened the operation (see Compaction and snapshots: Trimming). Which of two differing operations a reader applies is open. [OPEN: two-segments-one-seq]
 
-**More reduced (permanent).** A form `a` of an action is **at least as reduced** as a form `b` when `a = b`, or when `a` is the trimmed form of `b`. So the original comes before the trimmed form.
+**Large operations.** A program compares two encodings of an operation larger than the item cap as streams of bytes, without decoding them.
 
-**The same operation (permanent).** Two encodings of one `(device, seq)` are **the same operation** when all of these hold:
-
-- their operation maps are equal outside key 5;
-- their action arrays have equal length;
-- at each index, the two actions are equal, or one is the trimmed form of the other.
-
-Different indexes may differ in different directions. One encoding is **at least as reduced** as the other when its action is at least as reduced at every index.
-
-Two encodings in which this rule can't be read (key 5 is not an array, or one of its elements is not a map) are the same operation only when their bytes are equal.
-
-Whether version 1 needs forms at all, or compares bytes alone, is open. [OPEN: one-encoding-per-operation]
-
-Every comparison of operations of one `(device, seq)` uses this rule, after decrypting. This covers the own-remote check, compaction, unions, restores, backfill, and readers that meet two segments holding one seq.
-
-Applying the rule in every format version would make the fields it reads **(permanent)** across versions. [OPEN: cross-version-comparison] These are the action array at key 5, each action's kind at key 0, and kind 5's inline bytes at key 4 with their hash at key 2 and size at key 3. [OPEN: cross-version-comparison]
-
-**Example.** A set-data of 40 bytes of text has two forms: the original with key 4, and the trimmed form without it. A device that holds the original and receives the trimmed form trims its own copy, finds the two equal, and so knows that they are one action.
-
-**Keep the most reduced form (permanent).** The **most reduced form** of a set of encodings of the same operation has, at each index, the most reduced action among them. It is the same operation as each of them. A device that holds two encodings of the same operation keeps, uploads and merges their most reduced form. This applies to its `op` row, to a merged segment, to a restore and to a union.
-
-The result can combine actions from different encodings and match none of them byte for byte. [The proof and example](../storage-sync-verification.md#combining-operation-forms) show why comparing each later input only to the most reduced result so far needs an extra assumption. How new fields may depend on the presence of inline bytes is open. [OPEN: meaning-across-forms]
-
-**Large operations.** Version 1 compares two encodings of an operation larger than the item cap by this rule, action by action through two decoding windows in step, since a later program may trim without a new format version. It writes their most reduced form to a temporary file, which then replaces the stored rows in one transaction (see Local database: Schema).
-
-**Received operations are not re-encoded.** A device keeps and passes on a received operation as its bytes, so fields and action kinds that newer programs added survive passing through older devices. The one exception is replacing it with a more reduced form. [Taking a new identity](copies-and-device-identity.md#taking-a-new-identity) also re-encodes a device's own pending operations. Another copy may already have announced them. [OPEN: marker-renumbers-announced] Even when none has, [unchanged removals can name pending tags](../storage-sync-verification.md#renumbering-a-pending-add). [OPEN: fixed-removal-before-renumbering]
+**Received operations are not re-encoded.** A device keeps and passes on a received operation as its bytes, so fields and action kinds that newer programs added survive passing through older devices. [Taking a new identity](copies-and-device-identity.md#taking-a-new-identity) re-encodes a device's own pending operations under a new id and new seqs. Another copy may already have announced them. [OPEN: marker-renumbers-announced] Even when none has, [unchanged removals can name pending tags](../storage-sync-verification.md#renumbering-a-pending-add). [OPEN: fixed-removal-before-renumbering]
 
 **Bytes are not identity (permanent).** Nothing authenticates or names an operation by a hash of its bytes, except the segments and snapshots that hold it, which are rewritten.
-
-**Trimming** is stated in the format from version 1 on, but no version-1 program does it, so the policy can change without a new format version. Compaction and snapshots says when it would be allowed. Only a valid operation that the program fully decodes may be trimmed. Omitting consistent inline bytes from today's set-data leaves the operation valid, since key 4 is optional and the hash and size stay in place. Whether future fields must preserve validity in the same way is open. [OPEN: meaning-across-forms] Removing key 4 from a version that is still current is not trimming, and needs the blob in the bucket first (see Set data).

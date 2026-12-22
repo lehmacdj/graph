@@ -4,7 +4,7 @@ Compaction merges small segments, so that devices list and fetch fewer objects. 
 
 ## History is complete
 
-For every device `D` with announced head `h`, and every seq `s` from 1 to `h`, some segment under `ops/v1/<D>/` holds operation `(D, s)`, as the same operation that was uploaded (see Operations). **(permanent)** [OPEN: head-across-object-formats] Nothing ever deletes the last segment that holds an announced operation. **(permanent)** This is what writers must keep true. Objects can still be lost through a failure or a deletion, and the repairs for that are under Copies and device identity, and Rebuilding and recovery.
+For every device `D` with announced head `h`, and every seq `s` from 1 to `h`, some segment under `ops/v1/<D>/` holds operation `(D, s)`, as the same operation that was uploaded (see Operations: Comparing operations). **(permanent)** Nothing ever deletes the last segment that holds an announced operation. **(permanent)** This is what writers must keep true. Objects can still be lost through a failure or a deletion, and the repairs for that are under Copies and device identity, and Rebuilding and recovery.
 
 For readers that skip segments ending above `h`, every seq through `h` needs a segment ending at or below `h`. When `h` is positive this implies that some segment ends exactly there. The converse need not hold, and a [restored head can strand a reader](../storage-sync-verification.md#a-restored-head-inside-a-block). [OPEN: restored-head-inside-segment] No reader applies an operation above the head.
 
@@ -16,7 +16,7 @@ The rules for building blocks and deleting segments are the main choices of the 
 
 - The **merged segment** of a block is the segment of that device whose range is the block's. It holds the block's operations in seq order. It is sealed with the graph's key, and named as every segment is.
 - The **span** of a segment is `seq end − seq start + 1`.
-- Compactors with different fan-ins can work beside each other, because the rule for deleting goes by spans and forms, not by levels.
+- Compactors with different fan-ins can work beside each other, because the rule for deleting goes by spans, not by levels.
 
 ### Building a block
 
@@ -25,21 +25,17 @@ A compactor may write the merged segment of a level-`k` block of device `D` only
 1. **Announced.** The block's last seq is at or below `D`'s head, as the compactor last read it. No writer lowers a head, so a head read earlier is normally not above the true one.
 2. **Covered by small enough segments.** The listed segments of `D` that overlap the block together hold every seq of the block, and each has a span of at most `16^k`. A segment with the block's own range is an earlier merged segment of it, and is an input like the others. A larger segment that overlaps the block stops the merge, so no block is built underneath a larger one.
 3. **Opened.** In this pass, it has fetched and opened each of them, and each passed the checks that a reader makes before it applies a segment (see Object storage: Segments).
-4. **The same operations.** Wherever two of them hold the same seq, they hold the same operation (see Operations). Inline content is left out of the comparison only when it agrees with its action's hash and size. If they hold different operations, two databases wrote under one device id. The compactor then writes nothing for the block, deletes none of those segments, and adds a `copy diverged` notice that names the device and the seq.
+4. **The same operations.** Wherever two of them hold the same seq, their bytes for it are equal (see Operations: Comparing operations). If they differ, the compactor writes nothing for the block, deletes none of those segments, and adds a `copy diverged` notice that names the device and the seq.
 5. **Small enough.** The merged segment's plaintext, framing included, is at most 4 MiB. [OPEN: segment-cap] A block that would be larger is never merged, and neither is any block that contains it. A compactor may skip a block before fetching only when the plaintext sizes implied by the listed envelope sizes already exceed the limit.
-6. **Something new.** The merged segment differs from every input. Either it holds more operations than each input, or it holds some operation in a strictly more reduced form than an input of the block's own range does.
+6. **Something new.** The merged segment holds more operations than each input.
 
 A compactor may build a block of any level straight from smaller segments, without building the levels between.
 
-For each seq, the merged segment holds the most reduced form of the inputs that hold it, action by action, which may be none of them. A compactor that keeps the full log includes its own `op` row in that form. Apart from that, operations are copied byte for byte. Building from the local log would save no fetches, because deleting an input requires it to have been opened.
+Operations are copied byte for byte. Building from the local log would save no fetches, because deleting an input requires it to have been opened.
 
 **Keys.** A compactor needs the graph's key (see Encryption). [OPEN: compaction-design-base] Two compactors with the same block and inputs write the same name and plaintext. The bytes may differ because each write draws a fresh salt, and nothing needs cleaning up.
 
-**Unknown and invalid operations.** Merging uses the operation's identity and the same-operation comparison. The proposal includes operations with unknown fields, kinds or versions. [OPEN: undecodable-operations] It also includes operations known to be invalid. [OPEN: merging-invalid-operations]
-
-- Applying the same-operation rule to unknown versions would make [the fields it reads](operations.md#forms-of-an-operation) **(permanent)** across versions. [OPEN: cross-version-comparison] Even for a version the compactor knows, a new field could [distinguish an input from the combined result](../storage-sync-verification.md#combining-operation-forms). [OPEN: meaning-across-forms]
-- If that structure cannot be read, two encodings are the same operation only if their bytes are equal (see Operations: Forms of an operation).
-- A compactor never trims an operation that it cannot decode fully. A snapshot never covers one.
+**Unknown and invalid operations** are merged like any others, including those of an unknown format version. Merging reads only an operation's identity and compares bytes. A snapshot never covers an operation that its builder can't decode fully.
 
 **Changes.** Each operation is one change, so a merged segment holds whole changes, and compaction needs to know nothing about where changes end. An operation too large for the cap stays alone in its segment (condition 5).
 
@@ -47,20 +43,16 @@ For each seq, the merged segment holds the most reduced form of the inputs that 
 
 A compactor may delete a segment `X` of device `D` only when, for every operation of `X`, there is a segment `Y` of `D` that the compactor wrote, or fetched, opened and checked, in this pass, and that meets all four conditions below. Different operations of `X` may have different `Y`s. [OPEN: compaction-design-base]
 
-- `Y` holds the operation in a form at least as reduced as `X`'s.
+- `Y` holds the operation with the same bytes as `X`.
 - `Y`'s object name differs from `X`'s. Otherwise the deletion could remove `Y` itself.
 - `Y` ends at or below `D`'s head as the compactor read it in this pass. A segment above the head, such as one of an interrupted upload of history, is never fetched by readers, so it can't stand in for a segment they read.
-- `Y` **outranks** `X`, in one of these ways:
-  - `Y`'s span is larger than `X`'s;
-  - `Y` has the same seq range, holds every operation in a form at least as reduced as `X`'s, and some operation in a strictly more reduced form.
+- `Y` **outranks** `X`: its span is larger. Two segments of one range that hold the same operations have the same name, so neither can stand in for the other.
 
 A compactor never deletes a segment that it cannot open. It also never deletes one just because an object exists under a name it expects: it must have written or opened the `Y`. Under `ops/`, compaction deletes only the segments it has justified this way, and writes only merged segments.
 
-**When a stale witness is safe.** Fix one operation and a minimum reduced form. Span and form depend only on plaintext, and every allowed witness outranks its target in a single strict order on object names. Therefore every segment that held the operation in at least that form either survives or has a higher surviving replacement. A deletion preserves this property even if its witness has since been deleted. The witness then has a higher replacement, which also outranks the target and cannot be the target itself. The [proof](../storage-sync-verification.md#compaction-with-delayed-writes) assumes the head does not fall and no outside deletion removes a witness. Under these conditions the passes need no coordination and a crash simply ends a pass after some of its atomic writes or deletions. [OPEN: compaction-design-base]
+**When a stale witness is safe.** Fix one operation. A span depends only on the name, and every allowed witness outranks its target in a single strict order on object names. Therefore every segment that held the operation either survives or has a higher surviving replacement. A deletion preserves this property even if its witness has since been deleted. The witness then has a higher replacement, which also outranks the target and cannot be the target itself. The [proof](../storage-sync-verification.md#compaction-with-delayed-writes) assumes the head does not fall and no outside deletion removes a witness. Under these conditions the passes need no coordination and a crash simply ends a pass after some of its atomic writes or deletions. [OPEN: compaction-design-base]
 
 **A reader listing between deletions.** Rank and listing order differ. A merged block with the same end as its last input starts earlier, so it sorts before that input. A [paged listing can miss both](../storage-sync-verification.md#a-conflict-split-across-pages) without a failed fetch. Whether a reader can safely choose among conflicting uploads in that case is open. [OPEN: two-segments-one-seq] A [candidate reader](../storage-sync-verification.md#scanning-complete-end-groups) checks complete groups of names with the same end and requires every deletion witness to end at or after the deleted segment's end. [OPEN: compaction-design-base, two-segments-one-seq]
-
-**Why the form matters.** Suppose a later program with trimming on replaces segment `A` (seqs 33 to 48) with a trimmed segment `A'` of the same range, and deletes `A`. An older compactor had already fetched `A`, and writes its merged segment for seqs 1 to 256 with the untrimmed operation. If only spans counted, it could then delete `A'`, the only trimmed copy, and undo the trim. Instead `A'` stays. A later pass that opens both writes the block for seqs 1 to 256 again, with the trimmed operation, and then deletes both. Until then, readers may fetch the untrimmed form, which costs only space.
 
 **Example.** Seqs 1 to 16 are in segments 1 to 5, 6 to 12 and 13 to 16. A pass fetches the three, writes the merged segment for seqs 1 to 16, and deletes them, since the new segment holds every operation and has a larger span. A second compactor, which had fetched the three a moment earlier, writes the same name and plaintext. It finds the three already gone, which counts as success.
 
@@ -76,7 +68,7 @@ A **pass** reads the directory and the statuses, as discovery does. Then it goes
 
 - **Budget.** A pass has a time budget. When it runs out, the pass stops between steps, and first deletes what it has already justified.
 - **Uploads of history.** An engine that uploads history into a prefix (a restore, a union or a repair) forgets the head it recorded for that prefix, so its next pass lists it.
-- **Leftovers.** Other engines find segments added below an unchanged head only when that head next moves. For a retired device that may be never. Such segments come from uploads of history, or from a compactor that worked from an old listing. They cost a few objects, and once trimming is enabled they can also delay a trim.
+- **Leftovers.** Other engines find segments added below an unchanged head only when that head next moves. For a retired device that may be never. Such segments come from uploads of history, or from a compactor that worked from an old listing. They cost a few objects.
 
 An engine does not compact:
 
@@ -89,15 +81,15 @@ The Mac service runs a pass at most once an hour, after a discovery that applied
 
 ## Trimming
 
-**Trimming** removes inline content (key 4) that agrees with the rest of a set-data action from a stored operation. The trimmed form is the same operation (see Operations). The format allows trimming in every version **(permanent)**, so a later program can enable it without a new format version. **It is off in version 1.** Data is kept forever for now, and the inline content of past versions is part of the history. Trimming an operation larger than the item cap rewrites its whole segment, which is left to be designed with trimming. Version 1 already compares and keeps trimmed forms of such operations (see Operations: Forms of an operation).
+**Trimming** would remove inline content (key 4) from stored operations whose content no device needs again, to save space. Version 1 doesn't trim and has no rule for trimmed operations. Data is kept forever for now, and the inline content of past versions is part of the history.
 
-A compactor may trim when it writes a merged segment, and a device may trim its own `op` row. Either may trim only the content of a version that no device will need again, which means that all of these hold:
+A later program can add trimming without a new format version. It must wait until the status of every device that isn't retired, paused devices included, says in a new trailing element that its program supports trimming. That program's design also has to settle:
 
-- The operation is valid, its format version is one the trimmer knows, and the trimmer has decoded it fully. In particular, dropping inconsistent inline bytes could hide the very error that makes an operation invalid. That removal would not meet the [definition of a trimmed form](operations.md#forms-of-an-operation).
-- A valid operation in object storage that the trimmer has opened replaces that version.
-- Every device in the directory that is not retired publishes a version vector that covers the replacing operation. Paused devices count, since they are not retired.
+- when trimmed and untrimmed encodings count as the same operation, and what happens to fields that the program doesn't know. A field whose meaning depends on inline content could make an operation invalid once [two trimmed encodings are combined](../storage-sync-verification.md#combining-operation-forms);
+- which content no device needs again. At least, a valid operation in object storage must replace that version, and every device that isn't retired must publish a version vector that covers the replacing operation;
+- the content of a version that is still current, which must not go before its blob is in the bucket (see Blobs).
 
-Trimming needs no blob: the trimmer doesn't need to hold or upload the version's blob, though it may upload one. Removing key 4 from a version that is still current is not trimming. It is allowed only once that version's blob is in the bucket, because a current set-data without key 4 promises that (see Blobs).
+A version-1 program that joins later, or restores an old log, can still meet both encodings of an operation. It reports a difference, leaves those blocks unmerged and refuses the restore until it is upgraded. No operation is lost. After a downgrade, a program can take its own trimmed operation above `uploaded_seq` for a copy's and renumber it, which can bring back a removed fact. [OPEN: marker-renumbers-announced]
 
 Purging history on purpose is left for later. Version 1 has no redacted form, and fixes nothing about one except that action kind 0 is reserved (see Unknown and invalid operations). A purge must leave every device with the same state and the same node times. It can run only once every device that is not retired reports, in its status, a program that supports it.
 
@@ -135,7 +127,7 @@ snapshots/v1/<total>-<vv name>/<part>-<tag prefix>.part
 - `<part>` is the part's index, starting at 0, zero-padded to 6 digits.
 - `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag.
 
-Manifests and parts are envelopes of kinds 7 and 8. A part's plaintext names its snapshot's version vector, so no part is shared between snapshots at different version vectors. Builders of the same `V` that hold the same forms of the operations, or one build that is retried, make the same parts (see Snapshot format 1). A snapshot is a manifest and parts of at most 4 MiB each, without compression. [AGENT CHOICE: snapshot-shape] Whether that shape may be an agent's choice is not settled, since changing it takes a new snapshot format. [OPEN: snapshot-shape-classification]
+Manifests and parts are envelopes of kinds 7 and 8. A part's plaintext names its snapshot's version vector, so no part is shared between snapshots at different version vectors. Builders of the same `V` that hold the same operations, or one build that is retried, make the same parts (see Snapshot format 1). A snapshot is a manifest and parts of at most 4 MiB each, without compression. [AGENT CHOICE: snapshot-shape] Whether that shape may be an agent's choice is not settled, since changing it takes a new snapshot format. [OPEN: snapshot-shape-classification]
 
 A snapshot is **complete** when its directory holds a manifest whose parts are all present. An engine can **use** a snapshot when:
 
@@ -174,7 +166,7 @@ A **part** is the array `[1, graph id, vv name (bytes16), part index, rows]`. In
 - `node`, `source`, `label` and `sink` are node ids. A deletion is a data version with a null hash.
 - The rows of all parts together are in strictly ascending order: by kind, then by the remaining fields from left to right. Device indexes compare as numbers, and text compares by its UTF-8 bytes.
 - Tag rows are unique by `(device, seq, index)`, and so are data-version rows. Node-times rows are unique by node.
-- Parts are cut greedily. Each takes the next rows for as long as its encoding stays within 4 MiB. Builders that hold the same forms of the operations therefore make the same plaintexts for a given `V`.
+- Parts are cut greedily. Each takes the next rows for as long as its encoding stays within 4 MiB. Builders that hold the same operations therefore make the same plaintexts for a given `V`.
 
 ### Checking a snapshot
 
@@ -198,7 +190,7 @@ A builder never copies the tables of the database that it syncs. Any damage ther
 Only a device whose log is complete builds snapshots (see Backfill). It needs no download and no earlier snapshot. [OPEN: snapshot-builders]
 
 1. **Base.** The scratch database starts from what it held after this builder's last build, or else empty. It never starts from another builder's snapshot, so it can't take over that builder's mistakes. [OPEN: snapshot-builders]
-2. **Catch up.** It applies the `op` rows above its version vector by the ordinary rules, up to each device's announced head (and up to `uploaded_seq` for its own device). For each device, it stops before the first change that it cannot apply. That may be because it can't decode the operation fully, or because the drift rule would defer it, or because of a gap. `V` is the scratch database's version vector when it stops. If it meets a seq in two forms that are not the same operation, it stops before that change too.
+2. **Catch up.** It applies the `op` rows above its version vector by the ordinary rules, up to each device's announced head (and up to `uploaded_seq` for its own device). For each device, it stops before the first change that it cannot apply. That may be because it can't decode the operation fully, or because the drift rule would defer it, or because of a gap. `V` is the scratch database's version vector when it stops. If it meets two different operations at one seq, it stops before that change too.
 3. **Export.** In one read transaction, it encodes the rows, the largest covered timestamp and the manifest.
 4. **Upload.** If the directory for `V` already holds a snapshot the builder can use, the build is done. Otherwise it uploads every part that isn't there yet, checking each with `HEAD`, and then lists `snapshots/v1/`. If it can use a snapshot there with a larger total, it abandons the build. Otherwise it uploads the manifest last.
 
@@ -253,7 +245,7 @@ A device that keeps the full log is **backfilling** while its `op` table lacks o
 
 - Backfill runs beside discovery, at low priority. It lists each device's prefix from the start and fetches the segments that hold covered operations that `op` lacks. It checks them as any reader does.
 - Backfill creates a missing `op` row only for a seq the vector covers in the write transaction, even if a [fetched segment extends further](../storage-sync-verification.md#backfill-across-a-waiting-row). [OPEN: backfill-past-vector]
-- It stores the most reduced form, in short transactions, a large operation in a transaction of its own. Comparing forms of an operation that is still waiting can also require updating one or both stored copies, including their chunks. [OPEN: replay-waiting-row]
+- It stores the operations in short transactions, a large operation in a transaction of its own.
 - Backfill never applies an operation. A covered operation's effect is already in the tables, through the snapshot or because it was applied before. While the vector covers it, an upgrade doesn't apply it either. A [local rebuild](rebuilding-and-recovery.md#rebuilding) clears that vector and can meet an operation the reader still doesn't understand. [OPEN: replay-unknown]
 - If a segment disappears during backfill, the engine lists that prefix again.
 - Backfill never blocks uploads, wants or discovery.
@@ -269,8 +261,8 @@ This list adds nothing new. It collects the rules of the chapters on the remote 
 
 - **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments.
 - **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8 (with 3 and 4 reserved and unused in version 1); and the key code.
-- **Devices:** the status and directory names and kinds; status elements 0 to 7 and their meanings; the directory's contents [OPEN: directory-contents, directory-retirements, directory-id-removal]; that readers apply a device's operations only through its head; that writers never lower a head; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised.
-- **Compaction and snapshots:** complete history through every announced head; what trimming may do (see Trimming); the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. If comparison reads action fields in unknown versions, it also depends on their structure staying fixed. [OPEN: cross-version-comparison] The same-operation rule and the most reduced form themselves are under Operations.
+- **Devices:** the status and directory names and kinds; status elements 0 to 7 and their meanings; that a head counts only operations under `ops/v1/`; that a program keeps the elements it doesn't know in another device's status; the directory's contents [OPEN: directory-contents, directory-retirements, directory-id-removal]; that readers apply a device's operations only through its head; that writers never lower a head; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised.
+- **Compaction and snapshots:** complete history through every announced head; the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. The rule for comparing operations is under Operations.
 
 These can change without a new format version, but every engine follows them, so changing them needs care:
 
@@ -279,5 +271,5 @@ These can change without a new format version, but every engine follows them, so
 The following are policy, so each device can change them without a migration:
 
 - snapshot formats; fan-in, levels and block-aligned cuts; the 4 MiB merge cap, which can be lowered freely but raised only as far as the segment limit allows; [OPEN: segment-cap]
-- when passes run, their budgets, and which engines compact; when snapshots are built, by whom, and how many are kept; the scratch database; whether trimming runs; the 30 seconds of listing again; the storage class;
+- when passes run, their budgets, and which engines compact; when snapshots are built, by whom, and how many are kept; the scratch database; the 30 seconds of listing again; the storage class;
 - the intervals of discovery, cutting and status writes; names, labels and notices; the Keychain item's layout, although changing it needs a migration on every device.

@@ -89,7 +89,7 @@ On iOS, a background upload must include the status write too. Otherwise what it
 
 An **upload of history** uploads operations that are already part of the log: a restore, a union, own operations that the remote lacks, and the log of a graph that switches to synced.
 
-- Operations are uploaded as their bytes, in their most reduced form. They are never re-encoded otherwise.
+- Operations are uploaded as their bytes. They are never re-encoded.
 - Segments are cut at the boundaries of the largest blocks that the 4 MiB cap allows, so they need no merging. [AGENT CHOICE: compaction-fan-in] [OPEN: segment-cap] An operation that doesn't fit within 4 MiB with its framing goes alone in a segment of its own, and the cut falls on each side of it. Log exports cut their files the same way.
 - Each device's operations go up in seq order before that device's status is written or raised. The one exception is the uploader's own status when a graph is first switched to synced: it is created before the first segment, at head 0, as for any device's first upload, and announces the log only after the log is up.
 - Every blob that they refer to, that the uploader holds and the remote lacks is uploaded first. A blob that the uploader lacks does not hold its segment back. It may still be in the remote, it may have been lost with the remote (then only a device that holds the file can put it back), or it may have been lost before its first upload. Which engines go on putting back blobs that the remote lacks is under Blobs. [OPEN: missing-blob-uploads]

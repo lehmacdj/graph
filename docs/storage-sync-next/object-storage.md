@@ -85,7 +85,7 @@ A **segment** holds consecutive operations of one device. Its plaintext is a det
   seq start, seq end, [ op bytes ... ] ]
 ```
 
-Each operation is a CBOR byte string that holds its original encoding, or a more reduced form of it (see Operations). Each operation is one change, so a segment holds whole changes. A merged segment (see Compaction and snapshots) is an ordinary segment **(permanent)**.
+Each operation is a CBOR byte string that holds its original encoding. Each operation is one change, so a segment holds whole changes. A merged segment (see Compaction and snapshots) is an ordinary segment **(permanent)**.
 
 **Size.** A segment's plaintext is at most 4 GiB (4,294,967,296 bytes), and a larger segment is invalid **(permanent)**. The limit holds whatever the format versions of the operations inside. Raising it, or the item cap (see Operations: Limits), needs a new object format (`ops/v2/`). A version-1 restore uploads each operation that no valid listed segment holds (see Rebuilding and recovery: Restoring a remote), so a segment it couldn't check would count as absent, and a restore holding another history could upload its own segment beside it.
 
@@ -96,7 +96,7 @@ Writers and compactors keep the whole plaintext of every segment with more than 
 **Fetching.** A reader fetches a segment with one `GET`, or with ranged `GET`s so that an interrupted fetch resumes (see Encryption: Sealing and opening in pieces). It opens a segment larger than 4 MiB into a temporary file in the engine's cache. Nothing of a segment reaches the database until it has opened whole and passed the checks below. An abandoned fetch leaves only a cache file.
 
 - On receipt of a new operation, the transaction that applies or defers it copies it into its rows (see Writing and applying changes). Backfill instead fills missing history without applying or deferring it. Whether backfill creates any new history rows beyond the vector is open. [OPEN: backfill-past-vector]
-- A path that fetches a seq the device already holds compares the fetched operation with the stored one by the same-operation rule, streaming both through decoding windows, and stores nothing, unless the most reduced form of the two differs from the stored one. Then it stores that form, which may be neither of the two: each may have a different action trimmed (see Operations: Forms of an operation). A rebuild from the remote replaces a row of another device that holds a different operation (see Rebuilding and recovery). These paths are the own-remote check, the compare steps of a restore and of a union, a full-log device's rebuild catch-up and [backfill](compaction-and-snapshots.md#backfill), compaction's checks before deleting, and a reader that meets two segments holding one seq.
+- A path that fetches a seq the device already holds compares the fetched operation with the stored one byte for byte (see Operations: Comparing operations), and stores nothing. A rebuild from the remote replaces a row of another device that holds a different operation (see Rebuilding and recovery). These paths are the own-remote check, the compare steps of a restore and of a union, a full-log device's rebuild catch-up and [backfill](compaction-and-snapshots.md#backfill), compaction's checks before deleting, and a reader that meets two segments holding one seq.
 
 ### How readers check a segment
 
