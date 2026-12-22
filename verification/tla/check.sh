@@ -271,6 +271,11 @@ check_model HeadScan headscan-relist
 check_model HeadScan headscan-keep
 check_model HeadScan headscan-fallen NotFooled
 check_model HeadScan headscan-late NoLate
+check_model HeadScan headscan-cross
+check_model HeadScan headscan-cross-fallen
+check_model HeadScan headscan-falls NotFooled
+check_model HeadScan headscan-cross-falls
+check_model HeadScan headscan-cross-stop NoNeedlessStop
 
 check_model LocalHandoff handoff-match
 check_model LocalHandoff handoff-fence

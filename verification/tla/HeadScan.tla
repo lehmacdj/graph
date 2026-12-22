@@ -17,6 +17,8 @@ EXTENDS Naturals
 \*            its listing, which may be past names it skipped
 \*   relist   counts only what it checked, and lists again from H + 1
 \*   keep     keeps the skipped names and fetches them when H rises
+\*   cross    also opens names that start at or below H and end above
+\*            it, uses them through H, and lists the whole prefix
 CONSTANTS Scenario, Policy
 Segs == {"X", "Y", "W", "T1", "T2", "B", "Z"}
 Start(s) == CASE s \in {"X", "Y", "W"} -> 1
@@ -33,62 +35,75 @@ Value(s) == CASE s \in {"X", "Y", "W"} -> "x"
 
 \* cursor: names ending below it are dealt with. todo: names to fetch.
 \* kept: skipped names. checked: names opened since the last restart.
-VARIABLES live, ever, head, again, phase, known, cursor, todo, kept,
+\* top: the highest head so far, which a slow pass may still go by.
+VARIABLES live, ever, head, top, again, phase, known, cursor, todo, kept,
           checked, outcome
-bucket == <<live, ever, head, again>>
+bucket == <<live, ever, head, top, again>>
 reader == <<phase, known, cursor, todo, kept, checked, outcome>>
 vars == <<bucket, reader>>
 
 \* "fallen": 1..16 was merged into Y, then the status was lost and
 \* restored at 16. No head falls after the scan begins.
+\* "falls": an old status of 16 is copied back once, at any time.
 Init ==
   /\ live = IF Scenario = "fallen" THEN {"Y", "B"} ELSE {"X"}
   /\ ever = IF Scenario = "fallen" THEN {"X", "T1", "Y", "B"} ELSE {"X"}
   /\ head = 16 /\ again = FALSE
+  /\ top = IF Scenario = "fallen" THEN 32 ELSE 16
   /\ phase = "status" /\ known = 0 /\ cursor = 1
   /\ todo = {} /\ kept = {} /\ checked = {} /\ outcome = "pending"
 
 Put(s) ==
   /\ live' = live \cup {s} /\ ever' = ever \cup {s}
-  /\ UNCHANGED <<head, again, reader>>
+  /\ UNCHANGED <<head, top, again, reader>>
 
 Upload == \E s \in {"T1", "T2", "B", "Z"} \ ever :
-  /\ s = "T2" => head = 32
+  /\ s = "T2" => top = 32
   /\ Put(s)
 
 Announce ==
   /\ \/ head = 16 /\ "T1" \in ever /\ head' = 32
      \/ head = 32 /\ "T2" \in ever /\ head' = 64
+  /\ top' = IF head' > top THEN head' ELSE top
   /\ UNCHANGED <<live, ever, again, reader>>
+
+\* It happens at the top, so the head can rise again afterwards.
+Fall ==
+  /\ Scenario = "falls" /\ head > 16 /\ head = top /\ ~again
+  /\ head' = 16 /\ again' = TRUE
+  /\ UNCHANGED <<live, ever, top, reader>>
 
 \* A compactor opened its inputs at some earlier time.
 Merge == \E s \in {"Y", "W"} \ ever :
-  /\ End(s) <= head
+  /\ End(s) <= top
   /\ s = "W" => "T2" \in ever
   /\ Put(s)
 
 \* A slow pass writes Y once more after W replaced it.
 MergeAgain ==
-  /\ "Y" \in ever \ live /\ ~again
+  /\ Scenario = "rise" /\ "Y" \in ever \ live /\ ~again
   /\ live' = live \cup {"Y"} /\ again' = TRUE
-  /\ UNCHANGED <<ever, head, reader>>
+  /\ UNCHANGED <<ever, head, top, reader>>
 
 \* The witness has a larger span and the same operations, ends at or
 \* after the deleted name and at or below the head. It may be gone.
 Delete == \E s \in live \ Conflicting :
   /\ \E w \in ever \cap {"Y", "W"} :
        /\ Start(w) <= Start(s) /\ End(s) <= End(w) /\ w # s
-       /\ End(w) - Start(w) > End(s) - Start(s) /\ End(w) <= head
+       /\ End(w) - Start(w) > End(s) - Start(s) /\ End(w) <= top
   /\ live' = live \ {s}
-  /\ UNCHANGED <<ever, head, again, reader>>
+  /\ UNCHANGED <<ever, head, top, again, reader>>
+
+Through(c, h) == IF Policy = "cross" THEN c = 65 ELSE c > h
+Wanted(s, h) == IF Policy = "cross" THEN Start(s) <= h ELSE End(s) <= h
 
 ReadStatus ==
   /\ phase = "status"
   /\ known' = IF Policy = "once" /\ cursor > 1 THEN known ELSE head
-  /\ todo' = {s \in kept : End(s) <= known'}
+  /\ todo' = {s \in kept : Wanted(s, known')}
   /\ kept' = kept \ todo'
   /\ phase' = IF todo' # {} THEN "fetch"
-              ELSE IF cursor <= known' THEN "list" ELSE "decide"
+              ELSE IF Through(cursor, known') THEN "decide" ELSE "list"
   /\ UNCHANGED <<bucket, cursor, checked, outcome>>
 
 \* The end of a page is arbitrary. 65 stands for the end of the prefix.
@@ -97,7 +112,7 @@ List ==
   /\ \E d \in {17, 33, 65} :
        LET page == {s \in live : cursor <= End(s) /\ End(s) < d}
        IN /\ d > cursor
-          /\ todo' = {s \in page : End(s) <= known}
+          /\ todo' = {s \in page : Wanted(s, known)}
           /\ kept' = IF Policy = "keep" THEN kept \cup (page \ todo')
                      ELSE {}
           /\ cursor' = IF Policy = "relist" /\ d > known + 1
@@ -111,7 +126,8 @@ Fetch ==
   /\ todo' = {}
   /\ IF todo \subseteq live
      THEN /\ checked' = checked \cup todo
-          /\ phase' = IF cursor > known THEN "status" ELSE "list"
+          /\ phase' = IF Through(cursor, known) THEN "status"
+                      ELSE "list"
           /\ UNCHANGED <<cursor, kept>>
      ELSE /\ checked' = {} /\ kept' = {} /\ cursor' = 1
           /\ phase' = "status"
@@ -127,16 +143,19 @@ Decide ==
   /\ UNCHANGED <<bucket, known, cursor, todo, kept, checked>>
 
 Read == ReadStatus \/ List \/ Fetch \/ Decide
-Next == Upload \/ Announce \/ Merge \/ MergeAgain \/ Delete \/ Read
+Next == Upload \/ Announce \/ Fall \/ Merge \/ MergeAgain \/ Delete \/ Read
 Spec == Init /\ [][Next]_vars /\ WF_vars(Read)
 
 Safe == outcome \in {"pending", "x", "conflict"}
 \* "missing" is a gap that the reader sees. This is the silent error.
 NotFooled == outcome # "b"
-\* An original segment within the head survives at every moment.
-Covered == \E s \in live : Value(s) = "x" /\ End(s) <= head
+\* An original segment within the top survives at every moment.
+Covered == \E s \in live : Value(s) = "x" /\ End(s) <= top
 Halts == <>(outcome # "pending")
 \* Checks that fail when the reader never gets that far.
 NoLate == ~(outcome = "x" /\ checked \cap {"X", "Y"} = {})
-NoConflict == outcome # "conflict"
+\* A conflict that no segment within the head shows.
+NoNeedlessStop ==
+  outcome = "conflict" =>
+    \E s \in checked : Value(s) = "b" /\ End(s) <= known
 =========================================================================
