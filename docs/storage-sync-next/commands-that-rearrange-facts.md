@@ -21,7 +21,7 @@ An edge is only its three node ids, and edges have no times of their own. Two de
 - **`mv p q`** removes the last edge of every match, and adds it again with `q`'s one node as its source, or as its sink for a reversed step. An edge whose moved form is itself is left as it is. `cp` writes only the adds. The edges keep their label nodes.
 - **`dd l`** takes the targets of the `l` edges of the current node, in node id order. If there are at least two, it removes those edges and adds `l1`, `l2` and so on in their place. The new labels are the plain labels of those texts. With fewer targets, it writes nothing.
 
-**Destination edges.** The destination edges that `cl` and `cp` add are explicit adds. So are those of `rn` and `mv`. [OPEN: explicit-destination-edges] Otherwise the connection can be lost. Suppose `x` has the edges `x -a-> o` and `x -b-> o`. One device renames `a` to `b`, while another removes `b`. If the rename does not add `b` again, no edge from `x` to `o` is left. [OPEN: explicit-destination-edges] It is not specified whether the edges that `dd` adds are explicit adds or ensure writes. [OPEN: dd-destination-edges]
+**Destination edges.** The destination edges that `cl` and `cp` add are explicit adds. So are those of `rn` and `mv`. [OPEN: destination-edges] Otherwise the connection can be lost. Suppose `x` has the edges `x -a-> o` and `x -b-> o`. One device renames `a` to `b`, while another removes `b`. If the rename does not add `b` again, no edge from `x` to `o` is left. [OPEN: destination-edges] It is not specified whether the edges that `dd` adds are explicit adds or ensure writes. [OPEN: destination-edges]
 
 **A new label** is resolved as in a construction (see Labels and system nodes: Typing labels). Its plain label node, if it must be created, is created in the same change.
 
@@ -32,7 +32,7 @@ An edge is only its three node ids, and edges have no times of their own. Two de
 | renames the same edge to another label | both new edges (see Merge semantics) |
 | moves the same edge to another node | both new edges (see Merge semantics) |
 | removes the original edge | the new edge stays |
-| removes an existing destination edge of `rn` or `mv` | the destination edge stays [OPEN: explicit-destination-edges] |
+| removes an existing destination edge of `rn` or `mv` | the destination edge stays [OPEN: destination-edges] |
 | adds the original edge again | both edges |
 | deletes an endpoint | the new edge stays, and keeps the node, without the node's deleted data |
 | merges an endpoint away | the new edge is on the stub, which has reappeared |
@@ -69,7 +69,7 @@ A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-in
 
 - **With `--keep`,** the survivor's data is left as it is, even if it has none. This loses the data of both nodes if another device concurrently merges them in the opposite direction with `--keep`: each merge deletes what the other keeps. [OPEN: mg-keep-write] The data of the other nodes is discarded, with a warning that names them.
 - **Without `--keep`,** at most one of the nodes may have data. Empty data counts as none here. If the survivor is not that node, `mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it. It replaces the survivor's current versions, such as an old deletion. It reads no blob. If several nodes have data, `mg` changes nothing, names them, and suggests a `--keep`.
-- **Twins** have the same data, so merging them needs no `--keep`. Nothing is written to the survivor's data. If two devices merge twins in opposite directions with `--keep`, both twins lose their text and their membership edge. [OPEN: mg-keep-write]
+- **Twins** have the same data, so merging them needs no `--keep`. Nothing is written to the survivor's data. If two devices merge twins in opposite directions with `--keep`, both twins lose their text and their membership edge. [OPEN: mg-keep-on-twins]
 - For each merged-away node with data, it writes a deletion that replaces its current versions.
 - If the data of any of the nodes is in conflict, `mg` fails with `data-conflict`, with or without `--keep`. The user first resolves the conflict. [OPEN: mg-on-conflicted-data]
 - Edges that give a file its types and extensions move like any other edge. With `--keep`, the warning also says that the types of the discarded data stay on the survivor. [AGENT CHOICE: mg-discarded-types]

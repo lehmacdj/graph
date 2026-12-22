@@ -14,19 +14,18 @@ The object names below are **(permanent)**. The names inside `snapshots/v1/` bel
 | blob | `blobs/v1/<blob tag hex>` | 2 |
 | device status | `devices/v1/<device hex>` | 5 |
 | device directory | `devices/v1/directory` | 6 |
-| snapshot manifest | `snapshots/v1/<total>-<vv name>/manifest-<tag prefix>.snap` | 7 |
-| snapshot part | `snapshots/v1/<total>-<vv name>/<part>-<tag prefix>.part` | 8 |
+| snapshot | `snapshots/v1/<total>-<tag prefix>.snap` | 7 |
 
 - `<seq end>` and `<seq start>` are zero-padded to 20 digits. Segment names start with the last seq they contain, so every segment holding operations above some seq sorts after that seq. That is how discovery finds a merged segment whose range starts below what the reader already has, and segments that were uploaded out of order.
 - `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag, a keyed hash of its plaintext (see Encryption: Names). A retried upload therefore writes the same name, and the name reveals nothing about the content to anyone without the key.
 - `<blob tag hex>` is the blob's full tag, 64 hex digits.
-- `<total>`, `<vv name>` and `<part>` are defined under Compaction and snapshots: Snapshot layout.
+- `<total>` is defined under Compaction and snapshots: Snapshot layout.
 
 The `v1` path component is the object format version, which includes the envelope. A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it.
 
 ## Content-named objects and bookkeeping objects
 
-**The name of a content-named object never holds two different plaintexts (permanent).** The content-named objects are segments, blobs, and snapshot manifests and parts. Their names come from their content, so the rule holds by construction.
+**The name of a content-named object never holds two different plaintexts (permanent).** The content-named objects are segments, blobs and snapshots. Their names come from their content, so the rule holds by construction.
 
 - Retried uploads, `uploaded_key`, compaction and concurrent snapshot builders all rely on this rule.
 - The bytes under such a name may change. A retried upload, or a second compactor of the same block, may put different bytes with the same plaintext there, because each write draws a new salt.

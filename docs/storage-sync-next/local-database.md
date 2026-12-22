@@ -170,7 +170,7 @@ Notes on the tables:
 - **Large operations.** An operation larger than the item cap (see Operations: Limits) has `bytes` NULL, and its bytes in `op_chunk` or `deferred_chunk` rows of at most the item cap each. So `(device, seq)` names one stored operation in each table. Its chunk rows are written, replaced and deleted only in the transaction that writes, replaces or deletes its row (see the [SQLite rollback checks](../storage-sync-verification.md#moving-chunked-rows)). A fetch never writes them: a fetched segment stays in the engine's cache until it is stored or compared (see Object storage: Segments). Every BLOB value in the database is at most the item cap.
 - **Devices.** The engine owns every column of `device` except the two request columns. It fills the table at each discovery from the statuses it reads, including its own row. A client writes `retire_requested_ms`. The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table.
 
-Engine caches are not part of the schema. Examples are the retry schedules, how far compaction has got in each prefix, downloaded snapshot parts and the scratch database for snapshots. Losing one costs only work. The scratch database uses this schema too (see Compaction and snapshots).
+Engine caches are not part of the schema. Examples are the retry schedules, how far compaction has got in each prefix, downloaded snapshots and the scratch database for snapshots. Losing one costs only work. The scratch database uses this schema too (see Compaction and snapshots).
 
 ### Sync state
 

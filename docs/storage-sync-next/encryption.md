@@ -9,7 +9,7 @@ The local database with its log, the blob files and log exports are not encrypte
 Format version 1 encrypts with ChaCha20-Poly1305 (RFC 8439: 32-byte key, 12-byte nonce, 16-byte tag). It derives keys and names with HKDF (RFC 5869) and HMAC (RFC 2104), both with SHA-256. **(permanent)** These, with SHA-256 for the key code's check, are the only cryptographic functions of the encryption layer.
 
 - In Swift they all come from CryptoKit (`ChaChaPoly`, `HKDF<SHA256>`, `HMAC<SHA256>`, `SHA256`), and random bytes come from `SecRandomCopyBytes`. This is a requirement: the app's encryption is then limited to the operating system's, which needs no export documentation in App Store Connect.
-- SHA-256 is also the content hash that names data, blobs, export files and snapshot parts, so the entire protocol uses one hash function and needs no vendored C hash library in Swift or separate hash package in Haskell.
+- SHA-256 is also the content hash that names data, blobs and export files, so the entire protocol uses one hash function and needs no vendored C hash library in Swift or separate hash package in Haskell.
 - The Haskell implementation uses `crypton` (`Crypto.Cipher.ChaChaPoly1305`, `Crypto.KDF.HKDF`, `Crypto.MAC.HMAC`) only for the shared test vectors, since the CLI never talks to object storage. The encryption layer adds no Swift dependency.
 
 Below, `‖` is concatenation. `hkdf(ikm, salt, info, n)` is HKDF-SHA256 (extract with `salt`, then expand with `info` to `n` bytes). `hmac(k, x)` is HMAC-SHA256 (32 bytes). Every `info` string is ASCII and part of this specification.
@@ -30,15 +30,15 @@ From the graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**:
 
 Every graph has one 32-byte **name key** `N`, derived directly from `(K, G)` as above. Names are computed with it:
 
-- The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. Segments, snapshot manifests and snapshot parts carry its first 16 bytes in their names. **(permanent)**
+- The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. Segments and snapshots carry its first 16 bytes in their names. **(permanent)**
 - The **blob tag** of the blob whose SHA-256 content hash is `H` is `hmac(N, 2 ‖ H)`. It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** Its domain byte 2 is the kind of blobs, so a blob tag shares its domain with the content tag that a blob would have. That is harmless only as long as no blob is named by its content tag.
-- The **vv tag** of a version vector `V` is `hmac(N, 9 ‖ V)`, with `V` encoded as in a snapshot manifest. The domain byte 9 is not an object kind. It only names snapshot directories. **(permanent)**
+- The domain byte 9 is reserved **(permanent)**.
 
 **Finding a blob.** A reader looks for a blob under `blobs/v1/<blob tag hex>`. `ge blob gc`, when it is built, deletes the blob at that same name.
 
 ## Object kinds
 
-Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 reserved (unused in version 1), 4 reserved (unused in version 1), 5 device status, 6 device directory, 7 snapshot manifest, 8 snapshot part. Kinds 3 and 4 are left reserved in case a later version adds key and supersession records. Objects defined later take numbers from 10 on, since the domain byte 9 already names snapshot directories, and a content-named kind 9 would share its tag's domain with vv tags.
+Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 reserved (unused in version 1), 4 reserved (unused in version 1), 5 device status, 6 device directory, 7 snapshot, 8 reserved (unused in version 1). Kinds 3 and 4 are left reserved in case a later version adds key and supersession records. Objects defined later take numbers from 10 on, since 9 is reserved too.
 
 Every envelope has a 32-byte **salt**, taken from the random source and chosen anew for each write, whatever its kind.
 
@@ -74,7 +74,7 @@ A reader opens an envelope against the kind that its name implies, and checks in
 3. The kind is the one the name implies. Otherwise it is junk.
 4. The header's key id equals the graph's key id. Otherwise the object is **junk**.
 5. The chunk count and `P` follow from the length. Every chunk opens. The chunk whose nonce ends in `1` is the last, and the object ends right after it. `L + 8 ≤ P`, `P = padmé(L + 8)`, and the padding is zero. Otherwise it is junk.
-6. The name agrees with the opened content, using the graph's name key `N`. For a segment, manifest or part, the name's tag prefix is the first 16 bytes of the content tag. For a blob, the SHA-256 hash of the content is the wanted `H`, and the name is the blob tag. For a status, the plaintext names its device and graph id (see Devices and the directory). For the directory, the plaintext names its graph id (see Devices and the directory). Otherwise it is junk.
+6. The name agrees with the opened content, using the graph's name key `N`. For a segment or snapshot, the name's tag prefix is the first 16 bytes of the content tag. For a blob, the SHA-256 hash of the content is the wanted `H`, and the name is the blob tag. For a status, the plaintext names its device and graph id (see Devices and the directory). For the directory, the plaintext names its graph id (see Devices and the directory). Otherwise it is junk.
 
 An object that is junk by any of steps 1 to 6 is fetched once more in the same run, since it may have been damaged in transit. It is invalid only if the second fetch fails too, and then stays invalid for the rest of the engine's run. An object that passes every step was written by a holder of the graph's key for this graph, this kind and this content. Nothing in it was cut off, reordered or swapped with another object. Statuses and the directory can still be replaced by an older version of themselves.
 

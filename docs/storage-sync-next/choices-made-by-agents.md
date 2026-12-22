@@ -97,7 +97,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## blob-size-limit
 
-- **Chosen:** Both writers refuse content above 4 GiB (4,294,967,296 bytes) before storing it, with the code `blob-too-large`. Readers have no such limit. Each blob is uploaded in one request.
+- **Chosen:** Both writers refuse content above 4 GiB (4,294,967,296 bytes) before storing it, with the code `blob-too-large`. Readers have no such limit. Each blob is uploaded in one request. Snapshot builders give up above the same size, for the same reason.
 - **Instead of:** Multipart uploads in version 1, which would accept larger files. They need different requests for each provider, a way to handle and delete unfinished parts, and rules for their ETags.
 - **Why:** One limit is much simpler, and the review says that none of the owner's files are near it. Local graphs need it too, since they can be synced later. The envelope of the largest blob is about 4.06 GiB: 4 GiB of content, 64 MiB of padding and about 1 MiB of chunk tags. This is below R2's limit of 5 GiB for one request, as given in the review. Azure's limit wasn't checked, and has to be before Azure is used.
 - **To change it later:** Add multipart uploads, or chunked data, and raise the writers' limit. With multipart uploads, the finished objects look the same to readers, so no existing blob changes. Chunked data is left out of version 1, and Blobs says what adding it later costs. Lowering the limit for another provider doesn't change existing blobs, but any above its limit can't be uploaded there.
@@ -110,14 +110,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** One ratio limits both the upload cost and what a new device replays. Builds follow growth, so a large import or union makes one due at the next check. The extra check after the first upload saves work only once per graph, so it is left out.
 - **To change it later:** Change the engine's check. Devices can use different schedules, because a snapshot is derived data and readers don't depend on when it was built. No format change or migration.
 - **Details:** [compaction question 3](../storage-sync-drafts/compaction-v2.md#3-snapshot-cadence-old-question-1)
-
-## snapshot-shape
-
-- **Chosen:** A manifest and parts of at most 4 MiB each, without compression.
-- **Instead of:** One object. It needs no manifest, part names or rule for a missing part. A reader would fetch and decode it as it does a large segment, with ranged requests into a cache file and a decoding window, but an interrupted upload starts again whole, and a load needs a rule of its own to stay in short transactions. Compression with zlib. It would roughly halve the download (6.0 MB became 3.3 MB on the reference graph) but adds a codec to the format and the shared vectors, and it can be combined with either shape.
-- **Why:** One object is the simpler format. With parts, loads fit in short transactions, and a retried upload reuses the parts already uploaded. Compression only saves download time. Changing it takes a new snapshot format, so [the owner is asked](open-questions.md#snapshot-one-object).
-- **To change it later:** Write the new shape under `snapshots/v2/` and keep reading v1 for a while. Older readers never list v2, and they replay more of the log if v1 snapshots stop being built. A different shape can also take new envelope kind numbers. Snapshots can always be built again from the log, so nothing migrates.
-- **Details:** [compaction question 4](../storage-sync-drafts/compaction-v2.md#4-snapshot-shape-and-compression-old-question-2)
 
 ## compaction-fan-in
 

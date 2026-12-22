@@ -24,12 +24,10 @@ Shared test vectors for [`docs/storage-sync.md`](../storage-sync.md). Both imple
 
 - `graph`: the graph id and key that everything uses unless it says otherwise, with the derived key id, encryption key and name key. `otherGraphs` holds two more derivations.
 - `padme`: pairs of a length and its padded length.
-- `names`: content tags, blob tags, and version vector tags. `name` is the part of a version vector tag that a snapshot's directory uses.
+- `names`: content tags and blob tags.
 - `envelopes`: a content sealed with a fixed `salt`. A content is given as `hex`, or as `patternLength` bytes whose byte `i` is `i mod 251`. `envelope` is left out when it is long, so compare `length` and `sha256`. `objectName` is relative to `<prefix>/<graph id hex>/`. Two blobs share a salt, so that `refused` can mix their chunks. A writer never repeats one.
 - `refused`: objects that a reader must refuse under `objectName`. The bytes are the `pieces` joined, each either `hex` or a range of the sealed envelope that `from` names. `step` is the step of "Opening an envelope" that refuses it. An object with the outcome `invalid-segment` passes those steps, and the segment's own checks refuse it.
 - `keyCodes`: a key's code, other spellings that a reader accepts, and codes that it refuses.
-
-The vectors for snapshot manifests and parts cover the envelope and the content tag, with contents that are not real ones.
 
 ## Structured form
 

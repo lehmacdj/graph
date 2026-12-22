@@ -19,8 +19,7 @@ from cryptography.hazmat.primitives import hashes, hmac
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-SEGMENT, BLOB, STATUS, DIRECTORY, MANIFEST, PART = 1, 2, 5, 6, 7, 8
-VERSION_VECTOR = 9  # a domain byte, not an object kind
+SEGMENT, BLOB, STATUS, DIRECTORY, SNAPSHOT = 1, 2, 5, 6, 7
 CHUNK = 65_536
 SEALED_CHUNK = CHUNK + 16
 HEADER = 53
@@ -163,6 +162,15 @@ def directory(devices, *later, graph=GRAPH):
     return cbor([1, graph.id, sorted(devices), *later])
 
 
+def snapshot(vector, timestamp, devices, rows, graph=GRAPH):
+    return cbor([1, graph.id, vector, timestamp, devices, rows])
+
+
+def snapshot_name(content, total, graph=GRAPH):
+    tag = graph.tag(SNAPSHOT, content)[:16].hex()
+    return f"snapshots/v1/{total:020}-{tag}.snap"
+
+
 def pattern(length):
     return bytes(i % 251 for i in range(length))
 
@@ -175,6 +183,12 @@ STATUS_RETIRED = status(DEV_B, 8, [[DEV_B, 8]], [1760000005000, DEV_A])
 DIRECTORY_NAME = "devices/v1/directory"
 DIRECTORY_ONE = directory([DEV_A])
 DIRECTORY_LATER = directory([DEV_B, DEV_A], {"later": 1})
+
+# The state after add_node(DEV_A, 1).
+SNAPSHOT_A = snapshot(
+    [[DEV_A, 1]], [1760000000001, 0], [DEV_A],
+    [[1, 0, 1, 0, NODE],
+     [4, NODE, [1760000000001, 0], [1760000000001, 0]]])
 
 # The largest content whose framed plaintext is exactly one chunk.
 FULL_CHUNK = pattern(CHUNK - 8)
@@ -208,10 +222,8 @@ ENVELOPES = [
     ("directory-later-element", "Two devices and an element that version 1 "
      "doesn't know. A reader ignores it, and a rewrite keeps it.",
      DIRECTORY, None, DIRECTORY_LATER, DIRECTORY_NAME),
-    ("manifest-kind", "Kind 7. The content is not a real manifest.",
-     MANIFEST, None, b"manifest", None),
-    ("part-kind", "Kind 8. The content is not a real part.",
-     PART, None, b"part", None),
+    ("snapshot", "A snapshot of a graph with one node.",
+     SNAPSHOT, None, SNAPSHOT_A, snapshot_name(SNAPSHOT_A, 1)),
 ]
 
 SEALED = {}
@@ -359,29 +371,18 @@ def refused():
 
 
 def names_json():
-    vectors = []
-    for vector in ([], [[DEV_A, 2]], [[DEV_A, 2], [DEV_B, 8]]):
-        encoding = cbor(vector)
-        tag = GRAPH.tag(VERSION_VECTOR, encoding)
-        vectors.append({
-            "versionVector": [[d.hex(), s] for d, s in vector],
-            "cbor": encoding.hex(),
-            "tag": tag.hex(),
-            "name": tag[:16].hex(),
-        })
     return {
         "contentTags": [
             {"kind": kind, "content": content.hex(), "tag": GRAPH.tag(kind, content).hex()}
             for kind, content in [
                 (SEGMENT, SEGMENT_ONE), (SEGMENT, SEGMENT_TWO),
-                (MANIFEST, b"manifest"), (PART, b"part"), (PART, b"manifest"),
+                (SNAPSHOT, SNAPSHOT_A),
             ]
         ],
         "blobTags": [
             {"hash": sha256(c).hex(), "tag": GRAPH.tag(BLOB, sha256(c)).hex()}
             for c in (b"", b"a", FULL_CHUNK, SEVERAL)
         ],
-        "versionVectorTags": vectors,
     }
 
 

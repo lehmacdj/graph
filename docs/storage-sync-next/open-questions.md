@@ -6,65 +6,99 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes.
 
-**Conversations.** These are the sittings to ask this group in, in order. Later answers in a sitting assume the earlier ones.
-
-1. **The last three before the freeze.** [snapshot-one-object](#snapshot-one-object), [replay-rolled-back-head](#replay-rolled-back-head) and [finish-merge-when-retired](#finish-merge-when-retired). They don't depend on each other.
-
-### snapshot-one-object
-
-- **Question:** Should a snapshot be one object, instead of a manifest and parts of at most 4 MiB?
-- **The text assumes:** A manifest and parts, as the agent's choice `snapshot-shape`. Agents may choose only what changes without a new format version, and this shape takes one (`snapshots/v2/`).
-- **Recommendation:** One object, `snapshots/v1/<total>-<tag prefix>.snap`, holding `[1, graph id, V, largest timestamp, device table, rows]` with the rows as they are now. The manifest, the part names, the parts table, the version vector tag and the rules for incomplete snapshots all go. A loader deletes an object that twice fails to open although its key is right, and tries the next, since a snapshot is only a cache. One rejected for a head, the clock or its rows is skipped, not deleted. Building and pruning read only the first chunks, enough for `V`.
-- **What it gives up:** An interrupted upload starts again whole. The owner's graph gave [6 MB](../storage-sync-decisions.md#compaction-and-snapshots), which is seconds. At 100 times that size and 20 Mbit/s it is up to 4 minutes, and an upload that is interrupted every time never finishes. A damaged object costs a whole second download. Upload in pieces that the provider joins can be added later with no format change, as for [large segments](object-storage.md#segments).
-- **Alternative:** Keep the parts. A retry then loses at most 4 MiB, at the cost of two object kinds, a completeness rule, and a [rule for damaged parts](#damaged-snapshot-part). One object narrows that question, but bad rows in an object that opens remain.
-- **Decisive premise:** Snapshots are built where sending one again whole is acceptable. By default only Macs build them, since [a builder needs a complete log](compaction-and-snapshots.md#building-a-snapshot) and iOS doesn't keep one. Who builds is [still open](#snapshot-builders). Short transactions don't need parts: a load already inserts [in transactions of about a second](compaction-and-snapshots.md#starting-from-a-snapshot).
-- **Would change:** The owner's permanent object names, kind 8 (reserved instead) and the version vector tag, in the [decision log](../storage-sync-decisions.md#encryption).
-- **Details:** [Snapshot layout](compaction-and-snapshots.md#snapshot-layout), [the agent's choice](choices-made-by-agents.md#snapshot-shape). A single upload has a provider limit, which hasn't been checked for Azure.
-
-### replay-rolled-back-head
-
-- **New:** A yes keeps the permanent rule as it is.
-- **Question:** If a device's own tables hold more of another device's edits than the bucket now announces, should a rebuild from the device's own log refuse to start?
-- **The text assumes:** A reader never applies operations above a device's head, and never undoes applied ones when a head falls. A rebuild empties the tables first, so the two rules can conflict.
-- **Example:** A Mac has applied an iPhone's edits 1 to 4. An old backup of the bucket is copied back, and the iPhone's head is 2 again. A rebuild on the Mac through 2 would hide two edits.
-- **Recommendation:** Yes. It refuses before it empties anything. If the iPhone still syncs, it repairs its own head. Otherwise `ge sync restore` on the Mac raises the head to 4, if the Mac has the graph's key, isn't retired, and its log agrees with the bucket. The rebuild works once the Mac has read the new head.
-- **What it gives up:** The Mac can't repair its tables until the head is raised, which needs the network. Rebuilds from a snapshot or from the remote still stop at the lower head, which is [a separate question](#remote-rebuild-below-applied).
-- **Alternative:** Let a rebuild go above the head, through what was applied before. It works offline, but is the only exception to the rule that nothing above a head is applied.
-- **Decisive premise:** A restore may [raise any device's head](devices-and-the-directory.md#statuses-that-restores-and-unions-write) to the last seq that the restorer holds without a gap. The conflict is [modelled](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild) (`boundary-cached`, `boundary-all`), and refusing passes together with saving the old limit across restarts (`boundary-saved`). The model assumes undamaged tables.
-- **Details:** [Status rule](devices-and-the-directory.md#the-status-object), [rebuilding](rebuilding-and-recovery.md#rebuilding). Rows that need an upgrade are [a separate question](#replay-unknown).
-
-### finish-merge-when-retired
-
-- **New:** A yes keeps the permanent rule as it is.
-- **Question:** If a device finds that it was retired while its own merge into another graph is still uploading, should it stop at once, as any retired device does?
-- **The text assumes:** Yes, but what happens to the unfinished merge is open.
-- **Example:** Your Mac and a copy of its graph merge into the same third graph. The Mac writes its status only after uploading all its history, and the copy publishes the Mac's id as retired before that. The Mac stops with its merge half done.
-- **Recommendation:** Yes, and it refuses to rejoin while the merge is unfinished. The user exports the log, restores it into a new directory, which gets a new device id, and merges that. The merge finds what is already uploaded and raises the old id's head. This uses only commands that are already planned, but it hasn't been modelled, and [restoring into a new directory](#export-into-new-directory) has open details. An exception can be added later without a format change, since readers already accept a retired head that a restore raises.
-- **What it gives up:** The Mac's remaining edits, and any other history it was merging, stay out of the target until the user does this. Without the refusal, rejoining could bring back deleted facts (`merge-text`) and drop that other history (`merge-head-lost`).
-- **Alternative:** Let the device finish the merge first, raising its own retired head. This is the only option that passed every check. It needs an exception to who may write a status and what a retired device may upload, and a [saved boundary](#union-history-boundary). It also finishes a merge after a deliberate retirement.
-- **Decisive premise:** It takes another graph that holds this device's history merging into the same target before this device's upload finishes, or a user who retires the device during its merge. A merge is refused [once the target knows the device's id](rebuilding-and-recovery.md#merging-graphs). The race is [modelled](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation) (`foreign-race`, `foreign-bytes`).
-- **Details:** [Who writes a status](devices-and-the-directory.md#who-writes-a-status), [rejoining with an unfinished merge](../storage-sync-verification.md#rejoining-with-an-unfinished-merge).
+Every question in this group is answered.
 
 ## Before real data syncs
 
 No format change, but devices could disagree, or data could be lost. Some of these need only a yes before such operations enter real history.
+
+**Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
+
+1. **What the rearranging commands write.** [destination-edges](#destination-edges), [mg-default-survivor](#mg-default-survivor), [mg-creation-time](#mg-creation-time), [mg-keep-write](#mg-keep-write), [mg-on-conflicted-data](#mg-on-conflicted-data).
+2. **Names and system labels.** [system-node-ids](#system-node-ids), [member-label-name](#member-label-name), [https-hierarchy-label](#https-hierarchy-label), [system-label-typed-by-name](#system-label-typed-by-name), [label-deleted-while-used](#label-deleted-while-used).
+3. **Twins, copies and typed text.** [mg-keep-on-twins](#mg-keep-on-twins), [twin-output-round-trip](#twin-output-round-trip), [split-structural-edges](#split-structural-edges), [vi-final-newline](#vi-final-newline), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
+4. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
+5. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
+6. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
+7. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [invalid-own-operation-repair](#invalid-own-operation-repair).
+8. **Taking a new device id.** [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
+9. **Two histories under one id, and compaction.** [two-segments-one-seq](#two-segments-one-seq), [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
+10. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
+11. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-unknown-ids](#export-unknown-ids), [export-into-new-directory](#export-into-new-directory), [durable-before-handing-on](#durable-before-handing-on).
+12. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [remote-change-bookkeeping](#remote-change-bookkeeping).
+13. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
+14. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence).
+
+### destination-edges
+
+- **New:** One rule for `rn`, `mv` and `dd`, which were asked separately.
+- **Question:** When a command puts an edge somewhere, does it always add it afresh, even if that edge already exists?
+- **The text assumes:** Yes for `cl`, `cp`, `mg`, `rn` and `mv`. Nothing for `dd`.
+- **Example:** `x` has the edges `a` and `b` to the same node `o`. The Mac renames `a` to `b` while the iPhone renames `b` to `a`. If each device skips the edge that is already there, both edges are gone afterwards, and `o` may be unreachable.
+- **Recommendation:** Yes, for the destination edges of every command, `dd` included. An edge that ends exactly where it started is still left alone.
+- **What it gives up:** Suppose one device renames `a` to `b` while another deliberately removes the existing `b`. The edge `b` stays. Each extra add is one more action in the log. The same holds for a numbered edge of `dd` that another device removes.
+- **Alternative:** Write only edges that are missing. It writes less, but two harmless commands on two devices can together lose a node.
+- **Decisive premise:** With add-wins edges, a removal takes away only the adds that its writer saw. In [test_commands.py](../../verification/test_commands.py), which tries every pair of commands on graphs of three nodes, skipping existing edges adds losses between `rn`, `mv` and `dd`, such as two opposite renames, and adding afresh removes them (`test_destination_edges`, `test_opposite_renames`, `test_dedup_and_removal`). Losses that remain come from two moves under each other, or a move under a node that is merged away. This rule doesn't affect them.
+- **Details:** [Destination edges](commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd), [M4 and 3.2](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3).
+
+### mg-default-survivor
+
+- **New:** It would correct the wording of an earlier decision.
+- **Question:** When nothing else decides, does `mg a b` keep `a`, the node named first?
+- **The text assumes:** Both. The chapter's opening sentence and the decision log say that `a` is merged into `b`. The chapter's rule, the code and the user documentation keep the first node.
+- **Recommendation:** Yes, as `ge` does today. It extends to any number of nodes, and to one argument that reaches several. One rule goes before it: if one node was already merged into another, that other one is kept, so that running a merge again finishes it instead of reversing it. A fork or cycle then needs `--keep`.
+- **What it gives up:** `mg a b` doesn't read like `mv a b`, where the last argument is the destination. The chapter's examples and the owner's decision of 2026-11-01 are worded the other way and would be turned around.
+- **Alternative:** Keep the last node. It matches `mv`, but reverses what the command does today, so a habit or an old script would keep the wrong node.
+- **Decisive premise:** Today's behaviour: `mergeTargets` in `cli/src/Graph/Command.hs`, and `mg p1 p2 …` in `cli/docs/commands.md`. `--keep`, a system node and twins still decide first.
+- **Details:** [Which node survives](commands-that-rearrange-facts.md#mg).
+
+### mg-creation-time
+
+- **Question:** Does the surviving node of a merge take the earliest creation time of the merged nodes?
+- **The text assumes:** Yes. `mg` writes one add-node with the merged node's creation time, or none if that time is unknown.
+- **Example:** You merge a photo's node from 2019 into one that you made yesterday. The survivor's creation time is then 2019. Lists still show when it was last changed, which is the merge.
+- **Recommendation:** Yes. It is what you leaned towards on 2026-11-02, and needs no new rule: a node's creation time is already the earliest that any of its add-nodes gives.
+- **What it gives up:** If the merged node is older, the survivor's own creation time no longer shows, and can't come back, since the earliest time always wins. It stays in the log.
+- **Alternative:** Leave the survivor's time alone. The merged node's time then stays only on its stub.
+- **Decisive premise:** [Node times](merge-semantics.md#node-times): the creation time is the earliest given by any add-node of the node.
+- **Details:** [T10](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3), [`mg`](commands-that-rearrange-facts.md#mg).
+
+### mg-keep-write
+
+- **New:** Suggest 2, since it can lose data
+- **Question:** With `--keep`, does `mg` write the kept node's data again, so that a merge in the other direction on another device can't delete both?
+- **The text assumes:** No, with the loss stated.
+- **Example:** Two nodes hold "x" and "y". The Mac merges them and keeps "x". At the same time the iPhone merges them and keeps "y". Each deletes what the other keeps, so neither node has data left.
+- **Recommendation:** Yes, if the kept node has data. In the example, both nodes then show a conflict between their value and a deletion, and you choose.
+- **What it gives up:** If another device edits the kept node during the merge, that edit conflicts with the old value, although the merge didn't change it. It is one exception to the rule that no command sets data to the value it already has. One rare loss stays: one device keeps an empty node with `--keep` while another merges the other way without it.
+- **Alternative:** Accept the loss. The data stays in the log, but no node shows it, and nothing says that it happened.
+- **Decisive premise:** A write that replaces a version doesn't kill a version its writer hadn't seen. Both cases are in [test_commands.py](../../verification/test_commands.py) (`test_opposite_merges_keeping_data`).
+- **Details:** [Data in `mg`](commands-that-rearrange-facts.md#data-in-mg), [mg (Opus), section 5](../storage-sync-drafts/mg-opus.md#5-concurrent-cases-as-the-model-computed-them). Plain labels are [a separate question](#mg-keep-on-twins).
+
+### mg-on-conflicted-data
+
+- **Question:** If one of the nodes has conflicting data, does `mg` always refuse until you resolve the conflict, even with `--keep`?
+- **The text assumes:** Yes, with the code `data-conflict`. The decision log records no explicit answer.
+- **Example:** A note was edited on the Mac and on the iPhone, and shows both versions. `mg` refuses. You choose a version with `sd`, then run `mg` again.
+- **Recommendation:** Yes. It is one rule without exceptions, and can't discard an edit that you haven't seen. It can be relaxed later without a format change.
+- **What it gives up:** Two steps instead of one. If the conflict is on a node that was already merged away, you must first reach that node itself, and [how to name it](#naming-a-stub) is still open.
+- **Alternative:** Let `--keep` settle the conflict. `--keep` names a node, not one of its versions, so if the kept node has the conflict it can't choose. If the other node has it, versions you may not have seen are discarded.
+- **Decisive premise:** `--keep` [names the survivor](commands-that-rearrange-facts.md#mg), and says nothing about versions.
+- **Details:** [conflicts question 12](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner), [item 12](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3).
+
+### mg-keep-on-twins
+
+- **New:** Suggest 2, since it can lose a label's text
+- **Question:** Should `mg` refuse `--keep` when it merges plain labels with the same text? If two devices merge them in opposite directions with `--keep`, both lose their text and their membership edge. Without `--keep`, every device keeps the one with the smallest id.
+- **The text assumes:** `--keep` is allowed, with the loss stated.
+- **Details:** [Data in `mg`](commands-that-rearrange-facts.md#data-in-mg), [`mg` on labels](commands-that-rearrange-facts.md#mg-on-labels).
 
 ### remote-rebuild-below-applied
 
 - **New:** Suggest 2. It hides edits until the head is raised, and loses none that a device or the bucket still holds.
 - **Question:** What should a rebuild from a snapshot or from the remote do when the device has applied another device's operations above the head that the bucket now shows?
 - **The text assumes:** It stops at the head. The operations above it disappear from the tables until a restore, or the device that wrote them, raises the head. A device without the full log can't run a restore, and has no other source for a rebuild.
-- **Details:** [Starting from a snapshot](compaction-and-snapshots.md#starting-from-a-snapshot), [the same conflict for a rebuild from the log](#replay-rolled-back-head).
-
-### merge-first-status
-
-- **New:** Suggest 2. A committed merge can stall. Rejoining can then duplicate shared history.
-- **Question:** How should a device recover its committed merge if a concurrent union has just created a retired status for it?
-- **The text assumes:** The device stops syncing under its retired id. Already uploaded segments above the retired head [stay in the bucket](retiring-pausing-and-rejoining.md#a-retired-device). The local step reset `uploaded_seq` to 0. If the other union announced this device's first edit as shared history, rejoining can renumber it. A `history_upload` for other ids may still be pending.
-- **Recommendation:** None yet. It depends on [whether the device may finish first](#finish-merge-when-retired).
-- **Permanent rule that finishing first would change:** [Who writes a status](devices-and-the-directory.md#who-writes-a-status) lets a union write statuses only for other devices. Finishing first lets a union also raise the head of its own retired status. The status stays retired, so the rule that a retired id never gets a live status again is kept.
-- **Options:** Finish the committed union before stopping, raising the device's own retired head as for any other id, and let a rejoin renumber only what lies above it. This passed the checks, also when the user never rejoins. It needs the last own seq at the local step to be [saved](#union-history-boundary), and an exception to what a retired device may upload and write. It would also finish a merge after someone retired the device on purpose. Or keep the stop and define how to resume the job after the user rejoins. This needs an answer for [a retired head above the recorded upload](#retired-head-mismatch), `history_upload` has to survive the new identity, and another union that raises the retired head later can still duplicate an edit. Automatically switching identity would reopen [the decision to rejoin only on request](../storage-sync-decisions.md#devices-and-discovery-batch-5) and still needs a [safe boundary](#renumbering-announced-operations). Claiming the status before committing can leave a live status after a crash. Registering in the directory first can change the target before a refusal, while claiming the status first violates the [directory order](devices-and-the-directory.md#the-directory).
-- **Details:** [Two races and controls](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](../storage-sync-verification.md#rejoining-with-an-unfinished-merge), [merging graphs](rebuilding-and-recovery.md#merging-graphs), [statuses that restores and unions write](devices-and-the-directory.md#statuses-that-restores-and-unions-write), [D10, D8 and D2](../storage-sync-decisions.md#devices-and-discovery-batch-5).
+- **Details:** [Starting from a snapshot](compaction-and-snapshots.md#starting-from-a-snapshot), [a rebuild from the log refuses](rebuilding-and-recovery.md#rebuilding).
 
 ### deleted-node-times
 
@@ -163,7 +197,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** It is in group 4 as half of operation log question 7; suggest 2
 - **Question:** Does `ge sync restore <new dir> --from <export>` make a local graph? If so, how does it handle gaps, operations ahead of the clock or waiting for an upgrade, and devices that are alive and had announced more than the export holds? A local graph has no engine to retry deferred changes. Syncing it can leave out operations and publish heads that are too low, so this failed the conditions for an agent choice.
-- **The text assumes:** It makes a local graph with a new device id, replays the export, and can be synced with `ge sync add` (reusing a single existing valid Keychain item for that graph id if one is present, or refusing with `ambiguous-graph-key` if several exist). The rules for the cases above are missing.
+- **The text assumes:** It makes a local graph with a new device id, replays the export, and can be synced with `ge sync add` (reusing a single existing valid Keychain item for that graph id if one is present, or refusing with `ambiguous-graph-key` if several exist). The rules for the cases above are missing. So is how blobs that only the old directory holds reach the new one, which matters when this [finishes a merge](rebuilding-and-recovery.md#resuming-uploads-of-history).
 - **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md#7-graphs-without-a-remote-rebuilding-and-restoring-a-local-graph)
 
 ### merge-leaves-old-remote
@@ -198,7 +232,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** Suggest 2
 - **Question:** When a full log holds rows of another writer beyond the applied vector, where does an offline rebuild stop for that writer?
-- **The text assumes:** Replaying every row in order is possible only where the next-seq rule and head limit allow it. With head 4 and only rows 2–4 left after a remote rebuild through a gap, no first step can apply 2. Stopping at the first gap through the head would keep those rows for recovery. Replaying through the pre-rebuild vector instead would distinguish reconstruction from new catch-up. It needs a trustworthy vector and a durable copy of the limit, since a restart finds the vector empty or only partly rebuilt.
+- **The text assumes:** Replaying every row in order is possible only where the next-seq rule and head limit allow it. With head 4 and only rows 2–4 left after a remote rebuild through a gap, no first step can apply 2. Stopping at the first gap through the head would keep those rows for recovery. Replaying through the pre-rebuild vector instead would distinguish reconstruction from new catch-up. It needs a trustworthy vector and a durable copy of the limit, since a restart finds the vector empty or only partly rebuilt. A rebuild [refuses when a head is below the applied vector](rebuilding-and-recovery.md#rebuilding). The answer must also say what a missing status means there.
 - **Details:** [Rebuilding twice](../storage-sync-verification.md#rebuilding-twice), [replay limits and restart](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild), [applying a change](writing-and-applying-changes.md#applying-a-change).
 
 ### replay-unknown
@@ -401,33 +435,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** The first version can read a compacted remote. Building snapshots comes next, and then merging and deleting segments.
 - **Details:** [compaction question 11](../storage-sync-drafts/compaction-v2.md#11-rollout-old-question-13)
 
-### mg-creation-time
-
-- **Question:** When two nodes are merged, does the survivor take the earlier of the two creation times? `mg` would write an add-node with the merged node's time, which stays on the survivor for good. This also settles what is written when that time is unknown. It needs only a yes, before such operations enter real history.
-- **The text assumes:** Yes. `mg` writes one add-node with the merged node's creation time, or none if the time is unknown.
-- **Details:** [T10 and review finding 26](../storage-sync-drafts/review-findings-questions.md#already-covered-by-an-open-question)
-
-### mg-keep-write
-
-- **New:** Suggest 2, since it can lose data
-- **Question:** With `--keep`, does `mg` also write the survivor's own value again, so that two opposite merges end in a conflict instead of leaving neither node with data? The `mg` drafts do this, and a recorded item says it was kept, but there is no explicit answer. It needs an exception to the rule that data isn't set to the value it already has. A concurrent edit of the survivor then conflicts with its own unchanged value. For twins, merging in opposite directions with `--keep` also removes both membership edges, so writing the text again is not enough. Refusing `--keep` for twins would be.
-- **The text assumes:** it isn't written, with the loss stated. The drafts recommend writing it. Nothing is recommended for twins.
-- **Details:** [mg (Opus), sections 3.2](../storage-sync-drafts/mg-opus.md#32-d2-copying-plus-a-stub-decided) and [5](../storage-sync-drafts/mg-opus.md#5-concurrent-cases-as-the-model-computed-them), [mg (Fable), section 3.1](../storage-sync-drafts/mg-fable.md#31-candidate-2-copy-plus-stub-decided-33), [batch 3 (Opus), section 5.4](../storage-sync-drafts/batch3-opus.md#54-data), and [the decision log, `mg` on conflicted data](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3)
-
-### mg-on-conflicted-data
-
-- **Note:** Ask with `mg-keep-write`. An agent chose this first, but the decision log assumes another answer until the owner confirms it, so it needs the owner.
-- **Question:** What does `mg` do when the data of one of its nodes is in conflict? The decision log assumes that it refuses unless `--keep` settles the conflict, but there is no explicit answer.
-- **The text assumes:** `mg` fails with `data-conflict`, with or without `--keep`, and the user resolves the conflict with one `sd` first. It is one rule with no exceptions, can't discard an edit the user hasn't seen, and can be relaxed later without a format change.
-- **Other options:** Refuse unless `--keep` settles it (the log's assumption): one step instead of two, but it depends on what `--keep` writes (`mg-keep-write`), `--keep` doesn't choose among a survivor's own versions, and it would discard edits from other devices that the user may not have seen. Copy every version to the survivor: no refusal, but more to resolve afterwards, and another rule for data in `mg`.
-- **Details:** [conflicts question 12](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner) and [the decision log, `mg` on conflicted data](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3)
-
-### explicit-destination-edges
-
-- **Question:** Do `rn` and `mv` add their destination edge with a fresh tag even if that edge exists? If not, one device's rename and another device's removal of the destination can together leave no edge. It needs only a yes, before such operations enter real history.
-- **The text assumes:** Yes, as `cl`, `cp` and `mg` do.
-- **Details:** [decision log, Commands that rearrange facts](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3)
-
 ### system-node-ids
 
 - **New:** Suggested
@@ -469,13 +476,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** One device deletes a plain label while another adds an edge with it. Should the surviving edge be allowed to lose its label's text? Only the log would still hold the text. This is review question 9, taken out of group 4 because text is lost from the graph's state.
 - **The text assumes:** It is accepted, and using a label writes nothing more.
 - **Details:** [review question 9](../storage-sync-drafts/review-findings-questions.md#9-rmnf-of-a-label-against-a-concurrent-use)
-
-### dd-destination-edges
-
-- **New:** Suggest 2
-- **Question:** Does `dd` add its numbered edges with fresh tags even if they exist? One source recommends this, and another recommends writing only the missing ones. If it writes only missing ones, a concurrent removal can lose a connection.
-- **The text assumes:** nothing beyond removals and adds
-- **Details:** [Opus, sections 1.2](../storage-sync-drafts/batch3-opus.md#12-destinations-are-explicit-adds-recommended-amendment) and [4](../storage-sync-drafts/batch3-opus.md#4-dd-dedup) and [Fable, sections 2.1](../storage-sync-drafts/batch3-fable.md#21-actions) and [4](../storage-sync-drafts/batch3-fable.md#4-dd)
 
 ### split-structural-edges
 
@@ -689,13 +689,6 @@ These can change at any time, without a format change or a migration, so agents 
 - **The text assumes:** nothing
 - **Details:** [decision log, 6.10 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
-### mg-default-survivor
-
-- **New:** 4, but it needs the owner, since it would replace an earlier decision
-- **Question:** Without `--keep`, a system node or twins, which node does `mg a b` keep? The decision log (3.3) says `mg a b` moves `a` onto `b` and adds `a -merged-into-> b`. The chapter says that the first node of the first argument survives, which keeps `a`, and so does `mergeTargets` in `cli/src/Graph/Command.hs`. Two implementations reading the chapter's two sentences could move data in opposite directions.
-- **The text assumes:** the chapter's rule, which the code follows, and `mg a b` keeping `b` in its opening sentence. There is no recommendation.
-- **Details:** [Commands that rearrange facts](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3); raised by an Astra review and checked against the code.
-
 ### build-order
 
 - **New:** Suggest 4
@@ -713,9 +706,9 @@ These can change at any time, without a format change or a migration, so agents 
 ### damaged-snapshot-part
 
 - **New:** Suggest 4
-- **Question:** A snapshot counts as usable for building and pruning when its manifest opens and its parts are listed. A part that is present but fails to open makes every load of that manifest fail, and the load then tries another snapshot or replays the log. But builders treat the snapshot as present and build none at that version vector, and pruning may keep it as one of the two newest and delete an older one that loads. Should an engine that finds such a part mark the snapshot unusable, so that a builder writes the part again? A missing key or a failed request must not count as damage.
-- **The text assumes:** the check by listing alone.
-- **Details:** Astra review, round 1, finding 24. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
+- **Question:** A snapshot can open correctly but hold bad rows, for example from a faulty builder. Every load skips it, but building and pruning read only its first chunks, so they count it as usable. No builder replaces it, and pruning may keep it and delete an older one that loads. Should an engine that finds bad rows delete the snapshot too, or remember that it is unusable?
+- **The text assumes:** It is skipped and stays. An object that fails to open is deleted.
+- **Details:** [Checking a snapshot](compaction-and-snapshots.md#checking-a-snapshot). Astra review, round 1, finding 24.
 
 ### segment-cap
 

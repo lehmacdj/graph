@@ -118,42 +118,31 @@ Snapshots are built from a log, and only by devices whose log is complete. [OPEN
 The `snapshots/` prefix is **(permanent)**, and so is the rule that readers ignore snapshot format directories they don't know. Snapshot formats themselves are not permanent, format 1 included. A format that holds more state goes under `snapshots/v<N>/`, which readers that don't know it never list.
 
 ```
-snapshots/v1/<total>-<vv name>/manifest-<tag prefix>.snap
-snapshots/v1/<total>-<vv name>/<part>-<tag prefix>.part
+snapshots/v1/<total>-<tag prefix>.snap
 ```
 
 - `<total>` is the sum of `V`'s entries, zero-padded to 20 digits.
-- `<vv name>` is the first 16 bytes (32 hex digits) of the vv tag of `V` (see Encryption: Names).
-- `<part>` is the part's index, starting at 0, zero-padded to 6 digits.
 - `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag.
 
-Manifests and parts are envelopes of kinds 7 and 8. A part's plaintext names its snapshot's version vector, so no part is shared between snapshots at different version vectors. Builders of the same `V` that hold the same operations, or one build that is retried, make the same parts (see Snapshot format 1). A snapshot is a manifest and parts of at most 4 MiB each, without compression. [AGENT CHOICE: snapshot-shape] Whether a snapshot should be one object instead is open. [OPEN: snapshot-one-object]
+A snapshot is one object, an envelope of kind 7, without compression. It is sealed and opened chunk by chunk, as a large segment is (see Encryption: Sealing and opening in pieces). Builders of the same `V` that hold the same operations, or one build that is retried, write the same name (see Snapshot format 1). An interrupted upload starts again whole. A later program may upload in pieces that the provider joins, with no format change.
 
-A snapshot is **complete** when its directory holds a manifest whose parts are all present. An engine can **use** a snapshot when:
+An engine can **use** a snapshot when it can open the object's first chunks, as many as `V` needs, and these agree with the graph id, the name's total and the heads.
 
-- the snapshot is complete, and the engine can open its manifest;
-- the manifest passes the checks that need no part: its graph id, its `V` against the directory name, and its `V` against the heads.
-
-Building and pruning go by whether the engine can use a snapshot, not only by whether it is complete. A complete snapshot that no engine can use would otherwise stop every later build and push usable ones out. One whose `V` is above heads that a restore wrote too low is an example. If two builders disagree about the state at `V`, the directory may hold two manifests, or two objects for one part index. A reader then tries each manifest, and for each index uses the object with the hash that the manifest lists. Neither check sees a part that is present but fails to open, which a load rejects. What building and pruning do about such a snapshot is not settled. [OPEN: damaged-snapshot-part]
+Building and pruning go by whether the engine can use a snapshot, not only by whether it exists. A snapshot that no engine can use would otherwise stop every later build and push usable ones out. One whose `V` is above heads that a restore wrote too low is an example. If two builders disagree about the state at `V`, they write two names, and a reader tries each. Reading the first chunks doesn't show damage further on, which a load finds (see Checking a snapshot).
 
 ### Snapshot format 1
 
-Each object is one deterministically encoded CBOR item, and its integers are below 2^63. `V` is an array of `[device (bytes16), seq (uint ≥ 1)]`, ascending by device bytes. It is encoded the same way when its vv tag is computed.
-
-The **manifest** is this array:
+The object is one deterministically encoded CBOR array, and its integers are below 2^63. `V` is an array of `[device (bytes16), seq (uint ≥ 1)]`, ascending by device bytes.
 
 ```
 [ 1 (format version), graph id (bytes16), V,
   largest timestamp of the valid covered operations as [wall, counter]
     ([0, 0] if there are none),
   device table (every device a row refers to, ascending),
-  parts ([SHA-256 hash of the part's plaintext (bytes32),
-    plaintext size, row count] each, in order),
-  row counts ([tombstones, node tags, edge tags, data versions,
-    node times]) ]
+  rows ]
 ```
 
-A **part** is the array `[1, graph id, vv name (bytes16), part index, rows]`. In rows, a device is its index in the manifest's device table. Each row is an array whose first element is its kind:
+In rows, a device is its index in the device table. Each row is an array whose first element is its kind:
 
 | Kind | Row |
 |---|---|
@@ -164,24 +153,24 @@ A **part** is the array `[1, graph id, vv name (bytes16), part index, rows]`. In
 | 4 | node times: `[4, node, created, modified]`, each time in the same shape as an add-node time (see Operations), or null when unknown |
 
 - `node`, `source`, `label` and `sink` are node ids. A deletion is a data version with a null hash.
-- The rows of all parts together are in strictly ascending order: by kind, then by the remaining fields from left to right. Device indexes compare as numbers, and text compares by its UTF-8 bytes.
+- The rows are in strictly ascending order: by kind, then by the remaining fields from left to right. Device indexes compare as numbers, and text compares by its UTF-8 bytes.
 - Tag rows are unique by `(device, seq, index)`, and so are data-version rows. Node-times rows are unique by node.
-- Parts are cut greedily. Each takes the next rows for as long as its encoding stays within 4 MiB. Builders that hold the same operations therefore make the same plaintexts for a given `V`.
+- Builders that hold the same operations therefore make the same plaintext for a given `V`.
 
 ### Checking a snapshot
 
 A reader makes these checks before it loads anything from a snapshot:
 
-- Every object opens.
-- The manifest's graph id is the remote's, and its `V` gives the directory's total and vv name.
-- Every listed part exists, opens, and has the listed hash and size. It names the same graph and vv name, and its own index.
+- The object opens, its name's tag prefix included.
+- Its format version is 1, its encoding is deterministic, and its integers are below 2^63.
+- Its graph id is the remote's. Its `V` is strictly ascending by device with every seq at least 1, and gives the name's total.
 - Rows are of known kinds, well typed and strictly ordered. Device indexes are in range, and node fields are node ids.
 - `V` does not cover any tombstone row, and covers every tag row and data-version row.
 - A row has a size exactly when it has a hash. Inline content appears only with a hash, and must match its hash and size. It may have any size that fits.
-- The row counts match.
+- The device table is ascending and names exactly the devices that the rows refer to.
 - For every device, `V`'s entry is at or below the head the reader has read. If an entry is above, the reader reads that device's status again before it decides.
 
-If a snapshot fails a check, the reader records the error and tries the next one. A reader also doesn't use a snapshot whose largest timestamp is more than `maxDrift` ahead of its clock.
+If a snapshot fails a check, the reader records the error and tries the next one. An object that twice fails to open, under a key that opens the directory, is damaged, and the reader deletes it, so that a builder can write it again. This loses no data, since a snapshot is only a cache. One that opens but fails another check is skipped, not deleted. Bad rows in such an object still count for building and pruning. [OPEN: damaged-snapshot-part] A reader also doesn't use a snapshot whose largest timestamp is more than `maxDrift` ahead of its clock.
 
 ### Building a snapshot
 
@@ -191,8 +180,8 @@ Only a device whose log is complete builds snapshots (see Backfill). It needs no
 
 1. **Base.** The scratch database starts from what it held after this builder's last build, or else empty. It never starts from another builder's snapshot, so it can't take over that builder's mistakes. [OPEN: snapshot-builders]
 2. **Catch up.** It applies the `op` rows above its version vector by the ordinary rules, up to each device's announced head (and up to `uploaded_seq` for its own device). For each device, it stops before the first change that it cannot apply. That may be because it can't decode the operation fully, or because the drift rule would defer it, or because of a gap. `V` is the scratch database's version vector when it stops. If it meets two different operations at one seq, it stops before that change too.
-3. **Export.** In one read transaction, it encodes the rows, the largest covered timestamp and the manifest.
-4. **Upload.** If the directory for `V` already holds a snapshot the builder can use, the build is done. Otherwise it uploads every part that isn't there yet, checking each with `HEAD`, and then lists `snapshots/v1/`. If it can use a snapshot there with a larger total, it abandons the build. Otherwise it uploads the manifest last.
+3. **Export.** In one read transaction, it encodes the snapshot into a file in the engine's caches. It gives up above 4 GiB of plaintext, the limit that writers keep for blobs. [AGENT CHOICE: blob-size-limit]
+4. **Upload.** It lists `snapshots/v1/`. If it can use the snapshot under that name, or one with a larger total, the build is done. Otherwise it uploads the object, replacing one of the same name that can't be opened.
 
 Engines that build the same snapshot at the same time write the same names.
 
@@ -207,9 +196,9 @@ A union can make a snapshot due at once, because the newest snapshot covers none
 
 ### Pruning snapshots
 
-For each snapshot format version it knows, an engine keeps the two snapshots it can use that have the largest totals. Ties are broken by directory name. It deletes every other directory whose total is smaller than the larger of those two totals, with the manifest first and then its parts.
+For each snapshot format version it knows, an engine keeps the two snapshots it can use that have the largest totals. Ties are broken by name. It deletes every other snapshot whose total is smaller than the larger of those two totals.
 
-- That removes older snapshots, abandoned builds, and snapshots it cannot use that a usable one has passed. A directory with a larger total stays, since it may be a build in progress.
+- That removes older snapshots, and snapshots it cannot use that a usable one has passed.
 - A builder prunes after it uploads, and a compaction pass may prune too.
 - Keeping two makes it rare that a snapshot is deleted while a device loads it, because the newest is pruned only after two more builds. A device whose snapshot is deleted starts its load again.
 - How many are kept, and when pruning runs, is policy.
@@ -226,14 +215,14 @@ A device with a complete log rebuilds by replaying its own `op` rows. With `ge s
 
 1. **Empty the tables.** In one transaction, set `maintenance = 'rebuilding'`. Empty the materialized tables (the node times included) and the version vector. Keep `op` and `deferred`; step 4 deletes the deferred rows that `V` covers.
 2. **Choose a snapshot.** Read the directory and the statuses, and complete the directory from a listing of `devices/v1/` (see Devices and the directory: The directory). List `snapshots/v1/`. Of the snapshots the engine can use, take the one with the largest total that passes every check. If none does, replay the log from the segments.
-3. **Load the parts** in order, in transactions of about a second each.
+3. **Load the rows** in order, from a file that holds the opened and checked object, in transactions of about a second each.
    - For a tombstone row, insert it and delete its tag from the tag tables.
    - Insert each tag row and each data-version row, unless it is tombstoned. Insert each node-times row.
    - If `meta.pin_all` is set, add pinned wants for the versions that need a blob.
 4. **Finish the load.** The transaction that loads the last rows also sets the version vector to `V`, and advances the clock by the receive rule from the snapshot's largest timestamp. It deletes the `deferred` rows that `V` covers, even on a full-log device that holds the last copy of their bytes (see [restarting a snapshot load](../storage-sync-verification.md#restarting-a-snapshot-load)). [OPEN: snapshot-deferred-history] On a device that does not keep the full log, it also deletes the `op` rows that `V` covers. The snapshot holds their whole effect, and they are never applied again. If one of them is an own operation above `uploaded_seq`, [a later own-remote check can take the device for a copy](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild). [OPEN: own-check-during-rebuild, own-rows-during-rebuild] A device that keeps the full log keeps those rows as history.
 5. **Catch up.** Download and apply the segments above `V` through the heads, including those of its own device. Other devices' operations that wait in `deferred`, for an upgrade, for clock drift or at a gap, don't hold the rebuild back: they wait as after any discovery. Whether a retained `op` row of another device fills a gap in the remote is unsettled. [OPEN: rebuild-retained-operations] Retry the `deferred` rows that step 4 kept. Its own announced operations are applied from the segments, or from `op` where the remote lacks them. Then apply from `op` the device's own operations that are not announced yet, and clear `maintenance`. A rebuild from the remote also replaces rows of other devices that differ from the remote (see Rebuilding and recovery). What a rebuild does when an own announced operation is in neither the remote nor `op` is not settled. [OPEN: rebuild-missing-own-operations]
 
-An engine that finds `maintenance = 'rebuilding'` with a snapshot as the source when it starts begins again at step 1. So does an engine that finds a part gone in the middle of a load. Rows from two snapshots must never be combined (see [restarting a snapshot load](../storage-sync-verification.md#restarting-a-snapshot-load)). An engine may keep downloaded parts in its caches, by name.
+An engine that finds `maintenance = 'rebuilding'` with a snapshot as the source when it starts begins again at step 1. So does an engine that finds the snapshot gone while it downloads it. Rows from two snapshots must never be combined (see [restarting a snapshot load](../storage-sync-verification.md#restarting-a-snapshot-load)). An engine may keep a downloaded snapshot in its caches, by name.
 
 **Example for step 4.** Device A adds an edge in its operation 7 and removes it in operation 9. A phone with an older program didn't know one of operation 7's fields, so it deferred 7 and everything that A wrote after it. Then the phone loads a snapshot that covers both operations. The snapshot holds neither the edge nor a tombstone for it. The phone's version vector now covers both, so its next upgrade applies neither of them, and the edge stays gone.
 
@@ -260,7 +249,7 @@ The history stays under `ops/v1/` and never moves to other names. It may be move
 This list adds nothing new. It collects the rules of the chapters on the remote that all readers rely on.
 
 - **Object storage:** the object names, except for the parts of the names inside a snapshot format; that a name of a content-named object never holds two different plaintexts; the segment's plaintext, its size limit and the rule that merged segments are ordinary segments.
-- **Encryption:** the primitives; every `info` string and derivation, including the tags and domain byte 9; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1 to 8 (with 3 and 4 reserved and unused in version 1); and the key code.
+- **Encryption:** the primitives; every `info` string and derivation, including the tags; the rule for where name keys and salts come from; the envelope with its header, chunks, nonces, associated data, framing and padding; kinds 1, 2, 5, 6 and 7, with 3, 4, 8 and 9 reserved; and the key code.
 - **Devices:** the status and directory names and kinds; status elements 0 to 7 and their meanings; that a head counts only operations under `ops/v1/`; that a program keeps the elements it doesn't know in another device's status; the directory's elements 0 to 2, and that every program that rewrites it keeps the elements it doesn't know; that readers apply a device's operations only through its head; that writers never lower a head; who may write a status, always with a conditional write; that a retired status stays retired, although its head may still be raised.
 - **Compaction and snapshots:** complete history through every announced head; the `snapshots/` prefix, and that readers ignore snapshot formats they don't know. The rule for comparing operations is under Operations.
 
