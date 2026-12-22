@@ -104,6 +104,6 @@ Version 1 keeps all data and all blobs, so compaction never touches `blobs/`. A 
 
 It deletes the object by its blob tag under the graph's name key. After that, the history still has the content's hash and size, and any inline content is still in its operation. Reading a version whose blob was deleted gives "the content of this version is no longer kept (blob-not-kept)". The command doesn't need snapshots. A snapshot holds only current versions, whose blobs are never collected.
 
-Devices will later be able to evict downloaded blobs that aren't pinned, which iOS will need. That is safe at any time, except for a blob that an own operation that has yet to be uploaded refers to. A blob that is evicted and needed again is wanted again.
+Devices will later be able to evict downloaded blobs that aren't pinned, which iOS will need. That is safe at any time, except for a blob that an own operation that has yet to be uploaded refers to. [OPEN: evict-checks-bucket] A blob that is evicted and needed again is wanted again.
 
 Parity data for repairing damaged files is also left for later. It can be an ordinary node whose data is the parity information, marked by a system node, and that needs no format change.

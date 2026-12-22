@@ -1,6 +1,6 @@
 # Storage and sync verification
 
-The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions. [Prototype tests](#checking-the-prototypes) exercise the subset that the Haskell and Swift stores already implement.
+The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions. [Prototype tests](#checking-the-prototypes) exercised the subset that the prototype's Haskell and Swift stores implement. The prototype is being replaced, so those results are historical. Its files and tests are named here as they are at `809106c0`.
 
 Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). The earlier rotation and key-dependent deletion experiments are archived in revision `b60a616d` under `verification/` and in that revision's copy of this tracker.
 
@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [collecting blobs](#collecting-blobs-later) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
@@ -181,7 +181,7 @@ This is a theorem about membership in a complete finite history. It assumes a de
 
 1. D applies the removal, then writes a pending add of node N at that tag. The [tombstone](storage-sync-next/writing-and-applying-changes.md#tombstones) keeps N dead. D has never uploaded the add.
 2. D takes a new identity E. It renumbers the add and moves the tombstone to `(E, 1, 0)`. N stays dead locally.
-3. A fresh reader applies R's unchanged removal and the renumbered add. R kills only the old tag. N is live. [The Swift test](../Nodal/GraphKit/Tests/GraphStoreTests/TagReplayTests.swift) reproduces exactly this difference. `fixed_kill_misses_moved_add` proves it in the tag model.
+3. A fresh reader applies R's unchanged removal and the renumbered add. R kills only the old tag. N is live. The Swift test (`TagReplayTests.swift`) reproduces exactly this difference. `fixed_kill_misses_moved_add` proves it in the tag model.
 
 **Which live tags can diverge immediately?** Assume every moved tag is a pending creation, nothing fixed adds it, no fixed operation mentions its destination, and the mapping is injective on the history. `replay_rename_moved_iff` proves an exact test for the live set. For every moved tag that's dead before the change, some pending operation must kill it. If no pending one does, only a fixed operation can have killed it, and the moved add escapes. Check this from pending operations and tombstones, provided none of those tombstones are missing. [Local pruning](storage-sync-next/writing-and-applying-changes.md#tombstones) protects unannounced own tags. This test concerns tags, even when another tag keeps the same fact visible.
 
@@ -203,7 +203,7 @@ This is a theorem about membership in a complete finite history. It assumes a de
 
 `dup_iff`, `gap_iff` and `residue` give the individual tags. `replay_eq` covers any order and repeats of the same changes. `exact_iff` gives the equality test for all edits together. `no_b_fits_two` shows why choosing the boundary from a retired status alone can fail. Suppose the status says 500 and the log reaches 600. Keeping 600 leaves a gap if the old prefix stops at 500. Keeping 500 duplicates 100 adds if a restore later raises the old head to 600. No intermediate boundary works in both cases. Keeping 600 avoids duplication throughout recovery **if** the old prefix never passes 600 and eventually reaches it. Neither a file copy nor an observation of the current head establishes that promise. These are necessary tests for a general policy. Other histories can also have [unchanged removals](#renumbering-a-pending-add) or different contents under one id.
 
-**Prototype checks.** With four adds, both tests try each boundary from 0 to 4 and all five old prefixes. [Swift](../Nodal/GraphKit/Tests/GraphStoreTests/TagReplayTests.swift) `removalAfterHandoff` checks the writer's tags and the reader's live facts and tombstones. It rebuilds with the new log first and old adds last. It uses one removal per node with the same combined kill set. [Haskell](../cli/src/DAL/SQLite/SyncSpec.hs) “hands off four adds” simulates discarding the acknowledged operations, changes the marker, reopens the database and checks the emitted adds and a single four-action removal. It computes the reader's resulting tag set from the decoded operations. These tests supply the old prefix directly or by calculation. The tests exercise the identity change that [rejoining](storage-sync-next/retiring-pausing-and-rejoining.md#rejoining) shares with taking a copy. They don't drive retirement, rejoin or remote restore.
+**Prototype checks.** With four adds, both tests try each boundary from 0 to 4 and all five old prefixes. Swift (`TagReplayTests.swift`) `removalAfterHandoff` checks the writer's tags and the reader's live facts and tombstones. It rebuilds with the new log first and old adds last. It uses one removal per node with the same combined kill set. Haskell (`SyncSpec.hs`) “hands off four adds” simulates discarding the acknowledged operations, changes the marker, reopens the database and checks the emitted adds and a single four-action removal. It computes the reader's resulting tag set from the decoded operations. These tests supply the old prefix directly or by calculation. The tests exercise the identity change that [rejoining](storage-sync-next/retiring-pausing-and-rejoining.md#rejoining) shares with taking a copy. They don't drive retirement, rejoin or remote restore.
 
 ## Can an export restore a deleted edge?
 
@@ -384,7 +384,7 @@ Consider this input to [CrossingScan.tla](../verification/tla/CrossingScan.tla).
 **Candidate with a proof.** Require a covering segment for each deletion to sort strictly *later by name* as well as [outranking the input](storage-sync-next/compaction-and-snapshots.md#deleting-segments). Then X stays (`scan-forward`). [Scan.lean](../verification/lean/Scan.lean) proves that a scan has either checked a matching name or still has a live one ahead (`reach_found`). Every earlier matching name has a live replacement at least as far along, even when a deletion relies on a stale witness. At completion, agreement among the checked segments carrying that seq implies that they all hold the original operation (`end_value`). Agreement here means equal values, which [comparing bytes](storage-sync-next/operations.md#comparing-operations) gives. This extra condition would often keep the rightmost input of a block, because the larger block with the same end sorts earlier.
 **Limits.** Immutable plaintext per name, fixed operation identity, at least one matching object at the start of the scan and no outside loss for the proof. Each page observes the then-live names in its interval. The reader checks all relevant names and retains their results before deciding, or starts over if fetching fails. The proof covers arbitrary finite runs with insertions, deletions and restarts. The run has to begin early enough to include every witness that a pending deletion relies on. It assumes a scan past every live segment, so a reader that stops at a head needs [a second status read](#scanning-complete-end-groups). It doesn't guarantee completion. TLC uses weak fairness for reading, one possible merge and a continuation by last name. This is a listing model, with no claim about a particular provider's pagination during writes.
 
-**Swift reproduction.** [ScanTests.swift](../Nodal/GraphKit/Tests/GraphSyncTests/ScanTests.swift) uses the same ordering with a page size of three. The first page holds 1, 2 and B (2–16). A hook puts Y (1–16) and deletes 1, 2 and X (3–16) between the engine's requests. The [in-memory store](../Nodal/GraphKit/Sources/GraphSync/InMemoryObjectStore.swift) resumes after the last name. Opening every listed segment finds just B's operation 3. A subsequent scan finds Y's and B's.
+**Swift reproduction.** `ScanTests.swift` uses the same ordering with a page size of three. The first page holds 1, 2 and B (2–16). A hook puts Y (1–16) and deletes 1, 2 and X (3–16) between the engine's requests. The in-memory store (`InMemoryObjectStore.swift`) resumes after the last name. Opening every listed segment finds just B's operation 3. A subsequent scan finds Y's and B's.
 
 Two real prototype engines reach 16 with no error and different nodes at 3. The reader crossing the merge has B's node. A fresh reader has Y's. They agree on every other node. With identical operations both produce the expected set. The engine applies as it reads and skips segments already covered, so even a reader that finished before the merge could have taken B first. The manual listing in the test also checks the stronger candidate that examines every listed overlap. The test supplies the segments and compaction by hand. The prototype has no status gate.
 
@@ -425,7 +425,7 @@ A 404 restarts the scan in each. The head rises twice at most and falls once at 
 
 **Can real listings stall?** This is an estimate from the rules, with no measurement. The [16-aligned cuts](storage-sync-next/discovery-and-upload.md#upload) allow at most 16 ordinary starts for one end, and compaction adds at most one block per level. That is far below the 1,000 names of an S3 or R2 page. Nothing in the format enforces it. Someone with a bucket credential and no key can write 1,000 junk names at one end. The reader would stall before opening any of them, where [today's rule](storage-sync-next/object-storage.md#segments) skips junk with a notice. A provider that returns short truncated pages can split even two names. Compaction would need to keep ordinary continuation, since it is what shrinks an oversized group. Adopting this scan needs a rule for a stall that isn't just reporting it.
 
-**Swift tests.** [ScanTests.swift](../Nodal/GraphKit/Tests/GraphSyncTests/ScanTests.swift) runs a test-local version of this reader over the in-memory store. It covers the compaction between pages with matching and differing operations, dropping a trailing group of three names, stalls on the first and on a later page with no verdict, an exactly full last page, and a 404 on the second page that restarts from the beginning. Dropping only the last name, or keeping the cursor after a 404, each made one of these tests fail. The prototype engine doesn't use this scan.
+**Swift tests.** `ScanTests.swift` runs a test-local version of this reader over the in-memory store. It covers the compaction between pages with matching and differing operations, dropping a trailing group of three names, stalls on the first and on a later page with no verdict, an exactly full last page, and a 404 on the second page that restarts from the beginning. Dropping only the last name, or keeping the cursor after a 404, each made one of these tests fail. The prototype engine doesn't use this scan.
 
 ## Merge semantics
 
@@ -472,7 +472,7 @@ Both inline values agree with their hashes and sizes. The hypothetical field and
 | 4294967295 | `(now + 60001, 0)` | `(now + 60001, 1)` |
 | 4294967294 | `(now + 60000, 4294967295)` | `(now + 60001, 0)` |
 
-Both cases passed the [prototype store test](../Nodal/GraphKit/Tests/GraphStoreTests/StoreTests.swift) `carryAtTheDriftLimitDelaysTheNextEdit`. A second device with the same physical clock waits one millisecond for the new write. This tests accepted inputs, without estimating the frequency of a full counter in practice.
+Both cases passed the prototype store test (`StoreTests.swift`) `carryAtTheDriftLimitDelaysTheNextEdit`. A second device with the same physical clock waits one millisecond for the new write. This tests accepted inputs, without estimating the frequency of a full counter in practice.
 
 There is no strictly later pair with the same wall at the maximum counter (`no_capped_successor`). A device tiebreak cannot order all such pairs correctly. For a candidate strict limit, `receive_when` and `tick_when` give the earliest allowed physical times for unchanged inputs. This could block local edits after clock correction. [What to do at the boundary](storage-sync-next/open-questions.md#clock-counter-carry) remains open.
 
@@ -574,7 +574,7 @@ Announcing only through a completed segment, then recording exactly the acknowle
 - Holding the active end fixed until a status is written costs exactly N + 1 steps for N segments (`frozen`). Admitting at most B extra segments costs at most N + B + 1 (`bounded`).
 - Admitting one new segment before every step keeps the backlog constant (`chasing`). Each step succeeds and no status is written during that stretch. This gives delays limited only by available seqs in this example. The proof uses natural numbers and assumes a fixed split. It gives no wall-time or crash bound.
 
-**Prototype check.** [The Swift test](../Nodal/GraphKit/Tests/GraphSyncTests/RevisedEngineTests.swift) `anUploadAcknowledgesOnlyWhatItSent` adds a second edit and records a cut through 2 inside the first segment's PUT, after storage but before the response. The prototype records only 1, keeps 2 and sends exactly that suffix on the next pass. It has no remote status for this test to check.
+**Prototype check.** The Swift test (`RevisedEngineTests.swift`) `anUploadAcknowledgesOnlyWhatItSent` adds a second edit and records a cut through 2 inside the first segment's PUT, after storage but before the response. The prototype records only 1, keeps 2 and sends exactly that suffix on the next pass. It has no remote status for this test to check.
 
 ## Resuming a history upload
 
@@ -725,7 +725,68 @@ These counts let every device with the full log restore at the end. If only the 
 
 With pending changes that keep their id, 1 of 119,540 runs with waiting changes and power failures failed, and none of 110,339 runs without losses. If databases are copied too, about 1 run in 5,000 with losses fails.
 
-**Limits.** These are random runs, so a pass is not a proof. Blobs, timestamps, invalid operations, keys, the directory and paging are left out. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
+**Limits.** These are random runs, so a pass is not a proof. Timestamps, keys, the directory and paging are left out. [Blobs](#blobs-with-whole-engines) and [operations that a program can't use](#operations-that-a-program-cant-use) have runs of their own. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
+
+### Before anyone restores
+
+The runs above restore before they look. [test_without_restores.py](../verification/test_without_restores.py) ends every fault, lets all devices sync until nothing changes, and looks before anybody restores. Restores never ran in these runs until then.
+
+**Without losses nobody has to do anything.** Retirement, rebuilds, copies, power failures, exports and waiting changes left nothing wrong in 24,000 runs. All devices agreed after each had synced three times at most.
+
+**Losses.** In 24,000 runs, the bucket lost about 36,000 segments and statuses.
+
+| | As the text says | The [three rules](#when-only-a-conflict-renumbers), renumbered at once | The three rules, and changes behind a lost one wait |
+|---|---|---|---|
+| Runs in which a device shows something wrong before a restore | 1,615 | 1,605 | 1,997 |
+| Devices that are wrong and can't tell | 108 | 54 | 1,420 |
+| Runs in which an edit is still missing after the first device restores | 0 | 0 | 0 |
+| Runs in which a deleted edit comes back after it | 22 | 145 | 0 |
+
+- **A small loss hides more.** In a run of the second column that shows something wrong, the bucket lacks 2 changes on average, and the device that misses most misses 7 edits. Later changes wait behind the gap. A lost removal shows as an edit that should be gone.
+- **Waiting is mostly silent.** Other devices see no gap when a phone holds its changes back. Only the phone can say so. If the changes are renumbered at once, almost every wrong device sees a gap in what a head announces, and can ask for a restore.
+- **Late restores bring back more deleted edits.** In the case examined, an upload was interrupted before its status write. The device renumbers those changes, and the restore announces them under the old id too, since it counts everything in the bucket. If the restore counts only up to the last head it read, none come back, but [that rule hides edits](#when-only-a-conflict-renumbers) with other faults. If the device first deletes its unannounced segments, 30 do. With every fault that made little difference, and cost one run an announced edit.
+- **An engine that keeps running doesn't notice its own losses.** The [own-remote check](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) looks for them at a start, and after a status write is refused. If the engines go on without a restart, 2,729 runs show something wrong instead of 1,605. See [own-check-while-running](storage-sync-next/open-questions.md#own-check-while-running).
+
+The runs don't show how long this takes in hours, and nobody writes edits while the devices settle.
+
+### Blobs with whole engines
+
+[test_blobs.py](../verification/test_blobs.py) adds [blobs](storage-sync-next/blobs.md) to the engines. About half of the edits name a blob, some by copying a hash. At the end, every version that a device shows must have its blob in the bucket. Only the first device restores. Unless a row says otherwise, pending changes [keep their id](storage-sync-next/open-questions.md#pending-changes-keep-their-id), and nothing evicts blobs, as in version 1. Each row covers 24,000 runs.
+
+| Situation | Rule | Runs in which the bucket lacks a blob |
+|---|---|---|
+| Copied databases, retirement and rebuilds | As the text says, also for new ids | 0 |
+| The same, and the copies come without the blobs beside the database | The same | 0 |
+| The same | Pending changes keep their id | 362 |
+| Copies with their blobs, and exports that hold pending changes | The same | 160 |
+| The last two together | A device also checks the blobs of its own changes when it finds them in the bucket already | 0 |
+| Losses of blobs, segments and statuses | Only the device that restores [repairs blobs](storage-sync-next/open-questions.md#missing-blob-uploads) | 2,437 |
+| The same | Every device does so after a restore, for the blobs of current versions | 81 |
+| The same | The same, for each blob that its log or its current versions name | 26 |
+| The same | The same, for each blob that it holds | 0 |
+| The same | Every device does so now and then, for the blobs of current versions | 0 |
+
+- **A change without its blob.** If pending changes keep their id, a copy or an export can upload a change of the original. It doesn't have the blob, so it uploads the change without it. The original then finds its change in the bucket, counts it as sent, and never uploads the blob. The check in the fifth row closes this. If the changes are renumbered, each device uploads its own, blobs included.
+- **Repairs that come too early.** The 26 and 81 runs have a device that repaired its blobs before it had received the version that names one of them. Uploading every held blob avoids that, but also uploads files that no version ever named. Repairing now and then needs neither that nor a request from the device that restored.
+- **Eviction** is [left for later](storage-sync-next/blobs.md#collection-and-eviction). If a device may evict everything but the blobs of pending changes under its present id, 669 runs end with a blob that nobody holds any more. Sparing pending changes under earlier ids too leaves none. With losses, copies, retirement and rebuilds, 2,098 runs still do, because the bucket had lost the blob before the device evicted it. If the device first asks the bucket whether it has the blob, none do. See [evict-checks-bucket](storage-sync-next/open-questions.md#evict-checks-bucket).
+
+**Limits.** Junk, blob files that can't be read, sizes, wants and old copies of the bucket are left out. A device checks and evicts in one step. The bucket loses only blobs that some device holds at that time.
+
+### Operations that a program can't use
+
+These runs of [test_protocol.py](../verification/test_protocol.py) have copies, retirement and rebuilds, and pending changes [keep their id](storage-sync-next/open-questions.md#pending-changes-keep-their-id). Each row covers 24,000 runs.
+
+**An own operation that is invalid.** A program with a bug wrote it, about once per run. Its effect shows only on that device. The [question](storage-sync-next/open-questions.md#invalid-own-operation-repair) is what the engine does when it finds it before uploading.
+
+| Repair | Runs that failed |
+|---|---|
+| None. Uploads stop there, as the text says | 14,915 |
+| Drop it, and give the later changes a new id | 33, with a deleted edit that comes back |
+| Upload it as it is, and rebuild the tables of the device without its effect | 0 |
+
+With every other fault too, and changes behind a lost one waiting, the second row fails 52 times and the third never. The third needs no new id, since [every reader applies an invalid operation as nothing](storage-sync-next/unknown-and-invalid-operations.md#invalid-operations). The engine has to look for invalid operations before the own-remote check. Otherwise a copy may have uploaded the operation already, and the device counts it as sent and keeps its effect. The runs assume that every program judges validity alike, and that the operation still has its identity and fits in a segment. A copied local graph also holds the invalid operations of the original, under the original's id. If the copy doesn't look for those, it goes on showing their effect.
+
+**Own operations after a downgrade.** Some pending changes were written by a newer version of the program. It makes no difference to the final state whether the older one [uploads them as they are or waits](storage-sync-next/open-questions.md#own-operations-after-downgrade) for the upgrade that every run ends with. Renumbering is the difficulty, since the program can't rewrite what it can't read. As the text says, that came up 2,104 times. If pending changes keep their id, it never did, and 44 times if the bucket also loses objects. These runs have no blobs. An older program can't tell which blobs such a change names. When a second agent hid them, uploading the changes left the bucket without a blob in 615 of 3,000 runs. Waiting did so in 6.
 
 ### Moving a graph to another bucket
 
@@ -782,15 +843,15 @@ In the last column, some devices never come back at the end. The others must the
 | Rules | Runs that failed | Some devices never return |
 |---|---|---|
 | All three, and changes behind a lost own change wait | 0 of 240,000 | 0 of 240,000 |
-| Such changes are [renumbered at once](storage-sync-next/open-questions.md#renumber-after-lost-changes) | 52 of 24,000 | 42 of 24,000 |
+| Such changes are [renumbered at once](storage-sync-next/open-questions.md#renumber-after-lost-changes) | 51 of 24,000 | 41 of 24,000 |
 | They are renumbered at once, and remove themselves under the old id | 20 of 24,000 | 18 of 24,000 |
 | Edits are flushed only before an upload, and exports leave out pending changes | 27 of 24,000 | 13 of 24,000 |
-| A restore counts only what the restoring device holds, as the text says | 287 of 24,000 | 704 of 24,000 |
-| A restore also counts the bucket up to the last head it read | 192 of 24,000 | 531 of 24,000 |
+| A restore counts only what the restoring device holds, as the text says | 287 of 24,000 | 707 of 24,000 |
+| A restore also counts the bucket up to the last head it read | 192 of 24,000 | 533 of 24,000 |
 
 In the last three rows such changes wait. Only devices with a complete log restore in the last two, and any device in the others. Under the text's rules, about 2,900 of 24,000 fail with these faults and a restored disk.
 
-**Waiting or renumbering at once.** Every failure of the two renumbering rows is an edit that comes back after it was removed. In the last column, 2 of 60,000 runs with changes that remove themselves also lack an announced edit. In 480,000 further runs of the first renumbering row, with new versions of a node's data and forgotten tombstones too, 1,014 failed. In each of them a deleted edit came back, all devices agreed, and no edit was lost. Waiting has costs that the counts don't show.
+**Waiting or renumbering at once.** Every failure of the two renumbering rows is an edit that comes back after it was removed. In the last column, 2 of 60,000 runs with changes that remove themselves also lack an announced edit. In 480,000 further runs of the first renumbering row, with new versions of a node's data and forgotten tombstones too, 986 failed. In each of them a deleted edit came back, all devices agreed, and no edit was lost. Waiting has costs that the counts don't show.
 
 - If the waiting device is lost, no other device ever shows the edit, although its bytes may be in the bucket (`test_waiting_phone_is_lost`). The last column asks only for what was announced.
 - If nobody has the lost change any more, the user has to let the device renumber after all. An edit that was removed meanwhile then comes back, unless the device sends a second removal (`test_giving_up_on_lost_changes`). A later restore can also announce the change under its old id. So the device always has to remove the old one too.
@@ -825,7 +886,7 @@ Changes that remove themselves have costs too. If the old tag is already dead on
 
 **A pass that started before the restore.** Compaction may have listed merged segments that the bucket then lost. If a restore uploads the smaller ones again, the pass deletes them as already merged. When every pass that was under way finished only after the last restore, history was missing afterwards in 33 of 24,000 runs with losses, and in 4 if the pass listed the device's segments again before each deletion. Another restore repairs it.
 
-**What this doesn't show.** All runs end with restores, and together they fill every gap. The user also rejoins every retired device. The faults leave out [disks restored from a backup](#copies-that-the-marker-misses), with which 118 of 24,000 fail if changes wait and 163 if they are renumbered. New versions of a node's data, which replace earlier ones, don't change the picture. With them, the first row still has no failure in 24,000 runs in either column, and the second row has 64 and 52. A restorer has to download and check the segments it counts.
+**What this doesn't show.** All runs end with restores, and together they fill every gap. [Other runs](#before-anyone-restores) look before that. The user also rejoins every retired device. The faults leave out [disks restored from a backup](#copies-that-the-marker-misses), with which 120 of 24,000 fail if changes wait and 166 if they are renumbered. New versions of a node's data, which replace earlier ones, don't change the picture. With them, the first row still has no failure in 24,000 runs in either column, and the second row has 50 and 36. A restorer has to download and check the segments it counts.
 
 ### Copies that the marker misses
 
@@ -835,11 +896,11 @@ The [copy marker](storage-sync-next/copies-and-device-identity.md#copy-marker) m
 |---|---|---|
 | A restored disk | 1,196 fail | 0 |
 | A restored disk, retirement and rebuilds | 697 fail | 77 |
-| A restored disk and losses in the bucket | 1,287 fail | 91 |
-| Two copies in use that both miss the marker, as with a cloned virtual machine | 3,661 fail | 1,669 |
-| The same, with retirement and rebuilds | 1,457 fail | 844 |
+| A restored disk and losses in the bucket | 1,287 fail | 98 |
+| Two copies in use that both miss the marker, as with a cloned virtual machine | 3,661 fail | 1,687 |
+| The same, with retirement and rebuilds | 1,457 fail | 847 |
 
-If changes behind a lost one are renumbered at once, the first two rows stay the same, and 129 fail in the third.
+If changes behind a lost one are renumbered at once, the first two rows stay the same, and 136 fail in the third.
 
 Three things decide the second column.
 
@@ -935,7 +996,7 @@ Each source merges once. A device isn't retired before its merge has finished, w
 - **[Destination edges](storage-sync-next/commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd).** Skipping an edge that already exists loses nodes between `rn`, `mv` and `dd`. Two opposite renames are enough. Always adding avoids these losses, and leaves those of the next two points.
 - **[Two moves under each other](storage-sync-next/open-questions.md#moves-under-each-other).** One device moves node 1 under node 2 and the other moves 2 under 1. Each move is fine alone. Together they leave a cycle that nothing leads to, whatever rule is used for destination edges.
 - **A move under a node that is merged away.** The moved node ends up under the stub, as [the text says](storage-sync-next/commands-that-rearrange-facts.md#mg).
-- **[Merging with `--keep`](storage-sync-next/commands-that-rearrange-facts.md#data-in-mg) in opposite directions.** Both contents are lost. Writing the kept data again prevents it.
+- **[Merging with `--keep`](storage-sync-next/commands-that-rearrange-facts.md#data-in-mg) and different data.** If two devices merge the same nodes and each keeps the data of another one, the survivor shows both contents as a conflict. An edit made during the merge conflicts with the kept data too.
 - **[Deleting a node without data](storage-sync-next/open-questions.md#deletion-leaves-a-mark).** Without a new deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With one, the conflict shows. The same holds if the node's data had been deleted before.
 
 The model has one command per device, no labels as nodes, no numbered twins and no third device.
@@ -944,11 +1005,11 @@ The model has one command per device, no labels as nodes, no numbered twins and 
 
 The same file also lets three devices merge nodes, add edges and sync in random order. It asks whether nodes that were once merged stay connected by `merged-into` edges, and whether everything can still be reached.
 
-- **Keeping the smallest id forms no cycle.** Without `--keep`, no run had a cycle or lost a node or its data, as long as arguments were resolved to their survivors first. With `--keep`, cycles do appear.
-- **[A stub that a path reaches](storage-sync-next/open-questions.md#mg-on-a-stub).** If the merge takes only the nodes it reached, earlier redirects are lost in 5,163 of 20,000 runs. If the nodes that the stub was merged into join the merge, none are, forks included. A cycle makes `mg` refuse without `--keep`.
-- **[A redirect that exists already](storage-sync-next/open-questions.md#mg-stub-edge-again).** The text leaves it alone. Two devices can then settle the same fork in opposite directions with `--keep`, and each removes the redirect that the other one relied on. This took 3 of 20,000 runs. Writing the redirect again fixed all of them.
+- **Keeping the smallest id forms no cycle.** With or without `--keep`, no run had a cycle. As long as arguments were resolved to their survivors first, none lost a node, or its data without `--keep`.
+- **[A stub that a path reaches](storage-sync-next/open-questions.md#mg-on-a-stub).** If the merge takes only the nodes it reached, as the text says, 5,226 of 20,000 runs end with nodes apart that a user had merged, although nobody chose to separate them. If the nodes that the stub leads to all join, none do, but then [settling a fork](storage-sync-next/commands-that-rearrange-facts.md#stubs) pulls in the node that the user didn't choose. If `mg` refuses until one of those nodes is named, 1 does with the next rule. There, two devices settled two forks at the same time. Merges that gave up a redirect to settle a fork don't count here.
+- **[A redirect that exists already](storage-sync-next/open-questions.md#mg-stub-edge-again).** The text leaves it alone. Two devices can then settle the same fork in opposite directions, and each removes the redirect that the other one relied on (`test_opposite_settlements`). With the refusal, 11 of 20,000 runs end with nodes apart, and in 3 of them a node can no longer be reached. If the redirect is written again, 1 and none do.
 
-At most one node has data without `--keep`. With it, the data of the other nodes is discarded on purpose, so the runs don't check it.
+With `--keep`, the data of the other nodes is discarded on purpose, so the random runs don't check it. Every pair of merges on three nodes with data keeps what each device chose to keep (`test_data_that_a_merge_keeps`).
 
 ## Collecting blobs later
 
@@ -962,18 +1023,22 @@ At most one node has data without `--keep`. With it, the data of the other nodes
 
 The last rule uses nothing that version-1 writers and statuses don't already provide. A device's own entry in its version vector counts operations that it hasn't announced. The rule does not protect the edits of a retired device that later rejoins (`blob-retired`). A blob that no one uses does get deleted (`blob-gone`).
 
-The model has one blob, two devices and one copy, so it shows that such a rule can work, not that it covers every case. A reader can find the blob missing for a while, until P uploads it again. That bends [the promise](storage-sync-next/blobs.md) that a version's blob is in the bucket.
+**With whole engines.** The [engines with blobs](#blobs-with-whole-engines) run the same three rules. The first device collects blobs, and every device evicts blobs that the bucket has. Of 24,000 runs, the first rule loses the only bytes in 58 and leaves the bucket without a blob that it needs in 379 more. The second does so in 3 and 30, and the third in none and 2. In the case examined, a device hadn't written its first status yet, so the collector didn't know that it still showed the old version. If the collector refuses while the directory lists an id without a status, none fail, also with copies, devices that join on the way and waiting changes. With retirement, 43 and 11 runs fail even so.
 
-**A device that joins afterwards isn't covered.** Suppose a new phone replays the log with a slow clock. It applies the old version and [holds back the replacement](storage-sync-next/writing-and-applying-changes.md), because its time lies too far ahead. The deleted blob's hash is then current on the phone, and the user can copy it to another node. The copy has no bytes anywhere. This was worked out from the text by a review, not run.
+The TLA+ model has one blob, two devices and one copy. In both, a reader can find the blob missing for a while, until P uploads it again. That bends [the promise](storage-sync-next/blobs.md) that a version's blob is in the bucket.
+
+**A device that joins afterwards isn't covered.** Suppose a new phone replays the log with a slow clock. It applies the old version and [holds back the replacement](storage-sync-next/writing-and-applying-changes.md), because its time lies too far ahead. The deleted blob's hash is then current on the phone, and the user can copy it to another node. The copy has no bytes anywhere. A review worked this out from the text, and the engines confirm it (`test_collection_and_a_slow_clock`).
 
 ## Checking the prototypes
 
-**Protocol boundary.** The Swift [object store](../Nodal/GraphKit/Sources/GraphSync/ObjectStore.swift) exposes unconditional writes and listings with names and sizes. The [prototype engine](../Nodal/GraphKit/Sources/GraphSync/SyncEngine.swift) calls `markUploaded` after each segment PUT and discovers devices from prefixes. The [Haskell CLI](../cli/src/DAL/SQLite/Sync.hs) delegates remote work to the engine. The [status retry checks](#retrying-a-conditional-write) therefore test the design. When the store supports conditions, replay both races against an in-memory store that can fail before or after commit, and test that two processes using the same ETag cannot both change the same file-backed status.
+These checks ran on the SQLite prototype, which the implementation of this design replaces. They are historical evidence, and the files are at `809106c0`. The new stores need the tag checks again, written against their own tables.
+
+**Protocol boundary.** The Swift object store (`ObjectStore.swift`) exposes unconditional writes and listings with names and sizes. The prototype engine (`SyncEngine.swift`) calls `markUploaded` after each segment PUT and discovers devices from prefixes. The Haskell CLI (`Sync.hs`) delegates remote work to the engine. The [status retry checks](#retrying-a-conditional-write) therefore test the design. When the store supports conditions, replay both races against an in-memory store that can fail before or after commit, and test that two processes using the same ETag cannot both change the same file-backed status.
 
 **Tag membership.** Compare the stored tags against the set definition in [Tags.lean](../verification/lean/Tags.lean). Agreement among replicas alone would miss a bug that loses the same tag everywhere. The two tests implement the predicate independently. Neither runs Lean or uses the materialized tables to decide which tags to expect.
 
-- [Swift](../Nodal/GraphKit/Tests/GraphStoreTests/TagReplayTests.swift) checks live node and edge rows, including their facts, tombstones and the version vector against the contiguous delivered prefix per writer. The script includes a kill before an add, an add and kill together, a concurrent add, duplicates, gaps and two rebuilds from the delivered bytes. [Random histories](../Nodal/GraphKit/Tests/GraphStoreTests/ConvergenceTests.swift) also check tag rows against the union of the writers' logs after delivery.
-- [Haskell](../cli/src/DAL/SQLite/SyncSpec.hs) checks the node, edge and tombstone tags against the decoded log of a synced graph after local writes and a simulated copy. A single removal names tags on both sides of the upload boundary. This checks internal consistency after renumbering. It cannot establish that it was safe to renumber in the first place.
+- Swift (`TagReplayTests.swift`) checks live node and edge rows, including their facts, tombstones and the version vector against the contiguous delivered prefix per writer. The script includes a kill before an add, an add and kill together, a concurrent add, duplicates, gaps and two rebuilds from the delivered bytes. Random histories (`ConvergenceTests.swift`) also check tag rows against the union of the writers' logs after delivery.
+- Haskell (`SyncSpec.hs`) checks the node, edge and tombstone tags against the decoded log of a synced graph after local writes and a simulated copy. A single removal names tags on both sides of the upload boundary. This checks internal consistency after renumbering. It cannot establish that it was safe to renumber in the first place.
 
 Both checks assume known operations, stable meanings within each comparison and a log covering all the expected tags. Neither exercises data versions, pruning or the proposed full-log rebuild. The prototype has untagged last-writer-wins data. The Haskell CLI leaves remote application to the Swift engine.
 
@@ -984,7 +1049,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 1 | Rebuild and replay give the same graph | Once the [order of the own-remote check](storage-sync-next/open-questions.md#own-check-during-rebuild) is chosen, run it with the [SQLite restart tests](#restarting-a-snapshot-load) and a new identity taken during maintenance. |
 | 2 | Readers agree on the operation at each announced ID | Add copies of a database file to the [engine runs](#whole-engines-against-one-bucket), once the owner has answered [two-segments-one-seq](storage-sync-next/open-questions.md#two-segments-one-seq). |
 | 3 | Compaction preserves readable history | Verify [grouped end scans](#scanning-complete-end-groups) against real provider pagination under concurrent writes. Define recovery from a stall caused by junk names, and check restored heads inside merged blocks. |
-| 5 | Pending uploads eventually progress | Add blobs, and operations that a program can't read, to the [engine runs](#whole-engines-against-one-bucket). |
+| 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence
@@ -1003,7 +1068,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), the [compaction runs](../verification/test_compaction.py), the [engine runs](../verification/test_protocol.py), the [merging runs](../verification/test_merging.py) and the [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), the [compaction runs](../verification/test_compaction.py), the [engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) and [without restores](../verification/test_without_restores.py), the [merging runs](../verification/test_merging.py) and the [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
@@ -1016,7 +1081,7 @@ MODEL=RestoredHead bash verification/tla/check.sh
 CASE=head-split TRACE=1 bash verification/tla/check.sh
 ```
 
-Run the prototype checks on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the [specific discrepancy](#renumbering-a-pending-add) shown above. In `GraphSyncTests` expect one known issue in the `true` case of [listingAcrossACompaction](#a-conflict-split-across-pages).
+To repeat the prototype checks, check out `809106c0` in a workspace of its own, on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the [specific discrepancy](#renumbering-a-pending-add) shown above. In `GraphSyncTests` expect one known issue in the `true` case of [listingAcrossACompaction](#a-conflict-split-across-pages).
 
 ```sh
 (cd cli && stack test --ta '-p SyncSpec')

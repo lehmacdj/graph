@@ -95,12 +95,14 @@ def dedup(s, source, label, explicit):
     return ([e for e in adds if explicit or e not in s.visible()], [], kills)
 
 
-def merge(s, a, b, keep=False, rewrite=False):
-    """mg a b, with b surviving. rewrite: --keep writes b's value again."""
+def merge(s, a, b, keep=None):
+    """mg a b, with b surviving. The caller sees to it that b has the
+    smaller id. keep: the node that --keep names, whose data b gets."""
     held = {n: s.contents(n) - {None} for n in (a, b)}
     if a == b or a == ORIGIN or any(len(s.contents(n)) > 1 for n in (a, b)):
         return None
-    if held[a] and held[b] and not keep:
+    if keep is not None and not may_keep(s, keep, b) or \
+            keep is None and held[a] and held[b]:
         return None
     adds, sets, kills = [], [], set()
     for e in sorted(s.visible(), key=str):
@@ -110,39 +112,52 @@ def merge(s, a, b, keep=False, rewrite=False):
             kills |= s.tags(e)
     if (a, M, b) not in s.visible():
         adds.append((a, M, b))
+    source = a if keep is None else keep
+    if held[source]:
+        sets.append((b, *held[source]))
+        kills |= set(s.versions(b))
     if held[a]:
-        if not keep:
-            sets.append((b, *held[a]))
-            kills |= set(s.versions(b))
         sets.append((a, None))
         kills |= set(s.versions(a))
-    if keep and rewrite and held[b]:
-        sets.append((b, *held[b]))
-        kills |= set(s.versions(b))
     return adds, sets, kills
 
 
-def survivor(s, *nodes):
-    """Without --keep: the origin, or else the smallest id. A node that was
-    already merged into another of the nodes is passed over."""
-    if ORIGIN in nodes:
-        return ORIGIN
-    left = [n for n in nodes
-            if not (s.survivors(n) - {n}) & set(nodes)]
-    return min(left) if left else None
+def may_keep(s, keep, survivor):
+    """--keep needs a node with data, and a system node keeps its own."""
+    return bool(s.contents(keep) - {None}) and (
+        survivor != ORIGIN or keep == survivor)
 
 
 def merge_all(s, named, whole, keep=None, fresh=True):
-    """mg with any number of nodes, and the one that --keep names. whole: a
-    node that a named one was already merged into joins the merge. fresh:
-    merged-into edges that exist already are added again."""
-    if whole:
+    """mg with any number of nodes. The smallest id survives, and the origin
+    has it. keep: the node that --keep names. fresh: merged-into edges that
+    exist already are added again. whole says what happens to the nodes that
+    a named one was already merged into:
+      False     nothing. The redirect is lost, as the text says
+      True      they join, all of them
+      "join"    they join, unless the named one leads to another named
+                node, which is how a fork is settled. It refuses if there
+                are several to choose from, or if --keep would discard
+                the data of one that joins
+      "refuse"  it refuses in all these cases, until one is named"""
+    if whole is True:
         named = set().union(*(s.survivors(n) for n in named))
-    b = keep or survivor(s, *named)
+    elif whole:
+        joining = set()
+        for n in named:
+            others = s.survivors(n) - {n}
+            if others and not others & set(named):
+                end = resolve(s, n)
+                if whole == "refuse" or end is None or \
+                        keep is not None and s.contents(end) - {None}:
+                    return None
+                joining.add(end)
+        named = set(named) | joining
+    b = min(named)
     gone = set(named) - {b}
     data = [n for n in named if s.contents(n) - {None}]
-    if b is None or not gone or len(data) > 1 and not keep or \
-            any(len(s.contents(n)) > 1 for n in named):
+    if not gone or any(len(s.contents(n)) > 1 for n in named) or \
+            (len(data) > 1 if keep is None else not may_keep(s, keep, b)):
         return None
     adds, sets, kills = [], [], set()
     for e in sorted(s.visible(), key=str):
@@ -154,11 +169,11 @@ def merge_all(s, named, whole, keep=None, fresh=True):
     adds += [(a, M, b) for a in sorted(gone)
              if fresh or (a, M, b) not in s.visible()]
     for n in data:
-        sets += [(n, None)] if n != b else []
-        if n == b if keep else n != b:
+        if n == keep or keep is None and n != b:
             sets.append((b, *s.contents(n)))
             kills |= set(s.versions(b))
         if n != b:
+            sets.append((n, None))
             kills |= set(s.versions(n))
     return adds, sets, kills
 
@@ -213,7 +228,7 @@ def write(s, node, value):
     return [], [(node, value)], set(s.versions(node))
 
 
-def commands(s, nodes, labels, explicit, keep=False, rewrite=False):
+def commands(s, nodes, labels, explicit, keep=False):
     """Every command here only rearranges. Nothing is meant to go away."""
     for old in sorted(s.visible()):
         for source, label in itertools.product(nodes, labels):
@@ -224,10 +239,9 @@ def commands(s, nodes, labels, explicit, keep=False, rewrite=False):
     for source, label in itertools.product(nodes, labels):
         yield ("dd", source, label), dedup(s, source, label,
                                            "dd" in explicit)
-    for a, b in itertools.permutations(nodes, 2):
-        # --keep can name either node.
-        if keep or b == survivor(s, a, b):
-            yield ("mg", a, b), merge(s, a, b, keep, rewrite)
+    for b, a in itertools.combinations(nodes, 2):
+        for kept in (None, a, b) if keep else (None,):
+            yield ("mg", a, b, kept), merge(s, a, b, kept)
     for n in nodes[1:]:
         yield ("split", n), split(s, n, "new")
 
@@ -239,8 +253,7 @@ def graphs(nodes, labels, most):
             yield edges
 
 
-def losses(nodes, labels, most, explicit, data=None, keep=False,
-           rewrite=False):
+def losses(nodes, labels, most, explicit, data=None, keep=False):
     """{(command, command): the smallest state in which something that
     neither command loses alone is lost by both together}"""
     found = {}
@@ -249,8 +262,7 @@ def losses(nodes, labels, most, explicit, data=None, keep=False,
         if s.reachable() != set(nodes):
             continue
         fine = []
-        for name, change in commands(s, nodes, labels, explicit, keep,
-                                     rewrite):
+        for name, change in commands(s, nodes, labels, explicit, keep):
             if change and whole(s, s.then(("a", change)), nodes, keep):
                 fine.append((name, change))
         for (x, p), (y, q) in itertools.combinations_with_replacement(
@@ -345,8 +357,6 @@ class Commands(unittest.TestCase):
                 ((old, own), lambda s: move(s, old, (0, "c", 1), True),
                  {copy, own, stub, (0, "c", 1)}),
                 ((old, own), lambda s: merge(s, 1, 2), {copy, own, stub}),
-                ((old, own), lambda s: merge(s, 2, 1),
-                 {copy, (0, "b", 1), stub, (2, M, 1)}),
                 ((old, own), lambda s: merge(s, 2, 3),
                  {copy, (0, "b", 3), stub, (2, M, 3)}),
                 ((old, own), lambda s: merge(s, 1, 3),
@@ -358,10 +368,11 @@ class Commands(unittest.TestCase):
             self.assertTrue(s.kept(1) and s.kept(2))
 
     def merges(self, seed, keep):
-        """Three devices merge and sync at random. Do cycles appear?"""
+        """Three devices merge and sync at random."""
         rng = random.Random(seed)
         nodes = 1, 2, 3, 4
-        start = State([(ORIGIN, "a", n) for n in nodes], {1: "x"})
+        start = State([(ORIGIN, "a", n) for n in nodes],
+                      {1: "x", 2: "y", 3: "z"} if keep else {1: "x"})
         changes, known = [], [set(), set(), set()]
         for _ in range(12):
             mine = rng.choice(known)
@@ -372,34 +383,32 @@ class Commands(unittest.TestCase):
             pair = [resolve(s, n) for n in rng.sample(nodes, 2)]
             if None in pair or pair[0] == pair[1]:
                 continue
-            a, b = pair
-            if not (keep and rng.random() < 0.3):
-                b = survivor(s, *pair)
-                a = sum(pair) - b if b else b
-            change = b and merge(s, a, b, keep)
+            change = merge(s, max(pair), min(pair),
+                           rng.choice(pair) if keep else None)
             if change:
                 mine.add(len(changes))
                 changes.append((len(changes), change))
-        s = start.then(*changes)
-        return s, cycles(s)
+        return start.then(*changes)
 
-    def test_default_survivor(self):
+    def test_merges_form_no_cycle(self):
         for seed in range(3000):
-            s, found = self.merges(seed, False)
-            self.assertEqual(found, set())
-            self.assertTrue(all(s.kept(n) for n in (1, 2, 3, 4)))
-            self.assertIn("x", {h for n in s.reachable()
-                                for h in s.contents(n)})
-        self.assertTrue(any(self.merges(seed, True)[1]
-                            for seed in range(300)))
+            for keep in (False, True):
+                s = self.merges(seed, keep)
+                self.assertEqual(cycles(s), set())
+                self.assertTrue(all(s.kept(n) for n in (1, 2, 3, 4)))
+                if not keep:
+                    self.assertIn("x", {h for n in s.reachable()
+                                        for h in s.contents(n)})
 
     def paths(self, seed, whole, keep=False, fresh=True):
         """Like merges, but any node can be named, stubs included, and
         devices add edges. Returns the end, and every merged group."""
         rng = random.Random(seed)
         nodes = 1, 2, 3, 4, 5
-        start = State([(ORIGIN, "a", n) for n in nodes], {1: "x"})
+        start = State([(ORIGIN, "a", n) for n in nodes],
+                      {1: "x", 2: "y", 4: "z"} if keep else {1: "x"})
         changes, known, groups = [], [set(), set(), set()], []
+        self.counts = {"merges": 0, "refused": 0, "settled": 0, "unsaid": 0}
         for _ in range(14):
             mine, r = rng.choice(known), rng.random()
             if r < 0.4:
@@ -410,43 +419,77 @@ class Commands(unittest.TestCase):
             if r < 0.55:
                 change = [(ORIGIN, "b", named[0])], [], set()
             elif keep and r < 0.7:
-                change = merge_all(s, named, whole, named[0], fresh)
+                kept = [n for n in named if may_keep(s, n, min(named))]
+                change = kept and merge_all(s, named, whole, kept[0], fresh)
             else:
                 change = merge_all(s, named, whole, None, fresh)
+            if r >= 0.55:
+                self.counts["merges" if change else "refused"] += 1
             if change:
                 mine.add(len(changes))
                 changes.append((len(changes), change))
                 if r >= 0.55:
+                    # Naming one of a fork's nodes gives up the others.
+                    after = s.then(changes[-1])
+                    lost = [g for g in groups if together(s, g) and
+                            not together(after, g)]
+                    settles = any(
+                        (s.survivors(n) - {n}) & set(named) and
+                        s.survivors(n) - after.survivors(n) - {n}
+                        for n in named)
+                    self.counts["settled" if settles else "unsaid"] += \
+                        bool(lost)
+                    if settles:
+                        groups = [g for g in groups if g not in lost]
                     groups.append(named)
         return start.then(*changes), groups
 
     def test_stubs_bring_their_survivor(self):
-        for seed in range(3000):
-            s, groups = self.paths(seed, True)
-            self.assertEqual(cycles(s), set())
-            self.assertTrue(all(s.kept(n) for n in (1, 2, 3, 4, 5)))
-            self.assertTrue(all(together(s, g) for g in groups))
-            s, groups = self.paths(seed, True, True)
-            self.assertTrue(all(together(s, g) for g in groups))
-        # Two devices settle a fork in opposite directions. Each removes
-        # the edge that the other one only leaves alone.
-        s, groups = self.paths(3821, True, True, False)
-        self.assertFalse(all(together(s, g) for g in groups))
+        for keep in False, True:
+            for seed in range(3000):
+                s, groups = self.paths(seed, True, keep)
+                self.assertEqual(cycles(s), set())
+                self.assertTrue(all(s.kept(n) for n in (1, 2, 3, 4, 5)))
+                self.assertTrue(all(together(s, g) for g in groups))
         split = [seed for seed in range(300)
                  for s, groups in [self.paths(seed, False)]
                  if not all(together(s, g) for g in groups)]
         self.assertTrue(split)
 
+    def test_opposite_settlements(self):
+        """Two devices settle a fork in opposite directions. Each removes
+        the edge that the other one only leaves alone."""
+        fork = State(((5, M, 1), (5, M, 4), (0, "a", 5)), {})
+        for fresh in False, True:
+            s = fork.then(*((n, merge_all(fork, [5, n], "refuse", None,
+                                          fresh)) for n in (1, 4)))
+            self.assertEqual(s.survivors(5), {5, 1, 4} if fresh else {5})
+
+    def test_stubs_refuse(self):
+        """mg refuses until a node that the stub leads to is named."""
+        fork = State(((2, M, 1), (2, M, 4), (0, "a", 2)), {})
+        for rule in "join", "refuse":
+            self.assertIsNone(merge_all(fork, [2, 3], rule))
+            # Naming 1 settles the fork, and 4 stays a node of its own.
+            s = fork.then(("a", merge_all(fork, [2, 1], rule)))
+            self.assertEqual(s.survivors(2), {2, 1})
+        s = fork.then(("a", merge_all(fork, [2, 1], True)))
+        self.assertEqual(s.survivors(4), {4, 1})
+        for keep in False, True:
+            for seed in range(3000):
+                s, groups = self.paths(seed, "refuse", keep)
+                self.assertEqual(self.counts["unsaid"], 0)
+                self.assertTrue(all(s.kept(n) for n in (1, 2, 3, 4, 5)))
+                self.assertTrue(all(together(s, g) for g in groups))
+
     def test_merging_a_stub(self):
-        """2 was merged into 1. A path, unlike an id, still reaches 2."""
-        edges = (0, "a", 1), (2, M, 1), (0, "b", 3)
-        for extra in ((), ((0, "c", 2),)):
+        """5 was merged into 1. A path, unlike an id, still reaches 5."""
+        edges = (0, "a", 1), (5, M, 1), (0, "b", 3)
+        for extra in ((), ((0, "c", 5),)):
             s = State(edges + extra, {1: "x"})
-            self.assertEqual(survivor(s, 2, 3), 2)
-            after = s.then(("a", merge(s, 3, 2)))
-            # 2 no longer leads to 1, where its data went.
-            self.assertEqual(after.survivors(2), {2})
-            self.assertEqual(after.survivors(3), {2, 3})
+            after = s.then(("a", merge(s, 5, 3)))
+            # 5 no longer leads to 1, where its data went.
+            self.assertEqual(after.survivors(5), {3, 5})
         s = State(((0, "a", 1), (2, M, 1), (3, M, 1)), {})
         after = s.then(("a", merge(s, 3, 2)))
         self.assertFalse(after.kept(2) or after.kept(3))
@@ -457,21 +500,36 @@ class Commands(unittest.TestCase):
         self.assertEqual(s.contents(1), {None, "new"})
         self.assertEqual(s.contents(2), {"old"})
 
-    def test_opposite_merges_keeping_data(self):
+    def test_keeping_different_data(self):
         edges, data = ((0, "a", 1), (0, "b", 2)), {1: "x", 2: "y"}
-        for rewrite in (False, True):
-            s = self.both(edges, lambda s: merge(s, 1, 2, True, rewrite),
-                          lambda s: merge(s, 2, 1, True, rewrite), data)
-            self.assertEqual((s.contents(1), s.contents(2)),
-                             ({None, "x"}, {None, "y"}) if rewrite else
-                             ({None}, {None}))
-        # What the rewrite costs: an edit of the survivor conflicts with
-        # the value that the merge only kept.
-        for rewrite in (False, True):
-            s = self.both(edges, lambda s: merge(s, 1, 2, True, rewrite),
-                          lambda s: write(s, 2, "new"), data)
-            self.assertEqual(s.contents(2),
-                             {"y", "new"} if rewrite else {"new"})
+        s = self.both(edges, lambda s: merge(s, 2, 1, 2),
+                      lambda s: merge(s, 2, 1, 1), data)
+        self.assertEqual(s.survivors(2), {1, 2})
+        self.assertEqual((s.contents(1), s.contents(2)),
+                         ({"x", "y"}, {None}))
+        # What it costs: an edit of the survivor conflicts with the value
+        # that the merge only kept.
+        s = self.both(edges, lambda s: merge(s, 2, 1, 1),
+                      lambda s: write(s, 1, "new"), data)
+        self.assertEqual(s.contents(1), {"x", "new"})
+
+    def test_data_that_a_merge_keeps(self):
+        """Every pair of merges with --keep, on graphs with one content
+        per node. The content that each kept still shows."""
+        nodes = 0, 1, 2, 3
+        s = State([(0, "a", n) for n in nodes[1:]], {1: "x", 2: "y", 3: "z"})
+        every = [(named, keep, merge_all(s, named, False, keep))
+                 for size in (2, 3)
+                 for named in itertools.combinations(nodes, size)
+                 for keep in named]
+        every = [m for m in every if m[2]]
+        for (n, k, p), (m, l, q) in itertools.product(every, every):
+            after = s.then(("a", p), ("b", q))
+            self.assertEqual(cycles(after), set())
+            for named, keep in (n, k), (m, l):
+                self.assertTrue(any(
+                    s.contents(keep) <= after.contents(x)
+                    for x in after.survivors(min(named))))
 
     def test_deletion_mark(self):
         # The second case has data that was deleted before.

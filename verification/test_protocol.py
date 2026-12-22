@@ -65,6 +65,17 @@ a control, a snapshot without its uncovered tombstones.
   compare when it takes a new id, a device renumbers at once from the
           first difference between its changes and the bucket on.
           "patient" includes this
+  clean   a device that lacks own operations that were lost deletes its
+          segments above the head of the old id before it renumbers
+  invalid what a device does with an own operation that it finds invalid
+          before it uploads it
+    send      it uploads it as it is, and rebuilds its own tables without
+              the effect. Every reader applies it as nothing
+    renumber  it drops it, and what follows goes to a new id
+    stop      it uploads nothing from there on
+  unread  whether a device uploads own operations that its program can't
+          read since a downgrade ("send"), or stops before them ("wait")
+  restores  who restores at the end after losses: "all", "first" or "none"
   drop    with "keep" and without "patient", a change that is renumbered
           behind a lost one also removes itself under the old id.
 
@@ -81,8 +92,8 @@ older state without a copy, and the marker still matches. "outage" is a
 power failure, which undoes the commits of one device since its last
 flush, or some of them. "prune" is for devices that forget old
 tombstones. "data" makes some removals add something too, as a new
-version of a node's data does. "wait" makes some changes wait on some
-devices, for the clock or an upgrade, until the end or an earlier moment.
+version of a node's data does. "invalid" makes programs write
+invalid operations. "wait" makes some changes wait on some devices, for the clock or an upgrade, until the end or an earlier moment.
 "export" is for exporting logs, and for restoring the bucket from an
 export on any device. "backup" is for copying the bucket's objects, and
 for copying them back over newer ones later. With "gone", some devices
@@ -94,8 +105,9 @@ Choices where the text is open: the own-remote check comes before a
 rebuild, a rebuild doesn't use rows it kept of other devices, and a
 retired device finishes its rebuild before it rejoins.
 
-Left out: blobs, timestamps, invalid operations, keys, the directory,
-paging, and sizes. test_merging.py merges graphs. Blocks are powers of 4.
+Left out: timestamps, keys, the directory, paging, and sizes.
+test_merging.py merges graphs, test_blobs.py adds blobs, and
+test_without_restores.py looks before anyone restores. Blocks are powers of 4.
 """
 
 import copy
@@ -107,13 +119,16 @@ BLOCK = 4
 OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
            "captured": False, "flush": "cut", "ends": False, "fence": False,
            "drop": False, "live": False, "compare": False,
-           "waiting": False,
+           "waiting": False, "restores": "all", "invalid": "send",
+           "unread": "send", "clean": False,
            "prune": "own",
            "pending": False, "patient": False, "watch": False, "partial": False,
            "faults": ()}
 # fact is None for a removal. Some readers can't apply an `ahead` one yet.
 # gone is for the test only: the fact that a removal was meant to remove.
-Op = namedtuple("Op", "fact kills ahead gone", defaults=(False, None))
+# A program with a bug wrote a `bad` one. It applies as nothing.
+Op = namedtuple("Op", "fact kills ahead gone bad",
+                defaults=(False, None, False))
 Status = namedtuple("Status", "head retired version")
 Snapshot = namedtuple("Snapshot", "vector facts dead")
 
@@ -189,6 +204,8 @@ class Device:
         self.gap = False  # It lacks own operations that were lost.
         self.copied = False  # The copy marker doesn't match.
         self.captured = None  # What a user saw before acting on it.
+        self.blob_repair = False  # It uploads blobs that the bucket lacks.
+        self.invalid = set()  # Own operations that it found invalid.
         self.before = None  # The state without an edit not yet durable.
         # States that a power failure can bring back, oldest first.
         self.journal = []
@@ -248,6 +265,8 @@ class Device:
         self.world.seen["splits"] += 1
 
     def rename(self, moved):
+        if self.behind and any(self.op[k].ahead for k in moved):
+            self.world.seen["rewrote what it can't read"] += 1
         fix = lambda ts: frozenset(moved.get(t, t) for t in ts)
         self.op = {moved.get(k, k): o._replace(kills=fix(o.kills))
                    if k in moved else o for k, o in self.op.items()}
@@ -308,12 +327,17 @@ class Device:
         if "wait" in self.world.options["faults"] and rng.random() < 0.2:
             op = op._replace(ahead=True)
         self.last += 1
-        self.op[self.id, self.last] = op
+        # The program that writes an invalid operation doesn't notice.
         self.apply(self.id, self.last, op)
+        if "invalid" in self.world.options["faults"] and rng.random() < 0.05:
+            op = op._replace(bad=True)
+        self.op[self.id, self.last] = op
 
     def apply(self, dev, seq, op):
         if seq != self.vv.get(dev, 0) + 1:
             raise Broken("applied out of order", dev, seq)
+        if op.bad:
+            op = Op(None, frozenset())
         for t in op.kills:
             self.dead.add(t)
             self.facts.pop(t, None)
@@ -390,9 +414,11 @@ class Device:
 
 
 class World:
+    bucket_kind = Bucket
+
     def __init__(self, rng, options):
         self.rng, self.options = rng, options
-        self.bucket, self.late, self.ids = Bucket(), [], 0
+        self.bucket, self.late, self.ids = self.bucket_kind(), [], 0
         self.facts, self.added, self.removed = 0, set(), set()
         self.calm, self.trace = False, []
         self.lost_retired = set()
@@ -401,6 +427,17 @@ class World:
     def new_id(self):
         self.ids += 1
         return self.ids
+
+    # What test_blobs.py adds to the engines
+    def before_segment(self, d, ops):
+        yield from ()
+
+    def before_counting(self, d, ops):
+        """Before a device counts operations as announced"""
+        yield from ()
+
+    def after_sync(self, d):
+        yield from ()
 
     def shared_ids(self):
         """Can two databases write one id, or one write a seq again?"""
@@ -414,8 +451,8 @@ class World:
     def request(self, write, *args):
         """One request. Writes can fail in every way a client can see."""
         r = self.rng.random()
-        if not self.calm and write in (self.bucket.put,
-                                       self.bucket.put_status):
+        if not self.calm and write.__name__ in ("put", "put_status",
+                                                "put_blob"):
             if r < 0.04:
                 raise Ambiguous
             if r < 0.08:
@@ -454,11 +491,53 @@ def cuts(seqs, rng, history=False):
         yield run
 
 
-def send(w, dev, log, seqs, history=False):
+def send(w, d, dev, log, seqs, history=False):
     for run in cuts(seqs, w.rng, history):
+        ops = tuple(log[dev, s] for s in run)
+        yield from w.before_segment(d, ops)
         yield
-        w.request(w.bucket.put,
-                  Seg(dev, run[0], tuple(log[dev, s] for s in run)))
+        w.request(w.bucket.put, Seg(dev, run[0], ops))
+
+
+def held_back(w, d, dev, seqs):
+    """The own operations that may go up. Under "stop", an invalid one
+    stops its device. Under "wait", so does one that the program can't
+    read since a downgrade."""
+    for i, s in enumerate(seqs):
+        op = d.op[dev, s]
+        if op.bad and (dev, s) not in d.invalid or \
+                op.ahead and d.behind and w.options["unread"] == "wait":
+            return seqs[:i]
+    return seqs
+
+
+def handle_invalid(w, d):
+    """Unknown and invalid operations: checks before uploading. "send"
+    uploads an invalid own operation as it is, since every reader applies
+    it as nothing, and rebuilds the tables of its writer. "renumber"
+    drops it and gives what follows to a new id. This comes before the
+    own-remote check, which may count what a copy has uploaded."""
+    if w.options["invalid"] == "stop":
+        return False
+    for (dev, s), op in sorted(d.op.items(), key=lambda i: i[0]):
+        if not op.bad or (dev, s) in d.invalid or not (
+                dev == d.id and s > d.uploaded or
+                s <= d.owed.get(dev, 0)):
+            continue
+        yield
+        w.seen["invalid"] += 1
+        if w.options["invalid"] == "send":
+            d.invalid.add((dev, s))
+        else:
+            if dev == d.id:
+                d.new_identity(d.uploaded)
+                if (dev, s) not in d.op:
+                    return True  # It was renumbered, and comes up again.
+            del d.op[dev, s]
+            d.split(dev, s)
+        d.rebuilding = True
+        return True
+    return False
 
 
 def leave(w, d, boundary):
@@ -466,6 +545,11 @@ def leave(w, d, boundary):
     what it holds with the bucket in the same transaction, and what
     follows the first difference goes to the new id at once."""
     segs, old = w.bucket.list(d.id), d.id
+    if d.gap and w.options["clean"]:
+        for seg in segs:
+            if seg.lo > boundary:
+                yield
+                w.request(w.bucket.delete, seg)
     yield
     differ = [s for seg in segs for s, op in seg.items()
               if d.op.get((old, s), op) != op]
@@ -545,9 +629,12 @@ def own_check(w, d):
     if d.rejoin:
         yield
         d.rejoin = d.gap = False
-    yield from send(w, d.id, d.op, lost, history=True)
+    yield from send(w, d, d.id, d.op, lost, history=True)
+    d.blob_repair |= bool(lost)
     while top + 1 in held:
         top += 1
+    yield from w.before_counting(d, [
+        d.op[d.id, s] for s in d.own(d.uploaded) if s <= top])
     if d.uploaded or status or top:
         if status is None or status.head < top or lost:
             yield
@@ -564,7 +651,7 @@ def own_check(w, d):
 
 def upload(w, d):
     """Upload"""
-    pending = d.own(d.uploaded)
+    pending = held_back(w, d, d.id, d.own(d.uploaded))
     if not pending:
         return
     d.flush()
@@ -572,7 +659,7 @@ def upload(w, d):
         yield
         d.seen = w.request(w.bucket.put_status, d.id, 0, False, None)
     end = pending[-1]
-    yield from send(w, d.id, d.op, pending)
+    yield from send(w, d, d.id, d.op, pending)
     yield
     d.seen = w.request(w.bucket.put_status, d.id, end, False, d.seen)
     yield
@@ -654,9 +741,10 @@ def rebuild(w, d):
         d.last = max(d.last, d.vv.get(d.id, 0))
         w.seen["loads"] += 1
         if not d.full:
-            for dev, s in list(d.op):
-                if s <= d.vv.get(dev, 0):
-                    del d.op[dev, s]
+            covered = sorted(k for k in d.op if k[1] <= d.vv.get(k[0], 0))
+            yield from w.before_counting(d, [d.op[k] for k in covered])
+            for k in covered:
+                d.op.pop(k, None)
     for dev, status in w.shuffled(d.table.items()):
         yield from fetch(w, d, dev, status)
     while d.vv.get(d.id, 0) < d.uploaded:
@@ -700,7 +788,8 @@ def build(w, d):
         if min(v, head):
             vector[dev] = min(v, head)
     ops = [(dev, s, d.op[dev, s])
-           for dev, v in vector.items() for s in range(1, v + 1)]
+           for dev, v in vector.items() for s in range(1, v + 1)
+           if not d.op[dev, s].bad]
     for _, _, op in ops:
         dead |= op.kills
     for dev, s, op in ops:
@@ -738,21 +827,25 @@ def publish(w, d):
         if differ:
             d.split(old, min(differ))
             continue
-        held = {s for seg in b.list(old) if seg.hi <= last
+        # A merged block may go on beyond `last`, up to the head.
+        through = max(last, status.head if status else 0)
+        held = {s for seg in b.list(old) if seg.hi <= through
                 for s, _ in seg.items()}
         d.flush()
-        yield from send(w, old, d.op, sorted(
+        yield from send(w, d, old, d.op, held_back(w, d, old, sorted(
             s for dev, s in d.op
-            if dev == old and s <= last and s not in held), True)
+            if dev == old and s <= last and s not in held)), True)
         yield
         there = [item for seg in b.list(old) for item in seg.items()]
         if any(d.op.get((old, s), op) != op for s, op in there if s <= last):
             continue  # Another copy uploaded meanwhile. It checks again.
         # Readers skip a segment that ends above the head.
-        held = {s for seg in b.list(old) if seg.hi <= last
+        held = {s for seg in b.list(old) if seg.hi <= through
                 for s, _ in seg.items()}
         if not all(s in held for s in range(1, last + 1)):
             continue  # A gap. It waits for a restore.
+        yield from w.before_counting(d, [
+            op for (dev, s), op in d.op.items() if dev == old and s <= last])
         if not status or status.head < last:
             known = d.table.get(old)
             yield
@@ -855,7 +948,7 @@ def restore(w, d):
         ends = w.options["ends"]
         held = {s for seg in segs for s, _ in seg.items()
                 if not ends or seg.hi <= own or s > own}
-        yield from send(w, dev, log,
+        yield from send(w, d, dev, log,
                         [s for s in seqs if s not in held], history=True)
         # What the last status it read had announced may count too.
         known = 0
@@ -923,6 +1016,8 @@ def engine(w, d):
                 yield from retire(w, d.retire_old)
                 yield
                 d.retire_old = None
+            if (yield from handle_invalid(w, d)):
+                checked = False
             if not checked:
                 if not (yield from own_check(w, d)):
                     yield from after_retirement(w, d)
@@ -938,11 +1033,13 @@ def engine(w, d):
                 yield
                 w.seen["restores from exports"] += bool(d.source)
                 d.restore, d.source = False, None
+                d.blob_repair = True
                 w.seen["restores"] += 1
             checked = yield from discover(w, d)
             if checked:
                 yield from publish(w, d)
                 yield from upload(w, d)
+                yield from w.after_sync(d)
         except (Refused, Ambiguous):
             checked = False
         yield "idle"
@@ -960,7 +1057,7 @@ def after_retirement(w, d):
             yield
             held = {s for seg in w.bucket.list(d.id) if seg.hi <= head
                     for s, _ in seg.items()}
-            yield from send(w, d.id, d.op, [
+            yield from send(w, d, d.id, d.op, [
                 s for s in d.own() if s <= head and s not in held], True)
             low = status.head if status else -1
             if low < head and (status or w.options["watch"]):
@@ -1007,13 +1104,15 @@ def shown(d):
 
 
 class Run:
+    world, device = World, Device
+
     def __init__(self, seed, faults=(), **options):
         self.rng = rng = random.Random(seed)
         options["faults"] = faults
-        self.w = w = World(rng, {**OPTIONS, **options})
+        self.w = w = self.world(rng, {**OPTIONS, **options})
         self.faults = faults
         # The first keeps the full log.
-        self.devices = [Device(w, i == 0 or rng.random() < 0.3)
+        self.devices = [self.device(w, i == 0 or rng.random() < 0.3)
                         for i in range(rng.randint(2, 4))]
         self.engines = {}
         self.jobs, self.exports, self.backups = [], [], []
@@ -1134,7 +1233,7 @@ class Run:
             b.status.update(statuses)
             self.w.trace.append(("copied back", statuses))
             self.w.seen["copies put back"] += 1
-            self.devices[0].restore = True
+            self.devices[0].restore = self.w.options["restores"] != "none"
 
     def outage(self, d):
         """The power fails, and the last commits are gone."""
@@ -1189,6 +1288,8 @@ class Run:
                 w.lost_retired.add(dev)
             del w.bucket.status[dev]
             w.trace.append(("lost status", dev))
+        if w.options["restores"] == "none":
+            return
         keeper.restore = True
         if w.options["partial"]:
             self.rng.choice(self.devices).restore = True
@@ -1199,9 +1300,11 @@ class Run:
         ops = {op for d in self.devices for op in d.op.values()} | {
             op for segs in self.w.bucket.segs.values()
             for seg in segs for op in seg.ops}
+        ops = {op for op in ops if not op.bad}
         return {op.fact for op in ops} - {op.gone for op in ops} - {None}
 
-    def finish(self):
+    def calm_down(self):
+        """All faults and commands end, and every device restarts."""
         w = self.w
         while w.late:
             w.land()
@@ -1217,22 +1320,32 @@ class Run:
             w.seen["gone"] += 1
         # A device repairs its own lost operations when it next starts.
         self.engines.clear()
-        self.devices.append(Device(w, True))
+        self.devices.append(self.device(w, True))
         for d in self.devices:
             d.behind = False
-        if "loss" in self.faults or "backup" in self.faults:
-            for d in self.devices:
-                d.restore = d.full or w.options["partial"]
-        for turn in range(12):
+        return kept
+
+    def settle(self, turns=12):
+        for turn in range(turns):
             for d in self.devices:
                 d.rejoin = d.retired
                 for _ in range(600):
                     if self.step(d) == "idle" and not d.retired:
                         break
+
+    def finish(self):
+        w = self.w
+        kept = self.calm_down()
+        if "loss" in self.faults or "backup" in self.faults:
+            for i, d in enumerate(self.devices):
+                d.restore = w.options["restores"] == "all" and (
+                    d.full or w.options["partial"]) or \
+                    w.options["restores"] == "first" and not i
+        self.settle()
         want = w.added - w.removed
         if {"gone", "disk"} & set(self.faults):
             return self.check_the_rest()
-        if "outage" in self.faults:
+        if {"outage", "invalid"} & set(self.faults):
             want = kept
         for i, d in enumerate(self.devices):
             if shown(d) != want:
@@ -1534,6 +1647,28 @@ class Protocol(unittest.TestCase):
             **rules, "known": True, "partial": False})
         # The rule for restores needs the one for ids.
         self.fails(6173, "extra", *ALL, rejoin="raise", known="all")
+
+    def test_invalid_operations(self):
+        """A program with a bug wrote an own operation."""
+        rules = dict(rejoin="keep", compare=True, flush="edits",
+                     known="all", partial=True, live=True)
+        faults = "invalid", "copy", "retire", "rebuild"
+        seen = self.holds(*faults, **rules)
+        self.assertGreater(seen["invalid"], 100)
+        self.fails(449, "extra", *faults, invalid="renumber", **rules)
+        failed, _ = survey(100, faults, invalid="stop", **rules)
+        self.assertGreater(len(failed), 20)
+
+    def test_operations_after_a_downgrade(self):
+        """Its own program can't read some of its pending operations."""
+        rules = dict(rejoin="keep", compare=True, flush="edits",
+                     known="all", partial=True, live=True)
+        faults = "wait", "copy", "retire", "rebuild"
+        for unread in "send", "wait":
+            seen = self.holds(*faults, unread=unread, **rules)
+            self.assertEqual(seen["rewrote what it can't read"], 0)
+        _, seen = survey(400, faults)
+        self.assertGreater(seen["rewrote what it can't read"], 10)
 
     def test_pruning(self):
         """Forgetting old tombstones changes nothing."""

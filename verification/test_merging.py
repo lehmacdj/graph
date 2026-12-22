@@ -120,7 +120,7 @@ def union(w, d):
     for dev in [d.id] + ids:
         yield
         held = {s for seg in b.list(dev) for s, _ in seg.items()}
-        yield from send(w, dev, d.op, sorted(
+        yield from send(w, d, dev, d.op, sorted(
             s for k, s in d.union if k == dev and s not in held), True)
     own = max((s for dev, s in d.union if dev == d.id), default=0)
     if own > d.uploaded:
