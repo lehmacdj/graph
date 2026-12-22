@@ -45,7 +45,7 @@ With `synchronous = NORMAL`, a committed transaction can roll back after a power
 
 ## Schema
 
-This is schema version 1 (`PRAGMA user_version = 1`). Local tables are not permanent, but both implementations use the same ones, because several programs open one database.
+This is schema version 2 (`PRAGMA user_version = 2`). Version 1 is the prototype's, which programs for this schema refuse. [AGENT CHOICE: schema-version-two] Local tables are not permanent, but both implementations use the same ones, because several programs open one database.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
@@ -242,7 +242,7 @@ Statuses do not publish whether a device keeps the full log, and neither `ge syn
 
 `meta.mode` says whether an engine syncs the graph (`synced`) or not (`local`). It belongs to the database, not to a command-line flag, so that every program agrees on it.
 
-Every write produces operations in both modes (see Writing and applying changes). In synced mode, the writer also posts the change notification, and clients may want blobs.
+Every write produces operations in both modes (see Writing and applying changes). The writer posts the change notification in both modes too, since another program may have the graph open. In synced mode, clients may also want blobs.
 
 **Switching a local graph to synced** sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and sets `sync_state.first_sync_pending = 1` (see Encryption). [AGENT CHOICE: first-sync-pending] It commits in one short transaction, and the upload is background work.
 

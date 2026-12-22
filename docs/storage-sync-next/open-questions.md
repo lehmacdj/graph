@@ -6,19 +6,7 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes.
 
-**Conversations.** One question is left. It is asked together with the first conversation of the next group.
-
-### segment-extra-elements
-
-- **New:** Building the vectors showed that the text doesn't say.
-- **Question:** Is a segment of format version 1 with more than its six elements invalid?
-- **The text assumes:** nothing
-- **Example:** A later `ge` appends a seventh element to its segments, but keeps version 1. An old iPhone either refuses the segment and shows a notice, or applies it and silently ignores what the element says.
-- **Recommendation:** Yes, invalid. A segment that needs more goes to a new format version, and an old program then says that it needs an upgrade.
-- **What it gives up:** Version 1 can't be extended this way later. Statuses and the directory can, since they allow later elements.
-- **Alternative:** Ignore later elements, as in a status. A later version can then add hints, but never anything that an old reader must not miss.
-- **Decisive premise:** Readers [ignore no field of an operation](unknown-and-invalid-operations.md#changing-the-format-later) but wait when they meet one they don't know. A status may [ignore later elements](devices-and-the-directory.md), and the [checks of a segment](object-storage.md#how-readers-check-a-segment) don't mention them.
-- **Details:** [Segments](object-storage.md#segments).
+No question is left in this group.
 
 ## Before real data syncs
 
@@ -26,7 +14,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
 
-1. **Twins, copies and typed text.** [mg-keep-on-twins](#mg-keep-on-twins), [twin-output-round-trip](#twin-output-round-trip), [split-structural-edges](#split-structural-edges), [regex-finds-member](#regex-finds-member), [mg-on-a-stub](#mg-on-a-stub), [mg-stub-edge-again](#mg-stub-edge-again), [vi-final-newline](#vi-final-newline).
+1. **Twins, copies and typed text.** [listed-label-id](#listed-label-id), [split-structural-edges](#split-structural-edges), [split-plain-label](#split-plain-label), [vi-final-newline](#vi-final-newline), [mg-on-a-stub](#mg-on-a-stub), [mg-stub-edge-again](#mg-stub-edge-again).
 2. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [moves-under-each-other](#moves-under-each-other), [survived-node-query](#survived-node-query), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
 3. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
 4. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
@@ -39,37 +27,39 @@ No format change, but devices could disagree, or data could be lost. Some of the
 11. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
 12. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
 
-### mg-keep-on-twins
+### listed-label-id
 
-- **Question:** Should `mg` refuse `--keep` when it merges duplicate labels (twins, plain labels with the same text)?
-- **The text assumes:** `--keep` is allowed, with the loss stated.
-- **Example:** The label `todo` exists twice, and neither is a system node. The Mac merges the two and keeps one with `--keep`, while the iPhone keeps the other. Each deletes what the other keeps, so both labels lose their text, and every edge that used them shows an id.
-- **Recommendation:** Yes. Without `--keep`, every device keeps the same one: a system node, or else the smallest id. So this can't happen. Which twin stays makes no other difference, since they have the same text.
-- **What it gives up:** You can't choose which of the two ids stays.
-- **Alternative:** Allow it. `mg --keep` then writes the kept text again, as for other nodes, and would also have to write the membership again. Both labels survive with a conflict to resolve. It is an extra rule for a choice without a use.
-- **Decisive premise:** [Writers already use the twin with the smallest id](labels-and-system-nodes.md#plain-labels), and `mg` keeps it by default.
-- **Details:** [Data in `mg`](commands-that-rearrange-facts.md#data-in-mg), [`mg` on labels](commands-that-rearrange-facts.md#mg-on-labels).
-
-### twin-output-round-trip
-
-- **Question:** Does `text@P` mean every plain label with that text, and only `*@P` the one label node `P`?
-- **The text assumes:** `text@P` selects only the twin `P`, and listings always print the first twin.
-- **Example:** The label `author` exists twice, as `P1` and `P2`, and a semantic label is indexed under `author` too. An edge labelled by `P2` is listed as `author@P1`. If you type that back, for example in `rm`, it doesn't find the edge.
-- **Recommendation:** Yes. Duplicate labels already count as one label in queries and listings, so the line that `ge` prints then finds what it shows. On a new edge, `text@P` uses the duplicate that `ge` always uses, the one with the smallest id.
-- **What it gives up:** `text@P` no longer names exactly one node when `P` is a plain label. `*@P` still does.
-- **Alternative:** Print the twin that labels each edge. `text@P` keeps one meaning for all labels, but if both twins link the same two nodes, the listing shows one line, and acting on it leaves the other edge.
-- **Decisive premise:** A listing shows twins as one label, and a [path that names one twin by its id acts only on that one](labels-and-system-nodes.md#plain-labels). The mismatch was confirmed against the text by two reviews, not in code, since labels as nodes aren't built yet.
+- **New:** The owner decided on 2026-12-23 that `text@P` names a single label. This asks what listings print.
+- **Question:** When a listing writes a plain label with its id, is it the id of the label that the edge really uses?
+- **The text assumes:** No. It prints the first twin for every edge.
+- **Example:** The label `author` exists twice, as `P1` and `P2`, and a semantic label is indexed under `author` too. A listing with an edge of each kind writes the ids, and shows an edge labelled by `P2` as `author@P1`. If you type that back, for example in `rm`, it doesn't find the edge.
+- **Recommendation:** Yes. If both twins link the same two nodes, the listing then shows two lines, one with each id. Every printed id is then true, and `rm` on a line removes the edge it shows.
+- **What it gives up:** Twins show as two labels in such a listing, until you merge them with `mg`. Without an id, they still show as one. Completion may offer `author@P2` too, and a new edge typed that way uses `P2`.
+- **Alternative:** Keep printing the first twin. The listing shows one label, but a line can name an edge that isn't there.
+- **Decisive premise:** `text@P` [selects only the node `P`](labels-and-system-nodes.md#typing-labels), and a listing [adds an id to a plain label](labels-and-system-nodes.md#typing-labels) when another label in it is indexed under the same text.
 - **Details:** [Output can be typed back](labels-and-system-nodes.md#typing-labels).
 
 ### split-structural-edges
 
-- **Question:** When `split` makes a new node, with or without a conflict, does it leave merge redirects and index entries on the original only, and refuse on a plain label?
-- **The text assumes:** It copies every edge. Nothing about these.
-- **Example:** A note that you once merged another note into has a conflict, and you split it. If the redirect is copied, the old note's id points to two nodes, and `ge` refuses to follow it. In the same way, copying the index entry of a semantic label `author` makes `ge` refuse `author` on a new edge as ambiguous.
-- **Recommendation:** Yes. The original keeps its id, so redirects to it and typed names for it stay right. A plain label is one text, so a conflict in it is resolved by choosing a text with `sd`. Every edge with that label then shows the chosen text, and those that meant the other one are moved with `rn`.
-- **What it gives up:** `split` no longer copies literally every edge. To index the second label, you add the entry by hand.
-- **Alternative:** Copy everything, as the text says. It is one rule without exceptions, and leaves you to repair the redirect or the name.
+- **Question:** Does `split` leave merge redirects (`merged-into` edges, in either direction) and label index entries on the original node only?
+- **The text assumes:** nothing. Its general rule copies every edge.
+- **Example:** You merged node 5 into node 2. Node 5 still exists, with one edge that says "merged into 2", so typing `@5` takes you to 2. Now you split 2, and a new node 9 gets copies of its edges. If that edge is copied too, node 5 says "merged into 2" and "merged into 9", and `ge` refuses to follow it.
+- **Recommendation:** Yes. The original keeps its id, so redirects to it stay right. In the same way, a semantic label that is found by typing `author` stays the only one found by it.
+- **What it gives up:** `split` no longer copies literally every edge. To make the new node findable by typing, you add the index entry by hand.
+- **Alternative:** Copy everything. It is one rule without exceptions, and leaves you to repair the redirect or the name.
 - **Decisive premise:** Two `merged-into` edges out of one node are [a fork, which readers refuse](commands-that-rearrange-facts.md#stubs), and a text indexed for two labels is [refused as ambiguous](labels-and-system-nodes.md#the-label-index).
+- **Details:** [`split`](commands-that-rearrange-facts.md#split).
+
+### split-plain-label
+
+- **New:** Split from [split-structural-edges](#split-structural-edges).
+- **Question:** Does `split` refuse a plain label?
+- **The text assumes:** nothing
+- **Example:** The Mac changes the text of the label `todo` to `to do` while the iPhone changes it to `tasks`. If you split it, one node keeps the first text and a new node gets the other. The new node isn't a plain label, and no edge uses it.
+- **Recommendation:** Yes, with or without a conflict. You first choose one text with `sd`, and every edge with the label shows it. Then you move the edges that should have the other text with `rn`. The refusal says so. Until the conflict is resolved, both texts find the same label, so `rn` alone changes nothing.
+- **What it gives up:** `split` can't undo a merge of twins. That changes nothing you see, since twins count as one label.
+- **Alternative:** Let `split` make the new node a plain label too. No edge would use it either, because nothing says which edges meant which text.
+- **Decisive premise:** `split` [doesn't copy the edges that the node labels](commands-that-rearrange-facts.md#split), and a node is a plain label only by [an edge labelled by itself](labels-and-system-nodes.md#plain-labels).
 - **Details:** [`split`](commands-that-rearrange-facts.md#split).
 
 ### mg-on-a-stub
@@ -79,7 +69,8 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** No. The merge removes the earlier redirect.
 - **Example:** Node 2 was merged into 1. Another device then added an edge to 2, so you can walk to it again, and you merge it with node 3. Node 2 then no longer leads to 1, where its earlier data and edges are, and nothing says so.
 - **Recommendation:** Yes, with the note `@2 was merged into @1`. All three become one node. You had already said that 2 and 1 are the same, and typing the id of 2 already means 1.
-- **What it gives up:** The merge changes a node that you didn't name. If more than one of the nodes has data, `mg` refuses as usual.
+- **What it gives up:** The merge changes a node that you didn't name. If more than one of the nodes has data, `mg` refuses as usual. With `--keep`, it would discard the data of that node too, with a warning.
+- **Not ready to ask:** It contradicts how [a fork is settled](commands-that-rearrange-facts.md#stubs). If node 2 was merged into both 1 and 4, `mg` on 2 and 1 is how you choose 1, and 4 stays a node of its own. With this rule, 4 would join too. A second agent confirmed that in the model. The recommendation must exempt a stub that already leads to one of the named nodes, or change that rule. The entry must also say what happens if the other node is a system node or a plain label.
 - **Alternatives:** Refuse, and ask you to finish the earlier merge first. That is stricter and can be relaxed later. Or remove only the redirects to nodes in this merge, which can leave 2 leading to two nodes.
 - **Decisive premise:** `mg` removes the [`merged-into` edges out of every merged node](commands-that-rearrange-facts.md#mg), apart from the one to the survivor.
 - **Checked:** In 20,000 [random runs of three devices](../storage-sync-verification.md#several-merges-one-after-another), the recommended rule never lost a redirect, a node or its data, also with forks. The rule in the text lost redirects in 5,163. In a cycle there is no smallest candidate, so `mg` refuses and asks for `--keep`, as it does now.
@@ -103,22 +94,10 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** Yes.
 - **Example:** You fix a typo in a label's text with vim. Vim always ends a file with a newline, so the text becomes `author` plus a newline, and typing `author` no longer finds the label.
 - **Recommendation:** Yes, for all data and not only for labels, since `ge` can't tell whether you or the editor added it.
-- **What it gives up:** New text written with `vi` ends without a newline. To end with one, leave an empty last line, since `vi` removes only one newline.
+- **What it gives up:** New text written with `vi` ends without a newline. To end with one, leave an empty last line, since `vi` removes only one newline. Data that already ended in a newline keeps it, so `vi` with vim doesn't repair a label that has one. The rule covers SQLite graphs only, since in node-file graphs the editor writes the data file itself.
 - **Alternatives:** Do it only for plain labels and name nodes, which leaves other data exactly as the editor saved it, but gives `vi` a rule about labels. Or keep the editor's bytes, so that the first edit of a label with vim breaks it.
 - **Decisive premise:** On SQLite graphs, `vi` writes the file as the editor left it today (`editingCopyOfData` in `cli/src/Graph/Command.hs`), and vim adds a newline to `foo` when it saves (run by an earlier review).
 - **Details:** [review question 10](../storage-sync-drafts/review-findings-questions.md#10-what-bytes-count-as-a-labels-text-when-it-is-edited-by-hand).
-
-### regex-finds-member
-
-- **New:** The owner asked on 2026-12-22 why `regex:"member"` finds every `.` edge. A yes changes the rule of 2026-10-30 that a regex tests all texts of every label.
-- **Question:** Should a regex see the member label as `.`, the way listings show it, instead of as `member`?
-- **The text assumes:** No. A regex tests all texts of a label, and the text of a system label is its name in the program's table, here `member`.
-- **Example:** On a tag node, `regex:"m"` finds the labels `movie` and `music`, and also every node that has the tag, because `member` contains an "m".
-- **Recommendation:** Yes. A regex then finds what you see. `regex:".*"` still finds the member edges, and a key that you add for the label by hand counts too.
-- **What it gives up:** One system label is tested by its spelling and not by its name.
-- **Alternatives:** Keep the general rule and accept the surprise. Or let regexes skip the label, so that `regex:".*"` misses member edges.
-- **Decisive premise:** [The texts of a label](labels-and-system-nodes.md#typing-labels) include the canonical name of a system label, and a regex may match any part of a text (`cli/docs/path-language.md`).
-- **Details:** [System labels](labels-and-system-nodes.md#system-labels).
 
 ### remote-rebuild-below-applied
 

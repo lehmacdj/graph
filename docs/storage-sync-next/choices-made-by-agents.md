@@ -378,3 +378,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** One rule covers every such step. They are rare, so a few milliseconds each don't matter. The gap was found by reading the text, and no model covers it.
 - **To change it later:** Change when the programs flush. Nothing stored changes.
 - **Details:** [Durability](local-database.md#durability), [`merge-configuration-crash`](#merge-configuration-crash)
+
+## schema-version-two
+
+- **Chosen:** The database schema of this specification has `user_version` 2. The prototype's databases keep 1.
+- **Instead of:** Using 1 for both and telling them apart by a table that only one has. Builds of the prototype programs from before 2026-12-23 check only the number. They would open a new database as their own, and could write operations in the old format into it.
+- **Why:** Both databases have the same file name and some of the same tables. Every build of the prototype already refuses a newer version.
+- **To change it later:** Raise the number and migrate the local database. Nothing in the bucket depends on it.
+- **Details:** [Schema](local-database.md#schema)

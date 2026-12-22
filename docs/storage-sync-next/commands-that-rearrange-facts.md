@@ -71,7 +71,7 @@ A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-in
 
 - **With `--keep`,** the survivor keeps its data. If it has any, `mg` writes a set-data with the same content that replaces its current version. Otherwise two concurrent merges in opposite directions would lose the data of both nodes, since each deletes what the other keeps. With the rewrite, each node shows a conflict between its value and a deletion. The cost is that a concurrent edit of the survivor conflicts with the old value. If the survivor has no data, nothing is written to it. The other nodes' data is then lost even if another device concurrently merges the other way without `--keep`, just as when no other device is involved. The data of the other nodes is discarded, with a warning that names them.
 - **Without `--keep`,** at most one of the nodes may have data. Empty data counts as none here. If the survivor is not that node, `mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it. It replaces the survivor's current versions, such as an old deletion. It reads no blob. If several nodes have data, `mg` changes nothing, names them, and suggests a `--keep`.
-- **Twins** have the same data, so merging them needs no `--keep`. Without `--keep`, nothing is written to the survivor's data. Nor is it with `--keep`, so if two devices merge twins in opposite directions with it, both twins lose their text and their membership edge. [OPEN: mg-keep-on-twins]
+- **Twins** have the same data, so merging them needs no `--keep`, and `mg` refuses it. Every device then keeps the same twin. If two devices could keep different ones, each would delete what the other keeps, and both twins would lose their text and their membership edge. Nothing is written to the survivor's data.
 - For each merged-away node with data, it writes a deletion that replaces its current versions.
 - If the data of any of the nodes is in conflict, `mg` fails with `data-conflict`, with or without `--keep`. The user first resolves the conflict.
 - Edges that give a file its types and extensions move like any other edge. With `--keep`, the warning also says that the types of the discarded data stay on the survivor. [AGENT CHOICE: mg-discarded-types]
@@ -150,7 +150,9 @@ A deletion is never given a node, and the current node does not keep it by defau
 
 On a node whose data is not in conflict, `split` creates one new node with a random id, the same data if there is any, and copies of every edge into and out of the node. A version argument is allowed only if it names the node's value. The user then removes the edges from each node that belong to the other. This is how to undo a merge by hand. It does not bring back the merged node's id, which belongs to the stub. [AGENT CHOICE: split-without-conflict]
 
-`split` copies every edge. For some edges that have a special meaning, it is not specified what the copies should be. A copied `merged-into` edge makes a fork of each stub that points to the node. A copied membership edge of a plain label does not make the new node a plain label. A copied index entry makes constructions with its key ambiguous. [OPEN: split-structural-edges]
+`split` copies every edge. For `merged-into` edges and index entries, it is not decided whether the copies should be left out. A copied `merged-into` edge gives each stub that points to the node a second redirect, a fork. A copied index entry makes constructions with its key ambiguous. [OPEN: split-structural-edges]
+
+What `split` does on a plain label is not specified. A copied membership edge does not make the new node a plain label, and the edges that use the label stay with the original. [OPEN: split-plain-label]
 
 ```
 $ ge -e 'cd notes; split'

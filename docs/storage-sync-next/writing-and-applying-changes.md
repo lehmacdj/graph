@@ -16,7 +16,7 @@ In both modes, one write transaction does all of the following:
 
 A transaction that changes nothing writes no operation. A change whose operation would be larger than 512 MiB is refused (see Operations: Limits).
 
-After a commit in synced mode, the writer posts the Darwin notification `io.github.lehmacdj.graph.changed`, so that the engine learns of the change without polling. The engine also scans when it starts.
+After a commit, in both modes, the writer posts the Darwin notification `io.github.lehmacdj.graph.changed`, so that the engine and other programs that have the graph open learn of the change without polling. The engine also scans when it starts.
 
 **Before uploading**, the engine also decodes and validates every own operation, including those that `ge` wrote. A change that fails was written by a buggy program. The engine doesn't upload it, records the error and uploads nothing more until it is fixed. No other device has synced it. How it is repaired is not specified. [OPEN: invalid-own-operation-repair]
 

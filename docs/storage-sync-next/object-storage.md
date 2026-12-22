@@ -106,9 +106,8 @@ Before applying anything from a segment, a reader opens the envelope (see Encryp
 - its graph id is the remote's;
 - its device and seq range match the name;
 - it holds exactly the operations from seq start to seq end of that device, in order, each with that device and seq (read from the operation's keys 1 and 2, see Operations);
+- it has exactly six elements **(permanent)**. A segment that needs more takes a new format version, so an older program reports that it needs an upgrade instead of skipping something;
 - every integer of its framing (format version, seq start and seq end) is below 2^63, and the plaintext is within the size limit above. The operations are byte strings to this check; Operations says what makes one invalid.
-
-Whether a segment of format version 1 with more elements than these six passes is not settled. [OPEN: segment-extra-elements]
 
 The outcomes are:
 
