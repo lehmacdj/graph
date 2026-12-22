@@ -210,6 +210,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **Question:** Can clients write while a restore runs, or does the restore hold writes until its upload ends?
 - **The text assumes:** Clients may go on writing, and an interrupted upload resumes from `history_upload`.
+- **Checked:** Devices edit while restores run in all the [runs of whole engines](../storage-sync-verification.md#whole-engines-against-one-bucket) that lose objects. No failure there comes from an edit made during a restore.
 - **Details:** [operation log question 3](../storage-sync-drafts/oplog-v2.md#3-what-a-restore-needs-and-how-it-runs), part B
 
 ### recovery-pause-flag
@@ -280,6 +281,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2, with merge-leaves-old-remote
 - **Question:** What does `join --merge` do if the source's own device id is already retired in its old remote? The merge writes a live status under that id in the target, but a device that has read its own status as retired never does that. The merge could refuse until the device rejoins, or take a new identity first.
 - **The text assumes:** nothing
+- **Checked:** Both keeping the id and taking a new one first pass 24,000 [runs that merge graphs](../storage-sync-verification.md#merging-graphs-with-whole-engines). Agreement doesn't depend on this choice there, so it can be decided by which is simpler and whether the rule about a retired id holds for each remote or for all of them.
 - **Details:** [operation log, merging graphs](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration), [decision log, Devices and discovery](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
 ### snapshot-deferred-history
@@ -443,6 +445,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2
 - **Question:** If a graph moves or merges into another remote, what happens to the state recorded for the old one? This includes `status_etag` and the heads and ETags in `device`. A head kept from the old remote may be above the new remote's, so the device could apply operations that aren't announced there. But a restore or union still needs the names and retirements in `device`.
 - **The text assumes:** Only that a merge resets `uploaded_seq` and `uploaded_key`. Otherwise nothing.
+- **Checked:** Both keeping and clearing the rows pass the [runs that merge graphs](../storage-sync-verification.md#merging-graphs-with-whole-engines), which lose no objects.
 - **Details:** [operation log, moving a graph](../storage-sync-drafts/oplog-v2.md#110-restoring-a-remote-replaces-re-seeding-a-lost-remote-the-join-of-a-re-seeded-remote-and-its-five-steps) and [merging](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration) and [devices, local database](../storage-sync-drafts/devices.md#7-local-database-amendments-to-schema)
 
 ### lost-operations-trigger
@@ -549,6 +552,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2
 - **Question:** `vi` and the app list the versions they read before the user acted. If the database takes a new identity meanwhile, those tags may name renumbered operations, and the write kills nothing it meant to, or kills another copy's unrelated fact. Should a write that captured tags before its transaction check that the device id hasn't changed, and refuse (keeping the edited text) or translate them?
 - **The text assumes:** nothing about it.
+- **Checked:** In [runs of whole engines](../storage-sync-verification.md#tags-that-a-user-read-earlier) where removals name tags read earlier, 125 of 24,000 with retired and rejoined devices bring a removed edit back. None do if [pending changes keep their id](#pending-changes-keep-their-id), since tags then almost never change. The check would still be needed for the two exceptions to that rule.
 - **Details:** Astra review, round 1, finding 14. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### blob-collection-fence

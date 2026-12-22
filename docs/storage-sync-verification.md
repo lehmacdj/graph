@@ -737,6 +737,10 @@ Two exceptions still renumber. A device that lacks own changes that the bucket l
 
 The last row is the weak point. An original can lose its last edit in a power failure after it was copied, and then write another edit under the same seq. Both copies can upload before either sees the other. This is [two segments for one seq](storage-sync-next/open-questions.md#two-segments-one-seq), which copies of local graphs can meet too. The runs roll back an edit in more than half of all copies, which is far more often than a real power failure would.
 
+### Tags that a user read earlier
+
+A user can look at an edge, and remove it only after the database has taken a new id. The removal then [names the tags as they were](storage-sync-next/open-questions.md#captured-tags-after-new-identity). With retirement, rebuilds and the split at the old id's head, which otherwise never fail, 125 of 24,000 runs then show an edit that was removed. If pending changes keep their id, none do, with retirement or with copies. If the bucket also loses objects, 4 of 24,000 still fail, because a device that lost its own changes renumbers in either case.
+
 ### Merging graphs with whole engines
 
 [test_merging.py](../verification/test_merging.py) uses the same engines on two buckets. The source graph is local or synced with its own bucket. One of its devices [merges its log](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) into the target and goes on as a device of the target, while the devices of both graphs keep working. At the end the target must show what the source's device knew, together with everything done in the target.
@@ -751,6 +755,8 @@ The last row is the weak point. An original can lose its last edit in a power fa
 Of 312 failures looked at more closely, 74 had a device that took a new id during its merge. That is [renumbering-announced-operations](storage-sync-next/open-questions.md#renumbering-announced-operations) or one of the ordinary cases of [renumbering after a copy](storage-sync-next/open-questions.md#marker-renumbers-announced). The runs don't tell them apart.
 
 Keeping the rows about the old remote's statuses did no harm in 12,000 runs ([remote-change-bookkeeping](storage-sync-next/open-questions.md#remote-change-bookkeeping)). Nothing was lost in those runs, and a stale head matters mostly when a restore uses it.
+
+A device whose id was [retired in the source](storage-sync-next/open-questions.md#merge-retired-source) can keep that id in the target or take a new one first. Both passed 24,000 runs, 6,416 of which merged such a device.
 
 Each source merges once. A device isn't retired before its merge has finished, which [other models](#concurrent-merges-and-foreign-status-creation) cover. Neither bucket loses anything.
 
