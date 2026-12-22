@@ -184,16 +184,9 @@ public actor GraphStore {
             try db.execute("PRAGMA journal_mode = WAL")
         }
         try GraphStore.checkVersion(db)
-        guard try !GraphStore.isNewDesign(db) else { throw GraphStoreError.newDesign }
         let tables = GraphTables(db: db)
         identity = Mutex(Identity(graph: try tables.graphID(), device: try tables.deviceID()))
         lastDataVersion = try db.row("PRAGMA data_version")?.int(0) ?? 0
-    }
-
-    /// Whether the database is one of docs/storage-sync-next, whose schema has
-    /// the same version number as the prototype's.
-    package static func isNewDesign(_ db: SQLiteConnection) throws -> Bool {
-        try db.row("SELECT 1 FROM sqlite_master WHERE name = 'op_chunk'") != nil
     }
 
     private static func checkVersion(_ db: SQLiteConnection) throws {

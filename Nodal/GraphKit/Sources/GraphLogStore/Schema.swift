@@ -1,7 +1,7 @@
-/// Schema version 1 of docs/storage-sync-next/local-database.md, without its
+/// Schema version 2 of docs/storage-sync-next/local-database.md, without its
 /// comments (a test compares the two).
 enum LogSchema {
-    static let version: Int64 = 1
+    static let version: Int64 = 2
 
     static let v1 = """
         CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;

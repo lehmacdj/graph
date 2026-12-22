@@ -44,11 +44,10 @@ import Testing
         #expect(try await again.graphID() == testGraph)
     }
 
-    /// The prototype's databases have the same schema version. Neither
-    /// program takes the other's for its own.
+    /// Neither program takes the other's databases for its own.
     @Test func prototypeDatabases() async throws {
         let new = try scratch.store("new")
-        await #expect(throws: GraphStoreError.newDesign) {
+        await #expect(throws: GraphStoreError.newerSchema(found: 2, supported: 1)) {
             _ = try await GraphStore.open(at: new.directory)
         }
         let old = scratch.root.appending(path: "old")
@@ -64,11 +63,11 @@ import Testing
         await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) {
             try await store.write { try $0.addNode(node(1)) }
         }
-        try await other.run("PRAGMA user_version = 2")
-        await #expect(throws: GraphStoreError.newerSchema(found: 2, supported: 1)) {
+        try await other.run("PRAGMA user_version = 3")
+        await #expect(throws: GraphStoreError.newerSchema(found: 3, supported: 2)) {
             try await store.write { try $0.addNode(node(1)) }
         }
-        #expect(throws: GraphStoreError.newerSchema(found: 2, supported: 1)) {
+        #expect(throws: GraphStoreError.newerSchema(found: 3, supported: 2)) {
             try LogStore(at: store.directory)
         }
     }

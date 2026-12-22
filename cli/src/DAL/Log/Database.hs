@@ -37,6 +37,7 @@ import DAL.SQLite.Database hiding
   ( Action (..),
     connection,
     lock,
+    schemaVersion,
   )
 import DAL.SQLite.Operation (nextHlc)
 import Data.ByteString.Lazy qualified as L
@@ -74,7 +75,12 @@ data LogGraph = LogGraph
     isKnownNotToBeACopy :: IORef Bool
   }
 
--- | Version 1 of the schema, as docs/storage-sync-next/local-database.md has
+-- | The version of the schema ('schema'), @PRAGMA user_version@. The
+-- prototype's is 1.
+schemaVersion :: Int64
+schemaVersion = 2
+
+-- | Version 2 of the schema, as docs/storage-sync-next/local-database.md has
 -- it, without its comments (a test compares the two)
 schema :: Text
 schema =
@@ -200,13 +206,13 @@ openLogGraph onLongWait directory = do
       "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;"
         <> " PRAGMA synchronous = NORMAL; PRAGMA checkpoint_fullfsync = 1;"
         <> " PRAGMA journal_size_limit = 67108864"
-    checkVersion database
-    -- its schema has the same version number
-    unlessM (isNewDesign database) . throwIO . OtherError $
+    version <- query database "PRAGMA user_version" []
+    when (version == [[SQLInteger 1]]) . throwIO . OtherError $
       "the graph at "
         <> pack directory
         <> " was made by the prototype of synced graphs, whose format is no"
         <> " longer used (prototype-database)"
+    checkVersion schemaVersion database
     lock <- newMVar ()
     isKnownNotToBeACopy <- newIORef False
     pure LogGraph {rowSize = itemCap, ..}
@@ -300,7 +306,7 @@ writing g action = mask \restore -> do
   let rollBack =
         executeScript conn "ROLLBACK" `catch` \(_ :: SQLError) -> pure ()
   flip onException rollBack do
-    result <- restore (checkWritable conn >> action)
+    result <- restore (checkWritable schemaVersion conn >> action)
     executeScript conn "COMMIT"
     pure result
   where

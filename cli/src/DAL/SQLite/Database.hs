@@ -33,7 +33,6 @@ module DAL.SQLite.Database
     ownDevice,
     advanceOwnVersion,
     checkVersion,
-    isNewDesign,
     blobWantSchema,
 
     -- * The database's state
@@ -284,12 +283,7 @@ openSQLiteGraph dry dir = do
       `catch` (throwIO . databaseFailure)
   flip onException (Direct.close conn) . handle (throwIO . databaseFailure) $ do
     executeScript conn "PRAGMA busy_timeout = 5000"
-    checkVersion conn
-    whenM (isNewDesign conn) . throwIO . OtherError $
-      "the graph at "
-        <> pack dir
-        <> " uses the new storage format, which this ge can't open yet"
-        <> " (new-storage-format)"
+    checkVersion schemaVersion conn
     configureConnection conn
     _ <- graphMode conn
     _ <- ownDevice conn
@@ -299,26 +293,20 @@ openSQLiteGraph dry dir = do
       <*> newIORef False
       <*> newIORef mempty
 
--- | Whether the database is one of docs/storage-sync-next
--- ("DAL.Log.Database"), whose schema has the same version number as the
--- prototype's
-isNewDesign :: Connection -> IO Bool
-isNewDesign conn =
-  not . null <$> query conn "SELECT 1 FROM sqlite_master WHERE name = 'op_chunk'" []
-
--- | Refuse a database whose schema is newer than this program knows
-checkVersion :: Connection -> IO ()
-checkVersion conn =
+-- | Refuse a database whose schema is newer than the version given, which is
+-- the one that this program knows
+checkVersion :: Int64 -> Connection -> IO ()
+checkVersion known conn =
   query conn "PRAGMA user_version" [] >>= \case
     [[SQLInteger v]]
-      | v == schemaVersion -> pure ()
-      | v > schemaVersion ->
+      | v == known -> pure ()
+      | v > known ->
           throwIO . OtherError $
             "the graph's database has version "
               <> tshow v
               <> " of the schema, which is newer than this ge knows"
               <> " (version "
-              <> tshow schemaVersion
+              <> tshow known
               <> "); use a newer ge (newer-database)"
     _ -> throwIO (invalidDatabase "it has no schema of a graph")
 
@@ -355,9 +343,9 @@ checkNoMaintenance conn =
 -- database first"): that the schema is not newer, that the mode is one this
 -- program knows, and that the sync engine doesn't maintain the database,
 -- since another process may have changed any of them since it was opened
-checkWritable :: Connection -> IO ()
-checkWritable conn = do
-  checkVersion conn
+checkWritable :: Int64 -> Connection -> IO ()
+checkWritable known conn = do
+  checkVersion known conn
   _ <- graphMode conn
   checkNoMaintenance conn
 
@@ -588,7 +576,7 @@ withTransaction g access committing action = do
       liftIO $ traverse_ (say . describeAction) described
       pure result
     checkIdentity tx = when (access == Writing) do
-      checkWritable conn
+      checkWritable schemaVersion conn
       ensureOwnIdentity tx
     -- what a dry run would have changed
     finish tx = do
@@ -926,7 +914,7 @@ withEngineRequest g request = do
           void (executeScript conn "ROLLBACK")
             `catch` \(_ :: SQLError) -> pure ()
     result <-
-      restore (checkWritable conn >> request conn)
+      restore (checkWritable schemaVersion conn >> request conn)
         `onException` rollBack
     executeScript conn "COMMIT" `onException` rollBack
     pure result
@@ -941,7 +929,7 @@ withEngineRequest g request = do
 -- (reading, hashing and storing the files that @:import@ imports, fetching
 -- a URL). It waits for no writer.
 checkCanWrite :: SQLiteGraph -> IO ()
-checkCanWrite g = withTransaction g Reading id \_ -> checkWritable g.connection
+checkCanWrite g = withTransaction g Reading id \_ -> checkWritable schemaVersion g.connection
 
 -- | What a failure of SQLite is to the user: what it means, with SQLite's
 -- own code and message.

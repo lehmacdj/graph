@@ -184,7 +184,7 @@ spec_logStore = do
   it "doesn't take the prototype's databases for its own, nor the reverse" $
     inGraph \g -> do
       openSQLiteGraph False g.directory
-        `shouldThrow` \(e :: SomeException) -> "new-storage-format" `isInfixOf` show e
+        `shouldThrow` \(e :: SomeException) -> "newer-database" `isInfixOf` show e
       let dir = g.directory </> "prototype"
       createSQLiteGraph dir
       openLogGraph (pure ()) dir

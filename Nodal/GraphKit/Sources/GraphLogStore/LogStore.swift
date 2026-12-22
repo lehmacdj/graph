@@ -129,13 +129,12 @@ public actor LogStore {
             PRAGMA checkpoint_fullfsync = 1; PRAGMA journal_size_limit = 67108864;
             """)
         if readOnly { try db.execute("PRAGMA query_only = 1") }
-        try Self.checkVersion(db)
-        // The prototype's schema has the same version number.
-        guard try GraphStore.isNewDesign(db) else { throw LogStoreError.prototypeDatabase }
-    }
+        try Self.checkVersion(db)    }
 
     private static func checkVersion(_ db: SQLiteConnection) throws {
         let version = try db.row("PRAGMA user_version")?.int(0) ?? 0
+        // The prototype's.
+        guard version != 1 else { throw LogStoreError.prototypeDatabase }
         guard version <= LogSchema.version else {
             throw GraphStoreError.newerSchema(found: version, supported: LogSchema.version)
         }

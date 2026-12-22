@@ -11,8 +11,6 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     /// The database's `user_version` is newer than this binary knows.
     case newerSchema(found: Int64, supported: Int64)
     case unexpectedSchema(found: Int64)
-    /// A database of docs/storage-sync-next, which `LogStore` opens.
-    case newDesign
     case missingMetadata(key: String)
     /// A synced-mode operation was requested on a local graph.
     case notSynced
@@ -60,9 +58,6 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
                 + "version understands (\(supported)); update the program"
         case .unexpectedSchema(let found):
             return "The database has an unexpected schema version (\(found))"
-        case .newDesign:
-            return "This graph uses the new storage format, which this program can't open yet "
-                + "(new-storage-format)"
         case .missingMetadata(let key):
             return "The database is missing its \(key) setting"
         case .notSynced:
