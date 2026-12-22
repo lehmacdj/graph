@@ -204,6 +204,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **What it gives up:** It trusts a head that it read earlier, for operations that it hasn't seen. It can also duplicate edits after a second fault. Suppose the iPhone never learned that its 8 changes were announced, someone else restored its status with head 1, and it then rejoined and sent changes 2 to 8 under a new id. If the status is lost again, the Mac announces the old copies too.
 - **Alternative:** Keep the rule, and have the restore report that the head is below the one it had read. A device or export that holds the operations can raise it later. This never duplicates anything, but needs you to act.
 - **Decisive premise:** The `device` table keeps the last head read from each status ([discovery, step 2](discovery-and-upload.md#discovery)). It may be replaced by a lower one later. The rule against counting the bucket is for operations that may never have been announced, or [that a rejoined device has renumbered](rebuilding-and-recovery.md#restoring-a-remote). A second agent confirmed both and found the duplicate described above.
+- **Checked:** If every device [repairs the ids it gave up](#repair-given-up-ids) and comes back, no run needed this rule. It then matters only for devices that never come back. It works slightly better if the restorer uses the highest head that it ever read, not just the last one.
 - **Details:** [whole engines against one bucket](../storage-sync-verification.md#whole-engines-against-one-bucket).
 
 ### writes-during-restore
@@ -570,19 +571,19 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Recommendation:** Yes. New edits go out under the new id at once. The old pending ones stay on the device, and other devices see them after a restore from any device or export that has change 1. The device shows a notice meanwhile. If nothing has change 1 any more, you can tell the device to send them under the new id after all.
 - **What it gives up:** Edits made before the loss was noticed reach other devices only after you act. It also needs that extra command.
 - **Alternative:** Renumber at once, as the text says. Nothing waits. A removed edit can come back, but only if a loss, a copied database and a removal meet. Changing this later needs no format change.
-- **Decisive premise:** In 76,000 [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), renumbering here failed 67 times, and waiting never. No second agent has checked this wording. The runs always end with a restore that fills the gap, so they don't cover changes that nobody has any more.
+- **Decisive premise:** In 76,388 [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), renumbering here failed 61 times. Waiting never failed, in four times as many. No second agent has checked this wording. The runs always end with a restore that fills the gap, so they don't cover changes that nobody has any more.
 - **Details:** [When the remote lacks own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations).
 
 ### repair-given-up-ids
 
 - **New:** Suggest 2. Needs only a yes.
-- **Question:** After a device takes a new id, does it go on repairing the status of its old one?
+- **Question:** After a device was retired or took a new id, does it go on repairing the status of its old one?
 - **The text assumes:** No. The [own-remote check](copies-and-device-identity.md#the-own-remote-check) covers the current id only. A device that was retired and hasn't rejoined raises its head once.
 - **Example:** The iPhone rejoined under a new id, after it had sent changes 1 to 6 under the old one. The bucket then loses the old status. A Mac that had seen only change 1 restores it with head 1. Changes 2 to 6 are still in the bucket, but new devices never see them. The iPhone still knows that it had announced them.
-- **Recommendation:** Yes. The device remembers the last change it announced under each id that it gave up. If it later finds that id's head lower or its status missing, it raises or recreates it as far as the bucket holds the changes without a gap.
+- **Recommendation:** Yes. The device remembers the last change it announced under each id that it gave up. If it later finds that id's head lower or its status missing, it raises or recreates it as far as the bucket holds the changes without a gap. A device that is still retired does the same, and never writes a live status for its own id.
 - **What it gives up:** One remembered number for each old id. It is one more case in which a device writes another id's status without being asked.
 - **Alternative:** Leave it to a restore from a device that has the changes.
-- **Decisive premise:** Announced changes are safe to announce again only if they were never renumbered, so this needs [pending-changes-keep-their-id](#pending-changes-keep-their-id). In 76,000 [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), 9 fail without it and none with it. No second agent has checked this wording.
+- **Decisive premise:** Announced changes are safe to announce again only if they were never renumbered, so this needs [pending-changes-keep-their-id](#pending-changes-keep-their-id). In 76,161 [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), 185 fail without it. None fail with it, in four times as many. Putting back an [old copy of the bucket](../storage-sync-verification.md#old-copies-of-the-bucket) is the most common cause. No second agent has checked this wording.
 - **Details:** [A retired device](retiring-pausing-and-rejoining.md#a-retired-device).
 
 ### captured-tags-after-new-identity
