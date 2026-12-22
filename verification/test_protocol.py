@@ -54,6 +54,10 @@ a control, a snapshot without its uncovered tombstones.
           With "all" it counts whatever the bucket holds without a gap,
           also of ids that the restorer doesn't know
   partial a device without a complete log can restore too
+  prune   which tombstones a device forgets once the add can't come again
+    own       all but those of its own pending operations, as the text says
+    kept      it also keeps those of pending operations under earlier ids
+    all       a control. None is a control that forgets nothing
   live    a restore publishes an id that it doesn't know as live, and
           not as retired
   drop    with "keep" and without "patient", a change that is renumbered
@@ -70,11 +74,10 @@ copy marker always catches, except with "unnoticed", where it never does.
 "power" makes the original of such a copy lose an edit that the copy
 holds. "disk" is for restoring a whole disk from a backup, which takes a
 device back to an older state without a copy, and the marker still
-matches. "outage" is a power failure, which
-undoes the commits of one device since its last flush, or some of them.
-"data" makes
-some removals add something too, as a new version of a node's data does.
-"wait" makes some changes wait on some devices, for the clock or an
+matches. "outage" is a power failure, which undoes the commits of one
+device since its last flush, or some of them. "prune" is for devices that
+forget old tombstones. "data" makes some removals add something too, as a
+new version of a node's data does. "wait" makes some changes wait on some devices, for the clock or an
 upgrade, until the end or an earlier moment. "export" is for exporting
 logs, and for restoring the bucket from an export on any device.
 "backup" is for copying the bucket's objects, and for copying them back
@@ -99,6 +102,7 @@ BLOCK = 4
 OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
            "captured": False, "flush": "cut", "ends": False, "fence": False,
            "drop": False, "live": False,
+           "prune": "own",
            "pending": False, "patient": False, "watch": False, "partial": False,
            "faults": ()}
 # fact is None for a removal. Some readers can't apply an `ahead` one yet.
@@ -243,6 +247,21 @@ class Device:
                    if k in moved else o for k, o in self.op.items()}
         self.facts = {moved.get(t, t): f for t, f in self.facts.items()}
         self.dead = set(fix(self.dead))
+
+    def prune(self):
+        """Forgets the tombstones of changes that can't be applied again.
+        It keeps those that a new id may still renumber."""
+        def pending(dev, s):
+            if self.world.options["prune"] == "all":
+                return False
+            if self.world.options["prune"] == "own":
+                return dev == self.id and s > self.uploaded
+            return dev == self.id and s > self.uploaded or \
+                s <= self.owed.get(dev, 0) and (dev, s) in self.op
+        before = len(self.dead)
+        self.dead = {(dev, s) for dev, s in self.dead
+                     if s > self.vv.get(dev, 0) or pending(dev, s)}
+        self.world.seen["pruned"] += before - len(self.dead)
 
     def complete(self):
         return self.full and not self.rebuilding and all(
@@ -1007,6 +1026,9 @@ class Run:
             self.outage(d)
         elif "disk" in self.faults and rng.random() < 0.006:
             self.whole_disk(d)
+        elif "prune" in self.faults and rng.random() < 0.03:
+            if not d.rebuilding and self.w.options["prune"]:
+                d.prune()
         elif "export" in self.faults and rng.random() < 0.012:
             self.export(d)
         elif "backup" in self.faults and rng.random() < 0.006:
@@ -1502,6 +1524,13 @@ class Protocol(unittest.TestCase):
             **rules, "known": True, "partial": False})
         # The rule for restores needs the one for ids.
         self.fails(6173, "extra", *ALL, rejoin="raise", known="all")
+
+    def test_pruning(self):
+        """Forgetting old tombstones changes nothing."""
+        seen = self.holds("prune", "retire", "rebuild", rejoin="head")
+        self.assertGreater(seen["pruned"], 1000)
+        self.holds(*ALL, "prune", "copy", rejoin="keep", patient=True,
+                   known="all", partial=True, live=True)
 
     def test_rare_restores(self):
         """A head inside a segment, and a late write of a lost status"""
