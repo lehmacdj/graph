@@ -8,44 +8,62 @@ A wrong answer here needs a new format version. Some of these need only a yes.
 
 **Conversations.** These are the sittings to ask this group in, in order. Later answers in a sitting assume the earlier ones.
 
-1. **What the directory records.** Ask [unseen-retirement](#unseen-retirement), [first-sync-proof](#first-sync-proof), [directory-retirements](#directory-retirements) and [directory-id-removal](#directory-id-removal), then [directory-contents](#directory-contents), whose fields the others decide.
+1. **What the directory records.** Ask [directory-contents](#directory-contents) first: its rule for growing means that the others can be extended later. Then ask [first-sync-proof](#first-sync-proof), [directory-retirements](#directory-retirements), [directory-id-removal](#directory-id-removal) and [unseen-retirement](#unseen-retirement).
 2. **Exceptions to permanent rules.** Ask whether replay may ever exceed a head ([replay-rolled-back-head](#replay-rolled-back-head)) and whether a device may raise its own retired head to finish a merge ([merge-first-status](#merge-first-status)). Refusing both changes no permanent rule, and the rest of those two entries can wait for the next group. Ask [snapshot-shape-classification](#snapshot-shape-classification) here too.
-
-### unseen-retirement
-
-- **New:** Suggest 1, with [directory retirements](#directory-retirements). Preserving additional evidence may affect the format.
-- **Question:** May a device recreate a live status it previously read or wrote if it never saw a retirement and no evidence of one remains?
-- **The text assumes:** An existing retired status stays retired. The [owner's rule](../storage-sync-decisions.md#devices-and-discovery-batch-5) makes the device's own knowledge of retirement final. There is no recommendation for a retirement the device never saw.
-- **Example:** A Mac retires an offline phone. Its status disappears before the phone reconnects. Even if every segment survives, the phone sees the same thing as after losing a live status.
-- **Options:** Accept that a phone with credentials can resume syncing, even one given away. A Mac that saw the retirement [reports the reversal](devices-and-the-directory.md#the-status-object) and a restore that knows of it can reinstate it. Or stop pending independent evidence or explicit recovery, which can also block a live phone indefinitely. Another record helps only if the device can rely on it, including across a crash between writes. The directory is currently an index.
-- **Details:** [Two histories and proof](../storage-sync-verification.md#recreating-a-missing-status) (`own-known`, `own-unseen`, `own-wait`), [who writes a status](devices-and-the-directory.md#who-writes-a-status).
-
-### first-sync-proof
-
-- **New:** Suggest 1. If recovery needs a field, every program that rewrites the directory must preserve it.
-- **Question:** Must an engine be able to confirm its own first sync after losing the create response even if another device has since edited the directory?
-- **The text assumes:** No decision. A local copy B can win the create and add original A's id as shared history. A can open the directory with the same key and find itself listed without ever creating it. The conditional write serialized the creates. The later membership check still let A through.
-- **Recommendation:** Allow a conservative stop after a rewrite. Keep a digest of each sealed request locally from before sending it until the attempt is settled. Accept an authenticated reread only on a match. A timed-out request can commit after the next request is prepared. This costs local state per retry and can strand the creator until [recovery](#add-existing-graph). A singleton-id test needs less state but cannot distinguish separate attempts with the same device id.
-- **Alternative:** Preserve a distinct creation-attempt id in the authenticated directory. This changes what every writer must keep. Neither approach separates copies made after the same evidence was saved, or recovers evidence lost in a directory repair. The ordinary copy checks still matter after admission.
-- **Details:** [FirstDirectory and the proof for an id set](../storage-sync-verification.md#who-created-the-directory), [first sync and join](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [shared history](local-database.md#modes), [directory contents](#directory-contents).
-
-### directory-retirements
-
-- **Question:** Does the directory mark retired ids? If so, is that written before or after the retired status?
-- **The text assumes:** A retirement writes the directory. What it changes there, and the order of the two writes, are left open. There is no recommendation.
-- **Details:** [encryption, Part 9, item 19](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
-
-### directory-id-removal
-
-- **Question:** Are ids ever removed from the directory?
-- **The text assumes:** It lists every device id that ever announced, retired ones included. Whether ids can be removed is left open. There is no recommendation.
-- **Details:** [encryption, Part 9, item 19](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
 
 ### directory-contents
 
-- **Question:** What is the plaintext format of the directory object (`devices/v1/directory`), and how does a later version extend it?
-- **The text assumes:** It lists device ids and should name the graph id. Its encoding is left open. Whether it needs to preserve [evidence of the first successful create](#first-sync-proof) is a separate decision.
-- **Details:** [encryption, Part 9, item 19](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
+- **Question:** Should the directory hold only the graph id and the device ids, and grow only by elements that every program keeps?
+- **The text assumes:** It lists device ids and should name the graph id. Its encoding and how it grows are left open.
+- **Recommendation:** Yes. The plaintext is a deterministically encoded CBOR array, like a status: `[1, graph id, [device ids]]`, with the ids ascending and without duplicates. A reader ignores trailing elements it doesn't know, and every program that rewrites the directory keeps them. A changed meaning goes to `devices/v2/`. If the first element isn't `1` all the same, a program reports that an upgrade is needed, leaves the object alone and goes on with the devices it already knows. Any other malformed plaintext is junk, and is rebuilt from a listing.
+- **What it gives up:** A rebuilt directory loses whatever can't be found by listing the statuses, so a later element may hold only what is safe to lose.
+- **Alternative:** Put more about each device there now, such as its name or whether it is retired. That makes the directory a second source for facts that the statuses own.
+- **Decisive premise:** Any program may [rebuild a missing or junk directory](devices-and-the-directory.md#the-directory) from the listing of `devices/v1/` and its own `device` table, so nothing can rely on the directory alone. The owner decided that [the statuses are the truth and the directory is their index](../storage-sync-decisions.md#devices-and-discovery-batch-5).
+- **Details:** [The directory](devices-and-the-directory.md#the-directory), [the status object](devices-and-the-directory.md#the-status-object).
+
+### first-sync-proof
+
+- **New:** Needs nothing in the format if answered yes. A creation id can still be added later, because programs keep [trailing elements they don't know](#directory-contents).
+- **Question:** After an interrupted first sync, may a device take the graph it finds for its own only if the directory lists no other device?
+- **The text assumes:** No decision. Finding its own id among others isn't enough: a copy of the graph can create the directory first and list the original's id with the shared history.
+- **Recommendation:** Yes. If the directory lists only this device's id, the create was its own. Otherwise it stops with `graph-already-exists`. Nothing new is stored.
+- **What it gives up:** The real creator stops too if its confirmation is lost and another device joins before it looks again, or if it takes a new device id in between. It then needs the same way out as a device whose copy synced first, which is [still open](#add-existing-graph). Two databases that share one device id, because no check noticed the copy, would both go on. The ordinary copy checks run afterwards.
+- **Alternatives:** A random creation id of 16 bytes, saved before the first request and kept in the directory for good. It recognizes the creator after a join, and tells two undetected copies apart unless they were copied after the id was saved. A rebuilt directory loses it. Or a digest of every request saved locally, which needs no field but also stops once another device joins.
+- **Decisive premise:** When device ids differ, a directory that lists only this device can't have been created by another one. This is [proved](../storage-sync-verification.md#who-created-the-directory) for a directory that starts with one id and from which no id is removed (`sole_safe`). The model shows the creator stopping after a join (`first-expand`) and two attempts under one id going on (`first-clone`).
+- **Details:** [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [who created the directory](../storage-sync-verification.md#who-created-the-directory).
+
+### directory-retirements
+
+- **New:** Needs only a yes
+- **Question:** Should retiring a device leave the directory alone, so that only its status says that it is retired?
+- **The text assumes:** A retirement writes the directory. What it changes there, and which write comes first, are left open.
+- **Recommendation:** Yes. A retirement is then one conditional write, with no second record that could disagree and no order to choose.
+- **What it gives up:** A second trace of the retirement if the status is lost ([unseen-retirement](#unseen-retirement)).
+- **Alternative:** Mark retired ids in the directory too. That catches a lost status while the directory survives. It needs two writes with a crash between them, and a rebuilt directory loses the marks. It can be added later as a trailing element.
+- **Decisive premise:** Discovery [reads the status of every listed device](discovery-and-upload.md#discovery), retired ones included, so no reader needs the mark.
+- **Details:** [Retiring another device](retiring-pausing-and-rejoining.md#retiring-another-device).
+
+### directory-id-removal
+
+- **New:** Needs only a yes
+- **Question:** Do device ids stay in the directory for good?
+- **The text assumes:** It lists every device id that ever announced, retired ones included. Whether ids can be removed is left open.
+- **Recommendation:** Yes. Version 1 never removes one.
+- **What it gives up:** Each old id costs one small conditional read per discovery, for good. Rejoining, restored backups and copies all add ids.
+- **Alternative:** Remove an id's entry and status once a snapshot covers its history. By today's rules, every snapshot that covers it would then fail its check against the heads, so new devices would lose that device's facts, and no new device could complete its log.
+- **Decisive premise:** A removal wouldn't last. A joining device and the occasional format check [add back every id that still has a status](devices-and-the-directory.md#the-directory), and every engine adds back the ids in its own `device` table.
+- **Details:** [The directory](devices-and-the-directory.md#the-directory), [request counts](discovery-and-upload.md#discovery).
+
+### unseen-retirement
+
+- **New:** Suggest 1. A yes needs nothing in the format.
+- **Question:** If a device finds its own status gone, and never saw that it was retired, may it write a live status again?
+- **The text assumes:** An existing retired status stays retired, and a device that has read its own retirement never goes back. What happens to a retirement that the device never saw is open.
+- **Recommendation:** Yes, with `If-None-Match: *`. Whether it first checks for lost operations is [a separate question](#missing-own-status). Retiring a device doesn't take away its access. [Revoking its bucket credential](encryption.md#a-lost-or-stolen-device) does.
+- **What it gives up:** Suppose a Mac retires an offline iPhone, the iPhone's status then disappears from the bucket, and the iPhone comes back. It syncs again as a live device. A device that saw the retirement shows a notice, and the user can retire it again. If the iPhone was given away with its key and credential still on it, it would download new edits and could upload its own. Before giving a device away, erase it or revoke its credential.
+- **Alternative:** Stop until the user confirms in the app or with `ge`. That also stops a device that was never retired whenever its status is lost.
+- **Decisive premise:** With the status gone, and with no mark in the [directory](#directory-retirements), the device sees the same thing whether it had been retired or not. This is [modelled and proved](../storage-sync-verification.md#recreating-a-missing-status) (`own-unseen`, `own-wait`).
+- **Details:** [Who writes a status](devices-and-the-directory.md#who-writes-a-status), [the notice](devices-and-the-directory.md#the-status-object).
 
 ### snapshot-shape-classification
 
