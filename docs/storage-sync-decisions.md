@@ -305,6 +305,7 @@ From the [change hierarchy note](storage-sync-drafts/change-hierarchy-2026-12.md
 - **Settled without the owner** (combined design, 2026-10-29): devices re-check their Keychain for a missing key at each discovery. The specification lists it as the agent choice `keychain-recheck`.
 - **Consequences of iCloud Keychain** (combined design; findings, not owner decisions): a lost device keeps receiving keys of new graphs until it is removed from the Apple account, so the lost-device order is revoke its token, remove it from the account, then retire its id and move to a new graph to replace the key; deleting a synced item deletes it everywhere, so key items are never deleted automatically. Rule: [Encryption](storage-sync-next/encryption.md): A lost or stolen device.
 - **A lost key** (owner, 2026-12-16): when every copy of a graph's key is lost, a Mac that keeps the full log creates a new synced graph with a fresh key and merges its log and locally held blobs with `ge sync join --merge`, then joins other devices to the new graph and deletes `<prefix>/<old graph id hex>/` unless a saved key code might still exist. Rule: [Encryption](storage-sync-next/encryption.md): Lost keys.
+- **A status or directory of an unknown version is not junk** (owner, 2026-12-22): the version is read before the ids, and the program reports that an upgrade is needed. An old program would otherwise take a newer directory for a damaged one and overwrite it. Rejected: checking the ids first, which would notice a newer status copied over another device's. An agent added that a first element that isn't a uint stays junk. Rule: [Encryption](storage-sync-next/encryption.md): Opening an envelope.
 
 ## Compaction and snapshots
 
@@ -519,6 +520,7 @@ Each slug was an open question or an agent choice in the specification. When a q
 | `mg-creation-time` | Part 1, Commands that rearrange facts, and `mg` (T10) |
 | `mg-keep-write` | Part 1, Commands that rearrange facts, and `mg` (item 12) |
 | `mg-on-conflicted-data` | Part 1, Commands that rearrange facts, and `mg` (item 12) |
+| `unknown-version-before-ids` | Part 1, Encryption |
 
 # Not carried over
 

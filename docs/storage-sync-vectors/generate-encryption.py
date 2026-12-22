@@ -222,6 +222,11 @@ ENVELOPES = [
     ("directory-later-element", "Two devices and an element that version 1 "
      "doesn't know. A reader ignores it, and a rewrite keeps it.",
      DIRECTORY, None, DIRECTORY_LATER, DIRECTORY_NAME),
+    ("status-newer-version", "A status of format version 2 in another layout. "
+     "It opens, and the reader reports that an upgrade is needed.",
+     STATUS, None, cbor([2, "another layout"]), status_name(DEV_A)),
+    ("directory-newer-version", "The same for the directory.",
+     DIRECTORY, None, cbor([2, "another layout"]), DIRECTORY_NAME),
     ("snapshot", "A snapshot of a graph with one node.",
      SNAPSHOT, None, SNAPSHOT_A, snapshot_name(SNAPSHOT_A, 1)),
 ]
@@ -353,6 +358,12 @@ def refused():
              6, segment_name(SEGMENT_TWO, DEV_A, 1, 1), whole(one)),
         case("status-of-another-device", "A valid status under another device's name.",
              6, status_name(DEV_B), whole(SEALED["status"])),
+        case("snapshot-with-another-tag", "A valid snapshot under another tag.",
+             6, snapshot_name(SNAPSHOT_A + b"\0", 1), whole(SEALED["snapshot"])),
+        case("status-of-another-graph", "Sealed with this graph's keys, but the "
+             "plaintext names another graph id.", 6, status_name(DEV_A),
+             whole(seal(GRAPH, STATUS, salt("other status"),
+                        cbor([1, OTHER_GRAPH.id, *cbor2.loads(STATUS_A)[2:]])))),
         case("directory-of-another-graph", "Sealed with this graph's keys, but the "
              "plaintext names another graph id.", 6, DIRECTORY_NAME,
              whole(seal(GRAPH, DIRECTORY, salt("other directory"),

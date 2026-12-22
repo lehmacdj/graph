@@ -274,6 +274,32 @@
    "envelope": "67736f0106de5c6a63d5014258fb3bc9de1a3e937b8ca36f7651175133b7c7e439878a605c190cda8eb35b3c585144e27ce830c733753c672e08aa4edd84f3d0ba7bcb5d3298d0f095133bc93c25cbb4345901280275e13660f03cee8252d5a7b0ca3cc7d702f102b0f56c9766180c121c56c0a07c4aaa4077cca61258541d0103c1930e7cceb1fb58fc82fb49"
   },
   {
+   "name": "status-newer-version",
+   "note": "A status of format version 2 in another layout. It opens, and the reader reports that an upgrade is needed.",
+   "kind": 5,
+   "salt": "10dbd2576d0d488dd2e5d934492611d4e9463bfcec93af7f49d10ac5b309499e",
+   "content": {
+    "hex": "82026e616e6f74686572206c61796f7574"
+   },
+   "objectName": "devices/v1/00112233445566778899aabbccddeeff",
+   "length": 95,
+   "sha256": "c5dfa95bd9ceb7d68b14f24559f5ddae16563ed0722d98a6079cfe6a940922d4",
+   "envelope": "67736f0105de5c6a63d5014258fb3bc9de1a3e937b10dbd2576d0d488dd2e5d934492611d4e9463bfcec93af7f49d10ac5b309499e075c17a196f200b7151f9b2c0d1aaa6ffb31eefa0aae415f7fbc242895374fc5923362b1a0218f34037b"
+  },
+  {
+   "name": "directory-newer-version",
+   "note": "The same for the directory.",
+   "kind": 6,
+   "salt": "e0a1b18ba39bdcb802726ffecfc24f85fbd9508a307960886e10590daca47925",
+   "content": {
+    "hex": "82026e616e6f74686572206c61796f7574"
+   },
+   "objectName": "devices/v1/directory",
+   "length": 95,
+   "sha256": "a34b95703d2e37893dd6b1fe25908757745416bc1bc2e9d6ce1e6912761b3938",
+   "envelope": "67736f0106de5c6a63d5014258fb3bc9de1a3e937be0a1b18ba39bdcb802726ffecfc24f85fbd9508a307960886e10590daca47925e75213068dade1ab4ce5e6cf45a3a4c48d2e9b19f051c37400b11d831bd68de68c6c8fb9f2116ad00033"
+  },
+  {
    "name": "snapshot",
    "note": "A snapshot of a graph with one node.",
    "kind": 7,
@@ -720,6 +746,30 @@
    "pieces": [
     {
      "hex": "67736f0105de5c6a63d5014258fb3bc9de1a3e937ba18374b16cbe4edf025f0a3b154ba4adb920f8126daf068537fdce394ed1b2ca55adf030cbbd5ea9e22e549df391888daf83296dc53f9942ce6c9051f6c9c18ed77a6cbb63ad9ddfbbf887716ab1407bdc92b65bbbafbab2ea1d36c4959e7043ec73273a835402b7f6c2c4e2e171dfe6ad94c61682b0a631c539c6d47bbe4fd253fb48b9f3113105d935e2bc05a09efdb0cf14ef51354bf322ff252eab605b7c"
+    }
+   ]
+  },
+  {
+   "name": "snapshot-with-another-tag",
+   "note": "A valid snapshot under another tag.",
+   "outcome": "junk",
+   "step": 6,
+   "objectName": "snapshots/v1/00000000000000000001-239a1dfbd3966002ab94ca40621fa0a3.snap",
+   "pieces": [
+    {
+     "hex": "67736f0107de5c6a63d5014258fb3bc9de1a3e937b06f7113e8b6707bdfd731a93179c26e1985d2ff1b4f5a8e703cb734614b16b7ca3d39ce626444f68ee233348dc4693cde6bf0f859d48681b7ed8f5c90d8717b26e58466933ddaf9f0d834c463e343e5e0752c14d5f70b583208f866228c64b5ea60873d9b71db224768f76a9b2c7435519ac3fddd7737d4f6364c9792f737564018629c5cf7c2a9fb9d12cfb5e302c66efed06dfe5696e6904511281e48b61f6e04b503d5536e59bd2f0e8856788d0477a0ce0871ad9785d6d6a029aceb37564"
+    }
+   ]
+  },
+  {
+   "name": "status-of-another-graph",
+   "note": "Sealed with this graph's keys, but the plaintext names another graph id.",
+   "outcome": "junk",
+   "step": 6,
+   "objectName": "devices/v1/00112233445566778899aabbccddeeff",
+   "pieces": [
+    {
+     "hex": "67736f0105de5c6a63d5014258fb3bc9de1a3e937b04773866b935760e0824655c3a06a6a262807d4864c859d969e5e217dcc601f289922e617c9f26282318c9bf8eb7335419c28bf03a1290ccae2502f3eb721887d92b69d439c7070a8d39cea0a48acd2f97c8ca07df98fd8e048d0d46a4ab8a43c1d74eccc9d36e8778a982103a4d54a215f308eae30068c3c985a7342790ed15c62cdd46d1132a08131b1f681e66160ef2c0aab0f60ac4237bdf52c73cf180a2"
     }
    ]
   },

@@ -14,7 +14,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
 
-1. **Two follow-ups.** [mg-default-survivor](#mg-default-survivor), [unknown-version-before-ids](#unknown-version-before-ids).
+1. **Which node a merge keeps.** [mg-default-survivor](#mg-default-survivor).
 2. **Names and system labels.** [system-node-ids](#system-node-ids), [member-label-name](#member-label-name), [https-hierarchy-label](#https-hierarchy-label), [system-label-typed-by-name](#system-label-typed-by-name), [label-deleted-while-used](#label-deleted-while-used).
 3. **Twins, copies and typed text.** [mg-keep-on-twins](#mg-keep-on-twins), [twin-output-round-trip](#twin-output-round-trip), [split-structural-edges](#split-structural-edges), [vi-final-newline](#vi-final-newline), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
 4. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [moves-under-each-other](#moves-under-each-other), [survived-node-query](#survived-node-query), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
@@ -40,18 +40,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Alternative:** Keep the first. The command's order decides, as today, but opposite merges leave a cycle.
 - **Decisive premise:** If every merge points from a larger id to a smaller one, concurrent merges can't form a cycle. Merges with `--keep`, or that follow one, still can. The worry that this skews ids is harmless: [new ids are random](identifiers-and-clocks.md), so the chance that one collides depends on how many ids are in use, not on which.
 - **Details:** [Which node survives](commands-that-rearrange-facts.md#mg).
-
-### unknown-version-before-ids
-
-- **New:** Building the encryption layer showed that two chapters disagree.
-- **Question:** If a status or the directory has an unknown format version, does a program always report that an upgrade is needed, even if it can't find the graph id or device id where it expects them?
-- **The text assumes:** Both. Opening an envelope calls such an object junk if the ids don't match. The chapter on devices says that an unknown version needs an upgrade.
-- **Example:** A future `ge` writes a directory with a new version number, in a new layout, under the old name. An old iPhone calls it junk, and writes its own rebuilt directory over it.
-- **Recommendation:** Yes. Read the version first, and check the ids only for version 1. A first element that isn't a whole number stays junk.
-- **What it gives up:** The ids of such an object aren't checked. Someone who can write to the bucket could copy one device's newer status over another's, and other devices would then report that an upgrade is needed, and ignore the second device's new changes until its status is written again. Whether that device may rewrite it by itself isn't specified yet.
-- **Alternative:** Check the ids first. Such a copy is then recognised, but an old program can overwrite a newer directory.
-- **Decisive premise:** An engine that finds the directory [junk](devices-and-the-directory.md#the-directory) builds it again and writes it, but never writes one with an unknown version. The case shouldn't arise, since changed meanings go to `devices/v2/`. This protects against a later program that breaks that rule.
-- **Details:** [Opening an envelope](encryption.md#opening-an-envelope). GraphKit already does what is recommended.
 
 ### mg-keep-on-twins
 
