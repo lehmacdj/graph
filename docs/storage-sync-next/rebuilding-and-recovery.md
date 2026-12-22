@@ -88,7 +88,7 @@ Several devices may restore at once. Where their logs hold the same operations, 
 **Moving a graph** to another bucket or provider uses the same steps:
 
 1. The owner pauses every other device (`ge sync pause`), or leaves it unused, until its entry has been changed.
-2. On one device, the owner changes the object storage settings of the graph's configuration entry and restores into the empty remote. The graph id stays the same.
+2. On one device, the owner changes the object storage settings of the graph's configuration entry and restores into the empty remote. The graph id stays the same. Whether that device must first have downloaded everything from the old remote is open. [OPEN: move-from-synced-device]
 3. The owner changes each other device's entry in the same way and resumes that device. Its own-remote check finds its operations in the new remote, or uploads them again.
 
 Until its entry changes, a device that isn't paused goes on syncing the old remote. If it keeps the full log, it uploads to the new remote whatever it announced to the old one meanwhile. A device that keeps only operations in transit can't. No log can provide these changes to the new remote, so it goes on under a new device id.

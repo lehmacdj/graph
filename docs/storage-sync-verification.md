@@ -727,6 +727,23 @@ With pending changes that keep their id, 1 of 119,540 runs with waiting changes 
 
 **Limits.** These are random runs, so a pass is not a proof. Blobs, timestamps, invalid operations, keys, the directory and paging are left out. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
 
+### Moving a graph to another bucket
+
+[test_moving.py](../verification/test_moving.py) follows the [steps for moving a graph](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote). The other devices are paused, one device with the full log restores into the empty bucket, and the others change their settings one by one while everyone keeps editing. Each row covers 24,000 runs.
+
+| Before the move | Rules | Runs that failed |
+|---|---|---|
+| The first device has downloaded everything | As the text says | 31, with an edit that comes back |
+| The same, with losses before the move and restores after it | As the text says | 41 |
+| The same | [The three rules](#when-only-a-conflict-renumbers) | 0 |
+| The first device [may lack changes](storage-sync-next/open-questions.md#move-from-synced-device) | As the text says | 8,773 |
+| The same, with losses | The three rules | 11,613 |
+| The others aren't paused, with losses | The three rules | 16,019 |
+
+The text warns about devices that aren't paused. It doesn't say that the first device must be up to date. Changes that only the old bucket holds then never reach the new one.
+
+With an up-to-date first device, it doesn't matter whether devices [forget the statuses](storage-sync-next/open-questions.md#remote-change-bookkeeping) that they had read in the old bucket. With the three rules, 24,000 runs pass either way. The runs cover no blobs and no directory.
+
 ### Pending changes that keep their id
 
 The text renumbers a device's pending changes when the device takes a new id. The runs also tried [another rule](storage-sync-next/open-questions.md#pending-changes-keep-their-id). The device leaves them under the old id, publishes them there as history and raises that id's head, as a restore does. Only what it writes afterwards gets the new id. This is what a [copy of a local graph](storage-sync-next/copies-and-device-identity.md#copies-of-a-local-graph) does already.
