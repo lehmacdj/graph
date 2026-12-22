@@ -27,7 +27,8 @@ merging device in the source just before it merges.
 
 Left out: a second merge from the same source, and retiring the device
 before its merge has finished, which RetiredMerge.tla and BlockedMerge.tla
-cover. Lost objects are left out too.
+cover. "loss" makes the target's bucket lose segments that its first
+device holds, or any status. The source's bucket loses nothing.
 """
 
 import copy
@@ -36,8 +37,8 @@ import unittest
 
 from test_protocol import (
     OPTIONS, Ambiguous, Broken, Device, Refused, Run, World, build, compact,
-    after_retirement, discover, own_check, publish, rebuild, retire, send,
-    shown, survey, upload)
+    after_retirement, discover, own_check, publish, rebuild, restore, retire,
+    send, shown, survey, upload)
 
 
 class Member(Device):
@@ -167,6 +168,11 @@ def engine(w, d):
             if d.union is not None:
                 yield from publish(w, d)
                 yield from union(w, d)
+            if d.restore and (d.complete() or w.options["partial"]):
+                yield from restore(w, d)
+                yield
+                d.restore = False
+                w.seen["restores"] += 1
             checked = yield from discover(w, d)
             if checked:
                 yield from publish(w, d)
@@ -245,12 +251,25 @@ class Merge(Run):
             d.copied = True
         elif r < 0.187 and "wait" in self.faults:
             d.behind = not d.behind
+        elif r < 0.1885 and "loss" in self.faults:
+            self.lose()
         elif r < 0.19 and not self.merger:
             self.start_merge(self.members[self.source][0])
         elif r < 0.30 and self.jobs:
             self.run_job(rng.choice(self.jobs))
         else:
             self.step(d)
+
+    def lose(self):
+        w, keeper = self.target, self.members[self.target][0]
+        segs = [s for v in w.bucket.segs.values() for s in v
+                if all((s.dev, q) in keeper.op for q, _ in s.items())]
+        if self.rng.random() < 0.5 and segs:
+            w.bucket.delete(self.rng.choice(sorted(segs, key=repr)))
+        elif w.bucket.status:
+            del w.bucket.status[self.rng.choice(sorted(w.bucket.status))]
+        w.seen["losses"] += 1
+        keeper.restore = True
 
     def start_merge(self, d):
         if "leave" in self.faults and d.world.bucket.status.get(d.id):
@@ -310,6 +329,9 @@ class Merge(Run):
             self.start_merge(self.members[self.source][0])
         self.members[self.target].append(Member(self.target, True))
         self.members[self.target][-1].behind = False
+        if "loss" in self.faults:
+            for d in self.members[self.target]:
+                d.restore = d.full or self.target.options["partial"]
         self.settle(self.members[self.target])
         if not self.source.local:
             self.settle(self.members[self.source])
@@ -357,6 +379,16 @@ class Merging(unittest.TestCase):
                                   retired=retired)
             self.assertEqual(failed, [])
             self.assertGreater(seen["retired sources"], 100)
+
+    def test_loss(self):
+        """With the three rules, losses do no harm either."""
+        rules = dict(rejoin="keep", patient=True, flush="edits",
+                     known="all", partial=True)
+        faults = "move", "copy", "retire", "rebuild", "wait", "loss"
+        self.assertEqual(self.failures(*faults, runs=800, **rules), [])
+        self.assertGreater(len(survey(
+            1000, ("loss", "move"), Merge, **{
+                **rules, "known": False, "partial": False})[0]), 0)
 
     def test_new_ids(self):
         """Renumbering duplicates edits. Keeping the ids doesn't."""
