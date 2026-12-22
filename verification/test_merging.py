@@ -19,6 +19,7 @@ merging device in the source just before it merges.
     clear      forgets them
     keep       keeps them
 
+  empty        whether the merge forgets the changes that were waiting
   retired      a source's device whose id is retired there
     refuse     can't merge
     keep       goes on under that id, live in the target
@@ -103,6 +104,8 @@ def merge(d, target):
     target.removed |= gone
     d.world, d.union = target, set(d.op)
     d.uploaded, d.seen = 0, None
+    if target.options["empty"]:
+        d.deferred = {}
     d.rejoin = d.restore = d.gap = d.retired = d.repaired = False
     if target.options["bookkeeping"] == "clear":
         d.table = {}
@@ -178,7 +181,8 @@ class Merge(Run):
         self.rng = rng = random.Random(seed)
         options = {"rejoin": "head", "known": False, "tombstones": True,
                    "captured": False, "bookkeeping": "clear",
-                   "retired": "refuse", "faults": faults, **options}
+                   "retired": "refuse", "empty": True,
+                   "faults": faults, **options}
         self.faults = faults
         self.w = self.target = target = Graph(rng, options)
         self.source = source = Graph(rng, options, target)
@@ -240,6 +244,8 @@ class Merge(Run):
         elif r < 0.184 and "move" in self.faults and not d.rebuilding:
             self.engines.pop(d, None)
             d.copied = True
+        elif r < 0.187 and "wait" in self.faults:
+            d.behind = not d.behind
         elif r < 0.19 and not self.merger:
             self.start_merge(self.members[self.source][0])
         elif r < 0.30 and self.jobs:
@@ -297,11 +303,14 @@ class Merge(Run):
                     self.run_job(job)
         self.source.calm = self.target.calm = True
         self.engines.clear()
+        for d in self.devices:
+            d.behind = False
         if not self.source.local:
             self.settle(self.members[self.source])
         if not self.merger and self.members[self.source]:
             self.start_merge(self.members[self.source][0])
         self.members[self.target].append(Member(self.target, True))
+        self.members[self.target][-1].behind = False
         self.settle(self.members[self.target])
         if not self.source.local:
             self.settle(self.members[self.source])
@@ -335,6 +344,12 @@ class Merging(unittest.TestCase):
         self.assertEqual(self.failures(
             "rebuild", "retire", "move", rejoin="keep",
             bookkeeping="keep"), [])
+
+    def test_waiting(self):
+        """Changes that wait at the merge belong to the old graph."""
+        self.assertEqual(self.failures("wait", "rebuild"), [])
+        self.assertGreater(len(self.failures("wait", "rebuild",
+                                             empty=False)), 1)
 
     def test_retired_source(self):
         """It may keep its id in the target, or take a new one."""

@@ -45,14 +45,16 @@ the user restores from the first device, and at the end from every device
 that keeps the full log. "rebuild" is for the user
 rebuilding any device. "copy" is for copying a database file, which the
 copy marker always catches. "power" makes the original of such a copy
-lose an edit that the copy holds. Every device restarts before the end.
+lose an edit that the copy holds. "wait" makes some changes wait on some
+devices, for the clock or an upgrade, until the end or an earlier moment.
+Every device restarts before the end.
 
 Choices where the text is open: the own-remote check comes before a
 rebuild, a rebuild doesn't use rows it kept of other devices, and a
 retired device finishes its rebuild before it rejoins.
 
-Left out: blobs, clocks, invalid and unknown operations, merges of
-graphs, keys, the directory, paging, and sizes. Blocks are powers of 4.
+Left out: blobs, timestamps, invalid operations, keys, the directory,
+paging, and sizes. test_merging.py merges graphs. Blocks are powers of 4.
 """
 
 import copy
@@ -61,7 +63,8 @@ import unittest
 from collections import Counter, namedtuple
 
 BLOCK = 4
-Op = namedtuple("Op", "fact kills")  # fact is None for a removal
+# fact is None for a removal. Some readers can't apply an `ahead` one yet.
+Op = namedtuple("Op", "fact kills ahead", defaults=(False,))
 Status = namedtuple("Status", "head retired version")
 Snapshot = namedtuple("Snapshot", "vector facts dead")
 
@@ -135,6 +138,10 @@ class Device:
         self.before = None  # The state without an edit not yet durable.
         self.owed = {}  # Old id: the last seq to publish as history.
         self.table = {}  # The last status read of every device.
+        self.deferred = {}
+        # Its clock is slow, or its program is old.
+        self.behind = "wait" in world.options["faults"] and \
+            world.rng.random() < 0.5
         self.id = world.new_id()
 
     def next(self):
@@ -161,7 +168,7 @@ class Device:
 
     def rename(self, moved):
         fix = lambda ts: frozenset(moved.get(t, t) for t in ts)
-        self.op = {moved.get(k, k): Op(o.fact, fix(o.kills))
+        self.op = {moved.get(k, k): o._replace(kills=fix(o.kills))
                    if k in moved else o for k, o in self.op.items()}
         self.facts = {moved.get(t, t): f for t, f in self.facts.items()}
         self.dead = set(fix(self.dead))
@@ -196,6 +203,8 @@ class Device:
             self.world.facts += 1
             self.world.added.add(self.world.facts)
             op = Op(self.world.facts, frozenset())
+        if "wait" in self.world.options["faults"] and rng.random() < 0.2:
+            op = op._replace(ahead=True)
         self.last += 1
         self.op[self.id, self.last] = op
         self.apply(self.id, self.last, op)
@@ -209,6 +218,31 @@ class Device:
         if op.fact is not None and (dev, seq) not in self.dead:
             self.facts[dev, seq] = op.fact
         self.vv[dev] = seq
+        self.deferred.pop((dev, seq), None)
+
+    def receive(self, dev, seq, op):
+        """Applying a change, from another device or its own segments"""
+        v = self.vv.get(dev, 0)
+        if seq <= v:
+            return
+        if seq > v + 1 or op.ahead and self.behind and dev != self.id:
+            if (dev, seq) not in self.deferred:
+                self.world.seen["deferred"] += 1
+            self.deferred[dev, seq] = op
+            return
+        if self.full:
+            self.op[dev, seq] = op
+        self.apply(dev, seq, op)
+
+    def retry(self):
+        if not self.deferred:
+            return
+        for dev, seq in sorted(self.deferred):
+            op = self.deferred[dev, seq]
+            if seq <= self.vv.get(dev, 0):
+                del self.deferred[dev, seq]
+            elif seq == self.vv.get(dev, 0) + 1:
+                self.receive(dev, seq, op)
 
     def record(self, seq):
         """Upload, step 4"""
@@ -412,6 +446,8 @@ def discover(w, d):
     if (mine.version if mine else None) != d.seen:
         return False
     d.table.update(statuses)
+    yield
+    d.retry()
     for dev, status in statuses.items():
         if dev != d.id:
             yield from fetch(w, d, dev, status)
@@ -430,6 +466,11 @@ def fetch(w, d, dev, status):
         yield
         listed = b.list(dev, v)
         use = [s for s in listed if s.hi <= status.head]
+        if use and all((dev, q) in d.deferred or q <= v
+                       for s in use for q, _ in s.items()):
+            yield
+            d.retry()
+            break
         if not use:
             yield
             again = b.status.get(dev)
@@ -443,12 +484,8 @@ def fetch(w, d, dev, status):
                 break  # 404
             yield
             for s, op in seg.items():
-                if d.vv.get(dev, 0) < s <= status.head:
-                    if s != d.vv.get(dev, 0) + 1:
-                        break
-                    if d.full:
-                        d.op[dev, s] = op
-                    d.apply(dev, s, op)
+                d.receive(dev, s, op)
+            d.retry()
 
 
 def rebuild(w, d):
@@ -467,6 +504,8 @@ def rebuild(w, d):
             yield
             d.facts, d.dead = dict(best.facts), set(best.dead)
         d.vv = dict(best.vector)
+        d.deferred = {k: op for k, op in d.deferred.items()
+                      if k[1] > d.vv.get(k[0], 0)}
         d.last = max(d.last, d.vv.get(d.id, 0))
         w.seen["loads"] += 1
         if not d.full:
@@ -488,6 +527,7 @@ def rebuild(w, d):
     for s in d.own(d.vv.get(d.id, 0)):
         d.apply(d.id, s, d.op[d.id, s])
     d.rebuilding = False
+    d.retry()
     w.seen["rebuilds"] += 1
 
 
@@ -806,6 +846,8 @@ class Run:
         elif r < 0.1735 and "copy" in self.faults and \
                 len(self.devices) < 7:
             self.copy(d)
+        elif r < 0.1745 and "wait" in self.faults:
+            d.behind = not d.behind
         elif r < 0.177 and "loss" in self.faults:
             self.lose()
         elif r < 0.30 and self.jobs:
@@ -869,6 +911,8 @@ class Run:
         # A device repairs its own lost operations when it next starts.
         self.engines.clear()
         self.devices.append(Device(w, True))
+        for d in self.devices:
+            d.behind = False
         if "loss" in self.faults:
             for d in self.devices:
                 d.restore = d.full
@@ -929,6 +973,12 @@ class Protocol(unittest.TestCase):
         self.assertGreater(seen["loads"], 100)
         self.assertEqual(seen["new ids"], 0)
 
+    def test_waiting(self):
+        """Changes that wait for the clock or an upgrade"""
+        seen = self.holds("wait", "rebuild", "retire", rejoin="head")
+        self.assertGreater(seen["deferred"], 1000)
+        self.holds("wait", "copy", "rebuild", rejoin="keep")
+
     def test_loss(self):
         """The bucket loses objects, and the first device restores."""
         seen = self.holds("loss", rejoin="raise", known=True)
@@ -970,9 +1020,8 @@ class Protocol(unittest.TestCase):
     def test_captured_tags(self):
         """A removal names tags that were read under the old id."""
         faults = "retire", "rebuild"
-        self.assertEqual(len(survey(3000, faults, rejoin="head")[0]), 0)
-        self.assertGreater(len(survey(3000, faults, rejoin="head",
-                                      captured=True)[0]), 3)
+        self.fails(12447, "extra", *faults, rejoin="head", captured=True)
+        self.holds(*faults, rejoin="head")
         self.holds(*faults, rejoin="keep", captured=True)
 
     def test_copies(self):
@@ -992,12 +1041,12 @@ class Protocol(unittest.TestCase):
         self.assertGreater(len(failed), 5)
 
     def test_controls(self):
-        self.fails(5959, "extra", "retire")
-        self.fails(10235, "extra", "loss")
-        self.fails(10483, "extra", "loss", rejoin="split")
-        self.fails(13622, "missing", *ALL, rejoin="head", known=True)
-        self.fails(15992, "missing", *ALL, rejoin="raise")
-        self.fails(5894, "extra", *ALL, rejoin="raise", known=True,
+        self.fails(9205, "extra", "retire")
+        self.fails(20180, "extra", "loss")
+        self.fails(5652, "extra", "loss", rejoin="split")
+        self.fails(1411, "missing", *ALL, rejoin="head", known=True)
+        self.fails(17773, "missing", *ALL, rejoin="raise")
+        self.fails(4240, "extra", *ALL, rejoin="raise", known=True,
                    tombstones=False)
 
 
