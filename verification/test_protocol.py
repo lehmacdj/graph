@@ -61,8 +61,11 @@ bucket losing segments and statuses that the first device knows, and
 the user restores from the first device, and at the end from every device
 that keeps the full log. "rebuild" is for the user
 rebuilding any device. "copy" is for copying a database file, which the
-copy marker always catches. "power" makes the original of such a copy
-lose an edit that the copy holds. "outage" is a power failure, which
+copy marker always catches, except with "unnoticed", where it never does.
+"power" makes the original of such a copy lose an edit that the copy
+holds. "disk" is for restoring a whole disk from a backup, which takes a
+device back to an older state without a copy, and the marker still
+matches. "outage" is a power failure, which
 undoes the commits of one device since its last flush, or some of them.
 "wait" makes some changes wait on some devices, for the clock or an
 upgrade, until the end or an earlier moment. "export" is for exporting
@@ -352,7 +355,8 @@ class World:
 
     def shared_ids(self):
         """Can two databases write one id, or one write a seq again?"""
-        return "power" in self.options["faults"] or \
+        return "power" in self.options["faults"] or bool(
+            {"unnoticed", "disk"} & set(self.options["faults"])) or \
             {"copy", "outage"} <= set(self.options["faults"])
 
     def shuffled(self, things):
@@ -408,6 +412,19 @@ def send(w, dev, log, seqs, history=False):
                   Seg(dev, run[0], tuple(log[dev, s] for s in run)))
 
 
+def leave(w, d, boundary):
+    """Takes a new id. If nothing but a conflict renumbers, it compares
+    what it holds with the bucket in the same transaction, and what
+    follows the first difference goes to the new id at once."""
+    segs, old = w.bucket.list(d.id), d.id
+    yield
+    differ = [s for seg in segs for s, op in seg.items()
+              if d.op.get((old, s), op) != op]
+    d.new_identity(boundary)
+    if differ and w.options["patient"]:
+        d.split(old, min(differ))
+
+
 def own_check(w, d):
     """The own-remote check, lost own operations, and what follows a
     refused status write. Returns False if the device is retired."""
@@ -420,6 +437,15 @@ def own_check(w, d):
         return False
     yield
     segs = b.list(d.id, 0 if d.full else max(d.uploaded - 1, 0))
+    if w.options["patient"]:
+        # A conflict renumbers what follows before anything is applied.
+        differ = [s for seg in segs for s, op in seg.items()
+                  if d.op.get((d.id, s), op) != op]
+        if differ:
+            if not w.shared_ids():
+                raise Broken("a conflict", d.id, min(differ))
+            yield from leave(w, d, d.uploaded)
+            return True
     held = {}
     for seg in segs:
         for s, op in seg.items():
@@ -434,14 +460,12 @@ def own_check(w, d):
         if s > d.uploaded and mine != op or mine and mine != op:
             if not w.shared_ids():
                 raise Broken("took itself for a copy", d.id, s)
-            yield
-            d.new_identity(d.uploaded)
+            yield from leave(w, d, d.uploaded)
             return True
     if status and status.head >= d.next():
         if not w.shared_ids():
             raise Broken("took itself for a copy", d.id, status)
-        yield
-        d.new_identity(d.uploaded)
+        yield from leave(w, d, d.uploaded)
         return True
     need = range(1, d.uploaded + 1) if d.full else \
         [d.uploaded] if d.uploaded else []
@@ -453,8 +477,7 @@ def own_check(w, d):
         if w.options["rejoin"] != "uploaded" and status:
             boundary = top
         if w.options["patient"]:
-            yield
-            d.new_identity(boundary)
+            yield from leave(w, d, boundary)
             return True
         if w.options["rejoin"] in ("head", "raise", "keep") and (
                 status or w.options["fence"]):
@@ -909,8 +932,7 @@ def after_retirement(w, d):
         # The status may be lost by now. Its row in `device` is not.
         for known in (status, d.table.get(d.id)):
             boundary = max(boundary, known.head if known else 0)
-    yield
-    d.new_identity(boundary)
+    yield from leave(w, d, boundary)
 
 
 def shown(d):
@@ -928,6 +950,7 @@ class Run:
                         for i in range(rng.randint(2, 4))]
         self.engines = {}
         self.jobs, self.exports, self.backups = [], [], []
+        self.disks = {}
 
     def step(self, d):
         if d not in self.engines:
@@ -944,6 +967,8 @@ class Run:
         r, d = rng.random(), rng.choice(self.devices)
         if "outage" in self.faults and rng.random() < 0.004:
             self.outage(d)
+        elif "disk" in self.faults and rng.random() < 0.006:
+            self.whole_disk(d)
         elif "export" in self.faults and rng.random() < 0.012:
             self.export(d)
         elif "backup" in self.faults and rng.random() < 0.006:
@@ -1009,6 +1034,20 @@ class Run:
                 return
             d.restore, d.source = True, rng.choice(self.exports)
 
+    def whole_disk(self, d):
+        if self.rng.random() < 0.6:
+            self.disks[id(d)] = d.state()
+        elif id(d) in self.disks:
+            # Requests of the old state have ended by then.
+            while self.w.late:
+                self.w.land()
+            self.engines.pop(d, None)
+            vars(d).update({k: copy.copy(v) for k, v in
+                            self.disks[id(d)].items()})
+            d.before = None
+            d.flush()
+            self.w.seen["disks"] += 1
+
     def copy_back(self):
         """The user copies the objects of the bucket, or copies such a
         copy back over newer objects."""
@@ -1050,7 +1089,9 @@ class Run:
         self.w.seen["copies"] += 1
         d.before = twin.before = None
         d.journal, twin.journal = list(d.journal), []
-        twin.copied, twin.rejoin, twin.restore = True, False, False
+        # Without the marker only the own-remote check can notice.
+        twin.copied = "unnoticed" not in self.faults
+        twin.rejoin = twin.restore = False
         self.devices.append(twin)
 
     def lose(self):
@@ -1119,7 +1160,7 @@ class Run:
                     if self.step(d) == "idle" and not d.retired:
                         break
         want = w.added - w.removed
-        if "gone" in self.faults:
+        if {"gone", "disk"} & set(self.faults):
             return self.check_the_rest()
         if "outage" in self.faults:
             want = kept
@@ -1131,8 +1172,9 @@ class Run:
                 raise Broken("device %d is stuck" % i)
 
     def check_the_rest(self):
-        """Without the devices that are gone, all others must agree, and
-        show the effect of every change that was ever announced."""
+        """For edits that may be gone with a device or its disk. All
+        devices that are left must agree, and show the effect of every
+        change that was ever announced."""
         ops = set(self.w.bucket.announced.values())
         first = shown(self.devices[0])
         for i, d in enumerate(self.devices):
@@ -1275,6 +1317,14 @@ class Protocol(unittest.TestCase):
                    known=True)
         self.holds("backup", "retire", rejoin="keep", patient=True,
                    watch=True)
+
+    def test_whole_disks(self):
+        """A device goes back to an older state, and nothing notices but
+        the own-remote check."""
+        rules = dict(rejoin="keep", patient=True, flush="edits",
+                     known="all", partial=True)
+        self.holds("disk", runs=1500, **rules)
+        self.fails(6715, "extra", "disk")
 
     def test_no_renumbering(self):
         """Every fault at once, with three rules: only a conflict
