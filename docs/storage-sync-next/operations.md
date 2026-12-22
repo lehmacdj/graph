@@ -146,6 +146,8 @@ Different indexes may differ in different directions. One encoding is **at least
 
 Two encodings in which this rule can't be read (key 5 is not an array, or one of its elements is not a map) are the same operation only when their bytes are equal.
 
+Whether version 1 needs forms at all, or compares bytes alone, is open. [OPEN: one-encoding-per-operation]
+
 Every comparison of operations of one `(device, seq)` uses this rule, after decrypting. This covers the own-remote check, compaction, unions, restores, backfill, and readers that meet two segments holding one seq.
 
 Applying the rule in every format version would make the fields it reads **(permanent)** across versions. [OPEN: cross-version-comparison] These are the action array at key 5, each action's kind at key 0, and kind 5's inline bytes at key 4 with their hash at key 2 and size at key 3. [OPEN: cross-version-comparison]

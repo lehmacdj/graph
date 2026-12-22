@@ -6,8 +6,46 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes.
 
+**Conversations.** These are the sittings to ask this group in, in order. Later answers in a sitting assume the earlier ones.
+
+1. **What a version-1 program promises about data it doesn't fully understand.** Ask [one-encoding-per-operation](#one-encoding-per-operation) first, because a yes means that the four entries after it need no answer now. Then ask [conflict-it-cannot-see](#conflict-it-cannot-see), [unknown-status-elements](#unknown-status-elements) and [head-across-object-formats](#head-across-object-formats).
+2. **What the directory records.** Ask [unseen-retirement](#unseen-retirement), [first-sync-proof](#first-sync-proof), [directory-retirements](#directory-retirements) and [directory-id-removal](#directory-id-removal), then [directory-contents](#directory-contents), whose fields the others decide.
+3. **Exceptions to permanent rules.** Ask whether replay may ever exceed a head ([replay-rolled-back-head](#replay-rolled-back-head)) and whether a device may raise its own retired head to finish a merge ([merge-first-status](#merge-first-status)). Refusing both changes no permanent rule, and the rest of those two entries can wait for the next group. Ask [snapshot-shape-classification](#snapshot-shape-classification) here too.
+
+### one-encoding-per-operation
+
+- **New:** Suggest 1. A yes also answers [undecodable-operations](#undecodable-operations), [merging-invalid-operations](#merging-invalid-operations) and [cross-version-comparison](#cross-version-comparison), and postpones [meaning-across-forms](#meaning-across-forms) until trimming is built. A no leaves those four to answer.
+- **Question:** Should an operation have exactly one encoding in version 1, so that two encodings of one `(device, seq)` are the same operation only when their bytes are equal?
+- **The text assumes:** No. An operation can also exist in trimmed forms, which lack inline content. Every version-1 program compares forms action by action and keeps the most reduced one, although no version-1 program trims.
+- **Recommendation:** Yes. Programs copy operations byte for byte and merge blocks whatever the operations inside mean. Where bytes differ, a program merges and deletes nothing there and reports it, and a restore or merge refuses. The notice says that two databases used one id, or that a newer program shortened the operation. No version-1 program removes inline content from a stored operation, and a repair never reuses a seq. Trimming can still come later without a new format version, but only once the status of every device that isn't retired says, in a new trailing element, that its program supports it. Purging already has [a similar condition](unknown-and-invalid-operations.md#changing-the-format-later).
+- **What it changes:** Three of the owner's decisions under [Label text](../storage-sync-decisions.md#label-text-inline-data-and-blobs): trimming is stated in the format now, a device keeps the most reduced form, and only consistent inline content is left out of a comparison. Entries that repeat them change too: purging under [the operation log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy), the permanent points under [Compaction and snapshots](../storage-sync-decisions.md#compaction-and-snapshots), and the comparison of large operations. The tentative decision on compacting operations a device can't decode becomes a firm yes.
+- **What it gives up:** One device that is neither upgraded nor retired holds back trimming, which only saves space. After trimming starts, a version-1 program that joins, or restores an old log, can meet both encodings. It then reports a conflict that isn't one, leaves those blocks unmerged and refuses the restore until it is upgraded. No operation is lost. After a downgrade, a program can take its own trimmed operation above `uploaded_seq` for a copy's and renumber it, which [can bring back a removed fact](#marker-renumbers-announced).
+- **Decisive premise:** No version-1 program needs to write a second encoding of an operation. [Trimming](compaction-and-snapshots.md#trimming) is off in version 1, received operations are [copied as their bytes](operations.md#forms-of-an-operation), and renumbering re-encodes an operation under a new id and seq. Two places leave room for one, and a yes closes both: the text allows removing the inline content of a current version, and [the repair of an invalid operation](#invalid-own-operation-repair) is open. A second agent searched the version-1 paths in the text and found no other. Nothing was modelled.
+- **Alternative:** Keep the forms. That needs an answer to each of the four entries, and either limits what every future field may mean or leaves differing forms unresolved until an upgrade. Relaxing byte equality later needs no format change. Withdrawing the comparison of forms later isn't possible while older programs still combine them.
+- **Details:** [Forms of an operation](operations.md#forms-of-an-operation), [what combining forms can break](../storage-sync-verification.md#combining-operation-forms).
+
+### meaning-across-forms
+
+- **Note:** Ask only if [one-encoding-per-operation](#one-encoding-per-operation) is answered no.
+- **New:** Suggest 1. Once older programs can combine representations, an upgrade cannot tell which inputs they saw.
+- **Question:** Should we restrict new fields so that omitting consistent inline content can never change validity or logical effects?
+- **The text assumes:** The [decision on new fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) leaves their meaning unrestricted because old readers defer unknown operations. But [keeping the most reduced form](../storage-sync-decisions.md#labels-as-nodes) can change the bytes before the upgrade. Suppose a new field requires at least one of two actions to carry inline bytes. Two valid inputs omit opposite values. Their combined form has neither and fails that test.
+- **Recommendation:** Narrow the decision on new fields by requiring the same validity and logical effects across forms. Check every new field against [the single-action test](../storage-sync-verification.md#combining-operation-forms). This excludes the hypothetical rule. A convention for what a writer sends can still depend on size.
+- **Alternative:** Narrow the owner's decision on keeping the most reduced form to operations the reader fully understands. Leave different forms of unknown operations unresolved until upgrade, including within version 1. An old program could no longer reliably propagate a later trim. A program that knows the new field would also need to know whether the two forms still count as one operation.
+- **Details:** [Lean proof, example and limits](../storage-sync-verification.md#combining-operation-forms), [changing the format](unknown-and-invalid-operations.md#changing-the-format-later), [forms of an operation](operations.md#forms-of-an-operation).
+
+### cross-version-comparison
+
+- **Note:** Ask only if [one-encoding-per-operation](#one-encoding-per-operation) is answered no.
+- **New:** Suggest 1. A version-1 reader can continue comparing future operations after a new format ships.
+- **Question:** Should the comparison of two encodings of an unknown format version read the action fields it uses today?
+- **The text assumes:** Yes, which fixes the action array at operation key 5, action kinds at key 0, and kind 5's hash, size and inline content at keys 2, 3 and 4. Readers need all three to tell whether the content can be left out of a comparison.
+- **Alternative:** Compare only the bytes of unknown versions. A difference could mean two legitimate forms of the same operation, so an old reader would need to leave the case unresolved until upgrade. This affects copy detection, restores and backfill even if compaction skips unknown operations.
+- **Details:** [Every use of the comparison](operations.md#forms-of-an-operation), [what waits until upgrade](unknown-and-invalid-operations.md#unknown-operations-wait), [what structural agreement alone misses](#meaning-across-forms).
+
 ### undecodable-operations
 
+- **Note:** Ask only if [one-encoding-per-operation](#one-encoding-per-operation) is answered no.
 - **New:** Narrowed to unknown operations. Consider with [known invalid operations](#merging-invalid-operations) and [comparison across versions](#cross-version-comparison) before the format freeze.
 - **Question:** May a compactor merge a block containing an operation whose identity it can read but whose fields, kinds or version it doesn't fully know?
 - **The text assumes:** Yes, tentatively. The [reason for allowing this](../storage-sync-decisions.md#blobs-and-evolution-batch-6) assumes verbatim copying. That works for a single form. With different forms a compactor may have to [combine them](../storage-sync-verification.md#combining-operation-forms), even if it never initiates a trim.
@@ -16,43 +54,43 @@ A wrong answer here needs a new format version. Some of these need only a yes.
 
 ### merging-invalid-operations
 
+- **Note:** Ask only if [one-encoding-per-operation](#one-encoding-per-operation) is answered no.
 - **New:** Split from [undecodable operations](#undecodable-operations). The reader knows every field in this case.
 - **Question:** May a compactor merge blocks containing operations it knows are invalid?
 - **The text assumes:** Yes, as in [the compaction proposal, question 7](../storage-sync-drafts/compaction-v2.md#7-compacting-operations-a-device-cannot-decode-and-what-comparisons-may-assume-of-future-versions-old-question-9-decision-66-is-tentative). The [owner's tentative answer](../storage-sync-decisions.md#blobs-and-evolution-batch-6) mentions only operations the device cannot decode. A [known invalid operation](unknown-and-invalid-operations.md#invalid-operations) has an identity and applies as empty. A compactor would keep it in the history and never initiate a trim of it.
 - **Alternative:** Skip such blocks. This can be relaxed later without a format change. Unlike an unknown field, a known error won't be fixed by upgrading. One invalid operation could keep every block containing it unmerged indefinitely.
 - **Details:** [Building a block](compaction-and-snapshots.md#building-a-block), [comparison when the actions can't be read](operations.md#forms-of-an-operation).
 
-### cross-version-comparison
+### conflict-it-cannot-see
 
-- **New:** Suggest 1. A version-1 reader can continue comparing future operations after a new format ships.
-- **Question:** Should the comparison of two encodings of an unknown format version read the action fields it uses today?
-- **The text assumes:** Yes, which fixes the action array at operation key 5, action kinds at key 0, and kind 5's hash, size and inline content at keys 2, 3 and 4. Readers need all three to tell whether the content can be left out of a comparison.
-- **Alternative:** Compare only the bytes of unknown versions. A difference could mean two legitimate forms of the same operation, so an old reader would need to leave the case unresolved until upgrade. This affects copy detection, restores and backfill even if compaction skips unknown operations.
-- **Details:** [Every use of the comparison](operations.md#forms-of-an-operation), [what waits until upgrade](unknown-and-invalid-operations.md#unknown-operations-wait), [what structural agreement alone misses](#meaning-across-forms).
+- **New:** Suggest 1. A check added later protects only readers that know it.
+- **Question:** Must a version-1 reader notice when two databases wrote different operations under one `(device, seq)` and it can see only the wrong one?
+- **The text assumes:** No. Agreement relies on each device id having one writer. The copy marker and the own-remote check catch most breaches of that, not all.
+- **Recommendation:** No, and say in the specification that agreement depends on it. What a reader does when it can see both is a separate question ([two-segments-one-seq](#two-segments-one-seq)), which needs no format change.
+- **What it gives up:** Devices can differ for good without a notice, even when the copy marker works. Example: a local graph is copied to a second Mac, a power loss rolls back the original's last edit, and the original writes another edit under the same seq. Both then merge into one remote. If the second Mac builds a snapshot from its own log, a new device that loads it gets the rolled-back edit and never lists the segment with the other one.
+- **Alternatives:** Every status commits to the operations through its head, by a digest over operations or a chain of segment names, and every version-1 reader requires it. Neither design is finished, and the digest [reopens several decisions](../storage-sync-verification.md#committing-to-an-announced-prefix). Neither helps if the status itself is lost, or for a snapshot unless snapshots are checked too. A smaller step narrows the example without a format change, so it can come later: a builder compares its rows with the segments before it uploads a snapshot.
+- **Decisive premise:** Readers [ignore status elements they don't know](devices-and-the-directory.md#the-status-object), so a later commitment protects only upgraded readers. Requiring it of all readers later takes a new status format, which stops older programs from syncing until they are upgraded. The example was read from the text by two agents, not modelled from end to end.
+- **Details:** [Committing to an announced prefix](../storage-sync-verification.md#committing-to-an-announced-prefix), [same-id conflicts with a working marker](../storage-sync-verification.md#same-id-conflicts-with-a-working-marker).
 
-### meaning-across-forms
+### unknown-status-elements
 
-- **New:** Suggest 1. Once older programs can combine representations, an upgrade cannot tell which inputs they saw.
-- **Question:** Should we restrict new fields so that omitting consistent inline content can never change validity or logical effects?
-- **The text assumes:** The [decision on new fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) leaves their meaning unrestricted because old readers defer unknown operations. But [keeping the most reduced form](../storage-sync-decisions.md#labels-as-nodes) can change the bytes before the upgrade. Suppose a new field requires at least one of two actions to carry inline bytes. Two valid inputs omit opposite values. Their combined form has neither and fails that test.
-- **Recommendation:** Narrow the decision on new fields by requiring the same validity and logical effects across forms. Check every new field against [the single-action test](../storage-sync-verification.md#combining-operation-forms). This excludes the hypothetical rule. A convention for what a writer sends can still depend on size.
-- **Alternative:** Narrow the owner's decision on keeping the most reduced form to operations the reader fully understands. Leave different forms of unknown operations unresolved until upgrade, including within version 1. An old program could no longer reliably propagate a later trim. A program that knows the new field would also need to know whether the two forms still count as one operation.
-- **Details:** [Lean proof, example and limits](../storage-sync-verification.md#combining-operation-forms), [changing the format](unknown-and-invalid-operations.md#changing-the-format-later), [forms of an operation](operations.md#forms-of-an-operation).
+- **New:** Suggest 1; needs only a yes. A released program that drops such an element would erase what a newer one wrote.
+- **Question:** When a program rewrites a status that another device wrote, must it keep the elements it doesn't know?
+- **The text assumes:** Yes. Retiring a device changes only element 7, and raising its head changes only the head. A device's own status isn't covered.
+- **Recommendation:** Yes. A device writes its own status whole, with only the elements its program knows. So after a downgrade a trailing element disappears, and a later version may use one only for what may disappear, such as what the program supports, unless older programs can no longer open the database.
+- **Decisive premise:** A restore, a union and a retirement all [rewrite another device's status](devices-and-the-directory.md#who-writes-a-status).
+- **Details:** [The status object](devices-and-the-directory.md#the-status-object), [retiring another device](retiring-pausing-and-rejoining.md#retiring-another-device).
 
-### directory-contents
+### head-across-object-formats
 
-- **Question:** What is the plaintext format of the directory object (`devices/v1/directory`), and how does a later version extend it?
-- **The text assumes:** It lists device ids and should name the graph id. Its encoding is left open. Whether it needs to preserve [evidence of the first successful create](#first-sync-proof) is a separate decision.
-- **Details:** [encryption, Part 9, item 19](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
-
-### first-sync-proof
-
-- **New:** Suggest 1. If recovery needs a field, every program that rewrites the directory must preserve it.
-- **Question:** Must an engine be able to confirm its own first sync after losing the create response even if another device has since edited the directory?
-- **The text assumes:** No decision. A local copy B can win the create and add original A's id as shared history. A can open the directory with the same key and find itself listed without ever creating it. The conditional write serialized the creates. The later membership check still let A through.
-- **Recommendation:** Allow a conservative stop after a rewrite. Keep a digest of each sealed request locally from before sending it until the attempt is settled. Accept an authenticated reread only on a match. A timed-out request can commit after the next request is prepared. This costs local state per retry and can strand the creator until [recovery](#add-existing-graph). A singleton-id test needs less state but cannot distinguish separate attempts with the same device id.
-- **Alternative:** Preserve a distinct creation-attempt id in the authenticated directory. This changes what every writer must keep. Neither approach separates copies made after the same evidence was saved, or recovers evidence lost in a directory repair. The ordinary copy checks still matter after admission.
-- **Details:** [FirstDirectory and the proof for an id set](../storage-sync-verification.md#who-created-the-directory), [first sync and join](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [shared history](local-database.md#modes), [directory contents](#directory-contents).
+- **New:** Suggest 1, since it decides what a version-1 head promises; needs only a yes
+- **Question:** Does a status's head count only operations that version-1 readers can find under `ops/v1/`?
+- **The text assumes:** Yes, by the permanent rule that every seq through an announced head is in some segment under `ops/v1/<D>/`. Nothing says how a later format such as `ops/v2/` announces its operations.
+- **Recommendation:** Yes. If a device's operation 100 fits only in `ops/v2/`, its head stays at 99. Version-1 readers stop there, and the [occasional format check](discovery-and-upload.md#the-occasional-format-check) tells the user to upgrade. How the later format announces 100 is decided with that format. The device could, for example, take a new id for it, so that each id has one format and one head. That format must also keep older programs from opening the device's database, or a downgrade could withdraw the announcement.
+- **What it gives up:** Until they are upgraded, version-1 devices miss all of that device's later edits, small ones included.
+- **Alternative:** Let the head reach 100. A version-1 reader then finds a gap and reports changes missing from the remote, unless version 1 learns to report a gap as an upgrade whenever a newer format directory exists.
+- **Decisive premise:** A version-1 reader never applies an operation above the [head](devices-and-the-directory.md#the-status-object), and the format check already reports a newer format directory.
+- **Details:** [Segments](object-storage.md#segments), [History is complete](compaction-and-snapshots.md#history-is-complete); raised by an Astra review.
 
 ### unseen-retirement
 
@@ -62,6 +100,15 @@ A wrong answer here needs a new format version. Some of these need only a yes.
 - **Example:** A Mac retires an offline phone. Its status disappears before the phone reconnects. Even if every segment survives, the phone sees the same thing as after losing a live status.
 - **Options:** Accept that a phone with credentials can resume syncing, even one given away. A Mac that saw the retirement [reports the reversal](devices-and-the-directory.md#the-status-object) and a restore that knows of it can reinstate it. Or stop pending independent evidence or explicit recovery, which can also block a live phone indefinitely. Another record helps only if the device can rely on it, including across a crash between writes. The directory is currently an index.
 - **Details:** [Two histories and proof](../storage-sync-verification.md#recreating-a-missing-status) (`own-known`, `own-unseen`, `own-wait`), [who writes a status](devices-and-the-directory.md#who-writes-a-status).
+
+### first-sync-proof
+
+- **New:** Suggest 1. If recovery needs a field, every program that rewrites the directory must preserve it.
+- **Question:** Must an engine be able to confirm its own first sync after losing the create response even if another device has since edited the directory?
+- **The text assumes:** No decision. A local copy B can win the create and add original A's id as shared history. A can open the directory with the same key and find itself listed without ever creating it. The conditional write serialized the creates. The later membership check still let A through.
+- **Recommendation:** Allow a conservative stop after a rewrite. Keep a digest of each sealed request locally from before sending it until the attempt is settled. Accept an authenticated reread only on a match. A timed-out request can commit after the next request is prepared. This costs local state per retry and can strand the creator until [recovery](#add-existing-graph). A singleton-id test needs less state but cannot distinguish separate attempts with the same device id.
+- **Alternative:** Preserve a distinct creation-attempt id in the authenticated directory. This changes what every writer must keep. Neither approach separates copies made after the same evidence was saved, or recovers evidence lost in a directory repair. The ordinary copy checks still matter after admission.
+- **Details:** [FirstDirectory and the proof for an id set](../storage-sync-verification.md#who-created-the-directory), [first sync and join](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [shared history](local-database.md#modes), [directory contents](#directory-contents).
 
 ### directory-retirements
 
@@ -75,12 +122,11 @@ A wrong answer here needs a new format version. Some of these need only a yes.
 - **The text assumes:** It lists every device id that ever announced, retired ones included. Whether ids can be removed is left open. There is no recommendation.
 - **Details:** [encryption, Part 9, item 19](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
 
-### head-across-object-formats
+### directory-contents
 
-- **New:** Suggest 1, since it decides what a version-1 head promises
-- **Question:** When a later program needs a new object format, for example `ops/v2/` for a larger item cap, where does it announce the operations that only that format can hold? The rule that every seq through an announced head is in some segment under `ops/v1/<D>/` is permanent. A device whose operation 100 fits only in `ops/v2/` breaks it if it raises its status's head to 100, and version-1 readers then report changes missing from the remote instead of an upgrade.
-- **The text assumes:** nothing. One option is that a status's head counts only `ops/v1/`, and a later format announces its operations in a field or object that version-1 readers ignore; the status format would then need to allow that field now. Another is that a version-1 reader that finds a newer format directory reports a gap as an upgrade, not as a loss.
-- **Details:** this specification, Object storage: Segments and Compaction and snapshots: History is complete; raised by an Astra review, not checked against the drafts.
+- **Question:** What is the plaintext format of the directory object (`devices/v1/directory`), and how does a later version extend it?
+- **The text assumes:** It lists device ids and should name the graph id. Its encoding is left open. Whether it needs to preserve [evidence of the first successful create](#first-sync-proof) is a separate decision.
+- **Details:** [encryption, Part 9, item 19](../storage-sync-drafts/encryption-v2.md#part-9-problems-found-in-the-specification-and-other-drafts-not-spec-text)
 
 ### snapshot-shape-classification
 
@@ -283,7 +329,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** Suggest 2
 - **Question:** What does a reader do when two valid segments of one device hold different operations at one seq at or below the head? Two copies that the marker missed can each upload their seq, and the loser of the status write leaves its segment in the bucket. Readers apply whichever they list first. If the loser's sorts first, other devices apply the loser's operation, which the loser then renumbers and announces again, so it is applied twice, while only the winner itself holds the winner's, and the devices differ for good. The same-operation rule is said to cover "readers that meet two segments holding one seq", but nothing says which one a reader applies.
-- **The text assumes:** nothing beyond the marker, which is the stated defence. A compactor that sees both refuses the block and adds `copy diverged`. A [paged scan](../storage-sync-verification.md#a-conflict-split-across-pages) can see just the losing operation while compaction works from an earlier listing, even if a segment with the winner's operation survives at every instant. A candidate [grouped-end scan](../storage-sync-verification.md#scanning-complete-end-groups) handles repeated backward replacements without retaining rightmost block inputs if witnesses keep the same or a later end, stalls safely on a truncated single-end page, and neither establishes prefix history nor verifies provider pagination under writes. A [checked race](../storage-sync-verification.md#progress-when-the-original-stays-offline) shows that even a second writer that never announces can put conflicting bytes below an existing head. Under decided local-copy and union rules, [a rollback after a detected file copy](../storage-sync-verification.md#same-id-conflicts-with-a-working-marker) also lets a merge pass preflight on an empty prefix and both sides upload conflicting segments under one id, splitting readers in ascending name order even when the copy marker fires. No recommendation. If version 1 must also stop when only the losing upload is visible, every reader has to require [a commitment in the status](../storage-sync-verification.md#committing-to-an-announced-prefix) from the first release, so that part would need an answer before the freeze.
+- **The text assumes:** nothing beyond the marker, which is the stated defence. A compactor that sees both refuses the block and adds `copy diverged`. A [paged scan](../storage-sync-verification.md#a-conflict-split-across-pages) can see just the losing operation while compaction works from an earlier listing, even if a segment with the winner's operation survives at every instant. A candidate [grouped-end scan](../storage-sync-verification.md#scanning-complete-end-groups) handles repeated backward replacements without retaining rightmost block inputs if witnesses keep the same or a later end, stalls safely on a truncated single-end page, and neither establishes prefix history nor verifies provider pagination under writes. A [checked race](../storage-sync-verification.md#progress-when-the-original-stays-offline) shows that even a second writer that never announces can put conflicting bytes below an existing head. Under decided local-copy and union rules, [a rollback after a detected file copy](../storage-sync-verification.md#same-id-conflicts-with-a-working-marker) also lets a merge pass preflight on an empty prefix and both sides upload conflicting segments under one id, splitting readers in ascending name order even when the copy marker fires. No recommendation. Whether a reader must also stop when it can see only the losing upload is [a separate question](#conflict-it-cannot-see).
 - **Details:** the [upload and identity model](../storage-sync-drafts/upload-identity-model/model.py), violations `announced-conflict` and `reader-conflict` in its [output](../storage-sync-drafts/upload-identity-model/output.txt); also an Astra review. It also covers an own operation that differs from the remote at or below `uploaded_seq`, which no rule handles.
 
 ### copy-before-first-announcement

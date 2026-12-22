@@ -2,6 +2,8 @@
 
 No two databases may ever write under the same device id. Restoring a backup (iOS backs up Application Support, Time Machine backs up a Mac), moving to a new phone, or copying a graph directory makes a second database with the same id. If both wrote, the same `(device, seq)` would name different operations, every other device would keep whichever it saw first, and the devices would differ for good. So a database checks whether it is a copy, and takes a fresh device id before it writes.
 
+Agreement between devices depends on this. A reader that can see only the wrong one of two conflicting uploads doesn't notice. [OPEN: conflict-it-cannot-see]
+
 ## Copy marker
 
 `meta.copy_marker` is a 24-byte blob: a 16-byte machine identifier (zeros if it can't be read), then the inode number of `graph.sqlite3` as an 8-byte big-endian unsigned integer.
