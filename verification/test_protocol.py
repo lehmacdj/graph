@@ -64,6 +64,8 @@ undoes the commits of one device since its last flush, or some of them.
 "wait" makes some changes wait on some devices, for the clock or an
 upgrade, until the end or an earlier moment. "export" is for exporting
 logs, and for restoring the bucket from an export on any device.
+"backup" is for copying the bucket's objects, and for copying them back
+over newer ones later.
 Every device restarts before the end.
 
 Choices where the text is open: the own-remote check comes before a
@@ -882,6 +884,10 @@ def after_retirement(w, d):
             yield from rebuild(w, d)
         except Refused:
             yield "idle"
+            if w.options["watch"]:
+                d.repaired = False
+                yield from after_retirement(w, d)
+                return
     boundary = d.uploaded
     if w.options["rejoin"] != "uploaded":
         yield
@@ -907,7 +913,7 @@ class Run:
         self.devices = [Device(w, i == 0 or rng.random() < 0.3)
                         for i in range(rng.randint(2, 4))]
         self.engines = {}
-        self.jobs, self.exports = [], []
+        self.jobs, self.exports, self.backups = [], [], []
 
     def step(self, d):
         if d not in self.engines:
@@ -926,6 +932,8 @@ class Run:
             self.outage(d)
         elif "export" in self.faults and rng.random() < 0.012:
             self.export(d)
+        elif "backup" in self.faults and rng.random() < 0.006:
+            self.copy_back()
         elif r < 0.10:
             d.edit(rng)
             d.commit()
@@ -986,6 +994,24 @@ class Run:
                    for dev in w.lost_retired):
                 return
             d.restore, d.source = True, rng.choice(self.exports)
+
+    def copy_back(self):
+        """The user copies the objects of the bucket, or copies such a
+        copy back over newer objects."""
+        b = self.w.bucket
+        if self.rng.random() < 0.5:
+            self.backups.append((
+                {dev: list(v) for dev, v in b.segs.items()},
+                dict(b.status)))
+        elif self.backups:
+            segs, statuses = self.rng.choice(self.backups)
+            for seg in [s for v in segs.values() for s in v]:
+                b.put(seg)
+            # An ETag follows from the content, so the old one is back too.
+            b.status.update(statuses)
+            self.w.trace.append(("copied back", statuses))
+            self.w.seen["copies put back"] += 1
+            self.devices[0].restore = True
 
     def outage(self, d):
         """The power fails, and the last commits are gone."""
@@ -1201,12 +1227,23 @@ class Protocol(unittest.TestCase):
         self.holds("export", "copy", "retire", "rebuild", rejoin="keep",
                    pending=True)
 
+    def test_old_copies_of_the_bucket(self):
+        """A copy of the bucket, copied back over newer objects"""
+        self.holds("backup", "rebuild")
+        self.fails(4306, "missing", "backup", "retire")
+        self.fails(10598, "missing", "backup", "retire", rejoin="raise",
+                   known=True)
+        self.holds("backup", "retire", rejoin="keep", patient=True,
+                   watch=True)
+
     def test_no_renumbering(self):
         """Every fault at once, if nothing but a conflict renumbers"""
         faults = ALL + ("copy", "export", "wait", "outage")
+        restored = faults + ("backup",)
         rules = dict(rejoin="keep", patient=True, watch=True, flush="edits",
                      known="highest", ends=True, captured=True, pending=True)
         self.holds(*faults, runs=800, **rules)
+        self.holds(*restored, runs=800, **rules)
         self.fails(351, "extra", *faults, **{**rules, "patient": False})
         self.fails(408, "missing", *faults, **{**rules, "watch": False})
 
