@@ -785,7 +785,7 @@ Except in the first row and the one about flushing, only devices with a complete
 
 **Another way to rule 3.** A restore could count only up to the highest head it ever read, if each device also goes on repairing the statuses of the ids that it gave up. That leaves 0 of 60,000 runs failing if every device returns, but 428 of 48,000 if some never do.
 
-[Merges of graphs](#merging-graphs-with-whole-engines) passed 24,000 runs with rules 1 and 2.
+[Merges of graphs](#merging-graphs-with-whole-engines) pass with the three rules too, also with losses.
 
 **What this doesn't show.** All runs end with restores, and together they fill every gap. If nobody has the lost changes any more, rule 1 keeps the later ones waiting for good, unless the user lets the device renumber them. A restorer has to download and check the segments it counts.
 
@@ -857,11 +857,13 @@ Of 312 failures looked at more closely, 74 had a device that took a new id durin
 
 The merge has to [forget the changes that were waiting](storage-sync-next/rebuilding-and-recovery.md#merging-graphs), as the text says. If it kept them, 288 of 24,000 runs would apply changes that the target never got. If it forgets them, none fail.
 
-Keeping the rows about the old remote's statuses did no harm in 12,000 runs ([remote-change-bookkeeping](storage-sync-next/open-questions.md#remote-change-bookkeeping)). Nothing was lost in those runs, and a stale head matters mostly when a restore uses it.
+Keeping the rows about the old remote's statuses did no harm in 12,000 runs ([remote-change-bookkeeping](storage-sync-next/open-questions.md#remote-change-bookkeeping)). Nothing was lost in those runs, and a stale head matters mostly when a restore uses it. With losses and [the three rules](#when-only-a-conflict-renumbers), another 24,000 runs passed.
 
 A device whose id was [retired in the source](storage-sync-next/open-questions.md#merge-retired-source) can keep that id in the target or take a new one first. Both passed 24,000 runs, 6,071 of which merged such a device.
 
-Each source merges once. A device isn't retired before its merge has finished, which [other models](#concurrent-merges-and-foreign-status-creation) cover. Neither bucket loses anything.
+**With losses.** Here the target's bucket also loses segments that its first device holds, and statuses of any device. With [the three rules](#when-only-a-conflict-renumbers), 0 of 24,000 runs fail, also together with moves, copies, retirement, rebuilds and changes that wait. As the text says, 11 of 24,000 fail with losses alone. If only the ids are kept and a restore counts only the restorer's own log, 185 of 24,000 fail with losses and moves.
+
+Each source merges once. A device isn't retired before its merge has finished, which [other models](#concurrent-merges-and-foreign-status-creation) cover. The source's bucket loses nothing.
 
 ## Commands on two devices at once
 
