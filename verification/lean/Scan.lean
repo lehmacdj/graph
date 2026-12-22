@@ -189,14 +189,19 @@ theorem end_checked (irrefl : ∀ a, ¬outranks a a)
 -- Good to mean "holds the operation and ends at or below H", for the
 -- head H that the reader reads after its last page. If heads never
 -- fall, every head a compactor used before then is at most H, so its
--- witnesses are Good too.
+-- witnesses are Good too. The first live copy must end at or below H as
+-- well. A head restored inside its only segment breaks that.
+--
+-- `checked` includes every name listed up to the cursor. A reader that
+-- skips the names above an older head may only count its cursor up to
+-- that head.
 theorem end_checked_below (H : Nat) (irrefl : ∀ a, ¬outranks a a)
     (trans : ∀ a b c, outranks a b → outranks b c → outranks a c)
     {s : St} (h : Reach group outranks (fun x => Good x ∧ group x ≤ H) s)
-    (past : H < s.cursor) : ∃ x, s.checked x ∧ Good x := by
+    (past : H < s.cursor) : ∃ x, s.checked x ∧ Good x ∧ group x ≤ H := by
   rcases reach_found group outranks _ irrefl trans h with
     ⟨x, hx, hg⟩ | ⟨w, _, hg, hle⟩
-  · exact ⟨x, hx, hg.1⟩
+  · exact ⟨x, hx, hg⟩
   · exact absurd (Nat.lt_of_lt_of_le past hle) (Nat.not_lt.mpr hg.2)
 
 -- Stopping at the head read before the scan is not enough. Names 0 and
@@ -236,6 +241,25 @@ theorem end_value {Val : Type} (payload : Nat → Option Val)
       ∀ x a, s.checked x → payload x = some a → a = expected :=
   let ⟨g, hg, hga⟩ := end_checked group outranks _ irrefl trans h done
   ⟨⟨g, hg, hga⟩, fun x a hx ha => agree x g a expected hx hg ha hga⟩
+
+-- The same for a reader that stops at a head and compares only the
+-- names ending at or below it. Names above it may conflict.
+theorem end_value_below {Val : Type} (payload : Nat → Option Val)
+    (expected : Val) (H : Nat) (irrefl : ∀ a, ¬outranks a a)
+    (trans : ∀ a b c, outranks a b → outranks b c → outranks a c)
+    {s : St} (h : Reach group outranks
+      (fun x => payload x = some expected ∧ group x ≤ H) s)
+    (past : H < s.cursor)
+    (agree : ∀ x y a b, s.checked x → s.checked y →
+      group x ≤ H → group y ≤ H →
+      payload x = some a → payload y = some b → a = b) :
+    (∃ x, s.checked x ∧ group x ≤ H ∧ payload x = some expected) ∧
+      ∀ x a, s.checked x → group x ≤ H → payload x = some a →
+        a = expected :=
+  let ⟨g, hg, hga, hgH⟩ :=
+    end_checked_below group outranks _ H irrefl trans h past
+  ⟨⟨g, hg, hgH, hga⟩,
+    fun x a hx hH ha => agree x g a expected hx hg hH hgH ha hga⟩
 
 end Grouped
 
