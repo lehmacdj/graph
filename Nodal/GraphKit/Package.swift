@@ -37,6 +37,10 @@ let package = Package(
             dependencies: ["CBLAKE3"]
         ),
         .target(
+            name: "GraphEncryption",
+            dependencies: ["GraphStore"]
+        ),
+        .target(
             name: "GraphSync",
             dependencies: ["GraphStore"]
         ),
@@ -48,6 +52,11 @@ let package = Package(
             name: "GraphStoreTests",
             dependencies: ["GraphStore"],
             resources: [.copy("Resources")]
+        ),
+        .testTarget(
+            name: "GraphEncryptionTests",
+            // GraphSync only for decoding the segments in the vectors.
+            dependencies: ["GraphEncryption", "GraphStore", "GraphSync"]
         ),
         .testTarget(
             name: "GraphSyncTests",

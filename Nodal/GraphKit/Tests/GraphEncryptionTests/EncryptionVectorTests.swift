@@ -1,0 +1,124 @@
+import CryptoKit
+import Foundation
+import GraphStore
+import GraphSync
+import Testing
+@testable import GraphEncryption
+
+/// Every vector in encryption.json.
+@Suite struct EncryptionVectorTests {
+    let keys = vectors.graph.keys
+
+    @Test func derivations() {
+        #expect(vectors.otherGraphs.count == 2)
+        for graph in [vectors.graph] + vectors.otherGraphs {
+            let keys = graph.keys
+            #expect(keys.id.hex == graph.keyId)
+            #expect(keys.encryptionKey == SymmetricKey(data: Data(hex: graph.encryptionKey)!))
+            #expect(keys.nameKey == SymmetricKey(data: Data(hex: graph.nameKey)!))
+        }
+    }
+
+    @Test func paddedLengths() {
+        #expect(vectors.padme.count == 17)
+        for pair in vectors.padme { #expect(Envelope.padme(pair[0]) == pair[1]) }
+    }
+
+    @Test func tags() throws {
+        for vector in vectors.names.contentTags {
+            var tagger = switch try #require(ObjectKind(rawValue: vector.kind)) {
+            case .segment: keys.segmentTagger
+            case .snapshot: keys.snapshotTagger
+            default: throw JunkObject.wrongMagic  // no other kind has one
+            }
+            let content = try #require(Data(hex: vector.content))
+            for byte in content { tagger.update([byte]) }
+            #expect(tagger.contentTag.hexString == vector.tag)
+        }
+        for vector in vectors.names.blobTags {
+            let hash = try #require(ContentHash(hex: vector.hash))
+            #expect(keys.blobTag(hash).hex == vector.tag)
+        }
+    }
+
+    @Test(arguments: vectors.envelopes)
+    func sealsAndOpens(_ vector: EncryptionVectors.Envelope) throws {
+        let name = try #require(ObjectName(path: vector.objectName))
+        #expect(name.path == vector.objectName)
+        #expect(name.kind.rawValue == vector.kind)
+        let content = vector.content.bytes
+        if let hash = vector.content.sha256 { #expect(ContentHash(of: content).hex == hash) }
+
+        let sealed = try vector.sealed(with: keys)
+        #expect(sealed.count == vector.length)
+        #expect(ContentHash(of: sealed).hex == vector.sha256)
+        if let envelope = vector.envelope { #expect(sealed.hexString == envelope) }
+
+        #expect(try keys.open(sealed, as: name) == content)
+        for pieceLength in [1_000, 65_552, 65_605] {
+            #expect(try open(sealed, as: name, keys: keys, pieceLength: pieceLength) == content)
+        }
+    }
+
+    /// The name that a writer computes from the content is the vector's.
+    @Test(arguments: vectors.envelopes)
+    func namesFromContent(_ vector: EncryptionVectors.Envelope) throws {
+        let content = vector.content.bytes
+        let computed: ObjectName
+        switch try #require(ObjectName(path: vector.objectName)) {
+        case .segment(let device, let seqs, _):
+            var tagger = keys.segmentTagger
+            tagger.update(content)
+            computed = .segment(device: device, seqs: seqs, tag: tagger.tagPrefix)
+        case .snapshot(let total, _):
+            var tagger = keys.snapshotTagger
+            tagger.update(content)
+            computed = .snapshot(total: total, tag: tagger.tagPrefix)
+        case .blob: computed = .blob(keys.blobTag(ContentHash(of: content)))
+        case .status(let device): computed = .status(device)
+        case .directory: computed = .directory
+        }
+        #expect(computed.path == vector.objectName)
+    }
+
+    @Test(arguments: vectors.refused)
+    func refuses(_ vector: EncryptionVectors.Refused) throws {
+        let name = try #require(ObjectName(path: vector.objectName))
+        let object = try vector.object()
+        switch vector.outcome {
+        case "junk":
+            let whole = #expect(throws: JunkObject.self) { try keys.open(object, as: name) }
+            #expect(whole?.step == vector.step)
+            let inPieces = #expect(throws: JunkObject.self) {
+                try open(object, as: name, keys: keys, pieceLength: 1_000)
+            }
+            #expect(inPieces?.step == vector.step)
+        case "invalid-segment":
+            // The envelope is good, and the segment inside is another one.
+            let segment = try Segment.decode(keys.open(object, as: name))
+            guard case .segment(let device, let seqs, _) = name else {
+                Issue.record("not a segment name")
+                return
+            }
+            #expect(segment.device != device || segment.seqStart...segment.seqEnd != seqs)
+        default:
+            Issue.record("unknown outcome \(vector.outcome)")
+        }
+    }
+
+    @Test func keyCode() throws {
+        let key = try #require(GraphKey(bytes: Data(hex: vectors.keyCodes.key)!))
+        #expect(key.code == vectors.keyCodes.code)
+        #expect(try GraphKey(code: vectors.keyCodes.code) == key)
+    }
+
+    @Test(arguments: vectors.keyCodes.accepted)
+    func acceptsKeyCode(_ vector: EncryptionVectors.KeyCodes.Code) throws {
+        #expect(try GraphKey(code: vector.code).bytes.hexString == vectors.keyCodes.key)
+    }
+
+    @Test(arguments: vectors.keyCodes.refused)
+    func refusesKeyCode(_ vector: EncryptionVectors.KeyCodes.Code) {
+        #expect(throws: InvalidKeyCode()) { try GraphKey(code: vector.code) }
+    }
+}
