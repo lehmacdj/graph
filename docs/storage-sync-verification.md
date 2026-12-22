@@ -776,6 +776,13 @@ Except in the first row and the one about flushing, only devices with a complete
 
 **Every order of steps, on a small case.** [BucketRestore.tla](../verification/tla/BucketRestore.tla) adds one fault and a restore to [KeptIds](#pending-changes-that-keep-their-id), with up to two changes. The status loses its head or goes back to an older version, and a restorer that holds nothing raises it from the bucket alone. Both writers may stop for good. Readers never see a conflict or a gap, and whatever was announced is announced again for good (`bucket-restore`). A restorer that counts only its own empty log leaves it hidden (`bucket-restore-none`). Without the flush, a conflict can be announced (`bucket-restore-undone`).
 
+**Breaking the engines on purpose.** With the three rules, 29 changes to the engine code ran 24,000 times each, in the two columns above and with copies, retirement and rebuilds.
+
+- Eight are caught. Among them are a device that doesn't repair its lost changes, a retirement that isn't conditional, a restore that writes a head over a gap, and a removal or a snapshot that leaves no tombstones.
+- Readers and compaction that ignore heads are not caught, although [the text's rules](#whole-engines-against-one-bucket) fail without heads. Every change in the bucket is then a real edit under its only id, so reading one early does no harm here. Heads still tell readers what is missing.
+- A retired device that repairs nothing, and doesn't [raise its own head](storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device), isn't caught either. The restore does that work, but only when the user runs it.
+- The checks before publishing under an old id aren't caught by these runs. [KeptIds](#pending-changes-that-keep-their-id) covers the one about segments that cross the head.
+
 **Another way to rule 3.** A restore could count only up to the highest head it ever read, if each device also goes on repairing the statuses of the ids that it gave up. That leaves 0 of 60,000 runs failing if every device returns, but 428 of 48,000 if some never do.
 
 [Merges of graphs](#merging-graphs-with-whole-engines) passed 24,000 runs with rules 1 and 2.
