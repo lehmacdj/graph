@@ -830,7 +830,7 @@ For two copies in use at once, nothing here is a solution. Both can upload diffe
 
 ### Old copies of the bucket
 
-The user may [copy a saved copy of the bucket back](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) into its place. That replaces newer statuses with older ones. A head can fall, and a retired id can look live again. The old ETag is back as well, since it follows from the content. In these runs, the first device restores afterwards.
+The user may [copy a saved copy of the bucket back](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) into its place. That replaces newer statuses with older ones. A head can fall, and a retired id can look live again. In these runs the old ETag comes back with the old status, and the first device restores afterwards.
 
 | Other faults | Rules | Runs that failed |
 |---|---|---|
