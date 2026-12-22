@@ -659,7 +659,7 @@ Trying to claim a live status at 0 before the local step avoided stopping after 
 
 **Limits.** Every overlap agrees and every upload can succeed. The third copy holds nothing beyond the local step. No status goes back. If the retired head fell after A recorded it, A:2 would be missing under both ids for new readers, as in [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
 
-**When something blocks the union.** [BlockedMerge.tla](../verification/tla/BlockedMerge.tla) adds one obstacle to that story and asks whether A can ever rejoin.
+**When something blocks the union.** [BlockedMerge.tla](../verification/tla/BlockedMerge.tla) adds one obstacle to that story and asks whether A can ever rejoin. The text now refuses to rejoin while the merge is unfinished, so these runs compare designs that it doesn't use.
 
 | Rule | Obstacle | Result |
 |---|---|---|
@@ -686,30 +686,49 @@ The last row needs a way to [bring the blobs across](storage-sync-next/open-ques
 
 ## Whole engines against one bucket
 
-[test_protocol.py](../verification/test_protocol.py) runs the rules together, where the other checks isolate one each. Two to four devices edit, upload, discover, rebuild, take new ids, rejoin and restore against one bucket, while others compact it and build snapshots. Any engine can stop at any request or local transaction and start again. A write can fail, lose its reply, or land long after its engine gave up on it. At the end every device restarts, the user restores if the bucket lost anything, and one more device joins. All of them must then show exactly the facts that were added and not removed.
+[test_protocol.py](../verification/test_protocol.py) runs the rules together, where the other checks isolate one each. Two to four devices edit, upload, discover, rebuild, take new ids, rejoin and restore against one bucket, while others compact it and build snapshots. Any engine can stop at any request or local transaction and start again. A write can fail, lose its reply, or land long after its engine gave up on it. At the end every device restarts, every device with the full log runs a restore if the bucket lost anything, and one more device joins. All of them must then show exactly the facts that were added and not removed.
 
-| Faults | Rules | Runs that failed, of 24,000 |
+With no loss, copy or retirement, 24,000 runs as the text says passed. No device took itself for a copy. The other rows also cover 24,000 runs each.
+
+| Faults | Rule for a new id | Runs that failed |
 |---|---|---|
-| Retirement and rebuilds | As the text says, splitting at `uploaded_seq` | 58, with an edit that exists twice |
+| Retirement and rebuilds | Split at `uploaded_seq`, as the text says | 58, with an edit that exists twice |
 | The same | Split at the old id's head if that is higher | 0 |
-| Loss of segments and statuses | As the text says | 19 with rebuilds, with an edit that exists twice |
-| The same, without rebuilds | Split at the old id's head, then retire the old id | 7, the same way |
+| Loss of segments and statuses | As the text says | 20, the same way |
+| The same | Split at the old id's head, then retire the old id | 5, the same way |
 | The same | Retire the old id, then split at its head | 0 |
-
-With no loss and no retirement, 12,000 runs as the text says passed, with and without rebuilds. No device took itself for a copy.
+| Copied or restored databases, all caught by the copy marker | As the text says | 3,189, the same way |
+| The same | [Pending changes keep their id](#pending-changes-that-keep-their-id) | 0 |
 
 **Where an edit gets two ids.** The shortest failure has one status write whose reply is lost. The device recorded nothing, its head is up, and someone retires it. On rejoining it gives the announced edit a second id. It then removes the edit, but the removal names only the new tag. Everyone who had read the old id still shows the edit. This is the first case of [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
 
 **Splitting before the head is fixed.** A device that lost changes it no longer holds [goes on under a new id](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations). Its last status write can still be on its way. If that lands after the split, it announces the changes under the old id as well. [Retiring first](storage-sync-next/open-questions.md#lost-operations-retire-first) makes the late write fail.
 
-**Statuses that come back too low.** This needs a status to be lost while the restoring device was behind, and the owner of that status to be retired. The changes above the restored head then stay in the bucket, and nobody may read them.
+**Statuses that come back too low.** This needs a status to be lost while the restoring device was behind, and the owner of that status to be retired. The changes above the restored head then stay in the bucket, and nobody may read them. With every fault but copies, 24,000 runs gave these results. All of them retire the old id first and split at its head.
 
-- A restore counts only its own log. Letting it also count [what the bucket holds up to the last head it read](storage-sync-next/open-questions.md#restored-head-from-bucket) removes most of these failures.
-- The rest need the retired device to [raise its own head](storage-sync-next/open-questions.md#raise-own-retired-head) to what it had recorded as announced.
+| Rules added | Runs that failed |
+|---|---|
+| A restore also counts [what the bucket holds up to the last head it read](storage-sync-next/open-questions.md#restored-head-from-bucket) | 11 |
+| A retired device [raises its own head](storage-sync-next/open-questions.md#raise-own-retired-head) to what it had recorded as announced | 90 |
+| Both | 0 |
 
-With both rules and every fault at once, 1 run in 24,000 failed. The bucket had lost a status and a segment that its writer no longer held, just after the reply that announced later changes was lost. Nothing was left to show that others might have applied those.
+These counts let every device with the full log restore at the end. If only the first one does, both rules together still fail in 65 of 24,000 runs. In the one examined, a retired device had rejoined and alone still held the lost change.
 
-**Limits.** These are random runs, so a pass is not a proof. No file is copied, so no two writers share an id. Blobs, clocks, invalid and unknown operations, merges of graphs, keys, the directory and paging are left out. Blocks hold powers of 4. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
+**Limits.** These are random runs, so a pass is not a proof. Blobs, clocks, invalid and unknown operations, merges of graphs, keys, the directory and paging are left out. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
+
+### Pending changes that keep their id
+
+The text renumbers a device's pending changes when the device takes a new id. The runs also tried [another rule](storage-sync-next/open-questions.md#pending-changes-keep-their-id). The device leaves them under the old id, publishes them there as history and raises that id's head, as a restore does. Only what it writes afterwards gets the new id. This is what a [copy of a local graph](storage-sync-next/copies-and-device-identity.md#copies-of-a-local-graph) does already.
+
+| Faults | Renumbering, as the text says | Keeping the ids |
+|---|---|---|
+| Copies | 3,189 of 24,000 | 0 |
+| Retirement, loss and rebuilds | fails as above | 0 with the restore rule above |
+| Copies whose original then loses an edit that the copy holds | 2,717, with an edit that exists twice | 1,313, mostly with devices that disagree for good |
+
+Two exceptions still renumber. A device that lacks own changes that the bucket lost can't publish past the gap, so it retires the old id and splits at its head. A device that finds a different operation in the bucket under one of its pending seqs renumbers from there on.
+
+The last row is the weak point. An original can lose its last edit in a power failure after it was copied, and then write another edit under the same seq. Both copies can upload before either sees the other. This is [two segments for one seq](storage-sync-next/open-questions.md#two-segments-one-seq), which copies of local graphs can meet too. The runs roll back an edit in more than half of all copies, which is far more often than a real power failure would.
 
 ## Commands on two devices at once
 
