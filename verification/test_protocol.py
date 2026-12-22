@@ -68,21 +68,22 @@ Faults: "retire" for retiring any device but the first, "loss" for the
 bucket losing segments and statuses that the first device knows, and
 "fall" for losing statuses whose head it doesn't know yet. After those
 the user restores from the first device, and at the end from every device
-that keeps the full log. "rebuild" is for the user
-rebuilding any device. "copy" is for copying a database file, which the
-copy marker always catches, except with "unnoticed", where it never does.
-"power" makes the original of such a copy lose an edit that the copy
-holds. "disk" is for restoring a whole disk from a backup, which takes a
-device back to an older state without a copy, and the marker still
-matches. "outage" is a power failure, which undoes the commits of one
-device since its last flush, or some of them. "prune" is for devices that
-forget old tombstones. "data" makes some removals add something too, as a
-new version of a node's data does. "wait" makes some changes wait on some devices, for the clock or an
-upgrade, until the end or an earlier moment. "export" is for exporting
-logs, and for restoring the bucket from an export on any device.
-"backup" is for copying the bucket's objects, and for copying them back
-over newer ones later. With "gone", some devices never come back at the
-end. The others must then agree, and show all that was ever announced.
+that keeps the full log. "rebuild" is for the user rebuilding any device.
+"copy" is for copying a database file, which the copy marker always
+catches, except with "unnoticed", where it never does. "power" makes the
+original of such a copy lose an edit that the copy holds. "disk" is for
+restoring a whole disk from a backup, which takes a device back to an
+older state without a copy, and the marker still matches. "outage" is a
+power failure, which undoes the commits of one device since its last
+flush, or some of them. "prune" is for devices that forget old
+tombstones. "data" makes some removals add something too, as a new
+version of a node's data does. "wait" makes some changes wait on some
+devices, for the clock or an upgrade, until the end or an earlier moment.
+"export" is for exporting logs, and for restoring the bucket from an
+export on any device. "backup" is for copying the bucket's objects, and
+for copying them back over newer ones later. With "gone", some devices
+never come back at the end. The others must then agree, and show all that
+was ever announced.
 Every device restarts before the end.
 
 Choices where the text is open: the own-remote check comes before a
