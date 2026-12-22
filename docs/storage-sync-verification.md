@@ -745,9 +745,50 @@ The device must count only segments that end at or below the head it writes. One
 
 **Every order of steps, on a small case.** [KeptIds.tla](../verification/tla/KeptIds.tla) lets an original and one copy send up to three pending changes under the original's id, split into any segments, while someone may retire the id. Engines can stop anywhere, and replies can be lost. If every edit is flushed, readers never see two changes at one seq or a gap below the head (`kept-ids`), and with two changes all of them get out (`kept-ids-all-sent`). If a segment that crosses the new head counts, readers can meet a gap (`kept-ids-cross`). If edits are flushed only before an upload, a power failure can leave two different changes at one seq (`kept-ids-undone`). The model has no loss, compaction or second copy.
 
-Two exceptions still renumber. A device that lacks own changes that the bucket lost can't publish past the gap, so it retires the old id and splits at its head. A device that finds a different operation in the bucket under one of its pending seqs renumbers from there on.
+Two exceptions still renumber. A device that lacks own changes that the bucket lost can't publish past the gap, so it retires the old id and splits at its head. [Waiting instead](#when-only-a-conflict-renumbers) does better. A device that finds a different operation in the bucket under one of its pending seqs renumbers from there on.
 
 The last row is the weak point. An original can lose its last edit in a power failure after it was copied, and then write another edit under the same seq. Both copies can upload before either sees the other. This is [two segments for one seq](storage-sync-next/open-questions.md#two-segments-one-seq), which copies of local graphs can meet too. The runs roll back an edit in more than half of all copies, which is far more often than a real power failure would.
+
+### When only a conflict renumbers
+
+These runs have every fault at once: retirement, loss, rebuilds, copies, exports, power failures, removals that name tags read earlier, and changes that wait. Nothing renumbers a change unless the bucket holds a different one under the same seq. This takes five rules together.
+
+1. Pending changes [keep their id](storage-sync-next/open-questions.md#pending-changes-keep-their-id).
+2. They keep it [even if own changes were lost](storage-sync-next/open-questions.md#renumber-after-lost-changes), and wait for a restore.
+3. A device [goes on repairing the statuses](storage-sync-next/open-questions.md#repair-given-up-ids) of ids that it gave up.
+4. [Every edit is flushed](storage-sync-next/open-questions.md#flush-every-edit).
+5. A restore also counts [what the bucket holds up to the last head it read](storage-sync-next/open-questions.md#restored-head-from-bucket).
+
+| Rules | Runs that failed |
+|---|---|
+| All five | 0 of 231,183 |
+| Without 2 | 67 of 76,856, all examined ones with a removed edit that comes back |
+| Without 3 | 9 of 76,442, all examined ones with announced changes that stay hidden |
+| Without 4, and exports leave out pending changes | 114 of 80,424 |
+| Without 5 | 82 of 58,668 |
+
+In the first four rows, a restore remembers the highest head that it ever read from a status, and makes a segment end at the head that it writes. With only the last head read, and no such segment, 1 of 77,214 failed.
+
+With all five rules, exports may hold the device's pending changes, so they need no cap at `uploaded_seq`. [Merges of graphs](#merging-graphs-with-whole-engines) passed 24,000 runs with the same rules.
+
+**What this doesn't show.** Every run ends with restores from all devices with the full log, and together they fill every gap. If nobody has the lost changes any more, rule 2 keeps the later ones waiting for good, unless the user lets the device renumber them.
+
+### Log exports
+
+Any device with the full log can write [an export](storage-sync-next/rebuilding-and-recovery.md#log-exports), and any device can restore the bucket from it later, whether or not anything was lost. A restore can also follow the loss of all that the first device holds. Each row covers 24,000 runs.
+
+| Faults besides exports | Rules | Runs that failed |
+|---|---|---|
+| None | As the text says | 0 |
+| Retirement | As the text says | 160, with a removed edit that comes back |
+| Retirement and rebuilds | Split at the old id's head if that is higher | 0 |
+| The same | The same, but exports hold pending changes | 31 |
+| The same | [Pending changes keep their id](#pending-changes-that-keep-their-id), and exports hold them | 0 |
+| Copies | The same | 0 |
+
+So as long as devices renumber, the cap at `uploaded_seq` is needed. Exports also make a wrong split more likely to matter, since a restore announces the old copies again.
+
+Restores rarely met an id that only the export knew, in 3 to 156 cases per row, so these runs say little about [export-unknown-ids](storage-sync-next/open-questions.md#export-unknown-ids). Every export came from a device with a complete log.
 
 ### Power failures
 
