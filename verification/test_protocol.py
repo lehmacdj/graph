@@ -50,7 +50,10 @@ a control, a snapshot without its uncovered tombstones.
     edits     also after every edit
     never
   known   a restore's head also counts operations in the bucket through
-          the last head that the restorer read, or "highest"
+          the last head that the restorer read, or the "highest" one.
+          With "all" it counts whatever the bucket holds without a gap,
+          also of ids that the restorer doesn't know
+  partial a device without a complete log can restore too
 
 Faults: "retire" for retiring any device but the first, "loss" for the
 bucket losing segments and statuses that the first device knows, and
@@ -65,7 +68,8 @@ undoes the commits of one device since its last flush, or some of them.
 upgrade, until the end or an earlier moment. "export" is for exporting
 logs, and for restoring the bucket from an export on any device.
 "backup" is for copying the bucket's objects, and for copying them back
-over newer ones later.
+over newer ones later. With "gone", some devices never come back at the
+end. The others must then agree, and show all that was ever announced.
 Every device restarts before the end.
 
 Choices where the text is open: the own-remote check comes before a
@@ -84,7 +88,8 @@ from collections import Counter, namedtuple
 BLOCK = 4
 OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
            "captured": False, "flush": "cut", "ends": False, "fence": False,
-           "pending": False, "patient": False, "watch": False, "faults": ()}
+           "pending": False, "patient": False, "watch": False, "partial": False,
+           "faults": ()}
 # fact is None for a removal. Some readers can't apply an `ahead` one yet.
 # gone is for the test only: the fact that a removal was meant to remove.
 Op = namedtuple("Op", "fact kills ahead gone", defaults=(False, None))
@@ -120,6 +125,7 @@ class Bucket:
     def __init__(self):
         self.segs, self.status, self.version = {}, {}, 0
         self.snapshots = set()
+        self.announced = {}  # Everything that readers could ever get.
 
     def list(self, dev, after=0):
         found = [s for s in self.segs.get(dev, ()) if s.hi > after]
@@ -140,6 +146,9 @@ class Bucket:
             raise Broken("a status went back", dev, old, head, retired)
         self.version += 1
         self.status[dev] = Status(head, retired, self.version)
+        self.announced.update({
+            (dev, s): op for seg in self.segs.get(dev, ())
+            if seg.hi <= head for s, op in seg.items()})
         return self.version
 
 
@@ -747,7 +756,10 @@ def restore(w, d):
     """Restoring a remote, from the full log or from a log export"""
     b, source = w.bucket, d.source or {}
     log = {**source, **d.op}
-    for dev in sorted({k[0] for k in log} | set(d.table)):
+    devs = {k[0] for k in log} | set(d.table)
+    if w.options["known"] == "all":
+        devs |= {dev for dev in b.segs if b.segs[dev]}
+    for dev in sorted(devs):
         if dev == d.id:
             continue  # The own-remote check repairs these.
         yield
@@ -773,8 +785,8 @@ def restore(w, d):
         # What the last status it read had announced may count too.
         known = 0
         if dev in d.table and w.options["known"]:
-            known = d.heads[dev] if w.options["known"] == "highest" \
-                else d.table[dev].head
+            known = {"highest": d.heads[dev], "all": 10 ** 9}.get(
+                w.options["known"], d.table[dev].head)
         head = 0
         while (dev, head + 1) in log or \
                 head + 1 <= known and head + 1 in held:
@@ -790,7 +802,8 @@ def restore(w, d):
             # An export doesn't say whether an id was retired.
             retired = bool(status and status.retired or
                            known and known.retired or
-                           d.source and not status and not known)
+                           (d.source or w.options["known"] == "all") and
+                           not status and not known)
             if status and status.head >= head and \
                     status.retired == retired:
                 break
@@ -829,7 +842,8 @@ def engine(w, d):
                 yield from rebuild(w, d)
                 checked = False
                 continue
-            if d.restore and (d.source or d.complete()):
+            if d.restore and (d.source or d.complete() or
+                              w.options["partial"]):
                 yield from restore(w, d)
                 yield
                 w.seen["restores from exports"] += bool(d.source)
@@ -1047,7 +1061,8 @@ class Run:
         segs = [s for v in w.bucket.segs.values() for s in v
                 if any(all((s.dev, q) in d.durable() for q, _ in s.items())
                        for d in self.devices
-                       if d is keeper or d.full and d.id == s.dev)]
+                       if d is keeper or d.full and d.id == s.dev and
+                       "gone" not in self.faults)]
         dev = self.rng.choice(sorted(w.bucket.status) or [0])
         if self.rng.random() < 0.5 and segs:
             seg = self.rng.choice(sorted(segs, key=repr))
@@ -1064,6 +1079,8 @@ class Run:
             del w.bucket.status[dev]
             w.trace.append(("lost status", dev))
         keeper.restore = True
+        if w.options["partial"]:
+            self.rng.choice(self.devices).restore = True
 
     def kept(self):
         """What must show if the edits that a power failure undid, and
@@ -1083,14 +1100,18 @@ class Run:
                 if job in self.jobs:
                     self.run_job(job)
         w.calm = True
+        if "gone" in self.faults:
+            self.devices = [d for i, d in enumerate(self.devices)
+                            if not i or self.rng.random() < 0.6]
+            w.seen["gone"] += 1
         # A device repairs its own lost operations when it next starts.
         self.engines.clear()
         self.devices.append(Device(w, True))
         for d in self.devices:
             d.behind = False
-        if "loss" in self.faults:
+        if "loss" in self.faults or "backup" in self.faults:
             for d in self.devices:
-                d.restore = d.full
+                d.restore = d.full or w.options["partial"]
         for turn in range(12):
             for d in self.devices:
                 d.rejoin = d.retired
@@ -1098,6 +1119,8 @@ class Run:
                     if self.step(d) == "idle" and not d.retired:
                         break
         want = w.added - w.removed
+        if "gone" in self.faults:
+            return self.check_the_rest()
         if "outage" in self.faults:
             want = kept
         for i, d in enumerate(self.devices):
@@ -1106,6 +1129,23 @@ class Run:
                              want - shown(d), "extra", shown(d) - want)
             if d.own(d.uploaded):
                 raise Broken("device %d is stuck" % i)
+
+    def check_the_rest(self):
+        """Without the devices that are gone, all others must agree, and
+        show the effect of every change that was ever announced."""
+        ops = set(self.w.bucket.announced.values())
+        first = shown(self.devices[0])
+        for i, d in enumerate(self.devices):
+            if shown(d) != first:
+                raise Broken("device %d differs from the first" % i,
+                             "missing", first - shown(d),
+                             "extra", shown(d) - first)
+        gone = {op.gone for op in ops}
+        perhaps = {op.gone for d in self.devices for op in d.op.values()}
+        want = {op.fact for op in ops} - gone - perhaps - {None}
+        if want - first or first & gone:
+            raise Broken("the announced part differs", "missing",
+                         want - first, "extra", first & gone)
 
     def go(self):
         for _ in range(self.rng.randint(50, 900)):
@@ -1237,15 +1277,20 @@ class Protocol(unittest.TestCase):
                    watch=True)
 
     def test_no_renumbering(self):
-        """Every fault at once, if nothing but a conflict renumbers"""
-        faults = ALL + ("copy", "export", "wait", "outage")
-        restored = faults + ("backup",)
-        rules = dict(rejoin="keep", patient=True, watch=True, flush="edits",
-                     known="highest", ends=True, captured=True, pending=True)
+        """Every fault at once, with three rules: only a conflict
+        renumbers, every edit is flushed, and a restore counts all that
+        the bucket holds, so any device can run it."""
+        faults = ALL + ("copy", "export", "wait", "outage", "backup")
+        rules = dict(rejoin="keep", patient=True, flush="edits",
+                     known="all", partial=True, captured=True, pending=True)
         self.holds(*faults, runs=800, **rules)
-        self.holds(*restored, runs=800, **rules)
-        self.fails(351, "extra", *faults, **{**rules, "patient": False})
-        self.fails(408, "missing", *faults, **{**rules, "watch": False})
+        self.holds(*faults, "gone", runs=800, **rules)
+        self.fails(1002483, "extra", *faults, **{
+            **rules, "patient": False, "partial": False})
+        self.fails(8001164, "missing", *faults, "gone", **{
+            **rules, "known": True, "partial": False})
+        # The rule for restores needs the one for ids.
+        self.fails(6173, "extra", *ALL, rejoin="raise", known="all")
 
     def test_rare_restores(self):
         """A head inside a segment, and a late write of a lost status"""

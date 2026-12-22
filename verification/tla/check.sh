@@ -87,6 +87,9 @@ check_model KeptIds kept-ids
 check_model KeptIds kept-ids-all-sent
 check_model KeptIds kept-ids-cross Covered
 check_model KeptIds kept-ids-undone Agreement
+check_model BucketRestore bucket-restore
+check_model BucketRestore bucket-restore-none temporal=Back
+check_model BucketRestore bucket-restore-undone Agreement
 
 check_model RestoredHead head-whole temporal=CatchUp
 check_model RestoredHead head-split temporal=CatchUp
