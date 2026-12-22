@@ -778,7 +778,7 @@ In the last column, some devices never come back at the end. The others must the
 
 | Rules | Runs that failed | Some devices never return |
 |---|---|---|
-| All three, and any device can restore | 0 of 144,000 | 0 of 120,000 |
+| All three, and any device can restore | 0 of 240,000 | 0 of 240,000 |
 | All three, and only a device with a complete log can | 0 of 60,000 | 0 of 60,000 |
 | Changes behind a lost own change are renumbered | 56 of 24,000 | 56 of 24,000 |
 | Edits are flushed only before an upload, and exports leave out pending changes | 28 of 24,000 | 14 of 24,000 |
@@ -807,6 +807,26 @@ Except in the first row and the one about flushing, only devices with a complete
 [Merges of graphs](#merging-graphs-with-whole-engines) pass with the three rules too, also with losses.
 
 **What this doesn't show.** All runs end with restores, and together they fill every gap. If nobody has the lost changes any more, rule 1 keeps the later ones waiting for good, unless the user lets the device renumber them. A restorer has to download and check the segments it counts.
+
+### Copies that the marker misses
+
+The [copy marker](storage-sync-next/copies-and-device-identity.md#copy-marker) misses a whole disk that is restored from a backup on the same Mac. The device then goes back to an older state, and only the [own-remote check](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) can notice. Edits that nobody ever received don't count here. Each row covers 24,000 runs, with about 8,000 such restores or 15,700 copies.
+
+| Situation | As the text says | The [three rules](#when-only-a-conflict-renumbers) |
+|---|---|---|
+| A restored disk | 1,196 fail | 0 |
+| A restored disk, retirement and rebuilds | 697 fail | 77 |
+| A restored disk and losses in the bucket | 1,287 fail | 84 |
+| Two copies in use that both miss the marker, as with a cloned virtual machine | 3,661 fail | 1,669 |
+| The same, with retirement and rebuilds | 1,457 fail | 844 |
+
+Three things decide the second column.
+
+- **The comparison has to come with the new id.** The device compares all that it holds with the bucket in the transaction that takes the new id, and renumbers from the first difference on. A first version left the comparison to the next upload, and 494 of 24,000 runs failed with a restored disk. The device had downloaded its own old changes in between, and they removed its new edit.
+- **Removals that name [tags read earlier](#tags-that-a-user-read-earlier) still miss.** With them, 92 of 120,000 runs fail. A conflict is the one case in which a tag still changes.
+- **The remaining failures** need a second fault, such as a retired device whose disk was restored, or a bucket that lost the evidence of the older changes.
+
+For two copies in use at once, nothing here is a solution. Both can upload different changes under one seq before either sees the other.
 
 ### Old copies of the bucket
 
