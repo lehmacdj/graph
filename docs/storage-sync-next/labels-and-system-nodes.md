@@ -83,35 +83,35 @@ System nodes are ordinary nodes with fixed ids. Each program has a table of them
 | `sequence-ids` | `VEfLhuTgZ88Z` | under `historical-special-nodes` |
 | `mime-types` | `927u9Xyky2pC` | the media types |
 | `file-extensions` | `zsBuPkn5mh8F` | the file extensions |
-| `labels` | not assigned | the label index |
-| `plain-labels` | not assigned | the membership edges of plain labels |
-| the system labels (below) | not assigned | |
-| the scheme node `https` | not assigned | one per URL scheme the program knows, under `import-urls` |
-| the plain labels of the hierarchy | not assigned | one per text in it |
+| `labels` | `sbNe1A5z9tzK` | the label index |
+| `plain-labels` | `zYrd5il95iVo` | the membership edges of plain labels |
+| the system labels | below | |
+| the scheme node `https` | `IEF5acK3lPYh` | one per URL scheme the program knows, under `import-urls` |
+| the plain labels of the hierarchy | in the shared file | one per text in it |
 
-The ids of the new system nodes are not assigned yet. [OPEN: system-node-ids] It is also not specified what the member label's canonical name is. [OPEN: member-label-name] The label `https` that leads to the scheme node is one of the hierarchy's plain labels, so it has a fixed id too. All programs must use the same ids and texts.
+[`shared/system-nodes.json`](../../shared/README.md) defines all of them: the nodes, the hierarchy, the plain labels that spell its names, and which system labels are indexed. Every program takes its table from this file, so that all use the same ids and texts. The label `https` that leads to the scheme node is one of the hierarchy's plain labels, so it has a fixed id too.
 
 A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file graphs keep both for as long as they can be edited.
 
-**Creating them.** Every program makes sure that the system nodes, the hierarchy and the index entries of the system labels exist: when it creates or opens a graph that it may write. These writes only make sure that something exists, so they write nothing that is already there. Opening a graph only to read it, or during maintenance, writes nothing. `ge` looks for missing parts in a transaction that only reads, and adds them in a transaction of its own. A system node that was deleted is therefore repaired the next time a program opens the graph to write it. `ge` never deletes a system node with `rmnf`, and never merges one away.
+**Creating them.** Every program makes sure that the system nodes, the hierarchy and the index entries (see System labels) exist: when it creates or opens a graph that it may write. These writes only make sure that something exists, so they write nothing that is already there. Opening a graph only to read it, or during maintenance, writes nothing. `ge` looks for missing parts in a transaction that only reads, and adds them in a transaction of its own. A system node that was deleted is therefore repaired the next time a program opens the graph to write it. `ge` never deletes a system node with `rmnf`, and never merges one away.
 
 **Data of hard-coded system nodes.** `ge` and the app refuse data writes to system nodes with fixed ids, the hierarchy's plain labels among them. [OPEN: hierarchy-label-edits] When a program ensures a hierarchy label, it creates the node and its membership, and it sets the text only if the node has no current version. It never overwrites a version. [OPEN: hierarchy-label-edits] The text of a fixed id never changes between versions of a program: a new text gets a new id. [OPEN: hierarchy-label-edits] If another writer changes such a text anyway, the result is an ordinary conflict. [OPEN: hierarchy-label-edits]
 
 ### System labels
 
-| System label | Written by | Meaning |
-|---|---|---|
-| member, written `.` | `tag`, and the app's tag, favorite and list writers | is in: from a tag node, list node, type node or extension node to a member |
-| `name` | the user, by hand | from a node to its name node |
-| `description` | `desc` | from a node to its description |
-| `favorites` | the app | from a parent to its favorites list node |
-| `worse` | the app | from a parent to its worse list node |
-| `merged-into` | `mg` | from a stub to its survivor |
+| System label | Id | Written by | Meaning |
+|---|---|---|---|
+| `member`, written `.` | `mdW7mzTB3E8C` | `tag`, and the app's tag, favorite and list writers | is in: from a tag node, list node, type node or extension node to a member |
+| `name` | `wp5H8wIhlWDD` | the user, by hand | from a node to its name node |
+| `description` | `qu1Rvx46g1Pn` | `desc` | from a node to its description |
+| `favorites` | `OSUGVpQHVbat` | the app | from a parent to its favorites list node |
+| `worse` | `1xBVwSoUx0oe` | the app | from a parent to its worse list node |
+| `merged-into` | `4EaGEVNlNrqz` | `mg` | from a stub to its survivor |
 
 - A system label has no name node. The text it is shown by comes from the program's table, which maps its id to a string. `ge` uses the canonical name, and the app uses a localized one.
-- Because `merged-into` is a system label, an edge that a user writes with the text `merged-into` never redirects anything. A construction that finds the indexed system label by that text would still use it (see Typing labels), and what it should do instead is not settled. [OPEN: system-label-typed-by-name]
-- Every program ensures an index entry for each system label it knows, keyed by the hierarchy's plain label for its canonical name. A user who removes such an entry therefore finds it again later.
-- A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain. It shows it by its index key, and the user can type that key. Nothing names an unknown system label by its edge in the hierarchy.
+- Because `merged-into` is a system label, an edge that a user writes with the text `merged-into` never redirects anything, unless the user has indexed the system label under a text by hand.
+- Every program ensures index entries for `name`, `description`, `favorites` and `worse`, each keyed by the hierarchy's plain label for its name. A user who removes such an entry therefore finds it again later. `member` and `merged-into` get none, so typing those texts on a new edge makes an ordinary label. An entry that a user adds for them by hand works like any other.
+- A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain. It shows it by its index key, and the user can type that key. One without a key is shown as `*@N`. Nothing names an unknown system label by its edge in the hierarchy.
 - System labels have no syntax of their own, apart from `.` for the member label. A label whose text is `.` is written `"."`. Both `.` and `*` stay for now: queries mostly use `*`, and `.` is for creating or naming a child as a member. Whether `*` should become the spelling that constructs a member has no answer yet. [OPEN: star-for-member]
 - As in any step, a bare text in a label position finds a system label only through its index entry. The names in the hierarchy play no part in it. [AGENT CHOICE: typing-system-labels]
 
@@ -156,7 +156,7 @@ A typed text is converted to NFC and hashed. Through the `data_hash` index (see 
 
 - **`text@N`** is refused unless the text is one of the texts of `N`. It is mainly for choosing a plain label where the bare text would mean another label. A written id must exist, as anywhere in a path.
 - **`*@N`** is written that way because `@N` alone in a step already tests the node. `*@N` (labelled by `N`) and `*/@N` (any edge to `N`) differ by only one character.
-- **In a query,** a bare text matches every label found by it, of any kind. `*` and regexes test every label's texts, whether or not it is indexed. A query step `.` matches only the member label.
+- **In a query,** a bare text matches every label found by it, of any kind. `*` and regexes test every label's texts, whether or not it is indexed. A regex that matches `member` therefore finds the member label. [OPEN: regex-finds-member] A query step `.` matches only the member label.
 - **In a construction,** a step that must create an edge chooses its label from what the text finds. One label that is not plain is used, so `mk x/description` uses the system label. Several such labels are refused as ambiguous, with each listed as `text@N`. If there is none, the plain label for the text is used. Where the walk can follow an existing edge, it does, as in any construction.
 - **A stub as a label** means the stub itself in a query. Creating an edge labelled by one is refused (see Commands that rearrange facts: Stubs).
 
@@ -206,4 +206,4 @@ Two implementations may normalize code points differently if one of their Unicod
 - Entries that point to the deleted label go with its other edges.
 - `rmnf` of a stub deletes only the stub (see Commands that rearrange facts: Stubs).
 
-**A concurrent use.** One device deletes a plain label while another device adds an edge that uses it. The edge survives, and so does the label node, but without its membership edge and its text. The edge shows as `*@P`. The log still holds the text. This is accepted, with no extra writes when a label is used. [OPEN: label-deleted-while-used]
+**A concurrent use.** One device deletes a plain label while another device adds an edge that uses it. The edge survives, and so does the label node, but without its membership edge and its text. The edge shows as `*@P`. The log still holds the text. Until the edge is renamed, typing the text doesn't find it. This is accepted, with no extra writes when a label is used.

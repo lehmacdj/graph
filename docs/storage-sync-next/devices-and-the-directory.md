@@ -50,7 +50,7 @@ A status is written only in the ways below, and always with a conditional write 
 - **A device that retires another** writes that device's status once more, with element 7 set (see Retiring, pausing and rejoining).
 - **A restore or a union** writes statuses for other devices, as described below.
 
-A writer that finds a retired status leaves it alone, except that a restore or a union may raise its head. Any such update preserves the retirement **(permanent)**. Once a device has read its own status as retired, it never writes a live status under that id again.
+A writer that finds a retired status leaves it alone, except that a restore, a union or the retired device itself may raise its head. The device may raise it only to the last seq that it recorded as announced (see Retiring, pausing and rejoining: A retired device). Any such update preserves the retirement **(permanent)**. Once a device has read its own status as retired, it never writes a live status under that id again.
 
 **A retirement that the device never saw.** If its status disappears first, even a complete set of segments [cannot distinguish that history from losing a live status](../storage-sync-verification.md#recreating-a-missing-status). The device may then write a live status again, with `If-None-Match: *`. What it checks before that is a separate question. [OPEN: missing-own-status] A device that saw the retirement shows the notice above, and the user can retire the device again. Retiring doesn't take away a device's access. A device given away with its key and credential could go on downloading and uploading edits, so erase it or [revoke its bucket credential](encryption.md#a-lost-or-stolen-device) first.
 

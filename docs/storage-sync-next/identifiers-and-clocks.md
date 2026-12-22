@@ -24,7 +24,7 @@ Labels and system nodes says what each one means. These existing ids stay the sa
 | `file-extensions` | `zsBuPkn5mh8F` |
 | `mime-types` | `927u9Xyky2pC` |
 
-The ids of the other system nodes, including all the system labels, are not assigned yet. [OPEN: system-node-ids] They must be assigned once, and be the same in every program.
+The other system nodes, including all the system labels, have random ids that were generated once. [`shared/system-nodes.json`](../../shared/README.md) defines every system node, and all programs use it.
 
 Every other new node gets a random id, plain label nodes included. No command creates a node with an id that the user chose or that was derived from text.
 

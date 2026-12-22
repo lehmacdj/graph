@@ -125,7 +125,7 @@ Types may be wrong after the data changes (see Commands that rearrange facts: `s
 | the date tree and `import-dates` | times (below), and not imported |
 | other edges | the same edges, with plain labels and no times |
 
-It also writes the system nodes, the hierarchy, and the index entries of the system labels. Data that the import creates for labels never gets a type. More `""` edges may be migrated later, as more places get a meaning.
+It also writes the system nodes, the hierarchy, and the index entries of the system labels that have one. Data that the import creates for labels never gets a type. More `""` edges may be migrated later, as more places get a meaning.
 
 **Times.** In node files, a time of a node `n` is a chain of edges `import-dates -YYYY-> y -MM-> m -DD-> d -HH:MM:SS.ffffffffffff-> n`, in UTC. `import-dates` is `S00KkOYoVpFu`, and the hash index, `file-hashes`, is `AhQufiPzgyRf`. The labels have 4, 2 and 2 digits, then a time of day with 12 digits after the point. A chain counts only if its four labels have these shapes and give a valid date and time. A node's creation time is its earliest time in the date tree. It is carried by the time field of the add-node (see Operations). It is not specified whether the import also writes the other times that the tree has for a node, or what that would do to the node's modification time. It is also not specified how the tree's times, which are finer than a millisecond, are converted. [OPEN: import-creation-times] A node that has no time in the tree gets no time. Its add-node has no time field, and the import flag keeps the operation's clock out of its times. Edges have no times, and imported data has an unknown one. A time that is later than its operation is handled as in Merge semantics.
 

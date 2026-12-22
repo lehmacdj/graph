@@ -33,7 +33,7 @@ Decoding has two phases, so that a reader can read the permanent keys of any wel
 
 An operation in which these three cannot be read this way has **no identity**, and the segment that holds it is invalid (see Object storage). This includes bytes that fail phase 1, which have no identity either. An operation of another format version is not applied or judged beyond these three keys (see Unknown and invalid operations). Two encodings are compared by their bytes, whatever their version (see Comparing operations).
 
-In a version-1 operation, every known field must have the type and meet the conditions stated below, and every field that is not optional must be present. Otherwise the operation is invalid. An action kind must be a uint below 2^63, of any action, known or not. A value under an unknown key may have any type. A map key that is not an unsigned integer, in the operation or in an action, is a key the reader does not know.
+In a version-1 operation, every known field must have the type and meet the conditions stated below, and every field that is not optional must be present. Otherwise the operation is invalid. An action kind must be a uint below 2^63, of any action, known or not. A value under an unknown key may have any type. A map key that is not an unsigned integer, in the operation or in an action, is a key the reader does not know. Which keys of an action are known depends on its kind: key 4 of an add-edge is unknown. If the kind is missing or malformed, only the keys that no version-1 action uses are unknown.
 
 ## The operation map
 
@@ -84,7 +84,7 @@ NIDs are text strings.
 
 A tag is encoded as `[device (bytes(16)), seq (uint), index (uint)]` **(permanent)**. A list of tags is sorted ascending by (device bytes, seq, index), with no duplicates **(permanent)**. It may be empty. A list that is not sorted, or has a duplicate, makes its operation invalid.
 
-Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**.
+Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**. That includes a tag with seq 0, which no operation has.
 
 A replaces list may also name data versions of other nodes **(permanent)**. This is tolerated, but no writer does it. Such a list can kill any tag, the operation stays valid, and it does not touch the other nodes for node times or for the checks after a deletion.
 
@@ -117,7 +117,7 @@ Small values travel inline because every label's text is node data. Without inli
 
 ## Limits
 
-- **The item cap (permanent for `ops/v1/`)** is 4 MiB minus 64 KiB (4,128,768 bytes). Each key of the operation map, each value that isn't an array, and each element of a value that is an array, is at most the item cap encoded. So each action is at most `P`. If the top-level item isn't a map, it counts as one item. Bytes with an item over the cap are not well formed (see Decoding), so the operation has no identity and its segment is invalid. Raising the cap needs a new object format (`ops/v2/`), for the reason Object storage: Segments gives.
+- **The item cap (permanent for `ops/v1/`)** is 4 MiB minus 64 KiB (4,128,768 bytes). Each key of the operation map, each value that isn't an array, and each element of a value that is an array, is at most the item cap encoded. So each action is at most the item cap. If the top-level item isn't a map, it counts as one item. Bytes with an item over the cap are not well formed (see Decoding), so the operation has no identity and its segment is invalid. Raising the cap needs a new object format (`ops/v2/`), for the reason Object storage: Segments gives.
 - An operation is at most the segment limit, 4 GiB (see Object storage: Segments).
 - Writers refuse a change whose operation is larger than 512 MiB (536,870,912 bytes). The size is measured on the encoded operation. [AGENT CHOICE: change-size-measure] They refuse it with a readable error that keeps the code. They warn from 64 MiB (see Writing and applying changes: Long transactions). [AGENT CHOICE: large-change-warning] Raising the 512 MiB limit needs only new writers.
 - A segment targets 4 MiB.

@@ -710,7 +710,7 @@ With no loss, copy or retirement, 24,000 runs as the text says passed. No device
 | Rules added | Runs that failed |
 |---|---|
 | A restore also counts [what the bucket holds up to the last head it read](storage-sync-next/open-questions.md#restored-head-from-bucket) | 11 |
-| A retired device [raises its own head](storage-sync-next/open-questions.md#raise-own-retired-head) to what it had recorded as announced | 90 |
+| A retired device [raises its own head](storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device) to what it had recorded as announced | 90 |
 | Both | 0 |
 
 These counts let every device with the full log restore at the end. If only the first one does, both rules together still fail in 65 of 24,000 runs. In the one examined, a retired device had rejoined and alone still held the lost change.

@@ -1,0 +1,41 @@
+{
+  "nodes": [
+    {"id": "0daCJjMrQel8", "name": "system-nodes"},
+    {"id": "000000000000", "name": "origin", "parent": "system-nodes"},
+    {"id": "pbYxBO6fzBQV", "name": "tags", "parent": "system-nodes"},
+    {"id": "sbNe1A5z9tzK", "name": "labels", "parent": "system-nodes"},
+    {"id": "zYrd5il95iVo", "name": "plain-labels", "parent": "system-nodes"},
+    {"id": "a0fVkm0kR7KE", "name": "import-urls", "parent": "system-nodes"},
+    {"id": "IEF5acK3lPYh", "name": "https", "parent": "import-urls"},
+    {"id": "927u9Xyky2pC", "name": "mime-types", "parent": "system-nodes"},
+    {"id": "zsBuPkn5mh8F", "name": "file-extensions", "parent": "system-nodes"},
+    {"id": "3JJvxFUHGAA1", "name": "historical-special-nodes", "parent": "system-nodes"},
+    {"id": "VEfLhuTgZ88Z", "name": "sequence-ids", "parent": "historical-special-nodes"},
+    {"id": "mdW7mzTB3E8C", "name": "member", "parent": "system-nodes", "systemLabel": true},
+    {"id": "wp5H8wIhlWDD", "name": "name", "parent": "system-nodes", "systemLabel": true, "indexed": true},
+    {"id": "qu1Rvx46g1Pn", "name": "description", "parent": "system-nodes", "systemLabel": true, "indexed": true},
+    {"id": "OSUGVpQHVbat", "name": "favorites", "parent": "system-nodes", "systemLabel": true, "indexed": true},
+    {"id": "1xBVwSoUx0oe", "name": "worse", "parent": "system-nodes", "systemLabel": true, "indexed": true},
+    {"id": "4EaGEVNlNrqz", "name": "merged-into", "parent": "system-nodes", "systemLabel": true},
+    {"id": "S00KkOYoVpFu", "name": "import-dates", "parent": "system-nodes", "nodeFilesOnly": true},
+    {"id": "AhQufiPzgyRf", "name": "file-hashes", "parent": "system-nodes", "nodeFilesOnly": true}
+  ],
+  "plainLabels": [
+    {"id": "xceX7s4SIE7v", "text": "origin"},
+    {"id": "T2u0dSCItdvo", "text": "tags"},
+    {"id": "WlagXU1gkQ8f", "text": "labels"},
+    {"id": "ttFup30JFLIH", "text": "plain-labels"},
+    {"id": "QIhpLdaEl6Gq", "text": "import-urls"},
+    {"id": "VW0LmbMy7KOB", "text": "https"},
+    {"id": "wvi9yRY1gI5Y", "text": "mime-types"},
+    {"id": "iUiRp2DQd7ju", "text": "file-extensions"},
+    {"id": "sci7Hug1rGAO", "text": "historical-special-nodes"},
+    {"id": "59KpibXH7zXa", "text": "sequence-ids"},
+    {"id": "NupiTq4ZXq73", "text": "member"},
+    {"id": "bwz7BPemnPG4", "text": "name"},
+    {"id": "IKHvcjwoewEe", "text": "description"},
+    {"id": "gm8WmGQExCqZ", "text": "favorites"},
+    {"id": "9qEvMYE6pNHy", "text": "worse"},
+    {"id": "OuYeL9xVqtKr", "text": "merged-into"}
+  ]
+}

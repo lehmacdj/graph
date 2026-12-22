@@ -14,7 +14,7 @@ There is no manifest of segments and no stored listing position. A discovery:
 
 Details:
 
-- **Retired devices.** Once an engine has applied every operation through a retired device's head, it reads that status again only about once a day. Until then it reads it at every discovery, as for a live device. A restore or union can raise a retired head, and a copied-back backup can undo a retirement, and a device that never saw its retirement may go on as live, so other devices may notice these changes up to a day late. Only discovery skips these reads. A compaction pass, building or pruning snapshots, trimming and blob collection first read every status that they depend on. A device that joins or rebuilds from the remote, and a restore, read every status. How often a caught-up retired status is read is policy.
+- **Retired devices.** Once an engine has applied every operation through a retired device's head, it reads that status again only about once a day. Until then it reads it at every discovery, as for a live device. A restore, a union or the retired device itself can raise a retired head, and a copied-back backup can undo a retirement, and a device that never saw its retirement may go on as live, so other devices may notice these changes up to a day late. Only discovery skips these reads. A compaction pass, building or pruning snapshots, trimming and blob collection first read every status that they depend on. A device that joins or rebuilds from the remote, and a restore, read every status. How often a caught-up retired status is read is policy.
 - **Own segments.** Outside a rebuild, discovery never applies segments of the device's own id: its own operations come from its own database. Nor does it list the device's own prefix. It finds a copy that has announced something through its own status (step 5), which it handles before it applies anything, so that a copy takes its new identity first.
 - **Prefixes without a status.** A prefix under `ops/v1/` that has no status is never listed, since its operations are not announced.
 - **Overlaps and repeats.** Segments may overlap. Operations at or below the version vector are skipped. A segment whose operations are all in `deferred` already is not fetched again.
@@ -108,7 +108,7 @@ Besides announcing, a device writes its status:
 
 A salt is new at every write, so a write that changes nothing would still change the ETag and make every reader fetch the status again. The engine therefore compares plaintexts, and writes nothing when nothing would change.
 
-The engine never writes its status while it lacks the graph's key, while `maintenance` is set, or after it has been retired. The ETag of its status, as last read or written, is in `sync_state.status_etag` for conditional writes. A restart still [checks the device's own status](copies-and-device-identity.md#the-own-remote-check) before uploading. When the status is written, apart from announcing, is policy, including the write before the first segment.
+The engine never writes its status while it lacks the graph's key, while `maintenance` is set, or after it has been retired, except to raise its own retired head (see Retiring, pausing and rejoining). The ETag of its status, as last read or written, is in `sync_state.status_etag` for conditional writes. A restart still [checks the device's own status](copies-and-device-identity.md#the-own-remote-check) before uploading. When the status is written, apart from announcing, is policy, including the write before the first segment.
 
 ### At start
 

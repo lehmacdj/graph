@@ -108,6 +108,8 @@ Before applying anything from a segment, a reader opens the envelope (see Encryp
 - it holds exactly the operations from seq start to seq end of that device, in order, each with that device and seq (read from the operation's keys 1 and 2, see Operations);
 - every integer of its framing (format version, seq start and seq end) is below 2^63, and the plaintext is within the size limit above. The operations are byte strings to this check; Operations says what makes one invalid.
 
+Whether a segment of format version 1 with more elements than these six passes is not settled. [OPEN: segment-extra-elements]
+
 The outcomes are:
 
 - **Invalid.** A segment that fails a check is not applied, and the engine adds an `invalid segment` notice. An operation whose keys 0, 1 and 2 cannot be read has no identity, so it makes its whole segment invalid. Any other invalid operation does not (see Operations).

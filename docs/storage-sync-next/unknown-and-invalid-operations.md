@@ -12,7 +12,7 @@ The first row that fits decides:
 | version 1, and anything else is wrong | it is invalid, and applies as nothing |
 | version 1, and nothing is wrong | it is valid |
 
-An operation that has both an unknown kind or key and a known field that breaks a rule waits for an upgrade. The program that knows the kind or key then finds it invalid. Anything unknown waits first, and validity is judged only by a program that understands the whole operation.
+An operation that has both an unknown kind or key and a known field that breaks a rule waits for an upgrade. The program that knows the kind or key then finds it invalid. Anything unknown waits first, and validity is judged only by a program that understands the whole operation. This also holds when the broken field is the kind of an action that has an unknown key.
 
 ## Invalid operations
 

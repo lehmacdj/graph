@@ -183,7 +183,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** A typed text in a label position finds a system label only through its index entry. The names in the hierarchy play no part.
 - **Instead of:** The names in the hierarchy as well, or instead. They would find a system label even without its entry, but with a second lookup rule for the same texts. With both, a removed entry would have no effect.
-- **Why:** The decided rule for a bare text already says "only through an index entry". Every program ensures the entries, keyed by the same texts, so a second rule would add nothing. It is the simplest finished rule.
+- **Why:** The decided rule for a bare text already says "only through an index entry". Every program ensures the entries of the system labels that are meant to be typed, keyed by the same texts, so a second rule would add nothing. It is the simplest finished rule.
 - **To change it later:** Change only the lookup in the CLI. The edges store label ids, and the hierarchy and the entries both stay, so nothing stored needs to change.
 - **Details:** [label index, sections 4](../storage-sync-drafts/label-index-opus.md#4-lookup-and-display) and [5](../storage-sync-drafts/label-index-opus.md#5-decisions-this-changes) and [label types, question 4](../storage-sync-drafts/label-types-v2.md#4-open-questions-for-the-owner)
 
@@ -301,7 +301,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## retired-repair-after-crash
 
-- **Chosen:** The transaction that records a device's own retirement sets `sync_state.retired_repair`. A pass clears it once every own operation that the device holds through its retired head is in a valid segment ending at or below that head. While it is set, the engine retries with the upload backoff, also after a restart. Own operations through the head that neither the device nor the remote holds are reported. A rejoin waits until the flag is cleared.
+- **Chosen:** The transaction that records a device's own retirement sets `sync_state.retired_repair`. A pass clears it once every own operation that the device holds through its retired head is in a valid segment ending at or below that head, and the head is as high as the rule for raising it allows. While it is set, the engine retries with the upload backoff, also after a restart. Own operations through the head that neither the device nor the remote holds are reported. A rejoin waits until the flag is cleared.
 - **Instead of:** (a) Checking again at every start until a pass finds nothing missing. That needs no key, but a restarted engine can't tell whether a pass is still owed, and a service that runs for weeks retries only at its next start. (b) No retry. A crash or a lost network in the middle then leaves the operations unrepaired, against the owner's rule that a retired device uploads its missing operations before it stops.
 - **Why:** One flag, set in the transaction that makes the repair necessary and cleared only by a pass that finished. Clearing it by what the device holds, not by what the remote lacks, lets a device that no longer holds a lost operation finish.
 - **To change it later:** Only the engine and a local key change.
