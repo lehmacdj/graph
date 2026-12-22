@@ -1,8 +1,8 @@
 -- Could a status commit to the operations through its head?
 --
--- Not adopted for version 1. The status would carry a digest chained over every
--- operation from seq 1 through the head, each reduced by `norm` to what
--- all its valid forms share. The proof asks what such a digest gives if
+-- Not adopted for version 1. The status would carry a digest chained
+-- over every operation from seq 1 through the head, each reduced by
+-- `norm` to what all its valid forms share. The proof asks what such a digest gives if
 -- the hash has no collisions, trimming never changes `norm` and every
 -- later status extends a prefix that its writer checked. No format,
 -- hash or normal form is proposed here. Agreement below always means

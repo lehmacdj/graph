@@ -1,10 +1,10 @@
 -- Combining forms of an operation, for a later program that trims.
 -- Version 1 compares bytes and never combines (operations.md).
 --
--- Scope: one or more decoded encodings of one (device, seq) whose maps are byte-identical outside
--- key 5 and whose action arrays share a length `n`. CBOR decoding,
--- validity, those header checks and undecodable encodings (compared as
--- bytes) are the caller's.
+-- Scope: one or more decoded encodings of one (device, seq) whose maps
+-- are byte-identical outside key 5 and whose action arrays share a
+-- length `n`. CBOR decoding, validity, those header checks and
+-- undecodable encodings (compared as bytes) are the caller's.
 --
 -- `A` is every action as bytes, valid or not. `t` is the trimmed form:
 -- it drops key 4 of a set-data whose inline content matches keys 2 and

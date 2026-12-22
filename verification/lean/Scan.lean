@@ -19,7 +19,8 @@
 --   outrank `x`, be in the same group as `x` or a later one, and have
 --   been live at some point (`y ∈ ever`); it may have been deleted
 --   since. A pass that checked a witness before the scan began needs
---   the run to start earlier, with `restart` where the scan begins. Other names are deleted without a witness.
+--   the run to start earlier, with `restart` where the scan begins.
+--   Other names are deleted without a witness.
 -- * `page d`: a completed listing page from the cursor `c` adds every
 --   live name whose group is in `[c, d)` to `checked` and moves the
 --   cursor to `d`. It idealizes that every listed object could be
