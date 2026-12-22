@@ -8,7 +8,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 
 | Area | Evidence |
 |---|---|
-| Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
+| Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
@@ -69,6 +69,26 @@ The fixture starts with A:2 missing and A:3 waiting behind it. In [step 4](stora
 The [candidate](storage-sync-next/open-questions.md#snapshot-deferred-history) moves covered rows and chunks into the log in the last transaction. Bytes and clocks survive. No chunks are orphaned, and a collision with an existing chunked row rolls back the transaction. After falling back to 1, A:3 now sits above the vector in `op` with no `deferred` row or wait reason. The test leaves open [whether step 5 will use it](storage-sync-next/open-questions.md#rebuild-retained-operations) and how to handle a second deferral.
 
 Scope covers opaque bytes, chunk layout and covered tag effects only, excluding CBOR, form comparison, HLC updates, `data`, `node_time`, `blob_want`, status selection, segment fetches, step 5 catch-up, `full_log = 0`, power loss and engine behavior.
+
+### Checking the own remote during a rebuild
+
+**Two rules interact at `832c8aa1`.** The engine [checks its own remote](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) every time it starts. A segment above `uploaded_seq` whose operation the database lacks shows that the database is a copy. A device without the full log also [deletes covered `op` rows](storage-sync-next/compaction-and-snapshots.md#starting-from-a-snapshot) in step 4 of a snapshot load. Suppose it announced its operation 1 and lost the reply, so `uploaded_seq` is still 0.
+
+[SnapshotPhase.tla](../verification/tla/SnapshotPhase.tla) models one own operation R:1, another writer A, and three snapshots with vectors (1, 0), (2, 1) and (4, 0) for (A, R). The last can appear during the rebuild. Its builder stopped before R:1 at a gap or for clock drift, and it wins by total.
+
+| Order and rule | Result |
+|---|---|
+| The rebuild goes first, then the check | With no fault, restart or other device involved, step 4 deletes the row and the check then finds R:1 only in the remote. The device takes itself for a copy (`phase-text-copy`). |
+| The check goes first | The fault-free run finishes (`phase-text-quiet`). Confirming R:1 deletes its row though (`phase-text-own`). If the rebuild then loads (4, 0) and the remote has lost R:1, catch-up stops at the [open gap](storage-sync-next/open-questions.md#rebuild-missing-own-operations) (`phase-text-stuck`). |
+| Resume at step 5 after step 4, keep covered waiting rows as history and own rows above `uploaded_seq` | Still stops, because the check confirms the row and deletes it in the middle of the rebuild (`phase-both-stuck`). |
+| The same, and no own row leaves `op` until a check after maintenance finds it in the remote | Finishes in either order, with and without the full log (`phase-hold-first`, `phase-hold-wait`, `phase-hold-full`, `phase-hold-lower`). |
+| The same, but R:1 was confirmed and deleted before the rebuild | Can still stop (`phase-hold-dropped`). No local rule brings those bytes back. |
+
+The text puts the check before the first discovery and upload, and says that a copy takes its new identity before it downloads anything. It doesn't mention the rebuild, which downloads too. The [copy marker's check](storage-sync-next/copies-and-device-identity.md#copy-marker) is the one that explicitly waits for maintenance. [The order is open](storage-sync-next/open-questions.md#own-check-during-rebuild).
+
+**For a device with an incomplete full log.** Resuming at step 5 alone doesn't save a [covered waiting operation](#snapshot-recovery) (`phase-durable-received`). Keeping such rows but restarting at step 1 can finish on an older snapshot with a lower vector than the first load committed (`phase-retain-lower`). Letting catch-up [use the retained row](storage-sync-next/open-questions.md#rebuild-retained-operations) closes that gap (`phase-retain-fallback`). A restart onto the newer (4, 0) lowers R's entry until catch-up (`phase-retain-rollback`), which by itself loses nothing.
+
+**Limits.** At most one restart, one operation per case and atomic steps. The remote can lose either segment at any time. Losing R:1 before it was ever confirmed is [unsettled](storage-sync-next/open-questions.md#divergence-over-lost-range), and the model lets the device keep its row and go on. A rule that waits there instead can stop the last candidate too. With a durable resume point, the check that no restart lowers the vector holds by construction. The model leaves out the new identity itself, blobs, chunks and a snapshot that fails while loading.
 
 ## Rebuilding twice
 
@@ -538,7 +558,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | Rebuild and replay give the same graph | Check step 5 catch-up and re-deferral after a snapshot load restarts onto an older snapshot, plus full-log-off pruning on fallback. |
+| 1 | Rebuild and replay give the same graph | Once the [order of the own-remote check](storage-sync-next/open-questions.md#own-check-during-rebuild) is chosen, run it with the [SQLite restart tests](#restarting-a-snapshot-load) and a new identity taken during maintenance. |
 | 2 | Readers agree on the operation at each announced ID | Check multi-seq unequal cuts and startup own-remote checks on [local rollback merges](#same-id-conflicts-with-a-working-marker), and settle whether v1 restricts post-preflight foreign uploads or defines a trim-invariant prefix commitment before the freeze. |
 | 3 | Compaction preserves readable history | Verify [grouped end scans](#scanning-complete-end-groups) against real provider pagination under concurrent writes. Define recovery from a stall caused by junk names, and check restored heads inside merged blocks. |
 | 5 | Pending uploads eventually progress | Check recovery and `history_upload` resumption after a committed merge meets a retired own status, including rejoin above the retired head and remaining foreign ids. |

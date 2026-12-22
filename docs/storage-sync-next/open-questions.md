@@ -315,6 +315,16 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** uploads stop and the error is recorded. There is no repair, and no recommendation. One option is to take a new identity for the operations from the invalid one on, renumbering them without it, as for a copy; another is to replace only operations that no export holds, which the database can't know.
 - **Details:** this specification only; raised by an Astra review. Not checked against the drafts.
 
+### own-check-during-rebuild
+
+- **New:** Suggest 2. A device can take a new identity for nothing, or a rebuild can stop at a gap that it made itself.
+- **Question:** When an engine starts in the middle of a rebuild, does the own-remote check run before the rebuild goes on, or after it finishes?
+- **The text assumes:** The check comes before the first discovery and upload, and a copy takes its new identity before it downloads anything. Nothing says whether that includes the downloads of a rebuild.
+- **Recommendation:** Run the check first. During maintenance let it confirm announcements without deleting own rows from `op`. Step 4 keeps them too. Delete them once a check after the rebuild finds them in the remote. This costs one more check and some rows for the length of the rebuild. A restart after step 4 should resume at step 5, or a later snapshot can still replace the one that covered them.
+- **Alternatives:** Checking only after the rebuild works with the same retention. Without it, a device that lost the reply to its last status write takes itself for a copy when a snapshot covers that operation, with no other fault. The needless new identity also sets the old id's version vector entry back to `uploaded_seq`, although the tables already hold the operation. Checking first and deleting at once leaves the rebuild without its own operation if the remote loses it before catch-up.
+- **Decisive premise:** Step 4 deletes covered `op` rows on a device that doesn't keep the full log, including rows above `uploaded_seq` ([starting from a snapshot](compaction-and-snapshots.md#starting-from-a-snapshot)). An Astra review checked this against the text.
+- **Details:** [Both orders and the candidate](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild), [an own operation in neither place](#rebuild-missing-own-operations), [the own-remote check](copies-and-device-identity.md#the-own-remote-check).
+
 ### resuming-history-upload
 
 - **New:** Suggest 2. Shared edits can remain invisible, or the engine can upload another device's history without a request.

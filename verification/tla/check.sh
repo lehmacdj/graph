@@ -6,7 +6,8 @@ if [[ $TLA2TOOLS != /* ]]; then
   TLA2TOOLS=$PWD/$TLA2TOOLS
 fi
 cd "$(dirname "$0")"
-work=$(mktemp -d)
+# macOS mktemp ignores TMPDIR without a template.
+work=$(mktemp -d "${TMPDIR:-/tmp}/graph-tlc.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 checked=0
@@ -47,6 +48,7 @@ check_model() {
   esac
 
   timeout --kill-after=3s 60s java -Xmx256m -XX:+UseParallelGC \
+    -Djava.io.tmpdir="$work" \
     -cp "$TLA2TOOLS" tlc2.TLC -workers 1 -deadlock -metadir "$work/$policy" \
     -config "$policy.cfg" "$model.tla" > "$work/log" 2>&1 || status=$?
   states=$(awk '/^[0-9,]+ states generated, .* distinct states found/ {
@@ -270,6 +272,22 @@ check_model LocalHandoff handoff-retire-put NoPostRetireConflict
 check_model LocalHandoff handoff-digest-bytes NoByteConflict
 check_model LocalHandoff handoff-digest-readers
 check_model LocalHandoff handoff-digest-local LocalMatchesRemote
+
+check_model SnapshotPhase phase-text-copy NoFalseCopy
+check_model SnapshotPhase phase-text-quiet
+check_model SnapshotPhase phase-text-own OwnAvailable
+check_model SnapshotPhase phase-text-stuck temporal=Settles
+check_model SnapshotPhase phase-text-received ReceivedAvailable
+check_model SnapshotPhase phase-durable-received ReceivedAvailable
+check_model SnapshotPhase phase-retain-rollback NoRollback
+check_model SnapshotPhase phase-retain-lower NoFinishedRollback
+check_model SnapshotPhase phase-retain-fallback
+check_model SnapshotPhase phase-both-stuck temporal=Settles
+check_model SnapshotPhase phase-hold-first
+check_model SnapshotPhase phase-hold-wait
+check_model SnapshotPhase phase-hold-full
+check_model SnapshotPhase phase-hold-lower
+check_model SnapshotPhase phase-hold-dropped temporal=Settles
 
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2

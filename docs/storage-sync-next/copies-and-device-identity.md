@@ -58,7 +58,7 @@ After a local graph switches to synced, `uploaded_seq` stays 0 until its first a
 
 ## The own-remote check
 
-Each time the engine starts, it checks its own id in the remote before its first discovery and its first upload, whether or not anything is pending. First it finds the graph's key (see Encryption). Discovery and upload wait until the check has succeeded once.
+Each time the engine starts, it checks its own id in the remote before its first discovery and its first upload, whether or not anything is pending. First it finds the graph's key (see Encryption). Discovery and upload wait until the check has succeeded once. Whether an unfinished rebuild waits for the check, or the check for the rebuild, [changes what the check finds](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild) and is open. [OPEN: own-check-during-rebuild]
 
 The engine fetches its own status and lists its own segments ending at or above `uploaded_seq`. A device that keeps the full log also lists its whole own prefix, one request per 1,000 names, to find operations lost below `uploaded_seq`. That is policy. The check compares opened segments with `op`, by the same-operation rule, at every seq that both hold. A device that doesn't keep the full log no longer holds its announced operations, so missing them says nothing about a copy.
 
