@@ -12,11 +12,17 @@ what was removed. What other devices of the source knew doesn't count.
 
 Faults, besides those of test_protocol.py: "move" for moving the merging
 database to another disk or phone, which gives it a new id. "copy" does
-the same to a second database and keeps the first.
+the same to a second database and keeps the first. "leave" retires the
+merging device in the source just before it merges.
 
   bookkeeping  what the merge does with the rows about the old statuses
     clear      forgets them
     keep       keeps them
+
+  retired      a source's device whose id is retired there
+    refuse     can't merge
+    keep       goes on under that id, live in the target
+    new id     rejoins as part of the merge
 
 Left out: a second merge from the same source, and retiring the device
 before its merge has finished, which RetiredMerge.tla and BlockedMerge.tla
@@ -64,10 +70,15 @@ class Graph(World):
         return self.first.ids
 
 
+def ready(d, target):
+    return d.complete() and not (d.retire_old or d.copied) and (
+        not d.retired or target.options["retired"] != "refuse")
+
+
 def merge(d, target):
     """Steps 1 and 2: the checks and the local step"""
     yield
-    if not d.complete() or d.retired or d.retire_old or d.copied:
+    if not ready(d, target):
         return
     for dev in sorted({dev for dev, _ in d.op}):
         yield
@@ -78,8 +89,13 @@ def merge(d, target):
                 if d.op.get((dev, s), op) != op:
                     return
     yield
-    if not d.complete() or d.retired or d.retire_old or d.copied:
+    if not ready(d, target):
         return
+    if d.retired:
+        target.seen["retired sources"] += 1
+        if target.options["retired"] == "new id":
+            head = d.table[d.id].head
+            d.new_identity(max(d.uploaded, head))
     facts = {op.fact for op in d.op.values()} - {None}
     gone = {d.op[t].fact for op in d.op.values() for t in op.kills
             if t in d.op}
@@ -87,7 +103,7 @@ def merge(d, target):
     target.removed |= gone
     d.world, d.union = target, set(d.op)
     d.uploaded, d.seen = 0, None
-    d.rejoin = d.restore = d.gap = False
+    d.rejoin = d.restore = d.gap = d.retired = d.repaired = False
     if target.options["bookkeeping"] == "clear":
         d.table = {}
     target.seen["graphs merged"] += 1
@@ -161,7 +177,8 @@ class Merge(Run):
     def __init__(self, seed, faults=(), **options):
         self.rng = rng = random.Random(seed)
         options = {"rejoin": "head", "known": False, "tombstones": True,
-                   "bookkeeping": "clear", "faults": faults, **options}
+                   "captured": False, "bookkeeping": "clear",
+                   "retired": "refuse", "faults": faults, **options}
         self.faults = faults
         self.w = self.target = target = Graph(rng, options)
         self.source = source = Graph(rng, options, target)
@@ -231,6 +248,13 @@ class Merge(Run):
             self.step(d)
 
     def start_merge(self, d):
+        if "leave" in self.faults and d.world.bucket.status.get(d.id):
+            # Someone retires the device in the source just before.
+            for _ in retire(d.world, d.id):
+                pass
+            for _ in range(200):
+                if not d.retired:
+                    self.step(d)
         self.engines.pop(d, None)
         self.merger = d
         for _ in merge(d, self.target):
@@ -311,6 +335,14 @@ class Merging(unittest.TestCase):
         self.assertEqual(self.failures(
             "rebuild", "retire", "move", rejoin="keep",
             bookkeeping="keep"), [])
+
+    def test_retired_source(self):
+        """It may keep its id in the target, or take a new one."""
+        for retired in "keep", "new id":
+            failed, seen = survey(400, ("leave", "rebuild"), Merge,
+                                  retired=retired)
+            self.assertEqual(failed, [])
+            self.assertGreater(seen["retired sources"], 100)
 
     def test_new_ids(self):
         """Renumbering duplicates edits. Keeping the ids doesn't."""

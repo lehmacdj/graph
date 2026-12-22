@@ -33,6 +33,8 @@ a control, a snapshot without its uncovered tombstones.
               a device that lacks own operations that were lost, which
               does what `raise` does. The other is a difference in the
               bucket, from which on it renumbers
+  captured  some removals name the tags that the user saw earlier, even
+          if the database has taken a new id since
   known   a restore's head also counts operations in the bucket through
           the last head that the restorer read
 
@@ -129,6 +131,7 @@ class Device:
         self.retire_old = None
         self.gap = False  # It lacks own operations that were lost.
         self.copied = False  # The copy marker doesn't match.
+        self.captured = None  # What a user saw before acting on it.
         self.before = None  # The state without an edit not yet durable.
         self.owed = {}  # Old id: the last seq to publish as history.
         self.table = {}  # The last status read of every device.
@@ -175,9 +178,18 @@ class Device:
             self.new_identity(self.uploaded)
         self.before = self.state()
         visible = set(self.facts.values())
-        if visible and rng.random() < 0.3:
+        if self.captured:
+            # It names the tags as they were when the user looked.
+            fact, kills = self.captured
+            self.captured = None
+            self.world.removed.add(fact)
+            op = Op(None, kills)
+        elif visible and rng.random() < 0.3:
             fact = rng.choice(sorted(visible))
             kills = frozenset(t for t, f in self.facts.items() if f == fact)
+            if self.world.options["captured"] and rng.random() < 0.5:
+                self.captured = fact, kills
+                return
             self.world.removed.add(fact)
             op = Op(None, kills)
         else:
@@ -753,7 +765,7 @@ class Run:
         self.rng = rng = random.Random(seed)
         options["faults"] = faults
         self.w = w = World(rng, {"rejoin": "uploaded", "known": False,
-                                 "tombstones": True,
+                                 "tombstones": True, "captured": False,
                                  "faults": (), **options})
         self.faults = faults
         # The first keeps the full log.
@@ -954,6 +966,14 @@ class Protocol(unittest.TestCase):
         reader = Device(w, False)
         settle(reader)
         self.assertEqual(shown(reader), w.added)
+
+    def test_captured_tags(self):
+        """A removal names tags that were read under the old id."""
+        faults = "retire", "rebuild"
+        self.assertEqual(len(survey(3000, faults, rejoin="head")[0]), 0)
+        self.assertGreater(len(survey(3000, faults, rejoin="head",
+                                      captured=True)[0]), 3)
+        self.holds(*faults, rejoin="keep", captured=True)
 
     def test_copies(self):
         """A copied database that keeps the ids of pending operations."""
