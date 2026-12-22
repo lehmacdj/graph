@@ -42,14 +42,15 @@ Two devices that run the same `rn` leave one edge with two tags. Two concurrent 
 
 ## `mg`
 
-`mg` is copy plus stub. `mg a b` merges `a` into the **survivor** `b`. [OPEN: mg-default-survivor] It moves what its writer saw, and nothing that arrives for `a` later. It doesn't forward later facts, and it adds no merge action, no representative of a set of nodes and no lookup table. Forwarding would put node identity in the format for good. A merge action with a version vector of what its writer saw does not give every device the same state when merges are concurrent, unless it has a permanent routing rule and stores the original ids. Either can be added later as a new action kind. Nothing is reserved for them.
+`mg` is copy plus stub. It merges a node `a` into the **survivor** `b`. In this chapter's examples, `mg a b` does that because `b` has the smaller id. It moves what its writer saw, and nothing that arrives for `a` later. It doesn't forward later facts, and it adds no merge action, no representative of a set of nodes and no lookup table. Forwarding would put node identity in the format for good. A merge action with a version vector of what its writer saw does not give every device the same state when merges are concurrent, unless it has a permanent routing rule and stores the original ids. Either can be added later as a new action kind. Nothing is reserved for them.
 
 **Which node survives.** Each argument must reach at least one node, and together they must reach at least two. A node that is reached more than once counts once.
 
 - A system node is never merged away. If one of the nodes is a system node, it survives. Two system nodes are refused, and so is `--keep` on a different node.
 - Otherwise `--keep`, on at most one argument that reaches exactly one node, names the survivor.
-- Otherwise, if the nodes are plain-label twins, the survivor is the one with the smallest id. Other writers use that twin too. A hard-coded twin survives as a system node.
-- Otherwise the first node of the first argument survives. [OPEN: mg-default-survivor]
+- Otherwise the node with the smallest id survives, in code point order (digits, capitals, lowercase). A node that was already merged into another of the named nodes is passed over, so that merging again finishes a merge and doesn't reverse it. If that leaves no node, because of a cycle, `mg` refuses and asks for `--keep`.
+
+The order of the arguments doesn't matter. Two devices that merge the same nodes concurrently therefore do the same merge. For plain-label twins, the survivor is also the twin that other writers use.
 
 Afterwards the current location is the survivor.
 
@@ -98,7 +99,7 @@ A **stub** is the node `a` that a merge leaves, with its edge `a -merged-into-> 
 
 **Typed and stored ids.** Where a node is expected, the id of a stub resolves to its survivor, at read time only. Nothing is written. This applies to ids that a user types, and to stored ids such as the sinks of index entries. Each reader follows `merged-into` edges transitively. It prints a note of one line: `@a was merged into @b`. A walk that reaches the stub, for example through a backlink, reaches the stub itself.
 
-If it meets a cycle or a fork, it refuses and lists the candidates: `@a was merged into @b and @c; name one`. A cycle comes from concurrent merges in opposite directions, and a fork from merges of one node into two. No rule picks one of them, since that would be a guess that the user can't see.
+If it meets a cycle or a fork, it refuses and lists the candidates: `@a was merged into @b and @c; name one`. A cycle comes from concurrent merges in opposite directions, which needs a `--keep`, now or in an earlier merge, and a fork from merges of one node into two. No rule picks one of them, since that would be a guess that the user can't see.
 
 There are three exceptions:
 
@@ -110,7 +111,7 @@ There are three exceptions:
 
 - A stub that has not reappeared gets no marker, warning or badge.
 - `ls` marks a reappeared stub with `(merged, has new changes)` at the end of its line, after its tags. [AGENT CHOICE: listing-markers] `cd` to a reappeared stub warns and names the command that finishes the merge, and the app shows a badge.
-- **Finishing the merge** is an ordinary `mg` that names the survivor, such as `mg a b` again. It moves everything except the `merged-into` edges, by the rules above, and removes the survivor's own `merged-into` edges. For a fork, the user names one of the targets. For a cycle, the user names the node that should survive. Finishing is offered, and never happens automatically: several devices would do it at once, and each would write its own copies.
+- **Finishing the merge** is an ordinary `mg` that names the survivor, such as `mg a b` again. It moves everything except the `merged-into` edges, by the rules above, and removes the survivor's own `merged-into` edges. For a fork, the user names one of the targets. For a cycle, the user names the node that should survive with `--keep`. Finishing is offered, and never happens automatically: several devices would do it at once, and each would write its own copies.
 
 **Where stubs show.** `merged-into` edges are not hidden. They show among the backlinks of the survivor, which are less prominent than forward links. Stubs also show in lists of all nodes, though they can't be reached from the origin.
 
@@ -126,10 +127,10 @@ There are three exceptions:
 | renames or moves an edge of `a` | the copied edge and the new edge are both there. If the new edge touches `a`, the stub has reappeared |
 | edits `a`'s data | `a` has the edit. If `mg` deleted data on `a`, the edit and the deletion are in conflict. `b` has the version that `mg` saw |
 | runs the same `mg a b` | one stub, and one `merged-into` edge with two tags |
-| runs `mg b a` | the two nodes' edges are swapped, and each points to the other: a cycle |
-| runs `mg b c` | `b` reappears with the edges of `a`, and the stubs form the chain `a`, `b`, `c` |
-| runs `mg a c` | the edges of `a` are on both `b` and `c`, and the stub forms a fork |
-| runs `mg q a` | the edges of `q` are on `a`, and the stubs form the chain `q`, `a`, `b` |
+| merges `b` into `a`, with `--keep` | the two nodes' edges are swapped, and each points to the other: a cycle |
+| merges `b` into `c` | `b` reappears with the edges of `a`, and the stubs form the chain `a`, `b`, `c` |
+| merges `a` into `c` | the edges of `a` are on both `b` and `c`, and the stub forms a fork |
+| merges `q` into `a` | the edges of `q` are on `a`, and the stubs form the chain `q`, `a`, `b` |
 
 The first two results are accepted: both keep edges rather than lose them, and both can be seen afterwards. The operations that create a merged label can also arrive after the merge. Then the stub regains its membership edge and text, and has reappeared.
 

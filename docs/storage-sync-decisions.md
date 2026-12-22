@@ -86,6 +86,7 @@ Answered 2026-10-22 (batch 2) and 2026-11-03 (conflict syntax), with renames 202
 - **Plain labels merge only into same-text twins** (owner, 2026-10-30); other merges involving a plain label are refused. Moving uses to a label with another text is `rn`; a command suited to adopting a plain label as a semantic one may come later. Automatic folding of twins: not now; it can be added later without a format change, since it writes the same merge with the smaller id surviving, so concurrent detections converge. Rule: [Commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md): `mg` on labels; [Labels and system nodes](storage-sync-next/labels-and-system-nodes.md): Plain labels.
 - **Unmerge stays deferred;** `split` is the manual undo of a merge.
 - **Item 12, `mg --keep` writes the kept data again** (owner, 2026-12-22), so that opposite merges end in a visible conflict instead of losing both values. Accepted cost: a concurrent edit of the survivor conflicts with the old value. Rejected: accepting the loss. That an empty survivor gets no write is the recommendation the owner was shown. Rule: [Commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md): Data in `mg`.
+- **`mg` keeps the node with the smallest id** when neither a system node nor `--keep` decides (owner, 2026-12-22, who proposed it). Two devices that merge the same nodes in opposite orders then do the same merge, instead of leaving a cycle. Ids are random, so favouring small ones among the survivors doesn't make a collision more likely. Rejected: keeping the first argument's node, as `ge` does today, and the last. That a node already merged into another named node is passed over is the recommendation the owner was shown. Rule: [Commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md): `mg`.
 - **`mg` refuses conflicted data, with or without `--keep`** (owner, 2026-12-22). Rejected: letting `--keep` settle the conflict (conflicts-opus question 12), since it names a node and not a version, and could discard an edit nobody has seen. Refusing can be relaxed later without a format change. Rule: [Commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md): Data in `mg`.
 - **Dropped with forwarding:** batch 3's forwarding questions (union of merges, the representative rule, typed merged ids, fused system nodes, registers folded on merge) and the conflicts batch's items 8, 9, 10 and 13.
 
@@ -520,6 +521,7 @@ Each slug was an open question or an agent choice in the specification. When a q
 | `mg-creation-time` | Part 1, Commands that rearrange facts, and `mg` (T10) |
 | `mg-keep-write` | Part 1, Commands that rearrange facts, and `mg` (item 12) |
 | `mg-on-conflicted-data` | Part 1, Commands that rearrange facts, and `mg` (item 12) |
+| `mg-default-survivor` | Part 1, Commands that rearrange facts, and `mg` |
 | `unknown-version-before-ids` | Part 1, Encryption |
 
 # Not carried over
