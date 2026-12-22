@@ -534,7 +534,8 @@ def publish(w, d):
         if differ:
             d.split(old, min(differ))
             continue
-        held = {s for s, _ in there}
+        held = {s for seg in b.list(old) if seg.hi <= last
+                for s, _ in seg.items()}
         d.before = None
         yield from send(w, old, d.op, sorted(
             s for dev, s in d.op
@@ -543,7 +544,9 @@ def publish(w, d):
         there = [item for seg in b.list(old) for item in seg.items()]
         if any(d.op.get((old, s), op) != op for s, op in there if s <= last):
             continue  # Another copy uploaded meanwhile. It checks again.
-        held = {s for s, _ in there}
+        # Readers skip a segment that ends above the head.
+        held = {s for seg in b.list(old) if seg.hi <= last
+                for s, _ in seg.items()}
         if not all(s in held for s in range(1, last + 1)):
             continue  # A gap. It waits for a restore.
         if not status or status.head < last:
@@ -707,11 +710,17 @@ def after_retirement(w, d):
                 s for s in d.own() if s <= head and s not in held], True)
             if status and status.head < head:
                 yield
-                held = {s for seg in w.bucket.list(d.id)
-                        for s, _ in seg.items()}
-                if all(s in held for s in range(1, head + 1)):
+                segs, top = w.bucket.list(d.id), status.head
+                # Operations may be missing. Then it stops before them,
+                # at the end of a segment.
+                for end in range(status.head + 1, head + 1):
+                    held = {s for seg in segs if seg.hi <= end
+                            for s, _ in seg.items()}
+                    if held.issuperset(range(1, end + 1)):
+                        top = end
+                if top > status.head:
                     yield
-                    w.request(w.bucket.put_status, d.id, head, True,
+                    w.request(w.bucket.put_status, d.id, top, True,
                               status.version)
             yield
             d.repaired = True
@@ -872,11 +881,11 @@ class Run:
         return self
 
 
-def survey(runs, faults=(), **options):
+def survey(runs, faults=(), kind=Run, **options):
     """Failing seeds, shortest run first, and how often things happened."""
     failed, seen = [], Counter()
     for seed in range(runs):
-        run = Run(seed, faults, **options)
+        run = kind(seed, faults, **options)
         try:
             run.go()
         except Broken as e:

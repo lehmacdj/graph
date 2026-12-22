@@ -132,6 +132,49 @@ def survivor(s, *nodes):
     return min(left) if left else None
 
 
+def merge_all(s, named, whole, keep=None, fresh=True):
+    """mg with any number of nodes, and the one that --keep names. whole: a
+    node that a named one was already merged into joins the merge. fresh:
+    merged-into edges that exist already are added again."""
+    if whole:
+        named = set().union(*(s.survivors(n) for n in named))
+    b = keep or survivor(s, *named)
+    gone = set(named) - {b}
+    data = [n for n in named if s.contents(n) - {None}]
+    if b is None or not gone or len(data) > 1 and not keep or \
+            any(len(s.contents(n)) > 1 for n in named):
+        return None
+    adds, sets, kills = [], [], set()
+    for e in sorted(s.visible(), key=str):
+        out = e[0] in named and e[1] == M
+        if out and e[2] != b or gone & set(e) and not out:
+            kills |= s.tags(e)
+        if gone & set(e) and not out:
+            adds.append(tuple(b if n in gone else n for n in e))
+    adds += [(a, M, b) for a in sorted(gone)
+             if fresh or (a, M, b) not in s.visible()]
+    for n in data:
+        sets += [(n, None)] if n != b else []
+        if n == b if keep else n != b:
+            sets.append((b, *s.contents(n)))
+            kills |= set(s.versions(b))
+        if n != b:
+            kills |= set(s.versions(n))
+    return adds, sets, kills
+
+
+def together(s, nodes):
+    """merged-into edges connect the nodes, whatever their direction."""
+    found, todo = set(), [min(nodes)]
+    while todo:
+        n = todo.pop()
+        if n not in found:
+            found.add(n)
+            todo += [x for a, l, b in s.visible() if l == M and n in (a, b)
+                     for x in (a, b)]
+    return set(nodes) <= found
+
+
 def resolve(s, node):
     """What a typed id means, or None if a fork or cycle is in the way."""
     ends = {n for n in s.survivors(node)
@@ -349,6 +392,50 @@ class Commands(unittest.TestCase):
                                 for h in s.contents(n)})
         self.assertTrue(any(self.merges(seed, True)[1]
                             for seed in range(300)))
+
+    def paths(self, seed, whole, keep=False, fresh=True):
+        """Like merges, but any node can be named, stubs included, and
+        devices add edges. Returns the end, and every merged group."""
+        rng = random.Random(seed)
+        nodes = 1, 2, 3, 4, 5
+        start = State([(ORIGIN, "a", n) for n in nodes], {1: "x"})
+        changes, known, groups = [], [set(), set(), set()], []
+        for _ in range(14):
+            mine, r = rng.choice(known), rng.random()
+            if r < 0.4:
+                mine |= rng.choice(known)
+                continue
+            s = start.then(*(changes[i] for i in sorted(mine)))
+            named = rng.sample(nodes, rng.choice((2, 2, 3)))
+            if r < 0.55:
+                change = [(ORIGIN, "b", named[0])], [], set()
+            elif keep and r < 0.7:
+                change = merge_all(s, named, whole, named[0], fresh)
+            else:
+                change = merge_all(s, named, whole, None, fresh)
+            if change:
+                mine.add(len(changes))
+                changes.append((len(changes), change))
+                if r >= 0.55:
+                    groups.append(named)
+        return start.then(*changes), groups
+
+    def test_stubs_bring_their_survivor(self):
+        for seed in range(3000):
+            s, groups = self.paths(seed, True)
+            self.assertEqual(cycles(s), set())
+            self.assertTrue(all(s.kept(n) for n in (1, 2, 3, 4, 5)))
+            self.assertTrue(all(together(s, g) for g in groups))
+            s, groups = self.paths(seed, True, True)
+            self.assertTrue(all(together(s, g) for g in groups))
+        # Two devices settle a fork in opposite directions. Each removes
+        # the edge that the other one only leaves alone.
+        s, groups = self.paths(3821, True, True, False)
+        self.assertFalse(all(together(s, g) for g in groups))
+        split = [seed for seed in range(300)
+                 for s, groups in [self.paths(seed, False)]
+                 if not all(together(s, g) for g in groups)]
+        self.assertTrue(split)
 
     def test_merging_a_stub(self):
         """2 was merged into 1. A path, unlike an id, still reaches 2."""
