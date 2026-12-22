@@ -521,6 +521,7 @@ Each slug was an open question or an agent choice in the specification. When a q
 | `mg-creation-time` | Part 1, Commands that rearrange facts, and `mg` (T10) |
 | `mg-keep-write` | Part 1, Commands that rearrange facts, and `mg` (item 12) |
 | `mg-on-conflicted-data` | Part 1, Commands that rearrange facts, and `mg` (item 12) |
+| `https-hierarchy-label` | Settled by an earlier answer: Labels as nodes, question 8 (the hierarchy's plain labels have hard-coded ids) |
 | `mg-default-survivor` | Part 1, Commands that rearrange facts, and `mg` |
 | `unknown-version-before-ids` | Part 1, Encryption |
 

@@ -6,7 +6,19 @@ Sorted by when each must be answered, which follows what a wrong answer would co
 
 A wrong answer here needs a new format version. Some of these need only a yes.
 
-Every question in this group is answered.
+**Conversations.** One question is left. It is asked together with the first conversation of the next group.
+
+### raise-own-retired-head
+
+- **New:** Placed here because it changes a permanent rule. Without it, edits can stay hidden for good.
+- **Question:** May a retired device raise the head of its own retired status to the last change that it knows it announced?
+- **The text assumes:** No. A retired device doesn't write its status, and only a restore or a merge may raise a retired head.
+- **Example:** The iPhone has announced 2 changes. Its status is lost, and a Mac that has only the first one restores it with head 1. Then someone retires the iPhone before it notices. Its second change stays under the old id, above the head, where no new device can read it.
+- **Recommendation:** Yes, once, before it stops, and only up to a seq that it recorded as announced and that the bucket holds without a gap. The status stays retired.
+- **What it gives up:** It is an exception to a permanent rule about who writes a status. Readers don't need to know about it, since the result looks like a restore's. Because the rule is permanent, a yes is best written into version 1. Changes that you made before someone retired the device can appear without anyone asking for a restore.
+- **Alternative:** Leave it to a later restore by a device that holds the change. If no device or export holds it, the change stays hidden.
+- **Decisive premise:** Only a restore or a merge may raise a retired head today ([who writes a status](devices-and-the-directory.md#who-writes-a-status)). A second agent confirmed this and the example.
+- **Details:** [whole engines against one bucket](../storage-sync-verification.md#whole-engines-against-one-bucket), [a retired device](retiring-pausing-and-rejoining.md#a-retired-device).
 
 ## Before real data syncs
 
@@ -14,12 +26,12 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
 
-1. **Names and system labels.** [system-node-ids](#system-node-ids), [member-label-name](#member-label-name), [https-hierarchy-label](#https-hierarchy-label), [system-label-typed-by-name](#system-label-typed-by-name), [label-deleted-while-used](#label-deleted-while-used).
+1. **Names and system labels.** [system-label-typed-by-name](#system-label-typed-by-name), [member-label-name](#member-label-name), [system-node-ids](#system-node-ids), [label-deleted-while-used](#label-deleted-while-used).
 2. **Twins, copies and typed text.** [mg-keep-on-twins](#mg-keep-on-twins), [twin-output-round-trip](#twin-output-round-trip), [split-structural-edges](#split-structural-edges), [vi-final-newline](#vi-final-newline), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
 3. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [moves-under-each-other](#moves-under-each-other), [survived-node-query](#survived-node-query), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
 4. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
 5. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
-6. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [raise-own-retired-head](#raise-own-retired-head), [invalid-own-operation-repair](#invalid-own-operation-repair).
+6. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [invalid-own-operation-repair](#invalid-own-operation-repair).
 7. **Taking a new device id.** [pending-changes-keep-their-id](#pending-changes-keep-their-id), [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
 8. **Two histories under one id, and compaction.** [two-segments-one-seq](#two-segments-one-seq), [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
 9. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [restored-head-from-bucket](#restored-head-from-bucket), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
@@ -27,6 +39,52 @@ No format change, but devices could disagree, or data could be lost. Some of the
 11. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [remote-change-bookkeeping](#remote-change-bookkeeping).
 12. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
 13. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence).
+
+### system-label-typed-by-name
+
+- **Question:** Do only the system labels that a user is meant to type by name get an index entry, so that typing `merged-into` or `member` makes an ordinary label?
+- **The text assumes:** Every system label gets an entry. It also says that an edge a user writes with the text `merged-into` never redirects anything. Both can't hold.
+- **Example:** You write `mk book/merged-into` as a note of your own. With an entry for every system label, `ge` uses the one that `mg` writes, and from then on takes `book` for a node that was merged away. In the same way, `mk band/member` would put the new node in `band` as `.` does.
+- **Recommendation:** Yes. `name`, `description`, `favorites` and `worse` get an entry. `merged-into`, which only `mg` writes, and the member label, which is typed `.`, get none. The rule for typing labels needs no exception.
+- **What it gives up:** A query for a bare `merged-into` doesn't find the redirects. They are found with `merged-into@N`, which is how listings write them, or with `regex:"merged-into"`, which also finds ordinary labels with that text. A later version may add another label without an entry. A program too old to know it would show it by its id, which narrows the owner's answer of 2026-11-03 that unknown system labels are named by their index key.
+- **Not solved:** `mk x/name` still uses the system label, while the import leaves existing `name` edges as ordinary labels. How many such edges the owner's graph has wasn't counted.
+- **Alternative:** Give every system label an entry, and refuse `merged-into` when an edge is created. It can be queried by name, but is an exception to the rule for typing labels, and `member` still means `.`.
+- **Decisive premise:** [A typed text](labels-and-system-nodes.md#typing-labels) finds a system label only through its index entry, and a new edge uses the one label found that way.
+- **Details:** [System labels](labels-and-system-nodes.md#system-labels), [decision log](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3).
+
+### member-label-name
+
+- **New:** Suggested
+- **Question:** Is `member` the name of the label that is typed `.`?
+- **The text assumes:** nothing
+- **Recommendation:** Yes. The name appears on the label's edge in the list of system nodes. Everywhere else `ge` writes `.`.
+- **What it gives up:** Almost nothing, if the label has no index entry: `regex:"member"` also finds every `.` edge (see [system-label-typed-by-name](#system-label-typed-by-name)). If it has one, typing `member` on a new edge means `.`, and a rarer name would be better.
+- **Alternative:** Name it `.`. The listing would then have to write it `"."`, which elsewhere means an ordinary label with that text.
+- **Decisive premise:** `.` finds the member label [by syntax](labels-and-system-nodes.md#typing-labels), not by its name.
+- **Details:** [System labels](labels-and-system-nodes.md#system-labels).
+
+### system-node-ids
+
+- **New:** Suggested
+- **Question:** Should an agent generate the missing fixed ids at random, once, into one table that every program uses?
+- **The text assumes:** That the ids are assigned once and are the same in every program, but not how.
+- **Recommendation:** Yes. The table covers 9 nodes (`labels`, `plain-labels`, the six system labels and the `https` node) and the 16 label nodes that spell the names in the hierarchy. It is one file in the repository, which the tests of both programs check against.
+- **What it gives up:** The ids can't be recognized by eye, like those of today's system nodes. A later text needs a new id in the table.
+- **Alternative:** Ids that can be read, such as `labels000000`. They are easier to spot, but look like something a user may type or invent, and today's ids don't follow the pattern.
+- **Decisive premise:** Today's ids (`cli/src/Graph/SystemNodes.hs`) follow no pattern, apart from the origin's, and nothing reads meaning from them.
+- **Details:** [System nodes](labels-and-system-nodes.md#system-nodes).
+
+### label-deleted-while-used
+
+- **New:** Suggest 2
+- **Question:** One device deletes a label while another adds an edge with it. Is it acceptable that the edge survives without its label's text?
+- **The text assumes:** Yes.
+- **Example:** The Mac runs `rmnf` on the label `todo`. At the same time the iPhone adds an edge `todo`. After syncing, the edge is there, but shows as `*@P` with the label's id. You name it again with `rn`. Until then, typing `todo` doesn't find the edge. Only the log still has the word.
+- **Recommendation:** Yes. It is rare, it shows, and it needs no rule.
+- **What it gives up:** The word is gone from the graph, and you have to remember it or look in an exported log.
+- **Alternatives:** Write the label's text and membership again with every new edge, which adds two actions to each and keeps the word, but leaves a data conflict with the deletion to resolve. Or let deleting a label remove only its uses and keep the label node, so that labels can never be deleted.
+- **Decisive premise:** An edge that the deleting device hadn't seen [survives](merge-semantics.md), and an edge that uses an existing label [writes nothing about the label](labels-and-system-nodes.md#plain-labels).
+- **Details:** [review question 9](../storage-sync-drafts/review-findings-questions.md#9-rmnf-of-a-label-against-a-concurrent-use).
 
 ### mg-keep-on-twins
 
@@ -306,18 +364,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Decisive premise:** A status write is conditional on the version that its writer read ([who writes a status](devices-and-the-directory.md#who-writes-a-status)), so a retirement makes every earlier unanswered write fail. A second agent confirmed this. A restore or merge may still raise the retired head later.
 - **Details:** [whole engines against one bucket](../storage-sync-verification.md#whole-engines-against-one-bucket), [when the remote lacks own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations), [where to split](#retired-head-mismatch).
 
-### raise-own-retired-head
-
-- **New:** Suggest 2. Without it, edits can stay hidden for good.
-- **Question:** May a retired device raise the head of its own retired status to the last change that it knows it announced?
-- **The text assumes:** No. A retired device doesn't write its status, and only a restore or a merge may raise a retired head.
-- **Example:** The iPhone has announced 2 changes. Its status is lost, and a Mac that has only the first one restores it with head 1. Then someone retires the iPhone before it notices. Its second change stays under the old id, above the head, where no new device can read it.
-- **Recommendation:** Yes, once, before it stops, and only up to a seq that it recorded as announced and that the bucket holds without a gap. The status stays retired.
-- **What it gives up:** It is an exception to a permanent rule about who writes a status. Readers don't need to know about it, since the result looks like a restore's. Because the rule is permanent, a yes is best written into version 1. Changes that you made before someone retired the device can appear without anyone asking for a restore.
-- **Alternative:** Leave it to a later restore by a device that holds the change. If no device or export holds it, the change stays hidden.
-- **Decisive premise:** Only a restore or a merge may raise a retired head today ([who writes a status](devices-and-the-directory.md#who-writes-a-status)). A second agent confirmed this and the example.
-- **Details:** [whole engines against one bucket](../storage-sync-verification.md#whole-engines-against-one-bucket), [a retired device](retiring-pausing-and-rejoining.md#a-retired-device).
-
 ### invalid-own-operation-repair
 
 - **New:** Suggest 2, since uploads stop until it is repaired
@@ -445,27 +491,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** The first version can read a compacted remote. Building snapshots comes next, and then merging and deleting segments.
 - **Details:** [compaction question 11](../storage-sync-drafts/compaction-v2.md#11-rollout-old-question-13)
 
-### system-node-ids
-
-- **New:** Suggested
-- **Question:** What are the fixed ids of the new system nodes: the label index, `plain-labels`, the system labels, the scheme node and the hierarchy's plain labels? Programs with different tables would write different nodes into one graph.
-- **The text assumes:** nothing
-- **Details:** [labels (fable) v2, section 3](../storage-sync-drafts/labels-fable-v2.md#3-system-nodes-and-the-hierarchy) has ids for seven nodes of a different hierarchy, and says they may be replaced; [decision log, System labels and system nodes](../storage-sync-decisions.md#system-labels-and-system-nodes)
-
-### member-label-name
-
-- **New:** Suggested
-- **Question:** What is the member label's canonical name, which also keys its index entry? Programs with different names would write different index entries into one graph.
-- **The text assumes:** nothing
-- **Details:** [decision log, System labels and system nodes](../storage-sync-decisions.md#system-labels-and-system-nodes)
-
-### https-hierarchy-label
-
-- **New:** Suggested
-- **Question:** Is the scheme node's `https` label one of the hierarchy's plain labels, with a fixed id? Programs that disagree would write different label nodes into one graph.
-- **The text assumes:** nothing
-- **Details:** [decision log, System labels and system nodes](../storage-sync-decisions.md#system-labels-and-system-nodes), [decision log, URL imports](../storage-sync-decisions.md#url-imports-and-file-hashes-from-34)
-
 ### vi-final-newline
 
 - **New:** Suggest 2
@@ -480,13 +505,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** It is accepted.
 - **Details:** [review question 10](../storage-sync-drafts/review-findings-questions.md#10-what-bytes-count-as-a-labels-text-when-it-is-edited-by-hand)
 
-### label-deleted-while-used
-
-- **New:** Suggest 2
-- **Question:** One device deletes a plain label while another adds an edge with it. Should the surviving edge be allowed to lose its label's text? Only the log would still hold the text. This is review question 9, taken out of group 4 because text is lost from the graph's state.
-- **The text assumes:** It is accepted, and using a label writes nothing more.
-- **Details:** [review question 9](../storage-sync-drafts/review-findings-questions.md#9-rmnf-of-a-label-against-a-concurrent-use)
-
 ### split-structural-edges
 
 - **New:** Suggest 2
@@ -500,13 +518,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** How does a reader know that a version's time is unknown because it was imported? The import flag is on the operation, but the rows of versions, in the tables and in snapshots, don't have it. Review question 18 wants to show "imported" instead of a time.
 - **The text assumes:** The time is unknown, and nothing records that.
 - **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
-
-### system-label-typed-by-name
-
-- **New:** Suggest 2
-- **Question:** Every program ensures an index entry for each system label, keyed by its canonical name, and a construction with a bare text picks the one indexed label. So typing `merged-into` in a new edge may pick the system label and create a redirect, although the decision log says an edge a user writes with that text never redirects anything. Should construction never pick `merged-into` (or every system label) by its text, or is only an edge with a plain label of that text promised to be inert?
-- **The text assumes:** both rules, which may conflict.
-- **Details:** Astra review, round 1, finding 25; [decision log, `merged-into` is a system label](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3). Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### twin-output-round-trip
 

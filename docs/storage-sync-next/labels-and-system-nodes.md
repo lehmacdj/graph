@@ -89,7 +89,7 @@ System nodes are ordinary nodes with fixed ids. Each program has a table of them
 | the scheme node `https` | not assigned | one per URL scheme the program knows, under `import-urls` |
 | the plain labels of the hierarchy | not assigned | one per text in it |
 
-The ids of the new system nodes are not assigned yet. [OPEN: system-node-ids] It is also not specified what the member label's canonical name is. [OPEN: member-label-name] Nor is it specified whether the scheme node's `https` label is one of the hierarchy's plain labels. [OPEN: https-hierarchy-label] All programs must use the same ids and texts.
+The ids of the new system nodes are not assigned yet. [OPEN: system-node-ids] It is also not specified what the member label's canonical name is. [OPEN: member-label-name] The label `https` that leads to the scheme node is one of the hierarchy's plain labels, so it has a fixed id too. All programs must use the same ids and texts.
 
 A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file graphs keep both for as long as they can be edited.
 
@@ -119,7 +119,7 @@ A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file g
 
 `system-nodes` links directly to each other system node, the system labels included, with an edge labelled by its name. There are three exceptions: `historical-special-nodes` links to `sequence-ids`, `import-urls` links to the scheme nodes, and the hierarchy's own plain labels have only their membership edges. A reorganization into a hierarchy that people can read more easily waits until the parts that carry meaning are designed. Its shape is for the owner to decide. [OPEN: hierarchy-shape]
 
-The labels of these edges are plain labels with hard-coded ids. They count as system nodes, and each has its membership edge and its text. Their texts include `mime-types` and `file-extensions`.
+The labels of these edges are plain labels with hard-coded ids. They count as system nodes, and each has its membership edge and its text. Their texts include `mime-types`, `file-extensions` and `https`.
 
 The import and every later construction use the hard-coded plain label for its text, so that the text does not have a twin from the first day. [OPEN: hierarchy-label-edits]
 
