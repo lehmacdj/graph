@@ -2292,6 +2292,12 @@ Each item says what the build does and what is pending or undecided.
   query (5.1). In `mk` and `tag` the estimate (4.8) bounds what a path
   compiles to, and `--max-repairs` bounds a count of walks, not time
   (5.2).
+- `si` shows an image with `kitten icat` when `kitten` is on `PATH`, and
+  otherwise writes the iTerm2 image escape sequence, which terminals that
+  support only kitty's protocol (Rex, Ghostty) drop without an error.
+  The goal is for `si` to write kitty's graphics protocol itself, with no
+  `kitten`; `kitten` now fits the image to the window and converts
+  formats other than PNG. No timeline.
 - The rough edges of the language itself are in
   [path-language.md](path-language.md#5-known-rough-edges-and-what-may-change).
 
