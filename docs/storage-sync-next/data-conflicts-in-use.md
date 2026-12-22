@@ -49,7 +49,7 @@ The quoted text is the start of the first line, if the content is UTF-8 text on 
 | `sd p` | resolves it. It fails if the data of `p`'s node is in conflict |
 | `swd p` | fails if the data of either node is in conflict |
 | `split [^v]` | gives each other content its own node |
-| `mg` | fails [OPEN: mg-on-conflicted-data] |
+| `mg` | fails, with or without `--keep` |
 | `rmnf` | goes ahead. Its deletion replaces every version |
 | commands that only use edges and node ids | not affected |
 

@@ -346,3 +346,27 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The local flag makes the engine run the check even after a crash. It cannot tell whether the engine created an existing directory. In particular, the original id can be listed because a copy uploaded shared history. A failed request can also leave the prefix empty, so absence alone doesn't justify reporting an existing graph.
 - **To change it later:** The flag and retry order affect only local startup. A random creation id could be added later as a trailing element of the directory.
 - **Details:** [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [model, proof and limits](../storage-sync-verification.md#who-created-the-directory), [decision log, Encryption](../storage-sync-decisions.md#encryption).
+
+## check-before-last-chunk
+
+- **Chosen:** While it seals a large segment, the engine computes its tag again, and abandons the upload if the operation's rows changed since the first read. For blobs and large segments, it sends the last chunk only after this check.
+- **Instead of:** Checking after the upload and then deleting the object, which leaves a wrong object in the bucket if the program stops in between.
+- **Why:** A blob's file already had this check. An object without its last chunk is never complete, so nothing wrong can be read.
+- **To change it later:** Change the writer. Readers and stored objects stay the same.
+- **Details:** [Sealing and opening in pieces](encryption.md#sealing-and-opening-in-pieces)
+
+## incomplete-downloads
+
+- **Chosen:** A download with the wrong number of bytes counts as a failed download, and is retried like one. It isn't junk.
+- **Instead of:** Treating it as junk. Two bad connections in a row would then mark a good object invalid for the rest of the run.
+- **Why:** The length shows that the transfer failed, and says nothing about the object.
+- **To change it later:** Change the engine. Nothing stored changes.
+- **Details:** [Sealing and opening in pieces](encryption.md#sealing-and-opening-in-pieces)
+
+## key-code-spelling
+
+- **Chosen:** A reader of key codes requires the prefix `gk1`, reads `i` and `l` in it as `1`, and ignores line breaks and tabs as well as spaces and hyphens.
+- **Instead of:** Accepting a code without its prefix, which would leave no way to tell a later kind of code apart. Or refusing line breaks, which would fail for a code pasted from a wrapped note.
+- **Why:** The check in the code catches mistakes, so being lenient about spacing is safe.
+- **To change it later:** Accepting more spellings is always possible. Accepting fewer could refuse one that used to work. Version 1 has no way to enter a code.
+- **Details:** [Keys on devices](encryption.md#keys-on-devices)

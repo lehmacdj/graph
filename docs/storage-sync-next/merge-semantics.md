@@ -41,7 +41,7 @@ Renaming or moving an edge removes the tags seen and adds a new edge. Concurrent
 
 **Ensure writes stay quiet.** A write that only makes sure a fact exists writes nothing when it already exists. These are the system nodes and their edges, and the add-node actions for the endpoints of an inserted edge or for a node whose data is set.
 
-**Commands change only what changes.** A command that rearranges facts (merging, renaming, moving or deduplicating) never removes and re-adds a fact that stays, and never sets a node's data to the value it already has. Such a write would undo concurrent edits on other devices: a concurrent removal of the edge, or a concurrent change of the data. A conflicted node has no single value, so a write that resolves its conflict is always written. Commands that rearrange facts says which edges each command writes as explicit adds, even when they already exist.
+**Commands change only what changes.** A command that rearranges facts (merging, renaming, moving or deduplicating) never removes and re-adds a fact that stays, and never sets a node's data to the value it already has, except in `mg --keep`. Such a write would undo concurrent edits on other devices: a concurrent removal of the edge, or a concurrent change of the data. A conflicted node has no single value, so a write that resolves its conflict is always written. Commands that rearrange facts says which edges each command writes as explicit adds, even when they already exist.
 
 ## Node existence
 
@@ -96,7 +96,7 @@ Conflicting data is shown with every version and never resolved silently.
 
 - A set-data replaces exactly the versions of its node that its writer saw. A command that reads and writes in one transaction lists the versions current in that transaction. `vi` lists the versions that it read before the editor started. The app lists the versions it showed when the user acted. What either does when the database has taken a new identity since it read them is not settled. [OPEN: captured-tags-after-new-identity] A version that arrived meanwhile then stays current and the node is in conflict.
 - A writer never lists a version that it did not see, since that would silently drop a concurrent edit.
-- A write that would not change the value writes nothing, provided the node is not in conflict. On a conflicted node, choosing a version always writes, even when that version is already one of the current ones. Deleting a node's data writes nothing when it has none. Deleting the node itself follows Deleting a node.
+- A write that would not change the value writes nothing, provided the node is not in conflict. The one exception is `mg --keep`. On a conflicted node, choosing a version always writes, even when that version is already one of the current ones. Deleting a node's data writes nothing when it has none. Deleting the node itself follows Deleting a node.
 - Resolving a conflict writes one new version with the chosen content, or a deletion, that replaces all the versions the writer saw. It needs no download. It does not only kill the other versions: two devices that resolved one conflict in opposite ways would then kill each other's choice and leave no data. With new versions, their two choices are in conflict again.
 - A change may hold several set-data actions for one node, each with its own replaces list.
 

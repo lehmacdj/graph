@@ -14,7 +14,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
 
-1. **What the rearranging commands write.** [destination-edges](#destination-edges), [mg-default-survivor](#mg-default-survivor), [mg-creation-time](#mg-creation-time), [mg-keep-write](#mg-keep-write), [mg-on-conflicted-data](#mg-on-conflicted-data).
+1. **Two follow-ups.** [mg-default-survivor](#mg-default-survivor), [unknown-version-before-ids](#unknown-version-before-ids).
 2. **Names and system labels.** [system-node-ids](#system-node-ids), [member-label-name](#member-label-name), [https-hierarchy-label](#https-hierarchy-label), [system-label-typed-by-name](#system-label-typed-by-name), [label-deleted-while-used](#label-deleted-while-used).
 3. **Twins, copies and typed text.** [mg-keep-on-twins](#mg-keep-on-twins), [twin-output-round-trip](#twin-output-round-trip), [split-structural-edges](#split-structural-edges), [vi-final-newline](#vi-final-newline), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
 4. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [moves-under-each-other](#moves-under-each-other), [survived-node-query](#survived-node-query), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
@@ -29,67 +29,34 @@ No format change, but devices could disagree, or data could be lost. Some of the
 13. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
 14. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence).
 
-### destination-edges
-
-- **New:** One rule for `rn`, `mv` and `dd`, which were asked separately.
-- **Question:** When a command puts an edge somewhere, does it always add it afresh, even if that edge already exists?
-- **The text assumes:** Yes for `cl`, `cp`, `mg`, `rn` and `mv`. Nothing for `dd`.
-- **Example:** `x` has the edges `a` and `b` to the same node `o`. The Mac renames `a` to `b` while the iPhone renames `b` to `a`. If each device skips the edge that is already there, both edges are gone afterwards, and `o` may be unreachable.
-- **Recommendation:** Yes, for the destination edges of every command, `dd` included. An edge that ends exactly where it started is still left alone.
-- **What it gives up:** Suppose one device renames `a` to `b` while another deliberately removes the existing `b`. The edge `b` stays. Each extra add is one more action in the log. The same holds for a numbered edge of `dd` that another device removes.
-- **Alternative:** Write only edges that are missing. It writes less, but two harmless commands on two devices can together lose a node.
-- **Decisive premise:** With add-wins edges, a removal takes away only the adds that its writer saw. In [test_commands.py](../../verification/test_commands.py), which tries every pair of commands on graphs of three nodes, skipping existing edges adds losses between `rn`, `mv` and `dd`, such as two opposite renames, and adding afresh removes them (`test_destination_edges`, `test_opposite_renames`, `test_dedup_and_removal`). Losses that remain come from two moves under each other, or a move under a node that is merged away. This rule doesn't affect them.
-- **Details:** [Destination edges](commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd), [M4 and 3.2](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3).
-
 ### mg-default-survivor
 
-- **New:** It would correct the wording of an earlier decision.
-- **Question:** When nothing else decides, does `mg a b` keep `a`, the node named first?
-- **The text assumes:** Both. The chapter's opening sentence and the decision log say that `a` is merged into `b`. The chapter's rule, the code and the user documentation keep the first node.
-- **Recommendation:** Yes, as `ge` does today. It extends to any number of nodes, and to one argument that reaches several. One rule goes before it: if one node was already merged into another, that other one is kept, so that running a merge again finishes it instead of reversing it. A fork or cycle then needs `--keep`.
-- **What it gives up:** `mg a b` doesn't read like `mv a b`, where the last argument is the destination. The chapter's examples and the owner's decision of 2026-11-01 are worded the other way and would be turned around.
-- **Alternative:** Keep the last node. It matches `mv`, but reverses what the command does today, so a habit or an old script would keep the wrong node.
-- **Decisive premise:** Today's behaviour: `mergeTargets` in `cli/src/Graph/Command.hs`, and `mg p1 p2 …` in `cli/docs/commands.md`. `--keep`, a system node and twins still decide first.
+- **New:** The owner answered "keep the first" on 2026-12-22, and in the same note considered keeping the smallest id. This asks which of the two.
+- **Question:** When nothing else decides, does `mg` keep the node with the smallest id, or the node named first?
+- **The text assumes:** Both the first and the last, in different places. What is settled is that no data is overwritten without `--keep`: if several nodes that aren't duplicate labels have data, `mg` refuses.
+- **Example:** The Mac runs `mg a b` while the iPhone runs `mg b a`. Keeping the first leaves two nodes that each point to the other, with their edges swapped, and someone has to finish the merge. Keeping the smallest makes both devices do the same merge. It doesn't prevent every leftover: if one device merges `c` into `a` while another merges `c` into `b`, `c` still points to both.
+- **Recommendation:** The smallest id, in code point order (digits, capitals, lowercase). Plain labels with the same text already work this way. As before, a system node or `--keep` decides first. A node that was already merged into another of the named nodes can't survive, so the smallest of the rest does. If none is left, because of a cycle, `mg` needs `--keep`.
+- **What it gives up:** You can't choose the surviving id by the order of the arguments, only with `--keep`. It changes what `ge` does today.
+- **Alternative:** Keep the first. The command's order decides, as today, but opposite merges leave a cycle.
+- **Decisive premise:** If every merge points from a larger id to a smaller one, concurrent merges can't form a cycle. Merges with `--keep`, or that follow one, still can. The worry that this skews ids is harmless: [new ids are random](identifiers-and-clocks.md), so the chance that one collides depends on how many ids are in use, not on which.
 - **Details:** [Which node survives](commands-that-rearrange-facts.md#mg).
 
-### mg-creation-time
+### unknown-version-before-ids
 
-- **Question:** Does the surviving node of a merge take the earliest creation time of the merged nodes?
-- **The text assumes:** Yes. `mg` writes one add-node with the merged node's creation time, or none if that time is unknown.
-- **Example:** You merge a photo's node from 2019 into one that you made yesterday. The survivor's creation time is then 2019. Lists still show when it was last changed, which is the merge.
-- **Recommendation:** Yes. It is what you leaned towards on 2026-11-02, and needs no new rule: a node's creation time is already the earliest that any of its add-nodes gives.
-- **What it gives up:** If the merged node is older, the survivor's own creation time no longer shows, and can't come back, since the earliest time always wins. It stays in the log.
-- **Alternative:** Leave the survivor's time alone. The merged node's time then stays only on its stub.
-- **Decisive premise:** [Node times](merge-semantics.md#node-times): the creation time is the earliest given by any add-node of the node.
-- **Details:** [T10](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3), [`mg`](commands-that-rearrange-facts.md#mg).
-
-### mg-keep-write
-
-- **New:** Suggest 2, since it can lose data
-- **Question:** With `--keep`, does `mg` write the kept node's data again, so that a merge in the other direction on another device can't delete both?
-- **The text assumes:** No, with the loss stated.
-- **Example:** Two nodes hold "x" and "y". The Mac merges them and keeps "x". At the same time the iPhone merges them and keeps "y". Each deletes what the other keeps, so neither node has data left.
-- **Recommendation:** Yes, if the kept node has data. In the example, both nodes then show a conflict between their value and a deletion, and you choose.
-- **What it gives up:** If another device edits the kept node during the merge, that edit conflicts with the old value, although the merge didn't change it. It is one exception to the rule that no command sets data to the value it already has. One rare loss stays: one device keeps an empty node with `--keep` while another merges the other way without it.
-- **Alternative:** Accept the loss. The data stays in the log, but no node shows it, and nothing says that it happened.
-- **Decisive premise:** A write that replaces a version doesn't kill a version its writer hadn't seen. Both cases are in [test_commands.py](../../verification/test_commands.py) (`test_opposite_merges_keeping_data`).
-- **Details:** [Data in `mg`](commands-that-rearrange-facts.md#data-in-mg), [mg (Opus), section 5](../storage-sync-drafts/mg-opus.md#5-concurrent-cases-as-the-model-computed-them). Plain labels are [a separate question](#mg-keep-on-twins).
-
-### mg-on-conflicted-data
-
-- **Question:** If one of the nodes has conflicting data, does `mg` always refuse until you resolve the conflict, even with `--keep`?
-- **The text assumes:** Yes, with the code `data-conflict`. The decision log records no explicit answer.
-- **Example:** A note was edited on the Mac and on the iPhone, and shows both versions. `mg` refuses. You choose a version with `sd`, then run `mg` again.
-- **Recommendation:** Yes. It is one rule without exceptions, and can't discard an edit that you haven't seen. It can be relaxed later without a format change.
-- **What it gives up:** Two steps instead of one. If the conflict is on a node that was already merged away, you must first reach that node itself, and [how to name it](#naming-a-stub) is still open.
-- **Alternative:** Let `--keep` settle the conflict. `--keep` names a node, not one of its versions, so if the kept node has the conflict it can't choose. If the other node has it, versions you may not have seen are discarded.
-- **Decisive premise:** `--keep` [names the survivor](commands-that-rearrange-facts.md#mg), and says nothing about versions.
-- **Details:** [conflicts question 12](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner), [item 12](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3).
+- **New:** Building the encryption layer showed that two chapters disagree.
+- **Question:** If a status or the directory has an unknown format version, does a program always report that an upgrade is needed, even if it can't find the graph id or device id where it expects them?
+- **The text assumes:** Both. Opening an envelope calls such an object junk if the ids don't match. The chapter on devices says that an unknown version needs an upgrade.
+- **Example:** A future `ge` writes a directory with a new version number, in a new layout, under the old name. An old iPhone calls it junk, and writes its own rebuilt directory over it.
+- **Recommendation:** Yes. Read the version first, and check the ids only for version 1. A first element that isn't a whole number stays junk.
+- **What it gives up:** The ids of such an object aren't checked. Someone who can write to the bucket could copy one device's newer status over another's, and other devices would then report that an upgrade is needed, and ignore the second device's new changes until its status is written again. Whether that device may rewrite it by itself isn't specified yet.
+- **Alternative:** Check the ids first. Such a copy is then recognised, but an old program can overwrite a newer directory.
+- **Decisive premise:** An engine that finds the directory [junk](devices-and-the-directory.md#the-directory) builds it again and writes it, but never writes one with an unknown version. The case shouldn't arise, since changed meanings go to `devices/v2/`. This protects against a later program that breaks that rule.
+- **Details:** [Opening an envelope](encryption.md#opening-an-envelope). GraphKit already does what is recommended.
 
 ### mg-keep-on-twins
 
 - **New:** Suggest 2, since it can lose a label's text
-- **Question:** Should `mg` refuse `--keep` when it merges plain labels with the same text? If two devices merge them in opposite directions with `--keep`, both lose their text and their membership edge. Without `--keep`, every device keeps the one with the smallest id.
+- **Question:** Should `mg` refuse `--keep` when it merges plain labels with the same text? If two devices merge them in opposite directions with `--keep`, both lose their text and their membership edge. Writing the kept data again, as `mg --keep` does for other nodes, would save the text but not the edge. Without `--keep`, every device keeps the one with the smallest id.
 - **The text assumes:** `--keep` is allowed, with the loss stated.
 - **Details:** [Data in `mg`](commands-that-rearrange-facts.md#data-in-mg), [`mg` on labels](commands-that-rearrange-facts.md#mg-on-labels).
 
