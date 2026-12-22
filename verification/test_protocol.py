@@ -807,9 +807,11 @@ def restore(w, d):
                         [s for s in seqs if s not in held], history=True)
         # What the last status it read had announced may count too.
         known = 0
-        if dev in d.table and w.options["known"]:
-            known = {"highest": d.heads[dev], "all": 10 ** 9}.get(
-                w.options["known"], d.table[dev].head)
+        if w.options["known"] == "all":
+            known = 10 ** 9
+        elif dev in d.table and w.options["known"]:
+            known = d.heads[dev] if w.options["known"] == "highest" \
+                else d.table[dev].head
         head = 0
         while (dev, head + 1) in log or \
                 head + 1 <= known and head + 1 in held:
@@ -1317,6 +1319,50 @@ class Protocol(unittest.TestCase):
                    known=True)
         self.holds("backup", "retire", rejoin="keep", patient=True,
                    watch=True)
+
+    def test_giving_up_on_lost_changes(self):
+        """Nobody has the lost change any more, and the user lets the
+        device renumber the one behind it, which was removed since."""
+        for again in (False, True):
+            run = Run(1)
+            w = run.w
+            w.options.update(rejoin="keep", patient=True)
+            w.calm, run.devices = True, []
+            d, reader = Device(w, False), Device(w, True)
+
+            def settle(*devices):
+                for _ in range(100):
+                    for device in devices:
+                        run.step(device)
+
+            def write(op):
+                d.last += 1
+                d.op[d.id, d.last] = op
+                d.apply(d.id, d.last, op)
+
+            settle(d)
+            write(Op(1, frozenset()))
+            settle(d)
+            for seg in w.bucket.list(d.id):
+                w.bucket.delete(seg)
+            run.engines.clear()
+            old = d.id
+            write(Op(2, frozenset()))
+            settle(d)
+            self.assertNotEqual(d.id, old)
+            self.assertEqual(d.owed, {old: 2})
+            write(Op(None, frozenset({(old, 2)}), gone=2))
+            settle(d, reader)
+            self.assertEqual(shown(reader), set())
+            gone = d.id, d.last + 1
+            d.split(old, 2)
+            if again:
+                self.assertIn(gone, d.dead)
+                write(Op(None, frozenset({gone}), gone=2))
+            settle(d, reader)
+            self.assertEqual(d.owed, {old: 1})
+            self.assertEqual(shown(reader), set() if again else {2})
+            self.assertEqual(shown(d), {1})
 
     def test_whole_disks(self):
         """A device goes back to an older state, and nothing notices but
