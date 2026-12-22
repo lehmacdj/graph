@@ -70,10 +70,10 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Example:** Node 2 was merged into 1. Another device then added an edge to 2, so you can walk to it again, and you merge it with node 3. Node 2 then no longer leads to 1, where its earlier data and edges are, and nothing says so.
 - **Recommendation:** Yes, with the note `@2 was merged into @1`. All three become one node. You had already said that 2 and 1 are the same, and typing the id of 2 already means 1.
 - **What it gives up:** The merge changes a node that you didn't name. If more than one of the nodes has data, `mg` refuses as usual. With `--keep`, it would discard the data of that node too, with a warning.
-- **Not ready to ask:** It contradicts how [a fork is settled](commands-that-rearrange-facts.md#stubs). If node 2 was merged into both 1 and 4, `mg` on 2 and 1 is how you choose 1, and 4 stays a node of its own. With this rule, 4 would join too. A second agent confirmed that in the model. The recommendation must exempt a stub that already leads to one of the named nodes, or change that rule. The entry must also say what happens if the other node is a system node or a plain label.
+- **Not ready to ask:** It contradicts how [a fork is settled](commands-that-rearrange-facts.md#stubs). If node 5 was merged into both 1 and 4, `mg` on 5 and 1 is how you choose 1, and 4 stays a node of its own. With this rule, 4 would join too. A second agent confirmed that in the model. The recommendation must exempt a stub that already leads to one of the named nodes, or change that rule. The entry must also say what happens if the other node is a system node or a plain label.
 - **Alternatives:** Refuse, and ask you to finish the earlier merge first. That is stricter and can be relaxed later. Or remove only the redirects to nodes in this merge, which can leave 2 leading to two nodes.
 - **Decisive premise:** `mg` removes the [`merged-into` edges out of every merged node](commands-that-rearrange-facts.md#mg), apart from the one to the survivor.
-- **Checked:** In 20,000 [random runs of three devices](../storage-sync-verification.md#several-merges-one-after-another), the recommended rule never lost a redirect, a node or its data, also with forks. The rule in the text lost redirects in 5,163. In a cycle there is no smallest candidate, so `mg` refuses and asks for `--keep`, as it does now.
+- **Checked:** In 20,000 [random runs of three devices](../storage-sync-verification.md#several-merges-one-after-another), the recommended rule never lost a redirect, a node or its data, also with forks. The rule in the text lost redirects in 5,163.
 - **Details:** [Stubs](commands-that-rearrange-facts.md#stubs).
 
 ### mg-stub-edge-again
@@ -81,11 +81,11 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** The verification work found it. It extends your answer that destination edges are always added afresh.
 - **Question:** When `mg` finds that a redirect it needs is already there, does it write it again?
 - **The text assumes:** No. The edge stays as it is.
-- **Example:** Node 2 was merged into 1 on the Mac and into 4 on the iPhone. To settle it, the Mac runs `mg` with `--keep` on 1 and the iPhone with `--keep` on 4. The Mac removes the redirect to 4 and the iPhone the one to 1. Afterwards 2 leads nowhere.
-- **Recommendation:** Yes, as an exception to the rule that a command doesn't add a fact that is already there. Then 2 still leads to both nodes. The next command that names 2 refuses and lists the two, and you can settle it once more.
+- **Example:** Node 5 was merged into 1 on the Mac and into 4 on the iPhone. To settle it, the Mac merges 5 and 1, and the iPhone merges 5 and 4. The Mac removes the redirect to 4 and the iPhone the one to 1. Afterwards 5 leads nowhere.
+- **Recommendation:** Yes, as an exception to the rule that a command doesn't add a fact that is already there. Then 5 still leads to both nodes. The next command that names 5 refuses and lists the two, and you can settle it once more.
 - **What it gives up:** Each merge that finishes an earlier one writes one more action.
 - **Alternative:** Accept it. It takes two opposite settlements at the same time.
-- **Decisive premise:** A removal takes away only the adds that its writer saw. [test_commands.py](../../verification/test_commands.py) has the case (`test_stubs_bring_their_survivor`), which took 3 of 20,000 random runs, and none with this rule. A second agent repeated both counts. Settling it by typing 2 needs [an answer about merged nodes](#mg-on-a-stub) first.
+- **Decisive premise:** A removal takes away only the adds that its writer saw. [test_commands.py](../../verification/test_commands.py) has the case (`test_stubs_bring_their_survivor`), which took 3 of 20,000 random runs, and none with this rule. A second agent repeated both counts. Settling it by typing 5 needs [an answer about merged nodes](#mg-on-a-stub) first.
 - **Details:** [the runs](../storage-sync-verification.md#several-merges-one-after-another), [`mg`, step 5](commands-that-rearrange-facts.md#mg).
 
 ### vi-final-newline
