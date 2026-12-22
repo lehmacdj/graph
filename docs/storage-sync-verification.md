@@ -735,7 +735,7 @@ With pending changes that keep their id, 1 of 119,540 runs with waiting changes 
 |---|---|---|
 | The first device has downloaded everything | As the text says | 31, with an edit that comes back |
 | The same, with losses before the move and restores after it | As the text says | 41 |
-| The same | [The three rules](#when-only-a-conflict-renumbers) | 0 |
+| The same | [The three rules](#when-only-a-conflict-renumbers), and changes behind a lost one wait | 0 |
 | The first device [may lack changes](storage-sync-next/open-questions.md#move-from-synced-device) | As the text says | 8,773 |
 | The same, with losses | The three rules | 11,612 |
 | The others aren't paused, with losses | The three rules | 16,022 |
@@ -768,7 +768,7 @@ The last row is the weak point. An original can lose its last edit in a power fa
 
 ### When only a conflict renumbers
 
-These runs have every fault at once: retirement, loss, rebuilds, copied databases, log exports, power failures, old copies of the bucket put back, removals that name tags read earlier, and changes that wait. Three rules together leave no failure.
+These runs have every fault at once: retirement, loss, rebuilds, copied databases, log exports, power failures, old copies of the bucket put back, removals that name tags read earlier, and changes that wait. Three rules together leave no failure if changes behind a lost own change wait, which has costs of its own.
 
 1. **Ids.** Nothing renumbers a change unless the bucket holds a different one under the same seq. Pending changes [keep their id](storage-sync-next/open-questions.md#pending-changes-keep-their-id). If the device lacks own changes that the bucket lost, the later ones [wait or are renumbered](storage-sync-next/open-questions.md#renumber-after-lost-changes).
 2. **Flushing.** [Every edit reaches stable storage](storage-sync-next/open-questions.md#flush-every-edit) before its command returns.
@@ -779,25 +779,29 @@ In the last column, some devices never come back at the end. The others must the
 | Rules | Runs that failed | Some devices never return |
 |---|---|---|
 | All three, and changes behind a lost own change wait | 0 of 240,000 | 0 of 240,000 |
-| Such changes are renumbered at once, and remove themselves under the old id | 19 of 24,000 | 18 of 24,000 |
-| Such changes are renumbered at once | 52 of 24,000 | 42 of 24,000 |
+| Such changes are [renumbered at once](storage-sync-next/open-questions.md#renumber-after-lost-changes) | 52 of 24,000 | 42 of 24,000 |
+| They are renumbered at once, and remove themselves under the old id | 20 of 24,000 | 18 of 24,000 |
 | Edits are flushed only before an upload, and exports leave out pending changes | 27 of 24,000 | 13 of 24,000 |
 | A restore counts only what the restoring device holds, as the text says | 287 of 24,000 | 704 of 24,000 |
 | A restore also counts the bucket up to the last head it read | 192 of 24,000 | 531 of 24,000 |
 
 In the last three rows such changes wait. Only devices with a complete log restore in the last two, and any device in the others. Under the text's rules, about 2,900 of 24,000 fail with these faults and a restored disk.
 
-**Waiting or renumbering at once.** Every failure of the two renumbering rows is an edit that comes back after it was removed. No edit is lost. The device needn't [retire its old id first](storage-sync-next/open-questions.md#lost-operations-retire-first) if the changes remove themselves. Waiting has costs that the counts don't show.
+**Waiting or renumbering at once.** Every failure of the two renumbering rows is an edit that comes back after it was removed. In the last column, 2 of 60,000 runs with changes that remove themselves also lack an announced edit. Waiting has costs that the counts don't show.
 
 - If the waiting device is lost, no other device ever shows the edit, although its bytes may be in the bucket (`test_waiting_phone_is_lost`). The last column asks only for what was announced.
 - If nobody has the lost change any more, the user has to let the device renumber after all. An edit that was removed meanwhile then comes back, unless the device sends a second removal (`test_giving_up_on_lost_changes`). A later restore can also announce the change under its old id. So the device always has to remove the old one too.
 - Until then, other devices can show an older version of a node's data beside the newest one.
 
+Changes that remove themselves have costs too. If the old tag is already dead on the device, the change must remove its new tag as well, or devices disagree for good. It must cover the tags of nodes, not only of edges and data. After a disk was restored and the bucket lost the evidence, it can hide a different edit that has the same tag.
+
+**A copy can wait in either case.** Suppose an old phone is lost with an edit that it hadn't sent, and its backup goes onto a new phone. If the bucket has lost an earlier change of the old phone that nobody else has, the edit waits on the new phone. It needs a notice and a command to send the edit under the new id.
+
 **Why it works, for any number of devices.** [OneName.lean](../verification/lean/OneName.lean) proves rules 1 and 2 enough for one claim. Databases, buckets, exports and old copies may hand each other any part of what they hold, in any order, with or without heads, and lose any part of it. As long as only one place at a time writes under an id, and no written seq is taken back, one seq names one change everywhere (`one_name`). Devices that applied the same prefixes then show the same (`same_view`). If a power failure can take back an edit that was already copied, two changes can share a seq (`undone_edit_conflicts`). The proof assumes that a copied database always notices, and says nothing about whether changes arrive.
 
 **Why a restore can count everything.** The text forbids it, since a change in the bucket may have been renumbered by a retired device that rejoined. Rule 1 ends that. What remains above a head is then an edit that somebody made, from an upload that stopped halfway. With renumbering, counting everything fails 217 of 24,000 runs even without copies.
 
-**What becomes simpler.** Restores need no complete log. Exports may hold pending changes, so they need no cap at `uploaded_seq`. A new id no longer needs a rule for where to split.
+**What becomes simpler.** Restores need no complete log. Exports may hold pending changes, so they need no cap at `uploaded_seq`. If changes behind a lost one wait, a new id needs no rule for where to split either.
 
 **Every order of steps, on a small case.** [BucketRestore.tla](../verification/tla/BucketRestore.tla) adds one fault and a restore to [KeptIds](#pending-changes-that-keep-their-id), with up to two changes. The status loses its head or goes back to an older version, and a restorer that holds nothing raises it from the bucket alone. Both writers may stop for good. Readers never see a conflict or a gap, and whatever was announced is announced again for good (`bucket-restore`). A restorer that counts only its own empty log leaves it hidden (`bucket-restore-none`). Without the flush, a conflict can be announced (`bucket-restore-undone`).
 
@@ -812,13 +816,13 @@ In the last three rows such changes wait. Only devices with a complete log resto
 
 **Forgetting tombstones.** Devices may later [delete old tombstones](storage-sync-next/writing-and-applying-changes.md#tombstones). In 24,000 runs each, that changed no outcome: not under the text's rules with retirement, rebuilds or copies, nor under the three rules with every fault. The text keeps the tombstones of own changes that aren't announced yet. Leaving out that exception, or extending it to changes under earlier ids, made no difference either.
 
-[Merges of graphs](#merging-graphs-with-whole-engines) and [moves](#moving-a-graph-to-another-bucket) pass with the three rules too, also with losses, if changes behind a lost one wait. If they are renumbered at once and remove themselves, 18 and 34 of 24,000 runs fail.
+[Merges of graphs](#merging-graphs-with-whole-engines) and [moves](#moving-a-graph-to-another-bucket) pass with the three rules too, also with losses, if changes behind a lost one wait. If they are renumbered at once, a deleted edit comes back in 33 and 80 of 24,000 runs. That is more than under the text's rules, 11 and 41, since restores count more of what the bucket holds.
 
 **Two restores at once.** Each may hold half of what the bucket lost. Each then has to list the bucket again after its uploads and before it writes a status, or the head can stay too low until someone restores again (`test_two_restores_at_once`).
 
 **A pass that started before the restore.** Compaction may have listed merged segments that the bucket then lost. If a restore uploads the smaller ones again, the pass deletes them as already merged. When every pass that was under way finished only after the last restore, history was missing afterwards in 33 of 24,000 runs with losses, and in 4 if the pass listed the device's segments again before each deletion. Another restore repairs it.
 
-**What this doesn't show.** All runs end with restores, and together they fill every gap. The user also rejoins every retired device. The faults leave out [disks restored from a backup](#copies-that-the-marker-misses), with which 118 of 24,000 fail. New versions of a node's data, which replace earlier ones, don't change the picture. With them, the first row still has no failure in 24,000 runs in either column, and the second row has 23 and 17. A restorer has to download and check the segments it counts.
+**What this doesn't show.** All runs end with restores, and together they fill every gap. The user also rejoins every retired device. The faults leave out [disks restored from a backup](#copies-that-the-marker-misses), with which 118 of 24,000 fail if changes wait and 163 if they are renumbered. New versions of a node's data, which replace earlier ones, don't change the picture. With them, the first row still has no failure in 24,000 runs in either column, and the second row has 64 and 52. A restorer has to download and check the segments it counts.
 
 ### Copies that the marker misses
 
@@ -832,7 +836,7 @@ The [copy marker](storage-sync-next/copies-and-device-identity.md#copy-marker) m
 | Two copies in use that both miss the marker, as with a cloned virtual machine | 3,661 fail | 1,669 |
 | The same, with retirement and rebuilds | 1,457 fail | 844 |
 
-If changes behind a lost one are renumbered at once and remove themselves, the first two rows stay the same, and 111 fail in the third.
+If changes behind a lost one are renumbered at once, the first two rows stay the same, and 129 fail in the third.
 
 Three things decide the second column.
 
