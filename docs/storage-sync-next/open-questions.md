@@ -91,10 +91,10 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** When `mg` finds that a redirect it needs is already there, does it write it again?
 - **The text assumes:** No. The edge stays as it is.
 - **Example:** Node 2 was merged into 1 on the Mac and into 4 on the iPhone. To settle it, the Mac runs `mg` with `--keep` on 1 and the iPhone with `--keep` on 4. The Mac removes the redirect to 4 and the iPhone the one to 1. Afterwards 2 leads nowhere.
-- **Recommendation:** Yes. Then 2 still leads to both nodes, `mg` reports the disagreement, and you can settle it once more.
+- **Recommendation:** Yes. Then 2 still leads to both nodes. The next command that names 2 refuses and lists the two, and you can settle it once more.
 - **What it gives up:** Each merge that finishes an earlier one writes one more action.
 - **Alternative:** Accept it. It takes two opposite settlements at the same time.
-- **Decisive premise:** A removal takes away only the adds that its writer saw. [test_commands.py](../../verification/test_commands.py) has the case (`test_stubs_bring_their_survivor`), which took 3 of 20,000 random runs. No second agent has checked this wording.
+- **Decisive premise:** A removal takes away only the adds that its writer saw. [test_commands.py](../../verification/test_commands.py) has the case (`test_stubs_bring_their_survivor`), which took 3 of 20,000 random runs, and none with this rule. A second agent repeated both counts. Settling it by typing 2 needs [an answer about merged nodes](#mg-on-a-stub) first.
 - **Details:** [the runs](../storage-sync-verification.md#several-merges-one-after-another), [`mg`, step 5](commands-that-rearrange-facts.md#mg).
 
 ### vi-final-newline
@@ -150,10 +150,10 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** Should nodes that survived a deletion be found by a filter on the list of all nodes, instead of by a stored notice?
 - **The text assumes:** The stored notice, as you decided.
 - **Example:** The Mac deletes a node while the iPhone adds an edge out of it. The node stays alive and nothing leads to it. The notice misses it, because the notice needs an edit of the node's data.
-- **Recommendation:** Yes, with the same filter that [moves under each other](#moves-under-each-other) need: nodes that can't be reached from the origin, without the stubs of merges. One filter then covers both, and nothing is stored or dismissed.
+- **Recommendation:** Yes, with the same filter that [moves under each other](#moves-under-each-other) need: nodes that can't be reached from the origin. It leaves out a stub only if it holds nothing but one redirect. A stub that has gained an edit stays in the list, and so do two stubs that lead to each other. One filter then covers both, and nothing is stored or dismissed.
 - **What it gives up:** Nothing tells you when it happens. The notice also names the two devices involved.
 - **Alternatives:** Keep the notice. Or have both. A narrower filter, for nodes that have a deletion among their current versions and no edge leading to them, needs no walk of the graph. It also lists the stub of every merged node that had data, and it misses the moves.
-- **Decisive premise:** `mg` leaves a merged node that had data with a deletion version and no edge leading to it ([`mg`](commands-that-rearrange-facts.md#mg)), so the narrower filter must know about stubs. A second agent found this by reading the text. No second agent has checked this wording.
+- **Decisive premise:** `mg` leaves a merged node that had data with a deletion version and no edge leading to it ([`mg`](commands-that-rearrange-facts.md#mg)), so the narrower filter must know about stubs. Two other agents confirmed this by reading the text.
 - **Details:** [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion), whose filter is the narrower one, and [Deleted nodes that are kept](data-conflicts-in-use.md#deleted-nodes-that-are-kept).
 
 ### moves-under-each-other
@@ -162,7 +162,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** What happens when two devices each move a node under the other one?
 - **The text assumes:** The [table of concurrent commands](commands-that-rearrange-facts.md) describes the result. It gives no repair or notice, and no way to find such nodes.
 - **Example:** Your folders `trips` and `photos` sit side by side. The Mac moves `trips` into `photos` while the iPhone moves `photos` into `trips`. Each folder then sits only inside the other, and nothing else leads to either. Everything in them still exists, but you can't walk to it.
-- **Recommendation:** Let the edges stand, and find such nodes by filtering the list of all nodes to those that can't be reached from the origin. The list leaves out the stubs that merges leave behind, since those are unreachable on purpose. It would also find the nodes that [survived a deletion](#survived-node-query).
+- **Recommendation:** Let the edges stand, and find such nodes by filtering the list of all nodes to those that can't be reached from the origin. The list leaves out the stubs that merges leave behind, if they hold nothing but one redirect, since those are unreachable on purpose. It would also find the nodes that [survived a deletion](#survived-node-query).
 - **What it gives up:** Nothing tells you at the moment it happens. The filter has to walk the whole graph, so it runs when you ask and not after each change.
 - **Alternatives:** Accept it without a filter. Or have `mv` keep the old edge, which makes it a copy. Listing nodes that nothing points to isn't enough, because each of the two folders has an edge from the other.
 - **Decisive premise:** `mv` removes the edge it moves, and each device's removal hits an edge that the other left alone. [test_commands.py](../../verification/test_commands.py) finds the case with always-added destination edges too. A second agent confirmed this against the specification and the test.
@@ -450,10 +450,10 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** Before a graph moves to another bucket, must the device that restores into the new one have downloaded everything from the old one?
 - **The text assumes:** nothing. The [steps for moving](rebuilding-and-recovery.md#restoring-a-remote) say to pause the other devices, change the settings on one device and restore from it.
 - **Example:** The iPhone sends 5 edits to the old bucket and is then paused. The Mac hasn't downloaded them, and moves the graph. The iPhone keeps only recent changes, so it no longer has the 5 edits. They are in the old bucket only. The iPhone still shows them, and the Mac never does.
-- **Recommendation:** Yes, and let the program check it. When you change the settings on that device, it reads the old bucket once more, downloads what it lacks, and refuses to go on if it can't.
+- **Recommendation:** Yes, and let the program check it. When you change the settings on that device, it reads the old bucket once more, after the other devices have stopped. It downloads what it lacks, blobs included, and refuses to go on if it can't.
 - **What it gives up:** You can't move away from a bucket that you can no longer reach with this check. An option to go on anyway covers that, and says what may be missing.
-- **Alternative:** Copy the objects to the new bucket with a tool, as when putting a copy back, and then change every device's settings. That needs no complete log and misses nothing, but it needs a tool outside the program.
-- **Decisive premise:** A device that doesn't keep the full log [deletes changes once they are announced](local-database.md). In [runs of moves](../storage-sync-verification.md#moving-a-graph-to-another-bucket), 8,773 of 24,000 lose sight of edits if the first device isn't up to date, and 31 fail if it is. No second agent has checked this wording.
+- **Alternative:** Copy the objects to the new bucket with a tool, as when putting a copy back, and then change every device's settings. That needs no complete log and brings the blobs along, but it needs a tool outside the program.
+- **Decisive premise:** A device that doesn't keep the full log [deletes changes once they are announced](local-database.md). In [runs of moves](../storage-sync-verification.md#moving-a-graph-to-another-bucket), 8,773 of 24,000 lose sight of edits if the first device may lack some, and 31 fail if it is up to date. A second agent confirmed the case in the text. It added the blobs, since a restore [uploads only those that the device holds](rebuilding-and-recovery.md#restoring-a-remote). The runs leave them out.
 - **Details:** [the runs](../storage-sync-verification.md#moving-a-graph-to-another-bucket).
 
 ### remote-change-bookkeeping
@@ -558,10 +558,10 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** Does every edit reach stable storage before its command returns?
 - **The text assumes:** No. A power failure can undo the last edits. Before the engine uploads own changes, it flushes everything once.
 - **Example:** You make an edit on the Mac, and a backup copies the database. Then the power fails and the Mac forgets the edit. The next edit gets the same number. If the backup is ever used, the two databases have different changes under one number, and devices can disagree for good without a notice.
-- **Recommendation:** Yes. Each transaction that writes own changes commits with `synchronous = FULL` and `fullfsync = 1`. An edit that you saw succeed is then never lost, and exports and copies need no rule of their own. The engine's other commits stay as they are.
+- **Recommendation:** Yes. Each transaction that writes own changes commits with `synchronous = FULL` and `fullfsync = 1`. A power failure then doesn't undo an edit that you saw succeed, as long as the disk keeps what it reported as written. Exports need no rule of their own. The engine's other commits stay as they are.
 - **What it gives up:** Each edit takes a few milliseconds longer. On a MacBook with an M5 Max, a small commit took 3.6 ms instead of 0.1 ms (median of 300, slowest 6 ms). An iPhone and other disks weren't measured. A command that writes many changes one by one pays for each.
-- **Alternative:** Keep the single flush before an upload. That is enough as long as nobody copies the database file. Either answer can change later without a format change, but conflicts that arise meanwhile stay.
-- **Decisive premise:** With `synchronous = NORMAL`, [a power failure can undo a commit](local-database.md#durability). In 24,000 [runs with power failures](../storage-sync-verification.md#power-failures) and copied databases, flushing every edit leaves no failure if pending changes keep their id, and 32 without it. A file copy taken in the milliseconds between the commit and the end of its flush isn't covered. No second agent has checked this wording.
+- **Alternative:** Keep the single flush before an upload. That is enough as long as nobody copies the database file or exports the log. Either answer can change later without a format change, but conflicts that arise meanwhile stay.
+- **Decisive premise:** With `synchronous = NORMAL`, [a power failure can undo a commit](local-database.md#durability). In 24,000 [runs with power failures](../storage-sync-verification.md#power-failures) and copied databases, keeping the ids of pending changes leaves 32 failures with the single flush and none with a flush for every edit. If pending changes are renumbered, about 3,400 fail either way. So this helps with copies only together with the other rule. A file copy taken in the milliseconds between the commit and the end of its flush isn't covered. A second agent confirmed the case, and in [SQLite's documentation](https://sqlite.org/pragma.html#pragma_synchronous) what the settings promise.
 - **Details:** [the runs](../storage-sync-verification.md#power-failures), [two-segments-one-seq](#two-segments-one-seq).
 
 ### pending-changes-keep-their-id
@@ -582,10 +582,10 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** The bucket lost changes that this device sent earlier and no longer has. Do its pending changes keep their old id too, and wait until a restore brings the lost ones back?
 - **The text assumes:** No. The device takes a new id and sends its pending changes under that one.
 - **Example:** The iPhone's change 1 was lost from the bucket, and the iPhone keeps only recent changes. It holds change 2, not yet sent. A copy of its database holds change 2 as well. If the iPhone renumbers it, and the copy later sends it under the old id, the edit exists twice. If a device removes it having seen one copy, it comes back.
-- **Recommendation:** Yes. New edits go out under the new id at once. The old pending ones stay on the device, and other devices see them after a restore from any device or export that has change 1. The device shows a notice meanwhile. If nothing has change 1 any more, you can tell the device to send them under the new id after all.
+- **Recommendation:** Yes. New edits go out under the new id at once. The old pending ones stay on the device, and other devices see them after a restore from any device or export that has change 1. The device shows a notice meanwhile. If nothing has change 1 any more, you can tell the device to send them under the new id after all. It then sends a removal too for each of them that has been removed in the meantime. The earlier removal names the old id, so the edit would come back otherwise.
 - **What it gives up:** Edits made before the loss was noticed reach other devices only after you act. If the device rebuilds its database meanwhile, they disappear from its own view too until then, since the changes before them are missing. It also needs that extra command.
 - **Alternative:** Renumber at once, as the text says. Nothing waits. A removed edit can come back, but only if a loss, a copied database and a removal meet. Changing this later needs no format change.
-- **Decisive premise:** In 76,388 [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), renumbering here failed 61 times. Waiting never failed, in four times as many. No second agent has checked this wording. The runs always end with a restore that fills the gap, so they don't cover changes that nobody has any more.
+- **Decisive premise:** In 24,000 [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), renumbering here failed 44 times. Waiting never failed, in ten times as many. No second agent has checked this wording. The runs always end with a restore that fills the gap, so they don't cover changes that nobody has any more.
 - **Details:** [When the remote lacks own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations).
 
 ### captured-tags-after-new-identity

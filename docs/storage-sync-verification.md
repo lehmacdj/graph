@@ -737,8 +737,8 @@ With pending changes that keep their id, 1 of 119,540 runs with waiting changes 
 | The same, with losses before the move and restores after it | As the text says | 41 |
 | The same | [The three rules](#when-only-a-conflict-renumbers) | 0 |
 | The first device [may lack changes](storage-sync-next/open-questions.md#move-from-synced-device) | As the text says | 8,773 |
-| The same, with losses | The three rules | 11,613 |
-| The others aren't paused, with losses | The three rules | 16,019 |
+| The same, with losses | The three rules | 11,612 |
+| The others aren't paused, with losses | The three rules | 16,022 |
 
 The text warns about devices that aren't paused. It doesn't say that the first device must be up to date. Changes that only the old bucket holds then never reach the new one.
 
@@ -780,8 +780,8 @@ In the last column, some devices never come back at the end. The others must the
 |---|---|---|
 | All three, and any device can restore | 0 of 240,000 | 0 of 240,000 |
 | All three, and only a device with a complete log can | 0 of 60,000 | 0 of 60,000 |
-| Changes behind a lost own change are renumbered | 56 of 24,000 | 56 of 24,000 |
-| Edits are flushed only before an upload, and exports leave out pending changes | 28 of 24,000 | 14 of 24,000 |
+| Changes behind a lost own change are renumbered | 44 of 24,000 | 41 of 24,000 |
+| Edits are flushed only before an upload, and exports leave out pending changes | 25 of 24,000 | 13 of 24,000 |
 | A restore counts only what the restoring device holds, as the text says | 227 of 24,000 | 620 of 24,000 |
 | A restore also counts the bucket up to the last head it read | 158 of 24,000 | 523 of 24,000 |
 
@@ -789,7 +789,7 @@ Except in the first row and the one about flushing, only devices with a complete
 
 **Why it works, for any number of devices.** [OneName.lean](../verification/lean/OneName.lean) proves rules 1 and 2 enough for one claim. Databases, buckets, exports and old copies may hand each other any part of what they hold, in any order, with or without heads, and lose any part of it. As long as only one place at a time writes under an id, and no written seq is taken back, one seq names one change everywhere (`one_name`). Devices that applied the same prefixes then show the same (`same_view`). If a power failure can take back an edit that was already copied, two changes can share a seq (`undone_edit_conflicts`). The proof assumes that a copied database always notices, and says nothing about whether changes arrive.
 
-**Why a restore can count everything.** The text forbids it, since a change in the bucket may have been renumbered by a retired device that rejoined. Rule 1 ends that. What remains above a head is then an edit that somebody made, from an upload that stopped halfway. With renumbering, counting everything fails 218 of 24,000 runs even without copies.
+**Why a restore can count everything.** The text forbids it, since a change in the bucket may have been renumbered by a retired device that rejoined. Rule 1 ends that. What remains above a head is then an edit that somebody made, from an upload that stopped halfway. With renumbering, counting everything fails 217 of 24,000 runs even without copies.
 
 **What becomes simpler.** Restores need no complete log. Exports may hold pending changes, so they need no cap at `uploaded_seq`. A new id no longer needs a rule for where to split, or for retiring the old id first.
 
@@ -806,7 +806,7 @@ Except in the first row and the one about flushing, only devices with a complete
 
 [Merges of graphs](#merging-graphs-with-whole-engines) pass with the three rules too, also with losses.
 
-**What this doesn't show.** All runs end with restores, and together they fill every gap. If nobody has the lost changes any more, rule 1 keeps the later ones waiting for good, unless the user lets the device renumber them. A restorer has to download and check the segments it counts.
+**What this doesn't show.** All runs end with restores, and together they fill every gap. If nobody has the lost changes any more, rule 1 keeps the later ones waiting for good, unless the user lets the device renumber them. If one of them has been removed since, the removal names the old id, and the edit comes back on other devices. The device then has to send a second removal with the new id (`test_giving_up_on_lost_changes`). A restorer has to download and check the segments it counts.
 
 ### Copies that the marker misses
 
@@ -816,7 +816,7 @@ The [copy marker](storage-sync-next/copies-and-device-identity.md#copy-marker) m
 |---|---|---|
 | A restored disk | 1,196 fail | 0 |
 | A restored disk, retirement and rebuilds | 697 fail | 77 |
-| A restored disk and losses in the bucket | 1,287 fail | 84 |
+| A restored disk and losses in the bucket | 1,287 fail | 86 |
 | Two copies in use that both miss the marker, as with a cloned virtual machine | 3,661 fail | 1,669 |
 | The same, with retirement and rebuilds | 1,457 fail | 844 |
 
