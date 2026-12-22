@@ -265,6 +265,25 @@ check_model GroupScan group-stall-safe
 check_model GroupScan group-transient-progress temporal=Completes
 check_model GroupScan group-transient-safe
 check_model GroupScan group-guard
+check_model BlockedMerge blocked-own temporal=Rejoined
+check_model BlockedMerge blocked-foreign temporal=Rejoined
+check_model BlockedMerge blocked-invalid temporal=Rejoined
+check_model BlockedMerge blocked-clash temporal=Rejoined
+check_model BlockedMerge blocked-own-head temporal=Fresh
+check_model BlockedMerge blocked-unknown-head temporal=Rejoined
+check_model BlockedMerge blocked-invalid-park temporal=Fresh
+check_model BlockedMerge blocked-foreign-head
+check_model BlockedMerge blocked-foreign-job temporal=Settled
+check_model BlockedMerge blocked-text BRemoves
+check_model BlockedMerge blocked-removed CRemoves
+check_model BlockedMerge blocked-late Once
+check_model BlockedMerge blocked-number Honest
+check_model BlockedMerge blocked-match
+check_model BlockedMerge blocked-blind Honest
+check_model BlockedMerge blocked-replace
+check_model BlockedMerge blocked-park
+check_model BlockedMerge blocked-park-job temporal=Settled
+check_model BlockedMerge blocked-fix
 check_model BlobFence blob-stated Bytes
 check_model BlobFence blob-own
 check_model BlobFence blob-own-holds Bytes
