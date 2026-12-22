@@ -34,7 +34,7 @@ A transaction holds the write lock for at most about a second, except for the lo
 
 ## Durability
 
-With `synchronous = NORMAL`, a committed transaction can roll back after a power loss or a kernel panic. That is harmless for an operation that no other holder has. It is fatal for an operation that was uploaded: the device would reuse its seq for a different operation, and devices that had the first one would skip the second.
+With `synchronous = NORMAL`, a committed transaction can roll back after a power loss or a kernel panic. That is harmless for an operation that no other holder has. It is fatal for an operation that was uploaded: the device would reuse its seq for a different operation, and devices that had the first one would skip the second. Whether every edit is flushed at once instead is open. [OPEN: flush-every-edit]
 
 - The engine records each cut (`cut_seq`) in a transaction committed with `synchronous = FULL` and `fullfsync = 1`. On Apple platforms, plain `fsync` doesn't reach stable storage. This commit makes itself and every earlier commit durable before any operation of the cut is uploaded.
 - The same barrier comes before any other upload of own operations, uploads of history included.

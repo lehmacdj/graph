@@ -739,6 +739,25 @@ Two exceptions still renumber. A device that lacks own changes that the bucket l
 
 The last row is the weak point. An original can lose its last edit in a power failure after it was copied, and then write another edit under the same seq. Both copies can upload before either sees the other. This is [two segments for one seq](storage-sync-next/open-questions.md#two-segments-one-seq), which copies of local graphs can meet too. The runs roll back an edit in more than half of all copies, which is far more often than a real power failure would.
 
+### Power failures
+
+The database [doesn't flush every commit](storage-sync-next/local-database.md#durability), so a power failure can undo the last ones. In these runs a failure puts one device back to some earlier commit since its last flush. Edits that were undone and that nobody else had received don't count. There were about two failures per run.
+
+| Situation | When commits are flushed | Runs that failed |
+|---|---|---|
+| Rebuilds | Before an upload, as the text says | 0 of 24,000 |
+| Rebuilds and retirement | The same | 0 of 24,000 |
+| Every fault but copies, with the two rules for low statuses | The same | 0 of 24,000 |
+| No other fault | Never | 10,283 of 24,000 |
+| Copies, and [pending changes keep their id](#pending-changes-that-keep-their-id) | Before an upload | 32 of 24,000 |
+| The same | [Also after every edit](storage-sync-next/open-questions.md#flush-every-edit) | 0 of 24,000 |
+| Copies, and renumbering as the text says | Before an upload | 3,426 of 24,000 |
+| The same | Also after every edit | 3,509 of 24,000 |
+
+So the flush before an upload is needed, and it is enough for a database that nobody copies. In the runs with losses, the bucket loses only what the first device holds in stable storage. Otherwise the bucket and the device could lose the same change, and no rule helps.
+
+A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms with `FULL` and `fullfsync`, at the median of 300 on a MacBook with an M5 Max, SQLite 3.54.1. The slowest took 6 ms.
+
 ### Tags that a user read earlier
 
 A user can look at an edge, and remove it only after the database has taken a new id. The removal then [names the tags as they were](storage-sync-next/open-questions.md#captured-tags-after-new-identity). With retirement, rebuilds and the split at the old id's head, which otherwise never fail, 119 of 24,000 runs then show an edit that was removed. If pending changes keep their id, none do, with retirement or with copies. If the bucket also loses objects, 7 of 24,000 still fail, because a device that lost its own changes renumbers in either case.
