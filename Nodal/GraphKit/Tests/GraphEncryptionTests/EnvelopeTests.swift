@@ -270,6 +270,20 @@ import Testing
         #expect(try EnvelopeHeader(of: sealed, expecting: .blob).keyID == other.id)
     }
 
+    @Test func keyCodeSpellings() throws {
+        let code = keys.key.code
+        let body = code.dropFirst(4)
+        for spelling in [
+            "\t" + code.replacingOccurrences(of: "-", with: "-\n") + "\r\n",
+            "gkl-\(body)", "GKI \(body)",
+        ] {
+            #expect(try GraphKey(code: spelling) == keys.key)
+        }
+        for other in [String(body), "gk2-\(body)", ""] {
+            #expect(throws: InvalidKeyCode()) { try GraphKey(code: other) }
+        }
+    }
+
     @Test func randomKeysHaveCodes() throws {
         for _ in 0..<100 {
             let key = try GraphKey.random()
