@@ -60,6 +60,8 @@ a control, a snapshot without its uncovered tombstones.
     all       a control. None is a control that forgets nothing
   live    a restore publishes an id that it doesn't know as live, and
           not as retired
+  waiting a restore also uploads and counts the changes that wait on the
+          restoring device
   compare when it takes a new id, a device renumbers at once from the
           first difference between its changes and the bucket on.
           "patient" includes this
@@ -105,6 +107,7 @@ BLOCK = 4
 OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
            "captured": False, "flush": "cut", "ends": False, "fence": False,
            "drop": False, "live": False, "compare": False,
+           "waiting": False,
            "prune": "own",
            "pending": False, "patient": False, "watch": False, "partial": False,
            "faults": ()}
@@ -826,6 +829,8 @@ def restore(w, d):
     """Restoring a remote, from the full log or from a log export"""
     b, source = w.bucket, d.source or {}
     log = {**source, **d.op}
+    if w.options["waiting"]:
+        log = {**d.deferred, **log}
     devs = {k[0] for k in log} | set(d.table)
     if w.options["known"] == "all":
         devs |= {dev for dev in b.segs if b.segs[dev]}

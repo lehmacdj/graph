@@ -8,7 +8,11 @@ which keeps the full log, and restores into the empty bucket. Later the
 others change their entries one by one. Clients go on editing throughout.
 
   synced       whether the first device first downloads everything that the
-               others had announced in the old bucket
+               others had announced in the old bucket. "applied" also
+               lets it wait until its log is complete, and no change
+               waits for the clock or an upgrade there
+  finished     whether the others change their entries only after the first
+               restore has finished
   paused       whether the others are paused, or go on with the old bucket
   bookkeeping  what a device does with the statuses that it read in the
                old bucket: "clear" forgets them, "keep" keeps them
@@ -26,7 +30,8 @@ from test_protocol import (
 class Move(Run):
     def __init__(self, seed, faults=(), **options):
         options = {**OPTIONS, "synced": True, "paused": True,
-                   "bookkeeping": "keep", "faults": faults, **options}
+                   "bookkeeping": "keep", "finished": False,
+                   "faults": faults, **options}
         super().__init__(seed, **options)
         self.faults = faults
         self.old, self.new = self.w, World(self.rng, options)
@@ -61,10 +66,14 @@ class Move(Run):
         while self.old.late:
             self.old.land()
         self.old.calm = True
+        if self.old.options["synced"] == "applied":
+            first.behind = False
         for _ in range(3000):
             # Only then does the user change its entry.
             if first.rebuilding or first.retired or first.copied or \
-                    self.old.options["synced"] and self.behind(first):
+                    self.old.options["synced"] and self.behind(first) or \
+                    self.old.options["synced"] == "applied" and \
+                    not first.complete():
                 self.w = self.old
                 self.old.options["paused"] = False
                 first.rejoin = first.retired
@@ -85,7 +94,8 @@ class Move(Run):
                 d.edit(rng)
                 self.old.facts = self.new.facts = d.world.facts
             elif rng.random() < 0.01 and d.world is self.old:
-                self.switch(d)
+                if not (first.restore and self.old.options["finished"]):
+                    self.switch(d)
             elif self.new.late and rng.random() < 0.02:
                 self.new.land()
             else:
@@ -113,6 +123,20 @@ class Moving(unittest.TestCase):
         self.assertEqual(self.failures("loss", runs=800, **RULES), [])
         self.assertEqual(self.failures("loss", bookkeeping="clear",
                                        **RULES), [])
+
+    def test_changes_that_wait(self):
+        """The first device has downloaded some that it can't apply yet."""
+        rules = dict(RULES, live=True)
+        self.assertGreater(len(self.failures("wait", **rules)), 20)
+        self.assertEqual(self.failures(
+            "wait", runs=800, synced="applied", **rules), [])
+        self.assertEqual(self.failures(
+            "wait", runs=800, waiting=True, **rules), [])
+
+    def test_restore_first(self):
+        """The others change their entries before the restore is done."""
+        self.assertGreater(len(self.failures(runs=4000)), 0)
+        self.assertEqual(self.failures(runs=4000, finished=True), [])
 
     def test_order(self):
         """The first device has to be up to date, and the others paused."""
