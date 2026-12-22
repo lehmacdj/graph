@@ -26,7 +26,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
 
-1. **Twins, copies and typed text.** [mg-keep-on-twins](#mg-keep-on-twins), [twin-output-round-trip](#twin-output-round-trip), [split-structural-edges](#split-structural-edges), [regex-finds-member](#regex-finds-member), [mg-on-a-stub](#mg-on-a-stub), [vi-final-newline](#vi-final-newline).
+1. **Twins, copies and typed text.** [mg-keep-on-twins](#mg-keep-on-twins), [twin-output-round-trip](#twin-output-round-trip), [split-structural-edges](#split-structural-edges), [regex-finds-member](#regex-finds-member), [mg-on-a-stub](#mg-on-a-stub), [mg-stub-edge-again](#mg-stub-edge-again), [vi-final-newline](#vi-final-newline).
 2. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [moves-under-each-other](#moves-under-each-other), [survived-node-query](#survived-node-query), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
 3. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
 4. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
@@ -74,7 +74,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### mg-on-a-stub
 
-- **New:** The verification work found it. The recommendation hasn't been checked by a second agent.
+- **New:** The verification work found it.
 - **Question:** When a path in `mg` reaches a node that was already merged into another, does that other node join the merge?
 - **The text assumes:** No. The merge removes the earlier redirect.
 - **Example:** Node 2 was merged into 1. Another device then added an edge to 2, so you can walk to it again, and you merge it with node 3. Node 2 then no longer leads to 1, where its earlier data and edges are, and nothing says so.
@@ -82,7 +82,20 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **What it gives up:** The merge changes a node that you didn't name. If more than one of the nodes has data, `mg` refuses as usual.
 - **Alternatives:** Refuse, and ask you to finish the earlier merge first. That is stricter and can be relaxed later. Or remove only the redirects to nodes in this merge, which can leave 2 leading to two nodes.
 - **Decisive premise:** `mg` removes the [`merged-into` edges out of every merged node](commands-that-rearrange-facts.md#mg), apart from the one to the survivor.
+- **Checked:** In 20,000 [random runs of three devices](../storage-sync-verification.md#several-merges-one-after-another), the recommended rule never lost a redirect, a node or its data, also with forks. The rule in the text lost redirects in 5,163. In a cycle there is no smallest candidate, so `mg` refuses and asks for `--keep`, as it does now.
 - **Details:** [Stubs](commands-that-rearrange-facts.md#stubs).
+
+### mg-stub-edge-again
+
+- **New:** The verification work found it. It extends your answer that destination edges are always added afresh.
+- **Question:** When `mg` finds that a redirect it needs is already there, does it write it again?
+- **The text assumes:** No. The edge stays as it is.
+- **Example:** Node 2 was merged into 1 on the Mac and into 4 on the iPhone. To settle it, the Mac runs `mg` with `--keep` on 1 and the iPhone with `--keep` on 4. The Mac removes the redirect to 4 and the iPhone the one to 1. Afterwards 2 leads nowhere.
+- **Recommendation:** Yes. Then 2 still leads to both nodes, `mg` reports the disagreement, and you can settle it once more.
+- **What it gives up:** Each merge that finishes an earlier one writes one more action.
+- **Alternative:** Accept it. It takes two opposite settlements at the same time.
+- **Decisive premise:** A removal takes away only the adds that its writer saw. [test_commands.py](../../verification/test_commands.py) has the case (`test_stubs_bring_their_survivor`), which took 3 of 20,000 random runs. No second agent has checked this wording.
+- **Details:** [the runs](../storage-sync-verification.md#several-merges-one-after-another), [`mg`, step 5](commands-that-rearrange-facts.md#mg).
 
 ### vi-final-newline
 
@@ -521,7 +534,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### pending-changes-keep-their-id
 
-- **New:** Suggest 2, and ask it first in its conversation. A yes would answer [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced) and most of [fixed-removal-before-renumbering](#fixed-removal-before-renumbering).
+- **New:** Suggest 2, and ask it first in its conversation. A yes would answer [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced) [renumbering-announced-operations](#renumbering-announced-operations) and most of [fixed-removal-before-renumbering](#fixed-removal-before-renumbering).
 - **Question:** When a device takes a new id, do the changes it hasn't sent yet keep their old id?
 - **The text assumes:** No. They are renumbered under the new id. Only a copy of a local graph keeps them.
 - **Example:** You restore an iPhone backup onto a new phone. The backup holds one edit that the old phone hadn't sent. Today both phones send it, each under its own id. If a Mac that has seen only one copy removes the edit, it comes back. If the edit keeps its id, both phones send the same change, and the removal works.

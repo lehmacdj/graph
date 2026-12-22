@@ -62,7 +62,7 @@ Afterwards the current location is the survivor.
 2. **Uses of a label.** The edges that `a` labels are moved as in step 1. Nothing reads the uses of a stub as uses of its survivor. That can be added later as a reading rule, without a format change. Moving a use costs about 120 bytes. Index entries that a merged plain label keys move in the same way, and mean the same since the survivor is a twin. Index entries that point to `a` are ordinary edges into it, so `b` can then be found by `a`'s keys.
 3. **Data.** See Data in `mg`, below.
 4. **Node tags.** It removes all of `a`'s node tags.
-5. **The stub.** It adds the edge `a -merged-into-> b`. If the edge exists already, it stays.
+5. **The stub.** It adds the edge `a -merged-into-> b`. If the edge exists already, it stays. [OPEN: mg-stub-edge-again]
 6. **Times.** The change has no import flag. It writes one add-node of `b` that carries `a`'s creation time, and so the survivor takes the earlier creation time. If `a`'s creation time is unknown, it writes none. The earlier time then stays on the survivor for good, and a later split cannot take it back. Later deletions of the survivor also list the add-node's tag.
 
 A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-into-> b` becomes `a -merged-into-> c`. So chains of merges made one after another need no rule of their own.

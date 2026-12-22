@@ -715,7 +715,7 @@ With no loss, copy or retirement, 24,000 runs as the text says passed. No device
 
 These counts let every device with the full log restore at the end. If only the first one does, both rules together still fail in 65 of 24,000 runs. In the one examined, a retired device had rejoined and alone still held the lost change.
 
-**Limits.** These are random runs, so a pass is not a proof. Blobs, clocks, invalid and unknown operations, merges of graphs, keys, the directory and paging are left out. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
+**Limits.** These are random runs, so a pass is not a proof. Blobs, clocks, invalid and unknown operations, keys, the directory and paging are left out. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
 
 ### Pending changes that keep their id
 
@@ -725,11 +725,34 @@ The text renumbers a device's pending changes when the device takes a new id. Th
 |---|---|---|
 | Copies | 3,189 of 24,000 | 0 |
 | Retirement, loss and rebuilds | fails as above | 0 with the restore rule above |
+| Copies, retirement, loss and rebuilds | not run | 5, with the restore rule above |
+| [Merges of graphs](#merging-graphs-with-whole-engines), copies, retirement and rebuilds | fails with copies alone | 0 |
 | Copies whose original then loses an edit that the copy holds | 2,717, with an edit that exists twice | 1,313, mostly with devices that disagree for good |
+
+The five failures need a copy, a lost status and a lost change together. One was examined. A device that lacked a lost change found no old status to retire, so it renumbered at once, and another copy announced the same changes under the old id later.
+
+The device must count only segments that end at or below the head it writes. One run had a segment that crossed that head, uploaded by the original before it left for another graph. Readers skipped it, so an announced edit stayed hidden. This is [the restored head inside a segment](#a-restored-head-inside-a-block) again.
 
 Two exceptions still renumber. A device that lacks own changes that the bucket lost can't publish past the gap, so it retires the old id and splits at its head. A device that finds a different operation in the bucket under one of its pending seqs renumbers from there on.
 
 The last row is the weak point. An original can lose its last edit in a power failure after it was copied, and then write another edit under the same seq. Both copies can upload before either sees the other. This is [two segments for one seq](storage-sync-next/open-questions.md#two-segments-one-seq), which copies of local graphs can meet too. The runs roll back an edit in more than half of all copies, which is far more often than a real power failure would.
+
+### Merging graphs with whole engines
+
+[test_merging.py](../verification/test_merging.py) uses the same engines on two buckets. The source graph is local or synced with its own bucket. One of its devices [merges its log](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) into the target and goes on as a device of the target, while the devices of both graphs keep working. At the end the target must show what the source's device knew, together with everything done in the target.
+
+| Faults | Rule for a new id | Runs that failed |
+|---|---|---|
+| Rebuilds | As the text says | 0 of 24,000 |
+| Rebuilds and retirement | Split at the old id's head | 0 of 24,000 |
+| The databases move to another disk or phone, once or more | As the text says | 1,315 of 24,000, with an edit that a removal misses |
+| Moves, copies, retirement and rebuilds | [Pending changes keep their id](#pending-changes-that-keep-their-id) | 0 of 24,000 |
+
+Of 312 failures looked at more closely, 74 had a device that took a new id during its merge. That is [renumbering-announced-operations](storage-sync-next/open-questions.md#renumbering-announced-operations) or one of the ordinary cases of [renumbering after a copy](storage-sync-next/open-questions.md#marker-renumbers-announced). The runs don't tell them apart.
+
+Keeping the rows about the old remote's statuses did no harm in 12,000 runs ([remote-change-bookkeeping](storage-sync-next/open-questions.md#remote-change-bookkeeping)). Nothing was lost in those runs, and a stale head matters mostly when a restore uses it.
+
+Each source merges once. A device isn't retired before its merge has finished, which [other models](#concurrent-merges-and-foreign-status-creation) cover. Neither bucket loses anything.
 
 ## Commands on two devices at once
 
@@ -743,6 +766,16 @@ The last row is the weak point. An original can lose its last edit in a power fa
 - **[Deleting a node without data](storage-sync-next/open-questions.md#deletion-leaves-a-mark).** Without a new deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With one, the conflict shows. The same holds if the node's data had been deleted before.
 
 The model has one command per device, no labels as nodes, no numbered twins and no third device.
+
+### Several merges one after another
+
+The same file also lets three devices merge nodes, add edges and sync in random order. It asks whether nodes that were once merged stay connected by `merged-into` edges, and whether everything can still be reached.
+
+- **Keeping the smallest id forms no cycle.** Without `--keep`, no run had a cycle or lost a node or its data, as long as arguments were resolved to their survivors first. With `--keep`, cycles do appear.
+- **[A stub that a path reaches](storage-sync-next/open-questions.md#mg-on-a-stub).** If the merge takes only the nodes it reached, earlier redirects are lost in 5,163 of 20,000 runs. If the nodes that the stub was merged into join the merge, none are, forks included. A cycle makes `mg` refuse without `--keep`.
+- **[A redirect that exists already](storage-sync-next/open-questions.md#mg-stub-edge-again).** The text leaves it alone. Two devices can then settle the same fork in opposite directions with `--keep`, and each removes the redirect that the other one relied on. This took 3 of 20,000 runs. Writing the redirect again fixed all of them.
+
+At most one node has data without `--keep`. With it, the data of the other nodes is discarded on purpose, so the runs don't check it.
 
 ## Collecting blobs later
 
@@ -797,7 +830,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), the [compaction runs](../verification/test_compaction.py), the [engine runs](../verification/test_protocol.py) and the [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), the [compaction runs](../verification/test_compaction.py), the [engine runs](../verification/test_protocol.py), the [merging runs](../verification/test_merging.py) and the [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
