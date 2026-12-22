@@ -19,15 +19,8 @@ import DAL.SQLite.Database
     withTransaction,
   )
 import DAL.SQLite.Import (importNodeFiles)
-import DAL.SQLite.Operation
-  ( Action (..),
-    Decoded (..),
-    Operation (..),
-    OperationAction (..),
-    decodeOperation,
-  )
+import DAL.SQLite.Operation (Action (..), Tag (..))
 import DAL.SQLite.Store qualified as Store
-import DAL.SQLite.Sync (Enabled (..), enableSync)
 import DAL.Serialization (serializeNodeEx)
 import Data.Aeson qualified as Aeson
 import Data.Attoparsec.ByteString
@@ -72,7 +65,6 @@ import System.Posix.Signals (sigKILL, signalProcessGroup)
 import System.Process.Typed
 import Test.Tasty.Golden
 import Utils.Testing
-import Utils.Testing.SyncEngine
 import Utils.Testing.TempGraph
 
 data GoldenTest = GoldenTest
@@ -236,7 +228,7 @@ data GoldenStore
   = -- | node files, as the base graph or the template is written
     InNodeFiles
   | -- | a SQLite graph imported from those node files
-    -- (docs/storage-sync.md), which must give the same output and graph
+    -- (docs/archive/storage-sync.md), which must give the same output and graph
     InSQLite
   deriving stock (Eq, Show)
 
@@ -1418,7 +1410,7 @@ test_parseGoldenTest =
       testCase ("rejects " <> name) $
         isLeft (parseGoldenTest golden) @? "parseGoldenTest didn't fail"
 
--- | What only a SQLite graph does (docs/storage-sync.md), run through @ge@
+-- | What only a SQLite graph does (docs/archive/storage-sync.md), run through @ge@
 spec_sqliteGraph :: Spec
 spec_sqliteGraph = do
   let inScratch :: (FilePath -> IO a) -> IO a
@@ -1449,6 +1441,21 @@ spec_sqliteGraph = do
       decodeUtf8 out `shouldSatisfy` (("b" :: Text) `isInfixOf`)
       (_, missing, _) <- ge dir ["-e", "ls a/c"]
       missing `shouldBe` "no targets\n"
+  it "refuses a graph that the removed prototype synced, and leaves it alone" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      createSQLiteGraph dir
+      withSQLiteGraph False dir \g ->
+        execute g.connection "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      before <- readFile (dir </> "graph.sqlite3") :: IO ByteString
+      (code, _, err) <- ge dir ["-e", "mk a"]
+      code `shouldBe` 1
+      decodeUtf8 err `shouldSatisfy` (("(prototype-synced-graph)" :: Text) `isInfixOf`)
+      readFile (dir </> "graph.sqlite3") `shouldReturn` before
+  it "refuses ge sync, which has no sync service" $ inScratch \scratch -> do
+    (code, _, err) <- geNew ["sync", "status", scratch]
+    code `shouldBe` 1
+    decodeUtf8 err `shouldSatisfy` (("(sync-not-available)" :: Text) `isInfixOf`)
   it "refuses --new --sqlite where something is" $ inScratch \scratch -> do
     writeFile (scratch </> "file") ("x" :: ByteString)
     (code, _, err) <- geNew ["--new", "--sqlite", scratch, "-e", "nid"]
@@ -1895,91 +1902,74 @@ servingHttpWith answer action =
                   <> body
       withAsync serving \_ -> action port
 
--- | What only a synced SQLite graph does (docs/storage-sync.md), run
--- through @ge@
-spec_syncedGraph :: Spec
-spec_syncedGraph = do
+-- | What commands change in a SQLite graph, which each does in one operation:
+-- as the actions of that operation, run through @ge@
+spec_changesOfCommands :: Spec
+spec_changesOfCommands = do
   let inScratch :: (FilePath -> IO a) -> IO a
-      inScratch = withSystemTempDirectory "ge-synced"
+      inScratch = withSystemTempDirectory "ge-changes"
       ge dir arguments = runGe dir arguments ""
-      -- the seqs of the operations that the graph keeps for the sync
-      -- service
-      operations dir =
-        withSQLiteGraph False dir \g ->
-          query g.connection "SELECT seq FROM op ORDER BY seq" []
-      seqs = map (pure . SQLInteger)
       contains :: Text -> ByteString -> Bool
       contains part = (part `isInfixOf`) . decodeUtf8
-      -- a new SQLite graph, switched to synced as the sync service would
-      -- (ge can't), which ge has not opened yet
-      newSynced dir = do
-        createSQLiteGraph dir
-        withSQLiteGraph False dir enableSync `shouldReturn` Enabled 0 0 0
-      -- a synced graph in which ge made a node a
-      synced scratch = do
-        let dir = scratch </> "g"
-        newSynced dir
-        (code, _, err) <- ge dir ["-e", "mk a"]
-        code `shouldBe` 0
-        pure (dir, err)
-  it "keeps an operation for each change to a synced graph" $
-    inScratch \scratch -> do
-      (dir, err) <- synced scratch
-      err
-        `shouldBe` ( "warning: the sync service isn't running, so changes to"
-                       <> " this graph aren't uploaded (sync-service-not-running);"
-                       <> " none is waiting to be uploaded yet; ge sync status"
-                       <> " says why\n"
-                   )
-      -- one adds the system nodes, and one is mk's
-      operations dir `shouldReturn` seqs [1, 2]
-      (code, _, err') <- ge dir ["-e", "mk b"]
-      (code, err') `shouldSatisfy` \(c, e) -> c == 0 && contains "2 changes are waiting to be uploaded" e
-      operations dir `shouldReturn` seqs [1, 2, 3]
-      _ <- ge dir ["-e", "ls; mk a"]
-      operations dir `shouldReturn` seqs [1, 2, 3]
-  it "has an imported graph's seed in one operation once it is synced" $
-    inScratch \scratch -> do
-      let dir = scratch </> "imported"
-      (code, _, _) <-
-        ge dir ["--import-node-files", "../examples/simple.g", "-e", "nid"]
-      code `shouldBe` 0
-      -- every node but the origin, which every graph has
-      withSQLiteGraph False dir enableSync
-        `shouldReturn` Enabled {nodes = 11, edges = 11, withData = 1}
-      operations dir `shouldReturn` seqs [1]
-      (code', _, _) <- ge dir ["-e", "nid"]
-      code' `shouldBe` 0
-      operations dir `shouldReturn` seqs [1]
-  it "has no option that switches a graph to synced" $
-    inScratch \scratch -> do
-      (dir, _) <- synced scratch
-      (code, out, err) <- ge dir ["--enable-sync", "-e", "nid"]
-      (code, out) `shouldBe` (1, "")
-      err `shouldSatisfy` contains "Invalid option `--enable-sync'"
-  it "doesn't warn while the sync service runs" $ inScratch \scratch -> do
-    (dir, _) <- synced scratch
-    holdingEngineLock dir (ge dir ["-e", "mk b"])
-      `shouldReturn` (0, "created 1 new node and 1 new edge\n", "")
-  let -- a synced graph in which ge ran the command line (in one run, since
+      -- a SQLite graph in which ge ran the command line (in one run, since
       -- each run of ge in a test makes the same node ids), with these
       -- variables of the environment
-      syncedWith scratch variables commands = do
+      graphWith scratch variables commands = do
         let dir = scratch </> "g"
-        newSynced dir
+        createSQLiteGraph dir
         (code, _, err) <- runGeWith variables dir ["-e", commands] ""
         (code, err) `shouldSatisfy` ((== 0) . fst)
         pure dir
-      -- the actions of the last operation, and how many there are
-      lastOperation dir = withSQLiteGraph False dir \g -> do
-        ops <- query g.connection "SELECT bytes FROM op ORDER BY seq" []
-        actions <- case lastMay ops of
-          Just [SQLBlob bytes]
-            | Version1 op <- decodeOperation bytes ->
-                pure [a | KnownAction a _ <- op.actions]
-          other -> fail ("no last operation: " <> show other)
-        pure (length ops, actions)
-      operationCount dir = fst <$> lastOperation dir
+      -- how many operations the graph has had
+      operationCount dir = withSQLiteGraph False dir \g ->
+        query g.connection "SELECT value - 1 FROM meta WHERE key = 'next_seq'" []
+      -- the live tags of the graph with the edge or the node that each is
+      -- of, and the data of its nodes
+      facts dir = withSQLiteGraph False dir \g -> do
+        edges <- query g.connection "SELECT device, seq, idx, s, l, o FROM edge" []
+        nodes <- query g.connection "SELECT device, seq, idx, n FROM node" []
+        datas <- query g.connection "SELECT n, hash, size FROM data" []
+        pure
+          ( mapFromList
+              [ (Tag d s i, Edge (unsafeNID a) l (unsafeNID b))
+              | [SQLBlob d, SQLInteger s, SQLInteger i, SQLText a, SQLText l, SQLText b] <- edges
+              ] ::
+              Map Tag (Edge Text),
+            mapFromList
+              [ (Tag d s i, unsafeNID n)
+              | [SQLBlob d, SQLInteger s, SQLInteger i, SQLText n] <- nodes
+              ] ::
+              Map Tag NID,
+            mapFromList
+              [ ( unsafeNID n,
+                  case value of
+                    [SQLBlob digest, SQLInteger size] -> Just (digest, size)
+                    _ -> Nothing
+                )
+              | SQLText n : value <- datas
+              ] ::
+              Map NID (Maybe (ByteString, Int64))
+          )
+      -- run ge, which must succeed, giving the actions that it took
+      actionsOf dir command = do
+        (edges, nodes, datas) <- facts dir
+        (code, _, err) <- ge dir ["-e", command]
+        (command, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
+        (edges', nodes', datas') <- facts dir
+        let -- those of the first that the second lacks, with their tags
+            lost :: (Ord a) => Map Tag a -> Map Tag a -> [(a, [Tag])]
+            lost old new =
+              mapToList . asMap $
+                unionsWith (<>) [singletonMap x [t] | (t, x) <- mapToList (old `difference` new)]
+        pure $
+          [AddNode n | n <- toList (nodes' `difference` nodes)]
+            <> [AddEdge e | e <- toList (edges' `difference` edges)]
+            <> [RemoveEdge e tags | (e, tags) <- lost edges edges']
+            <> [RemoveNode n tags | (n, tags) <- lost nodes nodes']
+            <> [ SetData n value
+               | (n, value) <- mapToList datas',
+                 lookup n datas /= Just value
+               ]
       edgesIn dir = withSQLiteGraph False dir \g ->
         query g.connection "SELECT DISTINCT s, l, o FROM edge" []
           <&> mapMaybe \case
@@ -1991,27 +1981,20 @@ spec_syncedGraph = do
         edgesIn dir <&> \edges ->
           headEx [e.sink | e <- edges, e.source == parent, e.transition == label]
       incident n = filter \e -> e.source == n || e.sink == n
+      oneMore = map (map \case SQLInteger n -> SQLInteger (n + 1); other -> other)
       set :: (Ord a) => [a] -> Set a
       set = setFromList
-      warned :: Int -> ByteString
-      warned waiting =
-        "warning: the sync service isn't running, so changes to this graph"
-          <> " aren't uploaded (sync-service-not-running); "
-          <> encodeUtf8 (tshow waiting)
-          <> " changes are waiting to be uploaded; ge sync status says why\n"
   it "writes only what mg changes: the survivor's edges and data stay" $
     inScratch \scratch -> do
       dir <-
-        syncedWith
+        graphWith
           scratch
           [("EDITOR", "sh -c 'echo kept > $0'")]
           "mk a; mk b; mk a/x; mk b/y; mk a/s; cp a/s b; at a vi"
       a <- childOf dir nilNID "a"
       b <- childOf dir nilNID "b"
       before <- edgesIn dir
-      (code, _, err) <- ge dir ["-e", "mg a b"]
-      (code, err) `shouldSatisfy` ((== 0) . fst)
-      (_, actions) <- lastOperation dir
+      actions <- actionsOf dir "mg a b"
       let renamed n = if n == b then a else n
           moved e = Edge (renamed e.source) e.transition (renamed e.sink)
           gained =
@@ -2025,16 +2008,13 @@ spec_syncedGraph = do
       length actions `shouldBe` length gained + length (incident b before) + 1
   it "merges nodes whose data isn't on this device, moving it by its hash" $
     inScratch \scratch -> do
-      dir <- syncedWith scratch [] "mk a; mk b; text c remote data"
+      dir <- graphWith scratch [] "mk a; mk b; text c remote data"
       c <- childOf dir nilNID "c"
       let digest = blobHash "remote data"
-      -- c's blob is elsewhere, as when another device wrote it, and no
-      -- sync service runs to download it
+      -- c's blob is elsewhere, as when another device wrote it
       renameFile (blobPath dir digest) (scratch </> "elsewhere")
-      for_ ["mg a b", "mg a c"] \command -> do
-        (code, _, err) <- ge dir ["-e", command]
-        (code, err) `shouldSatisfy` ((== 0) . fst)
-      (_, actions) <- lastOperation dir
+      _ <- actionsOf dir "mg a b"
+      actions <- actionsOf dir "mg a c"
       a <- childOf dir nilNID "a"
       -- a takes c's data, which goes with c
       [(n, d) | SetData n d <- actions]
@@ -2044,13 +2024,12 @@ spec_syncedGraph = do
       [n | RemoveNode n _ <- actions] `shouldBe` [c]
   it "imports a URL in the operation of the command that has it" $
     inScratch \scratch -> servingHttp "fetched" \port -> do
-      dir <- syncedWith scratch [] "mk a; mk b/c"
+      dir <- graphWith scratch [] "mk a; mk b/c"
       let url = "http://127.0.0.1:" <> show port <> "/data"
       before <- operationCount dir
-      (code, _, err) <- ge dir ["-e", "mk a/" <> url]
-      (code, err) `shouldSatisfy` ((== 0) . fst)
-      (count, actions) <- lastOperation dir
-      count `shouldBe` before + 1
+      actions <- actionsOf dir ("mk a/" <> url)
+      count <- operationCount dir
+      count `shouldBe` oneMore before
       -- the import: the node with the data, which the URL leads to from
       -- the system node of imported URLs
       [imported] <- pure [n | SetData n (Just _) <- actions]
@@ -2067,7 +2046,7 @@ spec_syncedGraph = do
       operationCount dir `shouldReturn` count
   it "writes nothing to look at a URL that was imported" $
     inScratch \scratch -> servingHttp "fetched" \port -> do
-      dir <- syncedWith scratch [] "mk a"
+      dir <- graphWith scratch [] "mk a"
       let url = "http://127.0.0.1:" <> show port <> "/data"
       (code, _, err) <- ge dir ["-e", "mk a/" <> url]
       (code, err) `shouldSatisfy` ((== 0) . fst)
@@ -2079,13 +2058,13 @@ spec_syncedGraph = do
         operationCount dir `shouldReturn` before
   it "runs tag, mg and a command with a URL in two paths, each as one operation" $
     inScratch \scratch -> servingHttp "fetched" \port -> do
-      dir <- syncedWith scratch [] "mk a; mk b"
+      dir <- graphWith scratch [] "mk a; mk b"
       let url = "http://127.0.0.1:" <> show port <> "/data"
       for_ ["tag t " <> url, "tag u/" <> url <> " " <> url, "mg " <> url <> " b"] \command -> do
         before <- operationCount dir
         (code, _, err) <- ge dir ["-e", command]
         (command, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
-        operationCount dir `shouldReturn` before + 1
+        operationCount dir `shouldReturn` oneMore before
       -- imported once, and merged with b
       edges <- edgesIn dir
       [imported] <-
@@ -2094,16 +2073,14 @@ spec_syncedGraph = do
         `shouldBe` [imported]
   it "writes only what dedup changes: nothing for a label with one target" $
     inScratch \scratch -> do
-      dir <- syncedWith scratch [] "mk d; mk f; cl f d; mk e"
+      dir <- graphWith scratch [] "mk d; mk f; cl f d; mk e"
       before <- operationCount dir
-      ge dir ["-e", "dedup e"] `shouldReturn` (0, "", warned before)
+      ge dir ["-e", "dedup e"] `shouldReturn` (0, "", "")
       operationCount dir `shouldReturn` before
       targets <-
         edgesIn dir <&> \edges ->
           set [e.sink | e <- edges, e.source == nilNID, e.transition == "d"]
-      (code, _, _) <- ge dir ["-e", "dedup d"]
-      code `shouldBe` 0
-      (_, actions) <- lastOperation dir
+      actions <- actionsOf dir "dedup d"
       length actions `shouldBe` 4
       set [e | RemoveEdge e _ <- actions]
         `shouldBe` mapSet (Edge nilNID "d") (targets :: Set NID)
@@ -2111,38 +2088,20 @@ spec_syncedGraph = do
         `shouldBe` set [(nilNID, "d1"), (nilNID, "d2")]
       set [e.sink | AddEdge e <- actions] `shouldBe` targets
   it "writes only what rn and mv change" $ inScratch \scratch -> do
-    dir <- syncedWith scratch [] "mk r; mk t; cl t u; mk m/n; mk o"
+    dir <- graphWith scratch [] "mk r; mk t; cl t u; mk m/n; mk o"
     t <- childOf dir nilNID "t"
     m <- childOf dir nilNID "m"
     n <- childOf dir m "n"
     o <- childOf dir nilNID "o"
     before <- operationCount dir
     -- a rename or a move to where the edge is changes nothing
-    ge dir ["-e", "rn r r; mv m/n m"] `shouldReturn` (0, "", warned before)
+    ge dir ["-e", "rn r r; mv m/n m"] `shouldReturn` (0, "", "")
     operationCount dir `shouldReturn` before
     -- a rename to an edge that is there only removes the original
-    _ <- ge dir ["-e", "rn t u"]
-    (_, renamed) <- lastOperation dir
+    renamed <- actionsOf dir "rn t u"
     [e | RemoveEdge e _ <- renamed] `shouldBe` [Edge nilNID "t" t]
     length renamed `shouldBe` 1
-    _ <- ge dir ["-e", "mv m/n o"]
-    (_, moved) <- lastOperation dir
+    moved <- actionsOf dir "mv m/n o"
     [e | RemoveEdge e _ <- moved] `shouldBe` [Edge m "n" n]
     [e | AddEdge e <- moved] `shouldBe` [Edge o "n" n]
     length moved `shouldBe` 2
-  it "reads data that isn't on this device through the sync service" $
-    inScratch \scratch -> do
-      (dir, _) <- synced scratch
-      let seen = scratch </> "seen"
-          viWith editor = runGeWith [("EDITOR", editor)] dir ["-e", "at a vi"] ""
-          digest = blobHash "hi\n"
-      _ <- viWith "sh -c 'echo hi > $0'"
-      renameFile (blobPath dir digest) (scratch </> "elsewhere")
-      -- at once while no sync service runs
-      (code, _, err) <- viWith "true"
-      (code, err)
-        `shouldSatisfy` \(c, e) -> c == 1 && contains "can't download the data of @" e
-      err `shouldSatisfy` contains "the sync service isn't running (sync-service-not-running "
-      servingBlobs dir (singletonMap digest (Right "hi\n")) $
-        viWith ("sh -c 'cat $0 > " <> seen <> "'") `shouldReturn` (0, "", "")
-      readFile seen `shouldReturn` ("hi\n" :: ByteString)

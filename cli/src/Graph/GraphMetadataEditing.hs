@@ -54,7 +54,7 @@ data GraphMetadataEditing' t :: Effect where
   TouchNode :: NID -> GraphMetadataEditing' t m ()
   DeleteNode :: NID -> GraphMetadataEditing' t m ()
   -- | An add of the edge that is asked for: where adds are recorded (a
-  -- synced SQLite graph, docs/storage-sync.md), it is recorded also when
+  -- synced SQLite graph, docs/archive/storage-sync.md), it is recorded also when
   -- the edge is there, so that it survives a concurrent removal that did
   -- not see it. What only makes sure that an edge is there tests for it
   -- first ('edgeExists').

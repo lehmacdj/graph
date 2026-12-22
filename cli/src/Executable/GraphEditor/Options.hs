@@ -13,7 +13,7 @@ data Options = Options
   { graphLocation :: FilePath,
     executeExpression :: Maybe Command,
     createNew :: Bool,
-    -- | with 'createNew', create a SQLite graph (docs/storage-sync.md)
+    -- | with 'createNew', create a SQLite graph (docs/archive/storage-sync.md)
     sqlite :: Bool,
     -- | a graph of node files to import into a new SQLite graph at
     -- 'graphLocation'
@@ -100,9 +100,6 @@ optionsPI =
     ( fullDesc
         <> progDesc "Manipulate information graphs."
         <> header "ge - graph editor"
-        <> footer
-          "ge sync <command> sets up syncing on this Mac; ge sync help lists\
-          \ the commands."
     )
 
 withOptions :: (Options -> IO a) -> IO a

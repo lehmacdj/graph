@@ -14,7 +14,7 @@ Use the `language-design` skill when designing or changing the semantics of the 
 
 - **[Damaged graphs](docs/damaged-graphs.md)** - What counts as damage to a graph's node files, how commands refuse to edit and warn when reading next to it, what `fsck` reports and what `fix` repairs.
 
-- **[SQLite graphs](docs/sqlite-graphs.md)** - Graphs stored in a SQLite database and a blob store instead of node files ([the spec](../docs/storage-sync.md)): creating and importing them, how commands differ on them, the modules that implement them, and their tests.
+- **[SQLite graphs](docs/sqlite-graphs.md)** - Graphs stored in a SQLite database and a blob store instead of node files (a temporary local store, until `DAL.Log` replaces it): creating and importing them, how commands differ on them, the modules that implement them, and their tests.
 
 - **[WebAssembly](docs/wasm.md)** - Reference for the wasm module (path parsing, syntax feedback, completion) for the browser extension: its JavaScript and Haskell APIs, how to build and test it, and what code it compiles must not reach. Its history and decisions are in [docs/archive/wasm-plan.md](docs/archive/wasm-plan.md).
 

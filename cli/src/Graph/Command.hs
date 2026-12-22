@@ -436,7 +436,7 @@ fetching uri = getHttp uri <&> imported >>= \i -> i.sha `seq` pure i
 -- otherwise do while it holds the database): not in a dry run, which
 -- stores nothing, and not in a transaction, which stores what it lacks
 -- itself, between two runs. If the transaction then fails, the blobs stay,
--- unreferenced: they only take space (docs/storage-sync.md, "Blobs"). The
+-- unreferenced: they only take space (docs/archive/storage-sync.md, "Blobs"). The
 -- first argument says what the data is, for an error.
 storingBlobsFirst ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
@@ -474,7 +474,7 @@ checkingWritable =
     NodeFiles -> pure ()
 
 -- | Run a command on a SQLite graph as one transaction, which is one
--- operation of a synced graph (docs/storage-sync.md, "Each command is one
+-- operation of a synced graph (docs/archive/storage-sync.md, "Each command is one
 -- transaction"), also when its paths have URLs: they are fetched (and the
 -- user asked) before it ('prefetchUrl'), and imported in it, where the
 -- path is expanded. Without URLs a command's transactions are one already,
@@ -707,8 +707,8 @@ expandTyped plus p0 = do
 -- it is refused at once, also if it would change nothing, while the graph
 -- can't be written (the sync service maintains it, or its schema is newer);
 -- what the action prints is printed once the transaction has ended, and
--- the action runs again from the start for data that the sync service had
--- to download ('inOneTransaction'). An action that only reads takes
+-- the action runs again from the start once blobs that it set are stored
+-- ('inOneTransaction'). An action that only reads takes
 -- 'readingGraph' instead.
 editing ::
   (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, FreshNID, GetTime, IOE, Error UserError] effs) =>

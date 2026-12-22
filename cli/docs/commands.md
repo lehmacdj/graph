@@ -23,8 +23,8 @@ written `$ ge -e '…'` is the command line given to `ge GRAPH -e '…'`
 instead, which runs it and exits, and `[exit code 1]` after its output
 is the exit code when it is not 0. In a few places `↵` separates two
 lines typed one after the other in the same REPL session. (`ge sync
-<command>` is not a graph and its commands are not these: it sets up
-syncing, see [sqlite-graphs.md](sqlite-graphs.md#synced-graphs).)
+<command>` is reserved for syncing, which this version can't do: see
+[sqlite-graphs.md](sqlite-graphs.md).)
 
 A few words of [path-language.md](path-language.md) are used
 throughout. A path multiplies out to a list of *walks*, each a sequence
@@ -497,7 +497,7 @@ becomes the node made for it. The import happens while the path is
 expanded, before the path is checked and before the command runs. On a
 graph of node files it stays even if the path is then refused or the
 command fails. On a SQLite graph it is part of the command's one change
-(one operation of a synced graph): the resource is fetched before the
+(one operation): the resource is fetched before the
 command starts, and the import goes with the rest of the command if
 that fails (for `at`, whose command is a change of its own at each
 target, the import of a URL in its path is a change of its own). Each

@@ -1,4 +1,4 @@
--- | The graph as a SQLite graph's tables hold it (docs/storage-sync.md),
+-- | The graph as a SQLite graph's tables hold it (docs/archive/storage-sync.md),
 -- read and changed in a transaction.
 --
 -- Edges and nodes are live tags: an edge is there while it has one, and a
@@ -10,7 +10,7 @@
 -- ('recordAction'). Inserting an edge is an add that the user asked for, so
 -- it always adds a tag of its own, also of an edge that is there: the edge
 -- then survives a concurrent removal that did not see this add
--- (docs/storage-sync.md, "Explicit adds always add"). What only makes sure
+-- (docs/archive/storage-sync.md, "Explicit adds always add"). What only makes sure
 -- that something is there changes nothing that is: adding a node that is
 -- there ('touchNode', which is also how an edge's endpoints and a node whose
 -- data is set are added), setting the data that a node has, and removing
@@ -36,7 +36,6 @@ module DAL.SQLite.Store
     BlobNotDownloaded (..),
     blobNotOnDevice,
     blobDamaged,
-    reAddEverything,
   )
 where
 
@@ -279,8 +278,7 @@ nodeData tx nid =
         Nothing -> readBlob tx.graph.directory digest
     content `onNothing` throwIO (BlobNotDownloaded nid digest)
 
--- | The data of the node is a blob that is not on this device (a synced
--- device downloads it from the sync engine)
+-- | The data of the node is a blob that is not on this device
 data BlobNotDownloaded = BlobNotDownloaded NID BlobHash
   deriving stock (Eq, Show, Generic)
 
@@ -297,8 +295,7 @@ blobNotOnDevice (BlobNotDownloaded nid digest) =
       <> ")"
 
 -- | What 'BlobNotDownloaded' is when the graph in this directory has a file
--- for the blob that doesn't hold it: damage, which only another device can
--- repair (a synced device has the sync engine download the blob again)
+-- for the blob that doesn't hold it: damage, which this can't repair
 blobDamaged :: FilePath -> BlobNotDownloaded -> UserError
 blobDamaged graphDir (BlobNotDownloaded nid digest) =
   OtherError $
@@ -394,33 +391,3 @@ nodesWithData :: Transaction -> IO [NID]
 nodesWithData tx =
   query (conn tx) "SELECT n FROM data WHERE hash IS NOT NULL ORDER BY n" []
     >>= traverse toNIDValue
-
--- | Add every node, edge and data value again, as actions of the
--- transaction's operation, after removing every tag that they had and every
--- tombstone: what switching a graph to synced does (docs/storage-sync.md,
--- "Modes"), so that every fact is backed by an operation. How many nodes,
--- edges and data values it added.
-reAddEverything :: Transaction -> IO (Int, Int, Int)
-reAddEverything tx = do
-  nodes <-
-    query (conn tx) "SELECT DISTINCT n FROM node ORDER BY n" []
-      >>= traverse toNIDValue
-  edges <-
-    query (conn tx) "SELECT DISTINCT s, l, o FROM edge ORDER BY s, l, o" []
-      >>= traverse toEdge
-  values <-
-    query
-      (conn tx)
-      "SELECT n, hash, size FROM data WHERE hash IS NOT NULL ORDER BY n"
-      []
-      >>= traverse \case
-        [SQLText n, SQLBlob digest, SQLInteger size] ->
-          (,(digest, size)) <$> toNID n
-        other -> unexpected other
-  executeScript
-    (conn tx)
-    "DELETE FROM edge; DELETE FROM node; DELETE FROM tombstone; DELETE FROM data"
-  for_ nodes (addNodeTag tx)
-  for_ edges (addEdgeTag tx)
-  for_ values \(nid, value) -> setDataRow tx nid (Just value)
-  pure (length nodes, length edges, length values)

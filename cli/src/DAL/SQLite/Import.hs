@@ -1,5 +1,5 @@
 -- | Importing a graph of node files into a new SQLite graph
--- (docs/storage-sync.md): @ge --import-node-files <src.g> <dir>@.
+-- (docs/archive/storage-sync.md): @ge --import-node-files <src.g> <dir>@.
 module DAL.SQLite.Import
   ( Imported (..),
     importNodeFiles,

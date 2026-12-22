@@ -25,7 +25,6 @@ import DAL.SQLite.Database
     openSQLiteGraph,
   )
 import DAL.SQLite.Import (describeImported, importNodeFiles)
-import DAL.SQLite.Sync (syncWarnings)
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
 import Data.Time (getCurrentTime, getCurrentTimeZone)
 import Effect.IOWrapper.DisplayImage
@@ -44,7 +43,6 @@ import Error.Warn
 import Executable.GraphEditor.Completion
 import Executable.GraphEditor.GoldenSpec (geEnvironment)
 import Executable.GraphEditor.Options
-import Executable.GraphEditor.SyncCommand (runSyncCommand)
 import Foreign (Ptr, allocaBytes, castPtr, peek)
 import Foreign.C.Error (throwErrnoIfMinus1_)
 import Foreign.C.Types (CInt (..), CULong (..))
@@ -261,7 +259,7 @@ openGraph =
           <> intercalate ", " (map (pack . describeEdge) added.edges)
 
 -- | What a command that reads a SQLite graph is told while the sync service
--- maintains it (docs/storage-sync.md, "Rebuilding")
+-- maintains it (docs/archive/storage-sync.md, "Rebuilding")
 incompleteWhileMaintained :: Text -> UserError
 incompleteWhileMaintained what =
   OtherError $
@@ -383,7 +381,7 @@ graphDirInitialization graphDir options = do
   when (graphDir == "sync") $
     failWith
       "a graph directory called sync is written ./sync, since ge sync\
-      \ <command> sets up syncing (graph-named-sync)"
+      \ <command> is reserved for syncing (graph-named-sync)"
   for_ options.importNodeFiles \source -> do
     when options.dryRun $
       failWith "--dry-run doesn't go with --import-node-files, which writes"
@@ -529,13 +527,16 @@ foreign import capi unsafe "sys/ioctl.h ioctl"
 
 foreign import capi unsafe "sys/ioctl.h value TIOCSCTTY" c_TIOCSCTTY :: CULong
 
--- | @ge@: @ge sync <command>@ runs the sync service's executable in its
--- place ("Executable.GraphEditor.SyncCommand"), before anything else;
--- otherwise @ge@ with its options.
+-- | @ge@ with its options. @ge sync@, which sets up syncing, is refused until
+-- the new design of syncing (docs/storage-sync-next.md) is built.
 geMain :: IO ()
 geMain =
   Environment.getArgs >>= \case
-    "sync" : arguments -> runSyncCommand arguments
+    "sync" : _ -> do
+      eputStr
+        "this version of ge can't sync graphs: the first design of syncing was\
+        \ removed, and its replacement isn't finished (sync-not-available)"
+      exitWith (ExitFailure 1)
     _ -> withOptions geWith
 
 -- | @ge@ with its options.
@@ -560,18 +561,10 @@ geWith options = do
   isSQLite <- isSQLiteGraph graphDir
   let openStore
         | isSQLite = do
-            g <-
-              openSQLiteGraph options.dryRun graphDir
-                `catch` \(e :: UserError) -> do
-                  eputStr (show e)
-                  exitWith (ExitFailure 1)
-            -- once, before anything else: changes made while no sync
-            -- service runs are not uploaded
-            warnings <-
-              syncWarnings g `catch` \(e :: UserError) ->
-                pure ["warning: " <> tshow e]
-            traverse_ (eputStr . unpack) warnings
-            pure (SQLiteStore g)
+            SQLiteStore <$> openSQLiteGraph options.dryRun graphDir
+              `catch` \(e :: UserError) -> do
+                eputStr (show e)
+                exitWith (ExitFailure 1)
         | otherwise = pure NodeFiles
       closeStore = \case
         SQLiteStore g -> closeSQLiteGraph g

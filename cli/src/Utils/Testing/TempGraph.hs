@@ -43,7 +43,7 @@ withEmptyTempGraph :: (FilePath -> IO a) -> IO a
 withEmptyTempGraph = withTempGraph Nothing
 
 -- | Runs an action with the directory of a new SQLite graph in local mode
--- (docs/storage-sync.md)
+-- (docs/archive/storage-sync.md)
 withEmptySQLiteGraph :: (FilePath -> IO a) -> IO a
 withEmptySQLiteGraph action =
   withSystemTempDirectory "test-sqlite" \tmpDir -> do

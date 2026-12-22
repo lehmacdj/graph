@@ -7,21 +7,11 @@ import DAL.Log.Items
 import DAL.Log.Operation
 import DAL.Log.Segment
 import DAL.SQLite.Operation (Hlc (..), Tag (..))
-import DAL.SQLite.OperationSpec
-  ( Reading,
-    at,
-    bool,
-    clock,
-    hex,
-    int64,
-    integer,
-    list,
-    object,
-    optionalAt,
-    text,
-  )
 import Data.Aeson (Value (..))
+import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap (KeyMap)
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString.Lazy qualified as L
 import Models.Edge
 import Models.NID
@@ -181,3 +171,56 @@ action o =
       (Just v, _) -> Just <$> hex v
       (_, Just v) -> Just . patternOf <$> int64 v
       _ -> Right Nothing
+
+-- * Reading JSON
+
+type Reading = Either String
+
+object :: Value -> Reading (KeyMap.KeyMap Value)
+object = \case
+  Object o -> Right o
+  other -> Left ("not an object: " <> show other)
+
+at :: Text -> KeyMap.KeyMap Value -> Reading Value
+at key o = KeyMap.lookup (Key.fromText key) o `onNothing` Left ("no " <> unpack key)
+
+optionalAt :: Text -> KeyMap.KeyMap Value -> Maybe Value
+optionalAt key = KeyMap.lookup (Key.fromText key)
+
+list :: Value -> Reading [Value]
+list = \case
+  Array a -> Right (toList a)
+  other -> Left ("not an array: " <> show other)
+
+text :: Value -> Reading Text
+text = \case
+  String t -> Right t
+  other -> Left ("not a string: " <> show other)
+
+bool :: Value -> Reading Bool
+bool = \case
+  Bool b -> Right b
+  other -> Left ("not a boolean: " <> show other)
+
+-- | An integer, read exactly
+integer :: Value -> Reading Integer
+integer = \case
+  Number n
+    | (i, 0) <- properFraction n -> Right i
+  other -> Left ("not an integer: " <> show other)
+
+int64 :: Value -> Reading Int64
+int64 v = do
+  i <- integer v
+  unless (i >= 0 && i <= toInteger (maxBound :: Int64)) $
+    Left ("an integer outside of 0 to 2^63 - 1: " <> show i)
+  pure (fromInteger i)
+
+hex :: Value -> Reading ByteString
+hex = text >=> convertFromBase Base16 . encodeUtf8
+
+clock :: Value -> Reading Hlc
+clock =
+  list >=> \case
+    [wall, counter] -> Hlc <$> int64 wall <*> int64 counter
+    other -> Left ("not a clock: " <> show other)

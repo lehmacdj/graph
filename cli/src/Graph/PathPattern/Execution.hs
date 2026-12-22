@@ -910,7 +910,7 @@ relabelPath removeOriginal parents cur source destination = do
       renderSeveralParents command (keys edges)
   if removeOriginal
     then do
-      -- a rename changes only what changes (docs/storage-sync.md): an
+      -- a rename changes only what changes (docs/archive/storage-sync.md): an
       -- edge that it would remove and add again stays, and one that is
       -- there already is not added
       unless (original `elem` edges) $ deleteEdge @Text original
@@ -1029,7 +1029,7 @@ relocateSelectedEdges removeOriginal cur destination source = do
         )
   if removeOriginal
     then do
-      -- a move changes only what changes (docs/storage-sync.md): an edge
+      -- a move changes only what changes (docs/archive/storage-sync.md): an edge
       -- that it would remove and add again stays, and one that is there
       -- already is not added
       let originals = setFromList (map fst moves) :: Set (Edge Text)
