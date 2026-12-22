@@ -2,7 +2,7 @@
 
 This is the specification of the storage backend that keeps a graph's metadata in SQLite, its file contents in a content-addressed store, and several devices in step through S3-compatible object storage. It is the one place that says what to build.
 
-None of it is built as described here. [storage-sync.md](storage-sync.md) describes the prototype that both implementations (the Haskell CLI in `cli/` and the Swift package in `Nodal/GraphKit/`) have today. No real data syncs through the prototype. The format is not frozen: until it is, every operation is test data.
+Parts of it are built, but no program uses them yet. [storage-sync.md](storage-sync.md) describes the prototype that both implementations (the Haskell CLI in `cli/` and the Swift package in `Nodal/GraphKit/`) run today. This design replaces it, and its code is to be removed. No real data syncs through the prototype. The format is not frozen: until it is, every operation is test data.
 
 ## How to read this document
 
