@@ -1,6 +1,6 @@
 # Retiring, pausing and rejoining
 
-Retiring stops a device from announcing new operations under that id. A [restore or union](devices-and-the-directory.md#statuses-that-restores-and-unions-write) may still raise its head. The device list can then show it as gone, and a device that still holds the id stops writing under it. Retirement is always by hand. Silent devices are shown as inactive and are never retired automatically. A live device that was retired can rejoin under a new id. There is no command to undo retirement. A status [lost before the device sees its retirement](devices-and-the-directory.md#who-writes-a-status) poses a separate problem. [OPEN: unseen-retirement]
+Retiring stops a device from announcing new operations under that id. A [restore or union](devices-and-the-directory.md#statuses-that-restores-and-unions-write) may still raise its head. The device list can then show it as gone, and a device that still holds the id stops writing under it. Retirement is always by hand. Silent devices are shown as inactive and are never retired automatically. A live device that was retired can rejoin under a new id. There is no command to undo retirement. A status [lost before the device sees its retirement](devices-and-the-directory.md#who-writes-a-status) doesn't stop the device, which may go on as a live one.
 
 A device that is neither syncing nor retired holds back trimming, and later blob collection, because its version vector stays old. That includes paused devices. Pruning tombstones doesn't depend on retirement (see Writing and applying changes).
 
@@ -12,7 +12,7 @@ The user picks a device on the sync page of any device, or runs `ge sync retire 
 2. It writes the status back with only element 7 changed, to `[now, own device]`, with `If-Match` on that ETag and sealed with the graph's key. A 412 means that the target, or someone else, has written the status meanwhile, and the engine starts again from step 1. So the retired status carries the last head the target announced.
 3. It records the result in the `device` row (retired, or a readable error with its code) and posts the notification. The client waits for the result, as it waits for a blob, and reports it.
 
-The directory is also written when a device is retired. What it records then, and whether that write comes before or after the status, is not specified. [OPEN: directory-retirements]
+A retirement doesn't write the directory. The id stays listed there, so that new devices find the history.
 
 Every other device learns of the retirement at its next discovery if the retired status is still there. Nothing else changes for it. It keeps its version vector entry for the retired id. The retired id's segments stay in the bucket as history, and its prefix is listed only while a device has not yet caught up to its head.
 

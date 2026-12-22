@@ -97,7 +97,7 @@ Once it detects a loss, the engine checks whether it still holds every missing o
 **If it holds them all**, it repairs the remote:
 
 1. It uploads them again as uploads of history. First it uploads the blobs that they refer to, that it holds and that the remote lacks.
-2. It adds its directory entry if it is missing. Then it writes its status with the head at `uploaded_seq`, or at the head its status shows if that is higher. If the status is missing, [whether to recreate it](devices-and-the-directory.md#who-writes-a-status) can depend on a retirement the device never saw. [OPEN: unseen-retirement] When recreating it, whether to include confirmed operations above `uploaded_seq` in that first write matters if [a retirement follows immediately](../storage-sync-verification.md#recreating-a-missing-status). [OPEN: recreated-head]
+2. It adds its directory entry if it is missing. Then it writes its status with the head at `uploaded_seq`, or at the head its status shows if that is higher. If the status is missing, the device [recreates it](devices-and-the-directory.md#who-writes-a-status), even though it may have missed a retirement. When recreating it, whether to include confirmed operations above `uploaded_seq` in that first write matters if [a retirement follows immediately](../storage-sync-verification.md#recreating-a-missing-status). [OPEN: recreated-head]
 3. It adds a `remote repaired` notice: "the remote had lost 312 of this device's changes (seqs 1,201 to 1,512); they were uploaded again from this device".
 
 A complete full log holds every own operation, so a device with one can always repair its own prefix.

@@ -7,13 +7,14 @@ Remote changes have no push channel, so engines look for them. Discovery reads t
 There is no manifest of segments and no stored listing position. A discovery:
 
 1. Reads the directory with a conditional `GET`. If it is missing or junk, or the engine has another reason to complete it, see Devices and the directory: The directory.
-2. Reads the status of every device it lists with a conditional `GET`, its own and those of retired devices included. For each status that changed, it records the fields, ETag and `LastModified` in the `device` table. A restore can raise a retired device's head, and a copied-back backup can undo a retirement, so retired devices are read too.
+2. Reads the status of every device it lists with a conditional `GET`, its own included. Retired devices can be read less often (see Retired devices below). For each status that changed, it records the fields, ETag and `LastModified` in the `device` table.
 3. For every other device whose head is above its version vector entry `v`, lists `ops/v1/<device>/`, starting after `ops/v1/<device>/<v>.`, with `v` padded to 20 digits. `.` sorts after `-` and before every digit, and that name never exists. So the listing holds exactly the segments whose last seq is above `v`, whether or not a provider's start position is inclusive.
 4. Fetches, checks and applies the listed segments whose seq end is at or below the head, in order of name. A segment that ends above the head is not fetched (but see After compaction). Applying is under Writing and applying changes.
 5. Compares the ETag of its own status with that of its own last write or read, before steps 3 and 4. If it differs, the engine reads that status. If it is retired, see Retiring, pausing and rejoining: A retired device. Otherwise the engine handles it as it handles a refused status write (see When a status write is refused). If its own status is absent, the proposed response is the same as after confirming it missing on a write (see Object storage). [OPEN: missing-own-status]
 
 Details:
 
+- **Retired devices.** Once an engine has applied every operation through a retired device's head, it reads that status again only about once a day. Until then it reads it at every discovery, as for a live device. A restore or union can raise a retired head, and a copied-back backup can undo a retirement, and a device that never saw its retirement may go on as live, so other devices may notice these changes up to a day late. Only discovery skips these reads. A compaction pass, building or pruning snapshots, trimming and blob collection first read every status that they depend on. A device that joins or rebuilds from the remote, and a restore, read every status. How often a caught-up retired status is read is policy.
 - **Own segments.** Outside a rebuild, discovery never applies segments of the device's own id: its own operations come from its own database. Nor does it list the device's own prefix. It finds a copy that has announced something through its own status (step 5), which it handles before it applies anything, so that a copy takes its new identity first.
 - **Prefixes without a status.** A prefix under `ops/v1/` that has no status is never listed, since its operations are not announced.
 - **Overlaps and repeats.** Segments may overlap. Operations at or below the version vector are skipped. A segment whose operations are all in `deferred` already is not fetched again.
@@ -42,7 +43,7 @@ The gap is not filled, and the head is not moved back. If new operations took th
 
 Before the first discovery, the engine finds the graph's key, clears any `first_sync_pending` gate [AGENT CHOICE: first-sync-pending], and completes the own-remote check. While it lacks the key, it reads its Keychain again when a discovery falls due before testing whether it holds the key (see Encryption: Finding the key). [AGENT CHOICE: keychain-recheck] An engine that lacks the graph's key does not discover. Neither does one whose device is paused or retired. These occasions and intervals are policy.
 
-Requests on R2 stay within the free tier. With three always-on Macs and a phone, the worst case is about 84,000 class A and 1.1 million class B requests a month, against 1 million and 10 million free. Listings no longer grow with the number of device ids. Status reads (class B) do, retired ids included.
+Requests on R2 stay within the free tier. With three always-on Macs and a phone, the worst case is about 84,000 class A and 1.1 million class B requests a month, against 1 million and 10 million free. Listings no longer grow with the number of device ids. Status reads (class B) do, but a retired device that a reader has caught up with adds only about one a day.
 
 ### The occasional format check
 

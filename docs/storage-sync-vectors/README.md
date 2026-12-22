@@ -29,7 +29,7 @@ Shared test vectors for [`docs/storage-sync.md`](../storage-sync.md). Both imple
 - `refused`: objects that a reader must refuse under `objectName`. The bytes are the `pieces` joined, each either `hex` or a range of the sealed envelope that `from` names. `step` is the step of "Opening an envelope" that refuses it. An object with the outcome `invalid-segment` passes those steps, and the segment's own checks refuse it.
 - `keyCodes`: a key's code, other spellings that a reader accepts, and codes that it refuses.
 
-The directory has no vectors yet, because its plaintext is [not decided](../storage-sync-next/open-questions.md#directory-contents). Those for snapshot manifests and parts cover the envelope and the content tag, with contents that are not real ones.
+The vectors for snapshot manifests and parts cover the envelope and the content tag, with contents that are not real ones.
 
 ## Structured form
 

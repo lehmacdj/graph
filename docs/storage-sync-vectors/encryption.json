@@ -292,6 +292,32 @@
    "envelope": "67736f0105de5c6a63d5014258fb3bc9de1a3e937b090e201c1def0e34306e7beb715ab2bba844b932db995281d5a7689522ee7c2257058639bf5ebe6bbb4c2223e86cf47faaf73438aa40ad08fbc158c3d5ba50a34fd125ffda7b9577fcb94cd9459e844ed344725fb90f7a16f5b211af388e2ca6a14fc9c9e90f5ce3a5e912878e6355cb5c8012cc2b653c5b48b4e2f9e59c02cb10b234e4c1fdd578824618e13ec67ffdb43204336c8a28ee960b7e47a417da53f1d8b77ad0c1c82c"
   },
   {
+   "name": "directory-one-device",
+   "note": "The directory as its creator writes it.",
+   "kind": 6,
+   "salt": "6828f88ea6eab3e7b79ce4183bfde21200288f29761866e80685346e25dde156",
+   "content": {
+    "hex": "8301506772617068206964206578616d706c65815000112233445566778899aabbccddeeff"
+   },
+   "objectName": "devices/v1/directory",
+   "length": 117,
+   "sha256": "4875cc324ec42809924da895e06983102fc050fe5dacebe1328eec11cb8fe212",
+   "envelope": "67736f0106de5c6a63d5014258fb3bc9de1a3e937b6828f88ea6eab3e7b79ce4183bfde21200288f29761866e80685346e25dde156310da6ca69830cb9ab34bbafc43ea9fca49d5c4220d37f184f37bbb4164d2223abdfe3a2486a883836ae1afd93ab43634ad03a6add8e6f5c31a52c4d504ac26f"
+  },
+  {
+   "name": "directory-later-element",
+   "note": "Two devices and an element that version 1 doesn't know. A reader ignores it, and a rewrite keeps it.",
+   "kind": 6,
+   "salt": "8ca36f7651175133b7c7e439878a605c190cda8eb35b3c585144e27ce830c733",
+   "content": {
+    "hex": "8401506772617068206964206578616d706c65825000112233445566778899aabbccddeeff50f0e1d2c3b4a5968778695a4b3c2d1e0fa1656c6174657201"
+   },
+   "objectName": "devices/v1/directory",
+   "length": 141,
+   "sha256": "cf812ad092cc108cf0ed69a94da1ec56c28585e74521232e2351808fb33b91a1",
+   "envelope": "67736f0106de5c6a63d5014258fb3bc9de1a3e937b8ca36f7651175133b7c7e439878a605c190cda8eb35b3c585144e27ce830c733753c672e08aa4edd84f3d0ba7bcb5d3298d0f095133bc93c25cbb4345901280275e13660f03cee8252d5a7b0ca3cc7d702f102b0f56c9766180c121c56c0a07c4aaa4077cca61258541d0103c1930e7cceb1fb58fc82fb49"
+  },
+  {
    "name": "manifest-kind",
    "note": "Kind 7. The content is not a real manifest.",
    "kind": 7,
@@ -751,6 +777,18 @@
    "pieces": [
     {
      "hex": "67736f0105de5c6a63d5014258fb3bc9de1a3e937ba18374b16cbe4edf025f0a3b154ba4adb920f8126daf068537fdce394ed1b2ca55adf030cbbd5ea9e22e549df391888daf83296dc53f9942ce6c9051f6c9c18ed77a6cbb63ad9ddfbbf887716ab1407bdc92b65bbbafbab2ea1d36c4959e7043ec73273a835402b7f6c2c4e2e171dfe6ad94c61682b0a631c539c6d47bbe4fd253fb48b9f3113105d935e2bc05a09efdb0cf14ef51354bf322ff252eab605b7c"
+    }
+   ]
+  },
+  {
+   "name": "directory-of-another-graph",
+   "note": "Sealed with this graph's keys, but the plaintext names another graph id.",
+   "outcome": "junk",
+   "step": 6,
+   "objectName": "devices/v1/directory",
+   "pieces": [
+    {
+     "hex": "67736f0106de5c6a63d5014258fb3bc9de1a3e937ba64c78a4d2f88d9ca847853f3547c413e1fb4623f99a09eb4a3fda7c7af2f30a93e17d80e8241a2afb86eda8d7df1171b25441ca87c6d3ad9ecb32f14e92eb8a484146ec03af56f36930ec64842ce9195eeac31f4c1c8298e480b66cb1cbd3bd"
     }
    ]
   },

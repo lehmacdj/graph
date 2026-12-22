@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives import hashes, hmac
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-SEGMENT, BLOB, STATUS, MANIFEST, PART = 1, 2, 5, 7, 8
+SEGMENT, BLOB, STATUS, DIRECTORY, MANIFEST, PART = 1, 2, 5, 6, 7, 8
 VERSION_VECTOR = 9  # a domain byte, not an object kind
 CHUNK = 65_536
 SEALED_CHUNK = CHUNK + 16
@@ -159,6 +159,10 @@ def status(device, head, vector, retired=None):
     return cbor([1, GRAPH.id, device, head, vector, "Test device", "vectors 1", retired])
 
 
+def directory(devices, *later, graph=GRAPH):
+    return cbor([1, graph.id, sorted(devices), *later])
+
+
 def pattern(length):
     return bytes(i % 251 for i in range(length))
 
@@ -167,6 +171,10 @@ SEGMENT_ONE = segment(DEV_A, 1, [add_node(DEV_A, 1)])
 SEGMENT_TWO = segment(DEV_B, 7, [add_node(DEV_B, 7), add_edge(DEV_B, 8)])
 STATUS_A = status(DEV_A, 2, [[DEV_A, 2], [DEV_B, 8]])
 STATUS_RETIRED = status(DEV_B, 8, [[DEV_B, 8]], [1760000005000, DEV_A])
+
+DIRECTORY_NAME = "devices/v1/directory"
+DIRECTORY_ONE = directory([DEV_A])
+DIRECTORY_LATER = directory([DEV_B, DEV_A], {"later": 1})
 
 # The largest content whose framed plaintext is exactly one chunk.
 FULL_CHUNK = pattern(CHUNK - 8)
@@ -195,6 +203,11 @@ ENVELOPES = [
      STATUS, None, STATUS_A, status_name(DEV_A)),
     ("status-retired", "The status of a retired device.",
      STATUS, None, STATUS_RETIRED, status_name(DEV_B)),
+    ("directory-one-device", "The directory as its creator writes it.",
+     DIRECTORY, None, DIRECTORY_ONE, DIRECTORY_NAME),
+    ("directory-later-element", "Two devices and an element that version 1 "
+     "doesn't know. A reader ignores it, and a rewrite keeps it.",
+     DIRECTORY, None, DIRECTORY_LATER, DIRECTORY_NAME),
     ("manifest-kind", "Kind 7. The content is not a real manifest.",
      MANIFEST, None, b"manifest", None),
     ("part-kind", "Kind 8. The content is not a real part.",
@@ -328,6 +341,10 @@ def refused():
              6, segment_name(SEGMENT_TWO, DEV_A, 1, 1), whole(one)),
         case("status-of-another-device", "A valid status under another device's name.",
              6, status_name(DEV_B), whole(SEALED["status"])),
+        case("directory-of-another-graph", "Sealed with this graph's keys, but the "
+             "plaintext names another graph id.", 6, DIRECTORY_NAME,
+             whole(seal(GRAPH, DIRECTORY, salt("other directory"),
+                        directory([DEV_A], graph=OTHER_GRAPH)))),
         case("segment-of-another-device", "The tag is right, so the envelope opens. "
              "The segment's own checks refuse it.", None,
              f"ops/v1/{DEV_B.hex()}/{1:020}-{1:020}-{one_tag}.seg", whole(one),

@@ -52,14 +52,27 @@ A status is written only in the ways below, and always with a conditional write 
 
 A writer that finds a retired status leaves it alone, except that a restore or a union may raise its head. Any such update preserves the retirement **(permanent)**. Once a device has read its own status as retired, it never writes a live status under that id again.
 
-If the status disappears before the device sees its retirement, even a complete set of segments [cannot distinguish that history from losing a live status](../storage-sync-verification.md#recreating-a-missing-status). Whether the device may then recreate a live status is open. [OPEN: unseen-retirement]
+**A retirement that the device never saw.** If its status disappears first, even a complete set of segments [cannot distinguish that history from losing a live status](../storage-sync-verification.md#recreating-a-missing-status). The device may then write a live status again, with `If-None-Match: *`. What it checks before that is a separate question. [OPEN: missing-own-status] A device that saw the retirement shows the notice above, and the user can retire the device again. Retiring doesn't take away a device's access. A device given away with its key and credential could go on downloading and uploading edits, so erase it or [revoke its bucket credential](encryption.md#a-lost-or-stolen-device) first.
 
 ## The directory
 
-The **directory** is an envelope of kind 6 at `devices/v1/directory` **(permanent)**. It lists device ids, and discovery reads it to find devices without listing. Its plaintext format is not specified. [OPEN: directory-contents] Whether it must retain [evidence of its initial create](../storage-sync-verification.md#who-created-the-directory) after later writes is also open. [OPEN: first-sync-proof] Like a status, it should name the graph id, so that a reader can check it. [OPEN: directory-contents] It is also not specified whether the directory marks an id as retired, or what exactly a retirement changes in it. [OPEN: directory-retirements]
+The **directory** is an envelope of kind 6 at `devices/v1/directory` **(permanent)**. It lists device ids, and discovery reads it to find devices without listing. Its plaintext is a deterministically encoded CBOR array **(permanent)**:
 
-- It must list every device that writes. It also lists every device id that ever announced operations, retired or not. [OPEN: directory-id-removal] A new device finds the history of retired devices only through it, and compaction finds the devices to compact in it.
-- A device writes its id into the directory when it joins, before its first status. Readers rely only on heads, so segments without a status are simply not read yet. A new device writes its status before its first segment, as policy (see Discovery and upload), while restores and unions upload operations first and write the status for them afterwards. A retirement writes the directory too. [OPEN: directory-retirements]
+```
+[ 1 (format version), graph id (bytes16), [ device id (bytes16) ... ] ]
+```
+
+The device ids are ascending by their bytes, without duplicates.
+
+- **Later elements.** A reader ignores the elements after those it knows, and every program that rewrites the directory keeps them **(permanent)**. A rebuilt directory loses them, so a later version may put there only what is safe to lose. A changed meaning goes to `devices/v2/`.
+- **An unknown version.** If the first element is a uint other than `1`, the engine reports that an upgrade is needed, never writes the object, and goes on with the devices it already knows. A device that hasn't added its own id to the directory before then writes no status and uploads nothing until it is upgraded, and joining, rejoining and restoring refuse with the same report.
+- **Junk.** A directory that fails any other check, including one that names another graph id, is junk.
+- **Retirements** are not recorded in it. Only the status says that a device is retired.
+
+Who writes it, and when:
+
+- It must list every device that writes. It also lists every device id that ever announced operations, retired or not, and no program removes one. A new device finds the history of retired devices only through it, and compaction finds the devices to compact in it.
+- A device writes its id into the directory when it joins, before its first status. Readers rely only on heads, so segments without a status are simply not read yet. A new device writes its status before its first segment, as policy (see Discovery and upload), while restores and unions upload operations first and write the status for them afterwards.
 - An engine that has reason to distrust or complete the directory lists `devices/v1/` and adds every id it finds that is missing. A joining device, a rebuild from the remote, a restore and the occasional format check always do this. So does an engine that finds the directory missing or junk, except while `sync_state.first_sync_pending` is set (then it runs the first-sync gate instead, see Encryption). [AGENT CHOICE: first-sync-pending] The listing costs one request per 1,000 ids. The directory's own name in the listing is not a device id.
 - An engine also adds any id that its own `device` table knows and the directory lacks. It adds its own id, if it is missing, before its next status write. Copying back a backup that is older than a join is the usual cause.
 - A device without the graph's key writes neither the directory nor a status. While `first_sync_pending` is set, an engine runs only the first-sync gate and never repairs an existing directory or writes a status (see Encryption). [AGENT CHOICE: first-sync-pending]
@@ -114,4 +127,4 @@ A device's name is element 5 of its status. It is not stored in operations, so a
 - `ge` labels its own device with its name followed by `(this device)`. If the own device has no row, it may call it "this device".
 - A data version is labelled with its device's label and the time it was written (see Data conflicts in use).
 
-**The `device` table.** The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery. Clients read names, heads, version vectors and retirements there. They write only the column that asks for a retirement. `ge` never works out other devices' names itself. (The schema is under Local database, and the device list under Commands and configuration.)
+**The `device` table.** The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery from the statuses it reads. Clients read names, heads, version vectors and retirements there. They write only the column that asks for a retirement. `ge` never works out other devices' names itself. (The schema is under Local database, and the device list under Commands and configuration.)
