@@ -39,6 +39,7 @@ With `synchronous = NORMAL`, a committed transaction can roll back after a power
 - The engine records each cut (`cut_seq`) in a transaction committed with `synchronous = FULL` and `fullfsync = 1`. On Apple platforms, plain `fsync` doesn't reach stable storage. This commit makes itself and every earlier commit durable before any operation of the cut is uploaded.
 - The same barrier comes before any other upload of own operations, uploads of history included.
 - `uploaded_seq` means **announced**. It is recorded only after the status write that announces the cut (see Discovery and upload). On a device that doesn't keep the full log, the same transaction deletes the announced operations from `op`. A device that keeps the full log deletes nothing.
+- **Flush before relying on it.** A program flushes a commit in the same way before it does anything outside the database that relies on it. This covers a merge's local step before the configuration entry changes, a new identity before its directory entry and status are written, and the record of an id to retire before that id is retired. In the other direction, it flushes a changed configuration file before it commits anything that relies on it, such as deleting `merge_remote`. [AGENT CHOICE: flush-before-relying]
 - An export makes every operation it writes durable before it writes the first file. [OPEN: durable-before-handing-on]
 - A file copy of a graph directory has no such barrier (see Copies and device identity: Copies of a local graph).
 

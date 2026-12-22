@@ -370,3 +370,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The check in the code catches mistakes, so being lenient about spacing is safe.
 - **To change it later:** Accepting more spellings is always possible. Accepting fewer could refuse one that used to work. Version 1 has no way to enter a code.
 - **Details:** [Keys on devices](encryption.md#keys-on-devices)
+
+## flush-before-relying
+
+- **Chosen:** A program flushes a commit to stable storage before it does anything outside the database that relies on it, and flushes a configuration file before it commits anything that relies on that file. This does not cover whether every edit is flushed, which is the open question `flush-every-edit`.
+- **Instead of:** Flushing only before uploads. A power failure right after a merge's local step could then bring back the source's database, while the configuration already names the target's remote. `merge_remote`, which would repair that, would be gone too.
+- **Why:** One rule covers every such step. They are rare, so a few milliseconds each don't matter. The gap was found by reading the text, and no model covers it.
+- **To change it later:** Change when the programs flush. Nothing stored changes.
+- **Details:** [Durability](local-database.md#durability), [`merge-configuration-crash`](#merge-configuration-crash)
