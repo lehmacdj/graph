@@ -1,5 +1,3 @@
-{-# LANGUAGE InterruptibleFFI #-}
-
 -- | What the CLI does for a synced graph (docs/storage-sync.md), as a client
 -- of the sync engine, which runs in another process: switching a graph to
 -- synced (for the tests: the sync service does it for users), telling whether the engine runs and what it reported, and asking
@@ -29,19 +27,12 @@ import DAL.SQLite.Blobs
 import DAL.SQLite.ChangeNotification
 import DAL.SQLite.Database
 import DAL.SQLite.Store (reAddEverything)
-import Data.Bits ((.|.))
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Error.UserError
-import Foreign.C.Error
-  ( eWOULDBLOCK,
-    getErrno,
-    throwErrno,
-    throwErrnoIfMinus1Retry_,
-  )
-import Foreign.C.Types (CInt (..))
 import GHC.Clock (getMonotonicTimeNSec)
 import Models.NID
 import MyPrelude
+import System.Flock
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadOnly),
@@ -49,7 +40,6 @@ import System.Posix.IO
     defaultFileFlags,
     openFd,
   )
-import System.Posix.Types (Fd (..))
 
 -- | What switching a graph to synced re-added, in its first operations
 data Enabled = Enabled {nodes :: Int, edges :: Int, withData :: Int}
@@ -93,14 +83,9 @@ engineIsRunning dir =
         | isDoesNotExistError e -> pure False
         | otherwise -> lockFailed e
       Right fd -> flip finally (closeFd fd) do
-        taken <- c_flock fd (lockShared .|. lockNonBlocking)
-        if taken == 0
-          then c_flock fd lockUnlock $> False
-          else do
-            errno <- getErrno
-            if errno == eWOULDBLOCK
-              then pure True
-              else throwErrno "flock" `catch` lockFailed
+        tryLock Shared fd `catch` lockFailed >>= \case
+          True -> unlock fd $> False
+          False -> pure True
   where
     lockFailed :: IOException -> IO a
     lockFailed e =
@@ -110,8 +95,6 @@ engineIsRunning dir =
           <> " can't be locked (sync-lock-failed: "
           <> tshow e
           <> ")"
-
-foreign import capi unsafe "sys/file.h flock" c_flock :: Fd -> CInt -> IO CInt
 
 -- | Return once no sync engine runs for the graph in this directory: once
 -- this can share the lock on its @sync.lock@, which the kernel lets go when
@@ -127,19 +110,8 @@ waitForEngineToStop dir =
         | isDoesNotExistError e -> pure ()
         | otherwise -> throwIO e
       Right fd -> flip finally (closeFd fd) do
-        throwErrnoIfMinus1Retry_ "flock" (c_flockWaiting fd lockShared)
-        void (c_flock fd lockUnlock)
-
--- | 'c_flock' for a lock that may have to be waited for: a thread that is
--- killed while it waits gets out of it (EINTR)
-foreign import capi interruptible "sys/file.h flock"
-  c_flockWaiting :: Fd -> CInt -> IO CInt
-
-foreign import capi "sys/file.h value LOCK_SH" lockShared :: CInt
-
-foreign import capi "sys/file.h value LOCK_NB" lockNonBlocking :: CInt
-
-foreign import capi "sys/file.h value LOCK_UN" lockUnlock :: CInt
+        waitForLock Shared fd
+        unlock fd
 
 -- | What the user of a synced graph should know when they start using it:
 -- that the sync engine is not running, so that their changes are not

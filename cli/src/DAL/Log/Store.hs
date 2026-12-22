@@ -1,0 +1,350 @@
+-- | A graph of the design to build, read and changed in a transaction
+-- ("DAL.Log.Database"), with the semantics of
+-- docs/storage-sync-next/merge-semantics.md.
+--
+-- An add that the user asks for ('insertEdge', 'addNode') always adds, with a
+-- fresh tag, so that it survives a concurrent removal. The other edits write
+-- nothing when they would change nothing.
+module DAL.Log.Store
+  ( -- * Reading
+    Place (..),
+    NodeData (..),
+    DataVersion (..),
+    NodeTimes (..),
+    nodeExists,
+    allNodes,
+    allEdges,
+    edgesOf,
+    dataVersions,
+    nodeData,
+    nodeTimes,
+
+    -- * Changing
+    insertEdge,
+    ensureEdge,
+    removeEdge,
+    addNode,
+    ensureNode,
+    deleteNode,
+    setData,
+    setDataReplacing,
+  )
+where
+
+import DAL.Log.Database
+import DAL.Log.Operation
+import DAL.SQLite.CBOR (CBOR (CText))
+import DAL.SQLite.Database
+  ( Connection,
+    Hlc (..),
+    SQLData (..),
+    Tag (..),
+    execute,
+    invalidDatabase,
+    query,
+    tagFromValues,
+    tagValues,
+  )
+import DAL.SQLite.Operation (nid)
+import Models.Edge
+import Models.NID
+import MyPrelude
+
+-- | The place of a node in an edge
+data Place = AsSource | AsLabel | AsSink
+  deriving stock (Eq, Show, Generic, Enum, Bounded)
+
+-- | A current version of a node's data: one set-data that nothing replaced
+data DataVersion = DataVersion
+  { tag :: Tag,
+    content :: Content,
+    hlc :: Hlc
+  }
+  deriving stock (Eq, Show, Generic)
+
+-- | What the current versions of a node's data amount to
+data NodeData
+  = NoData
+  | -- | every current version has this content
+    HasData Content
+  | -- | the versions have different contents, and the user has to choose
+    Conflict [DataVersion]
+  deriving stock (Eq, Show, Generic)
+
+-- | When a node was created and last changed, as far as the changes say
+data NodeTimes = NodeTimes {created :: Maybe Hlc, modified :: Maybe Hlc}
+  deriving stock (Eq, Show, Generic)
+
+-- * Rows
+
+nidValue :: NID -> SQLData
+nidValue = SQLText . nidRepresentation
+
+toNID :: SQLData -> IO NID
+toNID = \case
+  SQLText t | Right n <- nid (CText t) -> pure n
+  other -> unexpected [other]
+
+toEdge :: [SQLData] -> IO (Edge NID)
+toEdge = \case
+  [s, l, o] -> Edge <$> toNID s <*> toNID l <*> toNID o
+  other -> unexpected other
+
+edgeRow :: Edge NID -> [SQLData]
+edgeRow e = map nidValue [e.source, e.transition, e.sink]
+
+unexpected :: [SQLData] -> IO a
+unexpected row = throwIO . invalidDatabase $ "it has an invalid row " <> tshow row
+
+-- * Reading
+
+nodeExists :: Connection -> NID -> IO Bool
+nodeExists conn n
+  | n == nilNID = pure True
+  | otherwise =
+      (== [[SQLInteger 1]])
+        <$> query
+          conn
+          "SELECT EXISTS (SELECT 1 FROM node WHERE n = ?1)\
+          \ OR EXISTS (SELECT 1 FROM edge WHERE s = ?1)\
+          \ OR EXISTS (SELECT 1 FROM edge WHERE o = ?1)\
+          \ OR EXISTS (SELECT 1 FROM edge WHERE l = ?1)\
+          \ OR EXISTS (SELECT 1 FROM data WHERE n = ?1 AND hash IS NOT NULL)"
+          [nidValue n]
+
+allNodes :: Connection -> IO (Set NID)
+allNodes conn =
+  query
+    conn
+    "SELECT n FROM node UNION SELECT s FROM edge UNION SELECT o FROM edge\
+    \ UNION SELECT l FROM edge UNION SELECT n FROM data WHERE hash IS NOT NULL"
+    []
+    >>= fmap (insertSet nilNID . setFromList) . traverse toNID . concat
+
+allEdges :: Connection -> IO (Set (Edge NID))
+allEdges conn =
+  query conn "SELECT DISTINCT s, l, o FROM edge" []
+    >>= fmap setFromList . traverse toEdge
+
+-- | The edges in which the node has this place
+edgesOf :: Connection -> Place -> NID -> IO [Edge NID]
+edgesOf conn place n =
+  query conn ("SELECT DISTINCT s, l, o FROM edge WHERE " <> column <> " = ?") [nidValue n]
+    >>= traverse toEdge
+  where
+    column = case place of
+      AsSource -> "s"
+      AsLabel -> "l"
+      AsSink -> "o"
+
+edgeTags :: Connection -> Edge NID -> IO [Tag]
+edgeTags conn e =
+  query conn "SELECT device, seq, idx FROM edge WHERE s = ? AND l = ? AND o = ?" (edgeRow e)
+    >>= traverse tagFromValues
+
+dataVersions :: Connection -> NID -> IO [DataVersion]
+dataVersions conn n =
+  query
+    conn
+    "SELECT hash, size, inline, hlc_wall, hlc_counter, device, seq, idx\
+    \ FROM data WHERE n = ? ORDER BY device, seq, idx"
+    [nidValue n]
+    >>= traverse \case
+      digest : size : inline : SQLInteger wall : SQLInteger counter : tagRow -> do
+        tag <- tagFromValues tagRow
+        content <- case (digest, size, inline) of
+          (SQLNull, _, _) -> pure Deleted
+          (SQLBlob d, SQLInteger s, SQLNull) -> pure (Content d s Nothing)
+          (SQLBlob d, SQLInteger s, SQLBlob bytes) -> pure (Content d s (Just bytes))
+          _ -> unexpected [digest, size, inline]
+        pure DataVersion {hlc = Hlc wall counter, ..}
+      other -> unexpected other
+
+nodeData :: Connection -> NID -> IO NodeData
+nodeData conn n = valueOf <$> dataVersions conn n
+
+-- | Versions with the same content are one value, and only one of them may
+-- carry it
+valueOf :: [DataVersion] -> NodeData
+valueOf versions
+  | length (asSet (setFromList (map (contentDigest . (.content)) versions))) > 1 =
+      Conflict versions
+  | otherwise = case sortOn (not . isInline) (map (.content) versions) of
+      content@Content {} : _ -> HasData content
+      _ -> NoData
+  where
+    isInline = \case
+      Content _ _ (Just _) -> True
+      _ -> False
+
+contentDigest :: Content -> Maybe ByteString
+contentDigest = \case
+  Deleted -> Nothing
+  Content digest _ _ -> Just digest
+
+-- | The node's times, if a change touched it
+nodeTimes :: Connection -> NID -> IO (Maybe NodeTimes)
+nodeTimes conn n =
+  query
+    conn
+    "SELECT created_wall, created_counter, modified_wall, modified_counter\
+    \ FROM node_time WHERE n = ?"
+    [nidValue n]
+    >>= \case
+      [] -> pure Nothing
+      [[a, b, c, d]] -> Just <$> (NodeTimes <$> time a b <*> time c d)
+      other -> unexpected (concat other)
+  where
+    time (SQLInteger wall) (SQLInteger counter) = pure (Just (Hlc wall counter))
+    time SQLNull SQLNull = pure Nothing
+    time a b = unexpected [a, b]
+
+-- * Changing
+
+-- | Add an action to the change and apply it to the tables, as every device
+-- applies it
+act :: Change -> Action -> IO ()
+act c whole = for_ (divideAction whole) \action -> do
+  tag <- record c action
+  let insert table columns values =
+        unlessM (isKilled tag) $
+          execute
+            conn
+            ( "INSERT INTO "
+                <> table
+                <> " (device, seq, idx, "
+                <> columns
+                <> ") VALUES ("
+                <> intercalate ", " ("?" <$ (tagValues tag <> values))
+                <> ")"
+            )
+            (tagValues tag <> values)
+  case action of
+    AddEdge e -> do
+      insert "edge" "s, l, o" (edgeRow e)
+      touchEnds e
+    RemoveEdge e removed -> do
+      traverse_ kill removed
+      touchEnds e
+    AddNode n given -> do
+      insert "node" "n" [nidValue n]
+      let created = min c.hlc <$> given
+      touch n (created <|> time) (time <|> created)
+    RemoveNode n removed -> do
+      traverse_ kill removed
+      touch n Nothing time
+    SetData n content replaces -> do
+      traverse_ kill replaces
+      insert "data" "n, hash, size, inline, hlc_wall, hlc_counter" $
+        [nidValue n]
+          <> case content of
+            Deleted -> [SQLNull, SQLNull, SQLNull]
+            Content digest size inline ->
+              [SQLBlob digest, SQLInteger size, maybe SQLNull SQLBlob inline]
+          <> [SQLInteger wall, SQLInteger counter]
+      touch n Nothing time
+  where
+    conn = connection c
+    Hlc wall counter = c.hlc
+    -- the time of a change that isn't an import counts for its nodes
+    time = justIfTrue (not c.isImport) c.hlc
+    -- not the label
+    touchEnds e = for_ [e.source, e.sink] \n -> touch n Nothing time
+    isKilled tag =
+      not . null
+        <$> query
+          conn
+          "SELECT 1 FROM tombstone WHERE device = ? AND seq = ? AND idx = ?"
+          (tagValues tag)
+    -- wherever the tag is
+    kill tag = do
+      for_ ["edge", "node", "data"] \table ->
+        execute
+          conn
+          ("DELETE FROM " <> table <> " WHERE device = ? AND seq = ? AND idx = ?")
+          (tagValues tag)
+      execute
+        conn
+        "INSERT OR IGNORE INTO tombstone (device, seq, idx) VALUES (?, ?, ?)"
+        (tagValues tag)
+    -- move the creation time back and the modification time on, as far as
+    -- these say; the node gets a row also when they say nothing
+    touch n created modified = do
+      old <- nodeTimes conn n
+      let earlier = maybe id (\t -> Just . maybe t (min t)) created
+          later = maybe id (\t -> Just . maybe t (max t)) modified
+          new =
+            NodeTimes
+              { created = earlier (old >>= (.created)),
+                modified = later (old >>= (.modified))
+              }
+      when (old /= Just new) $
+        execute conn "INSERT OR REPLACE INTO node_time VALUES (?, ?, ?, ?, ?)" $
+          nidValue n : concatMap timeValues [new.created, new.modified]
+    timeValues = \case
+      Nothing -> [SQLNull, SQLNull]
+      Just (Hlc w k) -> [SQLInteger w, SQLInteger k]
+
+-- | Add the edge, also if it is there. A source or sink that isn't there is
+-- added too, so that it stays when the edge is removed.
+insertEdge :: Change -> Edge NID -> IO ()
+insertEdge c e = do
+  ensureNode c e.source
+  ensureNode c e.sink
+  act c (AddEdge e)
+
+-- | Make sure that the edge is there
+ensureEdge :: Change -> Edge NID -> IO ()
+ensureEdge c e = whenM (null <$> edgeTags (connection c) e) (insertEdge c e)
+
+removeEdge :: Change -> Edge NID -> IO ()
+removeEdge c e = do
+  tags <- edgeTags (connection c) e
+  unless (null tags) $ act c (RemoveEdge e tags)
+
+-- | Add the node, also if it is there, with its creation time if it is older
+-- than this change
+addNode :: Change -> NID -> Maybe Hlc -> IO ()
+addNode c n created = act c (AddNode n created)
+
+-- | Make sure that the node is there
+ensureNode :: Change -> NID -> IO ()
+ensureNode c n = unlessM (nodeExists (connection c) n) (addNode c n Nothing)
+
+-- | Remove the node, if it is there, with every edge that it is part of, also
+-- as the label. Its data is always deleted, also when it has none, so that a
+-- concurrent edit of it becomes a conflict.
+deleteNode :: Change -> NID -> IO ()
+deleteNode c n = whenM (nodeExists conn n) do
+  for_ [minBound .. maxBound] \place ->
+    edgesOf conn place n >>= traverse_ (removeEdge c)
+  tags <-
+    query conn "SELECT device, seq, idx FROM node WHERE n = ?" [nidValue n]
+      >>= traverse tagFromValues
+  unless (null tags) $ act c (RemoveNode n tags)
+  versions <- dataVersions conn n
+  act c (SetData n Deleted (map (.tag) versions))
+  where
+    conn = connection c
+
+-- | Set or delete the node's data, replacing every current version. A blob
+-- must be stored already. Writes nothing if the node has this content and
+-- isn't in conflict.
+setData :: Change -> NID -> Content -> IO ()
+setData c n content = do
+  versions <- dataVersions (connection c) n
+  setDataReplacing c n (map (.tag) versions) content
+
+-- | 'setData', but replacing only these versions, which the user saw before
+-- the change began: a version that arrived since then stays, and the node is
+-- in conflict
+setDataReplacing :: Change -> NID -> [Tag] -> Content -> IO ()
+setDataReplacing c n seen content = do
+  current <- nodeData (connection c) n
+  let isSame = case current of
+        NoData -> content == Deleted
+        HasData old -> contentDigest old == contentDigest content
+        Conflict _ -> False
+  unless isSame do
+    when (content /= Deleted) $ ensureNode c n
+    act c (SetData n content seen)

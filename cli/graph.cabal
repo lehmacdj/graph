@@ -41,9 +41,13 @@ library
       DAL.Interpreters.GraphMetadataEditingSpec
       DAL.Interpreters.SQLiteGraphEditing
       DAL.Interpreters.SQLiteGraphEditingSpec
+      DAL.Log.Blobs
+      DAL.Log.Database
       DAL.Log.Items
       DAL.Log.Operation
       DAL.Log.Segment
+      DAL.Log.Store
+      DAL.Log.StoreSpec
       DAL.Log.VectorsSpec
       DAL.RawGraph
       DAL.Serialization
@@ -176,6 +180,7 @@ library
       System.ControllingTerminal
       System.Directory.Clone
       System.FileCoordination
+      System.Flock
       System.IO.Term.BinarySerialize
       System.IO.Term.Image
       System.IO.Term.Image.ITerm

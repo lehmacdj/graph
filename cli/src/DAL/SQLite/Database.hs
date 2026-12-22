@@ -30,6 +30,10 @@ module DAL.SQLite.Database
     closeSQLiteGraph,
     withSQLiteGraph,
     currentCopyMarker,
+    ownDevice,
+    advanceOwnVersion,
+    checkVersion,
+    isNewDesign,
     blobWantSchema,
 
     -- * The database's state
@@ -64,6 +68,7 @@ module DAL.SQLite.Database
     BlobsNotStored (..),
     withEngineRequest,
     checkCanWrite,
+    checkWritable,
 
     -- * Statements
     Connection,
@@ -280,6 +285,11 @@ openSQLiteGraph dry dir = do
   flip onException (Direct.close conn) . handle (throwIO . databaseFailure) $ do
     executeScript conn "PRAGMA busy_timeout = 5000"
     checkVersion conn
+    whenM (isNewDesign conn) . throwIO . OtherError $
+      "the graph at "
+        <> pack dir
+        <> " uses the new storage format, which this ge can't open yet"
+        <> " (new-storage-format)"
     configureConnection conn
     _ <- graphMode conn
     _ <- ownDevice conn
@@ -288,6 +298,13 @@ openSQLiteGraph dry dir = do
       <*> newIORef Nothing
       <*> newIORef False
       <*> newIORef mempty
+
+-- | Whether the database is one of docs/storage-sync-next
+-- ("DAL.Log.Database"), whose schema has the same version number as the
+-- prototype's
+isNewDesign :: Connection -> IO Bool
+isNewDesign conn =
+  not . null <$> query conn "SELECT 1 FROM sqlite_master WHERE name = 'op_chunk'" []
 
 -- | Refuse a database whose schema is newer than this program knows
 checkVersion :: Connection -> IO ()

@@ -11,6 +11,8 @@ module DAL.SQLite.Blobs
     blobPath,
     writeBlob,
     readBlob,
+    syncToStableStorage,
+    syncDirectory,
     spec_blobs,
   )
 where

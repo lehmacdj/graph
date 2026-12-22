@@ -11,6 +11,8 @@ module DAL.Log.Operation
 
     -- * Writing
     encodeOperation,
+    encodeAction,
+    encodeAroundActions,
     LimitError (..),
     maximumWrittenSize,
     divideAction,
@@ -113,27 +115,40 @@ maximumWrittenSize = 512 * 1024 * 1024
 -- | The deterministic encoding
 encodeOperation :: Operation -> Either LimitError LByteString
 encodeOperation op = do
-  actions <- for op.actions \action -> do
-    let encoded = encodeCBOR (actionCBOR action)
-    when (length encoded > itemCap) $ Left (ActionTooLarge (length encoded))
-    pure (Builder.byteString encoded)
-  let encoded =
-        Builder.toLazyByteString $
-          encodeHead 5 (if op.isImport then 7 else 6)
-            <> field 0 (CUInt 1)
-            <> field 1 (CBytes op.device)
-            <> field 2 (int op.seqNumber)
-            <> field 3 (int wall)
-            <> field 4 (int counter)
-            <> cbor (CUInt 5)
-            <> encodeHead 4 (fromIntegral (length actions))
-            <> mconcat actions
-            <> (if op.isImport then field 6 cborTrue else mempty)
+  actions <- traverse encodeAction op.actions
+  let (before, after) = encodeAroundActions Header {actionCount = length op.actions, ..}
+      encoded = L.fromChunks ([before] <> actions <> [after])
       size = L.length encoded
   when (size > maximumWrittenSize) $ Left (ChangeTooLarge size)
   pure encoded
   where
-    Hlc wall counter = op.hlc
+    Operation {device, seqNumber, hlc, isImport} = op
+
+-- | The encoding of an action, which must fit within the item cap
+encodeAction :: Action -> Either LimitError ByteString
+encodeAction action
+  | length encoded > itemCap = Left (ActionTooLarge (length encoded))
+  | otherwise = Right encoded
+  where
+    encoded = encodeCBOR (actionCBOR action)
+
+-- | What an encoded operation has before and after its actions
+encodeAroundActions :: Header -> (ByteString, ByteString)
+encodeAroundActions h =
+  ( build $
+      encodeHead 5 (if h.isImport then 7 else 6)
+        <> field 0 (CUInt 1)
+        <> field 1 (CBytes h.device)
+        <> field 2 (int h.seqNumber)
+        <> field 3 (int wall)
+        <> field 4 (int counter)
+        <> cbor (CUInt 5)
+        <> encodeHead 4 (fromIntegral h.actionCount),
+    build (if h.isImport then field 6 cborTrue else mempty)
+  )
+  where
+    Hlc wall counter = h.hlc
+    build = toStrict . Builder.toLazyByteString
     cbor = Builder.byteString . encodeCBOR
     field key value = cbor (CUInt key) <> cbor value
 
