@@ -36,7 +36,7 @@
 - Before asking, bring any explainer or draft that the question links to up to date with the specification, or link to the specification instead.
 - Ask one conversation at a time, in the order listed at the top of the first group of Open questions that has entries left. When a group has no list yet, write one first: put three to five related questions in each conversation, those whose answer settles others first, and check the suggested place of each New one. Look for one simpler rule that would answer several entries at once.
 - Before the owner arrives, have the next conversation ready: premises checked, a recommendation for each question, and a page under the gitignored `tmp/` that the owner can answer from and then discard. Remove a conversation from the list when its answers are recorded.
-- Ask one decision per question. Aim for 150 to 250 words each:
+- Ask one decision per question, short enough that the owner can answer it in one read:
   1. A plain title, and what changing the answer later would cost (a format version, a migration, or nothing).
   2. The question in a sentence or two that makes sense on its own. Say what a rule does instead of citing its code; a code may follow in parentheses.
   3. The recommendation and its main tradeoff.
