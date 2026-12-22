@@ -300,6 +300,15 @@ check_model HistoryScope scope-hole-prefix temporal=Completed
 check_model HistoryScope scope-hole-scan
 check_model HistoryScope scope-hole-freeze
 
+check_model RetiredMerge merge-text NoResurrection
+check_model RetiredMerge merge-head
+check_model RetiredMerge merge-head-raised NoDuplicate
+check_model RetiredMerge merge-head-lost temporal=AllVisible
+check_model RetiredMerge merge-head-stay temporal=UnionFinishes
+check_model RetiredMerge merge-finish
+check_model RetiredMerge merge-finish-stay
+check_model RetiredMerge merge-finish-unsaved NoDuplicate
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1
