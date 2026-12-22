@@ -10,8 +10,8 @@ headings given at each function.
 Every engine is a generator that yields at each request and each local
 transaction. The scheduler interleaves them, stops engines anywhere and
 starts them again from their database. A request can fail, lose its reply
-or land after the engine has given up on it. No file is ever copied, so
-nothing here may take a device for a copy.
+or land after the engine has given up on it. Unless files are copied,
+no device may take itself for a copy.
 
 An edit adds a fact or removes the facts that its writer sees. At the end
 every device, and one that joins last, must show exactly the facts that
@@ -27,14 +27,23 @@ a control, a snapshot without its uncovered tombstones.
               retires its id first, so that no late write of its own
               raises the head after the split
     raise     also, it first raises its retired head to `uploaded_seq`
+    keep      a new id splits nothing. The device publishes its pending
+              operations under the old id, as a restore does, and writes
+              new ones under the new id. Two exceptions renumber. One is
+              a device that lacks own operations that were lost, which
+              does what `raise` does. The other is a difference in the
+              bucket, from which on it renumbers
   known   a restore's head also counts operations in the bucket through
           the last head that the restorer read
 
 Faults: "retire" for retiring any device but the first, "loss" for the
 bucket losing segments and statuses that the first device knows, and
 "fall" for losing statuses whose head it doesn't know yet. After those
-the user restores from the first device. "rebuild" is for the user
-rebuilding any device. Every device restarts before the end.
+the user restores from the first device, and at the end from every device
+that keeps the full log. "rebuild" is for the user
+rebuilding any device. "copy" is for copying a database file, which the
+copy marker always catches. "power" makes the original of such a copy
+lose an edit that the copy holds. Every device restarts before the end.
 
 Choices where the text is open: the own-remote check comes before a
 rebuild, a rebuild doesn't use rows it kept of other devices, and a
@@ -44,6 +53,7 @@ Left out: blobs, clocks, invalid and unknown operations, merges of
 graphs, keys, the directory, paging, and sizes. Blocks are powers of 4.
 """
 
+import copy
 import random
 import unittest
 from collections import Counter, namedtuple
@@ -117,6 +127,10 @@ class Device:
         self.retired = self.repaired = False
         self.rejoin = self.restore = False
         self.retire_old = None
+        self.gap = False  # It lacks own operations that were lost.
+        self.copied = False  # The copy marker doesn't match.
+        self.before = None  # The state without an edit not yet durable.
+        self.owed = {}  # Old id: the last seq to publish as history.
         self.table = {}  # The last status read of every device.
         self.id = world.new_id()
 
@@ -126,6 +140,29 @@ class Device:
     def own(self, above=0):
         return sorted(s for d, s in self.op if d == self.id and s > above)
 
+    def state(self):
+        return {name: copy.copy(value) for name, value in
+                vars(self).items() if name not in ("world", "before")}
+
+    def split(self, old, seq):
+        """Moves what follows under an id it gave up to its own id."""
+        moved = {}
+        for s in sorted(s for dev, s in self.op
+                        if dev == old and seq <= s <= self.owed[old]):
+            self.last += 1
+            moved[old, s] = self.id, self.last
+        self.rename(moved)
+        self.owed[old] = self.vv[old] = seq - 1
+        self.vv[self.id] = self.last
+        self.world.seen["splits"] += 1
+
+    def rename(self, moved):
+        fix = lambda ts: frozenset(moved.get(t, t) for t in ts)
+        self.op = {moved.get(k, k): Op(o.fact, fix(o.kills))
+                   if k in moved else o for k, o in self.op.items()}
+        self.facts = {moved.get(t, t): f for t, f in self.facts.items()}
+        self.dead = set(fix(self.dead))
+
     def complete(self):
         return self.full and not self.rebuilding and all(
             (dev, s) in self.op
@@ -134,6 +171,9 @@ class Device:
     def edit(self, rng):
         if self.rebuilding:
             return
+        if self.copied:
+            self.new_identity(self.uploaded)
+        self.before = self.state()
         visible = set(self.facts.values())
         if visible and rng.random() < 0.3:
             fact = rng.choice(sorted(visible))
@@ -169,14 +209,17 @@ class Device:
     def new_identity(self, boundary, retire_old=False):
         """Taking a new identity"""
         self.world.seen["new ids"] += 1
+        self.before = None
         old, new = self.id, self.world.new_id()
+        if self.world.options["rejoin"] == "keep" and not self.gap:
+            if self.last:
+                self.owed[old] = self.last
+            boundary = max(self.last, self.vv.get(old, 0))
+            retire_old = False
+        self.copied = self.gap = False
         moved = {(old, s): (new, i + 1)
                  for i, s in enumerate(self.own(boundary))}
-        fix = lambda ts: frozenset(moved.get(t, t) for t in ts)
-        self.op = {moved.get(k, k): Op(o.fact, fix(o.kills))
-                   if k in moved else o for k, o in self.op.items()}
-        self.facts = {moved.get(t, t): f for t, f in self.facts.items()}
-        self.dead = set(fix(self.dead))
+        self.rename(moved)
         self.vv[old] = boundary
         if moved:
             self.vv[new] = len(moved)
@@ -268,13 +311,25 @@ def own_check(w, d):
     for seg in segs:
         for s, op in seg.items():
             if held.setdefault(s, op) != op:
-                raise Broken("two operations", d.id, s)
+                if "power" not in w.options["faults"]:
+                    raise Broken("two operations", d.id, s)
+                yield
+                d.new_identity(d.uploaded)
+                return True
     for s, op in held.items():
         mine = d.op.get((d.id, s))
         if s > d.uploaded and mine != op or mine and mine != op:
-            raise Broken("took itself for a copy", d.id, s)
+            if "power" not in w.options["faults"]:
+                raise Broken("took itself for a copy", d.id, s)
+            yield
+            d.new_identity(d.uploaded)
+            return True
     if status and status.head >= d.next():
-        raise Broken("took itself for a copy", d.id, status)
+        if "power" not in w.options["faults"]:
+            raise Broken("took itself for a copy", d.id, status)
+        yield
+        d.new_identity(d.uploaded)
+        return True
     need = range(1, d.uploaded + 1) if d.full else \
         [d.uploaded] if d.uploaded else []
     top = max(status.head if status else 0, d.uploaded)
@@ -284,20 +339,21 @@ def own_check(w, d):
         boundary = d.uploaded
         if w.options["rejoin"] != "uploaded" and status:
             boundary = top
-        if w.options["rejoin"] in ("head", "raise") and status:
+        if w.options["rejoin"] in ("head", "raise", "keep") and status:
             # Retiring the old id first keeps its head from rising later.
             yield
-            d.rejoin = True
+            d.rejoin = d.gap = True
             yield
             w.request(b.put_status, d.id, status.head, True,
                       status.version)
             raise Refused  # Checks again, and finds itself retired.
         yield
+        d.gap = True
         d.new_identity(boundary, retire_old=status is not None)
         return True
     if d.rejoin:
         yield
-        d.rejoin = False
+        d.rejoin = d.gap = False
     yield from send(w, d.id, d.op, lost, history=True)
     while top + 1 in held:
         top += 1
@@ -320,6 +376,7 @@ def upload(w, d):
     pending = d.own(d.uploaded)
     if not pending:
         return
+    d.before = None  # It flushes before it uploads.
     if d.seen is None:
         yield
         d.seen = w.request(w.bucket.put_status, d.id, 0, False, None)
@@ -412,6 +469,9 @@ def rebuild(w, d):
             raise Refused  # It waits for a restore.
         yield
         d.apply(d.id, s, d.op[d.id, s])
+    for dev, s in sorted(d.op):
+        if dev in d.owed and s == d.vv.get(dev, 0) + 1:
+            d.apply(dev, s, d.op[dev, s])
     yield
     for s in d.own(d.vv.get(d.id, 0)):
         d.apply(d.id, s, d.op[d.id, s])
@@ -459,6 +519,46 @@ def build(w, d):
     total = lambda s: sum(v for _, v in s.vector)
     for old in sorted(snapshots, key=total)[:-2]:
         snapshots.discard(old)
+
+
+def publish(w, d):
+    """Sends the pending operations of the ids that a device gave up,
+    under those ids, and raises their heads as a restore does."""
+    b = w.bucket
+    for old, last in sorted(d.owed.items()):
+        yield
+        status = b.status.get(old)
+        there = [item for seg in b.list(old) for item in seg.items()]
+        differ = [s for s, op in there
+                  if s <= last and d.op.get((old, s), op) != op]
+        if differ:
+            d.split(old, min(differ))
+            continue
+        held = {s for s, _ in there}
+        d.before = None
+        yield from send(w, old, d.op, sorted(
+            s for dev, s in d.op
+            if dev == old and s <= last and s not in held), True)
+        yield
+        there = [item for seg in b.list(old) for item in seg.items()]
+        if any(d.op.get((old, s), op) != op for s, op in there if s <= last):
+            continue  # Another copy uploaded meanwhile. It checks again.
+        held = {s for s, _ in there}
+        if not all(s in held for s in range(1, last + 1)):
+            continue  # A gap. It waits for a restore.
+        if not status or status.head < last:
+            known = d.table.get(old)
+            yield
+            w.request(b.put_status, old, last,
+                      bool((status or known) and
+                           (status or known).retired),
+                      status.version if status else None)
+        yield
+        del d.owed[old]
+        if not d.full:
+            for dev, s in list(d.op):
+                if dev == old:
+                    del d.op[dev, s]
 
 
 def retire(w, dev):
@@ -556,6 +656,8 @@ def restore(w, d):
 def engine(w, d):
     """Runs until it is stopped or retired."""
     yield
+    if d.copied:
+        d.new_identity(d.uploaded)
     if d.retired:
         yield from after_retirement(w, d)
         return
@@ -582,6 +684,7 @@ def engine(w, d):
                 w.seen["restores"] += 1
             checked = yield from discover(w, d)
             if checked:
+                yield from publish(w, d)
                 yield from upload(w, d)
         except (Refused, Ambiguous):
             checked = False
@@ -595,7 +698,7 @@ def after_retirement(w, d):
             yield
             status = w.bucket.status.get(d.id)
             head = status.head if status else d.table[d.id].head
-            if w.options["rejoin"] == "raise":
+            if w.options["rejoin"] in ("raise", "keep"):
                 head = max(head, d.uploaded)
             yield
             held = {s for seg in w.bucket.list(d.id) if seg.hi <= head
@@ -639,9 +742,10 @@ def shown(d):
 class Run:
     def __init__(self, seed, faults=(), **options):
         self.rng = rng = random.Random(seed)
+        options["faults"] = faults
         self.w = w = World(rng, {"rejoin": "uploaded", "known": False,
                                  "tombstones": True,
-                                 **options})
+                                 "faults": (), **options})
         self.faults = faults
         # The first keeps the full log.
         self.devices = [Device(w, i == 0 or rng.random() < 0.3)
@@ -678,6 +782,9 @@ class Run:
             self.jobs.append(retire(w, rng.choice(self.devices[1:]).id))
         elif r < 0.172:
             d.rejoin = d.retired
+        elif r < 0.1735 and "copy" in self.faults and \
+                len(self.devices) < 7:
+            self.copy(d)
         elif r < 0.177 and "loss" in self.faults:
             self.lose()
         elif r < 0.30 and self.jobs:
@@ -691,11 +798,29 @@ class Run:
         except (StopIteration, Ambiguous):
             self.jobs.remove(job)
 
+    def copy(self, d):
+        """The user copies a database, or restores a backup of it."""
+        if d.rebuilding or d.copied:
+            return
+        twin = copy.copy(d)
+        vars(twin).update(d.state())
+        if "power" in self.faults and d.before:
+            # The copy holds an edit that the original then loses.
+            self.engines.pop(d, None)
+            vars(d).update(d.before)
+            self.w.seen["rollbacks"] += 1
+        self.w.seen["copies"] += 1
+        d.before = twin.before = None
+        twin.copied, twin.rejoin, twin.restore = True, False, False
+        self.devices.append(twin)
+
     def lose(self):
         """The bucket loses something that the first device holds."""
         w, keeper = self.w, self.devices[0]
         segs = [s for v in w.bucket.segs.values() for s in v
-                if all((s.dev, q) in keeper.op for q, _ in s.items())]
+                if any(all((s.dev, q) in d.op for q, _ in s.items())
+                       for d in self.devices
+                       if d is keeper or d.full and d.id == s.dev)]
         dev = self.rng.choice(sorted(w.bucket.status) or [0])
         if self.rng.random() < 0.5 and segs:
             seg = self.rng.choice(sorted(segs, key=repr))
@@ -724,7 +849,8 @@ class Run:
         self.engines.clear()
         self.devices.append(Device(w, True))
         if "loss" in self.faults:
-            self.devices[0].restore = True
+            for d in self.devices:
+                d.restore = d.full
         for turn in range(12):
             for d in self.devices:
                 d.rejoin = d.retired
@@ -795,21 +921,55 @@ class Protocol(unittest.TestCase):
     def test_everything(self):
         self.holds(*ALL, runs=800, rejoin="raise", known=True)
 
+    def test_retired_device_repairs(self):
+        """Nobody restores, and only the retired device has the edit."""
+        run = Run(1)
+        w, d = run.w, Device(run.w, True)
+        w.calm, run.devices = True, [d]
+
+        def settle(device):
+            for _ in range(200):
+                run.step(device)
+
+        settle(d)  # A new device joins before it takes edits.
+        d.edit(w.rng)
+        settle(d)
+        seg, = w.bucket.list(d.id)
+        job = retire(w, d.id)
+        for _ in job:
+            pass
+        w.bucket.delete(seg)
+        run.engines.clear()
+        settle(d)
+        self.assertTrue(d.retired and d.repaired)
+        reader = Device(w, False)
+        settle(reader)
+        self.assertEqual(shown(reader), w.added)
+
+    def test_copies(self):
+        """A copied database that keeps the ids of pending operations."""
+        seen = self.holds("copy", rejoin="keep")
+        self.assertGreater(seen["new ids"], 100)
+        self.holds("copy", "retire", "rebuild", rejoin="keep")
+        self.holds(*ALL, runs=800, rejoin="keep", known=True)
+
+    def test_copies_that_renumber(self):
+        failed, _ = survey(400, ("copy",), rejoin="raise", known=True)
+        self.assertGreater(len(failed), 20)
+
+    def test_copy_of_a_lost_edit(self):
+        """Keeping ids needs an original that loses nothing it shared."""
+        failed, _ = survey(400, ("copy", "power"), rejoin="keep")
+        self.assertGreater(len(failed), 5)
+
     def test_controls(self):
         self.fails(5959, "extra", "retire")
         self.fails(10235, "extra", "loss")
         self.fails(10483, "extra", "loss", rejoin="split")
-        self.fails(5448, "missing", *ALL, rejoin="head", known=True)
-        self.fails(1718, "missing", *ALL, rejoin="raise")
+        self.fails(13622, "missing", *ALL, rejoin="head", known=True)
+        self.fails(15992, "missing", *ALL, rejoin="raise")
         self.fails(5894, "extra", *ALL, rejoin="raise", known=True,
                    tombstones=False)
-
-    def test_what_remains(self):
-        """The one failure in 12,000 runs with every fault. The bucket
-        lost a status and a segment whose operations their writer no
-        longer held, just after the reply that announced later ones was
-        lost. Nothing left shows that others may have applied those."""
-        self.fails(3746, "extra", *ALL, rejoin="raise", known=True)
 
 
 if __name__ == "__main__":
