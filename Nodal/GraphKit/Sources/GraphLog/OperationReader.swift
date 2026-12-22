@@ -29,6 +29,29 @@ public struct OperationHeader: Equatable, Sendable {
     public var timestamp: HLC
     public var isImport: Bool
     public var actionCount: Int
+
+    package init(id: OperationID, timestamp: HLC, isImport: Bool, actionCount: Int) {
+        self.id = id
+        self.timestamp = timestamp
+        self.isImport = isImport
+        self.actionCount = actionCount
+    }
+
+    /// What an encoded operation has before and after its actions.
+    package var encodedAroundActions: (before: Data, after: Data) {
+        var out: [UInt8] = []
+        CBOR.appendHead(major: 5, argument: isImport ? 7 : 6, to: &out)
+        for (key, value) in [
+            CBOR.unsigned(LogOperation.formatVersion), .bytes(id.device.bytes), .unsigned(id.seq),
+            .unsigned(timestamp.wall), .unsigned(UInt64(timestamp.counter)),
+        ].enumerated() {
+            CBOR.unsigned(UInt64(key)).encode(into: &out)
+            value.encode(into: &out)
+        }
+        CBOR.unsigned(5).encode(into: &out)
+        CBOR.appendHead(major: 4, argument: UInt64(actionCount), to: &out)
+        return (Data(out), isImport ? CBOR.unsigned(6).encoded() + CBOR.true.encoded() : Data())
+    }
 }
 
 /// The first part of an operation that this version doesn't know.
@@ -53,7 +76,7 @@ extension LogOperation {
         try read(source, itemCap: ItemReader.itemCap, onAction: onAction)
     }
 
-    static func read(
+    package static func read(
         _ source: ByteSource, itemCap: Int,
         onAction: (Int, LogAction) throws -> Void = { _, _ in }
     ) throws -> OperationVerdict {

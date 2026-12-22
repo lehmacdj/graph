@@ -102,38 +102,34 @@ extension LogOperation {
     /// The largest operation that a writer writes: 512 MiB. Readers accept
     /// larger ones.
     public static let maximumWrittenSize = 512 * 1_024 * 1_024
+    /// Writers tell the user about a change that grows beyond 64 MiB.
+    public static let warningSize = 64 * 1_024 * 1_024
 
     /// The deterministic encoding.
     public func encoded() throws(OperationLimitError) -> Data {
-        var out: [UInt8] = []
-        CBOR.appendHead(major: 5, argument: isImport ? 7 : 6, to: &out)
-        func field(_ key: UInt64, _ value: CBOR) {
-            CBOR.unsigned(key).encode(into: &out)
-            value.encode(into: &out)
-        }
-        field(0, .unsigned(Self.formatVersion))
-        field(1, .bytes(id.device.bytes))
-        field(2, .unsigned(id.seq))
-        field(3, .unsigned(timestamp.wall))
-        field(4, .unsigned(UInt64(timestamp.counter)))
-        CBOR.unsigned(5).encode(into: &out)
-        CBOR.appendHead(major: 4, argument: UInt64(actions.count), to: &out)
-        for action in actions {
-            let start = out.count
-            action.cbor.encode(into: &out)
-            guard out.count - start <= ItemReader.itemCap else {
-                throw .actionTooLarge(size: out.count - start)
-            }
-        }
-        if isImport { field(6, .true) }
+        let around = OperationHeader(
+            id: id, timestamp: timestamp, isImport: isImport, actionCount: actions.count
+        ).encodedAroundActions
+        var out = around.before
+        for action in actions { out.append(try action.encoded()) }
+        out.append(around.after)
         guard out.count <= Self.maximumWrittenSize else {
             throw .changeTooLarge(size: out.count)
         }
-        return Data(out)
+        return out
     }
 }
 
 extension LogAction {
+    /// The encoding of the action, which fits within the item cap.
+    package func encoded() throws(OperationLimitError) -> Data {
+        let encoded = cbor.encoded()
+        guard encoded.count <= ItemReader.itemCap else {
+            throw .actionTooLarge(size: encoded.count)
+        }
+        return encoded
+    }
+
     var cbor: CBOR {
         func node(_ id: NodeID) -> CBOR { .text(id.text) }
         func list(_ tags: [ActionTag]) -> CBOR { .array(Set(tags).sorted().map(\.cbor)) }

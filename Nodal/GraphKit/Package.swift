@@ -45,6 +45,10 @@ let package = Package(
             dependencies: ["GraphEncryption", "GraphStore"]
         ),
         .target(
+            name: "GraphLogStore",
+            dependencies: ["GraphLog", "GraphEncryption", "GraphStore"]
+        ),
+        .target(
             name: "GraphSync",
             dependencies: ["GraphStore"]
         ),
@@ -65,6 +69,10 @@ let package = Package(
         .testTarget(
             name: "GraphLogTests",
             dependencies: ["GraphLog", "GraphEncryption", "GraphStore"]
+        ),
+        .testTarget(
+            name: "GraphLogStoreTests",
+            dependencies: ["GraphLogStore", "GraphLog", "GraphEncryption", "GraphStore"]
         ),
         .testTarget(
             name: "GraphSyncTests",

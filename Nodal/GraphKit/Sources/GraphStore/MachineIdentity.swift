@@ -79,7 +79,7 @@ public enum MachineIdentity {
     /// The copy marker of the database at `path`: the 16-byte machine
     /// identifier followed by the database file's inode number as an 8-byte
     /// big-endian integer.
-    static func copyMarker(machine: Data, databasePath: String) throws(GraphStoreError) -> Data {
+    package static func copyMarker(machine: Data, databasePath: String) throws(GraphStoreError) -> Data {
         var info = stat()
         guard stat(databasePath, &info) == 0 else {
             throw .fileSystem(path: databasePath, errno: errno)

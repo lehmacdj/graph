@@ -1,0 +1,485 @@
+import Dispatch
+import Foundation
+import GraphEncryption
+import GraphLog
+import GraphStore
+
+/// One graph on this device: a directory with a SQLite database, which holds
+/// the graph's log and the tables made from it, and blob files
+/// (docs/storage-sync-next/local-database.md).
+///
+/// It works on a queue of its own, so that a write that waits for another
+/// process blocks no thread of the cooperative pool.
+public actor LogStore {
+    /// Whether an engine syncs the graph.
+    public enum Mode: String, Sendable {
+        case local, synced
+    }
+
+    public struct Options: Sendable {
+        /// The physical clock, in milliseconds since the Unix epoch.
+        public var now: @Sendable () -> UInt64
+        /// Changes from further ahead of the clock wait.
+        public var maxDrift: UInt64
+        /// The identifier of this machine for the copy marker.
+        public var machineID: @Sendable () throws -> Data
+        /// Called when a write has to wait for another program's large
+        /// change, which can take minutes.
+        public var onLongWait: @Sendable () -> Void
+        /// Tests make operations large with less.
+        var itemCap = ItemReader.itemCap
+
+        public init(
+            now: @escaping @Sendable () -> UInt64 = GraphStore.Options.systemNow,
+            maxDrift: UInt64 = HLC.maxDrift,
+            machineID: @escaping @Sendable () throws -> Data = MachineIdentity.current,
+            onLongWait: @escaping @Sendable () -> Void = {}
+        ) {
+            self.now = now
+            self.maxDrift = maxDrift
+            self.machineID = machineID
+            self.onLongWait = onLongWait
+        }
+    }
+
+    public static let databaseFileName = GraphStore.databaseFileName
+
+    public nonisolated let directory: URL
+    public nonisolated let blobs: ContentStore
+    private let options: Options
+    private let isReadOnly: Bool
+    let db: SQLiteConnection
+    var tables: LogTables { LogTables(db: db, itemCap: options.itemCap) }
+
+    private let queue: DispatchSerialQueue
+    public nonisolated var unownedExecutor: UnownedSerialExecutor {
+        queue.asUnownedSerialExecutor()
+    }
+
+    private var isKnownNotToBeACopy = false
+    /// Held during a long write transaction.
+    private var longWriteLock: LongWriteLock?
+
+    // MARK: Creating and opening
+
+    /// Creates a graph in a directory that has none.
+    /// - Parameter keepsFullLog: whether a synced graph keeps every operation
+    ///   on this device. By default it does on a Mac.
+    public static func create(
+        at directory: URL, mode: Mode = .local, graph: GraphID = .random(),
+        keepsFullLog: Bool = keepsFullLogByDefault, options: Options = Options()
+    ) throws -> LogStore {
+        guard !GraphStore.isGraph(directory) else {
+            throw GraphStoreError.alreadyExists(directory)
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: directory.appending(path: "blobs"), withIntermediateDirectories: true)
+        } catch {
+            throw GraphStoreError.fileSystem(
+                path: directory.path,
+                errno: ((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)
+                    .map { Int32($0.code) } ?? EIO)
+        }
+        let path = directory.appending(path: databaseFileName).path
+        let db = try SQLiteConnection(path: path, create: true)
+        try db.execute("PRAGMA journal_mode = WAL")
+        let marker = try MachineIdentity.copyMarker(
+            machine: try options.machineID(), databasePath: path)
+        try db.immediateTransaction {
+            try db.execute(LogSchema.v1)
+            let settings: [(String, any SQLBindable)] = [
+                ("graph_id", graph), ("device_id", DeviceID.random()), ("mode", mode.rawValue),
+                ("hlc_wall", 0), ("hlc_counter", 0), ("next_seq", 1),
+                ("maintenance", SQLValue.null), ("copy_marker", marker), ("pin_all", 0),
+                ("full_log", keepsFullLog ? 1 : 0),
+            ]
+            for (key, value) in settings {
+                try LogTables(db: db, itemCap: options.itemCap).setMeta(key, value)
+            }
+            try db.execute("PRAGMA user_version = \(LogSchema.version)")
+        }
+        return try LogStore(at: directory, options: options)
+    }
+
+    public static var keepsFullLogByDefault: Bool {
+        #if os(macOS) || targetEnvironment(macCatalyst)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// Opens an existing graph. This writes nothing, and with `readOnly`
+    /// nothing else does either.
+    public init(at directory: URL, options: Options = Options(), readOnly: Bool = false) throws {
+        guard GraphStore.isGraph(directory) else { throw GraphStoreError.notAGraph(directory) }
+        self.directory = directory
+        self.options = options
+        isReadOnly = readOnly
+        blobs = ContentStore(root: directory.appending(path: "blobs"))
+        queue = DispatchSerialQueue(label: "LogStore \(directory.lastPathComponent)")
+        db = try SQLiteConnection(
+            path: directory.appending(path: Self.databaseFileName).path, create: false)
+        // Checkpoints reach stable storage whichever program runs them, and
+        // the WAL shrinks again after a long transaction.
+        try db.execute(
+            """
+            PRAGMA foreign_keys = OFF; PRAGMA synchronous = NORMAL;
+            PRAGMA checkpoint_fullfsync = 1; PRAGMA journal_size_limit = 67108864;
+            """)
+        if readOnly { try db.execute("PRAGMA query_only = 1") }
+        try Self.checkVersion(db)
+        // The prototype's schema has the same version number.
+        guard try GraphStore.isNewDesign(db) else { throw LogStoreError.prototypeDatabase }
+    }
+
+    private static func checkVersion(_ db: SQLiteConnection) throws {
+        let version = try db.row("PRAGMA user_version")?.int(0) ?? 0
+        guard version <= LogSchema.version else {
+            throw GraphStoreError.newerSchema(found: version, supported: LogSchema.version)
+        }
+        guard version == LogSchema.version else {
+            throw GraphStoreError.unexpectedSchema(found: version)
+        }
+    }
+
+    // MARK: Transactions
+
+    /// Runs `body` in a write transaction. A writer that finds the database
+    /// locked fails after 5 seconds, unless a long write is running, which it
+    /// waits for.
+    private func transaction<T>(_ body: () throws -> T) async throws -> T {
+        guard !isReadOnly else { throw LogStoreError.readOnly }
+        while true {
+            do {
+                try takeNewIdentityIfCopied()
+                return try checkedTransaction(body)
+            } catch GraphStoreError.sqlite(let code, let message, let context)
+                where code & 0xff == 5 /* SQLITE_BUSY */ && context == "BEGIN IMMEDIATE"
+            {
+                guard try LongWriteLock.isHeld(in: directory) else {
+                    throw GraphStoreError.sqlite(code: code, message: message, context: context)
+                }
+                options.onLongWait()
+                try await LongWriteLock.waitUntilFree(in: directory)
+            }
+        }
+    }
+
+    private func checkedTransaction<T>(_ body: () throws -> T) throws -> T {
+        defer { longWriteLock = nil }
+        return try db.immediateTransaction {
+            // Another process may have changed these since the last write.
+            try Self.checkVersion(db)
+            if let maintenance = try tables.maintenance() {
+                throw GraphStoreError.inMaintenance(maintenance)
+            }
+            return try body()
+        }
+    }
+
+    private func announceLongWrite() throws {
+        if longWriteLock == nil { longWriteLock = try LongWriteLock(directory: directory) }
+    }
+
+    /// Writes one change: one command, or one action in the app. If `body`
+    /// throws, nothing is written.
+    /// - Parameter isImport: whether this imports node files, whose nodes get
+    ///   only the times that the edits give.
+    @discardableResult
+    public func write<T: Sendable>(
+        isImport: Bool = false, _ body: @Sendable (LogTransaction) throws -> T
+    ) async throws -> T {
+        let (result, changed) = try await transaction {
+            let change = try LogTransaction(
+                tables: tables, now: options.now(), isImport: isImport,
+                becameLarge: announceLongWrite)
+            let result = try body(change)
+            return (result, try change.finish())
+        }
+        if changed { DarwinNotification.post() }
+        return result
+    }
+
+    /// Content for a set-data: inline if it is at most 1 KiB, and otherwise
+    /// stored as a blob.
+    public nonisolated func content(_ data: Data) throws -> DataContent {
+        data.count <= 1_024 ? .inline(data) : try blobs.store(data)
+    }
+
+    // MARK: Copies
+
+    /// Gives a database that was copied, restored or moved to another volume
+    /// a new device id before it writes: two databases must never write under
+    /// one id (docs/storage-sync-next/copies-and-device-identity.md).
+    private func takeNewIdentityIfCopied() throws {
+        if isKnownNotToBeACopy { return }
+        let marker = try MachineIdentity.copyMarker(
+            machine: try options.machineID(),
+            databasePath: directory.appending(path: Self.databaseFileName).path)
+        if try tables.meta("copy_marker").blob != marker {
+            try checkedTransaction {
+                if try tables.meta("copy_marker").blob != marker {
+                    try takeNewIdentity(marker: marker)
+                }
+            }
+        }
+        isKnownNotToBeACopy = true
+    }
+
+    /// The old id's operations stay, as history that both copies share. In a
+    /// synced graph, those above `uploaded_seq` would have to move to the new
+    /// id, for which questions are open.
+    private func takeNewIdentity(marker: Data) throws {
+        let old = try tables.deviceID()
+        if try tables.mode() == .synced {
+            let uploaded = try tables.uploadedSeq()
+            let pending = try db.row(
+                "SELECT count(*) FROM op WHERE device = ? AND seq > ?", [old, uploaded])!.int(0)
+            guard pending == 0 else { throw LogStoreError.copyWithPendingChanges(count: pending) }
+            try tables.setAppliedSeq(old, uploaded)
+        }
+        try tables.setMeta("device_id", DeviceID.random())
+        try tables.setMeta("copy_marker", marker)
+        try tables.setMeta("next_seq", 1)
+        try db.execute(
+            """
+            UPDATE sync_state SET value = 0 WHERE key IN ('uploaded_seq', 'cut_seq');
+            DELETE FROM sync_state WHERE key IN ('uploaded_key', 'uploaded_etag', 'status_etag');
+            """)
+    }
+
+    // MARK: Received changes
+
+    /// Records the last seq that another device announced. Only changes up to
+    /// it apply.
+    public func setHead(_ head: UInt64, of device: DeviceID) async throws {
+        try await transaction {
+            try db.run(
+                """
+                INSERT INTO device (device, head) VALUES (?, ?)
+                ON CONFLICT (device) DO UPDATE SET head = excluded.head
+                """, [device, head])
+        }
+    }
+
+    /// Small changes share a transaction up to this many bytes.
+    private static let batchSize = 1_024 * 1_024
+
+    /// Stores the operations of an opened segment that this device doesn't
+    /// have, and applies those that can apply. A segment that isn't valid
+    /// changes nothing.
+    ///
+    /// Then call `applyWaitingChanges`, since they may apply now.
+    public func receive(
+        segment: sending ByteSource, of device: DeviceID, seqs: ClosedRange<UInt64>
+    ) async throws -> LogSegment.Verdict {
+        try await store(segment, of: device, seqs: seqs)
+    }
+
+    private func store(
+        _ segment: ByteSource, of device: DeviceID, seqs: ClosedRange<UInt64>
+    ) async throws -> LogSegment.Verdict {
+        var operations: [(verdict: OperationVerdict, bytes: ByteSource)] = []
+        let verdict = try LogSegment.read(
+            segment, graph: try tables.graphID(), device: device, seqs: seqs
+        ) { operations.append(($0, $1)) }
+        guard verdict == .valid else { return verdict }
+        var next = 0
+        while next < operations.count {
+            next = try await transaction {
+                guard try tables.deviceID() != device else {
+                    throw LogStoreError.ownOperationReceived(seq: seqs.lowerBound)
+                }
+                var size = 0
+                var end = next
+                repeat {
+                    size += operations[end].bytes.count
+                    try receive(operations[end].bytes, operations[end].verdict)
+                    end += 1
+                } while end < operations.count
+                    && size + operations[end].bytes.count <= Self.batchSize
+                return end
+            }
+            DarwinNotification.post()
+        }
+        return verdict
+    }
+
+    /// Applies the changes in `deferred` that can apply now, such as those
+    /// behind a gap that has closed or that an older version didn't know.
+    /// - Returns: when the first change that waits for the clock can apply, in
+    ///   milliseconds since the epoch.
+    @discardableResult
+    public func applyWaitingChanges() async throws -> UInt64? {
+        let devices = try db.rows("SELECT DISTINCT device FROM deferred")
+            .map { DeviceID(uncheckedBytes: $0.blob(0)) }
+        var due: UInt64?
+        for device in devices {
+            var goesOn = true
+            while goesOn {
+                let applied: Int
+                (goesOn, applied) = try await transaction {
+                    try dropAppliedChanges(of: device)
+                    var size = 0
+                    while size < Self.batchSize {
+                        let id = OperationID(device: device, seq: try tables.appliedSeq(device) + 1)
+                        guard let bytes = try tables.operation(id, in: .deferred) else {
+                            return (false, size)
+                        }
+                        // A large change gets a transaction of its own.
+                        if size > 0, bytes.count > options.itemCap { return (true, size) }
+                        let verdict = try LogOperation.read(bytes)
+                        guard try receive(bytes, verdict) else {
+                            if case .valid(let header) = verdict,
+                                try tables.head(device) >= id.seq
+                            {
+                                let time = header.timestamp.wall - options.maxDrift
+                                due = min(due ?? time, time)
+                            }
+                            return (false, size)
+                        }
+                        size += bytes.count
+                    }
+                    return (true, size)
+                }
+                if applied > 0 { DarwinNotification.post() }
+            }
+        }
+        return due
+    }
+
+    private func dropAppliedChanges(of device: DeviceID) throws {
+        let applied = try tables.appliedSeq(device)
+        for table in ["deferred", "deferred_chunk"] {
+            try db.run("DELETE FROM \(table) WHERE device = ? AND seq <= ?", [device, applied])
+        }
+    }
+
+    /// Applies one received operation, or stores it in `deferred` with the
+    /// reason why it waits. Returns whether it applied.
+    @discardableResult
+    private func receive(_ bytes: ByteSource, _ verdict: OperationVerdict) throws -> Bool {
+        guard let id = verdict.id else { return false }
+        let applied = try tables.appliedSeq(id.device)
+        if id.seq <= applied {
+            try tables.deleteOperation(id, in: .deferred)
+            return false
+        }
+        if bytes.count > options.itemCap { try announceLongWrite() }
+
+        var timestamp: HLC?
+        if case .valid(let header) = verdict { timestamp = header.timestamp }
+        func wait(_ reason: String) throws -> Bool {
+            let row = try db.row(
+                "SELECT reason FROM deferred WHERE device = ? AND seq = ?", [id.device, id.seq])
+            if row == nil {
+                try tables.store(
+                    bytes, of: id, in: .deferred, timestamp: timestamp, reason: reason)
+            } else if row?.text(0) != reason {
+                try db.run(
+                    "UPDATE deferred SET reason = ? WHERE device = ? AND seq = ?",
+                    [reason, id.device, id.seq])
+            }
+            return false
+        }
+
+        if case .waits(_, let part) = verdict {
+            try tables.addNotice(
+                .upgradeNeeded,
+                "changes of device \(id.device.hex) wait for an update of this program")
+            if case .formatVersion(let version) = part {
+                return try wait("unknown format version \(version)")
+            }
+            return try wait("unknown kind or key")
+        }
+        guard id.seq == applied + 1, try tables.head(id.device) >= id.seq else {
+            return try wait("gap")
+        }
+        if case .valid(let header) = verdict {
+            guard let clock = try tables.clock().receiving(
+                header.timestamp, now: options.now(), maxDrift: options.maxDrift)
+            else { return try wait("clock drift") }
+            _ = try LogOperation.read(bytes) { index, action in
+                try tables.apply(
+                    action,
+                    tag: ActionTag(device: id.device, seq: id.seq, index: UInt64(index)),
+                    timestamp: header.timestamp, isImport: header.isImport)
+            }
+            try tables.setClock(clock)
+        } else if case .invalid(_, let reason) = verdict {
+            // It applies as nothing.
+            let message =
+                "change \(id.seq) of device \(id.device.hex) is invalid and was skipped: "
+                + "\(reason) (invalid-operation)"
+            try tables.setSyncState(
+                SyncStateKey.invalidOperations,
+                (try tables.syncState(SyncStateKey.invalidOperations)?.int64 ?? 0) + 1)
+            try tables.setSyncState(SyncStateKey.lastError, message)
+            try tables.addNotice(.invalidOperation, message)
+        }
+        if try tables.mode() == .local || tables.keepsFullLog() {
+            try tables.store(bytes, of: id, in: .op, timestamp: timestamp)
+        }
+        try tables.setAppliedSeq(id.device, id.seq)
+        try tables.deleteOperation(id, in: .deferred)
+        return true
+    }
+
+    // MARK: Reading
+
+    public func graphID() throws -> GraphID { try tables.graphID() }
+    public func deviceID() throws -> DeviceID { try tables.deviceID() }
+    public func mode() throws -> Mode { try tables.mode() }
+    public func maintenance() throws -> Maintenance? { try tables.maintenance() }
+    public func clock() throws -> HLC { try tables.clock() }
+    public func notices() throws -> [String] { try tables.notices() }
+
+    /// The last seq applied of each device.
+    public func versionVector() throws -> [DeviceID: UInt64] {
+        Dictionary(
+            uniqueKeysWithValues: try db.rows("SELECT device, seq FROM version_vector").map {
+                (DeviceID(uncheckedBytes: $0.blob(0)), $0.uint(1))
+            })
+    }
+
+    /// The bytes of an operation in the log, whole.
+    public func operation(_ id: OperationID) throws -> Data? {
+        try db.readTransaction {
+            try tables.operation(id, in: .op).map { try $0.read(0..<$0.count) }
+        }
+    }
+
+    public func nodeExists(_ node: NodeID) throws -> Bool { try tables.nodeExists(node) }
+
+    /// The edges in which the node has this place.
+    public func edges(_ place: EdgePlace, _ node: NodeID) throws -> [LogEdge] {
+        try tables.edges(place, node)
+    }
+
+    /// Every edge.
+    public func edges() throws -> Set<LogEdge> {
+        Set(try db.rows("SELECT DISTINCT s, l, o FROM edge").map(LogTables.edge))
+    }
+
+    /// Every node that exists.
+    public func nodes() throws -> Set<NodeID> {
+        let rows = try db.rows(
+            """
+            SELECT n FROM node UNION SELECT s FROM edge UNION SELECT o FROM edge
+            UNION SELECT l FROM edge UNION SELECT n FROM data WHERE hash IS NOT NULL
+            """)
+        return Set(rows.map { NodeID($0.text(0))! }).union([.origin])
+    }
+
+    public func dataVersions(of node: NodeID) throws -> [DataVersion] {
+        try tables.dataVersions(node)
+    }
+
+    public func data(of node: NodeID) throws -> NodeData { NodeData(try tables.dataVersions(node)) }
+
+    public func times(of node: NodeID) throws -> NodeTimes {
+        try tables.times(node) ?? NodeTimes()
+    }
+}

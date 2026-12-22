@@ -2,45 +2,45 @@ import Foundation
 import SQLite3
 
 /// A value in a SQLite column or parameter.
-enum SQLValue: Hashable {
+package enum SQLValue: Hashable {
     case integer(Int64)
     case text(String)
     case blob(Data)
     case null
 
-    var int64: Int64? { if case .integer(let v) = self { v } else { nil } }
+    package var int64: Int64? { if case .integer(let v) = self { v } else { nil } }
     /// Integers are stored as the bit pattern of the unsigned value.
-    var uint64: UInt64? { int64.map { UInt64(bitPattern: $0) } }
-    var text: String? { if case .text(let v) = self { v } else { nil } }
-    var blob: Data? { if case .blob(let v) = self { v } else { nil } }
+    package var uint64: UInt64? { int64.map { UInt64(bitPattern: $0) } }
+    package var text: String? { if case .text(let v) = self { v } else { nil } }
+    package var blob: Data? { if case .blob(let v) = self { v } else { nil } }
 
-    static func uint(_ value: UInt64) -> SQLValue { .integer(Int64(bitPattern: value)) }
+    package static func uint(_ value: UInt64) -> SQLValue { .integer(Int64(bitPattern: value)) }
 }
 
-protocol SQLBindable {
+package protocol SQLBindable {
     var sqlValue: SQLValue { get }
 }
 
-extension SQLValue: SQLBindable { var sqlValue: SQLValue { self } }
-extension String: SQLBindable { var sqlValue: SQLValue { .text(self) } }
-extension Data: SQLBindable { var sqlValue: SQLValue { .blob(self) } }
-extension Int64: SQLBindable { var sqlValue: SQLValue { .integer(self) } }
-extension Int: SQLBindable { var sqlValue: SQLValue { .integer(Int64(self)) } }
-extension UInt64: SQLBindable { var sqlValue: SQLValue { .uint(self) } }
-extension DeviceID: SQLBindable { var sqlValue: SQLValue { .blob(bytes) } }
-extension BlobHash: SQLBindable { var sqlValue: SQLValue { .blob(bytes) } }
-extension GraphID: SQLBindable { var sqlValue: SQLValue { .blob(bytes) } }
+extension SQLValue: SQLBindable { package var sqlValue: SQLValue { self } }
+extension String: SQLBindable { package var sqlValue: SQLValue { .text(self) } }
+extension Data: SQLBindable { package var sqlValue: SQLValue { .blob(self) } }
+extension Int64: SQLBindable { package var sqlValue: SQLValue { .integer(self) } }
+extension Int: SQLBindable { package var sqlValue: SQLValue { .integer(Int64(self)) } }
+extension UInt64: SQLBindable { package var sqlValue: SQLValue { .uint(self) } }
+extension DeviceID: SQLBindable { package var sqlValue: SQLValue { .blob(bytes) } }
+extension BlobHash: SQLBindable { package var sqlValue: SQLValue { .blob(bytes) } }
+extension GraphID: SQLBindable { package var sqlValue: SQLValue { .blob(bytes) } }
 
 /// One row of a result.
-struct SQLRow {
-    let values: [SQLValue]
+package struct SQLRow {
+    package let values: [SQLValue]
 
-    subscript(_ index: Int) -> SQLValue { values[index] }
+    package subscript(_ index: Int) -> SQLValue { values[index] }
 
-    func text(_ i: Int) -> String { values[i].text ?? "" }
-    func uint(_ i: Int) -> UInt64 { values[i].uint64 ?? 0 }
-    func int(_ i: Int) -> Int64 { values[i].int64 ?? 0 }
-    func blob(_ i: Int) -> Data { values[i].blob ?? Data() }
+    package func text(_ i: Int) -> String { values[i].text ?? "" }
+    package func uint(_ i: Int) -> UInt64 { values[i].uint64 ?? 0 }
+    package func int(_ i: Int) -> Int64 { values[i].int64 ?? 0 }
+    package func blob(_ i: Int) -> Data { values[i].blob ?? Data() }
 }
 
 private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -48,12 +48,12 @@ private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 /// A single SQLite connection with a statement cache. Not thread-safe: the
 /// owner (the store actor) serializes all use.
-final class SQLiteConnection {
+package final class SQLiteConnection {
     private let handle: OpaquePointer
     private var statements: [String: OpaquePointer] = [:]
     let path: String
 
-    init(path: String, create: Bool) throws(GraphStoreError) {
+    package init(path: String, create: Bool) throws(GraphStoreError) {
         self.path = path
         var db: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX
@@ -76,14 +76,14 @@ final class SQLiteConnection {
 
     /// Rows inserted, updated or deleted through this connection so far
     /// (counted work, for tests).
-    var totalChanges: Int64 { sqlite3_total_changes64(handle) }
+    package var totalChanges: Int64 { sqlite3_total_changes64(handle) }
 
     private func error(_ rc: Int32, _ context: String) -> GraphStoreError {
         .sqlite(code: rc, message: String(cString: sqlite3_errmsg(handle)), context: context)
     }
 
     /// Runs one or more statements without parameters.
-    func execute(_ sql: String) throws(GraphStoreError) {
+    package func execute(_ sql: String) throws(GraphStoreError) {
         let rc = sqlite3_exec(handle, sql, nil, nil, nil)
         guard rc == SQLITE_OK else { throw error(rc, sql) }
     }
@@ -99,7 +99,7 @@ final class SQLiteConnection {
     }
 
     /// Runs a statement, calling `row` for each result row.
-    func forEach(
+    package func forEach(
         _ sql: String, _ arguments: [any SQLBindable] = [],
         _ row: (SQLRow) throws -> Void
     ) throws {
@@ -170,28 +170,28 @@ final class SQLiteConnection {
         }
     }
 
-    func rows(_ sql: String, _ arguments: [any SQLBindable] = []) throws -> [SQLRow] {
+    package func rows(_ sql: String, _ arguments: [any SQLBindable] = []) throws -> [SQLRow] {
         var result: [SQLRow] = []
         try forEach(sql, arguments) { result.append($0) }
         return result
     }
 
-    func row(_ sql: String, _ arguments: [any SQLBindable] = []) throws -> SQLRow? {
+    package func row(_ sql: String, _ arguments: [any SQLBindable] = []) throws -> SQLRow? {
         var result: SQLRow?
         try forEach(sql, arguments) { if result == nil { result = $0 } }
         return result
     }
 
-    func run(_ sql: String, _ arguments: [any SQLBindable] = []) throws {
+    package func run(_ sql: String, _ arguments: [any SQLBindable] = []) throws {
         try forEach(sql, arguments) { _ in }
     }
 
-    var changes: Int { Int(sqlite3_changes(handle)) }
+    package var changes: Int { Int(sqlite3_changes(handle)) }
 
     /// Runs `body` in a transaction started with `BEGIN IMMEDIATE`, so that
     /// the write lock is taken (waiting up to the busy timeout) before
     /// anything is read.
-    func immediateTransaction<T>(_ body: () throws -> T) throws -> T {
+    package func immediateTransaction<T>(_ body: () throws -> T) throws -> T {
         try execute("BEGIN IMMEDIATE")
         do {
             let result = try body()
@@ -207,14 +207,14 @@ final class SQLiteConnection {
     /// returns, even across a power loss: `synchronous = FULL` and
     /// `fullfsync = 1` (on Apple platforms plain `fsync` does not reach
     /// stable storage). Committing it makes every earlier commit durable too.
-    func durableTransaction<T>(_ body: () throws -> T) throws -> T {
+    package func durableTransaction<T>(_ body: () throws -> T) throws -> T {
         try execute("PRAGMA synchronous = FULL; PRAGMA fullfsync = 1")
         defer { try? execute("PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0") }
         return try immediateTransaction(body)
     }
 
     /// A read transaction, for a consistent snapshot across several queries.
-    func readTransaction<T>(_ body: () throws -> T) throws -> T {
+    package func readTransaction<T>(_ body: () throws -> T) throws -> T {
         try execute("BEGIN DEFERRED")
         defer { try? execute("COMMIT") }
         return try body()

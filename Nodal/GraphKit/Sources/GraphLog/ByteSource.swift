@@ -44,10 +44,10 @@ struct MalformedBytes: Error {
 
 /// Reads CBOR items one after another from a window of the bytes
 /// (docs/storage-sync-next/operations.md, Decoding).
-struct ItemReader {
+package struct ItemReader {
     /// The largest item, encoded, and so the size of the window. **Permanent**
     /// for `ops/v1/`.
-    static let itemCap = 4 * 1_024 * 1_024 - 64 * 1_024
+    package static let itemCap = 4 * 1_024 * 1_024 - 64 * 1_024
 
     private let source: ByteSource
     private let itemCap: Int
