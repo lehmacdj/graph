@@ -210,7 +210,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **Question:** Can clients write while a restore runs, or does the restore hold writes until its upload ends?
 - **The text assumes:** Clients may go on writing, and an interrupted upload resumes from `history_upload`.
-- **Checked:** Devices edit while restores run in all the [runs of whole engines](../storage-sync-verification.md#whole-engines-against-one-bucket) that lose objects. No failure there comes from an edit made during a restore.
+- **Checked:** Devices edit while restores run in all the [runs of whole engines](../storage-sync-verification.md#whole-engines-against-one-bucket) that lose objects. With the recommended rules for restores and new ids, none of 24,000 fail.
 - **Details:** [operation log question 3](../storage-sync-drafts/oplog-v2.md#3-what-a-restore-needs-and-how-it-runs), part B
 
 ### recovery-pause-flag
@@ -544,7 +544,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Recommendation:** Yes, but only together with an answer for the power failure below. The device sends such changes as history under the old id, raises that id's head as a restore does, and writes new changes under the new id. It still renumbers when it lacks own changes that the bucket lost, or when the bucket holds a different change under the same number.
 - **What it gives up:** Suppose the old phone is copied, then a power failure rolls back its last edit, and it writes another one under the same number. Both phones can send theirs, and devices then disagree for good without a notice. With renumbering, the same accident only duplicates an edit. It is also an exception to the rule that a device sends another id's changes only when the user asks.
 - **Alternatives:** Keep renumbering, and accept that a removed edit can come back after any restored backup. Or make every edit reach stable storage before the command returns, which closes the power failure almost completely and makes each edit slower. How much slower hasn't been measured.
-- **Decisive premise:** In 24,000 [random runs with copied databases](../storage-sync-verification.md#pending-changes-that-keep-their-id), renumbering fails 3,189 and keeping the ids none. With the power failure, keeping them fails 1,313, mostly by disagreement. The power failure is possible because [a commit isn't flushed until its upload](local-database.md#durability). No second agent has checked this wording.
+- **Decisive premise:** In 24,000 [random runs with copied databases](../storage-sync-verification.md#pending-changes-that-keep-their-id), renumbering fails 3,325 and keeping the ids none. With the power failure, keeping them fails 1,365, mostly by disagreement. The power failure is possible because [a commit isn't flushed until its upload](local-database.md#durability). No second agent has checked this wording.
 - **Details:** [Copies of a local graph](copies-and-device-identity.md#copies-of-a-local-graph), [two-segments-one-seq](#two-segments-one-seq).
 
 ### captured-tags-after-new-identity
@@ -552,7 +552,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2
 - **Question:** `vi` and the app list the versions they read before the user acted. If the database takes a new identity meanwhile, those tags may name renumbered operations, and the write kills nothing it meant to, or kills another copy's unrelated fact. Should a write that captured tags before its transaction check that the device id hasn't changed, and refuse (keeping the edited text) or translate them?
 - **The text assumes:** nothing about it.
-- **Checked:** In [runs of whole engines](../storage-sync-verification.md#tags-that-a-user-read-earlier) where removals name tags read earlier, 125 of 24,000 with retired and rejoined devices bring a removed edit back. None do if [pending changes keep their id](#pending-changes-keep-their-id), since tags then almost never change. The check would still be needed for the two exceptions to that rule.
+- **Checked:** In [runs of whole engines](../storage-sync-verification.md#tags-that-a-user-read-earlier) where removals name tags read earlier, 119 of 24,000 with retired and rejoined devices bring a removed edit back. None do if [pending changes keep their id](#pending-changes-keep-their-id), since tags then almost never change. The check would still be needed for the two exceptions to that rule.
 - **Details:** Astra review, round 1, finding 14. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ### blob-collection-fence

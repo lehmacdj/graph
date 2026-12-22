@@ -693,12 +693,12 @@ With no loss, copy or retirement, 24,000 runs as the text says passed. No device
 
 | Faults | Rule for a new id | Runs that failed |
 |---|---|---|
-| Retirement and rebuilds | Split at `uploaded_seq`, as the text says | 58, with an edit that exists twice |
+| Retirement and rebuilds | Split at `uploaded_seq`, as the text says | 37, with an edit that exists twice |
 | The same | Split at the old id's head if that is higher | 0 |
-| Loss of segments and statuses | As the text says | 20, the same way |
-| The same | Split at the old id's head, then retire the old id | 5, the same way |
+| Loss of segments and statuses | As the text says | 14, the same way |
+| The same | Split at the old id's head, then retire the old id | 4, the same way |
 | The same | Retire the old id, then split at its head | 0 |
-| Copied or restored databases, all caught by the copy marker | As the text says | 3,189, the same way |
+| Copied or restored databases, all caught by the copy marker | As the text says | 3,325, the same way |
 | The same | [Pending changes keep their id](#pending-changes-that-keep-their-id) | 0 |
 
 **Where an edit gets two ids.** One way starts with a status write whose reply is lost. The device recorded nothing, its head is up, and someone retires it. On rejoining it gives the announced edit a second id. It then removes the edit, but the removal names only the new tag. Everyone who had read the old id still shows the edit. A stop between the write and recording it has the same effect. This is the first case of [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
@@ -709,13 +709,15 @@ With no loss, copy or retirement, 24,000 runs as the text says passed. No device
 
 | Rules added | Runs that failed |
 |---|---|
-| A restore also counts [what the bucket holds up to the last head it read](storage-sync-next/open-questions.md#restored-head-from-bucket) | 11 |
-| A retired device [raises its own head](storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device) to what it had recorded as announced | 90 |
+| A restore also counts [what the bucket holds up to the last head it read](storage-sync-next/open-questions.md#restored-head-from-bucket) | 5 |
+| A retired device [raises its own head](storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device) to what it had recorded as announced | 37 |
 | Both | 0 |
 
-These counts let every device with the full log restore at the end. If only the first one does, both rules together still fail in 65 of 24,000 runs. In the one examined, a retired device had rejoined and alone still held the lost change.
+These counts let every device with the full log restore at the end. If only the first one does, both rules together still fail in some runs. In the one examined, a retired device had rejoined and alone still held the lost change.
 
-**Limits.** These are random runs, so a pass is not a proof. Blobs, clocks, invalid and unknown operations, keys, the directory and paging are left out. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
+**Changes that wait.** Some changes wait on some devices, as they do [for the clock or an upgrade](storage-sync-next/writing-and-applying-changes.md#applying-a-change), and the same device's later changes wait behind them. With rebuilds and retirement, 24,000 runs passed. With every fault but copies and both rules above, one failed. A device had lost a change that it no longer held, and its status was lost too. It therefore had nothing to retire and [renumbered at once](storage-sync-next/open-questions.md#lost-operations-retire-first), and a restore then announced the same changes under the old id.
+
+**Limits.** These are random runs, so a pass is not a proof. Blobs, timestamps, invalid operations, keys, the directory and paging are left out. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
 
 ### Pending changes that keep their id
 
@@ -723,11 +725,11 @@ The text renumbers a device's pending changes when the device takes a new id. Th
 
 | Faults | Renumbering, as the text says | Keeping the ids |
 |---|---|---|
-| Copies | 3,189 of 24,000 | 0 |
+| Copies | 3,325 of 24,000 | 0 |
 | Retirement, loss and rebuilds | fails as above | 0 with the restore rule above |
 | Copies, retirement, loss and rebuilds | not run | 5, with the restore rule above |
 | [Merges of graphs](#merging-graphs-with-whole-engines), copies, retirement and rebuilds | fails with copies alone | 0 |
-| Copies whose original then loses an edit that the copy holds | 2,717, with an edit that exists twice | 1,313, mostly with devices that disagree for good |
+| Copies whose original then loses an edit that the copy holds | 2,938, with an edit that exists twice | 1,365, mostly with devices that disagree for good |
 
 The five failures need a copy, a lost status and a lost change together. One was examined. A device that lacked a lost change found no old status to retire, so it renumbered at once, and another copy announced the same changes under the old id later.
 
@@ -739,7 +741,7 @@ The last row is the weak point. An original can lose its last edit in a power fa
 
 ### Tags that a user read earlier
 
-A user can look at an edge, and remove it only after the database has taken a new id. The removal then [names the tags as they were](storage-sync-next/open-questions.md#captured-tags-after-new-identity). With retirement, rebuilds and the split at the old id's head, which otherwise never fail, 125 of 24,000 runs then show an edit that was removed. If pending changes keep their id, none do, with retirement or with copies. If the bucket also loses objects, 4 of 24,000 still fail, because a device that lost its own changes renumbers in either case.
+A user can look at an edge, and remove it only after the database has taken a new id. The removal then [names the tags as they were](storage-sync-next/open-questions.md#captured-tags-after-new-identity). With retirement, rebuilds and the split at the old id's head, which otherwise never fail, 119 of 24,000 runs then show an edit that was removed. If pending changes keep their id, none do, with retirement or with copies. If the bucket also loses objects, 7 of 24,000 still fail, because a device that lost its own changes renumbers in either case.
 
 ### Merging graphs with whole engines
 
@@ -749,14 +751,16 @@ A user can look at an edge, and remove it only after the database has taken a ne
 |---|---|---|
 | Rebuilds | As the text says | 0 of 24,000 |
 | Rebuilds and retirement | Split at the old id's head | 0 of 24,000 |
-| The databases move to another disk or phone, once or more | As the text says | 1,315 of 24,000, with an edit that a removal misses |
+| The databases move to another disk or phone, once or more | As the text says | 1,226 of 24,000, with an edit that a removal misses |
 | Moves, copies, retirement and rebuilds | [Pending changes keep their id](#pending-changes-that-keep-their-id) | 0 of 24,000 |
 
 Of 312 failures looked at more closely, 74 had a device that took a new id during its merge. That is [renumbering-announced-operations](storage-sync-next/open-questions.md#renumbering-announced-operations) or one of the ordinary cases of [renumbering after a copy](storage-sync-next/open-questions.md#marker-renumbers-announced). The runs don't tell them apart.
 
+The merge has to [forget the changes that were waiting](storage-sync-next/rebuilding-and-recovery.md#merging-graphs), as the text says. If it kept them, 288 of 24,000 runs would apply changes that the target never got. If it forgets them, none fail.
+
 Keeping the rows about the old remote's statuses did no harm in 12,000 runs ([remote-change-bookkeeping](storage-sync-next/open-questions.md#remote-change-bookkeeping)). Nothing was lost in those runs, and a stale head matters mostly when a restore uses it.
 
-A device whose id was [retired in the source](storage-sync-next/open-questions.md#merge-retired-source) can keep that id in the target or take a new one first. Both passed 24,000 runs, 6,416 of which merged such a device.
+A device whose id was [retired in the source](storage-sync-next/open-questions.md#merge-retired-source) can keep that id in the target or take a new one first. Both passed 24,000 runs, 6,071 of which merged such a device.
 
 Each source merges once. A device isn't retired before its merge has finished, which [other models](#concurrent-merges-and-foreign-status-creation) cover. Neither bucket loses anything.
 
