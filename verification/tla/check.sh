@@ -83,6 +83,11 @@ check_model InheritedPrefix absent temporal=Recovered
 check_model InheritedPrefix reused Agreement
 check_model InheritedPrefix inherit
 
+check_model KeptIds kept-ids
+check_model KeptIds kept-ids-all-sent
+check_model KeptIds kept-ids-cross Covered
+check_model KeptIds kept-ids-undone Agreement
+
 check_model RestoredHead head-whole temporal=CatchUp
 check_model RestoredHead head-split temporal=CatchUp
 check_model RestoredHead head-cross
