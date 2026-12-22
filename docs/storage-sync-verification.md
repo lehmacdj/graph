@@ -790,7 +790,7 @@ In the last column, some devices never come back at the end. The others must the
 
 In the last three rows such changes wait. Only devices with a complete log restore in the last two, and any device in the others. Under the text's rules, about 2,900 of 24,000 fail with these faults and a restored disk.
 
-**Waiting or renumbering at once.** Every failure of the two renumbering rows is an edit that comes back after it was removed. In the last column, 2 of 60,000 runs with changes that remove themselves also lack an announced edit. Waiting has costs that the counts don't show.
+**Waiting or renumbering at once.** Every failure of the two renumbering rows is an edit that comes back after it was removed. In the last column, 2 of 60,000 runs with changes that remove themselves also lack an announced edit. In 480,000 further runs of the first renumbering row, with new versions of a node's data and forgotten tombstones too, 1,014 failed. In each of them a deleted edit came back, all devices agreed, and no edit was lost. Waiting has costs that the counts don't show.
 
 - If the waiting device is lost, no other device ever shows the edit, although its bytes may be in the bucket (`test_waiting_phone_is_lost`). The last column asks only for what was announced.
 - If nobody has the lost change any more, the user has to let the device renumber after all. An edit that was removed meanwhile then comes back, unless the device sends a second removal (`test_giving_up_on_lost_changes`). A later restore can also announce the change under its old id. So the device always has to remove the old one too.
