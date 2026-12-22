@@ -72,6 +72,8 @@ holds. "disk" is for restoring a whole disk from a backup, which takes a
 device back to an older state without a copy, and the marker still
 matches. "outage" is a power failure, which
 undoes the commits of one device since its last flush, or some of them.
+"data" makes
+some removals add something too, as a new version of a node's data does.
 "wait" makes some changes wait on some devices, for the clock or an
 upgrade, until the end or an earlier moment. "export" is for exporting
 logs, and for restoring the bucket from an export on any device.
@@ -268,6 +270,12 @@ class Device:
                 return
             self.world.removed.add(fact)
             op = Op(None, kills, gone=fact)
+            if "data" in self.world.options["faults"] and \
+                    rng.random() < 0.6:
+                # A new version of a node's data replaces the last one.
+                self.world.facts += 1
+                self.world.added.add(self.world.facts)
+                op = op._replace(fact=self.world.facts)
         else:
             self.world.facts += 1
             self.world.added.add(self.world.facts)
@@ -1485,6 +1493,7 @@ class Protocol(unittest.TestCase):
                      live=True)
         self.holds(*faults, runs=800, **rules)
         self.holds(*faults, "gone", runs=800, **rules)
+        self.holds(*faults, "data", runs=800, **rules)
         self.fails(13729, "extra", *faults, **{
             **rules, "patient": False, "live": True, "drop": True})
         self.fails(10558, "extra", *faults, **{
