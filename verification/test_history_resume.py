@@ -99,7 +99,10 @@ def create(path, graph, foreign=(), full_log=1):
 
 
 def client_edit(path):
-    """A client write: checks the database, then takes next_seq inside."""
+    """A client write under the fixed id R.
+
+    Checks the version and maintenance, then takes next_seq inside.
+    """
     with contextlib.closing(connect(path)) as db:
         db.execute('BEGIN IMMEDIATE')
         (version,) = db.execute('PRAGMA user_version').fetchone()

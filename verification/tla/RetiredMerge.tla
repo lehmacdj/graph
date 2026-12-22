@@ -18,8 +18,9 @@ EXTENDS Naturals
 \*             the rule for rejoining as written. A refused status
 \*             write looks for a retirement before anything else, so
 \*             nothing records the retired head first.
-\*   "head"    CANDIDATE. Read the retired head, record it as
-\*             uploaded_seq, then renumber above it.
+\*   "head"    CANDIDATE. Read the retired head and renumber above it
+\*             in the next local transaction. A restart between the
+\*             two reads it again.
 \*   "finish"  CANDIDATE. Finish the union first, with A's own id
 \*             treated like any other id of the source. Upload through
 \*             the local step, raise the retired head, record it as
@@ -136,5 +137,7 @@ NoResurrection == ~UnderN(1)
 NoDuplicate == \A i \in Own : ~(UnderA(i) /\ UnderN(i))
 \* The union's result, whether or not the user ever rejoins.
 UnionFinishes == <>(headC = 1 /\ \A i \in 1..Step : UnderA(i) \/ UnderN(i))
+\* Without a rejoin, A also records its result and drops the job.
+Recorded == <>[](~job /\ uploaded = headA)
 AllVisible == <>(headC = 1 /\ \A i \in Own : UnderA(i) \/ UnderN(i))
 =========================================================================

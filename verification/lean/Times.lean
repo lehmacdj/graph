@@ -3,8 +3,8 @@
 -- Input abstraction: each valid applied operation is already mapped to
 -- one `Contribution` for the node. What the mapping must do, and what
 -- this file therefore does not check:
--- * Times are ranks in the total order of timestamps
---   `(wall, counter, device)`; equal ranks mean equal times.
+-- * Times are ranks in the total order of pairs `(wall, counter)`,
+--   as node times are stored; equal ranks mean equal times.
 -- * `created` is the earliest time the operation's add-nodes of the node
 --   give: a time field clamped to (min with) the operation's timestamp,
 --   or else the timestamp itself unless the import flag is set. `none`

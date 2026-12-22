@@ -18,12 +18,14 @@ theorem Keeps.trans {a b c : State} (ab : Keeps a b) (bc : Keeps b c) :
 
 -- The first argument is the version used to prepare the body. A
 -- live writer announces a nondecreasing head. A retirement keeps the
--- head. A restore may raise either a live or a retired head.
+-- head. A restore may raise either a live or a retired head, and may
+-- set a lost retirement again in the same write.
 inductive Prepares : State → State → Prop where
   | announce (h k : Nat) : h ≤ k → Prepares ⟨h, false⟩ ⟨k, false⟩
   | retire (h : Nat) : Prepares ⟨h, false⟩ ⟨h, true⟩
   | restore (h k : Nat) (r : Bool) :
       h ≤ k → Prepares ⟨h, r⟩ ⟨k, r⟩
+  | reassert (h k : Nat) : h ≤ k → Prepares ⟨h, false⟩ ⟨k, true⟩
 
 theorem Prepares.keeps {a b : State} (p : Prepares a b) : Keeps a b := by
   cases p <;> simp_all [Keeps]

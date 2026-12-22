@@ -1,7 +1,8 @@
 -- Deleting segments with stale witnesses keeps an operation covered.
 --
 -- Spec: docs/storage-sync-next/compaction-and-snapshots.md, "Deleting
--- segments" and "When a stale witness is safe".
+-- segments" and "When a stale witness is safe". The deletion rule is a
+-- draft (open question compaction-design-base).
 --
 -- Fix a writer, one seq, a minimum reduced form and a head. Seg is
 -- the set of names whose plaintext holds this operation at least that

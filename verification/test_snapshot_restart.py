@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """SQLite restart checks for multi-transaction snapshot loads on full-log DBs.
 
-Uses DDL and row-move SQL from docs/storage-sync-next/local-database.md via
-test_history_rows, and WAL restart helpers from test_history_resume. Operation
+Uses DDL from docs/storage-sync-next/local-database.md and candidate row-move
+SQL, both via test_history_rows, and WAL restart helpers from test_history_resume. Operation
 bytes stand in for checked payloads. Claims are limited to stored operation
 bytes, chunk integrity and covered snapshot effects in edge, node and
 tombstone. Nothing here decodes CBOR, compares forms, updates HLC, runs step 5
@@ -48,8 +48,10 @@ DEFERRED = {
 }
 RET_BYTES = {k: v[0] for k, v in RETAINED.items()}
 DEF_BYTES = {k: v[0] for k, v in DEFERRED.items()}
+CLOCKS = {k: v[-1] for k, v in {**RETAINED, **DEFERRED}.items()}
 
-# Plausible admitted snapshots with ordered vectors (A < B < C) and valid NIDs.
+# Snapshots with ordered vectors (A < B < C) and valid NIDs. The split into
+# parts is synthetic, since a real builder would fit these rows in one part.
 # A:1 adds N1, A:2 adds N2, A:3 adds (N1, L1, N2), A:4 removes A:2 and A:3.
 # B:1 adds (N1, L1, N1) and kills C:1, whose tombstone is uncovered until S2.
 S0 = (((A, 1), (B, 1)), (
@@ -217,6 +219,11 @@ class SnapshotRestartTests(Base):
                 self.assertEqual(keys, sorted(want))
                 for (d, seq), data in want.items():
                     self.assertStored(db, tbl, d, seq, data)
+                    clock = db.execute(
+                        f'SELECT hlc_wall, hlc_counter FROM {tbl} '
+                        'WHERE device = ? AND seq = ?', (d, seq),
+                    ).fetchone()
+                    self.assertEqual(clock, CLOCKS[d, seq])
                 self.assertEqual(orphans(db, tbl), 0)
             self.assertTrue(set(want_op).isdisjoint(want_def))
 
@@ -337,23 +344,12 @@ class SnapshotRestartTests(Base):
                 self.assertEqual(table_state(p, MAT_TABLES), clean)
                 self.assertEqual(vv_of(p), list(target[0]))
                 self.assertLogs(p, moved=moved)
-                clocks = dict(query(
-                    p, 'SELECT seq, hlc_wall || "," || hlc_counter FROM op '
-                    'WHERE device = ?', (A,),
-                ))
-                self.assertEqual(clocks[3], f'{A3_HLC[0]},{A3_HLC[1]}')
                 if label == 'S0':
                     self.assertEqual(
                         query(p, 'SELECT o.seq FROM op o JOIN version_vector v '
                               'ON o.device = v.device '
                               'WHERE o.device = ? AND o.seq > v.seq', (A,)),
                         [(3,)],
-                    )
-                else:
-                    self.assertEqual(
-                        query(p, 'SELECT hlc_wall, hlc_counter FROM op '
-                              'WHERE device = ? AND seq = 1', (C,)),
-                        [(None, None)],
                     )
 
     def test_candidate_move_rolls_back_on_existing_chunked_op_row(self):

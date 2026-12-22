@@ -18,7 +18,8 @@
 -- * `delete x y`: deletes `x`. If `x` is Good, `y` must be Good,
 --   outrank `x`, be in the same group as `x` or a later one, and have
 --   been live at some point (`y ∈ ever`); it may have been deleted
---   since. Other names are deleted without a witness.
+--   since. A pass that checked a witness before the scan began needs
+--   the run to start earlier, with `restart` where the scan begins. Other names are deleted without a witness.
 -- * `page d`: a completed listing page from the cursor `c` adds every
 --   live name whose group is in `[c, d)` to `checked` and moves the
 --   cursor to `d`. It idealizes that every listed object could be
@@ -183,6 +184,42 @@ theorem end_checked (irrefl : ∀ a, ¬outranks a a)
   · exact found
   · exact absurd (done w hw) (Nat.not_lt.mpr hle)
 
+-- A reader that stops at a head needs only the Good names passed. Take
+-- Good to mean "holds the operation and ends at or below H", for the
+-- head H that the reader reads after its last page. If heads never
+-- fall, every head a compactor used before then is at most H, so its
+-- witnesses are Good too.
+theorem end_checked_below (H : Nat) (irrefl : ∀ a, ¬outranks a a)
+    (trans : ∀ a b c, outranks a b → outranks b c → outranks a c)
+    {s : St} (h : Reach group outranks (fun x => Good x ∧ group x ≤ H) s)
+    (past : H < s.cursor) : ∃ x, s.checked x ∧ Good x := by
+  rcases reach_found group outranks _ irrefl trans h with
+    ⟨x, hx, hg⟩ | ⟨w, _, hg, hle⟩
+  · exact ⟨x, hx, hg.1⟩
+  · exact absurd (Nat.lt_of_lt_of_le past hle) (Nat.not_lt.mpr hg.2)
+
+-- Stopping at the head read before the scan is not enough. Names 0 and
+-- 1 end at 16, and 1 conflicts. The head rises to 32, a compactor puts
+-- 2, which ends at 32, and deletes 0 by it. A reader that stops after 16
+-- has checked just the conflicting name.
+example : ∃ s, Reach (fun x => if x = 2 then 32 else 16)
+    (fun y x => x < y) (fun x => x ≠ 1) s ∧
+    s.cursor = 17 ∧ s.checked 1 ∧ ∀ x, s.checked x → x = 1 := by
+  refine ⟨_, .step (.step (.step (.init (fun x => x = 0 ∨ x = 1) 0
+    (Or.inl rfl) (by decide)) (.insert _ 2)) (.delete _ 0 2 ?_))
+    (.page _ 17), rfl, ?_, ?_⟩
+  · intro _
+    exact ⟨Or.inr rfl, by decide, by decide, by decide⟩
+  · simp
+  · intro x hx
+    simp at hx
+    obtain ⟨⟨_, _⟩, h17⟩ := hx
+    split at h17 <;> omega
+
+-- `agree` is equality of the values, so a value must identify the
+-- operation, as bytes do when an operation has one encoding. Pairwise
+-- matching of trimmed forms is weaker and does not give this result.
+--
 -- Model Good by an immutable payload: `payload x` is the value that name
 -- `x` holds at the seq, if any, and `expected` the original operation.
 -- If the checked names that hold the seq agree when the scan ends, they

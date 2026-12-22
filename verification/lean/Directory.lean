@@ -8,8 +8,10 @@
 -- its creator's ID; later writes only add arbitrary authenticated IDs
 -- and never remove; no bucket loss. The device then knows only its own
 -- ID and the directory's IDs as a finite unordered set, with no
--- history or linkage evidence. A `List Nat` stands for that set and
--- everything below depends on membership only, not order or repeats.
+-- history or linkage evidence. A `List Nat` stands for that set.
+-- Which creators are possible depends on membership only. A policy
+-- could look at order or repeats, but every possible creator allows
+-- the same lists, so that doesn't help it.
 namespace Directory
 
 -- `Reach c d`: an execution whose create came from `c` ends at `d`.

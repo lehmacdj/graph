@@ -124,7 +124,7 @@ Backfill ==
   /\ TgtOp \notin op /\ TgtOp \in segs /\ op' = op \cup {TgtOp}
   /\ UNCHANGED <<job, full, vv, segs, head, peer, fault, crash, sent, raised>>
 
-\* Outside segment loss, status rollback or both on TgtOp.
+\* Outside segment loss, a head put back by one or both on TgtOp.
 TargetFault ==
   /\ job /\ ~fault /\ peer /\ fault' = TRUE
   /\ \/ /\ Fault \in {"loss", "any"}

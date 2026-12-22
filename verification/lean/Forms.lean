@@ -1,5 +1,7 @@
--- Forms of an operation (operations.md). Scope: one or more decoded
--- encodings of one (device, seq) whose maps are byte-identical outside
+-- Combining forms of an operation, for a later program that trims.
+-- Version 1 compares bytes and never combines (operations.md).
+--
+-- Scope: one or more decoded encodings of one (device, seq) whose maps are byte-identical outside
 -- key 5 and whose action arrays share a length `n`. CBOR decoding,
 -- validity, those header checks and undecodable encodings (compared as
 -- bytes) are the caller's.

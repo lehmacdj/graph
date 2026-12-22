@@ -172,6 +172,9 @@ check_model FirstDirectory first-due
 check_model FirstDirectory first-body-retry
 check_model FirstDirectory first-late
 check_model FirstDirectory first-latest temporal=Started
+check_model FirstDirectory first-stamp-late
+check_model FirstDirectory first-stamp-join
+check_model FirstDirectory first-stamp-copied CreatorOnly
 
 check_model MissingStatus own-rush Covered
 check_model MissingStatus own-full
@@ -227,6 +230,7 @@ check_model ResumeHistory resume-switch
 check_model ResumeHistory resume-union
 check_model ResumeHistory resume-idle
 check_model ResumeHistory resume-guess
+check_model ResumeHistory resume-absent temporal=Completed
 check_model ResumeHistory resume-full
 check_model ResumeHistory resume-known temporal=Completed
 

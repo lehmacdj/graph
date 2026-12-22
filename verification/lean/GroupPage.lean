@@ -1,4 +1,4 @@
--- Page refinement of Scan.Grouped.page for a sorted bucket listing.
+-- Page refinement of Scan.Grouped.Step.page for a sorted bucket listing.
 --
 -- Source. Candidate grouped-end scan in docs/storage-sync-verification.md
 -- ("Scanning complete end groups") over the segment names of
@@ -135,7 +135,7 @@ theorem afterDot_eq {hi : Nat} (hc : c ≤ hi) (h1 : 0 < hi) :
 -- `(hi - 1).` returns a nonempty prefix of whole groups iff the page
 -- covers multiple ends. The prefix is exactly the objects with ends in
 -- `[c, hi)`. Truncation is not needed for this identity: it decides
--- only whether the dropped group is incomplete.
+-- only whether the last group might be incomplete.
 theorem drop_last_group (hs : Sorted e xs) {z : α}
     (hl : (pg P e c xs).getLast? = some z) :
     ((∃ a ∈ pg P e c xs, e a ≠ e z) ↔

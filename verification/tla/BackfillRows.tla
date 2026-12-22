@@ -51,12 +51,12 @@ Store ==
                     [] Policy = "stale" -> InHead /\ route = "history"
                     [] Policy = "covered" -> vv = 2
                     [] Policy = "existing" -> history # {}
-                    [] OTHER -> vv = 2 \/ history # {}
+                    [] OTHER -> InHead /\ (vv = 2 \/ history # {})
          toWait == CASE Policy = "stale" -> route = "waiting"
                      [] Policy = "covered" -> FALSE
                      [] Policy \in {"one", "join"} ->
                          waiting # {} /\ history = {}
-                     [] OTHER -> waiting # {}
+                     [] OTHER -> InHead /\ waiting # {}
          reduced == history \cup waiting \cup Incoming
      IN /\ history' = IF toLog THEN reduced ELSE history
         /\ waiting' = IF toWait THEN reduced ELSE waiting
@@ -77,6 +77,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 \* Checking stronger candidate obligations separately is intentional.
 Exportable == history = {} \/ InHead
 NoNewHistory == history = {} \/ vv = 2 \/ Scenario = "both"
+NoNewWait == waiting = {} \/ ClockWait
 NoStaleWait == waiting = {} \/ vv = 1
 CoveredStored == (phase = "done" /\ vv = 2) => history # {}
 Reduced == (phase = "done" /\ ClockWait) =>

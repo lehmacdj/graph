@@ -94,6 +94,8 @@ AUpload ==
   /\ a' = "write" /\ entry' = TRUE /\ prefix' = 2
   /\ UNCHANGED <<b, bound, status, head, first>>
 
+\* A's directory entry is folded into this step too. The text writes it
+\* after the upload.
 \* A attempts to publish its own head. A refused create revealing
 \* retirement stops the device, unlike a restore for a foreign id,
 \* which may raise a retired head while preserving the retirement.

@@ -10,7 +10,11 @@
 -- known N (the last local seq or the wire cap); `ok i` says that stable
 -- evidence lets the device make seq i readable before recreating (a
 -- matching remote operation, or retained local bytes it uploads first),
--- with no new outside loss meanwhile.
+-- with no new outside loss meanwhile. `ok` doesn't depend on the head
+-- that is written. That fits readers that open a segment crossing the
+-- head, or evidence with no such segment. For readers that skip those,
+-- 1..2 alone supplies seq 1 at head 2 but not at head 1, and the
+-- results below do not apply (restored-head-inside-segment).
 --
 -- A full-log device checks through k. A device without the full log
 -- can miss a gap in the middle. Even checking through k is weaker than

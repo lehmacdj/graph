@@ -7,12 +7,12 @@ vars == <<remote, op, deferred, phase, vv, first>>
 Seqs == 1..Head
 
 \* One other writer. Each valid operation adds a distinct permanent fact.
-\* Full-log reader previously applied through Head. A snapshot through k
-\* followed by ordinary sync can leave only k+1..Head stored before backfill.
+\* Full-log reader previously applied through Head. A snapshot followed
+\* by ordinary sync and part of a backfill can leave any rows missing.
 \* Arbitrary singleton segments may subsequently disappear.
 Init ==
   /\ remote \in SUBSET Seqs
-  /\ \E k \in 0..Head : op = (k+1)..Head
+  /\ op \in SUBSET Seqs
   /\ deferred = {}
   /\ phase = "before"
   /\ vv = Head

@@ -30,7 +30,8 @@ vars == <<phase, pending, selected, cut, own, sent, entry, status,
 
 Init ==
   /\ pending = (Union \/ (Switch /\
-       Rule \notin {"none", "later", "infer", "prune", "above"}))
+       Rule \notin {"none", "later", "infer", "absent", "prune",
+                    "above"}))
   /\ phase = IF Switch THEN IF Rule = "later" THEN "arm" ELSE "choose"
              ELSE "start"
   /\ selected = 0 /\ own = 0
@@ -49,7 +50,10 @@ Arm ==
 \* "recheck" mistakes our own entry in the target, which the
 \* committed union has just written, for a reason to refuse a new
 \* request to start a union.
-Guess == retained /\ (Rule = "infer" \/ (Rule = "above" /\ Cached < 2))
+\* "infer" goes by the retained rows alone. "absent" also wants a
+\* segment to be missing, so it forgets the status once both exist.
+Guess == retained /\ (Rule = "infer" \/ (Rule = "absent" /\ sent < 2) \/
+                      (Rule = "above" /\ Cached < 2))
 Start ==
   /\ phase = "start"
   /\ phase' = IF Rule = "recheck" /\ own > 0 THEN "refused"

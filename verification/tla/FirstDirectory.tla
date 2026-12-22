@@ -14,7 +14,9 @@ Id(a) == IF Scenario = "clone" THEN "A" ELSE a
 \* token is the exact envelope written, abstracted as a unique
 \* pair (attempt, request number). issued counts bodies saved
 \* locally before sending. Only an addition rewrites a directory in
-\* this model. "stamp" assumes every writer preserves the attempt id.
+\* this model. "stamp" assumes every writer preserves the attempt id,
+\* which all requests of one attempt share. "copied" is the same rule
+\* after B's database was copied from A's with the id already saved.
 \* Until "ordinary", the engine may do only its first-sync checks.
 VARIABLES phase, token, ids, owners, crashed, lost, other, erased,
           mixed, delayed, issued
@@ -76,11 +78,11 @@ Refused(a) ==
 \* No commit yet: the request failed, or is still outstanding.
 \* To the engine this looks just like a lost successful response.
 FailBefore(a) ==
-  /\ Scenario \in {"fail", "combined", "late"}
+  /\ Scenario \in {"fail", "combined", "late", "latejoin"}
   /\ phase[a] = "put" /\ a \notin lost
   /\ phase' = [phase EXCEPT ![a] = "unknown"]
   /\ lost' = lost \cup {a}
-  /\ delayed' = IF Scenario = "late"
+  /\ delayed' = IF Scenario \in {"late", "latejoin"}
                 THEN [delayed EXCEPT ![a] = issued[a]] ELSE delayed
   /\ UNCHANGED <<token, ids, owners, crashed, other, erased, mixed, issued>>
 
@@ -100,6 +102,7 @@ Recognizes(a) ==
   /\ Id(a) \in ids
   /\ CASE Rule \in {"sole", "retry"} -> ids = {Id(a)}
        [] Rule = "stamp" -> token[1] = a
+       [] Rule = "copied" -> token[1] \in Actors
        [] Rule = "body" -> token[1] = a /\ ids = {Id(a)}
                            /\ token[2] \in 1..issued[a]
        [] Rule = "latest" -> token = <<a, issued[a]>> /\ ids = {Id(a)}
@@ -108,7 +111,7 @@ Recognizes(a) ==
 Read(a) ==
   /\ phase[a] \in {"read", "unknown"}
   /\ Local(a, IF Recognizes(a) THEN "ordinary"
-              ELSE IF Rule \in {"retry", "body", "latest"}
+              ELSE IF Rule \in {"retry", "body", "latest", "stamp"}
                         /\ phase[a] = "unknown"
                         /\ ids = {} THEN "list" ELSE "stopped")
 
@@ -118,7 +121,8 @@ Acknowledge(a) ==
 
 Crash(a) ==
   /\ a \notin crashed
-  /\ phase[a] \notin {"ordinary", "waiting", "tick0", "tick1"}
+  /\ phase[a] \notin {"ordinary", "waiting", "tick0", "tick1",
+                       "stopped"}
   /\ crashed' = crashed \cup {a}
   /\ phase' = [phase EXCEPT ![a] =
        IF Rule = "volatile" THEN "ordinary" ELSE "list"]
@@ -132,7 +136,7 @@ AddId ==
   /\ LET share == Scenario \in {"share", "combined", "late"} /\
                   (\E a \in Actors : a = "B" /\ phase[a] = "ordinary")
          added == IF share THEN "A" ELSE "C"
-     IN /\ Scenario = "expand" \/ share
+     IN /\ Scenario \in {"expand", "latejoin"} \/ share
         /\ added \notin ids
         /\ ids' = ids \cup {added}
   /\ UNCHANGED <<phase, token, owners, crashed, lost, other, erased,
