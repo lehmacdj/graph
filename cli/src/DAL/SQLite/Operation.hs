@@ -29,6 +29,14 @@ module DAL.SQLite.Operation
     Decoded (..),
     decodeOperation,
 
+    -- * Fields, shared with "DAL.Log.Operation"
+    maxCounter,
+    uint,
+    int63,
+    sequenceNumber,
+    deviceId,
+    nid,
+
     -- * Tests
     spec_nextHlc,
     spec_operation,

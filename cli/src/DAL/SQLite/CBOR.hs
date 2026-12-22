@@ -12,7 +12,10 @@
 module DAL.SQLite.CBOR
   ( CBOR (..),
     encodeCBOR,
+    encodeHead,
     decodeCBOR,
+    decodeItem,
+    decodeHead,
     maximumDepth,
     spec_cbor,
   )
@@ -65,19 +68,19 @@ encodeCBOR :: CBOR -> ByteString
 encodeCBOR = toStrict . Builder.toLazyByteString . go
   where
     go = \case
-      CUInt n -> header 0 n
-      CNegative n -> header 1 n
-      CBytes b -> header 2 (fromIntegral (length b)) <> Builder.byteString b
+      CUInt n -> encodeHead 0 n
+      CNegative n -> encodeHead 1 n
+      CBytes b -> encodeHead 2 (fromIntegral (length b)) <> Builder.byteString b
       CText t ->
         let b = encodeUtf8 t
-         in header 3 (fromIntegral (length b)) <> Builder.byteString b
-      CArray items -> header 4 (fromIntegral (length items)) <> foldMap go items
+         in encodeHead 3 (fromIntegral (length b)) <> Builder.byteString b
+      CArray items -> encodeHead 4 (fromIntegral (length items)) <> foldMap go items
       CMap entries ->
-        header 5 (fromIntegral (length entries))
+        encodeHead 5 (fromIntegral (length entries))
           <> foldMap
             (\(k, v) -> Builder.byteString k <> go v)
             (sortOn fst [(encodeCBOR k, v) | (k, v) <- mapToList entries])
-      CTag t value -> header 6 t <> go value
+      CTag t value -> encodeHead 6 t <> go value
       CSimple s
         | s < 24 -> Builder.word8 (0xe0 .|. s)
         | otherwise -> Builder.word8 0xf8 <> Builder.word8 s
@@ -85,15 +88,18 @@ encodeCBOR = toStrict . Builder.toLazyByteString . go
       CFloat32 bits -> Builder.word8 0xfa <> Builder.word32BE bits
       CFloat64 bits -> Builder.word8 0xfb <> Builder.word64BE bits
       CNull -> Builder.word8 0xf6
-    header :: Word8 -> Word64 -> Builder.Builder
-    header major n
-      | n < 24 = Builder.word8 (initial (fromIntegral n))
-      | n < 0x100 = Builder.word8 (initial 24) <> Builder.word8 (fromIntegral n)
-      | n < 0x10000 = Builder.word8 (initial 25) <> Builder.word16BE (fromIntegral n)
-      | n < 0x100000000 = Builder.word8 (initial 26) <> Builder.word32BE (fromIntegral n)
-      | otherwise = Builder.word8 (initial 27) <> Builder.word64BE n
-      where
-        initial info = shiftL major 5 .|. info
+
+-- | The head of an item of this major type (not 7) with this argument, such
+-- as an array's number of elements
+encodeHead :: Word8 -> Word64 -> Builder.Builder
+encodeHead major n
+  | n < 24 = Builder.word8 (initial (fromIntegral n))
+  | n < 0x100 = Builder.word8 (initial 24) <> Builder.word8 (fromIntegral n)
+  | n < 0x10000 = Builder.word8 (initial 25) <> Builder.word16BE (fromIntegral n)
+  | n < 0x100000000 = Builder.word8 (initial 26) <> Builder.word32BE (fromIntegral n)
+  | otherwise = Builder.word8 (initial 27) <> Builder.word64BE n
+  where
+    initial info = shiftL major 5 .|. info
 
 -- | The item that the bytes are, or why they are not one
 decodeCBOR :: ByteString -> Either Text CBOR
@@ -103,6 +109,20 @@ decodeCBOR bytes =
       | null rest -> Right value
       | otherwise ->
           Left $ tshow (length rest) <> " bytes after the item"
+
+-- | The first item of the bytes, which is in this many arrays, maps and tags,
+-- and the bytes after it
+decodeItem :: Int -> ByteString -> Either Text (CBOR, ByteString)
+decodeItem = item
+
+-- | Only the head of the first item of the bytes: its major type (not 7), its
+-- argument, and the bytes after the head
+decodeHead :: ByteString -> Either Text (Word8, Word64, ByteString)
+decodeHead bytes = do
+  (initial, afterInitial) <-
+    B.uncons bytes `onNothing` Left "the bytes end before an item"
+  (n, rest) <- argument (initial .&. 0x1f) afterInitial
+  pure (shiftR initial 5, n, rest)
 
 -- | An item at the depth (how many arrays, maps and tags it is in), and the
 -- bytes after it

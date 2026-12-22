@@ -41,6 +41,10 @@ library
       DAL.Interpreters.GraphMetadataEditingSpec
       DAL.Interpreters.SQLiteGraphEditing
       DAL.Interpreters.SQLiteGraphEditingSpec
+      DAL.Log.Items
+      DAL.Log.Operation
+      DAL.Log.Segment
+      DAL.Log.VectorsSpec
       DAL.RawGraph
       DAL.Serialization
       DAL.SQLite.Blobs

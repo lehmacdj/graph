@@ -1,0 +1,1964 @@
+{
+ "itemCap": 4128768,
+ "graph": {
+  "id": "6772617068206964206578616d706c65",
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "keyId": "de5c6a63d5014258fb3bc9de1a3e937b",
+  "encryptionKey": "ecd4e92dc1fc8fbef32fd622cb245f523f8e3bbacf98702a5ffe0dff21595511",
+  "nameKey": "f305cac92ca42cbaf944161daacc39fc58903e2e49be992076839c932338f554"
+ },
+ "operations": [
+  {
+   "name": "add-edge",
+   "note": "One add-edge. The label is a node.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 1,
+    "wall": 1760000000001,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 1,
+      "source": "000000000000",
+      "label": "Mm5bBb6eEe7R",
+      "sink": "Ab3dEf6hIj9L"
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a40001016c303030303030303030303030026c4d6d35624262366545653752036c4162336445663668496a394c"
+  },
+  {
+   "name": "add-node",
+   "note": "One add-node without a time.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 2,
+    "wall": 1760000000002,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L"
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0202031b00000199c82cc00204000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "add-node-time",
+   "note": "An add-node with the node's creation time.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 3,
+    "wall": 1760000000003,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L",
+      "created": [
+       1500000000000,
+       7
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0203031b00000199c82cc00304000581a30003016c4162336445663668496a394c05821b0000015d3ef7980007"
+  },
+  {
+   "name": "add-node-time-later",
+   "note": "A time later than the operation's timestamp. It is valid, and readers clamp it.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 4,
+    "wall": 1760000000004,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L",
+      "created": [
+       3520000000000,
+       4294967295
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0204031b00000199c82cc00404000581a30003016c4162336445663668496a394c05821b00000333905980001affffffff"
+  },
+  {
+   "name": "remove-edge",
+   "note": "Two removed tags, ordered by the device's bytes.",
+   "outcome": "valid",
+   "operation": {
+    "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    "seq": 7,
+    "wall": 1760000000007,
+    "counter": 3,
+    "import": false,
+    "actions": [
+     {
+      "kind": 2,
+      "source": "000000000000",
+      "label": "Mm5bBb6eEe7R",
+      "sink": "Ab3dEf6hIj9L",
+      "removed": [
+       [
+        "00112233445566778899aabbccddeeff",
+        1,
+        0
+       ],
+       [
+        "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+        3,
+        2
+       ]
+      ]
+     }
+    ]
+   },
+   "cbor": "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0207031b00000199c82cc00704030581a50002016c303030303030303030303030026c4d6d35624262366545653752036c4162336445663668496a394c0482835000112233445566778899aabbccddeeff01008350f0e1d2c3b4a5968778695a4b3c2d1e0f0302"
+  },
+  {
+   "name": "remove-edge-no-tags",
+   "note": "An empty list of removed tags.",
+   "outcome": "valid",
+   "operation": {
+    "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    "seq": 8,
+    "wall": 1760000000008,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 2,
+      "source": "000000000000",
+      "label": "Mm5bBb6eEe7R",
+      "sink": "Ab3dEf6hIj9L",
+      "removed": []
+     }
+    ]
+   },
+   "cbor": "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0208031b00000199c82cc00804000581a50002016c303030303030303030303030026c4d6d35624262366545653752036c4162336445663668496a394c0480"
+  },
+  {
+   "name": "set-data-inline",
+   "note": "The 5 bytes \"hello\", carried inline.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 5,
+    "wall": 1760000000005,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "size": 5,
+      "inline": "68656c6c6f",
+      "replaces": []
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0205031b00000199c82cc00504000581a60005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240305044568656c6c6f0580"
+  },
+  {
+   "name": "set-data-by-hash",
+   "note": "The operation of set-data-inline without its content. The bytes differ, so these are two different operations with one id, which every comparison reports.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 5,
+    "wall": 1760000000005,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "size": 5,
+      "replaces": []
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0205031b00000199c82cc00504000581a50005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b982403050580"
+  },
+  {
+   "name": "set-data-empty",
+   "note": "Content of 0 bytes, inline. It isn't a deletion.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 6,
+    "wall": 1760000000006,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "inline": "",
+      "replaces": []
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0206031b00000199c82cc00604000581a60005016c4162336445663668496a394c025820e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855030004400580"
+  },
+  {
+   "name": "set-data-inline-over-1-KiB",
+   "note": "Inline content longer than writers put inline.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 7,
+    "wall": 1760000000007,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "bc0b6b10b89b9487a12fda2a8cc13194e7091c217aabf8b92846274026f4bcd0",
+      "size": 1025,
+      "inline": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f1011121314",
+      "replaces": []
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0207031b00000199c82cc00704000581a60005016c4162336445663668496a394c025820bc0b6b10b89b9487a12fda2a8cc13194e7091c217aabf8b92846274026f4bcd00319040104590401000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f10111213140580"
+  },
+  {
+   "name": "set-data-deletion",
+   "note": "A null hash, which replaces a version.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 8,
+    "wall": 1760000000008,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": null,
+      "replaces": [
+       [
+        "00112233445566778899aabbccddeeff",
+        5,
+        0
+       ]
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0208031b00000199c82cc00804000581a40005016c4162336445663668496a394c02f60581835000112233445566778899aabbccddeeff0500"
+  },
+  {
+   "name": "set-data-replaces",
+   "note": "Versions of two devices. The last tag is of an operation that may never arrive.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 9,
+    "wall": 1760000000009,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "size": 5,
+      "inline": "68656c6c6f",
+      "replaces": [
+       [
+        "00112233445566778899aabbccddeeff",
+        5,
+        0
+       ],
+       [
+        "00112233445566778899aabbccddeeff",
+        5,
+        10
+       ],
+       [
+        "00112233445566778899aabbccddeeff",
+        6,
+        0
+       ],
+       [
+        "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+        99,
+        1
+       ]
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0209031b00000199c82cc00904000581a60005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240305044568656c6c6f0584835000112233445566778899aabbccddeeff0500835000112233445566778899aabbccddeeff050a835000112233445566778899aabbccddeeff06008350f0e1d2c3b4a5968778695a4b3c2d1e0f186301"
+  },
+  {
+   "name": "replaces-version-of-another-node",
+   "note": "The second set-data replaces the version that the first one writes to another node. This is tolerated.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 10,
+    "wall": 1760000000010,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "size": 5,
+      "inline": "68656c6c6f",
+      "replaces": []
+     },
+     {
+      "kind": 5,
+      "node": "Zz9yXx8wVv7U",
+      "hash": "d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa",
+      "size": 5,
+      "inline": "6f74686572",
+      "replaces": [
+       [
+        "00112233445566778899aabbccddeeff",
+        10,
+        0
+       ]
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff020a031b00000199c82cc00a04000582a60005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240305044568656c6c6f0580a60005016c5a7a39795878387756763755025820d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa030504456f746865720581835000112233445566778899aabbccddeeff0a00"
+  },
+  {
+   "name": "canonically-equivalent-texts",
+   "note": "Two label texts that differ only in normalization: two contents with two hashes.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 11,
+    "wall": 1760000000011,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e",
+      "size": 5,
+      "inline": "636166c3a9",
+      "replaces": []
+     },
+     {
+      "kind": 5,
+      "node": "Zz9yXx8wVv7U",
+      "hash": "81ef060bcd98adc7824eb5c1ada83c32491b16018e11e79f00ab9d09e04b015a",
+      "size": 6,
+      "inline": "63616665cc81",
+      "replaces": []
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff020b031b00000199c82cc00b04000582a60005016c4162336445663668496a394c025820850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e03050445636166c3a90580a60005016c5a7a3979587838775676375502582081ef060bcd98adc7824eb5c1ada83c32491b16018e11e79f00ab9d09e04b015a0306044663616665cc810580"
+  },
+  {
+   "name": "delete-node",
+   "note": "The edges of a node, its data and the node.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 12,
+    "wall": 1760000000012,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 2,
+      "source": "Ab3dEf6hIj9L",
+      "label": "Ll6aAa7bBb8E",
+      "sink": "Zz9yXx8wVv7U",
+      "removed": [
+       [
+        "00112233445566778899aabbccddeeff",
+        2,
+        1
+       ]
+      ]
+     },
+     {
+      "kind": 2,
+      "source": "000000000000",
+      "label": "Mm5bBb6eEe7R",
+      "sink": "Ab3dEf6hIj9L",
+      "removed": [
+       [
+        "00112233445566778899aabbccddeeff",
+        1,
+        0
+       ],
+       [
+        "00112233445566778899aabbccddeeff",
+        1,
+        4
+       ],
+       [
+        "00112233445566778899aabbccddeeff",
+        2,
+        0
+       ],
+       [
+        "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+        5,
+        0
+       ]
+      ]
+     },
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": null,
+      "replaces": [
+       [
+        "00112233445566778899aabbccddeeff",
+        5,
+        0
+       ]
+      ]
+     },
+     {
+      "kind": 4,
+      "node": "Ab3dEf6hIj9L",
+      "removed": [
+       [
+        "00112233445566778899aabbccddeeff",
+        2,
+        0
+       ]
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff020c031b00000199c82cc00c04000584a50002016c4162336445663668496a394c026c4c6c36614161376242623845036c5a7a397958783877567637550481835000112233445566778899aabbccddeeff0201a50002016c303030303030303030303030026c4d6d35624262366545653752036c4162336445663668496a394c0484835000112233445566778899aabbccddeeff0100835000112233445566778899aabbccddeeff0104835000112233445566778899aabbccddeeff02008350f0e1d2c3b4a5968778695a4b3c2d1e0f0500a40005016c4162336445663668496a394c02f60581835000112233445566778899aabbccddeeff0500a30004016c4162336445663668496a394c0481835000112233445566778899aabbccddeeff0200"
+  },
+  {
+   "name": "removes-its-own-add",
+   "note": "An action that removes a tag which an earlier action of the same operation added.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 13,
+    "wall": 1760000000013,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L"
+     },
+     {
+      "kind": 4,
+      "node": "Ab3dEf6hIj9L",
+      "removed": [
+       [
+        "00112233445566778899aabbccddeeff",
+        13,
+        0
+       ]
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff020d031b00000199c82cc00d04000582a20003016c4162336445663668496a394ca30004016c4162336445663668496a394c0481835000112233445566778899aabbccddeeff0d00"
+  },
+  {
+   "name": "tag-seq-0",
+   "note": "No operation has seq 0, but a list may name a tag that never appears.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 19,
+    "wall": 1760000000019,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 4,
+      "node": "Ab3dEf6hIj9L",
+      "removed": [
+       [
+        "00112233445566778899aabbccddeeff",
+        0,
+        0
+       ]
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0213031b00000199c82cc01304000581a30004016c4162336445663668496a394c0481835000112233445566778899aabbccddeeff0000"
+  },
+  {
+   "name": "no-actions",
+   "note": "Valid, though no writer writes it.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 14,
+    "wall": 1760000000014,
+    "counter": 0,
+    "import": false,
+    "actions": []
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff020e031b00000199c82cc00e04000580"
+  },
+  {
+   "name": "import",
+   "note": "An import, with key 6.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 15,
+    "wall": 1760000000015,
+    "counter": 0,
+    "import": true,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L",
+      "created": [
+       0,
+       0
+      ]
+     },
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "size": 5,
+      "inline": "68656c6c6f",
+      "replaces": []
+     }
+    ]
+   },
+   "cbor": "a70001015000112233445566778899aabbccddeeff020f031b00000199c82cc00f04000582a30003016c4162336445663668496a394c05820000a60005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240305044568656c6c6f058006f5"
+  },
+  {
+   "name": "largest-integers",
+   "note": "Every integer at its largest, and tags at each width of their integers.",
+   "outcome": "valid",
+   "operation": {
+    "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    "seq": 9223372036854775807,
+    "wall": 9223372036854775807,
+    "counter": 4294967295,
+    "import": false,
+    "actions": [
+     {
+      "kind": 4,
+      "node": "Ab3dEf6hIj9L",
+      "removed": [
+       [
+        "00112233445566778899aabbccddeeff",
+        23,
+        24
+       ],
+       [
+        "00112233445566778899aabbccddeeff",
+        255,
+        256
+       ],
+       [
+        "00112233445566778899aabbccddeeff",
+        65535,
+        65536
+       ],
+       [
+        "00112233445566778899aabbccddeeff",
+        4294967295,
+        4294967296
+       ],
+       [
+        "00112233445566778899aabbccddeeff",
+        9223372036854775807,
+        9223372036854775807
+       ]
+      ]
+     },
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "size": 9223372036854775807,
+      "replaces": []
+     },
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L",
+      "created": [
+       9223372036854775807,
+       4294967295
+      ]
+     }
+    ]
+   },
+   "cbor": "a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f021b7fffffffffffffff031b7fffffffffffffff041affffffff0583a30004016c4162336445663668496a394c0485835000112233445566778899aabbccddeeff171818835000112233445566778899aabbccddeeff18ff190100835000112233445566778899aabbccddeeff19ffff1a00010000835000112233445566778899aabbccddeeff1affffffff1b0000000100000000835000112233445566778899aabbccddeeff1b7fffffffffffffff1b7fffffffffffffffa50005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824031b7fffffffffffffff0580a30003016c4162336445663668496a394c05821b7fffffffffffffff1affffffff"
+  },
+  {
+   "name": "action-at-item-cap",
+   "note": "A set-data whose encoding has exactly 4,128,768 bytes.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 16,
+    "wall": 1760000000016,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "30c3430225bee0a72e14e72816cea576110d1e632b0abf41aa3050afecf8b01b",
+      "size": 4128702,
+      "inlinePatternLength": 4128702,
+      "replaces": []
+     }
+    ]
+   },
+   "pieces": [
+    {
+     "hex": "a60001015000112233445566778899aabbccddeeff0210031b00000199c82cc01004000581a60005016c4162336445663668496a394c02582030c3430225bee0a72e14e72816cea576110d1e632b0abf41aa3050afecf8b01b031a003effbe045a003effbe"
+    },
+    {
+     "patternLength": 4128702
+    },
+    {
+     "hex": "0580"
+    }
+   ],
+   "length": 4128805,
+   "sha256": "90dbc548c8382c21660a3ccfe801c4a5c216f1affed050f4f99cfd0fd8f4190b"
+  },
+  {
+   "name": "large-import",
+   "note": "An import of three actions of which two are at the item cap.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 17,
+    "wall": 1760000000017,
+    "counter": 0,
+    "import": true,
+    "actions": [
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "30c3430225bee0a72e14e72816cea576110d1e632b0abf41aa3050afecf8b01b",
+      "size": 4128702,
+      "inlinePatternLength": 4128702,
+      "replaces": []
+     },
+     {
+      "kind": 3,
+      "node": "Zz9yXx8wVv7U",
+      "created": [
+       1500000000000,
+       0
+      ]
+     },
+     {
+      "kind": 5,
+      "node": "Ab3dEf6hIj9L",
+      "hash": "30c3430225bee0a72e14e72816cea576110d1e632b0abf41aa3050afecf8b01b",
+      "size": 4128702,
+      "inlinePatternLength": 4128702,
+      "replaces": []
+     }
+    ]
+   },
+   "pieces": [
+    {
+     "hex": "a70001015000112233445566778899aabbccddeeff0211031b00000199c82cc01104000583a60005016c4162336445663668496a394c02582030c3430225bee0a72e14e72816cea576110d1e632b0abf41aa3050afecf8b01b031a003effbe045a003effbe"
+    },
+    {
+     "patternLength": 4128702
+    },
+    {
+     "hex": "0580a30003016c5a7a3979587838775676375505821b0000015d3ef7980000a60005016c4162336445663668496a394c02582030c3430225bee0a72e14e72816cea576110d1e632b0abf41aa3050afecf8b01b031a003effbe045a003effbe"
+    },
+    {
+     "patternLength": 4128702
+    },
+    {
+     "hex": "058006f5"
+    }
+   ],
+   "length": 8257604,
+   "sha256": "67207f195f3c85981be403ebbd2c5670e8facedc4ab83e0de3fd1302e0438b75"
+  },
+  {
+   "name": "version-2",
+   "note": "Format version 2 with another key.",
+   "outcome": "waits",
+   "version": 2,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a70002015000112233445566778899aabbccddeeff0214031b00000199c82cc0000400058009656c61746572"
+  },
+  {
+   "name": "version-2-other-types",
+   "note": "Format version 2 with values that version 1 refuses under its own keys.",
+   "outcome": "waits",
+   "version": 2,
+   "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+   "seq": 4,
+   "cbor": "a900020150f0e1d2c3b4a5968778695a4b3c2d1e0f0204032404f93e0005f506d82a814178071bffffffffffffffff6474657874f7"
+  },
+  {
+   "name": "version-0",
+   "note": "Format version 0, which nothing defines.",
+   "outcome": "waits",
+   "version": 0,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 1,
+   "cbor": "a30000015000112233445566778899aabbccddeeff0201"
+  },
+  {
+   "name": "version-largest",
+   "note": "Format version 2^64 - 1.",
+   "outcome": "waits",
+   "version": 18446744073709551615,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 1,
+   "cbor": "a3001bffffffffffffffff015000112233445566778899aabbccddeeff0201"
+  },
+  {
+   "name": "kind-0",
+   "note": "The reserved action kind.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a10000"
+  },
+  {
+   "name": "kind-unknown",
+   "note": "Kind 99 between two known actions, which wait too.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000583a20003016c517131774565327254743359a4001863016c517131774565327254743359028301020303f6a40001016c517131774565327254743359026c4c6c36614161376242623845036c517131774565327254743359"
+  },
+  {
+   "name": "kind-largest",
+   "note": "Kind 2^63 - 1.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a1001b7fffffffffffffff"
+  },
+  {
+   "name": "key-in-operation",
+   "note": "Key 7 of the operation.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c0700"
+  },
+  {
+   "name": "key-in-action",
+   "note": "Key 4 of an add-edge. Other kinds have a key 4, but this one doesn't.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a50001016c4162336445663668496a394c026c4c6c36614161376242623845036c5a7a397958783877567637550480"
+  },
+  {
+   "name": "key-in-set-data",
+   "note": "Key 6 of a set-data.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a70005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240305044568656c6c6f058006f5"
+  },
+  {
+   "name": "keys-of-other-types",
+   "note": "Keys that aren't unsigned integers. They sort by the bytes of their encodings.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a80001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c646e6f74656874657874206b65792002656c6174657201"
+  },
+  {
+   "name": "values-of-other-types",
+   "note": "Values of every type under unknown keys.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "af0001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a50003016c4162336445663668496a394c062007f93e0008f5073bffffffffffffffff08fa47c3500009fb3ff199999999999a0af70bc11b00000199c82cc0000ca20282f6f56874657874206b6579010d1bffffffffffffffff0ef8200ff97c01"
+  },
+  {
+   "name": "unknown-key-with-invalid-field",
+   "note": "The wall time is a float, but unknown things are decided first.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff021403f93c0004000581a30003016c4162336445663668496a394c09656c61746572"
+  },
+  {
+   "name": "unknown-key-with-invalid-action",
+   "note": "Its action isn't a map.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc0140400058182036c4162336445663668496a394c0700"
+  },
+  {
+   "name": "unknown-kind-with-invalid-action",
+   "note": "The add-node before it has no node.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000582a10003a1001863"
+  },
+  {
+   "name": "unknown-key-without-kind",
+   "note": "Without a kind, the keys that no action uses are unknown.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a2016c4162336445663668496a394c0900"
+  },
+  {
+   "name": "unknown-key-with-text-kind",
+   "note": "The same with a malformed kind.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a3006133016c4162336445663668496a394c0900"
+  },
+  {
+   "name": "unknown-key-with-missing-fields",
+   "note": "Only the permanent keys and an unknown one.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a40001015000112233445566778899aabbccddeeff02140700"
+  },
+  {
+   "name": "depth-16",
+   "note": "The deepest nesting allowed, under an unknown key: 15 arrays in the operation's map.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c0781818181818181818181818181818100"
+  },
+  {
+   "name": "value-at-item-cap",
+   "note": "A byte string under an unknown key whose encoding has exactly 4,128,768 bytes.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "pieces": [
+    {
+     "hex": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c075a003efffb"
+    },
+    {
+     "patternLength": 4128763
+    },
+    {
+     "hex": ""
+    }
+   ],
+   "length": 4128823,
+   "sha256": "372d706a2992c5a00136713b030f8df109bfadb172a2dfedde54f78c75d46d9e"
+  },
+  {
+   "name": "key-at-item-cap",
+   "note": "An unknown key of that size.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "pieces": [
+    {
+     "hex": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c5a003efffb"
+    },
+    {
+     "patternLength": 4128763
+    },
+    {
+     "hex": "00"
+    }
+   ],
+   "length": 4128823,
+   "sha256": "8d2b7658a6ccc045e26391c75c8cf9ad16316d47f0453fe6e942e0722c77ded4"
+  },
+  {
+   "name": "array-over-item-cap",
+   "note": "An array under an unknown key, with more elements than the item cap has bytes. Only its elements are items.",
+   "outcome": "waits",
+   "version": 1,
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "pieces": [
+    {
+     "hex": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c079a003f0001"
+    },
+    {
+     "repeat": "00",
+     "count": 4128769
+    },
+    {
+     "hex": ""
+    }
+   ],
+   "length": 4128829,
+   "sha256": "5da840de361aaa9556631d8577883dabd8d827fce67bb68989fb94a6700bc132"
+  },
+  {
+   "name": "wall-missing",
+   "note": "No wall time.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a50001015000112233445566778899aabbccddeeff021404000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "wall-2^63",
+   "note": "Every integer is below 2^63.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b800000000000000004000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "wall-negative",
+   "note": "A known field that holds a negative integer.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214032004000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "wall-float",
+   "note": "A known field that holds a float.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff021403f93c0004000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "wall-tagged",
+   "note": "A known field that holds a tag.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff021403c11b00000199c82cc00004000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "counter-2^32",
+   "note": "The counter is below 2^32.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc014041b00000001000000000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "counter-false",
+   "note": "A known field that holds false.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404f40581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "actions-missing",
+   "note": "No actions.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a50001015000112233445566778899aabbccddeeff0214031b00000199c82cc0140400"
+  },
+  {
+   "name": "actions-not-array",
+   "note": "The actions are a map.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc014040005a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "import-false",
+   "note": "A second encoding of an operation that isn't an import.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c06f4"
+  },
+  {
+   "name": "import-1",
+   "note": "The import flag is only ever true.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c0601"
+  },
+  {
+   "name": "import-null",
+   "note": "As above.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c06f6"
+  },
+  {
+   "name": "import-array",
+   "note": "As above.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c0681f5"
+  },
+  {
+   "name": "action-not-map",
+   "note": "An action that is an array.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc0140400058182036c4162336445663668496a394c"
+  },
+  {
+   "name": "kind-missing",
+   "note": "An action without a kind.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a1016c4162336445663668496a394c"
+  },
+  {
+   "name": "kind-missing-other-keys",
+   "note": "Without a kind, the keys that some action uses aren't unknown.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a5016c4162336445663668496a394c026c4162336445663668496a394c036c4162336445663668496a394c04800580"
+  },
+  {
+   "name": "kind-text",
+   "note": "A kind that is text.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a2006133016c4162336445663668496a394c"
+  },
+  {
+   "name": "kind-2^63",
+   "note": "No kind is 2^63 or more, known or not.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a1001b8000000000000000"
+  },
+  {
+   "name": "edge-label-text",
+   "note": "The label is text, not a node.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a40001016c4162336445663668496a394c02676e65787420746f036c5a7a39795878387756763755"
+  },
+  {
+   "name": "edge-label-missing",
+   "note": "An add-edge without a label.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30001016c4162336445663668496a394c036c5a7a39795878387756763755"
+  },
+  {
+   "name": "edge-source-bytes",
+   "note": "A node id as a byte string.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a40001014c4162336445663668496a394c026c4c6c36614161376242623845036c5a7a39795878387756763755"
+  },
+  {
+   "name": "node-too-short",
+   "note": "A node id of 11 characters.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016b4162336445663668496a39"
+  },
+  {
+   "name": "node-too-long",
+   "note": "A node id of 13 characters.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016d4162336445663668496a394c78"
+  },
+  {
+   "name": "node-not-base62",
+   "note": "A node id with a hyphen.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a392d"
+  },
+  {
+   "name": "node-not-ascii",
+   "note": "A node id of 12 characters and 13 bytes.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016d4162336445663668496a39c3a9"
+  },
+  {
+   "name": "time-not-array",
+   "note": "A creation time that is an integer.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c051b00000199c82cc000"
+  },
+  {
+   "name": "time-one-element",
+   "note": "A creation time without a counter.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c05811b00000199c82cc000"
+  },
+  {
+   "name": "time-three-elements",
+   "note": "A creation time with a device.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c05831b00000199c82cc000005000112233445566778899aabbccddeeff"
+  },
+  {
+   "name": "time-counter-2^32",
+   "note": "The counter is below 2^32 here too.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c05821b00000199c82cc0001b0000000100000000"
+  },
+  {
+   "name": "time-null",
+   "note": "An unknown time is left out, not null.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c05f6"
+  },
+  {
+   "name": "removed-missing",
+   "note": "A remove-node without removed tags.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20004016c4162336445663668496a394c"
+  },
+  {
+   "name": "removed-unsorted-device",
+   "note": "Tags are ordered by the device's bytes.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30004016c4162336445663668496a394c04828350f0e1d2c3b4a5968778695a4b3c2d1e0f0100835000112233445566778899aabbccddeeff0100"
+  },
+  {
+   "name": "removed-unsorted-seq",
+   "note": "Then by seq.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30004016c4162336445663668496a394c0482835000112233445566778899aabbccddeeff19010000835000112233445566778899aabbccddeeff181800"
+  },
+  {
+   "name": "removed-unsorted-index",
+   "note": "Then by index.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a50002016c4162336445663668496a394c026c4c6c36614161376242623845036c5a7a397958783877567637550482835000112233445566778899aabbccddeeff0102835000112233445566778899aabbccddeeff0101"
+  },
+  {
+   "name": "removed-duplicate",
+   "note": "A tag is listed once.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30004016c4162336445663668496a394c0482835000112233445566778899aabbccddeeff0100835000112233445566778899aabbccddeeff0100"
+  },
+  {
+   "name": "tag-two-elements",
+   "note": "A tag without an index.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30004016c4162336445663668496a394c0481825000112233445566778899aabbccddeeff01"
+  },
+  {
+   "name": "tag-four-elements",
+   "note": "A tag with another element.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30004016c4162336445663668496a394c0481845000112233445566778899aabbccddeeff010000"
+  },
+  {
+   "name": "tag-short-device",
+   "note": "A device of 15 bytes.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30004016c4162336445663668496a394c0481834f00112233445566778899aabbccddee0100"
+  },
+  {
+   "name": "tag-seq-2^63",
+   "note": "The seq of a tag.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30004016c4162336445663668496a394c0481835000112233445566778899aabbccddeeff1b800000000000000000"
+  },
+  {
+   "name": "tag-index-2^63",
+   "note": "The index of a tag.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30004016c4162336445663668496a394c0481835000112233445566778899aabbccddeeff011b8000000000000000"
+  },
+  {
+   "name": "replaces-missing",
+   "note": "Replaces is present also when it is empty.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a40005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240305"
+  },
+  {
+   "name": "replaces-unsorted",
+   "note": "Its order is that of removed tags.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a60005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240305044568656c6c6f0582835000112233445566778899aabbccddeeff0200835000112233445566778899aabbccddeeff0100"
+  },
+  {
+   "name": "hash-missing",
+   "note": "Neither a hash nor null.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a40005016c4162336445663668496a394c03050580"
+  },
+  {
+   "name": "hash-short",
+   "note": "A hash of 31 bytes.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a50005016c4162336445663668496a394c02581f2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9803050580"
+  },
+  {
+   "name": "size-missing",
+   "note": "A hash without a size.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a40005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240580"
+  },
+  {
+   "name": "size-2^63",
+   "note": "The size of a content.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a50005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824031b80000000000000000580"
+  },
+  {
+   "name": "deletion-with-size",
+   "note": "A size without a hash.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a50005016c4162336445663668496a394c02f603000580"
+  },
+  {
+   "name": "deletion-with-inline",
+   "note": "Inline content without a hash.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a50005016c4162336445663668496a394c02f604400580"
+  },
+  {
+   "name": "inline-other-hash",
+   "note": "Inline content of the right size whose hash is another.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a60005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824030504456a656c6c6f0580"
+  },
+  {
+   "name": "inline-other-size",
+   "note": "Inline content with the right hash and another size.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a60005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240306044568656c6c6f0580"
+  },
+  {
+   "name": "inline-text",
+   "note": "Inline content as text.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a60005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240305046568656c6c6f0580"
+  },
+  {
+   "name": "invalid-after-valid",
+   "note": "One invalid action makes the whole operation invalid.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000582a20003016c4162336445663668496a394ca20003016161"
+  },
+  {
+   "name": "more-actions-than-window-bytes",
+   "note": "4,128,769 actions that are integers. The item cap doesn't limit the count of an action array, so the operation has an identity.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "pieces": [
+    {
+     "hex": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc0140400059a003f0001"
+    },
+    {
+     "repeat": "00",
+     "count": 4128769
+    },
+    {
+     "hex": ""
+    }
+   ],
+   "length": 4128810,
+   "sha256": "7d02c27178c1745d29fbc5ce818ddae3ba233dab03158f468735f6730388ae2c"
+  },
+  {
+   "name": "not-a-map",
+   "note": "An array.",
+   "outcome": "no-identity",
+   "cbor": "83015000112233445566778899aabbccddeeff01"
+  },
+  {
+   "name": "version-missing",
+   "note": "No format version.",
+   "outcome": "no-identity",
+   "cbor": "a5015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "version-text",
+   "note": "A format version that is text.",
+   "outcome": "no-identity",
+   "cbor": "a6006131015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "device-short",
+   "note": "A device of 15 bytes.",
+   "outcome": "no-identity",
+   "cbor": "a60001014f00112233445566778899aabbccddee0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "device-text",
+   "note": "A device that is text.",
+   "outcome": "no-identity",
+   "cbor": "a6000101704162336445663668496a394c616263640214031b00000199c82cc01404000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "seq-missing",
+   "note": "No seq.",
+   "outcome": "no-identity",
+   "cbor": "a50001015000112233445566778899aabbccddeeff031b00000199c82cc01404000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "seq-0",
+   "note": "Seqs start at 1.",
+   "outcome": "no-identity",
+   "cbor": "a60001015000112233445566778899aabbccddeeff0200031b00000199c82cc01404000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "seq-2^63",
+   "note": "Seqs are below 2^63.",
+   "outcome": "no-identity",
+   "cbor": "a60001015000112233445566778899aabbccddeeff021b8000000000000000031b00000199c82cc01404000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "seq-tagged",
+   "note": "A seq in a tag.",
+   "outcome": "no-identity",
+   "cbor": "a60001015000112233445566778899aabbccddeeff02c101031b00000199c82cc01404000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "seq-2^63-other-version",
+   "note": "Also in a version that the reader doesn't know.",
+   "outcome": "no-identity",
+   "cbor": "a30002015000112233445566778899aabbccddeeff021b8000000000000000"
+  },
+  {
+   "name": "empty",
+   "note": "No bytes.",
+   "outcome": "no-identity",
+   "cbor": ""
+  },
+  {
+   "name": "trailing-byte",
+   "note": "A byte after a valid operation.",
+   "outcome": "no-identity",
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c00"
+  },
+  {
+   "name": "cut",
+   "note": "A valid operation without its last byte.",
+   "outcome": "no-identity",
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a39"
+  },
+  {
+   "name": "unsorted-keys",
+   "note": "Key 1 before key 0.",
+   "outcome": "no-identity",
+   "cbor": "a3015000112233445566778899aabbccddeeff00020201"
+  },
+  {
+   "name": "duplicate-key",
+   "note": "Key 2 twice.",
+   "outcome": "no-identity",
+   "cbor": "a40002015000112233445566778899aabbccddeeff02010201"
+  },
+  {
+   "name": "indefinite-map",
+   "note": "A map of indefinite length.",
+   "outcome": "no-identity",
+   "cbor": "bf0001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394cff"
+  },
+  {
+   "name": "indefinite-actions",
+   "note": "An action array of indefinite length.",
+   "outcome": "no-identity",
+   "cbor": "a60001015000112233445566778899aabbccddeeff020103000400059fff"
+  },
+  {
+   "name": "long-form-action-count",
+   "note": "An action count in more bytes than it needs.",
+   "outcome": "no-identity",
+   "cbor": "a60001015000112233445566778899aabbccddeeff020103000400059800"
+  },
+  {
+   "name": "depth-17",
+   "note": "An unknown key nested one level too deep.",
+   "outcome": "no-identity",
+   "cbor": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c078181818181818181818181818181818100"
+  },
+  {
+   "name": "action-count-too-large",
+   "note": "2^40 actions are announced and one follows.",
+   "outcome": "no-identity",
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc0140400059b0000010000000000a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "count-in-item-too-large",
+   "note": "An array inside a value announces 2^40 elements.",
+   "outcome": "no-identity",
+   "cbor": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c07a1009b000001000000000000"
+  },
+  {
+   "name": "action-over-item-cap",
+   "note": "An action one byte longer than the item cap.",
+   "outcome": "no-identity",
+   "pieces": [
+    {
+     "hex": "a60001015000112233445566778899aabbccddeeff0210031b00000199c82cc01004000581a60005016c4162336445663668496a394c025820dfefdc17e5217022f3ff56e86bb5dc6eed8c63a0022eeb824f836a004dccdde1031a003effbf045a003effbf"
+    },
+    {
+     "patternLength": 4128703
+    },
+    {
+     "hex": "0580"
+    }
+   ],
+   "length": 4128806,
+   "sha256": "79d64c292256dd4a226b3b7924da14c56839be4ede9d9732358dcfee4cd9c689"
+  },
+  {
+   "name": "value-over-item-cap",
+   "note": "The same for a value under an unknown key.",
+   "outcome": "no-identity",
+   "pieces": [
+    {
+     "hex": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c075a003efffc"
+    },
+    {
+     "patternLength": 4128764
+    },
+    {
+     "hex": ""
+    }
+   ],
+   "length": 4128824,
+   "sha256": "abdbb9b6eb47875520cadfb2f35068c04ce36774ce2e919947d984b1a4a07569"
+  },
+  {
+   "name": "map-over-item-cap",
+   "note": "A map is one item, whatever its entries.",
+   "outcome": "no-identity",
+   "pieces": [
+    {
+     "hex": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c07a2005a00200000"
+    },
+    {
+     "patternLength": 2097152
+    },
+    {
+     "hex": "015a00200000"
+    },
+    {
+     "patternLength": 2097152
+    },
+    {
+     "hex": ""
+    }
+   ],
+   "length": 4194372,
+   "sha256": "2b402a18aa0203d1278a19e4de274ce0f8e8a786fe3d0c8e71125cce45900ee6"
+  },
+  {
+   "name": "key-over-item-cap",
+   "note": "The same for a key.",
+   "outcome": "no-identity",
+   "pieces": [
+    {
+     "hex": "a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c5a003efffc"
+    },
+    {
+     "patternLength": 4128764
+    },
+    {
+     "hex": "00"
+    }
+   ],
+   "length": 4128824,
+   "sha256": "0efabf586c5db6e7f8ec424475fbbdea4f72a64a2600742663a392b087e82c94"
+  },
+  {
+   "name": "item-over-cap-other-version",
+   "note": "The item cap holds in every format version.",
+   "outcome": "no-identity",
+   "pieces": [
+    {
+     "hex": "a40002015000112233445566778899aabbccddeeff0201035a003efffc"
+    },
+    {
+     "patternLength": 4128764
+    },
+    {
+     "hex": ""
+    }
+   ],
+   "length": 4128793,
+   "sha256": "ef5bb0c76d1ace88b0662d283956d16c479224daf13653a7f87d5b85f800bd25"
+  }
+ ],
+ "segments": [
+  {
+   "name": "one-operation",
+   "note": "A segment of one operation.",
+   "outcome": "valid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "operations": [
+    {
+     "length": 54,
+     "sha256": "f3c312d9545dbd43ab939d88148d5c558fddd686d521212f107d952a7f912255"
+    }
+   ],
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-00d8e6d415feb9315cfd223b85e9f056.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c",
+   "envelope": {
+    "salt": "8865e5c688a6e45e0b296ae486a0c93bd0cac5b806c416b6347b1d324940980a",
+    "length": 173,
+    "sha256": "c745a3047e37363ad2e37b41f0177039be1a2ac0f39cea2364acf52f49114d67"
+   }
+  },
+  {
+   "name": "three-operations",
+   "note": "Operations 7 to 9.",
+   "outcome": "valid",
+   "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+   "seqStart": 7,
+   "seqEnd": 9,
+   "operations": [
+    {
+     "length": 54,
+     "sha256": "818fb3e271c3d92445cb3c943f9a71fac1035422247b7c7ff1c713fe3984c5dc"
+    },
+    {
+     "length": 54,
+     "sha256": "f41a489591ccf4a15397659482722a465bde1d487614a4e6ed1b6438fa0beb7a"
+    },
+    {
+     "length": 54,
+     "sha256": "7694e30733d2328b5c9d730f391aa05f94828be05a4f01f20aa43eefbe15ca1e"
+    }
+   ],
+   "objectName": "ops/v1/f0e1d2c3b4a5968778695a4b3c2d1e0f/00000000000000000009-00000000000000000007-28b631aab0612abd74c8b927dbc57d63.seg",
+   "cbor": "8601506772617068206964206578616d706c6550f0e1d2c3b4a5968778695a4b3c2d1e0f0709835836a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0207031b00000199c82cc00704000581a20003016c4162336445663668496a394c5836a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0208031b00000199c82cc00804000581a20003016c4162336445663668496a394c5836a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0209031b00000199c82cc00904000581a20003016c4162336445663668496a394c",
+   "envelope": {
+    "salt": "a710119fe2bf796ed4210946c97d622f7abbe0174db3ba002141c664665a5eda",
+    "length": 293,
+    "sha256": "c651c44adc8a4d0213138ab0abe8747562671e110dce4d7a115abad374b9db03"
+   }
+  },
+  {
+   "name": "largest-seq",
+   "note": "Seq 2^63 - 1.",
+   "outcome": "valid",
+   "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+   "seqStart": 9223372036854775807,
+   "seqEnd": 9223372036854775807,
+   "operations": [
+    {
+     "length": 303,
+     "sha256": "99a08490ca5893762ad7b5ce610fedcf8e233edf30b16deae4c7fcdde6de3e0c"
+    }
+   ],
+   "objectName": "ops/v1/f0e1d2c3b4a5968778695a4b3c2d1e0f/09223372036854775807-09223372036854775807-f885e679ba87c3fa5ee57163c6289b4f.seg",
+   "cbor": "8601506772617068206964206578616d706c6550f0e1d2c3b4a5968778695a4b3c2d1e0f1b7fffffffffffffff1b7fffffffffffffff8159012fa600010150f0e1d2c3b4a5968778695a4b3c2d1e0f021b7fffffffffffffff031b7fffffffffffffff041affffffff0583a30004016c4162336445663668496a394c0485835000112233445566778899aabbccddeeff171818835000112233445566778899aabbccddeeff18ff190100835000112233445566778899aabbccddeeff19ffff1a00010000835000112233445566778899aabbccddeeff1affffffff1b0000000100000000835000112233445566778899aabbccddeeff1b7fffffffffffffff1b7fffffffffffffffa50005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824031b7fffffffffffffff0580a30003016c4162336445663668496a394c05821b7fffffffffffffff1affffffff",
+   "envelope": {
+    "salt": "2998b41484d67ce397cf1603ecb7e11364c16bebf019b3a5e7d05df4ba18b1e3",
+    "length": 453,
+    "sha256": "671878135e0559b05b195b0da5363bdf509f29445ddf9ba744b8d2c011f8743b"
+   }
+  },
+  {
+   "name": "operations-that-dont-apply",
+   "note": "One of an unknown version, one with an unknown key and an invalid one. They have identities, so the segment is valid, and a merge copies their bytes.",
+   "outcome": "valid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 19,
+   "seqEnd": 21,
+   "operations": [
+    {
+     "length": 30,
+     "sha256": "297fa282de665d1cb6332af30fae625889c13c790b191c3ee7cc0b52db4ac170"
+    },
+    {
+     "length": 56,
+     "sha256": "27bdb2b8212ae41c9134d397e96610514b88717ea38088dfc975a0ad2e6fb43c"
+    },
+    {
+     "length": 62,
+     "sha256": "9212a1d78cf0c33f92f8061d07350fb7c6b3a17319a6758e558859071905fe37"
+    }
+   ],
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000021-00000000000000000019-69148a95ed810110ad8434bc52268af4.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff131583581ea40002015000112233445566778899aabbccddeeff021307656c617465725838a70001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a20003016c4162336445663668496a394c0700583ea60001015000112233445566778899aabbccddeeff0215031b00000199c82cc015041b00000001000000000581a20003016c4162336445663668496a394c",
+   "envelope": {
+    "salt": "88e9ef2ffee4da31963fa6d6430d59214f87079f32a1848ca6c09b4a5314f863",
+    "length": 277,
+    "sha256": "3769db278445fc93fd700bd0e4ebdb063a282a9f094e85f299476ca7be299549"
+   }
+  },
+  {
+   "name": "large-operation",
+   "note": "An operation of two actions at the item cap, alone.",
+   "outcome": "valid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "operations": [
+    {
+     "length": 8257573,
+     "sha256": "00762acc8633770d682a9411896e536505ab9d77ac6711bb3c0d2cd71de2018c"
+    }
+   ],
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-bf040e29843f7dcea674225086e1d5b6.seg",
+   "pieces": [
+    {
+     "hex": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815a007e0025a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000582a60005016c4162336445663668496a394c02582030c3430225bee0a72e14e72816cea576110d1e632b0abf41aa3050afecf8b01b031a003effbe045a003effbe"
+    },
+    {
+     "patternLength": 4128702
+    },
+    {
+     "hex": "0580a60005016c4162336445663668496a394c02582030c3430225bee0a72e14e72816cea576110d1e632b0abf41aa3050afecf8b01b031a003effbe045a003effbe"
+    },
+    {
+     "patternLength": 4128702
+    },
+    {
+     "hex": "0580"
+    }
+   ],
+   "length": 8257617,
+   "sha256": "edcbf6907d8fe370ecbbfb77cf47eb842ca3f10b8185edf3780a4c792ba6f969",
+   "envelope": {
+    "salt": "f50f64d9a52795f285989470cec46591ed17bc719bd97c7d7ac22fe0d0b1ef0f",
+    "length": 8390709,
+    "sha256": "e48aa230b551f3cabee3be44fb5fbe8579f6119e4336916b812c8dc6ec0d2dde"
+   }
+  },
+  {
+   "name": "over-4-MiB",
+   "note": "Three operations over 4 MiB together. Writers don't write it, but it is valid.",
+   "outcome": "valid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 3,
+   "operations": [
+    {
+     "length": 1500103,
+     "sha256": "46e7b674e87206d9401ed3344ad6f8a832f689255a36ad52c61727573d4a7ef9"
+    },
+    {
+     "length": 1500103,
+     "sha256": "77de9725fa96ab914c4ceb424cdb9cf4bf4c5876673fec6077e44bcf094c25a9"
+    },
+    {
+     "length": 1500103,
+     "sha256": "ed391e8cd595283b0129900369cf421122dd37946841bf88c75183942cb5ef7f"
+    }
+   ],
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000003-00000000000000000001-c036e6f671533638fd691e7b60d259be.seg",
+   "pieces": [
+    {
+     "hex": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0103835a0016e3c7a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a60005016c4162336445663668496a394c0258205596d05b12f12e268d4d9418b201f81533c985c09d28f2b91c2b013174e1be48031a0016e360045a0016e360"
+    },
+    {
+     "patternLength": 1500000
+    },
+    {
+     "hex": "05805a0016e3c7a60001015000112233445566778899aabbccddeeff0202031b00000199c82cc00204000581a60005016c4162336445663668496a394c0258205596d05b12f12e268d4d9418b201f81533c985c09d28f2b91c2b013174e1be48031a0016e360045a0016e360"
+    },
+    {
+     "patternLength": 1500000
+    },
+    {
+     "hex": "05805a0016e3c7a60001015000112233445566778899aabbccddeeff0203031b00000199c82cc00304000581a60005016c4162336445663668496a394c0258205596d05b12f12e268d4d9418b201f81533c985c09d28f2b91c2b013174e1be48031a0016e360045a0016e360"
+    },
+    {
+     "patternLength": 1500000
+    },
+    {
+     "hex": "0580"
+    }
+   ],
+   "length": 4500363,
+   "sha256": "4a1f92ec1a5a34e20782f0565188bf6d253a786e6fc306966c5b94833dcc3401",
+   "envelope": {
+    "salt": "adaedfd12fbdb77655e9591449e37bbaa8c7299036088af4b45f3c2bbdc522b6",
+    "length": 4588693,
+    "sha256": "14d579b08bb1c089418b6257f4395a2697af64c7418f358751c11a22a3f6da02"
+   }
+  },
+  {
+   "name": "too-few-operations",
+   "note": "Seqs 1 to 3 with two operations.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 3,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000003-00000000000000000001-b77be81aefb916d2a06fc620922cb3af.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0103825836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c5836a60001015000112233445566778899aabbccddeeff0202031b00000199c82cc00204000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "too-many-operations",
+   "note": "Seq 1 with two operations.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-c5dd8ba7720b87d436309fd4adc55fa6.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101825836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c5836a60001015000112233445566778899aabbccddeeff0202031b00000199c82cc00204000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "operation-of-another-seq",
+   "note": "Seqs 1 and 3.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 2,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000002-00000000000000000001-8f770df28e64dfead4a187fa62e1088e.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0102825836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c5836a60001015000112233445566778899aabbccddeeff0203031b00000199c82cc00304000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "operations-out-of-order",
+   "note": "Seqs 2 and 1.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 2,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000002-00000000000000000001-c7844c2a671c87e6302489ec74d07d3c.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0102825836a60001015000112233445566778899aabbccddeeff0202031b00000199c82cc00204000581a20003016c4162336445663668496a394c5836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "operation-of-another-device",
+   "note": "An operation of device B.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-b3cb039b0557c56dbfa707c9317f10c8.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a600010150f0e1d2c3b4a5968778695a4b3c2d1e0f0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "operation-without-identity",
+   "note": "An operation that is an array.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-3f674566584d04eb99ce6b10bf35846c.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815483015000112233445566778899aabbccddeeff01"
+  },
+  {
+   "name": "operation-not-bytes",
+   "note": "An operation that isn't in a byte string.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-06b0cacbd8df57b6e25d86af037bef9f.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff010181a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "range-of-another-name",
+   "note": "Seq 1 under a name for 1 to 2.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 2,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000002-00000000000000000001-00d8e6d415feb9315cfd223b85e9f056.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "device-of-another-name",
+   "note": "Under a name of device B.",
+   "outcome": "invalid",
+   "device": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/f0e1d2c3b4a5968778695a4b3c2d1e0f/00000000000000000001-00000000000000000001-00d8e6d415feb9315cfd223b85e9f056.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "another-graph",
+   "note": "It names another graph.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-9b7984c80655a3974755ac414d27e2eb.seg",
+   "cbor": "860150616e6f746865722067726170682069645000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "seq-2^63",
+   "note": "A seq that is too large.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 9223372036854775808,
+   "seqEnd": 9223372036854775808,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/09223372036854775808-09223372036854775808-ddd54f9a7f75645eac9966e8d4d0c875.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff1b80000000000000001b8000000000000000815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "version-2^63",
+   "note": "A format version of 2^63 isn't a later one.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-a294236b2201068e1bd752f0ffeca4a6.seg",
+   "cbor": "861b8000000000000000506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "trailing-byte",
+   "note": "A byte after the array.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-535b6e2b0bbdf1fb5433dd9a567eb564.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c00"
+  },
+  {
+   "name": "cut",
+   "note": "The last byte is missing.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-a91fcad7680b0630822a5e362c2f903e.seg",
+   "cbor": "8601506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a39"
+  },
+  {
+   "name": "not-an-array",
+   "note": "A map.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-36470742c384e1f547583be758943fc2.seg",
+   "cbor": "a10001"
+  },
+  {
+   "name": "newer-version",
+   "note": "Format version 2 with other fields: the reader reports that an upgrade is needed.",
+   "outcome": "newer-version",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-c21bec3b121644660c311ab90319024a.seg",
+   "cbor": "8202656c61746572"
+  }
+ ]
+}

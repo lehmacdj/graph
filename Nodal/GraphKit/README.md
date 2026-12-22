@@ -18,6 +18,9 @@ The Swift implementation of the SQLite storage and sync backend specified in [`d
   - `GraphKey` and its key code, `GraphKeys` (a graph's key with the keys and key id derived from it), `ObjectName` (names under `<prefix>/<graph id hex>/`), `ContentTagger` and `blobTag`.
   - `EnvelopeSealer` and `EnvelopeOpener`, which seal and open an object chunk by chunk, and `GraphKeys.seal` and `open` for small ones. An object that a reader must refuse throws `JunkObject`.
   - It checks that content belongs under its name. The rest of a segment's, status's, directory's or snapshot's checks belong to their own decoders.
+- **`GraphLog`**: the operations and segments of the design to build ([`docs/storage-sync-next/operations.md`](../../docs/storage-sync-next/operations.md)). Nothing uses it yet: `GraphStore` keeps the prototype's operations.
+  - `LogOperation` and `LogAction` with their encoding, which refuses what a writer must not write, and `LogAction.divided()`, which divides a removal of too many tags.
+  - `LogOperation.read`, which says whether an operation is valid, waits for an upgrade, is invalid or has no identity, and `LogSegment.read`. Both read a `ByteSource` (a file, say) one item at a time, holding at most the item cap of 4 MiB − 64 KiB. Actions and operations are handed out before the verdict on the whole is known, so apply them in a second pass.
 - **`GraphSync`**: talking to object storage.
   - `ObjectStore` protocol, `InMemoryObjectStore` (tests), `FileSystemObjectStore` (a bucket in a local directory, shared between processes; `file:` endpoints), `S3ObjectStore` (S3/R2, path-style, SigV4 via CryptoKit, clock offset from the `Date` header), `SigV4Signer`.
   - `Segment` (including `Segment.validated`) and `RemoteLayout` (object keys `<seq end>-<seq start>-<hash>.seg`, and the `start-after` of cursorless discovery).
@@ -34,7 +37,7 @@ swift test
 
 Inside the Claude Code sandbox, SwiftPM's build fails with "Operation not permitted" (it writes through a system temporary-items directory); run it outside the sandbox. The package also builds for iOS: `xcodebuild -scheme GraphKit-Package -destination 'generic/platform=iOS' build`.
 
-The tests include the shared cross-language vectors in `docs/storage-sync-vectors/` (loaded from the repository by path: `vectors.json` for the prototype and `encryption.json` for `GraphEncryption`), the official BLAKE3 vectors, the AWS SigV4 test suite, and randomized convergence tests of the merge semantics at the store level and through the sync engine.
+The tests include the shared cross-language vectors in `docs/storage-sync-vectors/` (loaded from the repository by path: `vectors.json` for the prototype, `encryption.json` for `GraphEncryption` and `operations.json` for `GraphLog`), the official BLAKE3 vectors, the AWS SigV4 test suite, and randomized convergence tests of the merge semantics at the store level and through the sync engine.
 
 `GeFixtureTests` open databases that `ge` wrote (`docs/storage-sync-vectors/fixtures/ge`): the schema, the version vector, its operations (which GraphKit encodes to the same bytes, its engine uploads as they are and another device applies to the same rows), data and wants, and a new identity taken in a copy, which must give what `ge` gave. `GraphKitFixtureGeneration` writes the fixtures that the CLI's tests open in turn; it runs only under `docs/storage-sync-vectors/fixtures/generate-graphkit.sh`. See that directory's README.
 

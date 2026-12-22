@@ -179,7 +179,7 @@ extension CBOR {
         }
     }
 
-    static func appendHead(major: UInt8, argument: UInt64, to out: inout [UInt8]) {
+    public static func appendHead(major: UInt8, argument: UInt64, to out: inout [UInt8]) {
         let m = major << 5
         switch argument {
         case 0..<24:
@@ -224,6 +224,30 @@ extension CBOR {
             throw CBORDecodingError(reason: .trailingBytes, offset: decoder.position)
         }
         return value
+    }
+
+    /// Decodes the item at `position` in the bytes and moves `position` past
+    /// it; `depth` is the number of arrays, maps and tags that contain it.
+    /// `position` doesn't move if this throws.
+    public static func decodeItem(
+        in bytes: [UInt8], at position: inout Int, depth: Int
+    ) throws(CBORDecodingError) -> CBOR {
+        var decoder = Decoder(bytes: bytes, position: position)
+        let value = try decoder.decodeItem(depth: depth)
+        position = decoder.position
+        return value
+    }
+
+    /// Reads only the head of the item at `position`: its major type (not 7)
+    /// and its argument, such as the number of an array's elements.
+    public static func decodeHead(
+        in bytes: [UInt8], at position: inout Int
+    ) throws(CBORDecodingError) -> (major: UInt8, argument: UInt64) {
+        var decoder = Decoder(bytes: bytes, position: position)
+        let initial = try decoder.byte()
+        let argument = try decoder.readArgument(info: initial & 0x1f, itemStart: position)
+        position = decoder.position
+        return (initial >> 5, argument)
     }
 
     private struct Decoder {
