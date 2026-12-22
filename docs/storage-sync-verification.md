@@ -810,6 +810,8 @@ In the last three rows such changes wait. Only devices with a complete log resto
 
 **Another way to rule 3.** A restore could count only up to the highest head it ever read, if each device also goes on repairing the statuses of the ids that it gave up. That leaves 0 of 60,000 runs failing if every device returns, but 428 of 48,000 if some never do.
 
+**Forgetting tombstones.** Devices may later [delete old tombstones](storage-sync-next/writing-and-applying-changes.md#tombstones). In 24,000 runs each, that changed no outcome: not under the text's rules with retirement, rebuilds or copies, nor under the three rules with every fault. The text keeps the tombstones of own changes that aren't announced yet. Leaving out that exception, or extending it to changes under earlier ids, made no difference either.
+
 [Merges of graphs](#merging-graphs-with-whole-engines) and [moves](#moving-a-graph-to-another-bucket) pass with the three rules too, also with losses, if changes behind a lost one wait. If they are renumbered at once and remove themselves, 18 and 34 of 24,000 runs fail.
 
 **Two restores at once.** Each may hold half of what the bucket lost. Each then has to list the bucket again after its uploads and before it writes a status, or the head can stay too low until someone restores again (`test_two_restores_at_once`).
