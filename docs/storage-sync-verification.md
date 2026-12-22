@@ -816,7 +816,7 @@ In the last three rows such changes wait. Only devices with a complete log resto
 
 **A pass that started before the restore.** Compaction may have listed merged segments that the bucket then lost. If a restore uploads the smaller ones again, the pass deletes them as already merged. When every pass that was under way finished only after the last restore, history was missing afterwards in 33 of 24,000 runs with losses, and in 4 if the pass listed the device's segments again before each deletion. Another restore repairs it.
 
-**What this doesn't show.** All runs end with restores, and together they fill every gap. The user also rejoins every retired device. The faults leave out [disks restored from a backup](#copies-that-the-marker-misses), with which 118 of 24,000 fail. A change here is one fact or removal, so versions of a node's data aren't covered. A restorer has to download and check the segments it counts.
+**What this doesn't show.** All runs end with restores, and together they fill every gap. The user also rejoins every retired device. The faults leave out [disks restored from a backup](#copies-that-the-marker-misses), with which 118 of 24,000 fail. New versions of a node's data, which replace earlier ones, don't change the picture. With them, the first row still has no failure in 24,000 runs in either column, and the second row has 23 and 17. A restorer has to download and check the segments it counts.
 
 ### Copies that the marker misses
 
@@ -837,6 +837,7 @@ Three things decide the second column.
 - **The comparison has to come with the new id.** The device compares all that it holds with the bucket in the transaction that takes the new id, and renumbers from the first difference on. A first version left the comparison to the next upload, and 494 of 24,000 runs failed with a restored disk. The device had downloaded its own old changes in between, and they removed its new edit.
 - **Removals that name [tags read earlier](#tags-that-a-user-read-earlier) still miss.** With them, 92 of 120,000 runs fail. A conflict is the one case in which a tag still changes.
 - **A client that opens a copy offline** can't compare. The first conflict that it meets later renumbers the changes, but a removal that it sent under the new id still names the old one. That takes a restored disk and a copy that is noticed.
+- **Two restores of one disk** can renumber the same edit twice. With new versions of a node's data, 1 of 24,000 runs failed that way.
 - **The remaining failures** need a second fault, such as a retired device whose disk was restored, or a bucket that lost the evidence of the older changes.
 
 For two copies in use at once, nothing here is a solution. Both can upload different changes under one seq before either sees the other.
