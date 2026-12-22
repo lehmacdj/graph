@@ -17,13 +17,13 @@ No format change, but devices could disagree, or data could be lost. Some of the
 1. **What the rearranging commands write.** [destination-edges](#destination-edges), [mg-default-survivor](#mg-default-survivor), [mg-creation-time](#mg-creation-time), [mg-keep-write](#mg-keep-write), [mg-on-conflicted-data](#mg-on-conflicted-data).
 2. **Names and system labels.** [system-node-ids](#system-node-ids), [member-label-name](#member-label-name), [https-hierarchy-label](#https-hierarchy-label), [system-label-typed-by-name](#system-label-typed-by-name), [label-deleted-while-used](#label-deleted-while-used).
 3. **Twins, copies and typed text.** [mg-keep-on-twins](#mg-keep-on-twins), [twin-output-round-trip](#twin-output-round-trip), [split-structural-edges](#split-structural-edges), [vi-final-newline](#vi-final-newline), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
-4. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
+4. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [moves-under-each-other](#moves-under-each-other), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
 5. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
 6. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
-7. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [invalid-own-operation-repair](#invalid-own-operation-repair).
+7. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [raise-own-retired-head](#raise-own-retired-head), [invalid-own-operation-repair](#invalid-own-operation-repair).
 8. **Taking a new device id.** [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
 9. **Two histories under one id, and compaction.** [two-segments-one-seq](#two-segments-one-seq), [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
-10. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
+10. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [restored-head-from-bucket](#restored-head-from-bucket), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
 11. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-unknown-ids](#export-unknown-ids), [export-into-new-directory](#export-into-new-directory), [durable-before-handing-on](#durable-before-handing-on).
 12. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [remote-change-bookkeeping](#remote-change-bookkeeping).
 13. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
@@ -110,7 +110,20 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **Question:** Does deleting a node always write a deletion version of its data, even when the node has no data? Otherwise, an edit made concurrently on another device can leave the node alive but unreachable, with no conflict shown. Nodes that survive a deletion would then be found by a query, and no notice would be stored.
 - **The text assumes:** yes, always, even when the only current versions are deletions. The last part was worked out from the case in the review: if the second deletion wrote nothing, a concurrent edit would replace the old deletion and no conflict would show. The text keeps the stored notice, which is decided, and marks where the query would replace it. The recommended query lists every node that exists, has a deletion among its current versions, and has no live edge leading to it, and nothing is stored or dismissed.
+- **Checked:** [every pair of commands on small graphs](../storage-sync-verification.md#commands-on-two-devices-at-once). Without the deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With it, the conflict shows.
 - **Details:** [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion)
+
+### moves-under-each-other
+
+- **New:** Suggest 2, since nodes disappear from view. No data is lost.
+- **Question:** What happens when two devices each move a node under the other one?
+- **The text assumes:** nothing. No rule, notice or query mentions it.
+- **Example:** Your folders `trips` and `photos` sit side by side. The Mac moves `trips` into `photos` while the iPhone moves `photos` into `trips`. Each folder then sits only inside the other, and nothing else leads to either. Everything in them still exists, but you can't walk to it.
+- **Recommendation:** Let the edges stand, and find such nodes with a query that lists every node that has data or edges and can't be reached from the origin. It would also find the nodes that [survived a deletion](#deletion-leaves-a-mark).
+- **What it gives up:** Nothing tells you at the moment it happens. The query has to walk the whole graph, so it runs when you ask and not after each change.
+- **Alternatives:** Accept it without a query. Or have `mv` keep the old edge, which stops being a move.
+- **Decisive premise:** `mv` removes the edge it moves, and each device's removal hits an edge that the other left alone. [test_commands.py](../../verification/test_commands.py) finds the case with always-added destination edges too. No second agent has checked this wording.
+- **Details:** [the checks](../storage-sync-verification.md#commands-on-two-devices-at-once), [`mv`](commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd).
 
 ### label-touched-by-add
 
@@ -137,6 +150,18 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** Does a restore need a complete log or an export? A restore from part of a log writes heads that are too low.
 - **The text assumes:** It needs a complete log or `--from`. Otherwise it refuses.
 - **Details:** [operation log question 3](../storage-sync-drafts/oplog-v2.md#3-what-a-restore-needs-and-how-it-runs), part A
+
+### restored-head-from-bucket
+
+- **New:** Suggest 2. Edits that are still in the bucket can stay hidden for good.
+- **Question:** When a restore writes a status that was lost, may its head also count operations that only the bucket holds, up to the last head that the restoring device had read?
+- **The text assumes:** No. The head stands at the last seq that the restoring device's own log holds without a gap.
+- **Example:** The Mac has read that the iPhone announced 8 changes, but has downloaded only 1. The iPhone's status is then lost, and the Mac restores it with head 1. The other 7 are still in the bucket, but no device may read them. If the iPhone is still in use, it raises the head itself. If it was retired, nothing does.
+- **Recommendation:** Yes. The Mac knows that they were announced, because it read the old status.
+- **What it gives up:** The restore must check that the bucket's segments cover the range. It trusts a head that it read earlier, for operations that it hasn't compared with anything.
+- **Alternative:** Keep the rule, and have the restore report that the head is below the one it had read. A device that holds the operations can raise it later.
+- **Decisive premise:** The `device` table keeps the last head read from each status ([discovery, step 2](discovery-and-upload.md#discovery)). The rule against counting the bucket is for operations [that may never have been announced](rebuilding-and-recovery.md#restoring-a-remote). No second agent has checked this wording.
+- **Details:** [whole engines against one bucket](../storage-sync-verification.md#whole-engines-against-one-bucket).
 
 ### writes-during-restore
 
@@ -306,7 +331,34 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2
 - **Question:** What does a retired device do before it rejoins if its retired head differs from `uploaded_seq`? Example 1: a status write raised the head to 600, its response was lost, and another device then retired it. Its `uploaded_seq` is still 500, so rejoining renumbers 501 to 600, which others may already have applied. In the other direction, suppose a status is lost and a restore from an old export [retires an unknown id](#export-unknown-ids) at 500, but the device had announced and recorded 600. Rejoining renumbers only operations above 600. Readers that applied 501 to 600 keep them. New readers miss them until a restore or union raises the head.
 - **The text assumes:** The old id uses `uploaded_seq` as the boundary. In the second case, reducing the boundary to 500 duplicates those 100 edits if a later restore supplies them. [The proof and both prototype checks](../storage-sync-verification.md#which-operations-should-keep-their-old-tags) show why the final old prefix matters even when every overlapping operation agrees. The answer is missing.
+- **Recommendation:** Split at the highest of `uploaded_seq`, the retired head, and the head in the device's own `device` row. A change that was ever announced then keeps its id.
+- **What it gives up:** A change that was announced but that the bucket lost stays missing until a restore, although this device might have sent it again under its new id.
+- **Checked:** Splitting at `uploaded_seq` duplicates edits in [runs of whole engines](../storage-sync-verification.md#whole-engines-against-one-bucket) with nothing worse than a lost reply. The recommended split passed every run in which the bucket loses nothing. The same question arises for a device that [goes on under a new id after a loss](#lost-operations-retire-first).
 - **Details:** [devices, rejoining](../storage-sync-drafts/devices.md#a-retired-device) and [operation log question 5](../storage-sync-drafts/oplog-v2.md#5-exports-of-an-incomplete-log-and-what-an-export-holds-besides-segments)
+
+### lost-operations-retire-first
+
+- **New:** Suggest 2. The wrong order can duplicate edits.
+- **Question:** When a device goes on under a new id because it no longer holds its own lost operations, does it retire its old id before it takes the new one?
+- **The text assumes:** No. It takes the new id first and then retires the old one.
+- **Example:** The iPhone sends a status with head 4 and gets no reply. It then finds that the bucket lost its change 1, which it no longer has. It moves changes 2 to 4 to a new id. The delayed status write arrives after that, and announces 2 to 4 under the old id too. If a device removes one of those edits having seen only one copy, the edit comes back.
+- **Recommendation:** Yes. Record the intention, retire the old id, read the head it ended at, and then go on exactly as in a rejoin. A retired status makes the delayed write fail, so the head can't rise under the split. A separate step for retiring the old id afterwards is then not needed.
+- **What it gives up:** The device can't take the new id while it is offline. It is only then that it could have found the loss, so this costs little.
+- **Alternative:** Keep the order, and accept a rare duplicate.
+- **Decisive premise:** A status write is conditional on the version that its writer read ([who writes a status](devices-and-the-directory.md#who-writes-a-status)), so a retirement makes every earlier unanswered write fail. No second agent has checked this wording.
+- **Details:** [whole engines against one bucket](../storage-sync-verification.md#whole-engines-against-one-bucket), [when the remote lacks own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations), [where to split](#retired-head-mismatch).
+
+### raise-own-retired-head
+
+- **New:** Suggest 2. Without it, edits can stay hidden for good.
+- **Question:** May a retired device raise the head of its own retired status to the last change that it knows it announced?
+- **The text assumes:** No. A retired device doesn't write its status, and only a restore or a merge may raise a retired head.
+- **Example:** The iPhone has announced 2 changes. Its status is lost, and a Mac that has only the first one restores it with head 1. Then someone retires the iPhone before it notices. Its second change stays under the old id, above the head, where no new device can read it.
+- **Recommendation:** Yes, once, before it stops, and only up to a seq that it recorded as announced and that the bucket holds without a gap. The status stays retired.
+- **What it gives up:** It is an exception to a permanent rule about who writes a status. Readers don't need to know about it, since the result looks like a restore's.
+- **Alternative:** Leave it to a later restore by a device that holds the change. If no such device keeps the full log, the change stays hidden.
+- **Decisive premise:** Only a restore or a merge may raise a retired head today ([who writes a status](devices-and-the-directory.md#who-writes-a-status)). No second agent has checked this wording.
+- **Details:** [whole engines against one bucket](../storage-sync-verification.md#whole-engines-against-one-bucket), [a retired device](retiring-pausing-and-rejoining.md#a-retired-device).
 
 ### invalid-own-operation-repair
 
@@ -405,7 +457,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2, before any engine merges or deletes segments; it needs only a yes
 - **Question:** Are the main choices of the compaction design right? They are: build blocks only from segments opened in the same pass; delete a segment only when segments of a larger span hold all its operations; build snapshots from a log in a scratch database. The decision log says they are carried into the draft "but not decided", and they are not a numbered question. A wrong deletion rule could lose history.
 - **The text assumes:** all of them. (The fan-in, and how and by whom snapshots are built, are separate choices. The 4 MiB cap has its own question.)
-- **Checked:** the [compaction model](../storage-sync-drafts/compaction-model/model.py) ([output](../storage-sync-drafts/compaction-model/output.txt)) found two ways the draft's deletion rule lost history, both raised first by an Astra review. Three segments of one range, trimmed at different operations, each outranked the others when "strictly more reduced at some operation" was enough, so one pass deleted all three; and a segment above the head, from an interrupted upload of history, justified deleting the only segment readers fetch. The text requires every witness to have a larger span and equal bytes, which rules out the first, and to end at or below the head. The model ran an earlier rule that also allowed trimmed forms and same-range witnesses. The text allows only some of the deletions that rule allowed. [Random runs of whole passes under the text's rules](../storage-sync-verification.md#compaction-with-delayed-writes) lost nothing either, and every rule turned out to be needed. A compactor that lists by name can still miss a differing upload between two pages, so it would need the grouped scan too. With both fixes, the model found no loss in exhaustive checks of one range and in random runs with trimmers, stale passes, crashes and mixed fan-ins. It doesn't model keys, diverged copies or the trimming conditions. A candidate [grouped-end scan](../storage-sync-verification.md#scanning-complete-end-groups) also requires each deletion witness to have the same or a later segment end so rank alone cannot move a surviving copy behind the scan cursor, with real provider pagination during writes unverified. A head below the end of a surviving merged segment, which a restore that writes a lost status or a copied-back old status can leave, can strand readers that skip a segment ending above the head (`restored-head-inside-segment`).
+- **Checked:** the [compaction model](../storage-sync-drafts/compaction-model/model.py) ([output](../storage-sync-drafts/compaction-model/output.txt)) found two ways the draft's deletion rule lost history, both raised first by an Astra review. Three segments of one range, trimmed at different operations, each outranked the others when "strictly more reduced at some operation" was enough, so one pass deleted all three; and a segment above the head, from an interrupted upload of history, justified deleting the only segment readers fetch. The text requires every witness to have a larger span and equal bytes, which rules out the first, and to end at or below the head. The model ran an earlier rule that also allowed trimmed forms and same-range witnesses. The text allows only some of the deletions that rule allowed. [Random runs of whole passes under the text's rules](../storage-sync-verification.md#compaction-with-delayed-writes) lost nothing either. Each rule that was dropped in a control made something go wrong, though not always a loss. A compactor that lists by name can still miss a differing upload between two pages, so it would need the grouped scan too. With both fixes, the model found no loss in exhaustive checks of one range and in random runs with trimmers, stale passes, crashes and mixed fan-ins. It doesn't model keys, diverged copies or the trimming conditions. A candidate [grouped-end scan](../storage-sync-verification.md#scanning-complete-end-groups) also requires each deletion witness to have the same or a later segment end so rank alone cannot move a surviving copy behind the scan cursor, with real provider pagination during writes unverified. A head below the end of a surviving merged segment, which a restore that writes a lost status or a copied-back old status can leave, can strand readers that skip a segment ending above the head (`restored-head-inside-segment`).
 - **Details:** [compaction, Part 1](../storage-sync-drafts/compaction-v2.md#part-1-specification-text) and [Part 4](../storage-sync-drafts/compaction-v2.md#part-4-failure-and-concurrency-for-what-is-new)
 
 ### restored-head-inside-segment
@@ -517,6 +569,8 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2, since the writer rule is meant to let collection be added later
 - **Question:** Is the version-1 writer rule (refer to a hash only when holding the blob or when it is current) enough for `ge blob gc` later? A device can copy a current hash by reference, then see the original version removed and publish a status that covers the removal before it announces its copy; a collector could then delete the only bytes. Does version 1 need a stronger rule now, or can collection add its own fence later?
 - **The text assumes:** the writer rule as stated, with collection designed later.
+- **Recommendation:** It is enough. Collection can add its own fence later, and version 1 needs no stronger rule.
+- **Checked:** [A model of one blob and two devices](../storage-sync-verification.md#collecting-blobs-later). The conditions in the text can lose the only bytes. A collector is safe if it also waits until it has applied all that each status counts as that device's own, keeps the bytes, writes one more change, and drops them only when every status covers that change too. This uses only what version-1 statuses already hold. It doesn't protect a retired device's edits if it rejoins later.
 - **Details:** Astra review, round 1, finding 10; Neon review, round 1, finding 6. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ## Before the owner's graph is migrated

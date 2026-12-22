@@ -174,7 +174,7 @@ If a snapshot fails a check, the reader records the error and tries the next one
 
 ### Building a snapshot
 
-A builder never copies the tables of the database that it syncs. Any damage there would spread to every new device. Instead, it replays its log into a **scratch database**, which has the same schema and is outside every graph directory, in the engine's caches. No client opens it, and nothing syncs it. The builder may keep it between builds, and discards it when its program changes, so that a fixed bug in the materialization doesn't live on in it. [OPEN: compaction-design-base]
+A builder never copies the tables of the database that it syncs. Any damage there would spread to every new device. Instead, it replays its log into a **scratch database**, which has the same schema and is outside every graph directory, in the engine's caches. No client opens it, and nothing syncs it. The builder may keep it between builds, and discards it when its program changes, so that a fixed bug in the materialization doesn't live on in it. It also discards it when a rebuild from the remote replaces a row that it has already applied, since it reads only the rows above its vector. [OPEN: compaction-design-base]
 
 Only a device whose log is complete builds snapshots (see Backfill). It needs no download and no earlier snapshot. [OPEN: snapshot-builders]
 

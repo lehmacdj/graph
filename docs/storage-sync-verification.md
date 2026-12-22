@@ -10,8 +10,8 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge) |
-| Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [collecting blobs](#collecting-blobs-later) |
+| Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
 
@@ -152,9 +152,9 @@ The check starts with the difference that the remote rebuild rule explicitly han
 | Keep 2 in both tables, updating only `op` | A retry that replaces `op` from `deferred` can put omitted inline content back (`rows-one`). |
 | For 2, update only existing rows | With a snapshot through 2 and neither row of 2 present, 2 never enters history during that pass (`rows-existing`). |
 
-**Candidate only.** Inside the write transaction, check the current vector and which copies exist. Create missing history only for covered operations. Leave a row that is already held as it is. Never admit a suffix just because it arrived with a prefix. This passed `rows-cross`, `rows-plain`, `rows-wait` and `rows-both`. With neither row of 2 present, backfill left it absent at vector 1 and stored it at vector 2 (`rows-missing`, `rows-covered`). The checks also require that backfill never creates a waiting row and never uses a row above the head.
+**Candidate only.** Inside the write transaction, check the current vector and which copies exist. Create missing history only for covered operations. Leave a row that is already held as it is. Never admit a suffix just because it arrived with a prefix. This passed `rows-cross` and `rows-plain`. With neither row of 2 present, backfill left it absent at vector 1 and stored it at vector 2 (`rows-missing`, `rows-covered`). The checks also require that backfill never creates a waiting row and never uses a row above the head.
 
-**Forms in this model.** The model also merges differing forms of one operation (`rows-skip`, `rows-one`, `rows-both`, `rows-join`). Version 1 [never does that](storage-sync-next/operations.md#comparing-operations). It compares bytes and reports a difference. Those runs matter only for designing trimming later.
+**Forms in this model.** The model also merges differing forms of one operation (`rows-skip`, `rows-one`, `rows-wait`, `rows-both`, `rows-join`). Version 1 [never does that](storage-sync-next/operations.md#comparing-operations). It compares bytes and reports a difference. Those runs matter only for designing trimming later.
 
 **When to compare.** [Operations](storage-sync-next/operations.md#comparing-operations) and [object storage](storage-sync-next/object-storage.md#segments) require comparing bytes when a backfill fetches a seq the device already holds. Equal bytes change nothing. This leaves the [choice of new rows](storage-sync-next/open-questions.md#backfill-past-vector) and [where waiting copies live](storage-sync-next/open-questions.md#replay-waiting-row) open.
 
@@ -269,7 +269,23 @@ The [durability barrier](storage-sync-next/local-database.md#durability) before 
 
 **Third graph and alternatives.** When A and B both run `join --merge` into an explicitly different third graph, both preflights pass on an empty prefix before either uploads, and readers still split in sorted order (`handoff-third-readers`). Retiring A first via `If-Match` fails when A's outstanding PUT lands after `BRetireA` (`handoff-retire-put`). Matching ops (`handoff-match`) and an assumed durable fence before exposure (`handoff-fence`) pass, while an older-backup restore retaining A's marker bypasses that fence (`handoff-backup`). Arbitrary OS copies have no app barrier, and a durable fence remains an open proposal.
 
-**Ideal oracle commitment and limits.** Storing the exact logical value in status lets fresh readers agree (`handoff-digest-readers`), but leaves conflicting bytes in `ops/v1/<A>/` (`handoff-digest-bytes`), leaves B's already-committed local graph disagreeing when A wins head 1 (`handoff-digest-local`), and does not prevent compaction's `copy diverged` halt. This oracle omits hash design and trimming invariance, and a raw-byte digest would distinguish valid forms of one operation. V1 readers ignore status elements past index 7, so appending a field would not protect existing readers. The model omits startup own-remote checks on the third graph, unequal multi-seq cuts (shorter end sorts first), hardware durability proofs, atomic live WAL copies, and compaction.
+**Ideal oracle commitment and limits.** Storing the exact logical value in status lets fresh readers agree (`handoff-digest-readers`), but leaves conflicting bytes in `ops/v1/<A>/` (`handoff-digest-bytes`), leaves B's already-committed local graph disagreeing when A wins head 1 (`handoff-digest-local`), and does not prevent compaction's `copy diverged` halt. This oracle omits hash design and trimming invariance, and a raw-byte digest would distinguish valid forms of one operation. V1 readers ignore status elements past index 7, so appending a field would not protect existing readers. The model omits hardware durability proofs, atomic live WAL copies, and compaction.
+
+**Several seqs, different cuts and restarts.** [BranchUnion.tla](../verification/tla/BranchUnion.tla) gives A and B a common seq 1 and different operations from seq 2 on. Both merge into a third graph, and both run the own-remote check at each start.
+
+| What happens | Result |
+|---|---|
+| B's 2 lands after A's 2–3 was read | One reader has A's 2 and 3, another has B's 2 and A's 3, and both unions report success (`branch-split`). |
+| The same with one segment per seq, and a reader that stops between two of them | No one ever fetches two different operations for one seq. The readers differ, and nothing reports it (`branch-crash`, `branch-quiet`). |
+| B creates A's status first, retired at 2 | A's differing 2 sits in a segment that ends above the head, so readers can't see it (`branch-hidden`). |
+| A crashes after announcing 3 and before recording it | It finds B's operation, takes itself for a copy and would renumber edits that it has just announced (`branch-reply`). |
+| B raises A's head past A's last seq | A takes itself for a copy (`branch-raise`). |
+| A difference at a seq that A has recorded as announced | The check finds it, and no rule says what to do (`branch-recorded`). |
+| B restarts and compares again | It can find a difference after its local step, when it can no longer refuse (`branch-resume`). |
+
+Refusing to apply anything when a fetch shows a difference avoids splits that a reader can see, but stops readers for good (`branch-stop`). The own-remote check of B looks only under B's new id, so it can't find a conflict under A's. Matching histories agree and catch up (`branch-agree`, `branch-match`), with one exception. If A uploads 2–3 and disappears, B counts 2 as present and announces head 2. Readers can't fetch a segment that ends above the head, so they wait for good (`branch-blocked`). This is [the restored head inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment), caused by a union. They catch up if A starts again (`branch-repairing`).
+
+The model fixes the first segment in name order as the reader's choice, which is [open](storage-sync-next/open-questions.md#two-segments-one-seq). It has three seqs and three readers, and no deletions, compaction, loss or rejoining.
 
 ## A missing operation behind a surviving snapshot
 
@@ -309,7 +325,7 @@ The receipts come from an Astra review, which proved the matching agreement prop
 
 **Two gaps that a safer scan leaves.** These follow from reading the rules. No model runs either one end to end.
 
-- **A snapshot can carry the wrong operation.** After [a rollback behind a file copy](#same-id-conflicts-with-a-working-marker), copy B's committed log can hold x at A's seq 1 while A announces y (`handoff-digest-local`). B builds [snapshots](storage-sync-next/compaction-and-snapshots.md#snapshots) from its own rows, and no stated step compares them with the segments. A device that loads one never lists a segment that its vector covers, so it sees no conflict. A commitment in the status would help only if snapshots were checked against it too. A builder could compare its rows with every visible segment before it uploads the manifest. That catches a difference that is already visible. It misses one that lands later, when B raises A's head over x, builds, and A uploads y afterwards. So it would bring snapshots to what readers of segments notice, and no further.
+- **A snapshot can carry the wrong operation.** After [a rollback behind a file copy](#same-id-conflicts-with-a-working-marker), copy B's committed log can hold x at A's seq 1 while A announces y (`handoff-digest-local`). B builds [snapshots](storage-sync-next/compaction-and-snapshots.md#snapshots) from its own rows, and no stated step compares them with the segments. A device that loads one never lists a segment that its vector covers during discovery, so it sees no conflict there. If it keeps the full log, its backfill can still meet both. A commitment in the status would help only if snapshots were checked against it too. A builder could compare its rows with every visible segment before it uploads the manifest. That catches a difference that is already visible. It misses one that lands later, when B raises A's head over x, builds, and A uploads y afterwards. So it would bring snapshots to what readers of segments notice, and no further.
 - **A head can fall inside the right segment.** Suppose A uploaded 1–16 without announcing it, and a union that holds 1–8 raises A's head to 8. Readers skip the segment that ends above the head. A conflicting 1–8 that lands later is then the only one they use. Reading [crossing segments](#a-restored-head-inside-a-block) through the head would avoid this.
 
 **What neither can do.** If the status itself is lost or replaced by an old copy, a new history can start from there. A new reader can't tell that from a history that never had the lost part. Only a reader that kept its own evidence can notice. Neither one merges the losing writer's edits, or removes its segments.
@@ -326,7 +342,7 @@ The receipts come from an Astra review, which proved the matching agreement prop
 - No merged block held an operation of the copy. The writer has uploaded everything through the head, so a pass that lists its segments sees the difference and builds nothing.
 - Requiring each witness to end at or after the segment it replaces changed none of this.
 
-**What each rule is for.** Without byte equality or the larger span, passes delete the only copy of an operation. Without the head limit, readers lose one they could fetch. Without "something new", passes never stop. Without "announced", "small enough segments" or "the same operations", nothing is lost, but blocks with the copy's operations appear.
+**What each rule is for.** Without byte equality or the larger span, passes delete the only copy of an operation. Without the head limit, readers lose one they could fetch. Without "something new", passes never stop. Three more changes lose nothing in 1,500 runs each, but blocks with the copy's operations appear: merging above the head, ignoring overlapping segments that are larger than the block instead of refusing it, and merging segments that disagree.
 
 **A compactor has the same paging problem as a reader.** A writer has uploaded 1–2 and 3–4, and a copy uploads 2–4 with a different 3 and 4. A pass lists 1–2 and the copy's 2–4. Before its next page, another pass writes 1–4 and deletes 3–4. The new name sorts before the pass's cursor. The first pass sees no difference and writes a second 1–4 with the copy's 3 and 4. No operation is lost. Reading all names with one end together, as in the [grouped scan](#scanning-complete-end-groups), prevents it (`test_paged_listing`).
 
@@ -384,7 +400,7 @@ The proposed reader keeps its observations and compares all relevant operations 
 
 **Proof and limits.** [Scan.lean](../verification/lean/Scan.lean) (`Scan.Grouped`) proves `reach_found` and `end_value` for arbitrary finite runs without proving completion. Fix one expected operation. The proof assumes at least one live copy initially, immutable plaintext per name, no outside loss and a strict order on deletion witnesses. Every replacement of a copy must carry that operation and preserve or increase the end. Each completed page checks all then-live names in its interval of groups, or the reader restarts. Other uploads can conflict. The run includes any earlier witness that a pending deletion relies on. TLC abstracts other inputs, scales down `PageSize` and bounds writes. Whether a real provider gives such pages during writes remains unverified.
 
-**The head has to be read again after the scan.** A reader starts at head 16. The bucket holds X (1–16) and a conflicting B (10–16). During the scan the head rises to 32, and a compactor writes 1–32 and deletes X. That deletion follows every rule above. The reader stops after end 16, has seen only B, and finds no gap and no disagreement. [Scan.lean](../verification/lean/Scan.lean) contains this run. The fix is a loop. The reader checks every segment that ends at or below the head it knows, then reads the status again. If the head rose, it checks the segments up to the new head and reads the status once more. It stops only when the head it reads is one that it has already checked through.
+**The head has to be read again after the scan.** A reader has applied 1–9 and starts at head 16. The bucket holds X (1–16). The head rises to 32, and a compactor lists the segments. Only then does a copy's late upload B (10–16) arrive, which conflicts with X. The compactor hasn't seen B, so it writes 1–32 and deletes X, within every rule above. The reader stops after end 16, has seen only B, and finds no gap and no disagreement. [Scan.lean](../verification/lean/Scan.lean) contains this run for a single seq. The numbers here are only for illustration, since a real block has at least 256 operations. The fix is a loop. The reader checks every segment that ends at or below the head it knows, then reads the status again. If the head rose, it checks the segments up to the new head and reads the status once more. It stops only when the head it reads is one that it has already checked through.
 
 **Listing a segment isn't checking it.** Suppose the head rises and the merge finishes before the first page. That page then lists B and 1–32, and nothing comes after them. A reader that [skips 1–32](storage-sync-next/discovery-and-upload.md#discovery) as above head 16 has checked only through 16, although its listing has ended. On reading head 32 it must fetch 1–32 from the names it kept, or list again from 17.
 
@@ -539,7 +555,7 @@ If the phone's announcement **commits but the response is lost**, the Mac can re
 
 Respecting a recorded retirement stops the writer. Ignoring it can revive the id (`own-known`, `own-forget`). When it never saw that retirement and no evidence survives, the observations are identical to losing a live status (`own-unseen`). Even a full log doesn't help. Refusing all recreations can stall a live writer forever (`own-wait`).
 
-**Proved in Lean.** [Absent.lean](../verification/lean/Absent.lean) asks when a single live recreation could preserve *every* possible prior status. Fix a bound N on heads, the recorded announcement k ≤ N, a set of possible statuses and which operations can be made readable together. A robust head must cover k and every possible previous head without gaps, and must preserve every possible retirement. `robust_iff` proves such a live head exists exactly when all possibilities are live and every required prefix can be supplied. The least such head is the maximum of k and the possible heads (`robust_iff` shows that it works and `least_min` that no lower one does). Both assume that whether a seq is readable doesn't depend on the head written. With readers that [skip a segment crossing the head](#a-restored-head-inside-a-block), 1–2 alone makes seq 1 readable at head 2 and not at head 1, and neither result applies. This is a criterion for a chosen set of possibilities. It cannot infer them from a listing. For example, a device may have its whole log through 100 and find a matching prefix. If a different copy once announced 120 and no evidence of 101 through 120 remains, this device cannot both preserve that earlier head and make its prefix readable. This last example uses the Lean model, outside the single-writer TLC cases.
+**Proved in Lean.** [Absent.lean](../verification/lean/Absent.lean) asks when a single live recreation could preserve *every* possible prior status. Fix a bound N on heads, the recorded announcement k ≤ N, a set of possible statuses and which operations can be made readable together. A robust head must cover k and every possible previous head without gaps, and must preserve every possible retirement. `robust_iff` proves such a live head exists exactly when all possibilities are live and every required prefix can be supplied. The least such head is the maximum of k and the possible heads (`robust_iff` shows that it works and `least_min` that no lower one does). The first assumes that whether a seq is readable doesn't depend on the head written. With readers that [skip a segment crossing the head](#a-restored-head-inside-a-block), 1–2 alone makes seq 1 readable at head 2 and not at head 1. The maximum is then still a lower bound, but it may not be enough. This is a criterion for a chosen set of possibilities. It cannot infer them from a listing. For example, a device may have its whole log through 100 and find a matching prefix. If a different copy once announced 120 and no evidence of 101 through 120 remains, this device cannot both preserve that earlier head and make its prefix readable. This last example uses the Lean model, outside the single-writer TLC cases.
 
 **Limits.** TLC allows one restart, at most one racing creation or retirement in the relevant cases and weakly fair work. Matching contents, accessible blobs, successful storage after the initial losses and no second deletion are assumptions. No competing copy, directory rollback or repair of another device is modeled.
 
@@ -639,9 +655,88 @@ Trying to claim a live status at 0 before the local step avoided stopping after 
 | Finish the union first, raising A's own retired head like any other id's, then record that head and stop | Passes with the third copy, with and without a rejoin (`merge-finish`, `merge-finish-stay`). Without one, A also records the head and drops the job. |
 | The same, but the last own seq at the local step isn't saved | After a restart a local source with no cut resumes at 0 and the duplicate returns (`merge-finish-unsaved`). |
 
-**What finishing first would change.** The status stays retired, and rejoining still waits for the user. It needs an exception to the rules that a [retired device](storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device) uploads nothing above its retired head, doesn't write its status and stops syncing, and to the permanent rule that a union writes statuses [for other devices](storage-sync-next/devices-and-the-directory.md#who-writes-a-status). A can't tell a union's retirement from one that a person asked for, so it would also finish a merge after a deliberate retirement. The owner [chose to stop](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history), and to finish the merge from an export in a new directory, which no model covers.
+**What finishing first would change.** The status stays retired, and rejoining still waits for the user. It needs an exception to the rules that a [retired device](storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device) uploads nothing above its retired head, doesn't write its status and stops syncing, and to the permanent rule that a union writes statuses [for other devices](storage-sync-next/devices-and-the-directory.md#who-writes-a-status). A can't tell a union's retirement from one that a person asked for, so it would also finish a merge after a deliberate retirement. The owner [chose to stop](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history), and to [finish the merge from an export](#finishing-the-merge-from-an-export) in a new directory.
 
-**Limits.** Every overlap agrees and every upload can succeed. A blob that can't be read, or an invalid own operation, would hold up the rejoin with the union. The third copy holds nothing beyond the local step. No status goes back. If the retired head fell after A recorded it, A:2 would be missing under both ids for new readers, as in [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
+**Limits.** Every overlap agrees and every upload can succeed. The third copy holds nothing beyond the local step. No status goes back. If the retired head fell after A recorded it, A:2 would be missing under both ids for new readers, as in [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
+
+**When something blocks the union.** [BlockedMerge.tla](../verification/tla/BlockedMerge.tla) adds one obstacle to that story and asks whether A can ever rejoin.
+
+| Rule | Obstacle | Result |
+|---|---|---|
+| Finish the union first | A blob that can't be read, an invalid own operation, or a different operation in the target | A can never rejoin (`blocked-own`, `blocked-foreign`, `blocked-invalid`, `blocked-clash`). |
+| Renumber above the retired head | A blob of C can't be read | A's edits get out, and C's history waits (`blocked-foreign-head`, `blocked-foreign-job`). |
+| The same | A's own blob can't be read | A's later edits wait behind it under the new id too (`blocked-own-head`). |
+| The same | None | An earlier deletion by C that names A:2 misses its new tag (`blocked-removed`), and a later restore of A:2 duplicates it (`blocked-late`). |
+| Trust the number of a head whose operations differ | A different A:2 | The merge reports success, and A's edit is never announced (`blocked-number`, `blocked-blind`). Splitting after the last operation that agrees avoids this (`blocked-match`). |
+
+No rule that was tried works in every case. That supports stopping and letting the user finish by hand, as the owner chose.
+
+### Finishing the merge from an export
+
+[ExportMerge.tla](../verification/tla/ExportMerge.tla) follows [the route in the text](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history): export the log, restore it into a new directory, merge that, then remove the old directory.
+
+| Variant | Result |
+|---|---|
+| The export stops at `uploaded_seq`, as that of any other synced graph does | The local step has set `uploaded_seq` to 0, so the export holds none of the device's own operations. Removing the old directory loses them (`export-text`). The text makes an exception for this device. |
+| Programs still write in the old directory after the export | Those edits are lost (`export-late`). |
+| Nothing carries the blobs across | Blobs that only the old directory holds are lost with it (`export-blobs`). If it is kept until the target has everything, the route never ends (`export-stuck`). |
+| The whole own log and the blobs are carried across, and the old directory is removed only once the target has everything | Passes, also if edits arrive late, by exporting again (`export-fix`). |
+
+The last row needs a way to [bring the blobs across](storage-sync-next/open-questions.md#export-into-new-directory) and a check that the target has everything, including what was written since the export. The model has one device id, matching operations and no other faults.
+
+## Whole engines against one bucket
+
+[test_protocol.py](../verification/test_protocol.py) runs the rules together, where the other checks isolate one each. Two to four devices edit, upload, discover, rebuild, take new ids, rejoin and restore against one bucket, while others compact it and build snapshots. Any engine can stop at any request or local transaction and start again. A write can fail, lose its reply, or land long after its engine gave up on it. At the end every device restarts, the user restores if the bucket lost anything, and one more device joins. All of them must then show exactly the facts that were added and not removed.
+
+| Faults | Rules | Runs that failed, of 24,000 |
+|---|---|---|
+| Retirement and rebuilds | As the text says, splitting at `uploaded_seq` | 58, with an edit that exists twice |
+| The same | Split at the old id's head if that is higher | 0 |
+| Loss of segments and statuses | As the text says | 19 with rebuilds, with an edit that exists twice |
+| The same, without rebuilds | Split at the old id's head, then retire the old id | 7, the same way |
+| The same | Retire the old id, then split at its head | 0 |
+
+With no loss and no retirement, 12,000 runs as the text says passed, with and without rebuilds. No device took itself for a copy.
+
+**Where an edit gets two ids.** The shortest failure has one status write whose reply is lost. The device recorded nothing, its head is up, and someone retires it. On rejoining it gives the announced edit a second id. It then removes the edit, but the removal names only the new tag. Everyone who had read the old id still shows the edit. This is the first case of [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
+
+**Splitting before the head is fixed.** A device that lost changes it no longer holds [goes on under a new id](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations). Its last status write can still be on its way. If that lands after the split, it announces the changes under the old id as well. [Retiring first](storage-sync-next/open-questions.md#lost-operations-retire-first) makes the late write fail.
+
+**Statuses that come back too low.** This needs a status to be lost while the restoring device was behind, and the owner of that status to be retired. The changes above the restored head then stay in the bucket, and nobody may read them.
+
+- A restore counts only its own log. Letting it also count [what the bucket holds up to the last head it read](storage-sync-next/open-questions.md#restored-head-from-bucket) removes most of these failures.
+- The rest need the retired device to [raise its own head](storage-sync-next/open-questions.md#raise-own-retired-head) to what it had recorded as announced.
+
+With both rules and every fault at once, 1 run in 24,000 failed. The bucket had lost a status and a segment that its writer no longer held, just after the reply that announced later changes was lost. Nothing was left to show that others might have applied those.
+
+**Limits.** These are random runs, so a pass is not a proof. No file is copied, so no two writers share an id. Blobs, clocks, invalid and unknown operations, merges of graphs, keys, the directory and paging are left out. Blocks hold powers of 4. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
+
+## Commands on two devices at once
+
+[test_commands.py](../verification/test_commands.py) runs every pair of the [commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md) on two devices that start from the same small graph and then exchange changes. The graphs have nodes 0 to 2, labels `a`, `b` and `a1`, and at most three edges. It looks for nodes and contents that can no longer be reached from node 0 after both commands, although each command alone leaves them reachable.
+
+- **The chapter's tables hold.** Every row for `rn`, `mv` and `mg` that the model can express gives the stated result.
+- **[Destination edges](storage-sync-next/open-questions.md#destination-edges).** Skipping an edge that already exists loses nodes between `rn`, `mv` and `dd`. Two opposite renames are enough. Always adding avoids these losses.
+- **[Two moves under each other](storage-sync-next/open-questions.md#moves-under-each-other).** One device moves node 1 under node 2 and the other moves 2 under 1. Each move is fine alone. Together they leave a cycle that nothing leads to, whatever rule is used for destination edges.
+- **A move under a node that is merged away.** The moved node ends up under the stub, as [the text says](storage-sync-next/commands-that-rearrange-facts.md#mg).
+- **[Merging with `--keep`](storage-sync-next/open-questions.md#mg-keep-write) in opposite directions.** Both contents are lost unless the kept data is written again.
+- **[Deleting a node without data](storage-sync-next/open-questions.md#deletion-leaves-a-mark).** Without a deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With one, the conflict shows.
+
+The model has one command per device, no labels as nodes, no numbered twins and no third device.
+
+## Collecting blobs later
+
+[BlobFence.tla](../verification/tla/BlobFence.tla) asks whether [the version-1 writer rule](storage-sync-next/open-questions.md#blob-collection-fence) leaves room for `ge blob gc`. P replaces the only version that uses a blob and later deletes the blob. Q copies it to another node by its hash.
+
+| What P waits for | Result |
+|---|---|
+| Q's status covers the change that stopped using the blob, as [the text says](storage-sync-next/blobs.md#collection-and-eviction) | P deletes the only bytes. Q had copied the hash before it saw the change, and hasn't announced the copy yet (`blob-stated`). |
+| Also, P has applied everything that Q's status counts as Q's own | Passes if Q never held the blob (`blob-own`). Otherwise Q can check that the blob is there, P deletes it, and Q evicts its copy after announcing (`blob-own-holds`). |
+| Also, P keeps the bytes, writes one more change, and drops them only when Q's status covers that change under the same condition. If a use has turned up, P uploads the blob again | Passes in both cases (`blob-keep`, `blob-keep-holds`). |
+
+The last rule needs nothing from version 1 beyond what its writers and statuses already do. A device's own entry in its version vector counts operations that it hasn't announced. The rule does not protect the edits of a retired device that later rejoins (`blob-retired`). A blob that no one uses does get deleted (`blob-gone`).
+
+The model has one blob, two devices and one copy. A reader can find the blob missing for a while, until P uploads it again.
 
 ## Checking the prototypes
 
@@ -659,9 +754,9 @@ Both checks assume known operations, stable meanings within each comparison and 
 | Order | Property to check | Next experiment |
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Once the [order of the own-remote check](storage-sync-next/open-questions.md#own-check-during-rebuild) is chosen, run it with the [SQLite restart tests](#restarting-a-snapshot-load) and a new identity taken during maintenance. |
-| 2 | Readers agree on the operation at each announced ID | Check multi-seq unequal cuts and startup own-remote checks on [local rollback merges](#same-id-conflicts-with-a-working-marker). |
+| 2 | Readers agree on the operation at each announced ID | Add copies of a database file to the [engine runs](#whole-engines-against-one-bucket), once the owner has answered [two-segments-one-seq](storage-sync-next/open-questions.md#two-segments-one-seq). |
 | 3 | Compaction preserves readable history | Verify [grouped end scans](#scanning-complete-end-groups) against real provider pagination under concurrent writes. Define recovery from a stall caused by junk names, and check restored heads inside merged blocks. |
-| 5 | Pending uploads eventually progress | Check [finishing a merge under a retired id](#rejoining-with-an-unfinished-merge) when a blob can't be read, an own operation is invalid or the copies disagree. |
+| 5 | Pending uploads eventually progress | Add blobs, and operations that a program can't read, to the [engine runs](#whole-engines-against-one-bucket). |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence
@@ -680,7 +775,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py) and the [compaction runs](../verification/test_compaction.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), the [compaction runs](../verification/test_compaction.py), the [engine runs](../verification/test_protocol.py) and the [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 

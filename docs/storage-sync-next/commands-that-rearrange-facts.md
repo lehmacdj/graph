@@ -36,6 +36,7 @@ An edge is only its three node ids, and edges have no times of their own. Two de
 | adds the original edge again | both edges |
 | deletes an endpoint | the new edge stays, and keeps the node, without the node's deleted data |
 | merges an endpoint away | the new edge is on the stub, which has reappeared |
+| moves the new parent of a moved node under that node | each node is under the other, and nothing else may lead to them [OPEN: moves-under-each-other] |
 
 Two devices that run the same `rn` leave one edge with two tags. Two concurrent runs of `dd` that saw the same targets give the same numbering. If they saw different targets, every edge is kept, but a number may lead to two targets, which the user tidies. A target that another device adds concurrently keeps the label `l`.
 
