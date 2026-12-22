@@ -284,6 +284,11 @@ check_model BlockedMerge blocked-replace
 check_model BlockedMerge blocked-park
 check_model BlockedMerge blocked-park-job temporal=Settled
 check_model BlockedMerge blocked-fix
+check_model ExportMerge export-text Edits
+check_model ExportMerge export-late Edits
+check_model ExportMerge export-blobs Data
+check_model ExportMerge export-stuck temporal=Finishes
+check_model ExportMerge export-fix
 check_model BlobFence blob-stated Bytes
 check_model BlobFence blob-own
 check_model BlobFence blob-own-holds Bytes
