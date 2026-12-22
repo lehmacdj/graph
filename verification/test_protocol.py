@@ -60,9 +60,11 @@ a control, a snapshot without its uncovered tombstones.
     all       a control. None is a control that forgets nothing
   live    a restore publishes an id that it doesn't know as live, and
           not as retired
+  compare when it takes a new id, a device renumbers at once from the
+          first difference between its changes and the bucket on.
+          "patient" includes this
   drop    with "keep" and without "patient", a change that is renumbered
-          behind a lost one also removes itself under the old id. The
-          device doesn't retire its old id first
+          behind a lost one also removes itself under the old id.
 
 Faults: "retire" for retiring any device but the first, "loss" for the
 bucket losing segments and statuses that the first device knows, and
@@ -102,7 +104,7 @@ from collections import Counter, namedtuple
 BLOCK = 4
 OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
            "captured": False, "flush": "cut", "ends": False, "fence": False,
-           "drop": False, "live": False,
+           "drop": False, "live": False, "compare": False,
            "prune": "own",
            "pending": False, "patient": False, "watch": False, "partial": False,
            "faults": ()}
@@ -369,9 +371,11 @@ class Device:
             # From a conflict on, that id belongs to another change.
             for t, k in moved.items():
                 if differs is None or t[1] < differs:
+                    # What is gone here has to go everywhere.
+                    own = {t, k} if k in self.dead else {t}
                     self.dead.add(t)
                     self.op[k] = self.op[k]._replace(
-                        kills=self.op[k].kills | {t})
+                        kills=self.op[k].kills | own)
         self.vv[old] = boundary
         if moved:
             self.vv[new] = len(moved)
@@ -464,7 +468,7 @@ def leave(w, d, boundary):
               if d.op.get((old, s), op) != op]
     d.new_identity(boundary, differs=min(differ, default=None))
     if differ and old in d.owed and (
-            w.options["patient"] or w.options["drop"]):
+            w.options["patient"] or w.options["compare"]):
         d.split(old, min(differ))
 
 
@@ -480,7 +484,7 @@ def own_check(w, d):
         return False
     yield
     segs = b.list(d.id, 0 if d.full else max(d.uploaded - 1, 0))
-    if w.options["patient"] or w.options["drop"]:
+    if w.options["patient"] or w.options["compare"]:
         # A conflict renumbers what follows before anything is applied.
         differ = [s for seg in segs for s, op in seg.items()
                   if d.op.get((d.id, s), op) != op]
@@ -523,7 +527,7 @@ def own_check(w, d):
             yield from leave(w, d, boundary)
             return True
         if w.options["rejoin"] in ("head", "raise", "keep") and (
-                status or w.options["fence"]) and not w.options["drop"]:
+                status or w.options["fence"]):
             # Retiring the old id first keeps its head from rising later.
             yield
             d.rejoin = d.gap = True
@@ -1518,9 +1522,9 @@ class Protocol(unittest.TestCase):
         self.holds(*faults, "gone", runs=800, **rules)
         self.holds(*faults, "data", runs=800, **rules)
         self.fails(13729, "extra", *faults, **{
-            **rules, "patient": False, "live": True, "drop": True})
+            **rules, "patient": False, "drop": True, "compare": True})
         self.fails(10558, "extra", *faults, **{
-            **rules, "patient": False, "live": True})
+            **rules, "patient": False, "compare": True})
         self.fails(8001164, "missing", *faults, "gone", **{
             **rules, "known": True, "partial": False})
         # The rule for restores needs the one for ids.
