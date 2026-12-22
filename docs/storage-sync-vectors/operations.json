@@ -1921,6 +1921,26 @@
    "cbor": "861b8000000000000000506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394c"
   },
   {
+   "name": "five-elements",
+   "note": "The operations are missing.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-54e005c08853d358bded7039bcb8f592.seg",
+   "cbor": "8501506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101"
+  },
+  {
+   "name": "seven-elements",
+   "note": "A segment that needs more elements takes a new format version.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seqStart": 1,
+   "seqEnd": 1,
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000001-00000000000000000001-e63b3b5233f95d4d26147bc49a64dcc9.seg",
+   "cbor": "8701506772617068206964206578616d706c655000112233445566778899aabbccddeeff0101815836a60001015000112233445566778899aabbccddeeff0201031b00000199c82cc00104000581a20003016c4162336445663668496a394cf6"
+  },
+  {
    "name": "trailing-byte",
    "note": "A byte after the array.",
    "outcome": "invalid",

@@ -630,6 +630,11 @@ def refused_segments_json():
                 segment_bytes(DEV_A, 2**63, 2**63, [one]), start=2**63, end=2**63),
         refused("version-2^63", "A format version of 2^63 isn't a later one.",
                 segment_bytes(DEV_A, 1, 1, [one], version=2**63)),
+        refused("five-elements", "The operations are missing.",
+                canonical([1, GRAPH.id, DEV_A, 1, 1])),
+        refused("seven-elements", "A segment that needs more elements takes a new "
+                "format version.",
+                canonical([1, GRAPH.id, DEV_A, 1, 1, [one], None])),
         refused("trailing-byte", "A byte after the array.", good + b"\x00"),
         refused("cut", "The last byte is missing.", good[:-1]),
         refused("not-an-array", "A map.", canonical({0: 1})),
