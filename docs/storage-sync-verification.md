@@ -303,6 +303,11 @@ The proof assumes the surviving evidence contains no independent record of the f
 
 The receipts come from an Astra review, which proved the matching agreement property with the links assumed correct. Neither has been designed far enough to choose. With either, a device without the full log and every snapshot would have to store a checked digest or receipt for each prefix.
 
+**Two gaps that a safer scan leaves.** These follow from reading the rules. No model runs either one end to end.
+
+- **A snapshot can carry the wrong operation.** After [a rollback behind a file copy](#same-id-conflicts-with-a-working-marker), copy B's committed log can hold x at A's seq 1 while A announces y (`handoff-digest-local`). B builds [snapshots](storage-sync-next/compaction-and-snapshots.md#snapshots) from its own rows, and no stated step compares them with the segments. A device that loads one never lists a segment that its vector covers, so it sees no conflict. A commitment in the status would help only if snapshots were checked against it too.
+- **A head can fall inside the right segment.** Suppose A uploaded 1–16 without announcing it, and a union that holds 1–8 raises A's head to 8. Readers skip the segment that ends above the head. A conflicting 1–8 that lands later is then the only one they use. Reading [crossing segments](#a-restored-head-inside-a-block) through the head would avoid this.
+
 **What neither can do.** If the status itself is lost or replaced by an old copy, a new history can start from there. A new reader can't tell that from a history that never had the lost part. Only a reader that kept its own evidence can notice. Neither one merges the losing writer's edits, or removes its segments.
 
 **My recommendation.** Decide before the freeze only whether version 1 must stop on a conflict it can't see. If yes, reserve and require the element now and compare the two designs in detail. If no, say in the specification that agreement depends on no device id having two writers, and rely on the copy marker, the own-remote check and visible conflicts. A digest added later protects only readers that know it.
