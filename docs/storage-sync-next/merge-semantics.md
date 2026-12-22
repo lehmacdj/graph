@@ -68,7 +68,7 @@ Deleting a node is one change. It writes:
 - a remove-node for its live node tags;
 - a set-data with a `null` hash that replaces the versions the writer saw, always: even when the node has no data, or when its only versions are deletions. [OPEN: deletion-leaves-a-mark]
 
-The last of these means that a concurrent edit of the data always becomes a conflict with the deletion. With the recommended query, it also means that every node which survives its deletion with no edge leading to it can be found. The stored notice misses such a node if none of its current versions has a hash, for example if only a new edge out of it keeps it. [OPEN: deletion-leaves-a-mark]
+The last of these means that a concurrent edit of the data always becomes a conflict with the deletion. [OPEN: deletion-leaves-a-mark] The stored notice misses a node that survives its deletion if none of its current versions has a hash, for example if only a new edge out of it keeps it. [OPEN: survived-node-query]
 
 If another device concurrently adds an edge to or from the node, or one that the node labels, the edge survives, and the node with it. If another device concurrently sets its data, both the edit and the deletion are current versions. The node then still exists, in conflict. The user chooses between the edit and the deletion. Data that was edited in conflicting ways points to a larger divergence than an edge that survives a removal, so it is never resolved silently.
 

@@ -59,7 +59,7 @@ Applying an action:
 
 Killing a tag deletes its row wherever it is (`edge`, `node` or `data`) and inserts it into `tombstone`. The tag may be one that hasn't arrived or never will. No step compares timestamps to choose a version.
 
-If `deleted node kept` stays a notice, its check is part of step 2: it runs once per change, over the nodes that the change touched. [OPEN: deletion-leaves-a-mark]
+If `deleted node kept` stays a notice, its check is part of step 2: it runs once per change, over the nodes that the change touched. [OPEN: survived-node-query]
 
 After applying, the engine retries deferred changes that may now apply, and posts the change notification after it commits. Changes no larger than the item cap may share a transaction, in batches of about a second. A larger change gets a transaction of its own, announced as a long write (see Long transactions). Until that transaction commits, other processes read the state before the change. Splitting a change over several transactions was rejected, because every query would have to filter out the part that isn't visible yet.
 

@@ -206,7 +206,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 **Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
 
 - The kinds are `data lost before upload`, `upgrade needed`, `invalid operation`, `invalid segment`, `invalid device status`, `upload blocked`, `copy diverged`, `remote repaired`, `retired` and `key needed`. Other chapters describe further notices without naming their kinds.
-- `deleted node kept` is a kind too, unless it becomes a query over the state (see Data conflicts in use). [OPEN: deletion-leaves-a-mark]
+- `deleted node kept` is a kind too, unless it becomes a filter over the state (see Data conflicts in use). [OPEN: survived-node-query]
 - Whether a database that takes a new identity because it is a copy tells the user, and with which kind, is not settled. [OPEN: new-identity-notice]
 - The engine adds each notice once and keeps the latest 50.
 - It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.

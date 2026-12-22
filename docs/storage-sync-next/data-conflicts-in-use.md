@@ -82,7 +82,7 @@ Keeping a version replaces exactly the versions that the screen showed. If anoth
 
 When one device deletes a node or its data while another edits the data, both versions stay, and the node's data is in conflict. The node still exists because one of its current versions has a hash. But the deletion removed the edges that led to it, so a user would never find it. Whether a deletion version is also written for a node without data is covered in Merge semantics. [OPEN: deletion-leaves-a-mark]
 
-A device therefore adds a **`deleted node kept`** notice after it applies a change that leaves a node as below. The recommended answer would replace this notice with a query. [OPEN: deletion-leaves-a-mark]
+A device therefore adds a **`deleted node kept`** notice after it applies a change that leaves a node as below. The recommended answer would replace this notice with a filter on the list of all nodes. [OPEN: survived-node-query]
 
 - the node's current versions include both a deletion and one with a hash;
 - no live edge leads to it.
@@ -93,4 +93,4 @@ It checks only the nodes that a set-data, remove-node or remove-edge action of t
 deleted node kept: @Xy3q… was deleted on iPhone while Devins-MacBook-Pro changed its data; it was kept, in conflict, and nothing links to it (cd @Xy3q… to resolve it)
 ```
 
-The example shortens the id, but the notice gives it in full. The notice is stored in `sync_state.notices` (see Local database). `ge sync status` shows it, `ge sync dismiss` dismisses it, and the app's sync settings list it with a link to the node. [OPEN: deletion-leaves-a-mark] Each device adds and dismisses its own notice. [OPEN: deletion-leaves-a-mark] Restoring the edges that the deletion removed, from the full log, may come later.
+The example shortens the id, but the notice gives it in full. The notice is stored in `sync_state.notices` (see Local database). `ge sync status` shows it, `ge sync dismiss` dismisses it, and the app's sync settings list it with a link to the node. [OPEN: survived-node-query] Each device adds and dismisses its own notice. [OPEN: survived-node-query] Restoring the edges that the deletion removed, from the full log, may come later.

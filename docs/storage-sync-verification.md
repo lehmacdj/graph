@@ -271,7 +271,7 @@ The [durability barrier](storage-sync-next/local-database.md#durability) before 
 
 **Ideal oracle commitment and limits.** Storing the exact logical value in status lets fresh readers agree (`handoff-digest-readers`), but leaves conflicting bytes in `ops/v1/<A>/` (`handoff-digest-bytes`), leaves B's already-committed local graph disagreeing when A wins head 1 (`handoff-digest-local`), and does not prevent compaction's `copy diverged` halt. This oracle omits hash design and trimming invariance, and a raw-byte digest would distinguish valid forms of one operation. V1 readers ignore status elements past index 7, so appending a field would not protect existing readers. The model omits hardware durability proofs, atomic live WAL copies, and compaction.
 
-**Several seqs, different cuts and restarts.** [BranchUnion.tla](../verification/tla/BranchUnion.tla) gives A and B a common seq 1 and different operations from seq 2 on. Both merge into a third graph, and both run the own-remote check at each start.
+**Several seqs, different cuts and restarts.** [BranchUnion.tla](../verification/tla/BranchUnion.tla) gives A and B a common seq 1 and different operations from seq 2 on. Two control shapes have matching operations. Both merge into a third graph and run the own-remote check at each start.
 
 | What happens | Result |
 |---|---|
@@ -666,8 +666,9 @@ Trying to claim a live status at 0 before the local step avoided stopping after 
 | Finish the union first | A blob that can't be read, an invalid own operation, or a different operation in the target | A can never rejoin (`blocked-own`, `blocked-foreign`, `blocked-invalid`, `blocked-clash`). |
 | Renumber above the retired head | A blob of C can't be read | A's edits get out, and C's history waits (`blocked-foreign-head`, `blocked-foreign-job`). |
 | The same | A's own blob can't be read | A's later edits wait behind it under the new id too (`blocked-own-head`). |
-| The same | None | An earlier deletion by C that names A:2 misses its new tag (`blocked-removed`), and a later restore of A:2 duplicates it (`blocked-late`). |
-| Trust the number of a head whose operations differ | A different A:2 | The merge reports success, and A's edit is never announced (`blocked-number`, `blocked-blind`). Splitting after the last operation that agrees avoids this (`blocked-match`). |
+| The same | C deleted A:2 earlier | The deletion misses the new tag (`blocked-removed`). |
+| The same | A:2 is restored later | The edit exists twice (`blocked-late`). |
+| Trust the number of a head whose operations differ | A different A:2 | The merge reports success, and A's edit is never announced (`blocked-number`, `blocked-blind`). When renumbering, splitting after the last operation that agrees avoids this (`blocked-match`). |
 
 No rule that was tried works in every case. That supports stopping and letting the user finish by hand, as the owner chose.
 
@@ -700,7 +701,7 @@ With no loss, copy or retirement, 24,000 runs as the text says passed. No device
 | Copied or restored databases, all caught by the copy marker | As the text says | 3,189, the same way |
 | The same | [Pending changes keep their id](#pending-changes-that-keep-their-id) | 0 |
 
-**Where an edit gets two ids.** The shortest failure has one status write whose reply is lost. The device recorded nothing, its head is up, and someone retires it. On rejoining it gives the announced edit a second id. It then removes the edit, but the removal names only the new tag. Everyone who had read the old id still shows the edit. This is the first case of [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
+**Where an edit gets two ids.** One way starts with a status write whose reply is lost. The device recorded nothing, its head is up, and someone retires it. On rejoining it gives the announced edit a second id. It then removes the edit, but the removal names only the new tag. Everyone who had read the old id still shows the edit. A stop between the write and recording it has the same effect. This is the first case of [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
 
 **Splitting before the head is fixed.** A device that lost changes it no longer holds [goes on under a new id](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations). Its last status write can still be on its way. If that lands after the split, it announces the changes under the old id as well. [Retiring first](storage-sync-next/open-questions.md#lost-operations-retire-first) makes the late write fail.
 
@@ -732,14 +733,14 @@ The last row is the weak point. An original can lose its last edit in a power fa
 
 ## Commands on two devices at once
 
-[test_commands.py](../verification/test_commands.py) runs every pair of the [commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md) on two devices that start from the same small graph and then exchange changes. The graphs have nodes 0 to 2, labels `a`, `b` and `a1`, and at most three edges. It looks for nodes and contents that can no longer be reached from node 0 after both commands, although each command alone leaves them reachable.
+[test_commands.py](../verification/test_commands.py) runs pairs of `rn`, `mv`, `dd`, `mg` and splitting on two devices that start from the same small graph and then exchange changes. It tries every such pair on graphs with nodes 0 to 2, labels `a`, `b` and `a1`, and at most three edges. The other [commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md), and those that write or delete data, appear only in single examples. It looks for nodes and contents that can no longer be reached from node 0 after both commands, although each command alone leaves them reachable.
 
-- **The chapter's tables hold.** Every row for `rn`, `mv` and `mg` that the model can express gives the stated result.
-- **[Destination edges](storage-sync-next/open-questions.md#destination-edges).** Skipping an edge that already exists loses nodes between `rn`, `mv` and `dd`. Two opposite renames are enough. Always adding avoids these losses.
+- **The chapter's tables hold.** The rows for `rn` and `mg` that were tried leave the stated edges visible. The test compares edges, not their tags.
+- **[Destination edges](storage-sync-next/open-questions.md#destination-edges).** Skipping an edge that already exists loses nodes between `rn`, `mv` and `dd`. Two opposite renames are enough. Always adding avoids these losses, and leaves those of the next two points.
 - **[Two moves under each other](storage-sync-next/open-questions.md#moves-under-each-other).** One device moves node 1 under node 2 and the other moves 2 under 1. Each move is fine alone. Together they leave a cycle that nothing leads to, whatever rule is used for destination edges.
 - **A move under a node that is merged away.** The moved node ends up under the stub, as [the text says](storage-sync-next/commands-that-rearrange-facts.md#mg).
-- **[Merging with `--keep`](storage-sync-next/open-questions.md#mg-keep-write) in opposite directions.** Both contents are lost unless the kept data is written again.
-- **[Deleting a node without data](storage-sync-next/open-questions.md#deletion-leaves-a-mark).** Without a deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With one, the conflict shows.
+- **[Merging with `--keep`](storage-sync-next/open-questions.md#mg-keep-write) in opposite directions.** Both contents are lost. Writing the kept data again prevents it.
+- **[Deleting a node without data](storage-sync-next/open-questions.md#deletion-leaves-a-mark).** Without a new deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With one, the conflict shows. The same holds if the node's data had been deleted before.
 
 The model has one command per device, no labels as nodes, no numbered twins and no third device.
 
@@ -753,9 +754,11 @@ The model has one command per device, no labels as nodes, no numbered twins and 
 | Also, P has applied everything that Q's status counts as Q's own | Passes if Q never held the blob (`blob-own`). Otherwise Q can check that the blob is there, P deletes it, and Q evicts its copy after announcing (`blob-own-holds`). |
 | Also, P keeps the bytes, writes one more change, and drops them only when Q's status covers that change under the same condition. If a use has turned up, P uploads the blob again | Passes in both cases (`blob-keep`, `blob-keep-holds`). |
 
-The last rule needs nothing from version 1 beyond what its writers and statuses already do. A device's own entry in its version vector counts operations that it hasn't announced. The rule does not protect the edits of a retired device that later rejoins (`blob-retired`). A blob that no one uses does get deleted (`blob-gone`).
+The last rule uses nothing that version-1 writers and statuses don't already provide. A device's own entry in its version vector counts operations that it hasn't announced. The rule does not protect the edits of a retired device that later rejoins (`blob-retired`). A blob that no one uses does get deleted (`blob-gone`).
 
-The model has one blob, two devices and one copy. A reader can find the blob missing for a while, until P uploads it again.
+The model has one blob, two devices and one copy, so it shows that such a rule can work, not that it covers every case. A reader can find the blob missing for a while, until P uploads it again. That bends [the promise](storage-sync-next/blobs.md) that a version's blob is in the bucket.
+
+**A device that joins afterwards isn't covered.** Suppose a new phone replays the log with a slow clock. It applies the old version and [holds back the replacement](storage-sync-next/writing-and-applying-changes.md), because its time lies too far ahead. The deleted blob's hash is then current on the phone, and the user can copy it to another node. The copy has no bytes anywhere. This was worked out from the text by a review, not run.
 
 ## Checking the prototypes
 

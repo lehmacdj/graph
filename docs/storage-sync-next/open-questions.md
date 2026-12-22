@@ -17,7 +17,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 1. **What the rearranging commands write.** [destination-edges](#destination-edges), [mg-default-survivor](#mg-default-survivor), [mg-creation-time](#mg-creation-time), [mg-keep-write](#mg-keep-write), [mg-on-conflicted-data](#mg-on-conflicted-data).
 2. **Names and system labels.** [system-node-ids](#system-node-ids), [member-label-name](#member-label-name), [https-hierarchy-label](#https-hierarchy-label), [system-label-typed-by-name](#system-label-typed-by-name), [label-deleted-while-used](#label-deleted-while-used).
 3. **Twins, copies and typed text.** [mg-keep-on-twins](#mg-keep-on-twins), [twin-output-round-trip](#twin-output-round-trip), [split-structural-edges](#split-structural-edges), [vi-final-newline](#vi-final-newline), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
-4. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [moves-under-each-other](#moves-under-each-other), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
+4. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [moves-under-each-other](#moves-under-each-other), [survived-node-query](#survived-node-query), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
 5. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
 6. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
 7. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [raise-own-retired-head](#raise-own-retired-head), [invalid-own-operation-repair](#invalid-own-operation-repair).
@@ -108,10 +108,26 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### deletion-leaves-a-mark
 
-- **Question:** Does deleting a node always write a deletion version of its data, even when the node has no data? Otherwise, an edit made concurrently on another device can leave the node alive but unreachable, with no conflict shown. Nodes that survive a deletion would then be found by a query, and no notice would be stored.
-- **The text assumes:** yes, always, even when the only current versions are deletions. The last part was worked out from the case in the review: if the second deletion wrote nothing, a concurrent edit would replace the old deletion and no conflict would show. The text keeps the stored notice, which is decided, and marks where the query would replace it. The recommended query lists every node that exists, has a deletion among its current versions, and has no live edge leading to it, and nothing is stored or dismissed.
-- **Checked:** [every pair of commands on small graphs](../storage-sync-verification.md#commands-on-two-devices-at-once). Without the deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With it, the conflict shows.
-- **Details:** [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion)
+- **Question:** Does deleting a node always write a new deletion version of its data, even when the node has no data or its data was already deleted?
+- **The text assumes:** Yes, always.
+- **Example:** A node has no data. The Mac deletes it while the iPhone writes text into it. Without a deletion version, the node stays alive with the iPhone's text, nothing leads to it, and nothing shows that the two devices disagreed.
+- **Recommendation:** Yes. The node then shows a conflict between the text and the deletion, and you choose.
+- **What it gives up:** Every deletion of an empty node writes one more action, and that deletion version stays for good.
+- **Alternative:** Write it only when there is data to delete. A concurrent edit then wins without a conflict.
+- **Decisive premise:** A write kills only the versions its writer saw, so an older deletion doesn't survive the edit but a new one does. [test_commands.py](../../verification/test_commands.py) checks both cases (`test_deletion_mark`). A second agent confirmed the premise.
+- **Details:** [the checks](../storage-sync-verification.md#commands-on-two-devices-at-once), [Deleting a node](merge-semantics.md#deleting-a-node).
+
+### survived-node-query
+
+- **New:** Split from [deletion-leaves-a-mark](#deletion-leaves-a-mark). It would change your decision of 2026-11-03 to store a notice.
+- **Question:** Should nodes that survived a deletion be found by a filter on the list of all nodes, instead of by a stored notice?
+- **The text assumes:** The stored notice, as you decided.
+- **Example:** The Mac deletes a node while the iPhone adds an edge out of it. The node stays alive and nothing leads to it. The notice misses it, because the notice needs an edit of the node's data.
+- **Recommendation:** Yes, with the same filter that [moves under each other](#moves-under-each-other) need: nodes that can't be reached from the origin, without the stubs of merges. One filter then covers both, and nothing is stored or dismissed.
+- **What it gives up:** Nothing tells you when it happens. The notice also names the two devices involved.
+- **Alternatives:** Keep the notice. Or have both. A narrower filter, for nodes that have a deletion among their current versions and no edge leading to them, needs no walk of the graph. It also lists the stub of every merged node that had data, and it misses the moves.
+- **Decisive premise:** `mg` leaves a merged node that had data with a deletion version and no edge leading to it ([`mg`](commands-that-rearrange-facts.md#mg)), so the narrower filter must know about stubs. A second agent found this by reading the text. No second agent has checked this wording.
+- **Details:** [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion), whose filter is the narrower one, and [Deleted nodes that are kept](data-conflicts-in-use.md#deleted-nodes-that-are-kept).
 
 ### moves-under-each-other
 
@@ -119,7 +135,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** What happens when two devices each move a node under the other one?
 - **The text assumes:** The [table of concurrent commands](commands-that-rearrange-facts.md) describes the result. It gives no repair or notice, and no way to find such nodes.
 - **Example:** Your folders `trips` and `photos` sit side by side. The Mac moves `trips` into `photos` while the iPhone moves `photos` into `trips`. Each folder then sits only inside the other, and nothing else leads to either. Everything in them still exists, but you can't walk to it.
-- **Recommendation:** Let the edges stand, and find such nodes by filtering the list of all nodes to those that can't be reached from the origin. The list leaves out the stubs that merges leave behind, since those are unreachable on purpose. It would also find the nodes that [survived a deletion](#deletion-leaves-a-mark).
+- **Recommendation:** Let the edges stand, and find such nodes by filtering the list of all nodes to those that can't be reached from the origin. The list leaves out the stubs that merges leave behind, since those are unreachable on purpose. It would also find the nodes that [survived a deletion](#survived-node-query).
 - **What it gives up:** Nothing tells you at the moment it happens. The filter has to walk the whole graph, so it runs when you ask and not after each change.
 - **Alternatives:** Accept it without a filter. Or have `mv` keep the old edge, which makes it a copy. Listing nodes that nothing points to isn't enough, because each of the two folders has an edge from the other.
 - **Decisive premise:** `mv` removes the edge it moves, and each device's removal hits an edge that the other left alone. [test_commands.py](../../verification/test_commands.py) finds the case with always-added destination edges too. A second agent confirmed this against the specification and the test.
@@ -581,8 +597,9 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2, since the writer rule is meant to let collection be added later
 - **Question:** Is the version-1 writer rule (refer to a hash only when holding the blob or when it is current) enough for `ge blob gc` later? A device can copy a current hash by reference, then see the original version removed and publish a status that covers the removal before it announces its copy; a collector could then delete the only bytes. Does version 1 need a stronger rule now, or can collection add its own fence later?
 - **The text assumes:** the writer rule as stated, with collection designed later.
-- **Recommendation:** It is enough. Collection can add its own fence later, and version 1 needs no stronger rule. For a while, a device may then see a version whose blob is missing, until the collector uploads it again.
-- **Checked:** [A model of one blob and two devices](../storage-sync-verification.md#collecting-blobs-later). The conditions in the text can lose the only bytes. A collector is safe if it also waits until it has applied all that each status counts as that device's own, keeps the bytes, writes one more change, and drops them only when every status covers that change too. This uses only what version-1 statuses already hold. It doesn't protect a retired device's edits if it rejoins later.
+- **Recommendation:** Keep the rule, and don't promise that collection will need nothing more. A way to collect exists in the simple case. A stricter writer rule could still be required of every device before collection is turned on, as an upgrade.
+- **What it gives up:** Collection may have to wait until every device runs a newer program. A stricter rule now, that a device keeps the bytes of every blob it refers to until it has announced the reference, would remove most of these cases. It would stop you from copying a node's data while you are offline and haven't downloaded its blob.
+- **Checked:** [A model of one blob and two devices](../storage-sync-verification.md#collecting-blobs-later). The conditions in the text can lose the only bytes. A collector is safe if it also waits until it has applied all that each status counts as that device's own, keeps the bytes, writes one more change, and drops them only when every status covers that change too. If a use turned up meanwhile, it uploads the blob again, so the blob can be missing for a while. This uses only what version-1 statuses already hold. It doesn't protect a retired device's edits if it rejoins later, or a device that joins later with a slow clock and still shows the old version.
 - **Details:** Astra review, round 1, finding 10; Neon review, round 1, finding 6. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
 
 ## Before the owner's graph is migrated
