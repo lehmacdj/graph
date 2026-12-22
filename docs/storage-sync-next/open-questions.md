@@ -31,7 +31,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 3. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
 4. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
 5. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [invalid-own-operation-repair](#invalid-own-operation-repair).
-6. **Taking a new device id.** [flush-every-edit](#flush-every-edit), [pending-changes-keep-their-id](#pending-changes-keep-their-id), [renumber-after-lost-changes](#renumber-after-lost-changes), [repair-given-up-ids](#repair-given-up-ids), [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
+6. **Taking a new device id.** [flush-every-edit](#flush-every-edit), [pending-changes-keep-their-id](#pending-changes-keep-their-id), [renumber-after-lost-changes](#renumber-after-lost-changes), [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
 7. **Two histories under one id, and compaction.** [two-segments-one-seq](#two-segments-one-seq), [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
 8. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [restored-head-from-bucket](#restored-head-from-bucket), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
 9. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-unknown-ids](#export-unknown-ids), [export-into-new-directory](#export-into-new-directory), [durable-before-handing-on](#durable-before-handing-on).
@@ -192,20 +192,22 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **Question:** Does a restore need a complete log or an export? A restore from part of a log writes heads that are too low.
 - **The text assumes:** It needs a complete log or `--from`. Otherwise it refuses.
+- **Recommendation:** Let any device restore, if a restore [counts whatever the bucket holds](#restored-head-from-bucket). Its heads are then never too low for what the bucket and the device hold together. Otherwise keep the text's rule.
+- **What it gives up:** A device with little history may restore first and report success, while another one could have filled a gap. The report has to name the gaps that remain.
+- **Checked:** In 264,000 [runs](../storage-sync-verification.md#when-only-a-conflict-renumbers), any device could restore, and none failed. No second agent has checked this.
 - **Details:** [operation log question 3](../storage-sync-drafts/oplog-v2.md#3-what-a-restore-needs-and-how-it-runs), part A
 
 ### restored-head-from-bucket
 
-- **New:** Suggest 2. Edits that are still in the bucket can stay hidden for good.
-- **Question:** When a restore writes a status that was lost, may its head also count operations that only the bucket holds, up to the last head that the restoring device had read?
+- **New:** Suggest 2. Edits that are still in the bucket can stay hidden for good. Ask it after [pending-changes-keep-their-id](#pending-changes-keep-their-id), which decides the recommendation.
+- **Question:** When a restore writes or raises a head, does it also count changes that only the bucket holds?
 - **The text assumes:** No. The head stands at the last seq that the restoring device's own log holds without a gap.
-- **Example:** The Mac has read that the iPhone announced 8 changes, but has downloaded only 1. The iPhone's status is then lost, and the Mac restores it with head 1. The other 7 are still in the bucket, but no device may read them. If the iPhone is still in use, it raises the head itself. If it was retired, it can raise the head only if it still runs and syncs once more. A phone that was lost or erased never does.
-- **Recommendation:** Yes, if the segments cover the range and agree with everything the Mac holds. The Mac knows that the changes were announced, because it read the old status.
-- **What it gives up:** It trusts a head that it read earlier, for operations that it hasn't seen. It can also duplicate edits after a second fault. Suppose the iPhone never learned that its 8 changes were announced, someone else restored its status with head 1, and it then rejoined and sent changes 2 to 8 under a new id. If the status is lost again, the Mac announces the old copies too.
-- **Alternative:** Keep the rule, and have the restore report that the head is below the one it had read. A device or export that holds the operations can raise it later. This never duplicates anything, but needs you to act.
-- **Decisive premise:** The `device` table keeps the last head read from each status ([discovery, step 2](discovery-and-upload.md#discovery)). It may be replaced by a lower one later. The rule against counting the bucket is for operations that may never have been announced, or [that a rejoined device has renumbered](rebuilding-and-recovery.md#restoring-a-remote). A second agent confirmed both and found the duplicate described above.
-- **Checked:** If every device [repairs the ids it gave up](#repair-given-up-ids) and comes back, no run needed this rule. It then matters only for devices that never come back. It works slightly better if the restorer uses the highest head that it ever read, not just the last one.
-- **Details:** [whole engines against one bucket](../storage-sync-verification.md#whole-engines-against-one-bucket).
+- **Example:** The iPhone announced 8 changes and was then lost. The bucket loses its status, but keeps the 8 changes. The Mac had downloaded only 1 of them, and restores the status with head 1. The other 7 are in the bucket, but no device may read them.
+- **Recommendation:** Yes, all of them, if pending changes keep their id. The restore reads every segment in the bucket, checks it, and counts as far as there is no gap and no conflict. It does so for every id that has segments there, also one that it doesn't know, which it publishes as retired. If pending changes are renumbered instead, count the bucket only up to the last head that the restoring device had read.
+- **What it gives up:** The restore can announce an edit from an upload that stopped halfway, before its writer does. That is an edit somebody made, so it only arrives earlier. The restore also has to download what it counts.
+- **Alternative:** Keep the rule, and have the restore report where the bucket holds more than it announced. Nothing is then announced early, but only a device or export that holds the changes can bring them back.
+- **Decisive premise:** The text forbids counting them because a rejoined device [may have renumbered them](rebuilding-and-recovery.md#restoring-a-remote). That can't happen if nothing but a conflict renumbers. In [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), counting everything never failed. Counting only the restorer's own log failed 227 of 24,000, and 620 if some devices never came back. A second agent confirmed the reason in the text and the smaller rule. No second agent has checked the larger one.
+- **Details:** [the runs](../storage-sync-verification.md#when-only-a-conflict-renumbers).
 
 ### writes-during-restore
 
@@ -573,18 +575,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Alternative:** Renumber at once, as the text says. Nothing waits. A removed edit can come back, but only if a loss, a copied database and a removal meet. Changing this later needs no format change.
 - **Decisive premise:** In 76,388 [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), renumbering here failed 61 times. Waiting never failed, in four times as many. No second agent has checked this wording. The runs always end with a restore that fills the gap, so they don't cover changes that nobody has any more.
 - **Details:** [When the remote lacks own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations).
-
-### repair-given-up-ids
-
-- **New:** Suggest 2. Needs only a yes.
-- **Question:** After a device was retired or took a new id, does it go on repairing the status of its old one?
-- **The text assumes:** No. The [own-remote check](copies-and-device-identity.md#the-own-remote-check) covers the current id only. A device that was retired and hasn't rejoined raises its head once.
-- **Example:** The iPhone rejoined under a new id, after it had sent changes 1 to 6 under the old one. The bucket then loses the old status. A Mac that had seen only change 1 restores it with head 1. Changes 2 to 6 are still in the bucket, but new devices never see them. The iPhone still knows that it had announced them.
-- **Recommendation:** Yes. The device remembers the last change it announced under each id that it gave up. If it later finds that id's head lower or its status missing, it raises or recreates it as far as the bucket holds the changes without a gap. A device that is still retired does the same, and never writes a live status for its own id.
-- **What it gives up:** One remembered number for each old id. It is one more case in which a device writes another id's status without being asked.
-- **Alternative:** Leave it to a restore from a device that has the changes.
-- **Decisive premise:** Announced changes are safe to announce again only if they were never renumbered, so this needs [pending-changes-keep-their-id](#pending-changes-keep-their-id). In 76,161 [runs with every fault at once](../storage-sync-verification.md#when-only-a-conflict-renumbers), 185 fail without it. None fail with it, in four times as many. Putting back an [old copy of the bucket](../storage-sync-verification.md#old-copies-of-the-bucket) is the most common cause. No second agent has checked this wording.
-- **Details:** [A retired device](retiring-pausing-and-rejoining.md#a-retired-device).
 
 ### captured-tags-after-new-identity
 

@@ -751,26 +751,36 @@ The last row is the weak point. An original can lose its last edit in a power fa
 
 ### When only a conflict renumbers
 
-These runs have every fault at once: retirement, loss, rebuilds, copied databases, log exports, power failures, old copies of the bucket put back, removals that name tags read earlier, and changes that wait. Nothing renumbers a change unless the bucket holds a different one under the same seq. This takes five rules together.
+These runs have every fault at once: retirement, loss, rebuilds, copied databases, log exports, power failures, old copies of the bucket put back, removals that name tags read earlier, and changes that wait. Three rules together leave no failure.
 
-1. Pending changes [keep their id](storage-sync-next/open-questions.md#pending-changes-keep-their-id).
-2. They keep it [even if own changes were lost](storage-sync-next/open-questions.md#renumber-after-lost-changes), and wait for a restore.
-3. A device [goes on repairing the statuses](storage-sync-next/open-questions.md#repair-given-up-ids) of ids that it gave up or that were retired.
-4. [Every edit is flushed](storage-sync-next/open-questions.md#flush-every-edit).
-5. A restore makes a [segment end at the head that it writes](storage-sync-next/open-questions.md#restored-head-inside-segment).
+1. **Ids.** Nothing renumbers a change unless the bucket holds a different one under the same seq. Pending changes [keep their id](storage-sync-next/open-questions.md#pending-changes-keep-their-id), also when the device [lacks own changes that the bucket lost](storage-sync-next/open-questions.md#renumber-after-lost-changes).
+2. **Flushing.** [Every edit reaches stable storage](storage-sync-next/open-questions.md#flush-every-edit) before its command returns.
+3. **Restores.** A restore [counts whatever the bucket holds](storage-sync-next/open-questions.md#restored-head-from-bucket) without a gap, announced or not, for every id that has segments there.
 
-| Rules | Runs that failed |
-|---|---|
-| All five | 0 of 76,318 |
-| Also, a restore counts [what the bucket holds](storage-sync-next/open-questions.md#restored-head-from-bucket) up to the highest head it ever read | 0 of 304,623 |
-| The second row without 2 | 61 of 76,388, all examined ones with a removed edit that comes back |
-| The second row without 3 | 185 of 76,161, mostly with announced changes that stay hidden |
-| The second row without 4, and exports leave out pending changes | 93 of 78,631 |
-| The second row without 5 | 1 of 76,883 |
+In the last column, some devices never come back at the end. The others must then agree, and show everything that was ever announced.
 
-With all of these rules, exports may hold the device's pending changes, so they need no cap at `uploaded_seq`. [Merges of graphs](#merging-graphs-with-whole-engines) passed 24,000 runs with rules 1 to 4.
+| Rules | Runs that failed | Some devices never return |
+|---|---|---|
+| All three, and any device can restore | 0 of 144,000 | 0 of 120,000 |
+| All three, and only a device with a complete log can | 0 of 60,000 | 0 of 60,000 |
+| Changes behind a lost own change are renumbered | 56 of 24,000 | 56 of 24,000 |
+| Edits are flushed only before an upload, and exports leave out pending changes | 28 of 24,000 | 14 of 24,000 |
+| A restore counts only what the restoring device holds, as the text says | 227 of 24,000 | 620 of 24,000 |
+| A restore also counts the bucket up to the last head it read | 158 of 24,000 | 523 of 24,000 |
 
-**What this doesn't show.** Every device comes back at the end, so each one can repair its old ids. A device that never comes back can't, and then the rule in the second row still matters. All runs also end with restores from all devices with the full log, and together they fill every gap. If nobody has the lost changes any more, rule 2 keeps the later ones waiting for good, unless the user lets the device renumber them.
+Except in the first row and the one about flushing, only devices with a complete log restore.
+
+**Why a restore can count everything.** The text forbids it, since a change in the bucket may have been renumbered by a retired device that rejoined. Rule 1 ends that. What remains above a head is then an edit that somebody made, from an upload that stopped halfway. With renumbering, counting everything fails 218 of 24,000 runs even without copies.
+
+**What becomes simpler.** Restores need no complete log. Exports may hold pending changes, so they need no cap at `uploaded_seq`. A new id no longer needs a rule for where to split, or for retiring the old id first.
+
+**Every order of steps, on a small case.** [BucketRestore.tla](../verification/tla/BucketRestore.tla) adds one fault and a restore to [KeptIds](#pending-changes-that-keep-their-id), with up to two changes. The status loses its head or goes back to an older version, and a restorer that holds nothing raises it from the bucket alone. Both writers may stop for good. Readers never see a conflict or a gap, and whatever was announced is announced again for good (`bucket-restore`). A restorer that counts only its own empty log leaves it hidden (`bucket-restore-none`). Without the flush, a conflict can be announced (`bucket-restore-undone`).
+
+**Another way to rule 3.** A restore could count only up to the highest head it ever read, if each device also goes on repairing the statuses of the ids that it gave up. That leaves 0 of 60,000 runs failing if every device returns, but 428 of 48,000 if some never do.
+
+[Merges of graphs](#merging-graphs-with-whole-engines) passed 24,000 runs with rules 1 and 2.
+
+**What this doesn't show.** All runs end with restores, and together they fill every gap. If nobody has the lost changes any more, rule 1 keeps the later ones waiting for good, unless the user lets the device renumber them. A restorer has to download and check the segments it counts.
 
 ### Old copies of the bucket
 
@@ -783,7 +793,7 @@ The user may [copy a saved copy of the bucket back](storage-sync-next/rebuilding
 | Retirement | The [two rules for low statuses](#whole-engines-against-one-bucket) | 73 of 12,000 |
 | Retirement | [Only a conflict renumbers](#when-only-a-conflict-renumbers) | 0 of 40,000 |
 
-A retired device repairs its status once, and an old copy can undo that later. So it must look again before it rejoins, and also after it has rejoined. The first version of rule 3 left out the time between, and 8 of 12,000 runs with retirement, loss and rebuilds failed. A device waited to rebuild while its own retired head was too low.
+A retired device repairs its status once, and an old copy can undo that later. The runs in the last row have each device look again, before and after it rejoins. A restore that counts everything in the bucket does the same without that.
 
 ### Log exports
 
