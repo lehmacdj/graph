@@ -139,7 +139,7 @@ def remove(s, edge):
 def delete(s, node, mark=True):
     """rmnf. mark: write a deletion even if there is no data."""
     kills = {t for t, e in s.edges.items() if node in e}
-    sets = [(node, None)] if mark or s.versions(node) else []
+    sets = [(node, None)] if mark or s.contents(node) - {None} else []
     return [], sets, kills | set(s.versions(node))
 
 
@@ -312,12 +312,14 @@ class Commands(unittest.TestCase):
                              {"y", "new"} if rewrite else {"new"})
 
     def test_deletion_mark(self):
-        for mark in (False, True):
-            s = self.both(((0, "a", 1),), lambda s: delete(s, 1, mark),
-                          lambda s: write(s, 1, "new"))
-            self.assertFalse(s.kept(1))
-            self.assertEqual(s.contents(1),
-                             {None, "new"} if mark else {"new"})
+        # The second case has data that was deleted before.
+        for data in ({}, {1: None}):
+            for mark in (False, True):
+                s = self.both(((0, "a", 1),), lambda s: delete(s, 1, mark),
+                              lambda s: write(s, 1, "new"), data)
+                self.assertFalse(s.kept(1))
+                self.assertEqual(s.contents(1),
+                                 {None, "new"} if mark else {"new"})
 
 
 if __name__ == "__main__":
