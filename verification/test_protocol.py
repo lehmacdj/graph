@@ -3,8 +3,9 @@
 
 The other checks isolate one rule. This runs the rules together, to find
 what they do to each other: uploads, discovery, the own-remote check, new
-identities, retiring, rejoining, compaction and restores. Rules are in
-storage-sync-next/, under the chapter names given at each function.
+identities, retiring, rejoining, compaction, restores, snapshots,
+rebuilds and backfill. Rules are in docs/storage-sync-next/, under the
+headings given at each function.
 
 Every engine is a generator that yields at each request and each local
 transaction. The scheduler interleaves them, stops engines anywhere and
@@ -16,7 +17,8 @@ An edit adds a fact or removes the facts that its writer sees. At the end
 every device, and one that joins last, must show exactly the facts that
 were added and not removed.
 
-Two options are rules that this found the need for.
+Two options are rules that this found the need for. `tombstones` off is
+a control, a snapshot without its uncovered tombstones.
 
   rejoin  where a device that takes a new id splits its operations
     uploaded  after `uploaded_seq`, as the text says
@@ -29,21 +31,26 @@ Two options are rules that this found the need for.
 
 Faults: "retire" for retiring any device but the first, "loss" for the
 bucket losing segments and statuses that the first device knows, and
-"fall" for losing statuses whose head it doesn't know yet. The user then
-restores from the first device. Every device restarts before the end.
+"fall" for losing statuses whose head it doesn't know yet. After those
+the user restores from the first device. "rebuild" is for the user
+rebuilding any device. Every device restarts before the end.
 
-Left out: snapshots,
-blobs, clocks, invalid and unknown operations, merges of graphs, keys,
-the directory, and sizes. Blocks are powers of 4.
+Choices where the text is open: the own-remote check comes before a
+rebuild, a rebuild doesn't use rows it kept of other devices, and a
+retired device finishes its rebuild before it rejoins.
+
+Left out: blobs, clocks, invalid and unknown operations, merges of
+graphs, keys, the directory, paging, and sizes. Blocks are powers of 4.
 """
 
 import random
 import unittest
-from collections import namedtuple
+from collections import Counter, namedtuple
 
 BLOCK = 4
 Op = namedtuple("Op", "fact kills")  # fact is None for a removal
 Status = namedtuple("Status", "head retired version")
+Snapshot = namedtuple("Snapshot", "vector facts dead")
 
 
 class Seg(namedtuple("Seg", "dev lo ops")):
@@ -73,6 +80,7 @@ class Broken(AssertionError):
 class Bucket:
     def __init__(self):
         self.segs, self.status, self.version = {}, {}, 0
+        self.snapshots = set()
 
     def list(self, dev, after=0):
         found = [s for s in self.segs.get(dev, ()) if s.hi > after]
@@ -102,6 +110,8 @@ class Device:
     def __init__(self, world, full):
         self.world, self.full = world, full
         self.op, self.vv, self.facts, self.dead = {}, {}, {}, set()
+        self.last = 0  # `next_seq` - 1, which a rebuild keeps.
+        self.rebuilding = True  # A new device starts from a snapshot.
         self.uploaded, self.seen = 0, None
         self.retired = self.repaired = False
         self.rejoin = self.restore = False
@@ -110,12 +120,19 @@ class Device:
         self.id = world.new_id()
 
     def next(self):
-        return self.vv.get(self.id, 0) + 1
+        return self.last + 1
 
     def own(self, above=0):
         return sorted(s for d, s in self.op if d == self.id and s > above)
 
+    def complete(self):
+        return self.full and not self.rebuilding and all(
+            (dev, s) in self.op
+            for dev, v in self.vv.items() for s in range(1, v + 1))
+
     def edit(self, rng):
+        if self.rebuilding:
+            return
         visible = set(self.facts.values())
         if visible and rng.random() < 0.3:
             fact = rng.choice(sorted(visible))
@@ -126,8 +143,9 @@ class Device:
             self.world.facts += 1
             self.world.added.add(self.world.facts)
             op = Op(self.world.facts, frozenset())
-        self.op[self.id, self.next()] = op
-        self.apply(self.id, self.next(), op)
+        self.last += 1
+        self.op[self.id, self.last] = op
+        self.apply(self.id, self.last, op)
 
     def apply(self, dev, seq, op):
         if seq != self.vv.get(dev, 0) + 1:
@@ -161,6 +179,7 @@ class Device:
         self.vv[old] = boundary
         if moved:
             self.vv[new] = len(moved)
+        self.last = len(moved)
         self.id, self.uploaded, self.seen = new, 0, None
         self.retired = self.repaired = self.rejoin = False
         if retire_old:
@@ -173,11 +192,14 @@ class World:
         self.bucket, self.late, self.ids = Bucket(), [], 0
         self.facts, self.added, self.removed = 0, set(), set()
         self.calm, self.trace = False, []
-        self.seen = {"new ids": 0, "restores": 0, "merges": 0}
+        self.seen = Counter()
 
     def new_id(self):
         self.ids += 1
         return self.ids
+
+    def shuffled(self, things):
+        return self.rng.sample(sorted(things), len(things))
 
     def request(self, write, *args):
         """One request. Writes can fail in every way a client can see."""
@@ -308,42 +330,131 @@ def upload(w, d):
 def discover(w, d):
     """Discovery. Returns False if the own status changed."""
     b = w.bucket
-    yield
-    statuses = dict(b.status)
+    statuses = {}
+    for dev in w.shuffled(b.status):
+        yield
+        if dev in b.status:
+            statuses[dev] = b.status[dev]
     mine = statuses.get(d.id)
     if (mine.version if mine else None) != d.seen:
         return False
     d.table.update(statuses)
-    for dev, status in sorted(statuses.items()):
-        if dev == d.id:
-            continue
-        for _ in range(20):
-            v = d.vv.get(dev, 0)
-            if v >= status.head:
-                break
-            yield
-            listed = b.list(dev, v)
-            use = [s for s in listed if s.hi <= status.head]
-            if not use:
-                yield
-                again = b.status.get(dev)
-                if again == status or again is None:
-                    break
-                status = again
-                continue
-            for seg in use:
-                yield
-                if seg not in b.segs[dev]:
-                    break  # 404
-                yield
-                for s, op in seg.items():
-                    if d.vv.get(dev, 0) < s <= status.head:
-                        if s != d.vv.get(dev, 0) + 1:
-                            break
-                        if d.full:
-                            d.op[dev, s] = op
-                        d.apply(dev, s, op)
+    for dev, status in statuses.items():
+        if dev != d.id:
+            yield from fetch(w, d, dev, status)
+    if d.full:
+        yield from backfill(w, d)
     return True
+
+
+def fetch(w, d, dev, status):
+    """Applies what the segments of a device hold, through its head."""
+    b = w.bucket
+    for _ in range(20):
+        v = d.vv.get(dev, 0)
+        if v >= status.head:
+            break
+        yield
+        listed = b.list(dev, v)
+        use = [s for s in listed if s.hi <= status.head]
+        if not use:
+            yield
+            again = b.status.get(dev)
+            if again == status or again is None:
+                break
+            status = again
+            continue
+        for seg in use:
+            yield
+            if seg not in b.segs[dev]:
+                break  # 404
+            yield
+            for s, op in seg.items():
+                if d.vv.get(dev, 0) < s <= status.head:
+                    if s != d.vv.get(dev, 0) + 1:
+                        break
+                    if d.full:
+                        d.op[dev, s] = op
+                    d.apply(dev, s, op)
+
+
+def rebuild(w, d):
+    """Starting from a snapshot. A restart begins again from step 1."""
+    b = w.bucket
+    yield
+    d.facts, d.dead, d.vv = {}, set(), {}
+    yield
+    d.table.update(b.status)
+    yield
+    usable = [s for s in b.snapshots if all(
+        dev in d.table and v <= d.table[dev].head for dev, v in s.vector)]
+    if usable:
+        best = max(usable, key=lambda s: sum(v for _, v in s.vector))
+        for _ in range(2):  # Tombstones and rows, then the rest.
+            yield
+            d.facts, d.dead = dict(best.facts), set(best.dead)
+        d.vv = dict(best.vector)
+        d.last = max(d.last, d.vv.get(d.id, 0))
+        w.seen["loads"] += 1
+        if not d.full:
+            for dev, s in list(d.op):
+                if s <= d.vv.get(dev, 0):
+                    del d.op[dev, s]
+    for dev, status in w.shuffled(d.table.items()):
+        yield from fetch(w, d, dev, status)
+    while d.vv.get(d.id, 0) < d.uploaded:
+        s = d.vv.get(d.id, 0) + 1
+        if (d.id, s) not in d.op:
+            raise Refused  # It waits for a restore.
+        yield
+        d.apply(d.id, s, d.op[d.id, s])
+    yield
+    for s in d.own(d.vv.get(d.id, 0)):
+        d.apply(d.id, s, d.op[d.id, s])
+    d.rebuilding = False
+    w.seen["rebuilds"] += 1
+
+
+def backfill(w, d):
+    """Backfill"""
+    for dev, v in sorted(d.vv.items()):
+        lacks = {s for s in range(1, v + 1) if (dev, s) not in d.op}
+        if lacks:
+            yield
+            for seg in w.bucket.list(dev):
+                for s, op in seg.items():
+                    if s in lacks and s <= d.vv.get(dev, 0):
+                        d.op[dev, s] = op
+
+
+def build(w, d):
+    """Building a snapshot, from an empty scratch database"""
+    yield
+    if not d.complete() or d.retired:
+        return
+    vector, facts, dead = {}, {}, set()
+    for dev, v in d.vv.items():
+        head = d.uploaded if dev == d.id else \
+            d.table[dev].head if dev in d.table else 0
+        if min(v, head):
+            vector[dev] = min(v, head)
+    ops = [(dev, s, d.op[dev, s])
+           for dev, v in vector.items() for s in range(1, v + 1)]
+    for _, _, op in ops:
+        dead |= op.kills
+    for dev, s, op in ops:
+        if op.fact is not None and (dev, s) not in dead:
+            facts[dev, s] = op.fact
+    yield
+    snapshots = w.bucket.snapshots
+    snapshots.add(Snapshot(
+        tuple(sorted(vector.items())), tuple(sorted(facts.items())),
+        tuple(sorted(t for t in dead if t[1] > vector.get(t[0], 0)
+                     and w.options["tombstones"]))))
+    yield
+    total = lambda s: sum(v for _, v in s.vector)
+    for old in sorted(snapshots, key=total)[:-2]:
+        snapshots.discard(old)
 
 
 def retire(w, dev):
@@ -456,7 +567,11 @@ def engine(w, d):
                     yield from after_retirement(w, d)
                     return
                 checked = True
-            if d.restore:
+            if d.rebuilding:
+                yield from rebuild(w, d)
+                checked = False
+                continue
+            if d.restore and d.complete():
                 yield from restore(w, d)
                 yield
                 d.restore = False
@@ -497,6 +612,11 @@ def after_retirement(w, d):
             pass
     while not d.rejoin:
         yield "idle"
+    while d.rebuilding:
+        try:
+            yield from rebuild(w, d)
+        except Refused:
+            yield "idle"
     boundary = d.uploaded
     if w.options["rejoin"] != "uploaded":
         yield
@@ -516,6 +636,7 @@ class Run:
     def __init__(self, seed, faults=(), **options):
         self.rng = rng = random.Random(seed)
         self.w = w = World(rng, {"rejoin": "uploaded", "known": False,
+                                 "tombstones": True,
                                  **options})
         self.faults = faults
         # The first keeps the full log.
@@ -544,11 +665,16 @@ class Run:
         elif r < 0.16 and w.bucket.status and len(self.jobs) < 2:
             self.jobs.append(compact(w, rng.choice(
                 sorted(w.bucket.status))))
-        elif r < 0.163 and "retire" in self.faults:
+        elif r < 0.1605 and "rebuild" in self.faults:
+            self.engines.pop(d, None)
+            d.rebuilding = True
+        elif r < 0.162 and len(self.jobs) < 3:
+            self.jobs.append(build(w, d))
+        elif r < 0.165 and "retire" in self.faults:
             self.jobs.append(retire(w, rng.choice(self.devices[1:]).id))
-        elif r < 0.17:
+        elif r < 0.172:
             d.rejoin = d.retired
-        elif r < 0.175 and "loss" in self.faults:
+        elif r < 0.177 and "loss" in self.faults:
             self.lose()
         elif r < 0.30 and self.jobs:
             self.run_job(rng.choice(self.jobs))
@@ -618,19 +744,18 @@ class Run:
 
 def survey(runs, faults=(), **options):
     """Failing seeds, shortest run first, and how often things happened."""
-    failed, seen = [], {"new ids": 0, "restores": 0, "merges": 0}
+    failed, seen = [], Counter()
     for seed in range(runs):
         run = Run(seed, faults, **options)
         try:
             run.go()
         except Broken as e:
             failed.append((len(run.w.trace), seed, e.args))
-        for name, count in run.w.seen.items():
-            seen[name] += count
+        seen.update(run.w.seen)
     return sorted(failed, key=lambda f: f[:2]), seen
 
 
-ALL = ("retire", "loss", "fall")
+ALL = ("retire", "loss", "fall", "rebuild")
 
 
 class Protocol(unittest.TestCase):
@@ -647,9 +772,10 @@ class Protocol(unittest.TestCase):
         self.assertTrue({"missing": missing, "extra": extra}[kind])
 
     def test_one_writer_each(self):
-        """Crashes, lost replies, late writes and compaction."""
-        seen = self.holds()
+        """Crashes, lost replies, late writes, compaction, rebuilds."""
+        seen = self.holds("rebuild")
         self.assertGreater(seen["merges"], 100)
+        self.assertGreater(seen["loads"], 100)
         self.assertEqual(seen["new ids"], 0)
 
     def test_loss(self):
@@ -659,17 +785,26 @@ class Protocol(unittest.TestCase):
         self.assertGreater(seen["restores"], 100)
 
     def test_retirement(self):
-        seen = self.holds("retire", rejoin="head")
+        seen = self.holds("retire", "rebuild", rejoin="head")
         self.assertGreater(seen["new ids"], 100)
 
     def test_everything(self):
         self.holds(*ALL, runs=800, rejoin="raise", known=True)
 
     def test_controls(self):
-        self.fails(3919, "extra", "retire")
-        self.fails(456, "extra", "loss")
-        self.fails(3325, "missing", *ALL, rejoin="head", known=True)
-        self.fails(3234, "missing", *ALL, rejoin="raise")
+        self.fails(5959, "extra", "retire")
+        self.fails(10235, "extra", "loss")
+        self.fails(5448, "missing", *ALL, rejoin="head", known=True)
+        self.fails(1718, "missing", *ALL, rejoin="raise")
+        self.fails(5894, "extra", *ALL, rejoin="raise", known=True,
+                   tombstones=False)
+
+    def test_what_remains(self):
+        """The one failure in 12,000 runs with every fault. The bucket
+        lost a status and a segment whose operations their writer no
+        longer held, just after the reply that announced later ones was
+        lost. Nothing left shows that others may have applied those."""
+        self.fails(3746, "extra", *ALL, rejoin="raise", known=True)
 
 
 if __name__ == "__main__":
