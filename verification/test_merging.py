@@ -35,7 +35,7 @@ import random
 import unittest
 
 from test_protocol import (
-    Ambiguous, Broken, Device, Refused, Run, World, build, compact,
+    OPTIONS, Ambiguous, Broken, Device, Refused, Run, World, build, compact,
     after_retirement, discover, own_check, publish, rebuild, retire, send,
     shown, survey, upload)
 
@@ -179,9 +179,7 @@ def engine(w, d):
 class Merge(Run):
     def __init__(self, seed, faults=(), **options):
         self.rng = rng = random.Random(seed)
-        options = {"rejoin": "head", "known": False, "tombstones": True,
-                   "captured": False, "flush": "cut",
-                   "bookkeeping": "clear",
+        options = {**OPTIONS, "rejoin": "head", "bookkeeping": "clear",
                    "retired": "refuse", "empty": True,
                    "faults": faults, **options}
         self.faults = faults

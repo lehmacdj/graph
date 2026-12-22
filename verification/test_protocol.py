@@ -39,12 +39,18 @@ a control, a snapshot without its uncovered tombstones.
           readers skip one that crosses it
   fence   a device that retires its id first creates a retired status with
           head 0 if the status is missing
+  patient with "keep", a device that lacks own operations that were lost
+          renumbers nothing either. Its later operations wait until
+          someone restores what is missing
+  watch   with "keep", a device goes on repairing the statuses of the
+          ids that it gave up, or that were retired
+  pending a log export holds the device's own pending operations too
   flush   when commits reach stable storage
     cut       before an upload, as the text says
     edits     also after every edit
     never
   known   a restore's head also counts operations in the bucket through
-          the last head that the restorer read
+          the last head that the restorer read, or "highest"
 
 Faults: "retire" for retiring any device but the first, "loss" for the
 bucket losing segments and statuses that the first device knows, and
@@ -55,7 +61,9 @@ rebuilding any device. "copy" is for copying a database file, which the
 copy marker always catches. "power" makes the original of such a copy
 lose an edit that the copy holds. "outage" is a power failure, which
 undoes the commits of one device since its last flush, or some of them.
-"wait" makes some changes wait on some devices, for the clock or an upgrade, until the end or an earlier moment.
+"wait" makes some changes wait on some devices, for the clock or an
+upgrade, until the end or an earlier moment. "export" is for exporting
+logs, and for restoring the bucket from an export on any device.
 Every device restarts before the end.
 
 Choices where the text is open: the own-remote check comes before a
@@ -72,6 +80,9 @@ import unittest
 from collections import Counter, namedtuple
 
 BLOCK = 4
+OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
+           "captured": False, "flush": "cut", "ends": False, "fence": False,
+           "pending": False, "patient": False, "watch": False, "faults": ()}
 # fact is None for a removal. Some readers can't apply an `ahead` one yet.
 # gone is for the test only: the fact that a removal was meant to remove.
 Op = namedtuple("Op", "fact kills ahead gone", defaults=(False, None))
@@ -141,6 +152,7 @@ class Device:
         self.uploaded, self.seen = 0, None
         self.retired = self.repaired = False
         self.rejoin = self.restore = False
+        self.source = None  # The export to restore from.
         self.retire_old = None
         self.gap = False  # It lacks own operations that were lost.
         self.copied = False  # The copy marker doesn't match.
@@ -149,12 +161,19 @@ class Device:
         # States that a power failure can bring back, oldest first.
         self.journal = []
         self.owed = {}  # Old id: the last seq to publish as history.
+        self.sent = {}  # Old id: the last seq that it announced.
         self.table = {}  # The last status read of every device.
+        self.heads = {}  # The highest head read of every device.
         self.deferred = {}
         # Its clock is slow, or its program is old.
         self.behind = "wait" in world.options["faults"] and \
             world.rng.random() < 0.5
         self.id = world.new_id()
+
+    def read(self, statuses):
+        self.table.update(statuses)
+        for dev, status in statuses.items():
+            self.heads[dev] = max(status.head, self.heads.get(dev, 0))
 
     def next(self):
         return self.last + 1
@@ -287,7 +306,8 @@ class Device:
         self.world.seen["new ids"] += 1
         self.before = None
         old, new = self.id, self.world.new_id()
-        if self.world.options["rejoin"] == "keep" and not self.gap:
+        if self.world.options["rejoin"] == "keep" and (
+                not self.gap or self.world.options["patient"]):
             if self.last:
                 self.owed[old] = self.last
             boundary = max(self.last, self.vv.get(old, 0))
@@ -312,6 +332,7 @@ class World:
         self.bucket, self.late, self.ids = Bucket(), [], 0
         self.facts, self.added, self.removed = 0, set(), set()
         self.calm, self.trace = False, []
+        self.lost_retired = set()
         self.seen = Counter()
 
     def new_id(self):
@@ -384,7 +405,7 @@ def own_check(w, d):
     status = b.status.get(d.id)
     if status and status.retired:
         d.retired = True
-        d.table[d.id] = status
+        d.read({d.id: status})
         return False
     yield
     segs = b.list(d.id, 0 if d.full else max(d.uploaded - 1, 0))
@@ -420,6 +441,10 @@ def own_check(w, d):
         boundary = d.uploaded
         if w.options["rejoin"] != "uploaded" and status:
             boundary = top
+        if w.options["patient"]:
+            yield
+            d.new_identity(boundary)
+            return True
         if w.options["rejoin"] in ("head", "raise", "keep") and (
                 status or w.options["fence"]):
             # Retiring the old id first keeps its head from rising later.
@@ -481,7 +506,7 @@ def discover(w, d):
     mine = statuses.get(d.id)
     if (mine.version if mine else None) != d.seen:
         return False
-    d.table.update(statuses)
+    d.read(statuses)
     yield
     d.retry()
     for dev, status in statuses.items():
@@ -530,7 +555,7 @@ def rebuild(w, d):
     yield
     d.facts, d.dead, d.vv = {}, set(), {}
     yield
-    d.table.update(b.status)
+    d.read(b.status)
     yield
     usable = [s for s in b.snapshots if all(
         dev in d.table and v <= d.table[dev].head for dev, v in s.vector)]
@@ -613,6 +638,13 @@ def publish(w, d):
     """Sends the pending operations of the ids that a device gave up,
     under those ids, and raises their heads as a restore does."""
     b = w.bucket
+    for old, last in sorted(d.sent.items()):
+        yield
+        status = b.status.get(old)
+        if not status or status.head < last:
+            # The bucket lost what was announced.
+            d.owed[old] = last
+            del d.sent[old]
     for old, last in sorted(d.owed.items()):
         yield
         status = b.status.get(old)
@@ -646,6 +678,8 @@ def publish(w, d):
                       status.version if status else None)
         yield
         del d.owed[old]
+        if w.options["watch"]:
+            d.sent[old] = last
         if not d.full:
             for dev, s in list(d.op):
                 if dev == old:
@@ -708,27 +742,39 @@ def compact(w, dev):
 
 
 def restore(w, d):
-    """Restoring a remote, on a device with the full log"""
-    b = w.bucket
-    for dev in sorted({k[0] for k in d.op} | set(d.table)):
+    """Restoring a remote, from the full log or from a log export"""
+    b, source = w.bucket, d.source or {}
+    log = {**source, **d.op}
+    for dev in sorted({k[0] for k in log} | set(d.table)):
         if dev == d.id:
             continue  # The own-remote check repairs these.
         yield
         segs = b.list(dev)
-        seqs = sorted(s for k, s in d.op if k == dev)
+        if any(log.get((dev, s), op) != op or
+               source.get((dev, s), op) != op or
+               d.op.get((dev, s), op) != op
+               for seg in segs for s, op in seg.items()) or \
+                any(d.op.get(k, op) != op for k, op in source.items()):
+            if not w.shared_ids():
+                raise Broken("a restore refuses", dev)
+            w.seen["refused restores"] += 1
+            return
+        seqs = sorted(s for k, s in log if k == dev)
         own = 0  # The last seq that it holds without a gap.
-        while (dev, own + 1) in d.op:
+        while (dev, own + 1) in log:
             own += 1
         ends = w.options["ends"]
         held = {s for seg in segs for s, _ in seg.items()
                 if not ends or seg.hi <= own or s > own}
-        yield from send(w, dev, d.op,
+        yield from send(w, dev, log,
                         [s for s in seqs if s not in held], history=True)
         # What the last status it read had announced may count too.
-        known = d.table[dev].head if dev in d.table and \
-            w.options["known"] else 0
+        known = 0
+        if dev in d.table and w.options["known"]:
+            known = d.heads[dev] if w.options["known"] == "highest" \
+                else d.table[dev].head
         head = 0
-        while (dev, head + 1) in d.op or \
+        while (dev, head + 1) in log or \
                 head + 1 <= known and head + 1 in held:
             head += 1
         if ends and head > own:
@@ -739,8 +785,10 @@ def restore(w, d):
             yield
             status = b.status.get(dev)
             known = d.table.get(dev)
+            # An export doesn't say whether an id was retired.
             retired = bool(status and status.retired or
-                           known and known.retired)
+                           known and known.retired or
+                           d.source and not status and not known)
             if status and status.head >= head and \
                     status.retired == retired:
                 break
@@ -749,6 +797,7 @@ def restore(w, d):
                 w.request(b.put_status, dev,
                           max(head, status.head if status else 0),
                           retired, status.version if status else None)
+                w.seen["unknown ids"] += not status and not known
                 break
             except (Refused, Ambiguous):
                 pass
@@ -778,10 +827,11 @@ def engine(w, d):
                 yield from rebuild(w, d)
                 checked = False
                 continue
-            if d.restore and d.complete():
+            if d.restore and (d.source or d.complete()):
                 yield from restore(w, d)
                 yield
-                d.restore = False
+                w.seen["restores from exports"] += bool(d.source)
+                d.restore, d.source = False, None
                 w.seen["restores"] += 1
             checked = yield from discover(w, d)
             if checked:
@@ -806,20 +856,21 @@ def after_retirement(w, d):
                     for s, _ in seg.items()}
             yield from send(w, d.id, d.op, [
                 s for s in d.own() if s <= head and s not in held], True)
-            if status and status.head < head:
+            low = status.head if status else -1
+            if low < head and (status or w.options["watch"]):
                 yield
-                segs, top = w.bucket.list(d.id), status.head
+                segs, top = w.bucket.list(d.id), max(low, 0)
                 # Operations may be missing. Then it stops before them,
                 # at the end of a segment.
-                for end in range(status.head + 1, head + 1):
+                for end in range(top + 1, head + 1):
                     held = {s for seg in segs if seg.hi <= end
                             for s, _ in seg.items()}
                     if held.issuperset(range(1, end + 1)):
                         top = end
-                if top > status.head:
+                if top > low:
                     yield
                     w.request(w.bucket.put_status, d.id, top, True,
-                              status.version)
+                              status.version if status else None)
             yield
             d.repaired = True
         except (Refused, Ambiguous):
@@ -850,16 +901,13 @@ class Run:
     def __init__(self, seed, faults=(), **options):
         self.rng = rng = random.Random(seed)
         options["faults"] = faults
-        self.w = w = World(rng, {"rejoin": "uploaded", "known": False,
-                                 "tombstones": True, "captured": False,
-                                 "flush": "cut", "ends": False, "fence": False,
-                                 "faults": (), **options})
+        self.w = w = World(rng, {**OPTIONS, **options})
         self.faults = faults
         # The first keeps the full log.
         self.devices = [Device(w, i == 0 or rng.random() < 0.3)
                         for i in range(rng.randint(2, 4))]
         self.engines = {}
-        self.jobs = []
+        self.jobs, self.exports = [], []
 
     def step(self, d):
         if d not in self.engines:
@@ -876,6 +924,8 @@ class Run:
         r, d = rng.random(), rng.choice(self.devices)
         if "outage" in self.faults and rng.random() < 0.004:
             self.outage(d)
+        elif "export" in self.faults and rng.random() < 0.012:
+            self.export(d)
         elif r < 0.10:
             d.edit(rng)
             d.commit()
@@ -914,6 +964,28 @@ class Run:
             next(job)
         except (StopIteration, Ambiguous):
             self.jobs.remove(job)
+
+    def export(self, d):
+        """The user exports a log, or restores the bucket from one. A
+        restore may also follow the loss of all that the first device
+        holds."""
+        w, rng = self.w, self.rng
+        if rng.random() < 0.5:
+            if d.full and d.complete() and not d.rebuilding:
+                # Pending changes stay out.
+                self.exports.append({
+                    (dev, s): op for (dev, s), op in d.op.items()
+                    if dev != d.id or s <= d.uploaded or
+                    w.options["pending"]})
+                w.seen["exports"] += 1
+        elif self.exports and not (d.retired or d.rebuilding or d.copied):
+            if "loss" in self.faults and rng.random() < 0.3:
+                for _ in range(20):
+                    self.lose()
+            if any(dev in d.table and not d.table[dev].retired
+                   for dev in w.lost_retired):
+                return
+            d.restore, d.source = True, rng.choice(self.exports)
 
     def outage(self, d):
         """The power fails, and the last commits are gone."""
@@ -961,6 +1033,8 @@ class Run:
                  not w.bucket.status[dev].retired) and \
                 (w.bucket.status[dev].head <= vv.get(dev, 0) or
                  "fall" in self.faults):
+            if w.bucket.status[dev].retired:
+                w.lost_retired.add(dev)
             del w.bucket.status[dev]
             w.trace.append(("lost status", dev))
         keeper.restore = True
@@ -1116,6 +1190,25 @@ class Protocol(unittest.TestCase):
         """Keeping ids needs an original that loses nothing it shared."""
         failed, _ = survey(400, ("copy", "power"), rejoin="keep")
         self.assertGreater(len(failed), 5)
+
+    def test_exports(self):
+        """Restores from log exports, on any device"""
+        self.assertGreater(self.holds("export")["restores from exports"], 0)
+        self.fails(145, "extra", "export", "retire")
+        self.holds("export", "retire", "rebuild", rejoin="split")
+        self.fails(3554, "missing", "export", "retire", "rebuild",
+                   rejoin="split", pending=True)
+        self.holds("export", "copy", "retire", "rebuild", rejoin="keep",
+                   pending=True)
+
+    def test_no_renumbering(self):
+        """Every fault at once, if nothing but a conflict renumbers"""
+        faults = ALL + ("copy", "export", "wait", "outage")
+        rules = dict(rejoin="keep", patient=True, watch=True, flush="edits",
+                     known="highest", ends=True, captured=True, pending=True)
+        self.holds(*faults, runs=800, **rules)
+        self.fails(351, "extra", *faults, **{**rules, "patient": False})
+        self.fails(408, "missing", *faults, **{**rules, "watch": False})
 
     def test_rare_restores(self):
         """A head inside a segment, and a late write of a lost status"""
