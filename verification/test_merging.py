@@ -180,7 +180,8 @@ class Merge(Run):
     def __init__(self, seed, faults=(), **options):
         self.rng = rng = random.Random(seed)
         options = {"rejoin": "head", "known": False, "tombstones": True,
-                   "captured": False, "bookkeeping": "clear",
+                   "captured": False, "flush": "cut",
+                   "bookkeeping": "clear",
                    "retired": "refuse", "empty": True,
                    "faults": faults, **options}
         self.faults = faults

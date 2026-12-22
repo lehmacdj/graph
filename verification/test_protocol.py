@@ -35,6 +35,10 @@ a control, a snapshot without its uncovered tombstones.
               bucket, from which on it renumbers
   captured  some removals name the tags that the user saw earlier, even
           if the database has taken a new id since
+  flush   when commits reach stable storage
+    cut       before an upload, as the text says
+    edits     also after every edit
+    never
   known   a restore's head also counts operations in the bucket through
           the last head that the restorer read
 
@@ -45,8 +49,9 @@ the user restores from the first device, and at the end from every device
 that keeps the full log. "rebuild" is for the user
 rebuilding any device. "copy" is for copying a database file, which the
 copy marker always catches. "power" makes the original of such a copy
-lose an edit that the copy holds. "wait" makes some changes wait on some
-devices, for the clock or an upgrade, until the end or an earlier moment.
+lose an edit that the copy holds. "outage" is a power failure, which
+undoes the commits of one device since its last flush, or some of them.
+"wait" makes some changes wait on some devices, for the clock or an upgrade, until the end or an earlier moment.
 Every device restarts before the end.
 
 Choices where the text is open: the own-remote check comes before a
@@ -64,7 +69,8 @@ from collections import Counter, namedtuple
 
 BLOCK = 4
 # fact is None for a removal. Some readers can't apply an `ahead` one yet.
-Op = namedtuple("Op", "fact kills ahead", defaults=(False,))
+# gone is for the test only: the fact that a removal was meant to remove.
+Op = namedtuple("Op", "fact kills ahead gone", defaults=(False, None))
 Status = namedtuple("Status", "head retired version")
 Snapshot = namedtuple("Snapshot", "vector facts dead")
 
@@ -136,6 +142,8 @@ class Device:
         self.copied = False  # The copy marker doesn't match.
         self.captured = None  # What a user saw before acting on it.
         self.before = None  # The state without an edit not yet durable.
+        # States that a power failure can bring back, oldest first.
+        self.journal = []
         self.owed = {}  # Old id: the last seq to publish as history.
         self.table = {}  # The last status read of every device.
         self.deferred = {}
@@ -152,7 +160,25 @@ class Device:
 
     def state(self):
         return {name: copy.copy(value) for name, value in
-                vars(self).items() if name not in ("world", "before")}
+                vars(self).items()
+                if name not in ("world", "before", "journal")}
+
+    def commit(self):
+        """A commit isn't in stable storage until the next flush."""
+        if "outage" in self.world.options["faults"]:
+            self.journal = self.journal[-40:] + [self.state()]
+
+    def durable(self, name="op"):
+        return self.journal[0][name] if self.journal else \
+            getattr(self, name)
+
+    def flush(self):
+        """Durability. The engine does it when it records a cut."""
+        self.before = None
+        if self.world.options["flush"] == "never":
+            return
+        self.journal = []
+        self.commit()
 
     def split(self, old, seq):
         """Moves what follows under an id it gave up to its own id."""
@@ -190,7 +216,7 @@ class Device:
             fact, kills = self.captured
             self.captured = None
             self.world.removed.add(fact)
-            op = Op(None, kills)
+            op = Op(None, kills, gone=fact)
         elif visible and rng.random() < 0.3:
             fact = rng.choice(sorted(visible))
             kills = frozenset(t for t, f in self.facts.items() if f == fact)
@@ -198,7 +224,7 @@ class Device:
                 self.captured = fact, kills
                 return
             self.world.removed.add(fact)
-            op = Op(None, kills)
+            op = Op(None, kills, gone=fact)
         else:
             self.world.facts += 1
             self.world.added.add(self.world.facts)
@@ -288,6 +314,11 @@ class World:
         self.ids += 1
         return self.ids
 
+    def shared_ids(self):
+        """Can two databases write one id, or one write a seq again?"""
+        return "power" in self.options["faults"] or \
+            {"copy", "outage"} <= set(self.options["faults"])
+
     def shuffled(self, things):
         return self.rng.sample(sorted(things), len(things))
 
@@ -357,7 +388,7 @@ def own_check(w, d):
     for seg in segs:
         for s, op in seg.items():
             if held.setdefault(s, op) != op:
-                if "power" not in w.options["faults"]:
+                if not w.shared_ids():
                     raise Broken("two operations", d.id, s)
                 yield
                 d.new_identity(d.uploaded)
@@ -365,13 +396,13 @@ def own_check(w, d):
     for s, op in held.items():
         mine = d.op.get((d.id, s))
         if s > d.uploaded and mine != op or mine and mine != op:
-            if "power" not in w.options["faults"]:
+            if not w.shared_ids():
                 raise Broken("took itself for a copy", d.id, s)
             yield
             d.new_identity(d.uploaded)
             return True
     if status and status.head >= d.next():
-        if "power" not in w.options["faults"]:
+        if not w.shared_ids():
             raise Broken("took itself for a copy", d.id, status)
         yield
         d.new_identity(d.uploaded)
@@ -422,7 +453,7 @@ def upload(w, d):
     pending = d.own(d.uploaded)
     if not pending:
         return
-    d.before = None  # It flushes before it uploads.
+    d.flush()
     if d.seen is None:
         yield
         d.seen = w.request(w.bucket.put_status, d.id, 0, False, None)
@@ -588,7 +619,7 @@ def publish(w, d):
             continue
         held = {s for seg in b.list(old) if seg.hi <= last
                 for s, _ in seg.items()}
-        d.before = None
+        d.flush()
         yield from send(w, old, d.op, sorted(
             s for dev, s in d.op
             if dev == old and s <= last and s not in held), True)
@@ -806,6 +837,7 @@ class Run:
         options["faults"] = faults
         self.w = w = World(rng, {"rejoin": "uploaded", "known": False,
                                  "tombstones": True, "captured": False,
+                                 "flush": "cut",
                                  "faults": (), **options})
         self.faults = faults
         # The first keeps the full log.
@@ -821,12 +853,19 @@ class Run:
             return next(self.engines[d])
         except StopIteration:
             del self.engines[d]
+        finally:
+            d.commit()
 
     def random_step(self):
         rng, w = self.rng, self.w
         r, d = rng.random(), rng.choice(self.devices)
-        if r < 0.10:
+        if "outage" in self.faults and rng.random() < 0.004:
+            self.outage(d)
+        elif r < 0.10:
             d.edit(rng)
+            d.commit()
+            if self.w.options["flush"] == "edits":
+                d.flush()
         elif r < 0.12:
             self.engines.pop(d, None)
         elif r < 0.14 and w.late:
@@ -861,6 +900,15 @@ class Run:
         except (StopIteration, Ambiguous):
             self.jobs.remove(job)
 
+    def outage(self, d):
+        """The power fails, and the last commits are gone."""
+        if d.journal:
+            state = self.rng.choice(d.journal)
+            self.engines.pop(d, None)
+            vars(d).update({k: copy.copy(v) for k, v in state.items()})
+            d.journal, d.before = [d.state()], None
+            self.w.seen["outages"] += 1
+
     def copy(self, d):
         """The user copies a database, or restores a backup of it."""
         if d.rebuilding or d.copied:
@@ -874,14 +922,17 @@ class Run:
             self.w.seen["rollbacks"] += 1
         self.w.seen["copies"] += 1
         d.before = twin.before = None
+        d.journal, twin.journal = list(d.journal), []
         twin.copied, twin.rejoin, twin.restore = True, False, False
         self.devices.append(twin)
 
     def lose(self):
         """The bucket loses something that the first device holds."""
         w, keeper = self.w, self.devices[0]
+        # What a power failure can still undo doesn't count.
+        table, vv = keeper.durable("table"), keeper.durable("vv")
         segs = [s for v in w.bucket.segs.values() for s in v
-                if any(all((s.dev, q) in d.op for q, _ in s.items())
+                if any(all((s.dev, q) in d.durable() for q, _ in s.items())
                        for d in self.devices
                        if d is keeper or d.full and d.id == s.dev)]
         dev = self.rng.choice(sorted(w.bucket.status) or [0])
@@ -889,20 +940,29 @@ class Run:
             seg = self.rng.choice(sorted(segs, key=repr))
             w.bucket.delete(seg)
             w.trace.append(("lost", seg))
-        elif dev in w.bucket.status and dev in keeper.table and \
-                (keeper.table[dev] == w.bucket.status[dev] or
+        elif dev in w.bucket.status and dev in table and \
+                (table[dev] == w.bucket.status[dev] or
                  "fall" in self.faults and
                  not w.bucket.status[dev].retired) and \
-                (w.bucket.status[dev].head <= keeper.vv.get(dev, 0) or
+                (w.bucket.status[dev].head <= vv.get(dev, 0) or
                  "fall" in self.faults):
             del w.bucket.status[dev]
             w.trace.append(("lost status", dev))
         keeper.restore = True
 
+    def kept(self):
+        """What must show if the edits that a power failure undid, and
+        that nobody else had received, don't count"""
+        ops = {op for d in self.devices for op in d.op.values()} | {
+            op for segs in self.w.bucket.segs.values()
+            for seg in segs for op in seg.ops}
+        return {op.fact for op in ops} - {op.gone for op in ops} - {None}
+
     def finish(self):
         w = self.w
         while w.late:
             w.land()
+        kept = self.kept()
         for job in list(self.jobs):
             for _ in range(500):
                 if job in self.jobs:
@@ -923,6 +983,8 @@ class Run:
                     if self.step(d) == "idle" and not d.retired:
                         break
         want = w.added - w.removed
+        if "outage" in self.faults:
+            want = kept
         for i, d in enumerate(self.devices):
             if shown(d) != want:
                 raise Broken("device %d differs" % i, "missing",
@@ -1039,6 +1101,13 @@ class Protocol(unittest.TestCase):
         """Keeping ids needs an original that loses nothing it shared."""
         failed, _ = survey(400, ("copy", "power"), rejoin="keep")
         self.assertGreater(len(failed), 5)
+
+    def test_power_failures(self):
+        """One database, whose last commits can be undone"""
+        self.holds("outage", "rebuild", "retire", rejoin="keep")
+        self.holds(*ALL, "outage", rejoin="raise", known=True)
+        failed, _ = survey(100, ("outage",), flush="never")
+        self.assertGreater(len(failed), 10)
 
     def test_controls(self):
         self.fails(9205, "extra", "retire")
