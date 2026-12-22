@@ -22,9 +22,10 @@ a control, a snapshot without its uncovered tombstones.
 
   rejoin  where a device that takes a new id splits its operations
     uploaded  after `uploaded_seq`, as the text says
-    head      after the retired head, if that is higher. A device that
-              lost own operations it no longer holds retires its id
-              first, so that no late write of its own raises the head
+    split     after the head of the old id, if that is higher
+    head      also, a device that lost own operations it no longer holds
+              retires its id first, so that no late write of its own
+              raises the head after the split
     raise     also, it first raises its retired head to `uploaded_seq`
   known   a restore's head also counts operations in the bucket through
           the last head that the restorer read
@@ -280,7 +281,10 @@ def own_check(w, d):
     lost = [s for s in need if s not in held]
     lost += [s for s in range(d.uploaded + 1, top + 1) if s not in held]
     if any((d.id, s) not in d.op for s in lost):
+        boundary = d.uploaded
         if w.options["rejoin"] != "uploaded" and status:
+            boundary = top
+        if w.options["rejoin"] in ("head", "raise") and status:
             # Retiring the old id first keeps its head from rising later.
             yield
             d.rejoin = True
@@ -289,7 +293,7 @@ def own_check(w, d):
                       status.version)
             raise Refused  # Checks again, and finds itself retired.
         yield
-        d.new_identity(d.uploaded, retire_old=status is not None)
+        d.new_identity(boundary, retire_old=status is not None)
         return True
     if d.rejoin:
         yield
@@ -794,6 +798,7 @@ class Protocol(unittest.TestCase):
     def test_controls(self):
         self.fails(5959, "extra", "retire")
         self.fails(10235, "extra", "loss")
+        self.fails(10483, "extra", "loss", rejoin="split")
         self.fails(5448, "missing", *ALL, rejoin="head", known=True)
         self.fails(1718, "missing", *ALL, rejoin="raise")
         self.fails(5894, "extra", *ALL, rejoin="raise", known=True,
