@@ -717,6 +717,14 @@ These counts let every device with the full log restore at the end. If only the 
 
 **Changes that wait.** Some changes wait on some devices, as they do [for the clock or an upgrade](storage-sync-next/writing-and-applying-changes.md#applying-a-change), and the same device's later changes wait behind them. With rebuilds and retirement, 24,000 runs passed. With every fault but copies and both rules above, one failed. A device had lost a change that it no longer held, and its status was lost too. It therefore had nothing to retire and [renumbered at once](storage-sync-next/open-questions.md#lost-operations-retire-first), and a restore then announced the same changes under the old id.
 
+**The rarest failures.** With both rules, 3 of 120,000 longer runs failed. Each needed at least two faults together.
+
+- A restore wrote a head [inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment) of the bucket. This also happens without damage to the segments, when a change waits on the restoring device and the change before it doesn't. Making a segment end at the new head fixed one of the two runs. In the other, readers then got the change, but one device had already applied a later one that the restored head no longer covers.
+- A device's status was lost, and the write that would create it again was delayed. The device then found that it lacked a lost change. It had no status to retire, so it renumbered its pending changes, and the delayed write announced them under the old id too. [Creating a retired status](storage-sync-next/open-questions.md#lost-operations-retire-first) with head 0 first makes the delayed write fail.
+- A status write whose reply was lost, then the loss of that status, a restore from a device that was behind, and a retirement. No remaining record shows that the change was announced. Neither fix helps.
+
+With pending changes that keep their id, 1 of 119,540 runs with waiting changes and power failures failed, and none of 110,339 runs without losses. If databases are copied too, about 1 run in 5,000 with losses fails.
+
 **Limits.** These are random runs, so a pass is not a proof. Blobs, timestamps, invalid operations, keys, the directory and paging are left out. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Where the text is open, the runs do the own-remote check before a rebuild, let a rebuild ignore rows it kept of other devices, and let a retired device finish its rebuild before it rejoins.
 
 ### Pending changes that keep their id
