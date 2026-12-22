@@ -15,6 +15,7 @@ The others write it only if it is missing.
 """
 
 import itertools
+import random
 import unittest
 
 ORIGIN, M = 0, "M"
@@ -121,6 +122,28 @@ def merge(s, a, b, keep=False, rewrite=False):
     return adds, sets, kills
 
 
+def survivor(s, *nodes):
+    """Without --keep: the origin, or else the smallest id. A node that was
+    already merged into another of the nodes is passed over."""
+    if ORIGIN in nodes:
+        return ORIGIN
+    left = [n for n in nodes
+            if not (s.survivors(n) - {n}) & set(nodes)]
+    return min(left) if left else None
+
+
+def resolve(s, node):
+    """What a typed id means, or None if a fork or cycle is in the way."""
+    ends = {n for n in s.survivors(node)
+            if not any(a == n and l == M for a, l, b in s.visible())}
+    return ends.pop() if len(ends) == 1 else None
+
+
+def cycles(s):
+    """The nodes whose merged-into edges lead back to them."""
+    return {a for a, l, b in s.visible() if l == M and a in s.survivors(b)}
+
+
 def split(s, node, new):
     """On a node without a conflict: a second node with copies."""
     if len(s.contents(node)) > 1:
@@ -159,7 +182,9 @@ def commands(s, nodes, labels, explicit, keep=False, rewrite=False):
         yield ("dd", source, label), dedup(s, source, label,
                                            "dd" in explicit)
     for a, b in itertools.permutations(nodes, 2):
-        yield ("mg", a, b), merge(s, a, b, keep, rewrite)
+        # --keep can name either node.
+        if keep or b == survivor(s, a, b):
+            yield ("mg", a, b), merge(s, a, b, keep, rewrite)
     for n in nodes[1:]:
         yield ("split", n), split(s, n, "new")
 
@@ -288,6 +313,56 @@ class Commands(unittest.TestCase):
             s = self.both(edges, lambda s: merge(s, 1, 2), change)
             self.assertEqual(s.visible(), result)
             self.assertTrue(s.kept(1) and s.kept(2))
+
+    def merges(self, seed, keep):
+        """Three devices merge and sync at random. Do cycles appear?"""
+        rng = random.Random(seed)
+        nodes = 1, 2, 3, 4
+        start = State([(ORIGIN, "a", n) for n in nodes], {1: "x"})
+        changes, known = [], [set(), set(), set()]
+        for _ in range(12):
+            mine = rng.choice(known)
+            if rng.random() < 0.4:
+                mine |= rng.choice(known)
+                continue
+            s = start.then(*(changes[i] for i in sorted(mine)))
+            pair = [resolve(s, n) for n in rng.sample(nodes, 2)]
+            if None in pair or pair[0] == pair[1]:
+                continue
+            a, b = pair
+            if not (keep and rng.random() < 0.3):
+                b = survivor(s, *pair)
+                a = sum(pair) - b if b else b
+            change = b and merge(s, a, b, keep)
+            if change:
+                mine.add(len(changes))
+                changes.append((len(changes), change))
+        s = start.then(*changes)
+        return s, cycles(s)
+
+    def test_default_survivor(self):
+        for seed in range(3000):
+            s, found = self.merges(seed, False)
+            self.assertEqual(found, set())
+            self.assertTrue(all(s.kept(n) for n in (1, 2, 3, 4)))
+            self.assertIn("x", {h for n in s.reachable()
+                                for h in s.contents(n)})
+        self.assertTrue(any(self.merges(seed, True)[1]
+                            for seed in range(300)))
+
+    def test_merging_a_stub(self):
+        """2 was merged into 1. A path, unlike an id, still reaches 2."""
+        edges = (0, "a", 1), (2, M, 1), (0, "b", 3)
+        for extra in ((), ((0, "c", 2),)):
+            s = State(edges + extra, {1: "x"})
+            self.assertEqual(survivor(s, 2, 3), 2)
+            after = s.then(("a", merge(s, 3, 2)))
+            # 2 no longer leads to 1, where its data went.
+            self.assertEqual(after.survivors(2), {2})
+            self.assertEqual(after.survivors(3), {2, 3})
+        s = State(((0, "a", 1), (2, M, 1), (3, M, 1)), {})
+        after = s.then(("a", merge(s, 3, 2)))
+        self.assertFalse(after.kept(2) or after.kept(3))
 
     def test_merge_and_edit(self):
         s = self.both(((0, "a", 1), (0, "b", 2)), lambda s: merge(s, 1, 2),
