@@ -265,6 +265,13 @@ check_model GroupScan group-stall-safe
 check_model GroupScan group-transient-progress temporal=Completes
 check_model GroupScan group-transient-safe
 check_model GroupScan group-guard
+check_model BlobFence blob-stated Bytes
+check_model BlobFence blob-own
+check_model BlobFence blob-own-holds Bytes
+check_model BlobFence blob-keep
+check_model BlobFence blob-keep-holds
+check_model BlobFence blob-gone NeverGone
+check_model BlobFence blob-retired Bytes
 check_model HeadScan headscan-once NotFooled
 check_model HeadScan headscan-listing NotFooled
 check_model HeadScan headscan-relist
