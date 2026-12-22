@@ -334,6 +334,16 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Cost:** If the gate stops at [`graph-already-exists`](#add-existing-graph), this keeps the rows and blocks turning off the full log until recovery. The SQLite check covers the local commits. The model of uploads starts after successful creation.
 - **Details:** [Checked restarts and limits](../storage-sync-verification.md#resuming-a-history-upload), [switching](local-database.md#modes), [upload scope](discovery-and-upload.md#uploads-of-history).
 
+### history-upload-downloads
+
+- **New:** Suggest 2. A restart can upload another device's history that nobody asked it to.
+- **Question:** Does a device wait to download from the target until `history_upload` is cleared?
+- **The text assumes:** A merging device downloads the target's operations after it has written the statuses. Whether the job is cleared before that is not stated. Nothing orders a switch's upload against discovery, or against backfill if the user turns the full log on.
+- **Recommendation:** Yes, for merges and switches, in one rule. Rows in `op` then stay exactly the source's until the job ends, and a restart can go by them. The device sees no changes from the target during a long upload.
+- **Alternatives:** Save the exact set of rows with the job, which allows downloading at once but needs more stored state. A largest seq or a gapless prefix for each device is not enough, because a source can hold 1 and 3 without 2.
+- **Not covered:** A restore runs on a device that already syncs its remote, so its rows can't be told apart this way.
+- **Details:** [The checked rules](../storage-sync-verification.md#which-rows-a-restart-may-upload), [remembering a switch](#resuming-history-upload), [merging graphs](rebuilding-and-recovery.md#merging-graphs).
+
 ### merge-first-status
 
 - **New:** Suggest 2. A committed merge can stall. Rejoining can then duplicate shared history.

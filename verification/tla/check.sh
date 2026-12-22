@@ -289,6 +289,17 @@ check_model SnapshotPhase phase-hold-full
 check_model SnapshotPhase phase-hold-lower
 check_model SnapshotPhase phase-hold-dropped temporal=Settles
 
+check_model HistoryScope scope-union-loss NoForeignRepair
+check_model HistoryScope scope-union-rollback NoExcessHead
+check_model HistoryScope scope-union-cleared
+check_model HistoryScope scope-switch-loss NoForeignRepair
+check_model HistoryScope scope-switch-cleared
+check_model HistoryScope scope-backfill-loss NoForeignRepair
+check_model HistoryScope scope-hole-max NoForeignRepair
+check_model HistoryScope scope-hole-prefix temporal=Completed
+check_model HistoryScope scope-hole-scan
+check_model HistoryScope scope-hole-freeze
+
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1

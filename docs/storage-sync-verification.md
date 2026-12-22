@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation) |
 | Applying changes | [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
@@ -524,6 +524,25 @@ The last policy needs no separate progress counter in this model. A restart chec
 For a union, let 0, 1 or 2 of two own edits precede the local step and record a later cut through 2. The test compares every row of `meta`, `op`, `op_chunk`, `version_vector`, `deferred`, `deferred_chunk` and `sync_state`, and the schema version. All three cases agree. Adding the end to the local transaction distinguishes all three. This compares the named fields only. The fixtures use opaque operations, omit materialized facts and open no files outside the test databases.
 
 **Limits.** One foreign writer, two matching segments, at most one process restart and one ambiguous conditional create. The create can fail before commit, succeed with a lost response or arrive late. Work and outstanding requests have weak fairness. The union's own upload is one abstract step, with one optional later cut. No loss during a job, target change, divergent operations, competing status writers, renumbering or new foreign arrivals. The model starts after a successful directory create or committed merge. It leaves out a refused gate, failures of later own operations and power loss.
+
+### Which rows a restart may upload
+
+**A saved job doesn't say which rows it covers.** After a merge or a switch, `op` holds the source's rows of other devices. Discovery and backfill of the target add more. The user asked for the first kind to be uploaded. [HistoryScope.tla](../verification/tla/HistoryScope.tla) lets the target lose an operation or a status once, restarts the engine while `history_upload` is set, and compares ways to find the work again.
+
+| How the restart finds its rows | When the target may be downloaded | Result |
+|---|---|---|
+| Every `op` row of another device | After the upload, with the job still recorded | The engine applies B:1 from the target, the target loses it, and the restart uploads it again without a request (`scope-union-loss`, `scope-backfill-loss`). A status that went back is raised again too (`scope-union-rollback`). |
+| The same | At any time, for a switch | The same unrequested upload (`scope-switch-loss`) |
+| The same | Only once the job is cleared | Passes (`scope-union-cleared`, `scope-switch-cleared`, `scope-hole-scan`) |
+| Rows through a saved largest seq per device | After the upload, with the job still recorded | A source with A:1 and A:3 uploads the target's A:2 (`scope-hole-max`) |
+| Rows through a saved gapless prefix per device | Only once the job is cleared | A:3 is never uploaded, with no fault needed (`scope-hole-prefix`) |
+| Exactly the rows held at the commit | At any time | Passes (`scope-hole-freeze`) |
+
+A complete source can have such a gap. A full-log device backfills 1 and 3 under a snapshot while 2 is lost, then rebuilds from a remote that has only 1. Its log is complete for its vector, and 3 stays in `op`. [Step 3](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) uploads 3, while the head stays at 1.
+
+**The simplest rule that passed** needs no list of rows. Don't download from the target, by discovery or by backfill, until the transaction that clears `history_upload`. [Merging graphs](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) already puts the downloads after the statuses, but doesn't say whether the job is cleared first. A switch has no stated order. The cost is that a device sees nothing new from the target during a long upload.
+
+**Limits.** One target operation, one fault and one restart. The model assumes a saved job for a switch, which is [still open](storage-sync-next/open-questions.md#resuming-history-upload). With an exact list, the check for unrequested uploads holds by construction, so that run only shows that the work finishes. Deferred rows, other restorers and the uploader's own rows are left out.
 
 ## Concurrent merges and foreign status creation
 
