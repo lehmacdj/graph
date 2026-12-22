@@ -51,13 +51,13 @@ class Member(Device):
         if self.union:
             self.union = {moved.get(t, t) for t in self.union}
 
-    def new_identity(self, boundary, retire_old=False):
+    def new_identity(self, boundary, retire_old=False, differs=None):
         if self.world.local:
             # Copies of a local graph
             self.copied = False
             self.id, self.last = self.world.new_id(), 0
             return
-        super().new_identity(boundary, retire_old)
+        super().new_identity(boundary, retire_old, differs)
 
 
 class Graph(World):

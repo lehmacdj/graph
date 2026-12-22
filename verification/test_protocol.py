@@ -54,6 +54,11 @@ a control, a snapshot without its uncovered tombstones.
           With "all" it counts whatever the bucket holds without a gap,
           also of ids that the restorer doesn't know
   partial a device without a complete log can restore too
+  live    a restore publishes an id that it doesn't know as live, and
+          not as retired
+  drop    with "keep" and without "patient", a change that is renumbered
+          behind a lost one also removes itself under the old id. The
+          device doesn't retire its old id first
 
 Faults: "retire" for retiring any device but the first, "loss" for the
 bucket losing segments and statuses that the first device knows, and
@@ -91,6 +96,7 @@ from collections import Counter, namedtuple
 BLOCK = 4
 OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
            "captured": False, "flush": "cut", "ends": False, "fence": False,
+           "drop": False, "live": False,
            "pending": False, "patient": False, "watch": False, "partial": False,
            "faults": ()}
 # fact is None for a removal. Some readers can't apply an `ahead` one yet.
@@ -315,7 +321,7 @@ class Device:
                 if s <= self.uploaded:
                     del self.op[self.id, s]
 
-    def new_identity(self, boundary, retire_old=False):
+    def new_identity(self, boundary, retire_old=False, differs=None):
         """Taking a new identity"""
         self.world.seen["new ids"] += 1
         self.before = None
@@ -330,6 +336,14 @@ class Device:
         moved = {(old, s): (new, i + 1)
                  for i, s in enumerate(self.own(boundary))}
         self.rename(moved)
+        if self.world.options["drop"]:
+            # A renumbered change also removes itself under the old id.
+            # From a conflict on, that id belongs to another change.
+            for t, k in moved.items():
+                if differs is None or t[1] < differs:
+                    self.dead.add(t)
+                    self.op[k] = self.op[k]._replace(
+                        kills=self.op[k].kills | {t})
         self.vv[old] = boundary
         if moved:
             self.vv[new] = len(moved)
@@ -420,8 +434,9 @@ def leave(w, d, boundary):
     yield
     differ = [s for seg in segs for s, op in seg.items()
               if d.op.get((old, s), op) != op]
-    d.new_identity(boundary)
-    if differ and w.options["patient"]:
+    d.new_identity(boundary, differs=min(differ, default=None))
+    if differ and old in d.owed and (
+            w.options["patient"] or w.options["drop"]):
         d.split(old, min(differ))
 
 
@@ -437,7 +452,7 @@ def own_check(w, d):
         return False
     yield
     segs = b.list(d.id, 0 if d.full else max(d.uploaded - 1, 0))
-    if w.options["patient"]:
+    if w.options["patient"] or w.options["drop"]:
         # A conflict renumbers what follows before anything is applied.
         differ = [s for seg in segs for s, op in seg.items()
                   if d.op.get((d.id, s), op) != op]
@@ -480,7 +495,7 @@ def own_check(w, d):
             yield from leave(w, d, boundary)
             return True
         if w.options["rejoin"] in ("head", "raise", "keep") and (
-                status or w.options["fence"]):
+                status or w.options["fence"]) and not w.options["drop"]:
             # Retiring the old id first keeps its head from rising later.
             yield
             d.rejoin = d.gap = True
@@ -824,11 +839,24 @@ def restore(w, d):
             yield
             status = b.status.get(dev)
             known = d.table.get(dev)
+            if w.options["known"] == "all":
+                # Another restore may have uploaded meanwhile. What two
+                # uploads disagree on doesn't count.
+                yield
+                there = {}
+                for s, op in [*((s, op) for (k, s), op in log.items()
+                                if k == dev),
+                              *(i for g in b.list(dev) for i in g.items())]:
+                    there.setdefault(s, set()).add(op)
+                head = 0
+                while len(there.get(head + 1, ())) == 1:
+                    head += 1
             # An export doesn't say whether an id was retired.
             retired = bool(status and status.retired or
                            known and known.retired or
                            (d.source or w.options["known"] == "all") and
-                           not status and not known)
+                           not status and not known and
+                           not w.options["live"])
             if status and status.head >= head and \
                     status.retired == retired:
                 break
@@ -1364,6 +1392,81 @@ class Protocol(unittest.TestCase):
             self.assertEqual(shown(reader), set() if again else {2})
             self.assertEqual(shown(d), {1})
 
+    def settled(self, w, *devices):
+        """Runs the engines in turn, without faults."""
+        for _ in range(8):
+            for d in devices:
+                for step in engine(w, d):
+                    if step == "idle":
+                        break
+
+    def small_world(self, **options):
+        w = World(random.Random(0), {
+            **OPTIONS, "rejoin": "keep", "known": "all", "partial": True,
+            "flush": "edits", **options})
+        w.calm = True
+        return w
+
+    def write(self, d, fact, *kills):
+        d.last += 1
+        d.op[d.id, d.last] = Op(fact, frozenset(kills))
+        d.apply(d.id, d.last, d.op[d.id, d.last])
+        return d.id, d.last
+
+    def test_waiting_phone_is_lost(self):
+        """What waits behind a lost change is lost with its device."""
+        for patient in (True, False):
+            w = self.small_world(patient=patient, drop=not patient)
+            phone, mac = Device(w, False), Device(w, True)
+            self.settled(w, phone, mac)
+            self.write(phone, 1)
+            self.settled(w, phone)
+            for seg in w.bucket.list(phone.id):
+                w.bucket.delete(seg)
+            self.write(phone, 2)
+            self.settled(w, phone, mac)
+            mac.restore = True
+            self.settled(w, mac)
+            self.assertEqual(shown(mac), set() if patient else {2})
+
+    def test_unknown_ids_stay_live(self):
+        """A restorer that never saw a device's status"""
+        for live in (False, True):
+            w = self.small_world(live=live)
+            phone, mac = Device(w, False), Device(w, True)
+            self.settled(w, phone)
+            self.write(phone, 1)
+            self.settled(w, phone)
+            del w.bucket.status[phone.id]
+            mac.rebuilding = False
+            mac.restore = True
+            self.settled(w, mac)
+            self.write(phone, 2)
+            self.settled(w, phone, mac)
+            self.assertEqual(phone.retired, not live)
+            self.assertEqual(shown(mac), {1, 2} if live else {1})
+
+    def test_two_restores_at_once(self):
+        """Each has half of what the bucket lost."""
+        w = self.small_world(live=True)
+        phone = Device(w, True)
+        self.settled(w, phone)
+        self.write(phone, 1)
+        self.write(phone, 2)
+        self.settled(w, phone)
+        first, second = Device(w, True), Device(w, True)
+        self.settled(w, first, second)
+        del first.op[phone.id, 2], second.op[phone.id, 1]
+        for seg in w.bucket.list(phone.id):
+            w.bucket.delete(seg)
+        del w.bucket.status[phone.id]
+        jobs = [restore(w, first), restore(w, second)]
+        while jobs:
+            for job in list(jobs):
+                if next(job, "done") == "done":
+                    jobs.remove(job)
+        self.assertEqual(w.bucket.status[phone.id].head, 2)
+
     def test_whole_disks(self):
         """A device goes back to an older state, and nothing notices but
         the own-remote check."""
@@ -1378,11 +1481,14 @@ class Protocol(unittest.TestCase):
         the bucket holds, so any device can run it."""
         faults = ALL + ("copy", "export", "wait", "outage", "backup")
         rules = dict(rejoin="keep", patient=True, flush="edits",
-                     known="all", partial=True, captured=True, pending=True)
+                     known="all", partial=True, captured=True, pending=True,
+                     live=True)
         self.holds(*faults, runs=800, **rules)
         self.holds(*faults, "gone", runs=800, **rules)
-        self.fails(1002483, "extra", *faults, **{
-            **rules, "patient": False, "partial": False})
+        self.fails(13729, "extra", *faults, **{
+            **rules, "patient": False, "live": True, "drop": True})
+        self.fails(10558, "extra", *faults, **{
+            **rules, "patient": False, "live": True})
         self.fails(8001164, "missing", *faults, "gone", **{
             **rules, "known": True, "partial": False})
         # The rule for restores needs the one for ids.
