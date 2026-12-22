@@ -35,6 +35,10 @@ a control, a snapshot without its uncovered tombstones.
               bucket, from which on it renumbers
   captured  some removals name the tags that the user saw earlier, even
           if the database has taken a new id since
+  ends    a restore makes a segment end at the head that it writes, since
+          readers skip one that crosses it
+  fence   a device that retires its id first creates a retired status with
+          head 0 if the status is missing
   flush   when commits reach stable storage
     cut       before an upload, as the text says
     edits     also after every edit
@@ -416,13 +420,14 @@ def own_check(w, d):
         boundary = d.uploaded
         if w.options["rejoin"] != "uploaded" and status:
             boundary = top
-        if w.options["rejoin"] in ("head", "raise", "keep") and status:
+        if w.options["rejoin"] in ("head", "raise", "keep") and (
+                status or w.options["fence"]):
             # Retiring the old id first keeps its head from rising later.
             yield
             d.rejoin = d.gap = True
             yield
-            w.request(b.put_status, d.id, status.head, True,
-                      status.version)
+            w.request(b.put_status, d.id, status.head if status else 0,
+                      True, status.version if status else None)
             raise Refused  # Checks again, and finds itself retired.
         yield
         d.gap = True
@@ -709,8 +714,14 @@ def restore(w, d):
         if dev == d.id:
             continue  # The own-remote check repairs these.
         yield
-        held = {s for seg in b.list(dev) for s, _ in seg.items()}
+        segs = b.list(dev)
         seqs = sorted(s for k, s in d.op if k == dev)
+        own = 0  # The last seq that it holds without a gap.
+        while (dev, own + 1) in d.op:
+            own += 1
+        ends = w.options["ends"]
+        held = {s for seg in segs for s, _ in seg.items()
+                if not ends or seg.hi <= own or s > own}
         yield from send(w, dev, d.op,
                         [s for s in seqs if s not in held], history=True)
         # What the last status it read had announced may count too.
@@ -720,6 +731,10 @@ def restore(w, d):
         while (dev, head + 1) in d.op or \
                 head + 1 <= known and head + 1 in held:
             head += 1
+        if ends and head > own:
+            # Readers skip a segment that ends above the head.
+            head = max([own] + [
+                seg.hi for seg in segs if own < seg.hi <= head])
         while True:
             yield
             status = b.status.get(dev)
@@ -837,7 +852,7 @@ class Run:
         options["faults"] = faults
         self.w = w = World(rng, {"rejoin": "uploaded", "known": False,
                                  "tombstones": True, "captured": False,
-                                 "flush": "cut",
+                                 "flush": "cut", "ends": False, "fence": False,
                                  "faults": (), **options})
         self.faults = faults
         # The first keeps the full log.
@@ -1101,6 +1116,15 @@ class Protocol(unittest.TestCase):
         """Keeping ids needs an original that loses nothing it shared."""
         failed, _ = survey(400, ("copy", "power"), rejoin="keep")
         self.assertGreater(len(failed), 5)
+
+    def test_rare_restores(self):
+        """A head inside a segment, and a late write of a lost status"""
+        rules = dict(rejoin="raise", known=True)
+        self.fails(315464, "missing", *ALL, **rules)
+        self.fails(336658, "extra", *ALL, ends=True, **rules)
+        Run(315464, ALL, ends=True, **rules).go()
+        Run(336658, ALL, fence=True, **rules).go()
+        self.holds(*ALL, "wait", ends=True, fence=True, **rules)
 
     def test_power_failures(self):
         """One database, whose last commits can be undone"""
