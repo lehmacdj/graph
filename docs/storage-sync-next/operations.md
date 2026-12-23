@@ -1,39 +1,42 @@
 # Operations
 
-An **operation** is one entry of the log. It holds an ordered list of **actions**, each of which adds or removes a fact, or sets a node's data. A **change** is a list of actions that every device applies whole (see Changes: The transaction model). Each change is written as one operation (see Changes: One operation per change).
+A **change** is the graph's unit of atomicity: an ordered list of **actions** that one device makes in one local transaction. Each action adds or removes a fact, or sets a node's data. Every change is one entry of the log. Where its encoding is meant, a change is also called an **operation**.
+
+- Every device applies a change whole, in one transaction, or not at all. No device sees part of a change or bases an edit on part of one.
+- A change's actions apply in array order, so an action may remove a tag that an earlier action of the same change added.
+- Its size is bounded only by the limits below. Nothing needs to know what made it.
+- It is named by a hash of its bytes, its **id**. Its bytes never change, whoever stores or sends them **(permanent)**. A device passes on a received change as its bytes, so fields and action kinds that newer programs added survive passing through older devices.
+
+## Mapping commands to changes
+
+Which edits make up one change is the writer's choice. The format does not depend on it: a different mapping would change only the changes written afterwards.
+
+One command is one change, and so is one user action in the app. Commands that run other commands make one change for each command they run:
+
+- Each command of a `;` sequence is its own change.
+- `at p cmd` runs `cmd` at each target of `p`, as a change of its own for each target.
+- A URL import belongs to the change of the command that names the URL. Inside `at`, each target's import belongs to that target's change. So a failed command leaves nothing in the log. The downloaded blob may stay in the local blob store, with no change that names it.
 
 ## Encoding
 
-Operations are CBOR (RFC 8949). An operation may hold any CBOR that is well formed in the encoding below. Each field states its own type where it is defined, and a known field of another type makes its operation invalid.
+Changes are CBOR (RFC 8949). A change may hold any CBOR that is well formed in the encoding below. Each field states its own type where it is defined, and a known field of another type makes its change invalid.
 
-Encoders use the deterministic encoding of RFC 8949 section 4.2.1: shortest form, definite lengths, and unique map keys in ascending bytewise order of their encodings. Both implementations therefore produce identical bytes for the same operation, and shared test vectors pin this.
-
-Encoders produce only this encoding. A disagreement between implementations then shows up as an error, not as two encodings of one operation.
+Encoders use the deterministic encoding of RFC 8949 section 4.2.1: shortest form, definite lengths, and unique map keys in ascending bytewise order of their encodings. Both implementations therefore produce identical bytes for the same change, and shared test vectors pin this. Encoders produce only this encoding. A disagreement between implementations then shows up as an error, not as two encodings of one change.
 
 ## Decoding
 
-Decoding has two phases, so that a reader can read the permanent keys of any well-formed operation, whatever its other fields hold **(permanent)**.
+Decoding has two phases, so that a reader can name any well-formed change, whatever its other fields hold **(permanent)**.
 
-1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. Bytes that fail this are invalid. The items that Limits names must also be within the item cap **(permanent for `ops/v1/`)**.
+1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. The items that Limits names must also be within the item cap **(permanent for `ops/v1/`)**.
 2. **Version and fields.** The reader reads the permanent keys first, and then, if it knows the format version, the other fields.
 
-**Depth.** An item may be nested at most 16 levels deep. Depth counts arrays, maps and tags. Map keys and values, array elements and tagged items are one level inside their container, and scalars add no level. So 16 nested arrays around an integer are allowed, and 17 nested arrays are not. A version-1 operation nests five levels.
+**Depth.** An item may be nested at most 16 levels deep. Depth counts arrays, maps and tags. Map keys and values, array elements and tagged items are one level inside their container, and scalars add no level. So 16 nested arrays around an integer are allowed, and 17 nested arrays are not. A version-1 change nests five levels.
 
-**Large operations.** A program decodes an operation larger than the item cap one item at a time, each at its depth, from a window of the next bytes, as many as the item cap (see Limits), copied across its stored rows. An item that doesn't end within the window is over the cap. No program reads an item as a stream, and no declared count can reserve more elements than the window has bytes. The headers of the operation map and of a top-level value that is an array, such as its action array, are not items: an action array may count more actions than the window has bytes, since its actions are read one at a time, and its count is bounded only by the bytes left in the operation. A large operation is checked in one pass and applied in a second.
+**Large changes.** A program decodes a change larger than the item cap one item at a time, each at its depth, from a window of the next bytes, as many as the item cap (see Limits), copied across its stored rows. An item that doesn't end within the window is over the cap. No program reads an item as a stream, and no declared count can reserve more elements than the window has bytes. The headers of the change's map and of a top-level value that is an array, such as its action array, are not items: an action array may count more actions than the window has bytes, since its actions are read one at a time, and its count is bounded only by the bytes left in the change. A large change is checked in one pass, which also computes its id, and applied in a second.
 
 **Floats.** Whether a float has a shorter form is decided without converting a NaN, since hardware conversion quiets a signalling NaN. A NaN has a shorter form when the mantissa bits that the shorter width drops are all zero: 29 bits from float64 to float32, and 13 from float32 to float16. The shorter form keeps its sign and the remaining payload bits. Any other float has a shorter form when it converts to the shorter width and back to the same value.
 
-**The permanent keys.** In every format version, an operation is a map with these three keys:
-
-| Key | Field | Type |
-|---|---|---|
-| 0 | format version | uint |
-| 1 | device | bytes(16) |
-| 2 | seq, in `1 ..< 2^63` | uint |
-
-An operation in which these three cannot be read this way has **no identity**, and the segment that holds it is invalid (see Object storage). This includes bytes that fail phase 1, which have no identity either. An operation of another format version is not applied or judged beyond these three keys (see Unknown and invalid operations). Two encodings are compared by their bytes, whatever their version (see Comparing operations).
-
-In a version-1 operation, every known field must have the type and meet the conditions stated below, and every field that is not optional must be present. Otherwise the operation is invalid. An action kind must be a uint below 2^63, of any action, known or not. A value under an unknown key may have any type. A map key that is not an unsigned integer, in the operation or in an action, is a key the reader does not know. Which keys of an action are known depends on its kind: key 4 of an add-edge is unknown. If the kind is missing or malformed, only the keys that no version-1 action uses are unknown.
+**Known fields.** In a version-1 change, every known field must have the type and meet the conditions stated below, and every field that is not optional must be present. Otherwise the change is invalid. An action kind must be a uint below 2^63, of any action, known or not. A value under an unknown key may have any type. A map key that is not an unsigned integer, in the change or in an action, is a key the reader does not know. Which keys of an action are known depends on its kind: key 4 of an add-edge is unknown. If the kind is missing or malformed, only the keys that no version-1 action uses are unknown.
 
 ## The operation map
 
@@ -42,26 +45,44 @@ Format version 1 **(permanent)**:
 | Key | Field | Type |
 |---|---|---|
 | 0 | format version: `1` | uint |
-| 1 | device | bytes(16) |
-| 2 | seq | uint |
+| 1 | device: the device id of the database that wrote it | bytes(16) |
+| 2 | previous: the id of the change that the same database wrote before this one; absent in the first one that a database writes | bytes(16), optional |
 | 3 | clock: wall | int |
 | 4 | clock: counter, below 2^32 | uint |
 | 5 | actions | array of action |
 | 6 | import flag: `true`, or absent | `true` |
+| 7 | random bytes, drawn anew for each change | bytes(8) |
 
-- The import flag is `true` on an operation of an import and absent otherwise. Any other value, `false` included, makes the operation invalid, since it would be a second encoding of an operation that isn't an import.
-- An operation with no actions is valid. Writers don't write one.
-- Actions apply in array order, so an action may remove a tag that an earlier action of the same operation added.
+**In every format version,** a change is a map in which key 0 is the format version, a uint below 2^63, key 5 is the array of actions, of any types, and key 7 holds exactly 8 random bytes **(permanent)**. The id depends on them.
+
+- **Device** says who wrote the change, for display. It orders nothing and names nothing, and two databases may write under one device id.
+- **Previous** only serves to notice losses (see Discovery and upload: What the bucket lacks). It never orders or blocks anything.
+- **The random bytes** keep two edits apart whose other bytes are equal. That can happen without a copy: a device whose clock state is ahead of the time restores its disk and makes the same edit again. With equal ids, a removal of the first edit would hide the second.
+- The import flag is `true` on a change of an import and absent otherwise. Any other value, `false` included, makes the change invalid, since it would be a second encoding of a change that isn't an import.
+- A change with no actions is valid. Writers don't write one.
 - No field names a graph (see Identifiers and clocks: Identifiers).
 - No field holds a device's name, so a renamed device shows its new name on every version it ever wrote.
 
+## The id of a change
+
+The id is 16 bytes, computed in the same way in every format version **(permanent)**:
+
+1. `A` is the SHA-256 hash of the encoded actions, one after another, without the header of their array. In an action that is a map with kind 5 under key 0 and a byte string under key 4, those bytes are first replaced by their SHA-256 hash, a byte string of 32 bytes.
+2. The id is the first 16 bytes of the SHA-256 hash of the change's map, encoded with the byte string `A` (32 bytes) under key 5 in place of the actions.
+
+A writer therefore hashes each action as it makes it, and the small rest at the end, when it knows the number of actions. Two different changes never hash the same bytes: key 5 of a change is never a byte string, encoded items end by themselves, and content is always replaced.
+
+**No id.** Bytes that aren't well formed, that aren't a map, or that lack one of the three permanent keys in its type have no id. A reader skips such an entry alone (see Object storage: How readers check a segment).
+
+The test vectors are `change-ids.json` (see their [README](../storage-sync-vectors/README.md#change-ids)).
+
 ## The import flag
 
-The import flag says that the operation's clock counts for no node's times. Those times come only from the time fields of the operation's add-node actions. A node that the operation touches without such a field gets no time from it.
+The import flag says that the change's clock counts for no node's times. Those times come only from the time fields of the change's add-node actions. A node that the change touches without such a field gets no time from it.
 
 Only the import of node files sets it. `mg` does not. The import of an ordinary folder doesn't either.
 
-The operation's timestamp still orders the change, defers it and places it in cuts of the history.
+The change's timestamp still orders it, can make it wait and places it in cuts of the history.
 
 ## Actions
 
@@ -82,30 +103,32 @@ NIDs are text strings.
 
 ### Tags and lists of tags
 
-A tag is encoded as `[device (bytes(16)), seq (uint), index (uint)]` **(permanent)**. A list of tags is sorted ascending by (device bytes, seq, index), with no duplicates **(permanent)**. It may be empty. A list that is not sorted, or has a duplicate, makes its operation invalid.
+A **tag** names what one action created: the id of its change, and the action's index in it, counted from 0. In a list of tags it is encoded as `[change id (bytes(16)), index (uint)]` **(permanent)**. A tag of the same change is encoded as the index alone, a uint, since a change can't contain its own id **(permanent)**.
 
-Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**. That includes a tag with seq 0, which no operation has.
+A list of tags is in ascending bytewise order of the encoded tags, with no duplicates **(permanent)**. So the tags of the same change come first, by index, and then the others, by id and index. The list may be empty. A list that is not sorted, or has a duplicate, makes its change invalid.
 
-A replaces list may also name data versions of other nodes **(permanent)**. This is tolerated, but no writer does it. Such a list can kill any tag, the operation stays valid, and it does not touch the other nodes for node times or for the checks after a deletion.
+Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**.
+
+A replaces list may also name data versions of other nodes **(permanent)**. This is tolerated, but no writer does it. Such a list can kill any tag, the change stays valid, and it does not touch the other nodes for node times or for the checks after a deletion.
 
 ### Add node
 
-An add-node may carry the node's creation time in an optional field. It is for a writer that knows that the node is older than the operation. No other action carries the creation time of its fact.
+An add-node may carry the node's creation time in an optional field. It is for a writer that knows that the node is older than the change. No other action carries the creation time of its fact.
 
-The field is key 5, and its value is `[wall (int), counter (uint, below 2^32)]`. It has the shape of the clock of a change (see Identifiers and clocks: Integers). Key 4 is not used, since it holds the removed tags in the removals. A value of another shape makes the operation invalid, as for any known field of the wrong type. There is no value for an unknown time: an add-node without a time, or the import flag, says that.
+The field is key 5, and its value is `[wall (int), counter (uint, below 2^32)]`. It has the shape of the clock of a change (see Identifiers and clocks: Integers). Key 4 is not used, since it holds the removed tags in the removals. A value of another shape makes the change invalid, as for any known field of the wrong type. There is no value for an unknown time: an add-node without a time, or the import flag, says that.
 
-A time later than its operation's timestamp is valid. Readers clamp it to that timestamp. It never makes the operation invalid, so a wrong time can't erase an operation's other effects.
+A time later than its change's timestamp is valid. Readers clamp it to that timestamp. It never makes the change invalid, so a wrong time can't erase a change's other effects.
 
 The writers of this field are the two imports (see Imports, types and migration) and `mg` (see Commands that rearrange facts).
 
-Key 6 is the modification date that an imported file or folder had, as a wall time **(permanent)**. Only the import of a folder writes it. It counts for no node's times, and no version-1 program shows it. A value of another type or outside the range of wall times makes the operation invalid.
+Key 6 is the modification date that an imported file or folder had, as a wall time **(permanent)**. Only the import of a folder writes it. It counts for no node's times, and no version-1 program shows it. A value of another type or outside the range of wall times makes the change invalid.
 
 ### Set data
 
 A set-data writes one **data version** of its node. A **content** is either the bytes named by a hash, or a deletion. A `null` hash is a deletion, which is a version like any other.
 
 - **Hash and size.** The hash is the SHA-256 hash of the content. It is a raw 32-byte hash with no prefix that names an algorithm **(permanent)**. Changing the algorithm later means a new format version, with a new field or action kind. Key 3 is present exactly when key 2 is a hash **(permanent)**. A version carries no media type or file extension, which are modelled as edges (see Imports, types and migration).
-- **Inline content** is optional. When present, its SHA-256 hash must be key 2 and its length must be key 3, or the action is invalid and so is its operation **(permanent)**. With a `null` hash it is therefore invalid. Its size is bounded by the item cap, since its action must fit within it (see Limits). It is key 4.
+- **Inline content** is optional. When present, its SHA-256 hash must be key 2 and its length must be key 3, or the action is invalid and so is its change **(permanent)**. With a `null` hash it is therefore invalid. Its size is bounded by the item cap, since its action must fit within it (see Limits). It is key 4.
 - **Replaces** lists the tags of the versions that this version replaces. It is key 5. It is always present, and empty when there are none, so that each set-data has one encoding.
 
 **When content travels inline:**
@@ -119,25 +142,17 @@ Small values travel inline because every label's text is node data. Without inli
 
 ## Limits
 
-- **The item cap (permanent for `ops/v1/`)** is 4 MiB minus 64 KiB (4,128,768 bytes). Each key of the operation map, each value that isn't an array, and each element of a value that is an array, is at most the item cap encoded. So each action is at most the item cap. If the top-level item isn't a map, it counts as one item. Bytes with an item over the cap are not well formed (see Decoding), so the operation has no identity and its segment is invalid. Raising the cap needs a new object format (`ops/v2/`), for the reason Object storage: Segments gives.
-- An operation is at most the segment limit, 4 GiB (see Object storage: Segments).
-- Writers refuse a change whose operation is larger than 512 MiB (536,870,912 bytes). The size is measured on the encoded operation. [AGENT CHOICE: change-size-measure] They refuse it with a readable error that keeps the code. They warn from 64 MiB (see Writing and applying changes: Long transactions). [AGENT CHOICE: large-change-warning] Raising the 512 MiB limit needs only new writers.
+- **The item cap (permanent for `ops/v1/`)** is 4 MiB minus 64 KiB (4,128,768 bytes). Each key of the change's map, each value that isn't an array, and each element of a value that is an array, is at most the item cap encoded. So each action is at most the item cap. If the top-level item isn't a map, it counts as one item. Bytes with an item over the cap are not well formed (see Decoding), so they have no id. Raising the cap needs a new object format (`ops/v2/`).
+- A change is at most the segment limit, 4 GiB (see Object storage: Segments).
+- Writers refuse a change that is larger than 512 MiB (536,870,912 bytes). The size is measured on the encoded change. [AGENT CHOICE: change-size-measure] They refuse it with a readable error that keeps the code. They warn from 64 MiB (see Writing and applying changes: Long transactions). [AGENT CHOICE: large-change-warning] Raising the 512 MiB limit needs only new writers.
 - A segment targets 4 MiB.
 - A removal whose list of tags would not fit within the item cap is written as several removals of the same fact in the same change, each listing a disjoint run of the tags.
 - The one action that can't be divided is a set-data, whose replaces list lists every version current on the writer. A list over the item cap needs about 100,000 concurrent versions of one node. Writers refuse an action that can't fit, with a readable error that keeps the code. That includes a set-data that a copy by hash writes with near-cap inline content.
 
 No other change is refused for its size.
 
-## Comparing operations
+## Settled, but still linked from the verification tracker
 
-**The same operation (permanent).** Two encodings of one `(device, seq)` are **the same operation** only when their bytes are equal. This holds for every format version, and for unknown and invalid operations too. A later program may relax this without a new format version, but only once every device that isn't retired supports it (see Compaction and snapshots: Trimming). Every comparison uses this rule, after decrypting: the own-remote check, compaction, unions, restores, backfill, and readers that meet two segments holding one seq.
+### Comparing operations
 
-**One encoding (permanent).** No version-1 program writes a second encoding of an operation. It removes no inline content from a stored operation, and a repair never gives different bytes to a seq that is already used.
-
-**When bytes differ,** a program never combines the encodings. Compaction merges and deletes nothing there and reports the difference, and a restore or union refuses. The own-remote check and a rebuild from the remote have rules of their own. The notice says that two databases used one device id, that a power loss rolled back an operation that a copy still holds, or that a newer program shortened the operation (see Compaction and snapshots: Trimming). A reader that sees two differing operations applies neither (see Writing and applying changes: Receiving).
-
-**Large operations.** A program compares two encodings of an operation larger than the item cap as streams of bytes, without decoding them.
-
-**Received operations are not re-encoded.** A device keeps and passes on a received operation as its bytes, so fields and action kinds that newer programs added survive passing through older devices. Only [a difference in the bucket](copies-and-device-identity.md#when-the-bucket-holds-a-different-change) makes a device re-encode its own pending operations under another id and new seqs. [Unchanged removals can name their tags](../storage-sync-verification.md#renumbering-a-pending-add), which that section deals with.
-
-**Bytes are not identity (permanent).** Nothing authenticates or names an operation by a hash of its bytes, except the segments and snapshots that hold it, which are rewritten.
+Two changes are the same exactly when their ids are equal, so nothing compares their bytes.

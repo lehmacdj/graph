@@ -15,9 +15,9 @@ A graph is a set of nodes and a set of edges `(source, label, sink)`. Source, la
 
 **The operation log is the definitive copy of a graph.** A graph is the set of its operations, and every graph keeps its log, local graphs included. Each device materializes the operations it has applied into SQLite tables for reading. The tables are a function of those operations and can be rebuilt from them (see Rebuilding and recovery).
 
-Object storage holds the complete log of a synced graph. A device with a complete log holds a complete copy.
+Object storage holds the log of a synced graph too, and every device holds a complete copy.
 
-The log is the definitive copy of metadata only. It names each content by hash and size, and may carry small content inline, but blob contents are not part of it. The complete history of operations is kept. It may move to colder storage (see Compaction and snapshots). Blobs are kept forever for now (see Blobs).
+The log is the definitive copy of metadata only. It names each content by hash and size, and may carry small content inline, but blob contents are not part of it. The complete history is kept. Blobs are kept forever for now (see Blobs).
 
 Each edge is stored locally as one triple, however many tags it has. The incoming edges of a node come from an index on the sink, not from a second copy, so there are no two records of an edge that could disagree.
 

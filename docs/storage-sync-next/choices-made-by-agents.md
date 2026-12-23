@@ -6,10 +6,10 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## lone-deletion-versions
 
-- **Chosen:** A deletion that is a node's only current version stays in the local tables and in snapshots. No device drops it on its own. Deleting a node writes one only if the node had data (see Merge semantics: Deleting a node).
+- **Chosen:** A deletion that is a node's only current version stays in the local tables. No device drops it on its own. Deleting a node writes one only if the node had data (see Merge semantics: Deleting a node).
 - **Instead of:**
-  - *Let each device drop a lone deletion once every device's published version vector covers it.* This saves one small row for each node whose data was deleted. It isn't safe as a local step, although the draft calls it one. Devices drop at different times. Suppose B has dropped deletion `d` and A has not. B writes a new version `v`, and can no longer list `d` in its replaces list. A then holds `d` and `v` and shows a conflict, while B holds only `v`, and nothing makes them agree again. Snapshots built at one version vector would differ too.
-  - *Remove them with ordinary operations.* A change could list the tags of lone deletions, once every device that isn't retired has published a version vector that covers them. Every device would then drop the same rows. But it adds operations to the history for good, to save small local rows.
+  - *Let each device drop a lone deletion once every device has it.* This saves one small row for each node whose data was deleted. It isn't safe as a local step, although the draft calls it one. Devices drop at different times. Suppose B has dropped deletion `d` and A has not. B writes a new version `v`, and can no longer list `d` in its replaces list. A then holds `d` and `v` and shows a conflict, while B holds only `v`, and nothing makes them agree again.
+  - *Remove them with ordinary operations.* A change could list the tags of lone deletions, once every device that isn't retired has them. Every device would then drop the same rows. But it adds operations to the history for good, to save small local rows.
   - *Let a deletion only kill versions and leave no row.* A concurrent edit would then win silently, against the decided rule that deleting against an edit is a conflict. So this isn't a real alternative.
 - **Why:** Keeping them needs no rule at all. Every device that has applied the same operations then has the same current versions. The cost is under 100 bytes a row, so 10,000 deleted nodes take under 1 MB (the draft's estimate).
 - **To change it later:** Keeping the rows changes no stored operation, so a later program can still decide to remove them. The method with ordinary operations, above, needs no format change or migration. Version 1 already defines removals that kill data versions, and every device would apply them alike. Dropping rows locally would need a new rule that makes all devices agree first, so it should not be added as a local policy.
@@ -19,18 +19,18 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** `ge sync rebuild <dir>` also works on a local graph. It replays the log and runs no engine afterwards. Running the command again goes on with a rebuild that was interrupted.
 - **Instead of:** A separate `ge log rebuild` command, which separates local recovery from sync but adds another set of commands for recovery. Or no rebuild of local graphs in version 1, which needs less code. Their owner would then need a backup, or would have to sync a graph to repair its tables.
-- **Why:** Local graphs have a complete log by design, so the existing command and replay apply to them. Running the command again is enough, so nothing has to run in the background. 
+- **Why:** A rebuild uses only the log, which every graph has. Running the command again is enough, so nothing has to run in the background.
 - **To change it later:** Change where the command is and how an interrupted rebuild goes on. The log and the tables it produces stay the same, so no migration is needed.
 - **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md#7-graphs-without-a-remote-rebuilding-and-restoring-a-local-graph)
 
 ## directory-copies
 
-- **Chosen:** Without log exports, a copy of the graph's directory does their work. It is a backup. It also finishes a merge whose device was retired meanwhile, and lets a retired graph be merged when its old bucket is gone. `ge sync add` on a copy of a synced graph only writes the configuration entry.
-- **Instead of:** (a) Letting `ge sync rejoin` take the new id in the middle of a merge and go on. That saves the copy, but the owner decided that rejoining is refused there. (b) No way out, so that the edits stay in the old directory. (c) A command that makes the copy.
-- **Why:** A copy already takes a new device id and keeps its unsent changes under their old names, also in the middle of a merge, so no new rule is needed. The files come along. The old directory stays until the copy has uploaded everything, so a failure loses nothing.
-- **Checked:** One agent, by reading. No run or model covers a copy made during a merge, a retired one, or a copy of a database in use.
-- **To change it later:** Add a command, or let rejoining do it. Nothing in the format changes.
-- **Details:** [Backups](rebuilding-and-recovery.md#backups), [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history)
+- **Chosen:** Without log exports, a copy of the graph's directory does their work. It is a backup. `ge sync add` on a copy of a synced graph only writes the configuration entry.
+- **Instead of:** A command that makes the copy, or a format of its own for backups.
+- **Why:** A copy can sync and repair beside its original without any rule for copies. The files come along.
+- **Checked:** Copies and restored disks, in the models of two agents. A copy of a database in use wasn't tested.
+- **To change it later:** Add a command. Nothing in the format changes.
+- **Details:** [Backups](rebuilding-and-recovery.md#backups), [Copies and device identity](copies-and-device-identity.md)
 
 ## large-change-warning
 
@@ -60,7 +60,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** The iOS engine may try a large change of any size in any session. If it is interrupted, the transaction rolls back and the engine starts again from the beginning in a later session.
 - **Instead of:** The recommendation, which is to apply changes above 16 MiB only in the foreground or in a `BGProcessingTask`. It avoids repeated failures in short sessions, but needs a threshold, checks of the session and a rule for changes that failed before. The threshold is based on a guess, since iOS hasn't been measured.
-- **Why:** Repeating the transaction is already safe. The app in the foreground can apply a change that doesn't fit in a background session. Large changes are rare, so the simpler rule's extra work and battery use are acceptable. Meanwhile, the writing device's later changes wait on this device. Under the recommendation they would also wait for a foreground or processing session.
+- **Why:** Repeating the transaction is already safe. The app in the foreground can apply a change that doesn't fit in a background session. Large changes are rare, so the simpler rule's extra work and battery use are acceptable. Meanwhile, other changes go on applying.
 - **To change it later:** Add a local rule to schedule large changes once iOS has been measured. Interrupted attempts leave nothing behind, so there is no state to migrate.
 - **Details:** [groups question 6](../storage-sync-drafts/groups-v2.md#6-large-groups-on-ios-old-question-8)
 
@@ -82,35 +82,20 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## tombstone-pruning
 
-- **Chosen:** Version 1 doesn't prune tombstones. The text states which ones a later program may safely delete.
-- **Instead of:** The recommendation, which is to prune them now with the given SQL. The table then holds only those that still matter, but both implementations need this code and its exception for own operations that aren't announced.
-- **Why:** Keeping them is always correct, and it needs no cleanup code. The draft estimates about 11,000 extra rows a year on its reference workload, not measured again here. Devices that start from a snapshot lack covered tombstones under either option, so this choice doesn't affect what version 1 must handle. State comparisons already ignore them.
-- **To change it later:** Add the stated SQL as local cleanup outside maintenance. Programs with and without it can be mixed. Operations, snapshots and the local schema don't change.
-- **Details:** [compaction question 8](../storage-sync-drafts/compaction-v2.md#8-local-tombstone-pruning-in-version-1-old-question-5)
+- **Chosen:** A tombstone exists only for a tag whose change isn't applied yet. Applying the change deletes its tombstones.
+- **Instead of:** Keeping all tombstones, about 11,000 small rows a year on the draft's reference workload. That is correct too.
+- **Why:** An applied change never applies again, so its tombstones do nothing. With an applied state on each change, the rule needs one condition and no cleanup job.
+- **Checked:** Two agents' models delete them this way, without a failure. In both, the condition is that the change was applied, not only received.
+- **To change it later:** Keep them, or prune them in another way. Tombstones are local. A rebuild makes them again.
+- **Details:** [Tombstones](writing-and-applying-changes.md#tombstones)
 
 ## blob-size-limit
 
-- **Chosen:** Both writers refuse content above 4 GiB (4,294,967,296 bytes) before storing it, with the code `blob-too-large`. Readers have no such limit. Each blob is uploaded in one request. Snapshot builders give up above the same size, for the same reason.
+- **Chosen:** Both writers refuse content above 4 GiB (4,294,967,296 bytes) before storing it, with the code `blob-too-large`. Readers have no such limit. Each blob is uploaded in one request.
 - **Instead of:** Multipart uploads in version 1, which would accept larger files. They need different requests for each provider, a way to handle and delete unfinished parts, and rules for their ETags.
 - **Why:** One limit is much simpler, and the review says that none of the owner's files are near it. Local graphs need it too, since they can be synced later. The envelope of the largest blob is about 4.06 GiB: 4 GiB of content, 64 MiB of padding and about 1 MiB of chunk tags. This is below R2's limit of 5 GiB for one request, as given in the review. Azure's limit wasn't checked, and has to be before Azure is used.
 - **To change it later:** Add multipart uploads, or chunked data, and raise the writers' limit. With multipart uploads, the finished objects look the same to readers, so no existing blob changes. Chunked data is left out of version 1, and Blobs says what adding it later costs. Lowering the limit for another provider doesn't change existing blobs, but any above its limit can't be uploaded there.
 - **Details:** [review question 14](../storage-sync-drafts/review-findings-questions.md#14-blobs-above-the-providers-single-request-limit)
-
-## snapshot-cadence
-
-- **Chosen:** An engine that can build checks at most once a day. A snapshot is due when there is none it can use and the log holds at least 1 MiB, or when the log above the newest usable snapshot is at least 1 MiB and at least a quarter of that snapshot's size.
-- **Instead of:** A weekly build. It's easier to explain, but any week with a change uploads the whole snapshot again (an estimated 1.2 GB a year on the owner's graph), and an import or a union waits up to a week. Either option could add a check right after a graph's first upload. A new device would then rarely apply the whole import as one change, at the cost of one more trigger.
-- **Why:** One ratio limits both the upload cost and what a new device replays. Builds follow growth, so a large import or union makes one due at the next check. The extra check after the first upload saves work only once per graph, so it is left out.
-- **To change it later:** Change the engine's check. Devices can use different schedules, because a snapshot is derived data and readers don't depend on when it was built. No format change or migration.
-- **Details:** [compaction question 3](../storage-sync-drafts/compaction-v2.md#3-snapshot-cadence-old-question-1)
-
-## compaction-fan-in
-
-- **Chosen:** A fan-in of 16: blocks of 16, 256, 4,096 seqs and so on. Uploads are cut at the block boundaries. (The 4 MiB cap is a separate choice, `segment-cap`.)
-- **Instead of:** A fan-in of 64. In the draft's comparison (64 with a 16 MiB cap), it needs about a quarter as many merge uploads (1,573 against 6,785 a year). But it leaves more objects (322 against 145 after a year), and catching up after a week takes about twice as many requests (104 against 54). 64 with a 4 MiB cap was not measured.
-- **Why:** The rules are the same for either number. Compaction exists to make catching up cheap, and 16 does that better. Both fit in the free tier.
-- **To change it later:** Change the number. Compactors with different fan-ins work side by side, because deleting depends on spans, not on levels. No format change or migration.
-- **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the fan-in only
 
 ## join-before-key
 
@@ -147,30 +132,28 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## conditional-write-failures
 
 - **Chosen:** After an ambiguous status or directory write, back off and reread before retrying. Process a changed version as after a 412. Keep the usual checks on whether a write is still allowed.
-- **Instead of:** Retry the original proposal with its original condition, if still permitted. This can save a read if the first attempt never reached the store. If it committed or another writer intervened, it can cost an extra failed PUT before the read. Refreshing the condition alone can undo a retirement, lower a head or lose a directory entry.
-- **Why:** Rereading uses the same handling for changed versions as a 412, and can confirm an addition or retirement without another PUT. An unchanged version avoids a needless search for missing operations. The relative frequency of the two outcomes hasn't been measured.
-- **To change it later:** Change when the engine reads again. Both policies keep the condition with the proposal it protects, and both passed the checks. They require no new stored state or agreement on a retry schedule. A missing own status is [checked before it is created again](object-storage.md#conditional-writes).
-- **Details:** [Checked races and limits](../storage-sync-verification.md#retrying-a-conditional-write), [conditional writes](object-storage.md#conditional-writes), [refused status writes](discovery-and-upload.md#when-a-status-write-is-refused).
+- **Instead of:** Retry the original proposal with its original condition, if still permitted. This can save a read if the first attempt never reached the store. If it committed or another writer intervened, it can cost an extra failed PUT before the read. Refreshing the condition alone can undo a retirement or lose a directory entry.
+- **Why:** Rereading uses the same handling for changed versions as a 412, and can confirm an addition or retirement without another PUT. The relative frequency of the two outcomes hasn't been measured.
+- **To change it later:** Change when the engine reads again. Both policies keep the condition with the proposal it protects, and both passed the checks. They require no new stored state or agreement on a retry schedule. A device whose status was refused sends its changes again at the next positions.
+- **Details:** [Checked races and limits](../storage-sync-verification.md#retrying-a-conditional-write), [conditional writes](object-storage.md#conditional-writes), [refused status writes](discovery-and-upload.md#upload).
 
 ## retire-force-needs-bucket
 
 - **Chosen:** `ge sync retire --force` skips uploading and still requires the status write. On a definite failure it refuses and names `ge sync pause` and retiring the device from another one. An unconfirmed result is reported as unknown. The status may already say retired.
 - **Instead of:**
   - A pending retirement, recorded locally. The engine writes it when it next reaches the bucket, and before any rejoin. That works offline, but adds a stored state and rules for carrying it out later.
-  - A local-only retirement. That needs no bucket, but other devices would go on seeing the id as live, perhaps for good, and it would hold back trimming and blob collection.
+  - A local-only retirement. That needs no bucket, but other devices would go on seeing the id as live, perhaps for good, and it would hold back a later blob collection.
 - **Why:** "Retired" always means that the status says so, on every device, and no new state is needed. `--force` still helps when the upload is blocked or too large but the bucket can be reached. To stop syncing offline, there is `ge sync pause`.
 - **To change it later:** Add the pending state, as a local schema change, and the rule that writes it before a rejoin. Statuses stay the same, so there is no format change or migration of stored data.
 - **Details:** [review question 12](../storage-sync-drafts/review-findings-questions.md#12-retire---force-when-the-bucket-cannot-be-reached), [response lost before or after commit](../storage-sync-verification.md#retrying-a-conditional-write)
 
 ## former-device-ids
 
-- **Chosen:** A database remembers only two kinds of the device ids it used to hold: those with changes that still wait to be announced, and those under which it had announced changes, for the cleanup of two histories. The device list shows an old id like any other silent device, and the user retires it by hand. (The drafts recommend the first alternative.)
-- **Instead of:**
-  - Mark the former ids as "formerly this device" in the device list, and offer to retire the old id when a new identity is taken. It helps when there is no other copy. But when there is one, the mark and the offer point at the original device's live id, on the copy. Only the user knows which case it is.
-  - Retire the old id automatically. That would retire the original device whenever a copy takes a new identity, and the original would have to rejoin under yet another id.
-- **Why:** It needs no rule for the device list, and it never points the user at a live device's id as though it were this device's old one. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery. It also holds back trimming, which version 1 doesn't have, and blob collection, which isn't built yet.
-- **To change it later:** Add the mark, for the ids that are remembered. Only the display changes.
-- **Details:** [review question 16](../storage-sync-drafts/review-findings-questions.md#16-ids-a-device-used-to-hold)
+- **Chosen:** A database doesn't remember the device ids that it used to have. The device list shows an old id like any other silent device, and the user retires it by hand.
+- **Instead of:** Marking an old id as "formerly this device", and offering to retire it. If a copy still uses the id, the offer would retire the copy. Only the user knows which case it is. Or retiring it automatically, which has the same fault.
+- **Why:** It needs no rule. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery.
+- **To change it later:** Add the mark. Only the display and one local key change.
+- **Details:** [Rejoining](retiring-pausing-and-rejoining.md#rejoining), [review question 16](../storage-sync-drafts/review-findings-questions.md#16-ids-a-device-used-to-hold)
 
 ## typing-system-labels
 
@@ -263,9 +246,9 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## version-order
 
-- **Chosen:** Contents are in order of their earliest version: by its operation's timestamp, then by its seq and index. This is also used for imported versions, which show the time of the import.
-- **Instead of:** Put imported versions first, or last: this treats unknown times alike, but needs the missing mark on their rows. Order by the content's hash if versions have the same time: this needs no seq, but the deletion needs a rule of its own.
-- **Why:** Every device has these fields for every version, snapshots included, so the order is total and the same everywhere.
+- **Chosen:** Contents are in order of their earliest version: by its change's timestamp, then by the change's id and the index. This is also used for imported versions, which show the time of the import.
+- **Instead of:** Put imported versions first, or last: this treats unknown times alike, but needs the missing mark on their rows. Order by the content's hash if versions have the same time: the deletion then needs a rule of its own.
+- **Why:** Every device has these fields for every version, so the order is total and the same everywhere.
 - **To change it later:** Change only the sort, and the content that `split` keeps when none is named. The order isn't stored. Nodes that were already split stay as they are.
 - **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
 
@@ -285,73 +268,52 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change only the app's screens. The actions write the same changes as `ge`.
 - **Details:** [Opus, section 5](../storage-sync-drafts/conflicts-opus.md#5-the-app) and [Fable, section 5](../storage-sync-drafts/conflicts-fable.md#5-the-app)
 
-## op-clock-columns
-
-- **Chosen:** `op.hlc_wall` and `op.hlc_counter` are nullable, like those of `deferred`. They hold the timestamp of a valid version-1 operation and are NULL for every other operation that `op` keeps: an invalid one, and one that the program can't fully decode, such as an operation of an unknown format version that backfill stored.
-- **Instead of:** (a) Keep them `NOT NULL` and store keys 3 and 4 whenever they can be read, or 0 otherwise. A sentinel looks like a real time to any later query, and an invalid operation's timestamp is the one value the rules say not to trust. (b) Drop the columns, since nothing in version 1 reads them. A later engine that merges a round's operations by timestamp, or a query over the full log by time, would then decode every operation again.
-- **Why:** One rule for both tables, and no value that looks like a timestamp where the rules say there is none.
-- **To change it later:** A local schema migration. No operation, object or other device is affected.
-- **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments)
-
 ## merge-configuration-crash
 
 - **Chosen:** The merge's local transaction records the target's remote in `sync_state.merge_remote`. The configuration entry, still paused, is changed afterwards, and `merge_remote` deleted. An engine doesn't start while `merge_remote` is set. If the program stops in between, `ge sync resume` writes `merge_remote` into the configuration, creating the entry for a source that was a local graph, deletes `merge_remote` once that is saved, and only then clears `paused`. The iOS app does the same before it starts its engine in the foreground or a background task.
 - **Instead of:** (a) Change the configuration first. A crash then leaves an entry that names the target's remote with a database that still has the source's graph id; the target's directory fails the graph-id check, and nothing in the database says that a merge was meant. (b) Let the engine detect the mismatch at start from the directory alone. It can tell that something is wrong, but not which remote is right.
 - **Why:** The database transaction already decides whether the merge happened, so making it carry the one piece of configuration that must follow it gives one commit point and one repair step in a command that recoveries already use.
-- **To change it later:** Only local state and the recovery commands change; no operation or object does.
+- **To change it later:** Only local state and the recovery commands change; no change or object does.
 - **Details:** [operation log, merging graphs, step 2](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
-
-## retired-repair-after-crash
-
-- **Chosen:** The transaction that records a device's own retirement sets `sync_state.retired_repair`. A pass clears it once every own operation that the device holds through its retired head is in a valid segment ending at or below that head, and the head is as high as the rule for raising it allows. While it is set, the engine retries with the upload backoff, also after a restart. Own operations through the head that neither the device nor the remote holds are reported. A rejoin waits until the flag is cleared.
-- **Instead of:** (a) Checking again at every start until a pass finds nothing missing. That needs no key, but a restarted engine can't tell whether a pass is still owed, and a service that runs for weeks retries only at its next start. (b) No retry. A crash or a lost network in the middle then leaves the operations unrepaired, against the owner's rule that a retired device uploads its missing operations before it stops.
-- **Why:** One flag, set in the transaction that makes the repair necessary and cleared only by a pass that finished. Clearing it by what the device holds, not by what the remote lacks, lets a device that no longer holds a lost operation finish.
-- **To change it later:** Only the engine and a local key change.
-- **Details:** [decision log, retirement](../storage-sync-decisions.md#devices-and-discovery-batch-5)
 
 ## node-times-table
 
 - **Chosen:** `node_time (n, created_wall, created_counter, modified_wall, modified_counter)`, keyed by node id, every time column nullable for an unknown time, and no index on the times. Searches by date add their indexes when they are designed.
 - **Instead of:** (a) Times as columns of a table per node. There is no such table: a node's existence is derived from tags, edges and data. (b) Times cached per tag, as the date-tree drafts did, which was decided against. (c) Indexes on the times now, which cost space and writes on every change before any query uses them.
-- **Why:** It is the smallest table that holds what snapshots carry (Snapshot format 1, record 4), and it keeps a row for nodes that no longer exist, as the text requires.
-- **To change it later:** A local schema migration, or a rebuild, which recomputes the times from the operations.
+- **Why:** It is the smallest table for them, and it keeps a row for nodes that no longer exist, as the text requires.
+- **To change it later:** A local schema migration, or a rebuild, which recomputes the times from the changes.
 - **Details:** [compaction, what a snapshot holds](../storage-sync-drafts/compaction-v2.md#snapshots)
-
-## active-cut
-
-- **Chosen:** At the start of an ordinary upload, remember the current `cut_seq` in memory. Keep that end fixed until the upload finishes or is interrupted. New cuts still commit as usual.
-- **Instead of:** Extend the current batch on every new cut. It may save a status write when edits stop, but a steady flow of edits can keep a sender busy sending segments without ever reaching that write. Extending a bounded number of times also works, at the cost of another policy setting or an extra rule for early announcements.
-- **Why:** One number gives a bound on work to the next announcement even as edits continue. It can cost one more status write and a second batch for an edit that arrived during the first. Recording only what the status actually announced is required under either policy.
-- **To change it later:** Change only the engine's scheduling. No reader needs to know how the batch ended. A restart already checks the remote for completed work.
-- **Details:** [Progress and the checks for a later cut](../storage-sync-verification.md#a-later-cut-during-an-upload), [upload](discovery-and-upload.md#upload).
-
-## uploaded-segment-etag
-
-- **Chosen:** The engine records the ETag of the segment that ends at `uploaded_seq` with its name, and the own-remote check skips fetching that segment only while the listing shows the same ETag.
-- **Instead of:** (a) Trust the name alone: a name holds one plaintext, but damage or a stray write under that name is not a plaintext, and the check would count the range as present while every reader rejects it. (b) Always fetch the segment at `uploaded_seq`: one `GET` per start, up to 4 MiB, to catch a rare case that the ETag already shows.
-- **Why:** The listing the check makes anyway carries ETags (see Object storage), so this costs one stored value and no request. The upload records the ETag that the segment's `PUT` returned.
-- **To change it later:** Local state and engine behavior only. An engine without a recorded ETag fetches the segment once.
-- **Details:** this specification, Copies and device identity: The own-remote check; raised by an Astra review.
 
 ## local-key-lookup
 
-- **Chosen:** Record the non-secret `sync_state.key_id` locally on `add`, `join` and `join --merge`. When reading any Keychain item `<graph id hex>.<key id hex>`, verify that `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)` equals `<key id hex>` (refusing with `invalid-key-item` if not). If `sync_state.key_id` is recorded and that item is absent, wait with `key needed` instead of switching keys. If `sync_state.key_id` is absent, discover the key id from offset 5 of `devices/v1/directory` (or in a restore, any surviving object) and open that object before recording `sync_state.key_id`; on an empty remote, use the sole valid `<graph id hex>.*` item if exactly one exists, or refuse with `ambiguous-graph-key`.
+- **Chosen:** Record the non-secret `sync_state.key_id` locally on `add`, `join` and `join --merge`. When reading any Keychain item `<graph id hex>.<key id hex>`, verify that `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)` equals `<key id hex>` (refusing with `invalid-key-item` if not). If `sync_state.key_id` is recorded and that item is absent, wait with `key needed` instead of switching keys. If `sync_state.key_id` is absent, discover the key id from offset 5 of `devices/v1/directory` (or, if it is missing, of any other object) and open that object before recording `sync_state.key_id`; on an empty remote, use the sole valid `<graph id hex>.*` item if exactly one exists, or refuse with `ambiguous-graph-key`.
 - **Instead of:** (a) Storing the Keychain item under `<graph id hex>` alone. That needs no `sync_state.key_id`, but two copies racing `ge sync add` would write different keys under the same iCloud Keychain account and create a Keychain conflict, and adding rotation later would need a Keychain migration. (b) Falling back to the remote's header whenever the recorded Keychain item is absent. That could silently switch a database to a different key than the one it was initialized with.
 - **Why:** Storing `key_id` in `sync_state` keeps raw keys out of SQLite, avoids extra remote fetches on startup, prevents silent key switching, and verifying `hkdf(K, G)` stops a corrupted Keychain item from causing an engine to treat valid objects as junk and overwrite them.
-- **To change it later:** Local `sync_state` and Keychain lookup logic only; no bucket format or operation changes.
+- **To change it later:** Local `sync_state` and Keychain lookup logic only; no bucket format changes.
 - **Details:** [Encryption: Finding the key](encryption.md#finding-the-key), [decision log, Encryption](../storage-sync-decisions.md#encryption).
 
 ## first-sync-pending
 
-- **Chosen:** Set `sync_state.first_sync_pending = 1` in the local transaction of `ge sync add`. Run the first-sync gate before ordinary work, including directory repair. After an ambiguous create and a read that finds no directory, list the prefix again before retrying with `If-None-Match: *`. Clear the flag only on confirmation of this attempt's create. A losing copy goes on with a [merge](rebuilding-and-recovery.md#merging-graphs).
-- **Instead of:** A flag in memory disappears on restart. The engine could enter ordinary directory repair without ever creating the directory. Creating the directory inside `ge sync add` before committing the local mode would require a network connection and still leave a crash window after the remote write.
-- **Why:** The local flag makes the engine run the check even after a crash. It cannot tell whether the engine created an existing directory. In particular, the original id can be listed because a copy uploaded shared history. A failed request can also leave the prefix empty, so absence alone doesn't justify reporting an existing graph.
-- **To change it later:** The flag and retry order affect only local startup. A random creation id could be added later as a trailing element of the directory.
-- **Details:** [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [model, proof and limits](../storage-sync-verification.md#who-created-the-directory), [decision log, Encryption](../storage-sync-decisions.md#encryption).
+- **Chosen:** `ge sync add` sets `sync_state.first_sync_pending` in its local transaction. The engine clears it only when it has created the directory with `If-None-Match: *`, or finds one that is its own create. Otherwise it stops with `graph-already-exists`. If `add` can't look into the bucket, it goes on, and this check stops the graph later.
+- **Instead of:** A flag in memory, which disappears on restart. Creating the directory inside `ge sync add`, which needs the network and still leaves a crash window. Or refusing `add` without a network: the check is needed for races in any case, and the merge accepts a graph that it has stopped.
+- **Why:** The owner decided that a graph which is already there is refused, and that an interrupted first sync is confirmed only by a directory that lists no other device. The flag makes the engine keep to both after a crash.
+- **Checked:** The race for the create, in [a model](../storage-sync-verification.md#who-created-the-directory). The model doesn't have the new id that `add` draws.
+- **To change it later:** Change local startup. The bucket's format doesn't change.
+- **Details:** [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [decision log, Encryption](../storage-sync-decisions.md#encryption)
+
+## new-id-when-added
+
+- **Chosen:** `ge sync add` on a local graph, and every merge, give the database a new device id.
+- **Instead of:** (a) Keeping the id. A local graph and its copy have the same one, so after a lost response a directory with only this id could be the copy's. The engine would then go on where the owner wants a refusal. (b) A random creation id in the directory, which adds a permanent field. (c) A new id only if the target knows the old one, which needs a look and a rule for two copies that merge at once.
+- **Why:** One rule covers every case, and two copies show as two devices. Changes keep their names, since the author's id is only a label in them. The cost is that edits made before the graph was synced carry the earlier id, so programs name their device by a short id.
+- **Checked:** One agent, by reading. A new id for a database that keeps its changes is what rejoining does too.
+- **To change it later:** Change the two local steps. Nothing in the format changes.
+- **Details:** [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [Merging graphs](rebuilding-and-recovery.md#merging-graphs)
+
 
 ## check-before-last-chunk
 
-- **Chosen:** While it seals a large segment, the engine computes its tag again, and abandons the upload if the operation's rows changed since the first read. For blobs and large segments, it sends the last chunk only after this check.
+- **Chosen:** While it seals a large segment, the engine computes its tag again, and abandons the upload if the change's rows changed since the first read. For blobs and large segments, it sends the last chunk only after this check.
 - **Instead of:** Checking after the upload and then deleting the object, which leaves a wrong object in the bucket if the program stops in between.
 - **Why:** A blob's file already had this check. An object without its last chunk is never complete, so nothing wrong can be read.
 - **To change it later:** Change the writer. Readers and stored objects stay the same.
@@ -381,14 +343,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change when the programs flush. Nothing stored changes.
 - **Details:** [Durability](local-database.md#durability), [`merge-configuration-crash`](#merge-configuration-crash)
 
-## schema-version-two
-
-- **Chosen:** The database schema of this specification has `user_version` 2. The prototype's databases keep 1.
-- **Instead of:** Using 1 for both and telling them apart by a table that only one has. Builds of the prototype programs from before 2026-12-23 check only the number. They would open a new database as their own, and could write operations in the old format into it.
-- **Why:** Both databases have the same file name and some of the same tables. Every build of the prototype already refuses a newer version.
-- **To change it later:** Raise the number and migrate the local database. Nothing in the bucket depends on it.
-- **Details:** [Schema](local-database.md#schema)
-
 ## gc-options
 
 - **Chosen:** In `ge`, the option that adds the nodes that a tag leads to is `--tagged`. Each group has its own heading.
@@ -413,70 +367,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the list. Nothing is stored for it.
 - **Details:** [Garbage collection](data-conflicts-in-use.md#garbage-collection)
 
-## rebuild-ready-mark
-
-- **Chosen:** `sync_state.rebuild_ready` says that a rebuild has gone back to its earlier point and is catching up.
-- **Instead of:** Starting every interrupted rebuild from the beginning. That needs no mark, but repeats a snapshot load, and a second load can find an older snapshot.
-- **Why:** The version vector is set only at the end of a load, so nothing else tells an unfinished load from one that is done.
-- **To change it later:** The mark is local and exists only during a rebuild.
-- **Details:** [Rebuilding](rebuilding-and-recovery.md#rebuilding), [restarting a snapshot load](../storage-sync-verification.md#restarting-a-snapshot-load)
-
-## replay-waiting-row
-
-- **Chosen:** A row of `op` that must wait stays there. The retry and its wake-up time read `op` as well as `deferred`.
-- **Instead of:** Moving it to `deferred`, which is one more write for the same row. Or keeping it in both tables, which then have to agree.
-- **Why:** Catching up reads both tables anyway and checks the clock, so one copy is enough.
-- **To change it later:** Move the rows. Only the local database is affected.
-- **Details:** [A replacement waiting for the clock](../storage-sync-verification.md#a-replacement-waiting-for-the-clock)
-
-## backfill-past-vector
-
-- **Chosen:** Backfill stores only operations that the version vector covers.
-- **Instead of:** Storing everything that a fetched segment holds. That can spare a download, but the log would then hold what its writer hasn't announced, and a restore could upload it.
-- **Why:** The history then never holds something that its writer hasn't announced. Discovery fetches the rest.
-- **To change it later:** Store more. Nothing in the bucket changes.
-- **Details:** [Backfill across a waiting row](../storage-sync-verification.md#backfill-across-a-waiting-row)
-
-## own-check-during-rebuild
-
-- **Chosen:** If an engine starts in the middle of a rebuild, the own-remote check runs before the rebuild goes on, and only looks for a copy. Announcing, uploading and repairing wait until the rebuild is finished.
-- **Instead of:** Checking after the rebuild. That is safe too, now that a rebuild keeps own rows until they are announced and applied, but a copy would download everything first.
-- **Why:** It fits the rule that a copy takes its new identity before it downloads anything.
-- **To change it later:** Change the order. Nothing is stored.
-- **Details:** [Checking the own remote during a rebuild](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild)
-
-## waiting-ids-key
-
-- **Chosen:** `sync_state.waiting_ids` lists the earlier ids of this device whose changes wait to be announced, each with the last seq of those changes.
-- **Instead of:** (a) A table of its own, for a list that is empty on almost every device and rarely has more than one entry. (b) A mark on each `op` row, which every write and query of the log would carry. (c) Deriving it from `op`, where rows of other ids are also ordinary history.
-- **Why:** One key, written in the transaction that takes the new identity, and deleted when the changes are announced.
-- **To change it later:** Only a local key changes. No object in the bucket shows it.
-- **Details:** [Changes that wait under an earlier id](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id)
-
-## own-status-unknown-version
-
-- **Chosen:** If the device's own status has another format version than 1, the own-remote check doesn't succeed. The engine reports that an upgrade is needed and uploads nothing until then.
-- **Instead of:** Taking a new identity, as for an own segment of an unknown version. The changes that wait under the old id then couldn't be announced, since that means writing the status.
-- **Why:** It is what the engine does for the statuses of other devices and for the directory. No writer that follows the specification writes such a status, since a new format gets a new directory. Edits stay on the device and are sent after the upgrade.
-- **To change it later:** Change what the engine does. Nothing is stored.
-- **Details:** [The own-remote check](copies-and-device-identity.md#the-own-remote-check)
-
-## own-listing-by-name
-
-- **Chosen:** Below `uploaded_seq`, a device looks for lost operations by the names in the listing, and fetches none of those segments.
-- **Instead of:** Fetching and opening them all, which downloads the device's whole history at every check. Or fetching only those whose ETag changed, which needs an ETag stored for each segment.
-- **Why:** The check is for lost objects. Damaged ones are noticed by any reader that needs them, such as a device that joins.
-- **To change it later:** Fetch more. No object changes.
-- **Details:** [The own-remote check](copies-and-device-identity.md#the-own-remote-check)
-
-## copy-if-both-differ
-
-- **Chosen:** If the bucket holds operations that differ from this database's both at or below `uploaded_seq` and above it, the database is a copy and takes a new identity. It adds the `copy diverged` notice as well.
-- **Instead of:** Keeping the id because of the announced difference. Two databases would then go on writing under one id.
-- **Why:** Another database has written under this id past what this one announced. `former_ids` keeps the announced seq, so the cleanup by hand still knows whose history the head means.
-- **To change it later:** Only what an engine does. No format changes.
-- **Details:** [Two histories in the bucket](copies-and-device-identity.md#two-histories-in-the-bucket)
-
 ## import-origin-data
 
 - **Chosen:** An import of a node-file graph refuses if the origin has data, before it writes anything, and asks the user to move the data to another node first.
@@ -493,94 +383,14 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change either program. Both write ordinary removals.
 - **Details:** [Plain labels](labels-and-system-nodes.md#plain-labels)
 
-## own-status-after-check
-
-- **Chosen:** An engine writes its own status only over a state of it that the own-remote check has passed, also if the status is missing or shows the same head. Then it writes once, and announces everything that the check confirmed.
-- **Instead of:** (a) Creating a missing status at once, which can announce changes that the bucket has lost. In a small case, a new reader then got 1 of 4 edits. (b) Announcing in two writes, between which a retirement can keep the lower head.
-- **Why:** One rule covers a missing status, an equal head and the head after a repair. For an equal or lower head it is the owner's D10.
-- **Checked:** A second agent compared it with three variants in the protocol engines. No run with a restore at the end failed under any of them. The small cases separate them.
-- **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [When the remote lacks own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations), [the checked cases](../storage-sync-verification.md#recreating-a-missing-status)
-
-## compare-waiting-changes
-
-- **Chosen:** While changes wait under an earlier id, the device compares them with the bucket before every application of changes of that id.
-- **Instead of:** Comparing only before the first discovery. The original can announce a different change later, and the device could then hide its own edit.
-- **Why:** Without it, a device's own edit can be lost for good. Rebuilding the tables after a renumbering ([rebuild-after-renumbering](#rebuild-after-renumbering)) repairs the cases found so far too, so this rule is a second safeguard. It needs no code of its own, since the comparison exists anyway.
-- **Checked:** Two agents. By itself it repaired 2 of 20,000 runs with clones in use. Together with the rebuild it changed none.
-- **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Changes that wait under an earlier id](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id)
-
-## compaction-at-two-histories
-
-- **Chosen:** A compactor that sees two different operations at one seq deletes nothing under that device id.
-- **Instead of:** Leaving only that block alone. A segment of the history to keep could then be deleted because one of the other history holds its operations too, and the cleanup would leave a gap.
-- **Why:** The cleanup by hand needs both histories whole. Without the rule, 26 of 1,616 conflicts ended with a missing edit, and 1 with it.
-- **To change it later:** Change the compactor. Nothing in the format changes.
-- **Details:** [Two histories in the bucket](copies-and-device-identity.md#two-histories-in-the-bucket)
-
 ## look-before-leaving
 
-- **Chosen:** Before a move or a merge leaves a bucket, the engine sends its own changes there, reads every status, and downloads every change and file that it lacks. It names what is missing, and the user can go on. A merge doesn't retire the device in the old bucket.
-- **Instead of:** (a) Nothing. Unsent and unread changes, and files that the device never downloaded, would be left behind without a word. (b) Refusing if something is missing, or only warning. (c) Retiring in the old bucket. The device would then write a live status under an id that it has read as retired. (d) Restoring the old bucket before a merge too, which writes to a bucket that the user is leaving. A missing status is named instead.
+- **Chosen:** Before a move or a merge leaves a bucket, the engine runs the repair there and downloads every file that it lacks. It names what is missing, and the user can go on. A merge doesn't retire the device in the old bucket.
+- **Instead of:** (a) Nothing. Unsent and unread changes, and files that the device never downloaded, would be left behind without a word. (b) Refusing if something is missing, or only warning. (c) Retiring in the old bucket, which the user can do from another device.
 - **Why:** The owner wants a warning for uploads to a new bucket, then "at your own risk", and ideally all files downloaded first (2026-12-23). That this covers merges, how the engine does it, and that missing changes are treated like missing files, is the agents' reading.
-- **Checked:** Two agents. Of 566 merges of a synced graph, 206 had unsent changes and 99 hadn't read announced ones. With the look, none did, and 53 attempts had to wait or ask. Files weren't modelled.
+- **Checked:** Two agents. Of 566 merges of a synced graph, 206 had unsent changes and 99 hadn't read announced ones. With the look, none did, and 53 attempts had to wait or ask. That was with numbered changes. Files weren't modelled.
 - **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
-
-## rebuild-after-renumbering
-
-- **Chosen:** If a renumbered change created a tag that is dead on this device, the device rebuilds its tables afterwards. A mark in `sync_state` keeps the need across a crash.
-- **Instead of:** (a) Moving the tombstone and leaving it there, after which this device differs from the others for good. (b) Letting the renumbered change remove its own new tag, and keeping some tombstones under the old one. It keeps the edit deleted, but fails if both a renumbered and an unchanged removal name it.
-- **Why:** The tables are a function of the operations, so a rebuild makes them agree with everyone's. It needs no new kind of write. The price is that a deleted edit can come back, visibly.
-- **Checked:** Two agents. In two small cases with the engines, the devices agree with the rebuild. In 20,000 random runs with clones in use, 34 left devices that differed without a notice, and none did with the rebuild. That includes renumberings in the middle of a rebuild. If a crash forgets the mark, 14 of 20,000 differ.
-- **To change it later:** Change the engine. The mark is a local key.
-- **Details:** [When the bucket holds a different change](copies-and-device-identity.md#when-the-bucket-holds-a-different-change), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
-
-## tag-generation
-
-- **Chosen:** A counter in `meta` rises with every renumbering and every rebuild that empties the tables. A write that uses tags read before such a change refuses, and keeps the edited text.
-- **Instead of:** (a) Writing the tags as read, which can bring a removed edit back. (b) Translating them, which needs a stored table of old and new tags. (c) Checking only the device id, which misses renumbering that comes later.
-- **Why:** One number covers every case. After a rebuild from the bucket a tag can name another change, so rebuilds count too. A user is sometimes refused although nothing changed.
-- **Checked:** Two agents. With restored disks, 15 of 16,000 runs failed without it and 1 with it, which wasn't traced.
-- **To change it later:** Change the programs that write. A missing key counts as 0.
-- **Details:** [Connections and transactions](local-database.md#connections-and-transactions), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
-
-## one-head-rule
-
-- **Chosen:** A union and a switch put a head where a restore would, counting what the log and the bucket hold together. Readers never open a segment that crosses the head. They report a gap, and a restore raises the head.
-- **Instead of:** (a) Counting only what the source holds, which can leave the head inside a segment. (b) Letting readers open such a segment and apply part of it. An interrupted, conflicting upload that nobody announced would then stop them. (c) Uploading the operations again as a segment that ends at the head, which a late compactor can delete.
-- **Why:** One rule for every writer of heads, and none for readers. That a restore counts everything in the bucket is the owner's decision. That a union does is the agents'.
-- **Checked:** Two agents. In 24,000 merges none failed. The older rule for unions left a head stuck inside a segment 4 times in 12,000 runs, this one never. The report of the gap isn't modelled.
-- **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Statuses that restores and unions write](devices-and-the-directory.md#statuses-that-restores-and-unions-write), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
-
-## restored-status-content
-
-- **Chosen:** A status created for another id takes its name, vector and retirement from the `device` row, and leaves the name and the vector empty without one. A union retires with the row's retirement, or as of now by the merging device, and names itself in the program text.
-- **Instead of:** (a) Refusing to write a status without a row, which hides that id's operations. (b) Making up a vector from the operations, which could claim that the device has applied something that it hasn't.
-- **Why:** An empty vector errs on the safe side: it only holds back trimming. An empty name shows as the short id.
-- **Checked:** Two agents compared it with the text. The models have no names or vectors.
-- **To change it later:** Change the engine. Later writes replace the fields.
-- **Details:** [Statuses that restores and unions write](devices-and-the-directory.md#statuses-that-restores-and-unions-write)
-
-## waiting-changes-as-log
-
-- **Chosen:** Restores, merges and switches to synced treat rows in `deferred` like rows in `op`. A restore says how many of them the program can't read, and a merge names a gap.
-- **Instead of:** (a) Leaving them out and naming them. The user would have to upgrade and do it again, and until then the bucket lacks them. (b) Refusing a merge while changes wait. If nobody holds the missing change, that graph could never be merged.
-- **Why:** They can be the only copy. If one differs from the bucket, the restore or merge refuses as for any difference. A gap harms nobody, since the head stops before it, and a later restore or merge that has the missing change raises the head.
-- **Checked:** Two agents. In moves with changes that wait, 2,639 of 12,000 runs failed without it and none with it. In merges, 139 of 6,000 did, and none. The models cover neither files nor switches as such.
-- **To change it later:** Change the engine and `ge`. Nothing in the format changes, but edits left out of a merge don't come back by themselves.
-- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [moves](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering), [merges](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
-
-## restore-beside-writes
-
-- **Chosen:** Clients can write while a restore uploads. The restore uploads its own id's operations only through `uploaded_seq`, and ordinary upload sends the rest.
-- **Instead of:** (a) Holding back writes until the upload ends, which can take long. (b) Leaving the own id to the own-remote check alone. It repairs the same losses, as long as the database still holds the changes, but the restore could end before that with a gap.
-- **Why:** Restores read the log and change no tables, so writes don't disturb them.
-- **Checked:** Two agents. Devices write during restores in all runs that lose objects. Without the rule for the own id, 1,766 of 12,000 restores from a log export, which version 1 no longer has, left a gap, on a phone that kept no history. With it, none did. One agent ran that part.
-- **To change it later:** Change the engine. Nothing is stored.
-- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+- **Details:** [Moving a graph](rebuilding-and-recovery.md#moving-a-graph), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
 
 ## one-pause-flag
 
@@ -591,123 +401,23 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Add a second flag to the configuration.
 - **Details:** [Running a recovery](rebuilding-and-recovery.md#running-a-recovery)
 
-## old-remote-bookkeeping
-
-- **Chosen:** No ETag of a status is stored. The engine sends only those it received since it started. A move keeps the `device` rows. A merge deletes those of other ids when its upload has ended, and discovery fills them again.
-- **Instead of:** (a) Storing the ETags and clearing them with every change of the remote, a rule that is easy to forget. (b) Clearing the rows at once, although a restore or union needs their names and retirements. (c) Keeping them after a merge. Devices of the old graph that never wrote anything would then get into the target's directory, and a later restore would write them live statuses.
-- **Why:** An ETag from another bucket can then never be sent. The price is one whole read of each status per start. After a merge, a rebuild from the log has to wait for the next discovery.
-- **Checked:** Two agents. Keeping and clearing the rows both pass the runs of merges and moves. Deleting them at the end of a merge passed 12,000 merges, and a small case shows the harm under (c). One agent ran that part. The ETags were only reasoned through.
-- **To change it later:** Change the engine. Both are local.
-- **Details:** [Discovery](discovery-and-upload.md#discovery), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
-
-## move-one-device-first
-
-- **Chosen:** When a graph moves, the owner changes the other devices after the first restore has finished. Nothing enforces it.
-- **Instead of:** (a) Saying that they can be changed at any time, which costs an early device a new id and a notice. (b) Enforcing it, which needs a mark in the bucket.
-- **Why:** It is only an instruction, and no edit is lost if it isn't followed.
-- **Checked:** Two agents. In 192,000 runs in which the others didn't wait, none failed.
-- **To change it later:** Change the instruction.
-- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#moving-a-graph-to-another-bucket)
-
-## merge-under-a-new-id
-
-- **Chosen:** Details of the owner's answer that `ge sync add` refuses a graph that the bucket holds already, and that merging then works. A source whose id the target knows takes its new id in the merge's local step, and its old changes become shared history, not waiting changes. If `add` can't look into the bucket, it goes on, and the first-sync check stops the graph later.
-- **Instead of:** (a) Taking the new id before the checks. A refused merge would then have changed the source. (b) Recording the old changes that weren't sent as waiting. The union uploads them anyway, so two mechanisms would do one job. (c) Refusing `add` without a network. The first-sync check is needed for races in any case, and the merge accepts a graph that it has stopped.
-- **Why:** A copy of a local graph already has its old changes as shared history, so the merge needs nothing new.
-- **Checked:** One agent ran 3,000 merges of a graph and its copy, one after the other, with a new id and the old changes as shared history. None failed. Blobs, keys, the first-sync check, merges at the same time and these details weren't run, and no second agent has checked them.
-- **To change it later:** Change the command and the engine. Nothing in the format changes.
-- **Details:** [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [Keys when a graph is first synced](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged)
-
-## retired-source-refused
-
-- **Chosen:** A merge refuses a source whose own id is retired, and names the ways out.
-- **Instead of:** (a) Keeping the id, which breaks the rule that a device never writes a live status after it has read its retirement. (b) Taking a new id as part of the merge.
-- **Why:** Refusing is the simplest, and can be relaxed later. The user retired the device on purpose, and asks for its return with `ge sync rejoin`.
-- **Checked:** Two agents. All three pass the runs that merge graphs. The way out without the old remote or its key is a copy of the directory ([directory-copies](#directory-copies)), which wasn't run.
-- **To change it later:** Let the merge take a new id. Nothing in the format changes.
-- **Details:** [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
-
-## restore-before-move
-
-- **Chosen:** Before a move, the first device restores the old bucket and then reads it once more. If it can't, it says so, and the user can go on.
-- **Instead of:** Only reading it. If the old bucket has lost a device's status, that device's changes don't show, and the first device looks up to date.
-- **Why:** A restore counts every segment there, also without a status.
-- **Checked:** Two agents. With such losses, 149 of 24,000 moves failed without the restore and none with it, nor any of 24,000 with every fault.
-- **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
-
-## history-upload-order
-
-- **Chosen:** A union or a switch uploads other ids' history and writes their statuses first, and its own operations last. Until every status is confirmed, the engine downloads nothing.
-- **Instead of:** (a) Its own operations first, through the last one at the local step, which has to be saved. (b) Downloading meanwhile, which needs a saved list of the rows to upload. (c) Downloading once the other ids are done. A bad own change then holds back nothing, but a device retired at that point could rejoin before its merge is finished.
-- **Why:** The rows in `op` then say what is left to do. The device sees nothing new from the target during a long upload, or while a change of its own can't be uploaded. Its own status also comes later, which leaves more time for [another merge to create it as retired](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation).
-- **Checked:** Two agents. 24,000 merges passed. In 12,000 more, some own changes could never go up, and the target still got all the history of others. One agent ran that part. No run covers a switch.
-- **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history), [the rows a restart may upload](../storage-sync-verification.md#which-rows-a-restart-may-upload), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
-
-## switch-as-history-upload
-
-- **Chosen:** The transaction that switches a graph to synced records the upload as `history_upload = 'switch'`. Rejoining is refused until it ends, as in a merge.
-- **Instead of:** (a) Recording it once the directory gate has passed, which leaves a moment in which a crash forgets it. (b) Uploading whatever other ids' history the bucket lacks, which would also repair unrelated losses unasked.
-- **Why:** The same value and the same rules as for a restore and a union.
-- **Checked:** A model of the restarts and a SQLite check. That a merge replaces the value, and that rejoining is refused, were only reasoned through. If the gate stops at `graph-already-exists`, the job stays recorded.
-- **To change it later:** Change the engine. The value is local.
-- **Details:** [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history), [the checked restarts](../storage-sync-verification.md#resuming-a-history-upload)
-
-## unreadable-blob-holds-history
-
-- **Chosen:** In an upload of history, a file that can't be read holds back its segment, whoever wrote the change. Other ids go on.
-- **Instead of:** Uploading the segment without the file. Other devices would then see a version whose content still exists only here.
-- **Why:** One rule for own and other changes, with one notice. For the device's own data it is the owner's decision.
-- **Checked:** Two agents read the text. Not modelled.
-- **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Uploading](blobs.md#uploading)
-
-## keep-the-announced-history
-
-- **Chosen:** In the cleanup by hand, the user keeps the history of the database that announced the head, also if it has left the id. Each database shows through which seq it has announced changes, and keeps that number in `sync_state.former_ids` when it leaves an id.
-- **Instead of:** (a) Keeping the history of the database that still uses the id. Every database can have left it. In 559 of 2,667 conflicts the one that announced the head had. (b) Keeping the number in a notice, which the user can dismiss, and of which only the latest 50 stay. (c) A column of `device`, whose rows of other ids a merge deletes.
-- **Why:** The databases that didn't announce have sent their changes again under new ids, so nothing is lost with their segments.
-- **Checked:** One agent ran the conflicts, and a second read the rule and chose the place for the number, which nobody else has checked. An earlier choice, of any history that reaches the head, lost an edit in 2 of 2,667 conflicts, and this one in none. In 334, no such database was left. That the user can read the number is only reasoned.
-- **To change it later:** Change the instructions and the local key. Nothing in the format changes.
-- **Details:** [Two histories in the bucket](copies-and-device-identity.md#two-histories-in-the-bucket)
-
 ## evict-checks-bucket
 
-- **Chosen:** Version 1 evicts nothing. A later version must spare blobs of changes that aren't announced, and ask the bucket about every other blob before it drops it.
+- **Chosen:** Version 1 evicts nothing. A later version must spare blobs of changes that aren't sent, and ask the bucket about every other blob before it drops it.
 - **Instead of:** (a) Calling eviction safe at any time. The bucket may have lost the blob. (b) Leaving the condition to the later design, which would have to find the danger again.
 - **Why:** The condition only makes a later version stricter, and nothing has to be built now.
 - **Checked:** Two agents read the text and the recorded runs. Without asking, 2,098 of 24,000 ended with a blob that nobody held, and with it none. The runs weren't repeated. That an existing object is intact isn't checked.
 - **To change it later:** Change the text. The design of eviction goes to the owner, since it can lose files.
 - **Details:** [Collection and eviction](blobs.md#collection-and-eviction), [blobs with whole engines](../storage-sync-verification.md#blobs-with-whole-engines)
 
-## own-check-while-running
-
-- **Chosen:** A running engine repeats the own-remote check once a day, together with the format check, between two rounds. Whenever the check finds a loss, it lists again before it acts.
-- **Instead of:** (a) Leaving it to a restart, which needs no rule, but a service runs for weeks, and the user would have to restart it. (b) Checking at every discovery, which costs a listing each time. (c) A message from the device that sees the gap, which needs something new between devices. (d) Acting on one listing. A false loss would repeat uploads and add a wrong notice.
-- **Why:** The device that holds the lost changes then repairs them by itself within a day, with a check that it has anyway. It costs one request per 1,000 segment names.
-- **Checked:** Two agents. In 6,000 runs with losses, some device showed something wrong before a restore in 496 if engines restarted, in 788 if they went on, and in 513 if they went on and checked again. Repeated checks broke none of 12,000 runs with other faults. The second agent ran a quarter of each again, with the same picture. It also listed a prefix twice beside compactors, page by page, in 480,000 runs. One listing saw a false loss in 13, all with segments that overlap across the blocks of compaction, and two listings in none. These scripts aren't in the repository.
-- **To change it later:** Change the engine. Nothing is stored.
-- **Details:** [The own-remote check](copies-and-device-identity.md#the-own-remote-check), [before anyone restores](../storage-sync-verification.md#before-anyone-restores)
-
 ## idempotence-requirement
 
 - **Chosen:** Actions needn't be idempotent. Only independence of their order is required.
 - **Instead of:** Requiring it, which would hold only while every tombstone is kept. It would forbid pruning them, or need an exception.
-- **Why:** Version 1 never applies an operation twice. The vector advances in the same transaction, and a rebuild empties the tables first.
+- **Why:** Version 1 never applies a change twice. Its state changes in the same transaction, and a rebuild empties the tables first.
 - **Checked:** The merge model was run again. Applying 20 operations a second time changed none of 300 histories with tombstones kept, and all 300 after covered ones were pruned. That no path applies an operation twice was only reasoned from the text.
 - **To change it later:** Change the text. Nothing stored changes.
 - **Details:** [State is a function of the operations](merge-semantics.md#state-is-a-function-of-the-operations), [decision log, 6.5](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
-
-## new-identity-notice
-
-- **Chosen:** A copy that takes a new identity adds no notice. The sync status shows the earlier ids under which it had announced changes.
-- **Instead of:** (a) A `copy diverged` notice, which means two different edits under one number and needs a cleanup. (b) A notice of its own kind, which asks for nothing and which the user can only dismiss.
-- **Why:** Nothing is lost and nothing has to be done. A new identity because of a loss has its own notice.
-- **Gives up:** The user sees a second row with the same name in the device list, and finds the reason only in the sync status.
-- **Checked:** One agent, only the text. Another had proposed a notice, to keep the number that the cleanup needs. `ge` takes a new id without a word now.
-- **To change it later:** Add a kind of notice, which is local.
-- **Details:** [Sync state](local-database.md#sync-state), [`keep-the-announced-history`](#keep-the-announced-history)
 
 ## clock-counter-carry
 
@@ -717,15 +427,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** A recorded Lean proof of the bound for one step, and a recorded test in the prototype. Neither was run again. That a clock can't gain more was only reasoned.
 - **To change it later:** Change the engine. Stored timestamps stay valid.
 - **Details:** [Drift](identifiers-and-clocks.md#drift), [the proof](../storage-sync-verification.md#clock-order-and-drift)
-
-## invalid-count-after-replay
-
-- **Chosen:** The step that empties the tables sets the count of invalid changes to 0. Applying them again counts them, and adds their notices as usual.
-- **Instead of:** (a) Keeping the count and not counting again, as the code does for a rebuild from the log. With the bucket as the source, a device can't always tell which changes it had counted. (b) Counting without a notice, which needs a rule for rebuilds alone.
-- **Why:** One rule for every source. After a rebuild from the log or the remote the count is right. After a start from a snapshot it covers only the changes above it, as on a new device. A notice that the user had dismissed can come back.
-- **Checked:** Two agents read the Swift code, which has to change: `goBack` leaves the count alone, and `replay` doesn't count. Not run.
-- **To change it later:** Change the engine. Both values are local.
-- **Details:** [Rebuilding](rebuilding-and-recovery.md#rebuilding)
 
 ## label-text-wait-spelling
 
@@ -801,60 +502,23 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the text.
 - **Details:** [Gates](implementation-plan.md#gates)
 
-## damaged-snapshot-part
-
-- **Chosen:** A reader also deletes a snapshot that opens but whose encoding, rows or total fail a check. One of an unknown version or another graph id, or above a head, is skipped and stays.
-- **Instead of:** (a) Remembering locally that it is bad, so that every device downloads it once, and the list needs a rule for when it ends. (b) Leaving it, so that new devices start slowly until newer ones are built.
-- **Why:** A snapshot is only a cache, so deleting one loses nothing. It is the rule for one that doesn't open.
-- **Gives up:** A reader with a bug can delete good snapshots. Only a device that loads one does this, so it doesn't repeat by itself. Until a builder finds the next one due, new devices start from an older one or from the whole log.
-- **Checked:** Two agents, only the text. An object that opens holds the bytes its builder wrote, so downloading it again can't help. Not modelled.
-- **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Checking a snapshot](compaction-and-snapshots.md#checking-a-snapshot)
-
 ## segment-cap
 
-- **Chosen:** A merged segment is at most 4 MiB, like an uploaded one.
-- **Instead of:** 16 MiB for merged segments. After ten years, a device that reads the whole history would need about 200 requests fewer, or 17 seconds. But it adds a second limit, and such segments would have to be streamed.
-- **Why:** The owner decided that writers keep a segment of several operations within 4 MiB. One limit for all writers is the simplest.
-- **Checked:** Only arithmetic from the draft's workload. That the owner's rule for writers (9.2) covers merged segments is an agent's reading.
+- **Chosen:** A segment with more than one change is at most 4 MiB, framing included. That also holds for segments that a later program merges.
+- **Instead of:** 16 MiB for merged segments, which saves some requests, but adds a second limit, and such segments would have to be streamed.
+- **Why:** The owner decided that writers keep a segment of several changes within 4 MiB. One limit for all writers is the simplest.
+- **Checked:** Only arithmetic. That the owner's rule covers merged segments is an agent's reading. A merged segment that lists tens of thousands of others needs about 40 bytes for each, so the first of them for a year may need several blocks.
 - **To change it later:** Change the engine. Readers accept segments of up to 4 GiB.
 - **Details:** [Segments](object-storage.md#segments), [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3)
 
-## divergence-over-lost-range
-
-- **Chosen:** Where the bucket has lost a range, restores, merges and a device's repair upload what they hold, without a check for another history. A device whose announcement is confirmed only in part uploads the rest again.
-- **Instead of:** (a) A digest of the history in every status, which the owner rejected for readers. (b) Asking the user, who can't judge it. (c) Refusing, after which no lost range could be repaired. (d) A new id for a device whose announcement is confirmed in part. It shows one more device for the same result in nearly every run.
-- **Why:** It follows from the owner's assumption that no `(device, seq)` names two operations (2026-12-22). It takes a reused seq and the loss of exactly its first use.
-- **Checked:** Two agents. Restored disks alone and losses alone failed in 0 of 1,200 runs each. Together, 13 of 4,000 failed, and 12 with a new id. In the one that differs, only uploading again loses an announced edit.
-- **To change it later:** A digest can be added as a trailing element of the status, and protects only programs that know it. Devices that already differ need `ge sync rebuild --from-remote`.
-- **Details:** [Copies and device identity](copies-and-device-identity.md#copies-and-device-identity), [The own-remote check](copies-and-device-identity.md#the-own-remote-check), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
-
-## compaction-passes
-
-- **Chosen:** A pass builds a block only from segments that it has opened and that agree, below the head. Any engine may merge any device's segments. Snapshots are built from a log in a scratch database.
-- **Instead of:** (a) Building blocks from the local log. It saves no downloads, since an input must be opened before it is deleted. (b) Merging only a device's own segments. Those of devices that are gone would never be merged. (c) Copying the synced tables into a snapshot, which spreads any damage in them to new devices.
-- **Why:** None of this deletes anything. What may be deleted is the open question [compaction-design-base](open-questions.md#compaction-design-base).
-- **Checked:** Two agents read the rules. In 1,500 random runs of each variant, blocks with another history's operations appeared only when one of the building rules was left out.
-- **To change it later:** Change the compactor or the builder. Readers accept any segments and snapshots that pass their checks.
-- **Details:** [Merging segments](compaction-and-snapshots.md#merging-segments), [Building a snapshot](compaction-and-snapshots.md#building-a-snapshot), [the runs](../storage-sync-verification.md#compaction-with-delayed-writes)
-
-## plain-paged-listings
-
-- **Chosen:** A reader goes on from the last name of a page. If a merge between two pages hides one side of a conflict, it doesn't notice.
-- **Instead of:** Listing again from the last group of names with the same end. It needs guarantees that no provider was checked for, a stricter rule for deleting, and a rule for a page that holds only one end.
-- **Why:** The owner accepted that a reader may see only the wrong one of two operations (2026-12-22). Changes without a conflict that a page misses look like a gap, and the next discovery finds them.
-- **Checked:** Two agents, by reading. The [models](../storage-sync-verification.md#a-conflict-split-across-pages) show the missed conflict.
-- **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Discovery](discovery-and-upload.md#discovery), [the rejected scan](../storage-sync-verification.md#scanning-complete-end-groups)
-
 ## rollout
 
-- **Chosen:** The first version that syncs real data can read a compacted bucket. Building snapshots comes next, then merging and deleting.
-- **Instead of:** (a) Everything at once. The first release comes later, and deleting starts with the least experience. (b) Merging before snapshots. It speeds up catching up, but not a new device's replay of the whole log.
-- **Why:** A program that can't read a compacted bucket fails once any later one compacts it. Only deleting removes anything, so it comes last.
+- **Chosen:** The first version that syncs real data can read a bucket in which a later program has merged segments: it understands the list of held segments, and lists again when a listed segment is gone.
+- **Instead of:** Leaving that to the version that merges. Every device would then need an upgrade before the first merge.
+- **Why:** A program that can't read such a bucket would fetch everything twice, or fail when segments are deleted. Reading costs one array and one rule.
 - **Checked:** Two agents, by reading.
-- **To change it later:** Change the order of work. Only reading has to be in the first version.
-- **Details:** [What is built, and in what order](implementation-plan.md), [compaction question 11](../storage-sync-drafts/compaction-v2.md#11-rollout-old-question-13)
+- **To change it later:** The list is part of the segment's frame, so leaving it out later isn't possible. The order of work can change.
+- **Details:** [What the format keeps open](compaction-and-snapshots.md#what-the-format-keeps-open)
 
 ## blob-collection-fence
 
@@ -873,15 +537,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** Two agents compared 703,038 pairs of characters with Python's Unicode 17 tables. The app's transform had none wrong and `ge` 20, all in scripts that it doesn't know yet. That Unicode never changes the normalization of assigned characters is from memory. iOS wasn't tested.
 - **To change it later:** Change both programs. A label stored differently keeps its bytes until someone types it again.
 - **Details:** [Label texts on a device](labels-and-system-nodes.md#label-texts-on-a-device), [the shared vectors](../storage-sync-vectors/README.md#label-text-vectors)
-
-## hold-differing-waiting-changes
-
-- **Chosen:** Before waiting changes of another device apply, they are compared with the bucket. If it holds a different one at the same seq, nothing more of that device applies until the user rebuilds from the remote.
-- **Instead of:** (a) Applying them without a comparison. After the [cleanup of two histories](copies-and-device-identity.md#two-histories-in-the-bucket), a device could apply the history that was deleted. (b) Replacing them with the bucket's. If the bucket had lost them, that drops the only copy, and it can mix the two histories. (c) Comparing once per run of the engine, which misses an exchange in the bucket after that.
-- **Why:** Holding loses nothing, and the command that solves it exists already. The price is that a device can wait although the bucket's history is whole, and that changes of a gone device whose status is lost wait for a restore.
-- **Checked:** Two agents. A small model tried every order of up to seven events with one reader. Only one case stays silent: a change applies while the bucket holds nothing at its seq, and a different one arrives later. No comparison can prevent that. Whole engines didn't reach the case.
-- **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Writing and applying changes](writing-and-applying-changes.md)
 
 ## left-out-nodes-in-use
 
@@ -946,6 +601,72 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the programs. Nothing stored changes.
 - **Details:** [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy)
 
+## schema-version-three
+
+- **Chosen:** The tables for changes named by hashes are schema version 3. Programs for it refuse the versions 1 (the prototype's) and 2 (numbered changes). Nothing migrates them.
+- **Instead of:** A migration from version 2, which would have to compute an id for each change and rewrite every removal. Or using number 2 again, with which an older program would open a database that it misreads.
+- **Why:** The format isn't frozen, and the owner makes no SQLite graphs before the switch, as the implementation session reports.
+- **To change it later:** Write a migration, as long as nobody has deleted the old databases.
+- **Details:** [Schema](local-database.md#schema), [The prototype is disposable](../storage-sync-decisions.md#foundations-of-the-format)
+
+## copies-keep-their-id
+
+- **Chosen:** Nothing notices that a database is a copy. A copy and its original share a device id and a log in the bucket until the user runs `ge sync rejoin` in one of them.
+- **Instead of:** A marker that tells a copy by the machine it is on, with a new id for each copy. The device list would then show copies apart by itself. It misses clones and restored disks, and needs the marker, the check and a place for the old ids.
+- **Why:** Edits are safe either way, so the marker would only serve the display. The cost is that two copies show as one device, and that retiring it retires both.
+- **Checked:** Copies that nothing notices, in the models of two agents, without a failure.
+- **To change it later:** Add the marker. Ids of devices are only labels, so nothing stored changes.
+- **Details:** [Copies and device identity](copies-and-device-identity.md)
+
+## dismissing-loss-notices
+
+- **Chosen:** The user can dismiss the notice about missing changes. It comes back only when another change is missing. `ge sync status` goes on showing the number.
+- **Instead of:** A notice that stays until everything is back. If no device or backup holds a change any more, it would stay for ever. Or a command that declares a change lost, which the owner doesn't want.
+- **Why:** The user can't do more than run the repair everywhere. After that, the number in the status is enough.
+- **Checked:** One agent, by reading.
+- **To change it later:** Change the programs. Nothing in the format changes.
+- **Details:** [What the bucket lacks](discovery-and-upload.md#what-the-bucket-lacks), [decision log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy)
+
+## parallel-fetches
+
+- **Chosen:** The engine fetches several segments at once when it reads much, 16 to start with.
+- **Instead of:** One at a time, which would take more than an hour and a half for the simulated year. Or 64, which would take 2 minutes instead of 7, but may be too many for a phone or the provider.
+- **Why:** Changes apply in any order, so nothing has to wait for an earlier segment.
+- **Checked:** Only computed, at an assumed 85 ms for each request.
+- **To change it later:** Change the number after measuring.
+- **Details:** [New devices](rebuilding-and-recovery.md#new-devices), [the requests](../storage-sync-verification.md#changes-named-by-their-hashes)
+
+## joining-is-read-only
+
+- **Chosen:** A graph that is still joining can be read, but not edited, until its first complete listing is read.
+- **What the user sees:** The graph fills up while "Reading the history: 12,400 of 72,926 segments. The graph is incomplete until this is done." is shown. An edit is refused with a message that says why.
+- **For how long:** 7 minutes with 16 requests at once and 17 with 6, for the simulated year of edits on four devices, and three times as long after three years. The transfer isn't in that, and nothing was measured on a phone. With merged segments it would be seconds (see [merging-in-version-1](open-questions.md#merging-in-version-1)).
+- **Why:** Edits made meanwhile would be safe, since changes apply in any order. But the user would edit without seeing what is there. A new text for a node whose data hasn't arrived makes a conflict, and a new label makes a twin. Each has to be cleaned up by hand, and the wait comes once for each device.
+- **What the owner had decided:** That a new device loads a snapshot first, so that it is usable quickly (2026-11-04). The [decision log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) has no answer about editing while a device joins. Without snapshots, which is [open](open-questions.md#snapshots-in-version-1), this choice makes the owner wait minutes before the first edit.
+- **Instead of:** Allowing edits at once, with a warning that the graph is incomplete.
+- **Checked:** One agent, by reading.
+- **To change it later:** Allow writes. Nothing stored changes.
+- **Details:** [New devices](rebuilding-and-recovery.md#new-devices)
+
+
+## merge-writes-no-statuses
+
+- **Chosen:** A merge writes no status and no directory entry for the source's other device ids. The target's devices label their old versions with short ids.
+- **Instead of:** A retired status for each of them, which carries the name. That needs rules for statuses that another device writes, and for ids that both graphs know.
+- **Why:** Nothing needs these statuses to find or apply the changes. The names only show on versions of data in conflict.
+- **Checked:** One agent, by reading.
+- **To change it later:** Let the merging device write retired statuses for ids that have none. The format allows that.
+- **Details:** [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [Device names](devices-and-the-directory.md#device-names)
+
+## device-list-behind
+
+- **Chosen:** The device list says only "up to date" or "behind" for another device, worked out from the last ids in its status.
+- **Instead of:** The number of changes that it is behind. Last ids can't give that exactly, since a device can hold a change and lack an earlier one. Or only the time of the last sync.
+- **Why:** It answers whether the other device has everything, and needs nothing in the format.
+- **Checked:** One agent, by reading.
+- **To change it later:** Change the display.
+- **Details:** [`ge sync`](commands-and-configuration.md#ge-sync)
+
 ## Choices that no longer apply
 
 The verification tracker still links to these.
@@ -953,3 +674,43 @@ The verification tracker still links to these.
 ### export-into-new-directory
 
 Moot, since version 1 has no log exports. A [copy of the directory](#directory-copies) takes their place.
+
+### active-cut
+
+Uploads take whatever isn't sent.
+
+### backfill-past-vector
+
+There is no backfill.
+
+### divergence-over-lost-range
+
+The repair compares nothing.
+
+### old-remote-bookkeeping
+
+Nothing about an old bucket has to be kept or cleared.
+
+### own-check-during-rebuild
+
+There is no own-remote check.
+
+### own-check-while-running
+
+The complete listing does this for every change.
+
+### plain-paged-listings
+
+The complete listing finds what a page misses.
+
+### rebuild-after-renumbering
+
+Nothing is renumbered.
+
+### replay-waiting-row
+
+No change is replaced.
+
+### waiting-changes-as-log
+
+A waiting change is in the log like any other.

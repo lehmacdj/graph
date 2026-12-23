@@ -12,65 +12,50 @@ No question is left in this group.
 
 No format change, but devices could disagree, or data could be lost. Some of these need only a yes before such operations enter real history.
 
-**Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions. Agents settle the entries that concern only internal correctness (see [Choices made by agents](choices-made-by-agents.md)), and the rest goes to the owner.
+**Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Agents settle the entries that concern only internal correctness (see [Choices made by agents](choices-made-by-agents.md)), and the rest goes to the owner.
 
-1. **Two edits with one number.** [claim-before-upload](#claim-before-upload).
-2. **Merged segments and snapshots.** [compaction-design-base](#compaction-design-base), then [snapshots-in-version-1](#snapshots-in-version-1), whose recommendation assumes a yes to the first.
+1. **How a new device gets the graph.** [merging-in-version-1](#merging-in-version-1), then [snapshots-in-version-1](#snapshots-in-version-1), whose recommendation assumes that the wait in the first one is acceptable.
 
-### claim-before-upload
+### merging-in-version-1
 
-- **New:** From the owner's question of 2026-12-23: "how exactly do two different edits with the same id end up in the bucket? why can't ETAGs prevent it?"
-- **Question:** Does a device claim the numbers of its edits in its status before it uploads them?
-- **The text assumes:** No. It uploads a segment first and then writes its status. [Two databases with one id](copies-and-device-identity.md#two-histories-in-the-bucket) can so leave two different edits under one seq.
-- **How it would work:** The status gets a list of (seq, hash of the operation) above the head, written under the usual condition before the upload. Nobody uploads an operation above the head unless the list holds exactly that one, and nobody replaces a claim. A device that finds a different claim is a copy, before it has uploaded anything.
-- **Recommendation:** No, not in version 1. The case is rare, and readers must still be able to stop, since a bucket that loses a status loses the claims too. So claims would come on top of the present rules, and replace none.
-- **What it gives up:** If two clones are used at once, you may have to clean up by hand.
-- **Alternative:** Build it now. Every upload then needs a second status write and another round trip, 57% more status writes in the runs. Restores, merges and waiting changes have to follow the rule too.
-- **Changing it later:** No new format version, since readers ignore a trailing element that they don't know. But every program that writes under the id has to follow the rule, so the version of the local database has to rise.
-- **Decisive premise:** In 12,000 runs with clones in use, 1,325 ended in an announced conflict, and none with claims. In 3,000 runs in which a power failure followed a file copy, it was 66 and none. One agent ran this. The runs aren't in the repository.
-- **Details:** this specification and the runs.
+- **New:** From the design in which a hash names each change (2026-12-23).
+- **Problem:** Every few edits, your Mac uploads a small object. After a year of edits on four devices there are about 73,000. You set up a new iPad, and it has to fetch every one of them. A later version could merge them into larger ones. If it also deletes the small ones, the merged one is the only copy in the bucket.
+- **Question:** Does version 1 merge small objects in the bucket?
+- **The text assumes:** No. It merges nothing and deletes nothing.
+- **How long a new device takes,** for the simulated year of 124,000 changes in 72,926 uploads:
+
+  | In the bucket | 6 requests at once | 16 requests at once |
+  |---|---|---|
+  | nothing merged | 17 minutes | 7 minutes |
+  | merged, and the small ones stay | 8 seconds | 7 seconds |
+  | merged, and the small ones deleted | 2 seconds | 1 second |
+
+  A device that was offline for a week needs 8 to 20 seconds without merging. The first row grows with the history: three years take three times as long.
+- **Recommendation:** No. The wait comes once for each new device, and it shows its progress. The main tradeoff is that wait.
+- **What it gives up:** A quick join. Your graph can't be edited on the new device during these minutes.
+- **Alternatives:**
+  - *Merge, and keep the small objects.* It adds the rules for choosing blocks and for not merging twice, and the merged copies take space in the bucket. No change can be lost by it, since it only adds objects. This is the next step if the wait is too long.
+  - *Merge and delete.* It also needs rules that keep two devices from each deleting the other's copy. The bucket then holds one copy of each change, and one repair on each device is no longer always enough: 13 of 60,000 runs needed a second one.
+- **Changing it later:** Nothing. A segment can already list the segments that it holds, and version-1 readers understand that. A graph can be merged at any time.
+- **Decisive premise:** A request takes about 85 ms, and 16 can run at once. That is an assumption, and the time of the transfer isn't in it. The [number of requests](../storage-sync-verification.md#changes-named-by-their-hashes) is counted by `verification/segment_requests.py` for the simulated year, not for your graph. If a request takes much longer on a phone, merging without deleting becomes the better choice.
+- **Checked:** The safety of both kinds of merging, in models by two agents. Nothing ran against R2.
+- **Details:** [What the format keeps open](compaction-and-snapshots.md#what-the-format-keeps-open).
 
 ### snapshots-in-version-1
 
 - **New:** From the owner's answer of 2026-12-23 that every device keeps the full history.
-- **Problem:** You set up a new iPad. It loads a snapshot, which is the graph's state in one file, and shows the graph. Then it downloads the whole history in the background, since every device keeps it now. Without snapshots, it would download the history first and work the state out from it. You would wait longer once, on each new device.
-- **Question:** Does version 1 need snapshots?
-- **The text assumes:** Yes. You decided on 2026-11-04 that a new device loads a snapshot first, so that it is usable quickly. Devices then still differed in whether they kept the history.
-- **Recommendation:** No, leave them out of version 1, if [merged segments may replace small ones](#compaction-design-base). Merging then has to be on before a new device joins a graph that has synced for long. The main tradeoff is the wait on a new device.
-- **How long the wait is:** These are estimates for a graph like yours, at the speed measured on a Mac.
-
-  | Graph | Snapshot | History | Working through the history |
-  |---|---|---|---|
-  | just imported | 24 MB | 24 MB | 6 to 12 seconds |
-  | after a year | about 24 MB or more | 44 MB | 11 to 22 seconds |
-  | after ten years | not estimated | 175 to 225 MB | one to two minutes |
-
-  Loading a snapshot takes time too, so the difference is smaller than the last column, and at first there is none. The download comes on top. After a year it is about 145 objects if small segments are merged. If they aren't, it is about 73,000, or an hour and a half when they are fetched one by one.
-- **What it gives up:** The shorter wait. And if the bucket has lost an old change, a new device stops there until a restore, where a snapshot would have shown its effect. Every other device holds that change now, so a restore on one of them brings it back.
-- **What else snapshots do now:** Little. A device with its whole history rebuilds from that. Without snapshots, a new device keeps the marks of old deletions, about 11,000 small rows a year.
-- **What goes away:** Their format, the rules for building, checking, loading and pruning them, one of three ways to rebuild, and the state in which a device has the graph but not yet its history. Only damage to a database then leaves a log incomplete. An iPhone no longer works through its whole history into a second database at night, nor uploads 24 MB or more for each snapshot.
-- **Alternatives:**
-  - *Keep them,* as the text says. New devices stay quick however long the history gets, and it needs all of the above.
-  - *Build them after the first release.* This is the recommendation with a promise. The implementation can measure first.
-- **Changing it later:** Snapshots can be added at any time without a format change, since `snapshots/` is reserved. Devices that don't keep the full history would need them, so they fit with that feature.
-- **Decisive premise:** An iPhone works through the history fast enough. That isn't measured. The [24 MB](../storage-sync-decisions.md#compaction-and-snapshots) and the [growth](../storage-sync-drafts/oplog-v2.md) of 15 to 20 MB a year are a draft's estimate and a simulation, and [2 to 4 MiB a second](../storage-sync-decisions.md#atomic-groups) was measured on a Mac with the prototype. The import is one large change, so an iPhone has to apply it in one go with the app open. If that takes more than about a minute, keep snapshots.
-- **Checked:** One agent, by reading the specification and the drafts. No second agent has checked it.
-- **Details:** [Snapshots](compaction-and-snapshots.md#snapshots), [New devices and backfill](rebuilding-and-recovery.md#new-devices-and-backfill), [the simulated year](../storage-sync-drafts/compaction-v2.md#part-5-numbers).
-
-### compaction-design-base
-
-- **Problem:** Your iPhone sends its changes 1 to 16 in three small objects. The Mac merges them into one and deletes the three. The merged object is then the only copy in the bucket. If the bucket ever loses it, your devices still hold 1 to 16, and a restore brings them back. In a simulated year, three devices left about 73,000 small objects without merging and deleting, and 145 with it. A device that was away for 30 days needed about 5,800 requests to catch up, and 62.
-- **Question:** May a device delete the small objects from the bucket once a merged one holds the same changes?
-- **The text assumes:** Yes, under the rules in [Deleting segments](compaction-and-snapshots.md#deleting-segments). The deleting device has written the merged object, or opened and checked it, in the same pass. Its changes are the same byte for byte, all of them are announced, and it is still listed just before each deletion.
-- **Recommendation:** Yes, under these rules. Your decision that every device keeps the full history makes it safer, since the bucket no longer holds the only complete copy.
-- **What it gives up:** The second copy in the bucket. If a merged object is lost, the bucket needs a repair from a device or a backup.
-- **Alternatives:**
-  - *Delete nothing in version 1.* This is the simplest and safest, and deleting can be added later without a format change. But merging alone saves nothing, since readers fetch the small objects too. Catching up stays slow, and every new device fetches every small object, since it downloads the whole history.
-  - *A device deletes only changes that it holds itself.* One more condition. Nearly every device meets it now, all but those that are still downloading the history. It only makes sure of a copy that normally exists anyway.
-  - *Each device deletes only its own objects.* Fewer devices act at once, but the objects of devices that are gone never shrink.
-- **Decisive premise:** If nothing else deletes objects and no head falls, no change loses its last copy. That is [proved, and held in 1,500 random runs of each variant](../storage-sync-verification.md#compaction-with-delayed-writes). With outside losses, [listing again](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes) closes most of the gap: a forced loss cost history in 7 of 868 runs without it and in 0 of 810 with it. In other runs, history was missing in 4 of 24,000 with it and 33 without, until another restore. Real providers weren't tested. The object and request counts are from a [simulated year](../storage-sync-drafts/compaction-v2.md#part-5-numbers) with 124,000 changes, not from your graph.
-- **When it matters:** The first version that syncs [merges and deletes nothing](choices-made-by-agents.md#rollout), so the answer is needed only before merging is turned on.
-- **Details:** [compaction, Part 4](../storage-sync-drafts/compaction-v2.md#part-4-failure-and-concurrency-for-what-is-new). How segments are built and passes run is the agent choice [compaction-passes](choices-made-by-agents.md#compaction-passes).
+- **Problem:** You set up a new iPad. With a snapshot, which is the graph's state in one file, it shows the graph after a few seconds, and then downloads the whole history in the background, since every device keeps it. Without snapshots, it reads the history first and works the state out from it.
+- **Question:** Does version 1 have snapshots?
+- **The text assumes:** No. You decided on 2026-11-04 that a new device loads a snapshot first, so that it is usable quickly. Devices then still differed in whether they kept the history.
+- **Recommendation:** No. The main tradeoff is again the wait on a new device.
+- **How long the wait is:** The table above, plus the time to work through the history. That was estimated for a graph like yours at the speed of a Mac: 11 to 22 seconds after a year, for 44 MB, and one to two minutes after ten years.
+- **What it gives up:** The shorter wait. And if the bucket has lost a change that no device can bring back, a snapshot would still show its effect on a new device.
+- **What goes away:** Their format, the rules for building, checking, loading and pruning them, and the state in which a device has the graph but not yet its history. That state is the only case in which one repair on every device didn't bring back every edit: 43 of 20,000 runs failed with snapshots, and none without.
+- **Alternatives:** *Keep them,* with all of the above. New devices are then quick however long the history gets. *Merge segments instead,* as in the question above, which also makes a join short.
+- **Changing it later:** Nothing. `snapshots/` is reserved, and version-1 programs ignore it. Devices that don't keep the full history would need snapshots, so they fit with that feature.
+- **Decisive premise:** An iPhone works through the history fast enough. That isn't measured. [2 to 4 MiB a second](../storage-sync-decisions.md#atomic-groups) was measured on a Mac with the prototype. The import is one large change, so an iPhone has to apply it in one go with the app open. If that takes more than about a minute, snapshots are worth their rules.
+- **Checked:** The runs, by [a model](../storage-sync-verification.md#changes-named-by-their-hashes). The times on a phone, by nobody.
+- **Details:** [Compaction and snapshots](compaction-and-snapshots.md), [New devices](rebuilding-and-recovery.md#new-devices).
 
 ## Before the owner's graph is migrated
 
@@ -80,7 +65,21 @@ No question is left in this group.
 
 ## Can change at any time, but not chosen
 
-These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. No question is left in this group.
+These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. The one below would change a decision of the owner's, so it goes to the owner.
+
+### add-for-existing-graph
+
+- **New:** From the design in which a hash names each change (2026-12-23).
+- **Problem:** You copied a local graph from your Mac mini to your MacBook, and edited both for a month. You run `ge sync add` on the mini, and then on the MacBook, with the same bucket. You decided that the second one refuses and names the merge. The numbers of changes could then clash, which can't happen any more.
+- **Question:** Should `ge sync add` go on by itself when the bucket already holds the same graph?
+- **The text assumes:** No, as you decided on 2026-12-23.
+- **If it refuses:** The MacBook prints `graph-already-exists` and the `ge sync join --merge` command. You run that, and both Macs have the edits of both.
+- **If it goes on:** The MacBook has the same result after the first command. You may not have known that the other copy was synced. The two months of edits are then already joined on both, which can't be undone. A note that you changed on both shows as a conflict, and a label that you made on both is there twice.
+- **Recommendation:** Keep refusing. One of your reasons still holds: `add` would do something that can't be undone, unasked. The main tradeoff is one more command, once for each copy.
+- **Alternative:** `add` asks on a terminal whether to merge, and refuses elsewhere. It saves copying the command, and adds a second way to start a merge.
+- **Changing it later:** Nothing. Only the command and the engine's first-sync check change.
+- **Decisive premise:** Going on is as safe as merging. In the models of two agents, copies that share a bucket lost no edit. Keys, files and the first-sync check weren't in them.
+- **Details:** [`add`](commands-and-configuration.md#ge-sync), [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [decision log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy)
 
 ## Reserved for the owner
 
@@ -95,7 +94,7 @@ These could change at any time too, but the owner has said they want to think ab
 ### hierarchy-shape
 
 - **Question:** What should the hierarchy of system nodes look like once the parts that carry meaning are designed?
-- **The text assumes:** Today's shape: `system-nodes` links directly to each system node, apart from two nested cases. The migration writes this shape into history, so a later redesign changes it with new operations, and the old shape stays in the history.
+- **The text assumes:** Today's shape: `system-nodes` links directly to each system node, apart from two nested cases. The migration writes this shape into history, so a later redesign changes it with new changes to the graph, and the old shape stays in the history.
 - **Details:** [decision log, System labels and system nodes](../storage-sync-decisions.md#system-labels-and-system-nodes)
 
 ### hierarchy-root-token
@@ -105,6 +104,10 @@ These could change at any time too, but the owner has said they want to think ab
 - **Details:** [review question 20](../storage-sync-drafts/review-findings-questions.md#20-how-ge-names-a-system-node)
 
 ## Settled, but still linked from the verification tracker
+
+#### compaction-design-base
+
+[merging-in-version-1](#merging-in-version-1) replaces this question.
 
 #### giving-up-on-lost-changes
 

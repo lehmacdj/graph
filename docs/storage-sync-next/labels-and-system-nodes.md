@@ -23,7 +23,7 @@ A node `P` is a plain label exactly when the edge `(plain-labels, P, P)` is live
 - Writes under `@plain-labels` by path are refused, as other writes into system nodes are (`plain-labels-by-path`).
 - Unused plain labels, such as a typing mistake whose edge was renamed, are kept.
 
-**Same-text plain labels count as one label.** They are called **twins**. Whether two labels are twins is worked out from their current texts at every read, and nothing records it. They arise when two devices first use a text at the same time, while a text has not arrived, or from a union. Twins have the same data hash, and they are matched by it, without needing their content.
+**Same-text plain labels count as one label.** They are called **twins**. Whether two labels are twins is worked out from their current texts at every read, and nothing records it. They arise when two devices first use a text at the same time, while a text has not arrived, or from a merge of two graphs. Twins have the same data hash, and they are matched by it, without needing their content.
 
 - A query for the text matches edges labelled by any of them, and a listing shows one label, unless it writes their ids (see Typing labels).
 - A command that takes away an edge takes away every edge with the same source and sink whose label is a twin. It lists every live tag of each. A path that names one twin by its id acts only on that one.

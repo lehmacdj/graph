@@ -2,9 +2,9 @@
 
 ## State is a function of the operations
 
-The state of a graph is a function of its set of operations, whatever order they were applied in. Each action's effect is independent of that order, including relative to operations that causally follow it. The order of one device's operations only decides when each can be applied, not the result.
+The state of a graph is a function of its set of changes, whatever order they were applied in. Each action's effect is independent of that order, including relative to changes that causally follow it.
 
-An action needn't have the same effect when it is applied twice. Every device applies an operation once: the version vector advances in the same transaction, and a rebuild empties the tables first. [AGENT CHOICE: idempotence-requirement]
+An action needn't have the same effect when it is applied twice. Every device applies a change once: its state changes in the same transaction, and a rebuild empties the tables first. [AGENT CHOICE: idempotence-requirement]
 
 **Unions.** The operations of two graphs may be put together. The union of two logs is a log, and its state is what the two histories give as concurrent edits:
 
@@ -16,7 +16,7 @@ An action needn't have the same effect when it is applied twice. Every device ap
 
 Rebuilding and recovery says how a merge of two graphs builds this union.
 
-The [Lean proofs](../storage-sync-verification.md#merge-semantics) check order independence for live tags and node time accumulation, and the condition under which a snapshot can omit tombstones.
+The [Lean proofs](../storage-sync-verification.md#merge-semantics) check order independence for live tags and node time accumulation.
 
 ## Adds, removals and tombstones
 
@@ -100,11 +100,11 @@ Conflicting data is shown with every version and never resolved silently.
 
 A conflict is never represented as an automatic split into several nodes. Splitting is an explicit command. Data conflicts in use says how versions are named, shown, resolved and split.
 
-**Lone deletions are kept.** A node whose only current versions are deletions keeps them in the local tables and in snapshots. No device drops them on its own. [AGENT CHOICE: lone-deletion-versions]
+**Lone deletions are kept.** A node whose only current versions are deletions keeps them in the local tables. No device drops them on its own. [AGENT CHOICE: lone-deletion-versions]
 
 ## Node times
 
-Every node has a creation time and a modification time. Both are functions of the valid operations applied, so they are the same on every device that has applied the same operations. They don't depend on which facts are still live. The local tables cache them, and snapshots carry them. Edges have no times of their own. Their operation's timestamp is enough. The graph itself holds no date tree.
+Every node has a creation time and a modification time. Both are functions of the valid operations applied, so they are the same on every device that has applied the same operations. They don't depend on which facts are still live. The local tables cache them. Edges have no times of their own. Their operation's timestamp is enough. The graph itself holds no date tree.
 
 - **Creation time:** the earliest time given by any add-node of the node. An add-node gives its own time field, clamped to its operation's timestamp, when it has one. Otherwise it gives its operation's timestamp, unless the operation has the import flag, in which case it gives none.
 - **Modification time:** the latest of two kinds of time. The first is the timestamp of every operation without the import flag that has an action which touches the node. The second is every time field of the node's add-node actions, clamped in the same way.
@@ -112,7 +112,7 @@ Every node has a creation time and a modification time. Both are functions of th
 - **Clamping** compares with the change's timestamp.
 - A time that nothing gives is unknown. In particular, imported nodes without a date get no time from the import, and neither do imported edges and data.
 - The creation time is also unknown while no applied add-node names the node, for example until the operation that created it arrives. The origin of a new graph has none.
-- Times are kept for every node that any applied operation touched, whether or not the node exists now. If they were dropped with the node, the times of a node that reappears would depend on the order in which operations arrived, and on whether the device started from a snapshot.
+- Times are kept for every node that any applied operation touched, whether or not the node exists now. If they were dropped with the node, the times of a node that reappears would depend on the order in which changes arrived.
 
 The original creation of every node must stay in the history, so that creation times remain part of it.
 

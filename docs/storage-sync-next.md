@@ -21,6 +21,7 @@ The [verification tracker](storage-sync-verification.md) lists formal checks, co
 
 - Each rule they found in Part 1 of the decision log was compared with this document in writing, by one agent. The drafts' specification text was compared too, some of it less closely. So were the conflicts, `mg`, rename and move, labels, label types and date tree drafts, and the parts of the setup draft that still apply.
 - What was still open when this document was written was compared with the open questions and agent choices, row by row, and that comparison was checked by a second agent. Each item is an open question or an agent choice here, or was answered or became moot.
+- Not done: comparing the text on naming changes by a hash, and on everything that follows from it, with its sources by a second agent. Its rules were checked in two models, not against the real bytes.
 - Not done: checking every new open question against its sources. Check a question's sources before asking it.
 - Nothing here was checked against provider documentation or SDK headers, and only a few facts were checked against the code.
 
@@ -31,7 +32,6 @@ The design drafts must stay readable, because the open questions and agent choic
 - [Data model](storage-sync-next/data-model.md)
 - [Identifiers and clocks](storage-sync-next/identifiers-and-clocks.md)
 - [Operations](storage-sync-next/operations.md)
-- [Changes](storage-sync-next/changes.md)
 - [Unknown and invalid operations](storage-sync-next/unknown-and-invalid-operations.md)
 - [Merge semantics](storage-sync-next/merge-semantics.md)
 - [Local database](storage-sync-next/local-database.md)

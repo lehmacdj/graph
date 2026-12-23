@@ -1,68 +1,45 @@
 # Retiring, pausing and rejoining
 
-Retiring stops a device from announcing new operations under that id. A [restore or union](devices-and-the-directory.md#statuses-that-restores-and-unions-write) may still raise its head, and so may the device itself, for changes it had already announced, or once it has rejoined, for those that waited under the old id. The device list can then show it as gone, and a device that still holds the id stops writing under it. Retirement is always by hand. Silent devices are shown as inactive and are never retired automatically. A live device that was retired can rejoin under a new id. There is no command to undo retirement. A status [lost before the device sees its retirement](devices-and-the-directory.md#who-writes-a-status) doesn't stop the device, which may go on as a live one.
-
-A device that is neither syncing nor retired holds back trimming, and later blob collection, because its version vector stays old. That includes paused devices. Pruning tombstones doesn't depend on retirement (see Writing and applying changes).
+Retiring shows a device as gone and stops it from syncing under that id. Retirement is always by hand. Silent devices are shown as inactive and are never retired automatically. There is no command to undo a retirement, but a retired device can rejoin under a new id. No rule of version 1 needs devices to be retired. A later blob collection will wait for every device that isn't retired, paused ones included.
 
 ## Retiring another device
 
 The user picks a device on the sync page of any device, or runs `ge sync retire <dir> <device>` on a Mac. The client records the request in the `device` table (`retire_requested_ms`) and posts the change notification. The engine carries the request out:
 
-1. It fetches the target's status and its ETag. If there is no status, the request fails with `device-has-no-status` and explains that there is no status to retire. The device may never have written one, or the status may have been lost. If the status is already retired, the request is done.
-2. It writes the status back with only element 7 changed, to `[now, own device]`, with `If-Match` on that ETag and sealed with the graph's key. A 412 means that the target, or someone else, has written the status meanwhile, and the engine starts again from step 1. So the retired status carries the last head the target announced.
+1. It fetches the target's status and its ETag. If there is no status, the request fails with `device-has-no-status` and explains that there is no status to retire. If the status is already retired, the request is done.
+2. It writes the status back with only element 7 changed, to `[now, own device]`, with `If-Match` on that ETag and sealed with the graph's key. A 412 means that someone else has written the status meanwhile, and the engine starts again from step 1.
 3. It records the result in the `device` row (retired, or a readable error with its code) and posts the notification. The client waits for the result, as it waits for a blob, and reports it.
 
-A retirement doesn't write the directory. The id stays listed there, so that new devices find the history.
+Nothing else changes for the other devices. The retired device's log stays in the bucket as history, and the id stays in the directory.
 
-Every other device learns of the retirement at its next discovery if the retired status is still there. Nothing else changes for it. It keeps its version vector entry for the retired id. The retired id's segments stay in the bucket as history, and its prefix is listed only while a device has not yet caught up to its head.
+**If the target uploads at the same moment,** at most one of the two status writes succeeds, since both carry the same condition. If the retirement comes first, the target's segments are in the bucket but not announced. Other devices find them in the next complete listing, and the target still has the changes marked as not sent. So nothing is lost either way.
 
 ## Retiring this device
 
-`ge sync retire <dir>` without a device, or "Retire this device" on the sync page, takes the device out of the graph for good. First the engine uploads and announces everything pending, changes that wait under earlier ids included, which needs the network. The command waits and shows progress. If it cannot upload, or changes wait behind a gap, it says how many changes are not uploaded yet, and the device is not retired. Otherwise the engine writes its own status with element 7 set to `[now, own device]`, and the device is then retired, as below.
+`ge sync retire <dir>` without a device, or "Retire this device" on the sync page, takes the device out of the graph for good. First the engine uploads and announces everything that isn't sent, which needs the network. The command waits and shows progress. If it cannot upload, it says how many changes are not uploaded yet, and the device is not retired. Otherwise the engine writes its own status with element 7 set to `[now, own device]`, and the device is then retired, as below.
 
-`ge sync retire <dir> --force` skips the upload. The changes not yet uploaded stay only in this database, which keeps its whole log, and the directory stays a readable graph. A later rejoin uploads the changes. `--force` still requires the status write. [AGENT CHOICE: retire-force-needs-bucket] If the write definitely fails, the command refuses and names `ge sync pause` and retiring this device from another one. [AGENT CHOICE: retire-force-needs-bucket]
+`ge sync retire <dir> --force` skips the upload. The changes not yet uploaded stay only in this database, and the directory stays a readable graph. A later rejoin uploads the changes. `--force` still requires the status write. [AGENT CHOICE: retire-force-needs-bucket] If the write definitely fails, the command refuses and names `ge sync pause` and retiring this device from another one. [AGENT CHOICE: retire-force-needs-bucket]
 
 A [lost response](../storage-sync-verification.md#retrying-a-conditional-write) can leave the device retired without telling the command. The command [reads the status again](object-storage.md#conditional-writes) before retrying. [AGENT CHOICE: conditional-write-failures] If the command cannot confirm the outcome, it says “Couldn't confirm whether this device was retired. Check its status after reconnecting.” [AGENT CHOICE: retire-force-needs-bucket]
-
-## Why the race is safe
-
-Say device A retires device R while R uploads. R has uploaded seqs 101 to 120 and is about to announce head 120. A has read R's status, with head 100, and is about to write it as retired. Both writes carry `If-Match` with the same ETag, so at most one can commit with that condition. When both attempts reach the store and the only failure is a failed condition, there are two outcomes.
-
-- **R's write succeeds.** A's fails with 412. A reads the status again and retires it with head 120. At its next status write or discovery, R learns that it is retired. Every reader applies R's operations through 120.
-- **A's write succeeds.** R's fails with 412, and R learns that it is retired. Seqs 101 to 120 are in the bucket but not announced, so no reader applies them. R still has them in `op`, since nothing leaves `op`. If R rejoins, it announces them under its old id.
-
-If an attempt fails in another way, [reusing the body with a refreshed ETag](../storage-sync-verification.md#retrying-a-conditional-write) can undo the retirement or lower the head.
-
-In the two cases above, what readers apply depends only on announced heads, so no device applies an operation that another never will. Nothing depends on clocks, or on how long an upload takes.
 
 ## A retired device
 
 A device learns that its own id is retired from its own status: at start, when a status write is refused, or at a discovery.
 
-- **Its own retirement is final.** Once it has read its own status as retired, it never writes a live status under that id again, even if the bucket later shows the id as live. So once the `device` row of its own id says that it is retired, that is never cleared (see Local database).
-- **Before it stops,** it uploads again any of its own operations, through its retired head, that it holds and that no valid segment ending at or below that head holds, as the own-remote check does for a live device. A segment that ends above the head doesn't count, since readers never fetch it.
-- **It raises its retired head if that is too low.** A restore by a device that lacked the latest changes can leave the head below the last seq that this device recorded as announced. The device then does the same repair through that seq, and raises the head of its status to it. If operations are missing that it can't upload, it raises the head only to the last seq before them. The status stays retired. Without this, changes that were already announced could stay hidden for good. The device announces nothing new this way.
-- **The repair survives a crash.** The transaction that records its own retirement sets `sync_state.retired_repair`. [AGENT CHOICE: retired-repair-after-crash] A pass clears it once every operation that the device holds through its retired head is in such a segment, and the head is as high as the rule above allows. [AGENT CHOICE: retired-repair-after-crash] While it is set, the engine retries with the upload backoff, also after a restart, so a crash or a lost network in the middle doesn't leave the operations unrepaired. [AGENT CHOICE: retired-repair-after-crash] Own operations through the last seq it recorded as announced, or through the head if that is higher, that neither the device nor such a segment holds are reported with the notice of Copies and device identity (When the remote lacks own operations, step 3). [AGENT CHOICE: retired-repair-after-crash]
-- **Then it stops syncing.** The engine neither uploads nor downloads, and runs only to watch for a request to rejoin. It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; its <n> changes since then are kept here and are not synced until it rejoins`.
-- **Programs go on reading and writing the database.** `ge` warns, as when no engine runs, and names the retirement and `ge sync rejoin <dir>`. While the device's own merge or switch to synced is unfinished, the warning and the notice say how to finish it in a copy instead (see Rebuilding and recovery: Resuming uploads of history).
-
-**What others do with a retired id.** Its segments through its head stay as history. Rebuilds, new devices and compaction use them like any others. Its version vector entries stay too, also in snapshots, so that nothing it wrote is applied twice. Its operations that other devices hold in `deferred` follow the usual rules, such as waiting for an upgrade or for a gap to be filled. **Segments above its head stay in the bucket, and nothing deletes them.** No reader applies them unless a restore, a union or the retired device raises the head over them. A cleanup would save at most one interrupted upload's objects per retirement race, and would be the only rule that could delete operations that some device had applied.
+- **It is final for this id.** Once the `device` row of its own id says that it is retired, that is never cleared, even if the bucket later shows the id as live.
+- **It stops syncing.** The engine neither uploads nor downloads, and runs only to watch for a request to rejoin. It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; its <n> changes that weren't sent are kept here until it rejoins`.
+- **Programs go on reading and writing the database.** `ge` warns, as when no engine runs, and names the retirement and `ge sync rejoin <dir>`.
 
 ## Rejoining
 
-A retired device rejoins only when the user asks: `ge sync rejoin <dir>`, or "Rejoin as a new device" on its sync page. It never rejoins automatically, because that would undo a deliberate retirement, for example of a device that is being given away. The client records the request in `sync_state.rejoin_requested`. It refuses while the device's own merge or switch to synced is unfinished (see Rebuilding and recovery: Resuming uploads of history). The engine carries it out only once `retired_repair` is cleared, since the repair uploads under the old id. [AGENT CHOICE: retired-repair-after-crash] The engine then takes a new identity, as a copy does (see Copies and device identity):
+A retired device rejoins only when the user asks: `ge sync rejoin <dir>`, or "Rejoin as a new device" on its sync page. It never rejoins automatically, because that would undo a deliberate retirement, for example of a device that is being given away. The client records the request in `sync_state.rejoin_requested`.
 
-- The operations above `uploaded_seq` wait under the old id. The engine sends them there and raises the retired head over them (see Copies and device identity: Changes that wait under an earlier id). So it doesn't matter whether the retired head equals `uploaded_seq`. A lost reply can leave it higher, and a restore from an old log lower.
-- The device writes its new id into the directory, creates the new id's status, and uploads. The old id's status stays retired. Both ids show the same name, so their short ids tell them apart.
+The engine gives the database a new random device id in one transaction, and flushes it. It then syncs like any device: it writes the new id into the directory, creates its status, and uploads what isn't sent. The graph, its changes and their ids stay as they are. The old id keeps its status, and both show the same name, so their short ids tell them apart.
 
-A rejoin keeps the local graph. When the remote still has the announced history, the device need only send the operations that wait.
-
-## Ids a device used to hold
-
-A database that takes a new identity leaves its old id's status alone, since another copy may be using that id. There is one exception. A device raises the old id's head over changes that wait there (see Copies and device identity: Changes that wait under an earlier id). So an old id that nothing uses stays live until the user retires it by hand. Until then it holds back trimming and later blob collection, and every discovery reads its status. Apart from ids with waiting changes, a device remembers only those under which it had announced changes, for the [cleanup of two histories](copies-and-device-identity.md#two-histories-in-the-bucket). [AGENT CHOICE: former-device-ids] The device list doesn't mark them. It shows such an id like any other silent device, with its name, short id and "last synced" date. [AGENT CHOICE: former-device-ids]
+A device that isn't retired can do the same, for example to tell a copy from its original (see Copies and device identity). Its old id then stays live until the user retires it. [AGENT CHOICE: former-device-ids]
 
 ## Pausing
 
-`ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again. The device keeps its id, its place in the graph and its key. Its head stays where it is. Its changes wait in its database, and any segments it has not announced stay invisible. Other devices go on compacting its segments. When it resumes, it catches up like any device that was away.
+`ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again. The device keeps its id, its place in the graph and its key. Its changes wait in its database. When it resumes, it catches up like any device that was away.
 
-A paused engine neither uploads, downloads, compacts nor builds snapshots. `ge sync status` and the sync page show "paused since <date>". The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while. How pausing relates to the pause that a recovery uses is under Rebuilding and recovery (Running a recovery).
+A paused engine neither uploads nor downloads. `ge sync status` and the sync page show "paused since <date>". The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while. A merge uses the same pause (see Rebuilding and recovery: Running a recovery).

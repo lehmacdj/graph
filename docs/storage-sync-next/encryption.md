@@ -1,6 +1,6 @@
 # Encryption
 
-Everything in object storage is encrypted and authenticated on the device, with a key the provider never sees. That covers segments, blobs, statuses, the directory and snapshots. There is no unencrypted mode: tests use a fixed test key.
+Everything in object storage is encrypted and authenticated on the device, with a key the provider never sees. That covers segments, blobs, statuses and the directory. There is no unencrypted mode: tests use a fixed test key.
 
 The local database with its log, the blob files and backups of them are not encrypted by the protocol. The operating system's file protection covers them.
 
@@ -30,7 +30,7 @@ From the graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**:
 
 Every graph has one 32-byte **name key** `N`, derived directly from `(K, G)` as above. Names are computed with it:
 
-- The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. Segments and snapshots carry its first 16 bytes in their names. **(permanent)**
+- The **content tag** of an object of kind `k` with plaintext content `C` is `hmac(N, k ‖ C)`, with `k` as one byte. Segments carry its first 16 bytes in their names. **(permanent)**
 - The **blob tag** of the blob whose SHA-256 content hash is `H` is `hmac(N, 2 ‖ H)`. It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** Its domain byte 2 is the kind of blobs, so a blob tag shares its domain with the content tag that a blob would have. That is harmless only as long as no blob is named by its content tag.
 - The domain byte 9 is reserved **(permanent)**.
 
@@ -38,7 +38,7 @@ Every graph has one 32-byte **name key** `N`, derived directly from `(K, G)` as 
 
 ## Object kinds
 
-Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 reserved (unused in version 1), 4 reserved (unused in version 1), 5 device status, 6 device directory, 7 snapshot, 8 reserved (unused in version 1). Kinds 3 and 4 are left reserved in case a later version adds key and supersession records. Objects defined later take numbers from 10 on, since 9 is reserved too.
+Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 reserved (unused in version 1), 4 reserved (unused in version 1), 5 device status, 6 device directory, 7 reserved for snapshots, 8 reserved (unused in version 1). Kinds 3 and 4 are left reserved in case a later version adds key and supersession records. Objects defined later take numbers from 10 on, since 9 is reserved too.
 
 Every envelope has a 32-byte **salt**, taken from the random source and chosen anew for each write, whatever its kind.
 
@@ -70,11 +70,11 @@ An envelope is a 53-byte header followed by the sealed body. The header, chunk s
 A reader opens an envelope against the kind that its name implies, and checks in this order:
 
 1. The magic is right, and the length is at least `53 + 8 + 16`. Otherwise the object is **junk**.
-2. The envelope version is `1`. Otherwise it is junk, not a sign that an upgrade is needed. A newer envelope has its own path component. This byte is not authenticated, so anyone with a credential could otherwise raise that report, or make a device take a new identity through the own-remote check. The format check finds newer formats (see Discovery and upload).
+2. The envelope version is `1`. Otherwise it is junk, not a sign that an upgrade is needed. A newer envelope has its own path component. This byte is not authenticated, so anyone with a credential could otherwise raise that report. The format check finds newer formats (see Discovery and upload).
 3. The kind is the one the name implies. Otherwise it is junk.
 4. The header's key id equals the graph's key id. Otherwise the object is **junk**.
 5. The chunk count and `P` follow from the length. Every chunk opens. The chunk whose nonce ends in `1` is the last, and the object ends right after it. `L + 8 ≤ P`, `P = padmé(L + 8)`, and the padding is zero. Otherwise it is junk.
-6. The name agrees with the opened content, using the graph's name key `N`. For a segment or snapshot, the name's tag prefix is the first 16 bytes of the content tag. For a blob, the SHA-256 hash of the content is the wanted `H`, and the name is the blob tag. For a status, the plaintext names its device and graph id (see Devices and the directory). For the directory, the plaintext names its graph id (see Devices and the directory). Otherwise it is junk. For a status or the directory, the format version is read first. If it is a uint other than `1`, the ids aren't checked, since a later version may have moved them. The object isn't junk, and the engine reports that an upgrade is needed (see Devices and the directory).
+6. The name agrees with the opened content, using the graph's name key `N`. For a segment, the name's tag prefix is the first 16 bytes of the content tag. For a blob, the SHA-256 hash of the content is the wanted `H`, and the name is the blob tag. For a status, the plaintext names its device and graph id (see Devices and the directory). For the directory, the plaintext names its graph id (see Devices and the directory). Otherwise it is junk. For a status or the directory, the format version is read first. If it is a uint other than `1`, the ids aren't checked, since a later version may have moved them. The object isn't junk, and the engine reports that an upgrade is needed (see Devices and the directory).
 
 An object that is junk by any of steps 1 to 6 is fetched once more in the same run, since it may have been damaged in transit. It is invalid only if the second fetch fails too, and then stays invalid for the rest of the engine's run. An object that passes every step was written by a holder of the graph's key for this graph, this kind and this content. Nothing in it was cut off, reordered or swapped with another object. Statuses and the directory can still be replaced by an older version of themselves.
 
@@ -95,38 +95,38 @@ A blob object that opens, but whose content does not hash to `H`, is junk. After
 
 ## Finding the key
 
-An engine needs the graph's key from the Keychain (see Keys on devices) before it runs the own-remote check, discovers, uploads, compacts or writes statuses. It looks for the key when it starts. While it lacks the key, it also reads its Keychain again whenever the app comes to the foreground and when a discovery falls due, **before** testing whether it holds the key. [AGENT CHOICE: keychain-recheck] Reading the Keychain is local and makes no request.
+An engine needs the graph's key from the Keychain (see Keys on devices) before it discovers, uploads or writes statuses. It looks for the key when it starts. While it lacks the key, it also reads its Keychain again whenever the app comes to the foreground and when a discovery falls due, **before** testing whether it holds the key. [AGENT CHOICE: keychain-recheck] Reading the Keychain is local and makes no request.
 
 Whenever any program reads a Keychain item `<graph id hex>.<key id hex>`, it checks that the item holds 32 bytes and that `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)` equals `<key id hex>`. If the check fails, it refuses to use that item and records `invalid-key-item` rather than treating valid remote objects as junk. [AGENT CHOICE: local-key-lookup]
 
 - If `sync_state.key_id` is recorded, the engine looks up `<graph id hex>.<key id hex>` in the Keychain and verifies its derived key id. [AGENT CHOICE: local-key-lookup] If that item is absent, it does not switch to another key from the remote; it waits with `key needed` as below. [AGENT CHOICE: local-key-lookup]
-- If `sync_state.key_id` is not set, the engine fetches `devices/v1/directory` (or, in a restore, any surviving object under `<prefix>/<graph id hex>/`), reads the 16 bytes at offset 5 of its header, looks up `<graph id hex>.<header key id hex>` in the Keychain, verifies its derived key id, and opens that object to authenticate it before recording `sync_state.key_id`. [AGENT CHOICE: local-key-lookup] For the directory, opening includes checking its graph id. If the remote holds no object at all and the Keychain holds exactly one valid `<graph id hex>.*` item, the engine uses it and records `sync_state.key_id`; if more than one valid item exists with no surviving object to tell them apart, it refuses with `ambiguous-graph-key`. [AGENT CHOICE: local-key-lookup]
-- While the engine lacks the key, it does not sync the graph: uploads, downloads, compaction and status writes wait, own operations stay in `op`, and it records `key needed` ("this device doesn't have the graph's key yet; it arrives through iCloud Keychain from a device that syncs the graph").
+- If `sync_state.key_id` is not set, the engine fetches `devices/v1/directory` (or, if it is missing, any other object under `<prefix>/<graph id hex>/`), reads the 16 bytes at offset 5 of its header, looks up `<graph id hex>.<header key id hex>` in the Keychain, verifies its derived key id, and opens that object to authenticate it before recording `sync_state.key_id`. [AGENT CHOICE: local-key-lookup] For the directory, opening includes checking its graph id. If the remote holds no object at all and the Keychain holds exactly one valid `<graph id hex>.*` item, the engine uses it and records `sync_state.key_id`; if more than one valid item exists with no surviving object to tell them apart, it refuses with `ambiguous-graph-key`. [AGENT CHOICE: local-key-lookup]
+- While the engine lacks the key, it does not sync the graph: uploads, downloads and status writes wait, its changes stay marked as not sent, and it records `key needed` ("this device doesn't have the graph's key yet; it arrives through iCloud Keychain from a device that syncs the graph").
 
-## Keys in a restore
+## Keys in a repair
 
-Rebuilding and recovery gives the steps of a restore. A restore uploads under the graph's own id and seals everything with the graph's key `K`, found by the rules of Finding the key above. Because `E` and `N` are derived directly from `(K, G)`, even if the bucket lost `devices/v1/directory` or every other object, a restore with `K` produces the exact same object and blob names and finds all surviving blobs and segments.
+A repair uploads under the graph's own id and seals everything with the graph's key `K`, found by the rules above. Because `E` and `N` are derived directly from `(K, G)`, even if the bucket lost `devices/v1/directory` or every other object, a device with `K` finds all surviving blobs and segments and produces the same blob names. A copy of the bucket that is copied back is used as it is, and needs the graph's key.
 
-If this device does not hold `K`, it cannot restore into the same graph id. After total key loss, recover into a new graph instead (see Lost keys).
-
-A copy of the remote that is copied back is used as it is, and needs the graph's key.
+A device that doesn't hold `K` can't repair. After total key loss, recover into a new graph instead (see Lost keys).
 
 ## Keys when a graph is first synced, joined or merged
 
-**First sync.** In its local step, `ge sync add` checks the Keychain for existing `<graph id hex>.*` items (verifying each item's derived key id). If none exists, it generates a random 32-byte key `K` and stores its Keychain item (`account = <graph id hex>.<key id hex>`). If exactly one valid item already exists for this graph id (for instance because another copy of this local graph was added elsewhere), it reuses that item rather than creating a second key for the same graph id. [AGENT CHOICE: local-key-lookup] If more than one valid item exists, it refuses with `ambiguous-graph-key`. If storing a new item fails, the step fails and changes nothing. Only after the Keychain item is stored (or verified) does the step's transaction switch `mode` to `synced`, record `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and set `sync_state.first_sync_pending = 1`. [AGENT CHOICE: first-sync-pending]
+**First sync.** In its local step, `ge sync add` checks the Keychain for existing `<graph id hex>.*` items (verifying each item's derived key id). If none exists, it generates a random 32-byte key `K` and stores its Keychain item (`account = <graph id hex>.<key id hex>`). If exactly one valid item already exists for this graph id (for instance because another copy of this local graph was added elsewhere), it reuses that item rather than creating a second key for the same graph id. [AGENT CHOICE: local-key-lookup] If more than one valid item exists, it refuses with `ambiguous-graph-key`. If storing a new item fails, the step fails and changes nothing. Only after the Keychain item is stored (or verified) does the step's transaction switch `mode` to `synced`, record `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and set `sync_state.first_sync_pending = 1`. [AGENT CHOICE: first-sync-pending] The transaction also gives the database a new random device id, and is flushed. [AGENT CHOICE: new-id-when-added]
 
-While `sync_state.first_sync_pending` is set, the engine runs the first-sync gate before any own-remote check, discovery, directory repair, status write or upload. [AGENT CHOICE: first-sync-pending]
+While `sync_state.first_sync_pending` is set, the engine makes the first-sync check before any discovery, directory write, status write or upload. [AGENT CHOICE: first-sync-pending]
 
-1. List `<prefix>/<graph id hex>/` (one request). If the listing is empty, create `devices/v1/directory` sealed with `K`, with `If-None-Match: *`. It lists only this device's id. The ids of shared history are added after the gate clears. A successful response confirms the create.
+1. List `<prefix>/<graph id hex>/` (one request). If the listing is empty, create `devices/v1/directory` sealed with `K`, with `If-None-Match: *`. It lists only this device's id. A successful response confirms the create.
 2. If the listing was nonempty or the create met a 412, fetch `devices/v1/directory`. After an ambiguous failure, back off and read it again. [AGENT CHOICE: conditional-write-failures] If the read after an ambiguous failure finds no directory, start with the prefix listing again before retrying the conditional create. [AGENT CHOICE: first-sync-pending] A [failed request before commit](../storage-sync-verification.md#who-created-the-directory) can leave the prefix empty.
-3. An existing directory counts as this device's own create only if it opens under `K`, names the graph id, and lists this device's id and no other. Finding its id among others isn't enough, because a copy can add the original's id as shared history. So [the real creator stops too](../storage-sync-verification.md#who-created-the-directory) if its confirmation was lost and another device joined before it looked again, or if it took a new device id in between.
-4. Clear `first_sync_pending` only after confirming this attempt's create. [AGENT CHOICE: first-sync-pending] That commit is made durable, as a cut is, since a power loss that brought the flag back after other ids were added would stop the real creator. Then write this device's status (`If-None-Match: *`) and upload the log from seq 1. Until the create is confirmed, keep the gate set across restarts. [AGENT CHOICE: first-sync-pending] If another graph copy or a stray object is already there, stop with readable text and the code `graph-already-exists` in `last_error`. If it is a copy, the text names `ge sync join --merge`, which accepts a graph that is stopped here and clears the flag (see Rebuilding and recovery: Merging graphs).
+3. **An existing directory is this device's own create** if it opens under `K` and lists this device's id and no other. That tells a crash or a lost response apart from a graph that was already there: the id was drawn when this database was added, so no other copy of the graph has it. [AGENT CHOICE: new-id-when-added] Finding the id among others isn't enough. So the real creator stops too if its confirmation was lost and another device joined before it looked again.
+4. Once the create is confirmed, clear `first_sync_pending`, in a flushed transaction, since a power loss that brought the flag back could stop the real creator later. [AGENT CHOICE: first-sync-pending] The device then syncs like any other, and its repair sends the log.
+5. If anything else is there, stop, keep the flag, and record `graph-already-exists` in `last_error`. [AGENT CHOICE: first-sync-pending] If a directory is there, the text names `ge sync join --merge`, which accepts a graph that is stopped here (see Rebuilding and recovery: Merging graphs). Otherwise it says that the place in the bucket isn't empty but holds no graph that can be joined. The user can go on editing meanwhile, and nothing is uploaded. The engine checks again whenever it starts.
 
-The conditional create serializes competing writes to that one name while it exists. It cannot lock the whole prefix against a concurrent restore or prove that an earlier directory was never deleted.
+The conditional create serializes competing writes to that one name while it exists. A graph id is random, so only copies of one graph meet under it. A database that is copied after it was added shares the new id. If both then meet the directory, both go on, like any two copies of a synced database (see Copies and device identity).
+
 **Joining and merging.** `ge sync join <dir> <graph id>`, with or without `--merge`, checks the remote and key before it changes anything:
 
 - It fetches `devices/v1/directory`. If the object is absent, it fails with `graph-not-found` ("nothing exists at this graph id, or its directory is temporarily missing; check the id with `ge sync status` on a device that syncs it, or wait for a syncing device to repair the directory").
-- If the directory fails header checks 1 to 3 (bad magic, length, version or kind), it fails with `invalid-directory` ("the graph's directory object is damaged or invalid; wait for a syncing device to repair it or run `ge sync restore`").
+- If the directory fails header checks 1 to 3 (bad magic, length, version or kind), it fails with `invalid-directory` ("the graph's directory object is damaged or invalid; wait for a syncing device to repair it").
 - It reads the 16 bytes at offset 5 of the header, looks up `<graph id hex>.<header key id hex>` in the Keychain, and verifies its derived key id. If no such item exists, the command refuses with `key-not-here`: "this device's Keychain has no key for graph `<id>` yet; it arrives through iCloud Keychain, so check that iCloud Keychain is on here and on a device that syncs the graph, then try again". [AGENT CHOICE: join-before-key]
 - It verifies that the key opens `devices/v1/directory` (otherwise it fails with `invalid-directory`). It also checks that the directory names `<graph id>`.
 - When initializing or switching the database, it records `sync_state.key_id`. [AGENT CHOICE: local-key-lookup]
@@ -148,7 +148,7 @@ Because an item's data is a function of its account, two devices never write dif
 
 Two points are not yet verified on a provisioned build. One is that `graph-syncd.app` reads synchronizable items of the shared group without a prompt, and in the background after first unlock. The other is that a device removed from the Apple account stops receiving synchronizable items.
 
-**Nothing deletes a key item automatically.** Deleting a synchronizable item deletes it on every device. Retiring (with or without `--force`), pausing, restoring and taking a new identity all keep the key item. Only an explicit action that says it acts on every device may delete a graph's key, and version 1 has no such action. [AGENT CHOICE: forget-keys-action]
+**Nothing deletes a key item automatically.** Deleting a synchronizable item deletes it on every device. Retiring (with or without `--force`), pausing and rejoining all keep the key item. Only an explicit action that says it acts on every device may delete a graph's key, and version 1 has no such action. [AGENT CHOICE: forget-keys-action]
 
 **Who reads and writes keys.** Engines read them: the app's engine on iOS, and `graph-syncd` on a Mac. The program that makes a key writes it: `graph-syncd` for `ge sync`, or the app. The Mac app makes a key when it enables sync, but it never runs an engine. The apps may read a key to show it, but only after the device owner authenticates (`LAContext`, `deviceOwnerAuthentication`).
 
@@ -168,40 +168,38 @@ The CLI never reads or writes keys. No key is ever written in the clear to `grap
 
 The order of these steps matters:
 
-1. **Revoke that device's bucket credential at the provider.** On R2 or S3, delete its token. On Azure, delete its service principal or its stored access policy. This alone stops the device from reading, writing or deleting anything in the bucket, including operations that the other devices would accept.
+1. **Revoke that device's bucket credential at the provider.** On R2 or S3, delete its token. On Azure, delete its service principal or its stored access policy. This alone stops the device from reading, writing or deleting anything in the bucket, including changes that the other devices would accept.
 2. **Take it out of iCloud Keychain.** Remove it from the Apple account (Find My, or the account's device list), or erase it remotely. Until then iCloud Keychain delivers keys of new graphs to it too.
 3. **Retire its device id** (`ge sync retire <dir> <device>`, or the sync page).
 4. **Replace the graph's key by moving to a new graph** (since version 1 has no in-place rotation). Skipping this step leaves the graph on the compromised key: revoking the lost device's credential stops it from reaching the bucket directly, but every future change uploaded under the old key remains readable to the holder of the lost device if the bucket's contents are ever leaked or obtained from the provider. To replace the key without losing edits or letting devices recreate the old prefix under the compromised key, follow this order:
    1. Let every remaining device finish uploading, then pause each one (`ge sync pause`) so none writes to the old graph again.
-   2. On a Mac whose log is complete, let it sync so it applies every head, and ensure it holds every blob you want to keep (`pin_all` covers current blobs; download any replaced historical blobs now, **before** the merge, because after the merge's local step this database reads only the new graph).
+   2. On a Mac, let it sync until it has read everything, and ensure it holds every blob you want to keep (`pin_all` covers current blobs; download any replaced historical blobs now, **before** the merge, because after the merge's local step this database reads only the new graph).
    3. Create a new empty synced graph `G_new` in a temporary directory (which generates a fresh key `K_new`) and run `ge sync join --merge <old dir> <G_new>` on that Mac.
    4. On each other remaining device, remove the old graph's configuration entry and run `ge sync join` into an empty directory for `G_new`. (They finished uploading in step 1, so they have nothing to merge. Removing their old entry first keeps them from repairing `<prefix>/<old graph id hex>/` under the old key.)
-   5. Retire the temporary seed device in `G_new` and remove its directory, so it does not hold back trimming or blob collection.
+   5. Retire the temporary seed device in `G_new` and remove its directory, so it does not hold back a later blob collection.
    6. Only once no device is configured for the old graph, delete `<prefix>/<old graph id hex>/` (or the old bucket only if `G_new` uses a different bucket).
 
 Moving to `G_new` protects future changes written to `G_new` against a holder of the old key, even if the bucket is later leaked. It cannot protect what was already in the lost device's database with its full history, nor anything previously uploaded to the old graph against an adversary who copied that ciphertext and holds the old key, since deleted ciphertext may be kept forever.
 
 ## Lost keys
 
-If one device loses its key item (a reset Keychain), iCloud Keychain brings it back. Until then its engine reports `key needed`, and its edits wait in `op`.
+If one device loses its key item (a reset Keychain), iCloud Keychain brings it back. Until then its engine reports `key needed`, and its edits wait in the database.
 
-Every copy may be lost: iCloud Keychain was reset everywhere, and no code was saved. Then recover into a new graph: pause and remove the old graph's configuration entry on every other device; on a Mac whose log is complete, create a new empty synced graph `G_new` in a temporary directory (generating `K_new`), run `ge sync join --merge <old dir> <G_new>` to upload the whole history and every locally held blob into `G_new`, join the other devices into empty directories for `G_new`, and retire and remove the temporary seed device. What is lost is the snapshots, the content of every blob that no device holds, and the edits that the other devices hadn't sent or the Mac hadn't received. The log keeps only blob hashes, and the old bucket's copies are sealed with the lost key. The app's setup screen says so. If a saved key code might still exist, keep `<prefix>/<old graph id hex>/`, because a saved code will make the old blobs readable again once entering codes is built; otherwise delete `<prefix>/<old graph id hex>/` once no device is configured for the old graph.
-
-If no device's log is complete, only the operations that the devices hold can be kept. The state in their tables is not enough, because nothing re-adds facts from tables.
+Every copy may be lost: iCloud Keychain was reset everywhere, and no code was saved. Then recover into a new graph: pause and remove the old graph's configuration entry on every other device; on a Mac, create a new empty synced graph `G_new` in a temporary directory (generating `K_new`), run `ge sync join --merge <old dir> <G_new>` to upload the whole history and every locally held blob into `G_new`, join the other devices into empty directories for `G_new`, and retire and remove the temporary seed device. What is lost is the content of every blob that no device holds, and the edits that the other devices hadn't sent or the Mac hadn't received. The log keeps only blob hashes, and the old bucket's copies are sealed with the lost key. The app's setup screen says so. If a saved key code might still exist, keep `<prefix>/<old graph id hex>/`, because a saved code will make the old blobs readable again once entering codes is built; otherwise delete `<prefix>/<old graph id hex>/` once no device is configured for the old graph.
 
 ## What encryption protects against
 
 **The design assumes three adversaries:**
 
-- the storage provider, and anyone who obtains the bucket's contents. They see everything stored and every request, and may keep it forever, objects that compaction deleted included;
+- the storage provider, and anyone who obtains the bucket's contents. They see everything stored and every request, and may keep it forever, deleted ones included;
 - anyone who holds a bucket credential. They can also write and delete;
 - someone with a lost or stolen device. It holds the key, its own credential and the graph in plaintext, with its full history.
 
-**Without the graph's key,** nobody can learn a label, node id, edge, data content, blob content hash, device name, version vector, head or retirement from the bucket. Nobody can forge, alter, truncate or splice an object, or move it to another content-derived name, device or graph, without every reader rejecting it. There are two limits. A status or the directory can be replaced by an older version of itself, which is authentic, and any object can be deleted.
+**Without the graph's key,** nobody can learn a label, node id, edge, data content, blob content hash, change id, device name or retirement from the bucket. Nobody can forge, alter, truncate or splice an object, or move it to another content-derived name, device or graph, without every reader rejecting it. There are two limits. A status or the directory can be replaced by an older version of itself, which is authentic, and any object can be deleted.
 
 **The provider sees:**
 
-- the graph id and the device ids; the seq ranges and upload times of segments, so how many changes each device made and when; the number of operations each snapshot covers (`<total>` in its name); and when each status changes;
+- the graph id and the device ids; the positions and upload times of segments, so how many changes each device sent and when; and when each status changes;
 - object sizes rounded up by Padmé, which can still identify a known collection of files by its sizes, and the number of blobs;
 - which objects are fetched when, from which address and with which credential; and the order of blob and segment uploads, and so which blobs a segment's upload needed;
 - when a change reuses a blob that is already in the bucket, because the upload's `HEAD` succeeds. From this it learns which stored object was reused and when it was first uploaded, but not its content, hash or node;
@@ -213,7 +211,7 @@ Names are keyed for each graph, so the same file in two graphs has unrelated nam
 
 - the local database, its log, the blob files and backups of them;
 - a device in the wrong hands with its passcode. It holds the key and the graph with its full history;
-- authenticity between devices: any holder of the key can write as any device id. Signing operations per device is left for later, and a signature can come with a new object version;
+- authenticity between devices: any holder of the key can write as any device id. Signing changes per device is left for later, and a signature can come with a new object version;
 - availability: anyone with a credential can delete objects;
 - everything uploaded to a graph before replacing its key (by moving to a new graph), against someone who holds both the old key and a copy of the old prefix or bucket;
 - content that a later purge removes, against anyone who holds the key and copied the ciphertext before the purge.
@@ -222,7 +220,7 @@ Names are keyed for each graph, so the same file in two graphs has unrelated nam
 
 - delete objects, or put back an older status or directory;
 - delete or corrupt `devices/v1/directory`, which blocks new joins until an existing syncing engine repairs it;
-- plant an object under an empty `<prefix>/<graph id hex>/`, which stops a local graph's first sync (`ge sync add`);
+- plant an object under an empty `<prefix>/<graph id hex>/`, which stops a local graph's first sync (`ge sync add`) until it is deleted;
 - put junk under any name, which costs readers a second fetch and a notice.
 
 **Trust in iCloud Keychain.** The keys rest there, end-to-end encrypted by Apple with the passcodes of the account's devices. They are also in encrypted device backups, which include items that are not `ThisDeviceOnly`.

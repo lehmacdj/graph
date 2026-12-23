@@ -4,23 +4,23 @@ Every program on a device opens the same copy of a graph. On a Mac these are `ge
 
 ## The database is the channel
 
-**The database is the only channel between processes.** There are no other message formats, sockets or XPC interfaces. Edits are `op` rows in both modes. Wants, retirement requests and rejoin requests are database state too. Clients can read the engine's progress as state: `uploaded_seq`, blob files, and errors on wants. A client changes the state, commits it and posts the notification. If it needs the result, it watches the database until the state it wants holds.
+**The database is the only channel between processes.** There are no other message formats, sockets or XPC interfaces. Edits are rows of `change` in both modes. Wants, and requests to retire, to rejoin or to repair, are database state too. Clients can read the engine's progress as state: `not_sent` marks, blob files, and errors on wants. A client changes the state, commits it and posts the notification. If it needs the result, it watches the database until the state it wants holds.
 
 **Notifications.** The Darwin notification `io.github.lehmacdj.graph.changed` means only "the database changed, look again" and has no data. A process posts it after it commits something that another process may care about.
 
 - On receiving it, a process compares `PRAGMA data_version`, which changes only when another connection commits, and reads again whatever it watches.
 - The notification only saves waiting. Every process reads the database when it starts, so missing one loses nothing.
-- The engine changes the database whenever it changes something that a client may be waiting for, such as an applied operation, a stored blob or a recorded error. This changes `data_version`, which a blob file on its own wouldn't.
+- The engine changes the database whenever it changes something that a client may be waiting for, such as an applied change, a stored blob or a recorded error. This changes `data_version`, which a blob file on its own wouldn't.
 - A client that waits registers for the notification before it commits what it waits on. After it registers, it checks the state once, so it can't miss a notification in between.
 
 `sync.lock` and `long-write.lock` aren't channels either. They are lock files because the kernel releases them if their holder crashes. A row in the database couldn't do that. `sync.lock` only says whether an engine is running. `long-write.lock` is described in Writing and applying changes: Waiting writers. [AGENT CHOICE: long-write-lock]
 
 ## One engine per database
 
-The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It syncs the graph and fetches blobs. All the other processes are clients, which read and write the database directly. Two engines would share one device id and race to update `uploaded_seq`, so the lock allows only one.
+The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It syncs the graph and fetches blobs. All the other processes are clients, which read and write the database directly. Two engines would send everything twice and race for the status, so the lock allows only one.
 
-- Only the service waits to become the engine when another one exits. Any other process that can't take the lock doesn't wait for it, apart from a recovery, which waits a limited time for its local step (see Rebuilding and recovery: Running a recovery).
-- **Is an engine running?** A client tests the lock with `LOCK_SH | LOCK_NB`. The test uses a shared lock so that two clients testing at once don't take each other for an engine. If it gets the lock, no engine is running, and it releases the lock at once. On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many own operations are pending, changes that wait under earlier ids included. This needs no heartbeat, since the kernel keeps the state of the lock.
+- Only the service waits to become the engine when another one exits. Any other process that can't take the lock doesn't wait for it, apart from a rebuild or a merge, which waits a limited time for its local step (see Rebuilding and recovery: Running a recovery).
+- **Is an engine running?** A client tests the lock with `LOCK_SH | LOCK_NB`. The test uses a shared lock so that two clients testing at once don't take each other for an engine. If it gets the lock, no engine is running, and it releases the lock at once. On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many changes aren't sent. This needs no heartbeat, since the kernel keeps the state of the lock.
 - A client that waits for a blob may also wait for a shared lock, to learn when the engine stops. As soon as it has the lock, it releases it. An engine that doesn't wait for the lock retries briefly, because a client may hold it for that instant.
 - **Hand-over time.** A client may get the shared lock before a service that is waiting to take over, even when one is there. After the engine stops, a client therefore waits 1 second for another engine before it decides that none is running.
 
@@ -35,13 +35,13 @@ The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It s
 
 The engine doesn't answer requests. It makes the database and the remote match the state it wants. When it starts, receives a notification or wakes at one of its own times, it looks for anything that differs and fixes it:
 
-- Every own operation is announced: `uploaded_seq` reaches `next_seq − 1`, and `waiting_ids` is empty.
+- Every change is sent: no row is marked `not_sent`.
 - Every wanted blob is in `blobs/`.
-- The remote has every own operation that this device holds (see Copies and device identity: When the remote lacks own operations).
-- `op` holds every operation that the version vector covers (see Compaction and snapshots: Backfill).
-- Unfinished work goes on: maintenance, `history_upload`, and requests to retire a device or to rejoin. This includes `blob_repair`.
+- Every change that can apply is applied.
+- Every segment that is announced has been read, and the last complete listing is less than a day old.
+- Unfinished work goes on: maintenance, the repair, and requests to retire a device or to rejoin.
 
-Own operations wait while the device is paused, retired or lacks the graph's key. The chapters on those states say what the engine may still do. It doesn't start work that they forbid.
+Changes wait while the device is paused, retired or lacks the graph's key. The chapters on those states say what the engine may still do. It doesn't start work that they forbid.
 
 ## The macOS service
 
@@ -61,10 +61,10 @@ The user picks a graph's directory in the Mac app once, and the app keeps a secu
 
 An engine doesn't start while its database holds a merge's pending `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
 
-The service stops on request after it flushes its pending operations. The fields of the configuration and the Keychain item for credentials are in Commands and configuration.
+The service stops on request after it uploads its pending changes. The fields of the configuration and the Keychain item for credentials are in Commands and configuration.
 
 ## The iOS app
 
 On iOS, each graph directory is in the app's own Application Support directory, never in iCloud Drive. The embedded engine runs while the app runs.
 
-When the app goes to the background, the engine cuts a segment and finishes uploading it under `beginBackgroundTask`. Later, a `BGAppRefreshTask` uploads anything still pending and looks for remote changes. Each such upload must end with the status write. Without it, the uploaded segments are announced only after a later status write. A segment of a large change is sent in one request, and sent again whole if the session ends first (see Object storage: Segments). Applying large changes has no separate rule (see Writing and applying changes: Long transactions). [AGENT CHOICE: ios-large-changes]
+When the app goes to the background, the engine cuts a segment and finishes uploading it under `beginBackgroundTask`. Later, a `BGAppRefreshTask` uploads anything still pending and looks for remote changes. Each such upload must end with the status write. Without it, other devices may find the uploaded segments up to a day later. A segment of a large change is sent in one request, and sent again whole if the session ends first (see Object storage: Segments). Applying large changes has no separate rule (see Writing and applying changes: Long transactions). [AGENT CHOICE: ios-large-changes]
