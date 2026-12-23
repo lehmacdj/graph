@@ -38,7 +38,10 @@ data Plan = Plan
     -- | the domains and the rest of the imported URLs, and what they lead to
     urls :: Set (Text, Text, NID),
     -- | the labels of the edges into a node, in which a file's name may be
-    names :: Map NID (Set Text)
+    names :: Map NID (Set Text),
+    -- | the nodes of dates that lead to no time of a node, which are left out
+    -- like the others
+    emptyDates :: Set NID
   }
   deriving stock (Eq, Show, Generic)
 
@@ -156,8 +159,14 @@ planImport graph withData = maybe (Right plan) Left (NonEmpty.nonEmpty (toList i
             Map.fromListWith (<>) [(e.sink, singletonSet t) | (e, t) <- moments, e.sink `notMember` leftOut],
           edges = setFromList [e $> planned e | e <- others],
           urls = setFromList [(toNFC domain, toNFC rest, e.sink) | (e, Just (domain, rest)) <- urlEdges],
-          names = Map.fromListWith (<>) [(e.sink, singletonSet e.transition) | e <- kept]
+          names = Map.fromListWith (<>) [(e.sink, singletonSet e.transition) | e <- kept],
+          emptyDates = Map.keysSet dates `difference` (usedDays <> usedMonths <> usedYears)
         }
+    usedDays = setFromList [e.source | (e, _) <- moments]
+    usedMonths = leadingTo usedDays days
+    usedYears = leadingTo usedMonths months
+    leadingTo :: Set NID -> [(Edge Text, a, b)] -> Set NID
+    leadingTo used below = setFromList [e.source | (e, _, _) <- below, e.sink `member` used]
     planned e
       | Just l <- lookup e.transition systemLabels = SystemLabel l
       | e.transition == "", e.source `member` groups = SystemLabel memberLabelNID
@@ -207,6 +216,7 @@ spec_planImport = do
     p <- planned (dated <> [Edge importDatesNID "1969" (n 5), Edge (n 5) "12" (n 6), Edge (n 6) "31" (n 7), Edge (n 7) "23:59:59.999999999999" (n 9)])
     p.times `shouldBe` mapFromList [(n 9, setFromList [-1, 1740873600123])]
     p.nodes `shouldBe` setFromList [n 9]
+    p.emptyDates `shouldBe` mempty
     p.edges `shouldBe` mempty
   it "leaves out empty dates, and names of what it leaves out" do
     p <-
@@ -218,6 +228,7 @@ spec_planImport = do
           Edge fileHashesNID (replicate 128 'a') (n 9)
         ]
     p.nodes `shouldBe` setFromList [systemNodeNID, sequenceIDsNID, n 9]
+    p.emptyDates `shouldBe` setFromList [n 1, n 2]
     p.edges `shouldBe` mempty
   it "lists every other use of what it leaves out" do
     let wrong =

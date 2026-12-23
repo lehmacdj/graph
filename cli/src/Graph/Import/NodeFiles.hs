@@ -70,8 +70,8 @@ importNodeFiles source target' = do
       orphans = dataFiles `difference` withData
   plan <- either (failWith . describeAll) pure (planImport nodes withData)
   unless (null orphans) . sayErr $
-    "warning: these data files belong to no node, so they are not imported (data-without-node): "
-      <> intercalate ", " [pack (takeFileName (legacyNodeDataFile source n)) | n <- toList orphans]
+    "warning: these data files belong to no node, so they are not imported and stay only where they are (data-without-node): "
+      <> intercalate ", " [pack (legacyNodeDataFile source n) | n <- toList orphans]
   sayErr $
     "importing "
       <> counted (length plan.nodes) "node"
@@ -104,6 +104,13 @@ importNodeFiles source target' = do
       <> counted (length plan.edges + length plan.urls) "edge"
       <> " and "
       <> counted (length withData) "data value"
+      <> ( if null plan.emptyDates
+             then ""
+             else
+               "; left out "
+                 <> counted (length plan.emptyDates) "node"
+                 <> " of the tree of dates that led to no node any more"
+         )
   where
     nothingIsAt path =
       doesPathExist path >>= \case
