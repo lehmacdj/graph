@@ -370,22 +370,26 @@ public actor LogStore {
 
     /// Stores the operations of an opened segment that this device doesn't
     /// have, and applies those that can apply. A segment that isn't valid
-    /// changes nothing.
+    /// changes nothing. Operations from `limit` on are left out.
     ///
     /// Then call `applyWaitingChanges`, since they may apply now.
     public func receive(
-        segment: sending ByteSource, of device: DeviceID, seqs: ClosedRange<UInt64>
+        segment: sending ByteSource, of device: DeviceID, seqs: ClosedRange<UInt64>,
+        before limit: UInt64 = .max
     ) async throws -> LogSegment.Verdict {
-        try await store(segment, of: device, seqs: seqs)
+        try await store(segment, of: device, seqs: seqs, before: limit)
     }
 
     private func store(
-        _ segment: ByteSource, of device: DeviceID, seqs: ClosedRange<UInt64>
+        _ segment: ByteSource, of device: DeviceID, seqs: ClosedRange<UInt64>,
+        before limit: UInt64
     ) async throws -> LogSegment.Verdict {
         var operations: [(verdict: OperationVerdict, bytes: ByteSource)] = []
         let verdict = try LogSegment.read(
             segment, graph: try tables.graphID(), device: device, seqs: seqs
-        ) { operations.append(($0, $1)) }
+        ) { verdict, bytes in
+            if let id = verdict.id, id.seq < limit { operations.append((verdict, bytes)) }
+        }
         guard verdict == .valid else { return verdict }
         var next = 0
         while next < operations.count {

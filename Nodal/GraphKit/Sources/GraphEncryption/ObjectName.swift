@@ -23,6 +23,17 @@ public struct ContentHash: FixedBytesIdentifier {
     }
 }
 
+/// Computes a content hash piece by piece.
+public struct ContentHasher: Sendable {
+    private var hasher = SHA256()
+
+    public init() {}
+
+    public mutating func update(_ content: some DataProtocol) { hasher.update(data: content) }
+
+    public var hash: ContentHash { ContentHash(uncheckedBytes: Data(hasher.finalize())) }
+}
+
 /// Names a blob in object storage: a keyed hash of its content hash.
 public struct BlobTag: FixedBytesIdentifier {
     public static let byteCount = 32

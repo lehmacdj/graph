@@ -98,7 +98,12 @@ enum SyncStateKey {
 
 /// The kinds of `sync_state.notices`: one-off diagnostics that `last_error`
 /// would lose. Each notice is one line, `<kind>: <text>`.
-enum NoticeKind: String, Sendable {
+public enum NoticeKind: String, Sendable {
     case upgradeNeeded = "upgrade needed"
     case invalidOperation = "invalid operation"
+    case invalidSegment = "invalid segment"
+    case invalidDeviceStatus = "invalid device status"
+    case copyDiverged = "copy diverged"
+    /// The bucket shows a device as live that this one had seen retired.
+    case retirementLost = "retirement lost"
 }
