@@ -164,7 +164,6 @@ CREATE TABLE device (
   head INTEGER NOT NULL,
   vector BLOB,
   seen_ms INTEGER,
-  etag TEXT,
   retired_ms INTEGER, retired_by BLOB,
   retire_requested_ms INTEGER,
   retire_error TEXT
@@ -696,4 +695,4 @@ takeNewIdentity conn marker = do
   executeScript conn $
     "UPDATE sync_state SET value = 0 WHERE key IN ('uploaded_seq', 'cut_seq');"
       <> " DELETE FROM sync_state"
-      <> " WHERE key IN ('uploaded_key', 'uploaded_etag', 'status_etag')"
+      <> " WHERE key IN ('uploaded_key', 'uploaded_etag')"

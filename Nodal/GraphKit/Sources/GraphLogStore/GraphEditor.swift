@@ -151,7 +151,7 @@ public struct GraphEditor {
     /// Sets or deletes the node's data. A blob must be stored already.
     /// `seen` is as in `LogTransaction.setData`.
     public func setData(
-        _ content: DataContent, of node: NodeID, replacing seen: [ActionTag]? = nil
+        _ content: DataContent, of node: NodeID, replacing seen: SeenVersions? = nil
     ) throws {
         if SystemNodes.fixedIDs.contains(node) { throw GraphEditError.systemNodeData(node) }
         try change.setData(content, of: node, replacing: seen)
@@ -193,10 +193,11 @@ public struct GraphEditor {
     /// keeps the oldest. A deletion gets no node, and a version that isn't
     /// among those that the user saw stays
     /// (docs/storage-sync-next/commands-that-rearrange-facts.md, `split`).
-    public func split(_ node: NodeID, replacing seen: [ActionTag]) throws {
+    public func split(_ node: NodeID, replacing seen: SeenVersions) throws {
+        let tags = try change.tags(of: seen)
         if try reader.isPlain(node) { throw GraphEditError.splitPlainLabel(node) }
         let contents = DataVersion.contents(
-            of: try change.dataVersions(of: node).filter { seen.contains($0.tag) }
+            of: try change.dataVersions(of: node).filter { tags.contains($0.tag) }
         ).map(\.content).filter { $0.hash != nil }
         // Also if another program resolved the conflict since the user saw it.
         guard contents.count > 1 else { throw GraphEditError.nothingToSplit(node) }
@@ -284,7 +285,7 @@ public struct NodeView: Hashable, Sendable {
         /// The different contents, the earliest first.
         public let contents: [Content]
         /// Every version that they are from.
-        public let versions: [ActionTag]
+        public let versions: SeenVersions
         /// Whether `GraphEditor.split` can give each content a node.
         public let canSplit: Bool
     }
@@ -369,7 +370,7 @@ extension LogStore {
                     content: $0.content, device: try deviceLabel($0.tag.device),
                     written: $0.timestamp)
             },
-            versions: versions.map(\.tag),
+            versions: try tables.seenVersions(node),
             canSplit: try contents.count { $0.content.hash != nil } > 1
                 && !labelReader.isPlain(node))
     }

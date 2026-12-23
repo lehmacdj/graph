@@ -507,6 +507,32 @@ spec_sqliteGraph = do
     (code, _, _) <- editing "sh -c 'echo again > $0; exit 1'"
     code `shouldBe` 1
     snd <$> dataOfA `shouldReturn` "again"
+  it "keeps the edit when the graph is rebuilt while the editor runs" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          dataHome = scratch </> "data"
+          editor = scratch </> "editor"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+      _ <- ge dir ["-e", "at a vi"]
+      writeFile editor . encodeUtf8 . unlines $
+        [ "#!/bin/sh" :: Text,
+          "echo edited > \"$1\"",
+          "sqlite3 '" <> pack (dir </> "graph.sqlite3") <> "' \\",
+          "  \"INSERT INTO meta VALUES ('tag_generation', 1)\""
+        ]
+      setFileMode editor 0o755
+      (code, _, err) <-
+        geWith
+          [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)]
+          dir
+          ["-e", "at a vi"]
+      code `shouldBe` 1
+      decodeUtf8 err
+        `shouldSatisfy` \e ->
+          all (`isInfixOf` e) ["(versions-renamed)" :: Text, "(vi-edit-kept)"]
+      [file] <- listDirectory (dataHome </> "ge" </> "unsaved")
+      readFile (dataHome </> "ge" </> "unsaved" </> file)
+        `shouldReturn` ("edited" :: ByteString)
   it "keeps what the editor saved when vi can't set it, and says where" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

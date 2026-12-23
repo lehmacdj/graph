@@ -240,10 +240,20 @@ import Testing
     @Test func editsReplaceWhatWasSeen() async throws {
         let store = try scratch.store("g")
         try await store.write { try $0.setData(.inline(Data("1".utf8)), of: node(1)) }
-        let seen = try await store.dataVersions(of: node(1)).map(\.tag)
+        let seen = SeenVersions(
+            tags: try await store.dataVersions(of: node(1)).map(\.tag), generation: 0)
         try await store.write { try $0.setData(.inline(Data("2".utf8)), of: node(1)) }
         try await store.write {
             try $0.setData(.inline(Data("3".utf8)), of: node(1), replacing: seen)
+        }
+        #expect(try await store.dataVersions(of: node(1)).count == 2)
+
+        // After a rebuild, a tag may name another write.
+        try await store.rebuildFromLog()
+        await #expect(throws: LogStoreError.versionsRenamed) {
+            try await store.write {
+                try $0.setData(.inline(Data("4".utf8)), of: node(1), replacing: seen)
+            }
         }
         #expect(try await store.dataVersions(of: node(1)).count == 2)
     }

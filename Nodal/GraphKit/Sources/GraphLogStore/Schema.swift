@@ -66,7 +66,6 @@ enum LogSchema {
           head INTEGER NOT NULL,
           vector BLOB,
           seen_ms INTEGER,
-          etag TEXT,
           retired_ms INTEGER, retired_by BLOB,
           retire_requested_ms INTEGER,
           retire_error TEXT

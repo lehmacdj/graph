@@ -131,7 +131,7 @@ private enum Edit {
         case .deleteData(let node): try graph.setData(.deleted, of: node)
         case .deleteNode(let node): try graph.deleteNode(node)
         case .split(let node):
-            try graph.split(node, replacing: try graph.change.dataVersions(of: node).map(\.tag))
+            try graph.split(node, replacing: try graph.reader.tables.seenVersions(node))
         }
     }
 }
@@ -253,7 +253,7 @@ private final class Comparison {
         log.append("in both: \(content) to @\(node), replacing nothing")
         for (store, node) in zip(stores, [node, inSecond[node] ?? node]) {
             // a change writes no data that the node has already
-            _ = try await store.write { try $0.setData(content, of: node, replacing: []) }
+            _ = try await store.write { try $0.setData(content, of: node, replacingTags: []) }
         }
     }
 

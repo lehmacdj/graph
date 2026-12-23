@@ -347,7 +347,7 @@ public actor LogStore {
         try db.execute(
             """
             UPDATE sync_state SET value = 0 WHERE key IN ('uploaded_seq', 'cut_seq');
-            DELETE FROM sync_state WHERE key IN ('uploaded_key', 'uploaded_etag', 'status_etag');
+            DELETE FROM sync_state WHERE key IN ('uploaded_key', 'uploaded_etag');
             """)
     }
 

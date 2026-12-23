@@ -95,7 +95,9 @@ private typealias NID = Nodal.NID
     @Test func dataInConflict() async throws {
         let node = node(a)
         for text in ["one", "two"] {
-            try await store.edit { try $0.setData(.inline(Data(text.utf8)), of: node, replacing: []) }
+            try await store.edit { [seenNothing] in
+                try $0.setData(.inline(Data(text.utf8)), of: node, replacing: seenNothing)
+            }
         }
         let recorder = await recorder(a)
         _ = try await recorder.value("a conflict") { $0.facts?.conflict?.versions.count == 2 }
@@ -111,6 +113,8 @@ private typealias NID = Nodal.NID
         }
     }
 
+    private let seenNothing = SeenVersions(tags: [], generation: 0)
+
     /// The versions as a screen shows them.
     private func conflict(_ recorder: Recorder<Node<NoAugmentation>>, _ count: Int) async throws -> DataConflict {
         let shown = try await recorder.value("\(count) versions") {
@@ -122,7 +126,9 @@ private typealias NID = Nodal.NID
     private func write(_ text: String?, _ nid: NID) async throws {
         let (node, content) = (node(nid), text.map { DataContent.inline(Data($0.utf8)) } ?? .deleted)
         // as on a device that hasn't seen the other versions
-        try await store.write { try $0.setData(content, of: node, replacing: []) }
+        try await store.write { [seenNothing] in
+            try $0.setData(content, of: node, replacing: seenNothing)
+        }
     }
 
     @Test func keepingAVersionLeavesWhatArrivedSince() async throws {
@@ -208,7 +214,8 @@ private typealias NID = Nodal.NID
             DataConflict.Version(content: .deleted, device: "d", written: Date(timeIntervalSince1970: time))
         }
         let (a, b, c) = (version(1_000_000_000), version(1_000_000_010), version(1_000_100_000))
-        let conflict = DataConflict(node: self.a, versions: [a, b, c], seen: [], canKeepAll: false)
+        let conflict = DataConflict(
+            node: self.a, versions: [a, b, c], seen: SeenVersions(tags: [], generation: 0), canKeepAll: false)
         func time(_ version: DataConflict.Version, now: TimeInterval) -> String {
             conflict.time(of: version, now: Date(timeIntervalSince1970: now), calendar: calendar)
         }

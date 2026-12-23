@@ -18,6 +18,7 @@ module DAL.SQLite.Database
     graphMaintenance,
     inMaintenance,
     metaValue,
+    metaCount,
     metaInteger,
     setMetaValue,
     setMetaInteger,
@@ -204,6 +205,13 @@ metaValue conn key =
   query conn "SELECT value FROM meta WHERE key = ?" [SQLText key] >>= \case
     [[value]] -> pure value
     _ -> throwIO . invalidDatabase $ "it has no " <> key
+
+-- | A value of @meta@ that counts from 0 and may be absent
+metaCount :: Connection -> Text -> IO Int64
+metaCount conn key =
+  query conn "SELECT value FROM meta WHERE key = ?" [SQLText key] <&> \case
+    [[SQLInteger i]] -> i
+    _ -> 0
 
 metaInteger :: Connection -> Text -> IO Int64
 metaInteger conn key =

@@ -23,7 +23,13 @@ import DAL.Log.Store qualified as Store
 import DAL.Log.Unreached (unreachedNodes)
 import DAL.Log.Versions qualified as Versions
 import DAL.RawGraph
-import DAL.SQLite.Database (Hlc (..), Tag (..), catchingDatabaseErrors, databaseFailure)
+import DAL.SQLite.Database
+  ( Hlc (..),
+    Tag (..),
+    catchingDatabaseErrors,
+    databaseFailure,
+    metaCount,
+  )
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text.Normalize qualified as Normalize
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
@@ -36,6 +42,7 @@ import Graph.GraphEditing (GraphEditing)
 import Graph.GraphMetadataEditing
 import Graph.Labels
 import Graph.SystemNodes.Shared (fixedNodes, labelsNID, plainLabelsNID)
+import Graph.Versions (SeenVersions (..))
 import Models.Augmentation.Standing (Standing (..))
 import Models.Edge
 import Models.FileDates
@@ -103,8 +110,10 @@ runGraphEditingSQLite g access action = do
               GetStanding n ->
                 db $ Standing <$> Versions.contentsInConflict conn n <*> Merge.isReappeared conn n
               GetDataContents n -> db (Versions.dataContents tx n)
-              GetDataTags n ->
-                db $ map ((\(Tag device i j) -> (device, i, j)) . (.tag)) <$> Store.dataVersions conn n
+              GetSeenVersions n -> db do
+                versions <- Store.dataVersions conn n
+                let tags = [(device, i, j) | Tag device i j <- map (.tag) versions]
+                SeenVersions tags <$> metaCount conn "tag_generation"
               ReadContent n digest ->
                 db (Versions.versionContent tx n digest >>= Versions.bytesOf tx n)
               CopyContent n digest target -> db do
@@ -112,7 +121,13 @@ runGraphEditingSQLite g access action = do
                 Versions.versionContent tx n digest >>= Store.setData tx target
               WriteDataOver n seen bytes -> db do
                 checkData n
-                let tags = [Tag device i j | (device, i, j) <- seen]
+                generation <- metaCount conn "tag_generation"
+                when (generation /= seen.generation) . throwIO . OtherError $
+                  "the graph was rebuilt after you opened the data of "
+                    <> tshow n
+                    <> ", so ge can't tell any more which versions your edit"
+                    <> " replaces; open it again to edit it (versions-renamed)"
+                let tags = [Tag device i j | (device, i, j) <- seen.tags]
                 maybe
                   (Store.setDataReplacing tx n tags Deleted)
                   (Store.setBytesReplacing tx n tags)

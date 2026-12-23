@@ -99,7 +99,7 @@ struct DataConflict: Equatable, Sendable {
     /// The earliest first.
     let versions: [Version]
     /// The writes that they come from. A choice between the versions replaces only these.
-    let seen: [ActionTag]
+    let seen: SeenVersions
     /// Whether each version that isn't a deletion can get a node of its own.
     let canKeepAll: Bool
 }

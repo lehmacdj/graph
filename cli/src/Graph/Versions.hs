@@ -4,6 +4,7 @@
 module Graph.Versions
   ( DataContent (..),
     DataTag,
+    SeenVersions (..),
     versionName,
     contentNamed,
     listContents,
@@ -37,6 +38,16 @@ data DataContent = DataContent
 
 -- | What names one write of a node's data: a device, and where in its log
 type DataTag = (ByteString, Int64, Int64)
+
+-- | The writes that a node's data was from when a user saw it, for a later
+-- transaction to replace
+data SeenVersions = SeenVersions
+  { tags :: [DataTag],
+    -- | the graph's @tag_generation@ then. Once that has risen, a tag may name
+    -- another write, and replacing them is refused.
+    generation :: Int64
+  }
+  deriving stock (Eq, Show, Generic)
 
 hex :: DataContent -> Maybe Text
 hex c = decodeUtf8 . toStrict . toLazyByteString . byteStringHex <$> c.hash

@@ -18,6 +18,7 @@ import Error.UserError
 import Graph.GraphMetadataEditing
 import Graph.Labels
 import Graph.SystemNodes.Shared (descriptionLabelNID)
+import Graph.Versions (SeenVersions (..))
 import Models.Augmentation.Standing
 import Models.Edge
 import Models.Graph (Graph, emptyGraph)
@@ -54,7 +55,7 @@ textLabels = labels . metadata
       GetUnreached -> error "gc is only for graphs whose labels are nodes"
       GetStanding _ -> pure (Standing 0 False)
       GetDataContents _ -> pure []
-      GetDataTags _ -> pure []
+      GetSeenVersions _ -> pure (SeenVersions [] 0)
       ReadContent _ _ -> noVersions
       CopyContent {} -> noVersions
       WriteDataOver {} -> noVersions

@@ -52,6 +52,21 @@ struct LogTables {
     func nextSeq() throws -> UInt64 { try meta("next_seq") { $0.uint64 } }
     func keepsFullLog() throws -> Bool { try meta("full_log") { $0.int64 } != 0 }
 
+    /// Rises whenever tags may have come to name other writes.
+    func tagGeneration() throws -> UInt64 {
+        try db.row("SELECT value FROM meta WHERE key = 'tag_generation'")?[0].uint64 ?? 0
+    }
+
+    func raiseTagGeneration() throws {
+        try setMeta("tag_generation", try tagGeneration() + 1)
+    }
+
+    /// The versions of the node's data as this transaction sees them, for a
+    /// later one to replace.
+    func seenVersions(_ node: NodeID) throws -> SeenVersions {
+        SeenVersions(tags: try dataVersions(node).map(\.tag), generation: try tagGeneration())
+    }
+
     func clock() throws -> HLC {
         HLC(
             wall: try meta("hlc_wall") { $0.int64 },

@@ -205,7 +205,22 @@ public final class LogTransaction {
     /// conflict. Returns whether it wrote.
     @discardableResult
     public func setData(
-        _ content: DataContent, of node: NodeID, replacing seen: [ActionTag]? = nil
+        _ content: DataContent, of node: NodeID, replacing seen: SeenVersions? = nil
+    ) throws -> Bool {
+        try setData(content, of: node, replacingTags: try seen.map(tags))
+    }
+
+    /// The tags of versions that were read before this change began.
+    func tags(of seen: SeenVersions) throws -> [ActionTag] {
+        guard try tables.tagGeneration() == seen.generation else {
+            throw LogStoreError.versionsRenamed
+        }
+        return seen.tags
+    }
+
+    @discardableResult
+    func setData(
+        _ content: DataContent, of node: NodeID, replacingTags seen: [ActionTag]?
     ) throws -> Bool {
         let versions = try dataVersions(of: node)
         switch NodeData(versions) {

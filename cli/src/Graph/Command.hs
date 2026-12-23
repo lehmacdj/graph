@@ -1911,7 +1911,7 @@ editingCopyOfData g n version = do
     original <- case version of
       Nothing -> getRawData n
       Just v -> contentOf n v >>= readContent n
-    (original,,) <$> getDataTags n <*> getDataContents n
+    (original,,) <$> getSeenVersions n <*> getDataContents n
   withSystemTempDirectory "ge-vi" \dir -> do
     let name = unpack (nidRepresentation n) <> ".data"
         file = dir </> name

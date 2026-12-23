@@ -82,6 +82,7 @@ extension LogStore {
     private func goBack() throws {
         try tables.setMeta("maintenance", Maintenance.rebuilding.rawValue)
         try tables.setSyncState(SyncStateKey.rebuildSource, "log")
+        try tables.raiseTagGeneration()
         for table in ["edge", "node", "node_time", "tombstone", "data", "version_vector"] {
             try db.run("DELETE FROM \(table)")
         }

@@ -14,6 +14,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case copyWithPendingChanges(count: Int64)
     /// A change that this program encoded isn't valid: a bug in it.
     case wroteInvalidChange(reason: String)
+    /// The versions that a change is to replace were read before a rebuild or a
+    /// new device id, after which their tags may name other writes.
+    case versionsRenamed
     /// The stored bytes of an operation are incomplete.
     case damagedOperation(device: DeviceID, seq: UInt64)
     /// Only a recovery applies operations of the database's own device id.
@@ -45,6 +48,10 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .wroteInvalidChange(let reason):
             "The program encoded this change wrongly, so it wasn't saved: \(reason). "
                 + "This is a bug (wrote-invalid-change)"
+        case .versionsRenamed:
+            "The graph was rebuilt after you opened this data, so the program can't tell any more "
+                + "which versions your change replaces. Nothing was changed; look at the data "
+                + "again, and then repeat the change (versions-renamed)"
         case .damagedOperation(let device, let seq):
             "The database is damaged: change \(seq) of device \(device.hex) is incomplete "
                 + "(damaged-operation)"

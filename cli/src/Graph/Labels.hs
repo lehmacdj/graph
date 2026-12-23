@@ -8,7 +8,7 @@
 module Graph.Labels where
 
 import Graph.GraphMetadataEditing
-import Graph.Versions (DataContent, DataTag)
+import Graph.Versions (DataContent, SeenVersions)
 import Models.Augmentation.Fetcher
 import Models.Augmentation.Standing
 import Models.Connect
@@ -56,7 +56,7 @@ data Labels :: Effect where
   -- it is in conflict. None in other graphs, which don't have versions of data.
   GetDataContents :: NID -> Labels m [DataContent]
   -- | The writes that the node's data is from
-  GetDataTags :: NID -> Labels m [DataTag]
+  GetSeenVersions :: NID -> Labels m SeenVersions
   -- | One of the contents of the node's data, which its hash names (none is the
   -- deletion)
   ReadContent :: NID -> Maybe ByteString -> Labels m (Maybe ByteString)
@@ -64,7 +64,7 @@ data Labels :: Effect where
   -- settles a conflict there
   CopyContent :: NID -> Maybe ByteString -> NID -> Labels m ()
   -- | Set or delete the node's data, replacing only what these writes wrote
-  WriteDataOver :: NID -> [DataTag] -> Maybe ByteString -> Labels m ()
+  WriteDataOver :: NID -> SeenVersions -> Maybe ByteString -> Labels m ()
   -- | What merging nodes would do, or why they can't be merged. Only of a graph
   -- whose labels are nodes, as is 'MergeAsPlanned'.
   PlanMerge :: Merging -> Labels m MergePlan

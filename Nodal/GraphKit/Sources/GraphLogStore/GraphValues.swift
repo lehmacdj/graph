@@ -39,6 +39,19 @@ public struct DataVersion: Hashable, Sendable {
     }
 }
 
+/// Versions of a node's data that a user saw, for a later change to replace.
+public struct SeenVersions: Hashable, Sendable {
+    public var tags: [ActionTag]
+    /// `meta.tag_generation` when they were read. Once that has risen, a tag
+    /// may name another write, and the change is refused.
+    public var generation: UInt64
+
+    public init(tags: [ActionTag], generation: UInt64) {
+        self.tags = tags
+        self.generation = generation
+    }
+}
+
 /// What the current versions of a node's data amount to
 /// (docs/storage-sync-next/merge-semantics.md, Node data).
 public enum NodeData: Hashable, Sendable {
