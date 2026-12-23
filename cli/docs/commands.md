@@ -2180,7 +2180,7 @@ option -e: <interactive>:1:6:
 unexpected 'b'
 expecting "++", '&', '+', '/', ';', '|', end of input, or end of line
 Usage: ge <graph directory> [-e|--expression <command>] [--new] [--sqlite]
-          [--dry-run]
+          [--import-node-files <source>] [--dry-run]
   Manipulate information graphs.
 [exit code 1]
 $ ge -e 'mk q; cd zz; mk r'

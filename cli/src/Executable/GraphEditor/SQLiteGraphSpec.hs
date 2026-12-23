@@ -140,6 +140,19 @@ spec_sqliteGraph = do
     (code, _, err) <- geNew ["sync", "status", scratch]
     code `shouldBe` 1
     decodeUtf8 err `shouldSatisfy` (("(sync-not-available)" :: Text) `isInfixOf`)
+  it "imports node files with --import-node-files, and goes on with the graph" $
+    inScratch \scratch -> do
+      let (source, dir) = (scratch </> "source.g", scratch </> "g")
+      _ <- geNew ["--new", source, "-e", "mk a/b; tag #t b"]
+      (code, out, err) <- geNew ["--import-node-files", source, dir, "-e", "ls a/b"]
+      code `shouldBe` 0
+      decodeUtf8 out `shouldSatisfy` (("b" :: Text) `isInfixOf`)
+      decodeUtf8 err `shouldSatisfy` (("imported " :: Text) `isInfixOf`)
+      listDirectory scratch >>= (`shouldMatchList` ["source.g", "g"])
+      for_ [("target-exists", []), ("incompatible-options", ["--dry-run"])] \(refusal, more) -> do
+        (failed, _, reason) <- geNew (["--import-node-files", source, dir, "-e", "nid"] <> more)
+        failed `shouldBe` 1
+        decodeUtf8 reason `shouldSatisfy` (("(" <> refusal <> ")" :: Text) `isInfixOf`)
   it "refuses --new --sqlite where something is" $ inScratch \scratch -> do
     writeFile (scratch </> "file") ("x" :: ByteString)
     (code, _, err) <- geNew ["--new", "--sqlite", scratch, "-e", "nid"]

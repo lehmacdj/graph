@@ -102,6 +102,9 @@ library
       Graph.GraphMetadataEditingSpec
       Graph.Import.ByteString
       Graph.Import.FileSystem
+      Graph.Import.NodeFiles
+      Graph.Import.NodeFiles.Plan
+      Graph.Import.NodeFilesSpec
       Graph.Labels
       Graph.NodeLocated
       Graph.PathPattern.AllOf

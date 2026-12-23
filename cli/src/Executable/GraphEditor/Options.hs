@@ -15,6 +15,8 @@ data Options = Options
     createNew :: Bool,
     -- | with 'createNew', create a SQLite graph (docs/sqlite-graphs.md)
     sqlite :: Bool,
+    -- | the graph of node files to make this SQLite graph from
+    importNodeFiles :: Maybe FilePath,
     testOnlyNidGenerationSeed :: Maybe Int,
     testOnlyMonotonicIncreasingDeterministicTime :: Bool,
     -- | for how long each part of the end at SIGTERM or SIGHUP may take, in
@@ -49,6 +51,13 @@ optionsP =
     <*> switch
       ( long "sqlite"
           <> help "with --new, create a SQLite graph instead of one of node files"
+      )
+    <*> optional
+      ( strOption
+          ( long "import-node-files"
+              <> help "create this graph as a SQLite graph with what the graph of node files at <source> holds, which stays as it is"
+              <> metavar "<source>"
+          )
       )
     <*> optional
       ( option

@@ -10,6 +10,7 @@ module DAL.Log.Blobs
     hashHex,
     blobsDirectory,
     blobPath,
+    syncDirectory,
 
     -- * Blobs that aren't there
     BlobNotDownloaded (..),

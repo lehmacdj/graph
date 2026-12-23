@@ -4,6 +4,7 @@
 -- data, from the text. "Effect.IOWrapper.FileTypeOracle" asks file(1).
 module Models.ContentType
   ( refinedType,
+    isUnspecific,
     usualExtension,
     spec_usualExtension,
     test_typeVectors,
@@ -23,16 +24,21 @@ import Utils.Testing
 -- that it is imported from
 refinedType :: MimeType -> [Text] -> ByteString -> MimeType
 refinedType answer names content
-  | answer `elem` unspecific, Right text <- eitherDecodeUtf8 content, not (T.any (== '\0') text) = textType names text
+  | isUnspecific answer, Right text <- eitherDecodeUtf8 content, not (T.any (== '\0') text) = textType names text
   | otherwise = answer
-  where
-    unspecific =
+
+-- | Whether an answer of file(1) says no more than that it is text or data
+isUnspecific :: MimeType -> Bool
+isUnspecific =
+  (
+    `elem`
       [ MimeType "text" "plain",
         MimeType "application" "octet-stream",
         -- of an empty file, and of empty input
         MimeType "inode" "x-empty",
         MimeType "application" "x-empty"
       ]
+  )
 
 textType :: [Text] -> Text -> MimeType
 textType names text

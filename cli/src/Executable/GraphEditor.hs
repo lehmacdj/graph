@@ -49,6 +49,7 @@ import Graph.Command
 import Graph.Dualizeable
 import Graph.FreshNID
 import Graph.GraphEditing
+import Graph.Import.NodeFiles (importNodeFiles)
 import Graph.NodeLocated
 import Graph.SystemNodes.Init (SystemParts (..), createSystemNodes)
 import Models.Command.Parse
@@ -376,6 +377,10 @@ graphDirInitialization graphDir options = do
   let failWith message = eputStr message >> exitWith (ExitFailure 1)
   when (options.sqlite && not options.createNew) $
     failWith "--sqlite only goes with --new, which creates the graph"
+  when (isJust options.importNodeFiles && (options.dryRun || options.createNew || options.sqlite)) $
+    failWith
+      "--import-node-files creates a SQLite graph and doesn't go with --new,\
+      \ --sqlite or --dry-run (incompatible-options)"
   when (graphDir == "sync") $
     failWith
       "a graph directory called sync is written ./sync, since ge sync\
@@ -383,6 +388,9 @@ graphDirInitialization graphDir options = do
   graphDirExists <- doesDirectoryExist graphDir
   isSQLite <- isSQLiteGraph graphDir
   if
+    | Just source <- options.importNodeFiles ->
+        cleaningUpAtSignal (importNodeFiles source graphDir)
+          `catch` \(e :: UserError) -> failWith (show e)
     | isSQLite -> pure ()
     | options.createNew && options.sqlite -> do
         isEmpty <-
@@ -408,6 +416,18 @@ graphDirInitialization graphDir options = do
         unless graphDirExists do
           eputStr =<< noGraphDirectory graphDir
           exitWith (ExitFailure 1)
+
+-- | Run the action so that SIGTERM and SIGHUP end the process only after what
+-- the action does when it is stopped, as Ctrl-C does
+cleaningUpAtSignal :: IO a -> IO a
+cleaningUpAtSignal action = do
+  main <- myThreadId
+  let signals = [Signals.sigTERM, Signals.sigHUP]
+      handler s = Signals.CatchOnce . void . forkIO $ E.throwTo main (EndedBySignal s)
+  handled <- filterM (fmap not . startedIgnoring) signals
+  old <- for handled \s -> (s,) <$> Signals.installHandler s (handler s) Nothing
+  (action <* for_ old \(s, h) -> Signals.installHandler s h Nothing)
+    `E.catch` \(EndedBySignal s) -> endNowBy s
 
 -- | What @ge@ says when the directory of the graph it was given is not
 -- there, or is not a directory.

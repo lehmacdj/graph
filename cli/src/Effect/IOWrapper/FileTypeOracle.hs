@@ -8,12 +8,14 @@ module Effect.IOWrapper.FileTypeOracle
     getFileTypeInfo,
     findTypes,
     findType,
+    findTypeOfFile,
     FileTypeOracle (..),
   )
 where
 
 import Control.Lens.Regex.ByteString as ByteString
 import Control.Lens.Regex.Text as Text
+import Data.ByteString qualified as B
 import Data.Text qualified as T
 import Models.ContentType
 import Models.FileTypeInfo
@@ -37,14 +39,30 @@ findType names content = join . headMay <$> findTypes [(names, content)]
 
 findTypeIO :: [Text] -> ByteString -> IO (Maybe MimeType)
 findTypeIO names content =
-  tryAny (readProcessStdout_ (fileCommand ["--mime-type"] (Left content))) <&> \case
-    Right output
-      -- a program for several architectures has a line for each
-      | Just answer <- headMay (lines (decodeUtf8 (toStrict output))) >>= parseMimeType . T.strip ->
-          Just (refinedType answer names content)
-    _ -> refinedType unknown names content <$ guard (refinedType unknown names content /= unknown)
+  askForType [] (Left content) <&> \case
+    Just answer -> Just (refinedType answer names content)
+    Nothing -> refinedType unknown names content <$ guard (refinedType unknown names content /= unknown)
   where
     unknown = MimeType "application" "octet-stream"
+
+-- | What file(1) says
+askForType :: [String] -> Either ByteString FilePath -> IO (Maybe MimeType)
+askForType options source =
+  tryAny (readProcessStdout_ (fileCommand ("--mime-type" : options) source)) <&> \case
+    -- a program for several architectures has a line for each
+    Right output -> headMay (lines (decodeUtf8 (toStrict output))) >>= parseMimeType . T.strip
+    Left _ -> Nothing
+
+-- | The type of a file's content, which is read as a whole only if it may be
+-- text. None if file(1) can't be asked.
+findTypeOfFile :: [Text] -> FilePath -> IO (Maybe MimeType)
+findTypeOfFile names path =
+  askForType ["--dereference"] (Right path) >>= traverse \answer ->
+    if isUnspecific answer
+      then do
+        start <- withBinaryFile path ReadMode (`B.hGet` 65536)
+        if 0 `elem` start then pure answer else refinedType answer names <$> readFile path
+      else pure answer
 
 -- | Extension lookup table for mimetypes where file(1) can't determine
 -- extension
