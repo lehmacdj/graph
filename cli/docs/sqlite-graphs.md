@@ -34,7 +34,7 @@ A directory that contains `graph.sqlite3` is a SQLite graph; any other directory
 - The id of a stub means the survivor wherever a path has it, also inside a `%targets(…)`, and `ge` says so (`@a was merged into @b`). A label is the exception: `*@a` still means the stub. So is `rmnf @a`, which deletes the stub and leaves the survivor alone. A walk that reaches the stub, such as `cd @b/~*`, is at the stub itself. If a node was merged into several nodes, its id is refused (`merged-into-several`).
 - Another device can add something to a node while it is merged. `ls` then marks the stub with `(merged, has new changes)`, `cd` to it says how to finish the merge, and `mg @a @b` does.
 - `mg` refuses a stub that a path reaches unless something that it leads to is merged too (`already-merged`), a plain label with anything but plain labels of the same text (`merge-plain-label`), data on several nodes without a `--keep` (`merge-discards-data`), `--keep` on a node without data (`keep-without-data`), and data in conflict (`data-conflict`). No new edge can have a stub as its label (`label-is-merged`).
-- Before it copies more than 10,000 edges, `mg` says how many and asks. `mg --yes` doesn't ask.
+- Before it copies more than 10,000 edges, `mg` says how many and asks. `mg --yes` doesn't ask. With a URL in a path it can't ask, since it holds the database, and refuses (`large-merge`).
 - `rmnf` of a label also removes the edges that it labels, and says which entries of the label index went with it.
 
 ## Versions of data
