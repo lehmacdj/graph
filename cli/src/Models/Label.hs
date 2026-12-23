@@ -131,7 +131,7 @@ labelTexts :: KnownLabel -> [Text]
 labelTexts l = case l.augmentation of
   PlainLabel texts -> known texts
   OtherLabel nameTexts keyTexts _ ->
-    toList (systemName l) <> known (nameTexts <> keyTexts)
+    toList (systemText l) <> known (nameTexts <> keyTexts)
 
 -- | What two labels have in common that count as one label, "twins": plain
 -- labels with the same text. Any other label is only itself.
@@ -142,13 +142,14 @@ twinKey l = case l.augmentation of
   _ -> Left l.nid
 
 -- | The text that a label is shown by, if one is known: of a system label the
--- one that this program has for it, of a plain label its text, and of any
+-- one that this program has for it unless the user has given it another
+-- ('systemText'), of a plain label its text, and of any
 -- other its first name, or else its first key
 shownText :: KnownLabel -> Maybe Text
 shownText l = case l.augmentation of
   PlainLabel texts -> headMay (known texts)
   OtherLabel nameTexts keyTexts _ ->
-    systemName l <|> headMay (known nameTexts) <|> headMay (known keyTexts)
+    systemText l <|> headMay (known nameTexts) <|> headMay (known keyTexts)
 
 -- | Whether the label is shown by its id because a text of it is not on this
 -- device
@@ -166,6 +167,15 @@ missingTexts l =
 
 known :: Set LabelText -> [Text]
 known texts = [t | LabelText t <- toList texts]
+
+-- | The text that this program has for a system label. If the label has keys in
+-- the index and this isn't one of them, the user has renamed the key, and the
+-- label goes by its first key.
+systemText :: KnownLabel -> Maybe Text
+systemText l = case (systemName l, l.augmentation) of
+  (Just name, OtherLabel {keys})
+    | texts@(first : _) <- known keys, name `notElem` texts -> Just first
+  (name, _) -> name
 
 systemName :: Label a -> Maybe Text
 systemName l =

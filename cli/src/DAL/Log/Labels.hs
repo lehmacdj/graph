@@ -160,16 +160,13 @@ plainLabelFor tx freshId typed = do
   when ('\0' `elem` text) . throwIO . OtherError $
     "a label can't have the character U+0000 in it (label-with-nul): "
       <> tshow text
-  case lookup text hierarchyLabels of
-    Just n -> ensurePlainLabel tx n text $> (n, False)
-    Nothing ->
-      labelsWithText (connection tx) text >>= \found -> case found.plain of
-        n : _ -> pure (n, False)
-        [] -> do
-          n <- newNode
-          insertEdge tx (membership n)
-          setBytes tx n (encodeUtf8 text)
-          pure (n, True)
+  labelsWithText (connection tx) text >>= \found -> case found.plain of
+    n : _ -> pure (n, False)
+    [] -> do
+      n <- newNode
+      insertEdge tx (membership n)
+      setBytes tx n (encodeUtf8 text)
+      pure (n, True)
   where
     text = toNFC typed
     newNode = do

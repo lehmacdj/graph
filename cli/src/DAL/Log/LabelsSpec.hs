@@ -48,8 +48,32 @@ spec_logLabels = do
     writing g (`labelFor` "a\0b")
       `shouldThrow` \(e :: SomeException) -> "label-with-nul" `isInfixOf` show e
 
-  it "uses the plain labels of the hierarchy for their texts" $ inSystemGraph \g ->
+  it "uses the plain labels of the hierarchy like any others" $ inSystemGraph \g -> do
     Just <$> writing g (`labelFor` "tags") `shouldReturn` lookup "tags" hierarchyLabels
+    writing g \tx -> do
+      insertEdge tx (Edge plainLabelsNID n1 n1)
+      setData tx n1 (inlineContent "tags")
+    writing g (`labelFor` "tags") `shouldReturn` n1
+
+  it "goes by the text that the user gives a system label" $ inSystemGraph \g -> do
+    own <- maybe (fail "no label") pure (lookup "description" hierarchyLabels)
+    let shown = shownText . Label descriptionLabelNID <$> info g descriptionLabelNID
+    shown `shouldReturn` Just "description"
+    writing g \tx -> setData tx own (inlineContent "note")
+    shown `shouldReturn` Just "note"
+    known <- info g descriptionLabelNID
+    labelTexts (Label descriptionLabelNID known) `shouldBe` ["note", "note"]
+    reading g (`labelsWithText` "note") `shouldReturn` LabelsFound [own] [descriptionLabelNID]
+    -- the old text is one like any other, also once the graph is opened again
+    writing g ensureSystemNodes
+    reading g (`labelsWithText` "description") `shouldReturn` LabelsFound [] []
+    new <- writing g (`labelFor` "description")
+    new `shouldNotBe` own
+    info g own `shouldReturn` PlainLabel (setFromList [text "note"])
+    shown `shouldReturn` Just "note"
+    -- with its own text among several, it goes by that
+    writing g \tx -> insertEdge tx (Edge labelsNID new descriptionLabelNID)
+    shown `shouldReturn` Just "description"
 
   it "uses the first of the plain labels with one text" $ inSystemGraph \g -> do
     writing g \tx -> for_ [n2, n1] \n -> do

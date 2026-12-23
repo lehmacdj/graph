@@ -923,7 +923,7 @@ spec_labelsInCommands = do
       run "rn a b"
       map (.sink) <$> edges `shouldReturn` [smallNID 1]
       listed dir "ls *" `shouldReturn` ["b"]
-  it "labels an edge with the hierarchy's own plain label, whatever its twins" $
+  it "labels an edge with the first of several twins, not the hierarchy's own" $
     withAuthors \dir _ -> do
       withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
         Store.insertEdge tx (Edge plainLabelsNID (smallNID 60) (smallNID 60))
@@ -933,9 +933,20 @@ spec_labelsInCommands = do
       (code, err) `shouldBe` (0, "")
       edges <- withLogGraph (pure ()) dir \g ->
         withTransaction g Reading id (Store.allEdges . connection)
-      -- the edge of the hierarchy itself is the other one
+      -- (the other one is the edge of the hierarchy itself)
       length [() | e <- toList edges, Just e.transition == own, e.source /= plainLabelsNID]
-        `shouldBe` 2
+        `shouldBe` 1
+      length [() | e <- toList edges, e.transition == smallNID 60, e.source /= plainLabelsNID]
+        `shouldBe` 1
+  it "describes nodes whatever the user calls the label for that" $
+    withAuthors \dir _ -> do
+      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+        for_ (lookup "description" hierarchyLabels) \own -> Store.setBytes tx own "note"
+      ge dir "at author desc hello" >>= \(code, _, err) -> (code, err) `shouldBe` (0, "")
+      (_, out, _) <- ge dir "ls author/note"
+      decodeUtf8 out `shouldSatisfy` (("note" :: Text) `isInfixOf`)
+      (_, none, _) <- ge dir "ls author/description"
+      none `shouldBe` "no targets\n"
   it "tags with the first of several nodes that are one tag" $
     withAuthors \dir _ -> do
       withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->

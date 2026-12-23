@@ -42,7 +42,7 @@ import Graph.GraphDataEditing
 import Graph.GraphEditing (GraphEditing)
 import Graph.GraphMetadataEditing
 import Graph.Labels
-import Graph.SystemNodes.Shared (fixedNodes, labelsNID, plainLabelsNID)
+import Graph.SystemNodes.Shared (labelsNID, nodesWithFixedData, plainLabelsNID)
 import Graph.Versions (SeenVersions (..))
 import Models.Augmentation.Standing (Standing (..))
 import Models.Edge
@@ -231,10 +231,11 @@ checkNotMembership e =
       <> ") say which nodes are plain labels, and only creating or deleting"
       <> " a label changes them (plain-labels-by-path)"
 
--- | Refuse to change the data of a system node, the origin included
+-- | Refuse to change the data of a system node, the origin included, but not
+-- the text of a label
 checkData :: NID -> IO ()
 checkData n =
-  when (n `member` fixedNodes) . throwIO . OtherError $
+  when (n `member` nodesWithFixedData) . throwIO . OtherError $
     tshow n
       <> " is a system node, and its data can't be changed"
       <> " (system-node-data)"

@@ -21,7 +21,7 @@ import Graph.Import.ByteString (imported)
 import Graph.Import.FileSystem (ImportTree (..), addDirectories)
 import Graph.Labels
 import Graph.SystemNodes (memberLabelNID, tagsNID)
-import Graph.SystemNodes.Shared (labelsNID, plainLabelsNID)
+import Graph.SystemNodes.Shared (hierarchyLabels, labelsNID, plainLabelsNID)
 import Models.Connect
 import Models.Edge
 import Models.FileDates
@@ -446,6 +446,9 @@ spec_refusedOnSQLite = do
       refusedWith g (copyRawData n1 n) "system-node-data"
       refusedWith g (swapRawData n1 n) "system-node-data"
       refusedWith g (editingDataOutside n) "system-node-data"
+    -- but the text of a label
+    for_ (lookup "description" hierarchyLabels) \n ->
+      runOnSQLite g (editingDataOutside n >> writeRawData n "note")
   it "refuses index entries that readers would not count" $ withGraph \g -> do
     plain <- runOnSQLite g do
       traverse_ (touchNode @LabelRef) [n1, n2]

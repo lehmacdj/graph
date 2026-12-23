@@ -9,6 +9,7 @@ module Graph.SystemNodes.Shared
     hierarchyLabels,
     systemNodeNamed,
     fixedNodes,
+    nodesWithFixedData,
     labelsNID,
     plainLabelsNID,
     nameLabelNID,
@@ -93,6 +94,11 @@ fixedNodes :: Set NID
 fixedNodes =
   setFromList (map (.nid) systemNodes <> [n | Just (n, _) <- map (.description) systemNodes])
     <> setFromList (toList hierarchyLabels)
+
+-- | Those whose data can't be changed: all but the plain labels of the
+-- hierarchy, whose texts only decide what the user types and sees
+nodesWithFixedData :: Set NID
+nodesWithFixedData = fixedNodes `difference` setFromList (toList hierarchyLabels)
 
 -- | The system node with this name, which the shared file must define
 systemNodeNamed :: Text -> NID
