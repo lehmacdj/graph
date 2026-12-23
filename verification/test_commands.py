@@ -96,30 +96,8 @@ def dedup(s, source, label, explicit):
 
 
 def merge(s, a, b, keep=None):
-    """mg a b, with b surviving. The caller sees to it that b has the
-    smaller id. keep: the node that --keep names, whose data b gets."""
-    held = {n: s.contents(n) - {None} for n in (a, b)}
-    if a == b or a == ORIGIN or any(len(s.contents(n)) > 1 for n in (a, b)):
-        return None
-    if keep is not None and not may_keep(s, keep, b) or \
-            keep is None and held[a] and held[b]:
-        return None
-    adds, sets, kills = [], [], set()
-    for e in sorted(s.visible(), key=str):
-        if a in e and not (e[1] == M and (e[0] == a or e == (b, M, a))):
-            adds.append(tuple(b if n == a else n for n in e))
-        if (a in e or (e[0] == b and e[1] == M)) and e != (a, M, b):
-            kills |= s.tags(e)
-    if (a, M, b) not in s.visible():
-        adds.append((a, M, b))
-    source = a if keep is None else keep
-    if held[source]:
-        sets.append((b, *held[source]))
-        kills |= set(s.versions(b))
-    if held[a]:
-        sets.append((a, None))
-        kills |= set(s.versions(a))
-    return adds, sets, kills
+    """mg a b"""
+    return merge_all(s, [a, b], keep=keep)
 
 
 def may_keep(s, keep, survivor):
@@ -128,18 +106,19 @@ def may_keep(s, keep, survivor):
         survivor != ORIGIN or keep == survivor)
 
 
-def merge_all(s, named, whole, keep=None, fresh=True):
+def merge_all(s, named, whole="refuse", keep=None, fresh=True):
     """mg with any number of nodes. The smallest id survives, and the origin
     has it. keep: the node that --keep names. fresh: merged-into edges that
     exist already are added again. whole says what happens to the nodes that
     a named one was already merged into:
-      False     nothing. The redirect is lost, as the text says
+      False     nothing. The redirect is lost
       True      they join, all of them
       "join"    they join, unless the named one leads to another named
                 node, which is how a fork is settled. It refuses if there
                 are several to choose from, or if --keep would discard
                 the data of one that joins
-      "refuse"  it refuses in all these cases, until one is named"""
+      "refuse"  it refuses in all these cases, until one is named. This is
+                what the text says"""
     if whole is True:
         named = set().union(*(s.survivors(n) for n in named))
     elif whole:
@@ -202,26 +181,37 @@ def cycles(s):
     return {a for a, l, b in s.visible() if l == M and a in s.survivors(b)}
 
 
-def split(s, node, new):
-    """On a node without a conflict: a second node with copies."""
+def split(s, node, new, redirects=False):
+    """new names the nodes that it makes. redirects: merged-into edges are
+    copied too, which the text rules out."""
+    held = sorted(s.versions(node).items(), key=str)
+    contents = list(dict.fromkeys(h for _, h in held if h))
     if len(s.contents(node)) > 1:
-        return None
-    adds = [tuple(new if n == node and i != 1 else n
-                  for i, n in enumerate(e))
-            for e in sorted(s.visible(), key=str)
-            if node in (e[0], e[2])]
-    return adds, [(new, h) for h in s.contents(node) if h], set()
+        if len(contents) < 2:
+            return None
+        sets, kills = [(node, contents.pop(0))], {t for t, _ in held}
+    else:
+        contents, sets, kills = contents or [None], [], set()
+    adds = []
+    for i, h in enumerate(contents):
+        copy = (new, i)
+        adds += [(copy if a == node else a, l, copy if b == node else b)
+                 for a, l, b in sorted(s.visible(), key=str)
+                 if node in (a, b) and (redirects or l != M)]
+        sets += [(copy, h)] if h else []
+    return adds, sets, kills
 
 
 def remove(s, edge):
     return [], [], s.tags(edge)
 
 
-def delete(s, node, mark=True):
-    """rmnf. mark: write a deletion even if there is no data."""
+def delete(s, node):
+    """rmnf. It writes a deletion only if there is data."""
     kills = {t for t, e in s.edges.items() if node in e}
-    sets = [(node, None)] if mark or s.contents(node) - {None} else []
-    return [], sets, kills | set(s.versions(node))
+    if s.contents(node) - {None}:
+        return [], [(node, None)], kills | set(s.versions(node))
+    return [], [], kills
 
 
 def write(s, node, value):
@@ -327,45 +317,45 @@ class Commands(unittest.TestCase):
         self.assertEqual(s.reachable(), {0})
 
     def test_rename_table(self):
-        old, new, other = (0, "a", 1), (0, "b", 1), (0, "c", 1)
+        old, new, other = (0, "a", 2), (0, "b", 2), (0, "c", 2)
         rename = lambda s: move(s, old, new, True)
         for edges, change, result in (
                 ((old,), lambda s: move(s, old, other, True), {new, other}),
-                ((old,), lambda s: move(s, old, (2, "a", 1), True),
-                 {new, (2, "a", 1)}),
+                ((old,), lambda s: move(s, old, (1, "a", 2), True),
+                 {new, (1, "a", 2)}),
                 ((old,), lambda s: remove(s, old), {new}),
                 ((old, new), lambda s: remove(s, new), {new}),
                 ((old,), lambda s: ([old], [], set()), {old, new}),
-                ((old,), lambda s: delete(s, 1), {new}),
-                ((old,), lambda s: merge(s, 1, 2), {new, (0, "a", 2),
-                                                    (1, M, 2)}),
+                ((old,), lambda s: delete(s, 2), {new}),
+                ((old,), lambda s: merge(s, 2, 1), {new, (0, "a", 1),
+                                                    (2, M, 1)}),
                 ((old,), rename, {new})):
             s = self.both(edges, rename, change)
             self.assertEqual(s.visible(), result)
 
     def test_merge_table(self):
-        # 1 is merged into 2. Node 3 is another node.
-        old, own, stub = (0, "a", 1), (0, "b", 2), (1, M, 2)
+        # 3 is merged into 2. Nodes 1 and 4 are others.
+        old, own, stub = (0, "a", 3), (0, "b", 2), (3, M, 2)
         copy = (0, "a", 2)
         for edges, change, result in (
                 ((old, own), lambda s: remove(s, old), {copy, own, stub}),
-                ((old, own), lambda s: delete(s, 1), {copy, own, stub}),
+                ((old, own), lambda s: delete(s, 3), {copy, own, stub}),
                 ((old, copy), lambda s: remove(s, copy), {copy, stub}),
                 ((old, own), lambda s: delete(s, 2), {copy, stub}),
-                ((old, own), lambda s: ([(1, "c", 3)], [], set()),
-                 {copy, own, stub, (1, "c", 3)}),
-                ((old, own), lambda s: move(s, old, (0, "c", 1), True),
-                 {copy, own, stub, (0, "c", 1)}),
-                ((old, own), lambda s: merge(s, 1, 2), {copy, own, stub}),
-                ((old, own), lambda s: merge(s, 2, 3),
-                 {copy, (0, "b", 3), stub, (2, M, 3)}),
-                ((old, own), lambda s: merge(s, 1, 3),
-                 {copy, own, (0, "a", 3), stub, (1, M, 3)}),
-                ((old, own, (0, "c", 3)), lambda s: merge(s, 3, 1),
-                 {copy, own, stub, (0, "c", 1), (3, M, 1)})):
-            s = self.both(edges, lambda s: merge(s, 1, 2), change)
+                ((old, own), lambda s: ([(3, "c", 1)], [], set()),
+                 {copy, own, stub, (3, "c", 1)}),
+                ((old, own), lambda s: move(s, old, (0, "c", 3), True),
+                 {copy, own, stub, (0, "c", 3)}),
+                ((old, own), lambda s: merge(s, 3, 2), {copy, own, stub}),
+                ((old, own), lambda s: merge(s, 2, 1),
+                 {copy, (0, "b", 1), stub, (2, M, 1)}),
+                ((old, own), lambda s: merge(s, 3, 1),
+                 {copy, own, (0, "a", 1), stub, (3, M, 1)}),
+                ((old, own, (0, "c", 4)), lambda s: merge(s, 4, 3),
+                 {copy, own, stub, (0, "c", 3), (4, M, 3)})):
+            s = self.both(edges, lambda s: merge(s, 3, 2), change)
             self.assertEqual(s.visible(), result)
-            self.assertTrue(s.kept(1) and s.kept(2))
+            self.assertTrue(s.kept(2) and s.kept(3))
 
     def merges(self, seed, keep):
         """Three devices merge and sync at random."""
@@ -487,18 +477,50 @@ class Commands(unittest.TestCase):
         edges = (0, "a", 1), (5, M, 1), (0, "b", 3)
         for extra in ((), ((0, "c", 5),)):
             s = State(edges + extra, {1: "x"})
-            after = s.then(("a", merge(s, 5, 3)))
+            self.assertIsNone(merge(s, 5, 3))
+            after = s.then(("a", merge_all(s, [5, 3], False)))
             # 5 no longer leads to 1, where its data went.
             self.assertEqual(after.survivors(5), {3, 5})
         s = State(((0, "a", 1), (2, M, 1), (3, M, 1)), {})
-        after = s.then(("a", merge(s, 3, 2)))
+        self.assertIsNone(merge(s, 3, 2))
+        after = s.then(("a", merge_all(s, [3, 2], False)))
         self.assertFalse(after.kept(2) or after.kept(3))
 
     def test_merge_and_edit(self):
-        s = self.both(((0, "a", 1), (0, "b", 2)), lambda s: merge(s, 1, 2),
-                      lambda s: write(s, 1, "new"), {1: "old"})
-        self.assertEqual(s.contents(1), {None, "new"})
-        self.assertEqual(s.contents(2), {"old"})
+        s = self.both(((0, "a", 2), (0, "b", 1)), lambda s: merge(s, 2, 1),
+                      lambda s: write(s, 2, "new"), {2: "old"})
+        self.assertEqual(s.contents(2), {None, "new"})
+        self.assertEqual(s.contents(1), {"old"})
+
+    def test_split_and_redirects(self):
+        """5 was merged into 1, and 1 is split. 5 still means one node."""
+        for data in {1: "x"}, {}:
+            s = State(((0, "a", 1), (5, M, 1)), data)
+            for redirects in False, True:
+                after = s.then(("a", split(s, 1, "new", redirects)))
+                self.assertEqual(after.survivors(5) == {5, 1},
+                                 not redirects)
+                self.assertTrue(after.kept(("new", 0)))
+        # Splitting the stub leaves it one, and the new node isn't one.
+        s = State(((0, "a", 1), (5, M, 1), (0, "b", 5)), {})
+        after = s.then(("a", split(s, 5, "new")))
+        self.assertEqual(resolve(after, 5), 1)
+        self.assertEqual(after.survivors(("new", 0)), {("new", 0)})
+
+    def test_splitting_a_conflict(self):
+        s = self.both(((0, "a", 1), (1, "b", 1)), lambda s: write(s, 1, "x"),
+                      lambda s: write(s, 1, "y"), {1: "old"})
+        self.assertEqual(s.contents(1), {"x", "y"})
+        after = s.then(("a", split(s, 1, "p")), ("c", split(s, 1, "q")))
+        self.assertEqual(after.contents(1), {"x"})
+        for new in ("p", 0), ("q", 0):
+            self.assertEqual(after.contents(new), {"y"})
+            self.assertIn((new, "b", new), after.visible())
+            self.assertTrue(after.kept(new))
+        s = self.both(((0, "a", 1),), lambda s: delete(s, 1),
+                      lambda s: write(s, 1, "x"), {1: "old"})
+        self.assertEqual(s.contents(1), {None, "x"})
+        self.assertIsNone(split(s, 1, "new"))
 
     def test_keeping_different_data(self):
         edges, data = ((0, "a", 1), (0, "b", 2)), {1: "x", 2: "y"}
@@ -518,7 +540,7 @@ class Commands(unittest.TestCase):
         per node. The content that each kept still shows."""
         nodes = 0, 1, 2, 3
         s = State([(0, "a", n) for n in nodes[1:]], {1: "x", 2: "y", 3: "z"})
-        every = [(named, keep, merge_all(s, named, False, keep))
+        every = [(named, keep, merge_all(s, named, keep=keep))
                  for size in (2, 3)
                  for named in itertools.combinations(nodes, size)
                  for keep in named]
@@ -531,15 +553,15 @@ class Commands(unittest.TestCase):
                     s.contents(keep) <= after.contents(x)
                     for x in after.survivors(min(named))))
 
-    def test_deletion_mark(self):
-        # The second case has data that was deleted before.
-        for data in ({}, {1: None}):
-            for mark in (False, True):
-                s = self.both(((0, "a", 1),), lambda s: delete(s, 1, mark),
-                              lambda s: write(s, 1, "new"), data)
-                self.assertFalse(s.kept(1))
-                self.assertEqual(s.contents(1),
-                                 {None, "new"} if mark else {"new"})
+    def test_deletion(self):
+        # An edit made during a deletion conflicts with it only if the node
+        # had data. The third case has data that was deleted before.
+        for data, seen in (({1: "old"}, {None, "new"}), ({}, {"new"}),
+                           ({1: None}, {"new"})):
+            s = self.both(((0, "a", 1),), lambda s: delete(s, 1),
+                          lambda s: write(s, 1, "new"), data)
+            self.assertFalse(s.kept(1))
+            self.assertEqual(s.contents(1), seen)
 
 
 if __name__ == "__main__":
