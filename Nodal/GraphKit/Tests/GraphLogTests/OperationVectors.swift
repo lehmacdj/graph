@@ -119,7 +119,7 @@ struct SegmentVector: Decodable, CustomTestStringConvertible {
 struct StructuredOperation: Decodable {
     let device: String
     let seq: UInt64
-    let wall: UInt64
+    let wall: Int64
     let counter: UInt32
     let `import`: Bool
     let actions: [StructuredAction]
@@ -146,7 +146,7 @@ struct StructuredAction: Decodable {
     let kind: Int
     let source, label, sink, node: String?
     let removed, replaces: [Tag]?
-    let created: [UInt64]?
+    let created: [Int64]?
     let hash: String?
     let size: UInt64?
     let inline: String?

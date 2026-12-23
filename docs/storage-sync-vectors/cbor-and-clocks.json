@@ -304,6 +304,19 @@
       ]
     },
     {
+      "name": "local-before-1970",
+      "event": "local",
+      "state": [
+        -300,
+        5
+      ],
+      "now": -200,
+      "result": [
+        -200,
+        0
+      ]
+    },
+    {
       "name": "receive-now-largest",
       "event": "receive",
       "state": [
@@ -385,6 +398,40 @@
       ],
       "result": [
         1501,
+        0
+      ]
+    },
+    {
+      "name": "receive-before-1970",
+      "event": "receive",
+      "state": [
+        -300,
+        1
+      ],
+      "now": -1000,
+      "remote": [
+        -200,
+        9
+      ],
+      "result": [
+        -200,
+        10
+      ]
+    },
+    {
+      "name": "receive-smallest",
+      "event": "receive",
+      "state": [
+        0,
+        0
+      ],
+      "now": 1000,
+      "remote": [
+        -9223372036854775808,
+        0
+      ],
+      "result": [
+        1000,
         0
       ]
     },

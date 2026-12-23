@@ -48,7 +48,7 @@ public enum LogAction: Hashable, Sendable {
     case addEdge(LogEdge)
     case removeEdge(LogEdge, removed: [ActionTag])
     /// `created` is the node's creation time, for a node that is older than
-    /// the operation.
+    /// the operation. It can be before 1970.
     case addNode(NodeID, created: HLC?)
     case removeNode(NodeID, removed: [ActionTag])
     case setData(NodeID, DataContent, replaces: [ActionTag])
@@ -80,7 +80,7 @@ public struct LogOperation: Hashable, Sendable {
 // MARK: Encoding
 
 /// A change that a writer refuses to write.
-public enum OperationLimitError: Error, Equatable, CustomStringConvertible {
+public enum OperationLimitError: Error, Equatable, CustomStringConvertible, LocalizedError {
     /// An action that can't be divided is over the item cap.
     case actionTooLarge(size: Int)
     case changeTooLarge(size: Int)
@@ -96,6 +96,8 @@ public enum OperationLimitError: Error, Equatable, CustomStringConvertible {
                 + "(change-too-large)"
         }
     }
+
+    public var errorDescription: String? { description }
 }
 
 extension LogOperation {
@@ -143,8 +145,8 @@ extension LogAction {
             return .map(edge(2, removedEdge).merging([4: list(removed)]) { $1 })
         case .addNode(let id, let created):
             var fields: [UInt64: CBOR] = [0: .unsigned(3), 1: node(id)]
-            if let created {
-                fields[5] = .array([.unsigned(created.wall), .unsigned(UInt64(created.counter))])
+            fields[5] = created.map {
+                .array([.integer($0.wall), .unsigned(UInt64($0.counter))])
             }
             return .map(fields)
         case .removeNode(let id, let removed):

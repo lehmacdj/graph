@@ -95,6 +95,90 @@
    "cbor": "a60001015000112233445566778899aabbccddeeff0204031b00000199c82cc00404000581a30003016c4162336445663668496a394c05821b00000333905980001affffffff"
   },
   {
+   "name": "wall-before-1970",
+   "note": "The clock of a change can be negative.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 7,
+    "wall": -1,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L"
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0207032004000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "wall-smallest",
+   "note": "The smallest wall time, -2^63.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 8,
+    "wall": -9223372036854775808,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L"
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0208033b7fffffffffffffff04000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "add-node-time-before-1970",
+   "note": "The wall time of a node can be negative.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 5,
+    "wall": 1760000000005,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L",
+      "created": [
+       -1,
+       0
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0205031b00000199c82cc00504000581a30003016c4162336445663668496a394c05822000"
+  },
+  {
+   "name": "add-node-time-smallest",
+   "note": "The smallest wall time of a node, -2^63.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 6,
+    "wall": 1760000000006,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L",
+      "created": [
+       -9223372036854775808,
+       0
+      ]
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0206031b00000199c82cc00604000581a30003016c4162336445663668496a394c05823b7fffffffffffffff00"
+  },
+  {
    "name": "remove-edge",
    "note": "Two removed tags, ordered by the device's bytes.",
    "outcome": "valid",
@@ -964,12 +1048,20 @@
    "cbor": "a60001015000112233445566778899aabbccddeeff0214031b800000000000000004000581a20003016c4162336445663668496a394c"
   },
   {
-   "name": "wall-negative",
+   "name": "wall-below-smallest",
+   "note": "The wall time is below -2^63.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214033b800000000000000004000581a20003016c4162336445663668496a394c"
+  },
+  {
+   "name": "counter-negative",
    "note": "A known field that holds a negative integer.",
    "outcome": "invalid",
    "device": "00112233445566778899aabbccddeeff",
    "seq": 20,
-   "cbor": "a60001015000112233445566778899aabbccddeeff0214032004000581a20003016c4162336445663668496a394c"
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404200581a20003016c4162336445663668496a394c"
   },
   {
    "name": "wall-float",
@@ -1178,6 +1270,22 @@
    "device": "00112233445566778899aabbccddeeff",
    "seq": 20,
    "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c05821b00000199c82cc0001b0000000100000000"
+  },
+  {
+   "name": "time-below-smallest",
+   "note": "The wall time is below -2^63.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c05823b800000000000000000"
+  },
+  {
+   "name": "time-too-large",
+   "note": "The wall time is below 2^63 here too.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c05821b800000000000000000"
   },
   {
    "name": "time-null",

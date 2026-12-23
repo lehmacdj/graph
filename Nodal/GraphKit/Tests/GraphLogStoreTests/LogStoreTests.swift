@@ -45,6 +45,16 @@ import Testing
     }
 
     /// Neither program takes the other's databases for its own.
+    @Test func failedCreation() throws {
+        let directory = scratch.root.appending(path: "g")
+        var options = scratch.options
+        options.machineID = { throw LogStoreError.readOnly }
+        #expect(throws: LogStoreError.readOnly) {
+            try LogStore.create(at: directory, options: options)
+        }
+        _ = try LogStore.create(at: directory, options: scratch.options)
+    }
+
     @Test func prototypeDatabases() async throws {
         let new = try scratch.store("new")
         await #expect(throws: GraphStoreError.newerSchema(found: 2, supported: 1)) {
@@ -259,13 +269,13 @@ import Testing
         let (a, b) = (try scratch.store("a"), try scratch.store("b"))
         let start = HLC(wall: 1_760_000_000_000, counter: 0)
         try await a.write(isImport: true) { change in
-            try change.addNode(node(1), created: HLC(wall: 1_000, counter: 0))
+            try change.addNode(node(1), created: HLC(wall: -1_000, counter: 0))
             try change.addNode(node(2))
             // Later than the import, so it counts as the import's time.
-            try change.addNode(node(3), created: HLC(wall: .max >> 1, counter: 0))
+            try change.addNode(node(3), created: HLC(wall: .max, counter: 0))
         }
         #expect(try await a.times(of: node(1))
-            == NodeTimes(created: HLC(wall: 1_000, counter: 0), modified: HLC(wall: 1_000, counter: 0)))
+            == NodeTimes(created: HLC(wall: -1_000, counter: 0), modified: HLC(wall: -1_000, counter: 0)))
         #expect(try await a.times(of: node(2)) == NodeTimes())
         #expect(try await a.times(of: node(3)) == NodeTimes(created: start, modified: start))
         scratch.advance(5)
@@ -304,7 +314,7 @@ import Testing
 
     @Test func clockDrift() async throws {
         let store = try scratch.store("g")
-        let now: UInt64 = 1_760_000_000_000
+        let now: Int64 = 1_760_000_000_000
         let ahead = try operation(1, wall: now + 60_001, [.addNode(node(1), created: nil)])
         let next = try operation(2, wall: now + 60_001, counter: 1, [.addNode(node(2), created: nil)])
         try await store.receive([ahead, next], from: otherDevice, at: 1)

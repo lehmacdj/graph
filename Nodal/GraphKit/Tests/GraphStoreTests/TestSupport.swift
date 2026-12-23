@@ -4,13 +4,13 @@ import Synchronization
 
 /// A settable physical clock for stores under test.
 final class ManualTime: Sendable {
-    private let millis: Mutex<UInt64>
+    private let millis: Mutex<Int64>
 
-    init(_ start: UInt64 = 1_760_000_000_000) { millis = Mutex(start) }
+    init(_ start: Int64 = 1_760_000_000_000) { millis = Mutex(start) }
 
-    var now: UInt64 { millis.withLock { $0 } }
-    func advance(by delta: UInt64) { millis.withLock { $0 += delta } }
-    func set(_ value: UInt64) { millis.withLock { $0 = value } }
+    var now: Int64 { millis.withLock { $0 } }
+    func advance(by delta: Int64) { millis.withLock { $0 += delta } }
+    func set(_ value: Int64) { millis.withLock { $0 = value } }
 }
 
 /// A fresh directory under the system temporary directory. Test directories

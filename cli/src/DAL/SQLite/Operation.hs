@@ -33,7 +33,7 @@ data Tag = Tag ByteString Int64 Int64
   deriving stock (Eq, Ord, Show, Generic)
 
 -- | A timestamp of the hybrid logical clock: milliseconds since the epoch,
--- and a counter below 2^32
+-- negative before it, and a counter below 2^32
 data Hlc = Hlc Int64 Int64
   deriving stock (Eq, Ord, Show, Generic)
 

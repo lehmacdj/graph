@@ -54,7 +54,7 @@ struct LogTables {
 
     func clock() throws -> HLC {
         HLC(
-            wall: try meta("hlc_wall") { $0.uint64 },
+            wall: try meta("hlc_wall") { $0.int64 },
             counter: try meta("hlc_counter") { $0.uint64.flatMap(UInt32.init(exactly:)) })
     }
 
@@ -183,7 +183,7 @@ struct LogTables {
     ) throws {
         var columns: [(String, any SQLBindable)] = [
             ("device", id.device), ("seq", id.seq),
-            ("hlc_wall", timestamp.map { SQLValue.uint($0.wall) } ?? .null),
+            ("hlc_wall", timestamp.map { SQLValue.integer($0.wall) } ?? .null),
             ("hlc_counter", timestamp.map { SQLValue.uint(UInt64($0.counter)) } ?? .null),
             ("length", length), ("bytes", bytes.map(SQLValue.blob) ?? .null),
         ]
@@ -298,7 +298,7 @@ struct LogTables {
             modified: [old?.modified, modified].compactMap(\.self).max())
         if new == old { return }
         let columns = [new.created, new.modified].flatMap { time -> [SQLValue] in
-            time.map { [.uint($0.wall), .uint(UInt64($0.counter))] } ?? [.null, .null]
+            time.map { [.integer($0.wall), .integer(Int64($0.counter))] } ?? [.null, .null]
         }
         try db.run("INSERT OR REPLACE INTO node_time VALUES (?, ?, ?, ?, ?)", [node] + columns)
     }
@@ -314,7 +314,7 @@ struct LogTables {
             """, [node])
         else { return nil }
         func time(_ column: Int) -> HLC? {
-            row[column].uint64.map {
+            row[column].int64.map {
                 HLC(wall: $0, counter: UInt32(truncatingIfNeeded: row.uint(column + 1)))
             }
         }
@@ -364,7 +364,7 @@ struct LogTables {
                     .content(hash: $0, size: row.uint(4), inline: row[5].blob)
                 } ?? .deleted,
                 timestamp: HLC(
-                    wall: row.uint(6), counter: UInt32(truncatingIfNeeded: row.uint(7))))
+                    wall: row.int(6), counter: UInt32(truncatingIfNeeded: row.uint(7))))
         }
     }
 

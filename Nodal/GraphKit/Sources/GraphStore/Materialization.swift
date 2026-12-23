@@ -26,7 +26,7 @@ struct GraphTables {
     }
 
     func clock() throws -> HLC {
-        let wall = try requiredMeta("hlc_wall").uint64 ?? 0
+        let wall = try requiredMeta("hlc_wall").int64 ?? 0
         let counter = try requiredMeta("hlc_counter").uint64 ?? 0
         return HLC(wall: wall, counter: UInt32(truncatingIfNeeded: counter))
     }
@@ -131,7 +131,7 @@ struct GraphTables {
             {
                 let current = (
                     Timestamp(
-                        hlc: HLC(wall: row.uint(0), counter: UInt32(truncatingIfNeeded: row.uint(1))),
+                        hlc: HLC(wall: row.int(0), counter: UInt32(truncatingIfNeeded: row.uint(1))),
                         device: DeviceID(uncheckedBytes: row.blob(2))),
                     row.uint(3))
                 guard (timestamp, tag.index) > current else { return }

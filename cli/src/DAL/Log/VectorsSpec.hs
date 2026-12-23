@@ -248,8 +248,8 @@ integer = \case
 int64 :: Value -> Reading Int64
 int64 v = do
   i <- integer v
-  unless (i >= 0 && i <= toInteger (maxBound :: Int64)) $
-    Left ("an integer outside of 0 to 2^63 - 1: " <> show i)
+  unless (toInteger (fromInteger i :: Int64) == i) $
+    Left ("an integer that doesn't fit 64 bits: " <> show i)
   pure (fromInteger i)
 
 hex :: Value -> Reading ByteString

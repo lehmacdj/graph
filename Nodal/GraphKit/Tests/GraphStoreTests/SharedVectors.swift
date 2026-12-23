@@ -4,7 +4,7 @@ import Testing
 
 /// The shared test vectors of the CBOR and the clock.
 struct SharedVectors: Decodable {
-    let maxDrift: UInt64
+    let maxDrift: Int64
     let wellFormedCBOR: [CBORVector]
     let invalidCBOR: [CBORVector]
     let hlc: [HLCVector]
@@ -32,9 +32,9 @@ struct CBORVector: Decodable, CustomTestStringConvertible {
 struct HLCVector: Decodable, CustomTestStringConvertible {
     let name: String
     let event: String
-    let state: [UInt64]
-    let now: UInt64
-    let remote: [UInt64]?
+    let state: [Int64]
+    let now: Int64
+    let remote: [Int64]?
     let result: Result
 
     enum Result: Decodable, Equatable {
@@ -46,7 +46,7 @@ struct HLCVector: Decodable, CustomTestStringConvertible {
             if let s = try? c.decode(String.self), s == "defer" {
                 self = .deferred
             } else {
-                let parts = try c.decode([UInt64].self)
+                let parts = try c.decode([Int64].self)
                 self = .hlc(HLC(wall: parts[0], counter: UInt32(parts[1])))
             }
         }

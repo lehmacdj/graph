@@ -18,9 +18,9 @@ public actor LogStore {
 
     public struct Options: Sendable {
         /// The physical clock, in milliseconds since the Unix epoch.
-        public var now: @Sendable () -> UInt64
+        public var now: @Sendable () -> Int64
         /// Changes from further ahead of the clock wait.
-        public var maxDrift: UInt64
+        public var maxDrift: Int64
         /// The identifier of this machine for the copy marker.
         public var machineID: @Sendable () throws -> Data
         /// Called when a write has to wait for another program's large
@@ -30,8 +30,8 @@ public actor LogStore {
         var itemCap = ItemReader.itemCap
 
         public init(
-            now: @escaping @Sendable () -> UInt64 = GraphStore.Options.systemNow,
-            maxDrift: UInt64 = HLC.maxDrift,
+            now: @escaping @Sendable () -> Int64 = GraphStore.Options.systemNow,
+            maxDrift: Int64 = HLC.maxDrift,
             machineID: @escaping @Sendable () throws -> Data = MachineIdentity.current,
             onLongWait: @escaping @Sendable () -> Void = {}
         ) {
@@ -82,6 +82,15 @@ public actor LogStore {
                     .map { Int32($0.code) } ?? EIO)
         }
         let path = directory.appending(path: databaseFileName).path
+        var isComplete = false
+        // Half a graph would be in the way of another attempt.
+        defer {
+            if !isComplete {
+                for suffix in ["", "-wal", "-shm"] {
+                    try? FileManager.default.removeItem(atPath: path + suffix)
+                }
+            }
+        }
         let db = try SQLiteConnection(path: path, create: true)
         try db.execute("PRAGMA journal_mode = WAL")
         let marker = try MachineIdentity.copyMarker(
@@ -99,6 +108,7 @@ public actor LogStore {
             }
             try db.execute("PRAGMA user_version = \(LogSchema.version)")
         }
+        isComplete = true
         return try LogStore(at: directory, options: options)
     }
 
@@ -381,10 +391,10 @@ public actor LogStore {
     /// - Returns: when the first change that waits for the clock can apply, in
     ///   milliseconds since the epoch.
     @discardableResult
-    public func applyWaitingChanges() async throws -> UInt64? {
+    public func applyWaitingChanges() async throws -> Int64? {
         let devices = try db.rows("SELECT DISTINCT device FROM deferred")
             .map { DeviceID(uncheckedBytes: $0.blob(0)) }
-        var due: UInt64?
+        var due: Int64?
         for device in devices {
             var goesOn = true
             while goesOn {
@@ -404,7 +414,8 @@ public actor LogStore {
                             if case .valid(let header) = verdict,
                                 try tables.isAnnounced(id)
                             {
-                                let time = header.timestamp.wall - options.maxDrift
+                                let wall = max(header.timestamp.wall, .min + options.maxDrift)
+                                let time = wall - options.maxDrift
                                 due = min(due ?? time, time)
                             }
                             return (false, size)

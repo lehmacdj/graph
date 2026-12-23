@@ -178,7 +178,17 @@ inOrder :: [Tag] -> [Tag]
 inOrder tags = toList (setFromList tags :: Set Tag)
 
 int :: Int64 -> CBOR
-int = CUInt . fromIntegral
+int n
+  | n < 0 = CNegative (fromIntegral (-1 - n))
+  | otherwise = CUInt (fromIntegral n)
+
+-- | A wall time, the only kind of integer that can be negative
+wallTime :: CBOR -> Either Text Int64
+wallTime = \case
+  CNegative n
+    | n <= fromIntegral (maxBound :: Int64) -> Right (-1 - fromIntegral n)
+    | otherwise -> Left "it is below -2^63"
+  v -> int63 v
 
 cborTrue :: CBOR
 cborTrue = CSimple 21
@@ -358,7 +368,7 @@ verdictOf found = either NoIdentity id do
   pure case newer of
     Just part -> Waits device seqNumber part
     Nothing -> either (Invalid device seqNumber) Valid do
-      hlc <- Hlc <$> field 3 "wall time" int63 <*> field 4 "counter" counter32
+      hlc <- Hlc <$> field 3 "wall time" wallTime <*> field 4 "counter" counter32
       isImport <- case lookup 6 found.values of
         Nothing -> Right False
         Just v
@@ -444,7 +454,7 @@ readAction = \case
         | otherwise -> Left "the content doesn't match its hash and size"
       _ -> Left "it is not bytes"
     time = \case
-      CArray [wall, counter] -> Hlc <$> int63 wall <*> counter32 counter
+      CArray [wall, counter] -> Hlc <$> wallTime wall <*> counter32 counter
       _ -> Left "it is not a wall time and a counter"
 
 -- | A list of tags, which must be in order, each once
@@ -465,10 +475,10 @@ spec_logOperation = do
       n1 = smallNID 1
       n2 = smallNID 2
       tags count = [Tag device (40 * s) 0 | s <- [0 .. count - 1]]
-      operation = Operation device 3 (Hlc 1000 2) False
+      operation = Operation device 3 (Hlc (-1000) 2) False
       encoded op = either (error . show) id (encodeOperation op)
       everyKind =
-        [ AddNode n1 (Just (Hlc 5 6)),
+        [ AddNode n1 (Just (Hlc (-5) 6)),
           SetData n1 (inlineContent "hello") (tags 3),
           AddEdge (Edge nilNID n1 n2),
           RemoveEdge (Edge nilNID n1 n2) (tags 1),
@@ -480,7 +490,7 @@ spec_logOperation = do
         largest = maximumEx (map (length . encodeCBOR . actionCBOR) everyKind)
     for_ [largest .. fromIntegral (L.length bytes) + 1] \cap -> do
       let scanned = scan cap bytes
-      scanVerdict scanned `shouldBe` Valid (Header device 3 (Hlc 1000 2) False 6)
+      scanVerdict scanned `shouldBe` Valid (Header device 3 (Hlc (-1000) 2) False 6)
       scanActions scanned `shouldBe` everyKind
       -- also where the bytes come in chunks
       let chunked = L.fromChunks (map (toStrict . L.singleton) (L.unpack bytes))

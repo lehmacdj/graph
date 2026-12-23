@@ -26,7 +26,7 @@ public final class LogTransaction {
     public private(set) var encodedSize = 0
 
     init(
-        tables: LogTables, now: UInt64, isImport: Bool, becameLarge: @escaping () throws -> Void
+        tables: LogTables, now: Int64, isImport: Bool, becameLarge: @escaping () throws -> Void
     ) throws {
         self.tables = tables
         id = OperationID(device: try tables.deviceID(), seq: try tables.nextSeq())

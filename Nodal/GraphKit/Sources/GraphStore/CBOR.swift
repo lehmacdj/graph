@@ -452,6 +452,17 @@ extension CBOR {
     public var unsignedValue: UInt64? {
         if case .unsigned(let v) = self { v } else { nil }
     }
+    public static func integer(_ value: Int64) -> CBOR {
+        value < 0 ? .negative(UInt64(~value)) : .unsigned(UInt64(value))
+    }
+    /// An integer from -2^63 to 2^63 - 1.
+    public var int64Value: Int64? {
+        switch self {
+        case .unsigned(let n): Int64(exactly: n)
+        case .negative(let n): Int64(exactly: n).map { ~$0 }  // -1 - n
+        default: nil
+        }
+    }
     public var bytesValue: Data? {
         if case .bytes(let v) = self { v } else { nil }
     }

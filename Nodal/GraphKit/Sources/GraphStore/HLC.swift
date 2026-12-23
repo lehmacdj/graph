@@ -1,10 +1,11 @@
 /// A hybrid logical clock timestamp (**permanent**): milliseconds since the
 /// Unix epoch and a counter.
 public struct HLC: Hashable, Comparable, Sendable, CustomStringConvertible {
-    public var wall: UInt64
+    /// Milliseconds since 1970, or before it.
+    public var wall: Int64
     public var counter: UInt32
 
-    public init(wall: UInt64, counter: UInt32) {
+    public init(wall: Int64, counter: UInt32) {
         self.wall = wall
         self.counter = counter
     }
@@ -13,7 +14,7 @@ public struct HLC: Hashable, Comparable, Sendable, CustomStringConvertible {
 
     /// Receiver policy: remote timestamps more than this far ahead of the
     /// physical clock are deferred. Not part of any stored format.
-    public static let maxDrift: UInt64 = 60 * 1000
+    public static let maxDrift: Int64 = 60 * 1000
 
     public static func < (lhs: HLC, rhs: HLC) -> Bool {
         (lhs.wall, lhs.counter) < (rhs.wall, rhs.counter)
@@ -23,12 +24,12 @@ public struct HLC: Hashable, Comparable, Sendable, CustomStringConvertible {
     /// overflow.
     public var successor: HLC {
         counter == .max
-            ? HLC(wall: wall &+ 1, counter: 0)
+            ? HLC(wall: wall + 1, counter: 0)
             : HLC(wall: wall, counter: counter + 1)
     }
 
     /// The clock state after a local event at physical time `now` (ms).
-    public func localEvent(now: UInt64) -> HLC {
+    public func localEvent(now: Int64) -> HLC {
         now > wall ? HLC(wall: now, counter: 0) : successor
     }
 
@@ -36,7 +37,7 @@ public struct HLC: Hashable, Comparable, Sendable, CustomStringConvertible {
     /// nil if `remote` is more than `maxDrift` ahead of `now`, and ahead of
     /// this clock, and must be deferred.
     public func receiving(
-        _ remote: HLC, now: UInt64, maxDrift: UInt64 = HLC.maxDrift
+        _ remote: HLC, now: Int64, maxDrift: Int64 = HLC.maxDrift
     ) -> HLC? {
         let (limit, overflow) = now.addingReportingOverflow(maxDrift)
         if !overflow, remote.wall > limit, remote > self { return nil }

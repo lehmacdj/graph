@@ -50,22 +50,22 @@ public actor GraphStore {
 
     public struct Options: Sendable {
         /// The physical clock, in milliseconds since the Unix epoch.
-        public var now: @Sendable () -> UInt64
+        public var now: @Sendable () -> Int64
         /// The 16-byte identifier of this machine for the copy marker
         /// (`MachineIdentity.current` unless a test simulates another
         /// machine).
         public var machineID: @Sendable () throws -> Data
 
         public init(
-            now: @escaping @Sendable () -> UInt64 = Options.systemNow,
+            now: @escaping @Sendable () -> Int64 = Options.systemNow,
             machineID: @escaping @Sendable () throws -> Data = MachineIdentity.current
         ) {
             self.now = now
             self.machineID = machineID
         }
 
-        public static let systemNow: @Sendable () -> UInt64 = {
-            UInt64(max(0, Date().timeIntervalSince1970 * 1000))
+        public static let systemNow: @Sendable () -> Int64 = {
+            Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
         }
     }
 
@@ -466,14 +466,14 @@ public actor GraphStore {
 public final class WriteTransaction {
     private let tables: GraphTables
     private let device: DeviceID
-    private let now: UInt64
+    private let now: Int64
     private let seq: UInt64
     /// The operation's time, once it has an action.
     private var hlc: HLC?
     private(set) var actions: [GraphAction] = []
     fileprivate var isOpen = true
 
-    fileprivate init(tables: GraphTables, device: DeviceID, now: UInt64) throws {
+    fileprivate init(tables: GraphTables, device: DeviceID, now: Int64) throws {
         self.tables = tables
         self.device = device
         self.now = now

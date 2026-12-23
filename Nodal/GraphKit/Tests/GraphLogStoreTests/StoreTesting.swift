@@ -10,7 +10,7 @@ import Testing
 final class Scratch: Sendable {
     let root = FileManager.default.temporaryDirectory
         .appending(path: "GraphLogStoreTests-\(UUID().uuidString)")
-    let time = Mutex<UInt64>(1_760_000_000_000)
+    let time = Mutex<Int64>(1_760_000_000_000)
 
     init() throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -23,7 +23,7 @@ final class Scratch: Sendable {
             now: { self.time.withLock { $0 } }, machineID: { Data(repeating: 7, count: 16) })
     }
 
-    func advance(_ ms: UInt64) { time.withLock { $0 += ms } }
+    func advance(_ ms: Int64) { time.withLock { $0 += ms } }
 
     func store(
         _ name: String, mode: LogStore.Mode = .local, fullLog: Bool = true, itemCap: Int? = nil,
@@ -127,7 +127,7 @@ let otherDevice = DeviceID(hex: "ffeeddccbbaa99887766554433221100")!
 
 /// An operation of `otherDevice`.
 func operation(
-    _ seq: UInt64, wall: UInt64 = 1_760_000_000_000, counter: UInt32 = 0, isImport: Bool = false,
+    _ seq: UInt64, wall: Int64 = 1_760_000_000_000, counter: UInt32 = 0, isImport: Bool = false,
     _ actions: [LogAction]
 ) throws -> Data {
     try LogOperation(

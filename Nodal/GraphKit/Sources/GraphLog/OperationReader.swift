@@ -43,7 +43,7 @@ public struct OperationHeader: Equatable, Sendable {
         CBOR.appendHead(major: 5, argument: isImport ? 7 : 6, to: &out)
         for (key, value) in [
             CBOR.unsigned(LogOperation.formatVersion), .bytes(id.device.bytes), .unsigned(id.seq),
-            .unsigned(timestamp.wall), .unsigned(UInt64(timestamp.counter)),
+            .integer(timestamp.wall), .unsigned(UInt64(timestamp.counter)),
         ].enumerated() {
             CBOR.unsigned(UInt64(key)).encode(into: &out)
             value.encode(into: &out)
@@ -183,7 +183,7 @@ private struct OperationReader {
         let id = OperationID(device: device, seq: seq)
         if version != LogOperation.formatVersion { return .waits(id, .formatVersion(version)) }
         if let unknown { return .waits(id, unknown) }
-        guard let wall = fields[3]?.unsignedValue, wall < OperationID.integerLimit,
+        guard let wall = fields[3]?.int64Value,
             let counter = fields[4]?.unsignedValue.flatMap(UInt32.init(exactly:))
         else { return .invalid(id, reason: "Its clock is missing or malformed") }
         guard fields[6] == nil || fields[6] == .true else {
@@ -241,7 +241,7 @@ private struct FieldReader {
             guard let node = node(1) else { return nil }
             guard let value = field(5) else { return .addNode(node, created: nil) }
             guard let parts = value.arrayValue, parts.count == 2,
-                let wall = integer(parts[0]),
+                let wall = parts[0].int64Value,
                 let counter = parts[1].unsignedValue.flatMap(UInt32.init(exactly:))
             else { return fail("its creation time is malformed") }
             return .addNode(node, created: HLC(wall: wall, counter: counter))

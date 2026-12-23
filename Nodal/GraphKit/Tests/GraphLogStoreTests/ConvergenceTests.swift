@@ -90,7 +90,7 @@ private struct SplitMix: RandomNumberGenerator {
             try scratch.store($0, mode: .synced, itemCap: seed.isMultiple(of: 2) ? nil : 200)
         }
         for _ in 0..<120 {
-            scratch.advance(UInt64.random(in: 0...3, using: &random))
+            scratch.advance(Int64.random(in: 0...3, using: &random))
             let store = stores.randomElement(using: &random)!
             if Int.random(in: 0..<3, using: &random) > 0 {
                 let picks = (0..<9).map { _ in Int.random(in: 0..<5, using: &random) }
@@ -101,7 +101,7 @@ private struct SplitMix: RandomNumberGenerator {
                         case 0, 1: try change.insertEdge(e)
                         case 2: try change.removeEdge(e)
                         case 3: try change.deleteNode(e.source)
-                        case 4: try change.addNode(e.sink, created: HLC(wall: 5, counter: 0))
+                        case 4: try change.addNode(e.sink, created: HLC(wall: -5, counter: 0))
                         case 5: try change.setData(.inline(Data([UInt8(picks[8])])), of: e.sink)
                         default: try change.setData(.deleted, of: e.sink)
                         }
