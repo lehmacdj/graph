@@ -1050,7 +1050,7 @@ Each source merges once. A device isn't retired before its merge has finished, w
 
 ### Rules for restores, merges and renumbering
 
-Two agents checked the rules that they settled for [restores, merges, moves and renumbering](storage-sync-next/choices-made-by-agents.md#rebuild-after-renumbering) with the engines above. The models aren't in the repository. Each count is from the second agent's runs, with the specification's other rules.
+Two agents checked the rules that they settled for [restores, merges, moves and renumbering](storage-sync-next/choices-made-by-agents.md#rebuild-after-renumbering) with the engines above. Each count in this table is from the second agent's runs, with the specification's other rules. Those scripts aren't in the repository.
 
 | Runs | Rule left out | Rule kept |
 |---|---|---|
@@ -1062,11 +1062,47 @@ Two agents checked the rules that they settled for [restores, merges, moves and 
 
 Without removals of tags read earlier, none of 16,000 runs with restored disks fail. The one failure that is left wasn't traced.
 
-**A renumbered change that is dead here.** A phone's edit 2 waits, and the phone deletes it under its new id. Then the bucket holds a different edit 2. If only the tombstone moves, the phone and the others differ. After [a rebuild](storage-sync-next/copies-and-device-identity.md#when-the-bucket-holds-a-different-change) they agree. The edit is back everywhere, and the other edit 2 is hidden everywhere. If the phone had also deleted it under the old id, letting the change remove its own new tag isn't enough: the phone alone shows the other edit 2. A rebuild fixes that too. Random runs reach the case about once in 16,000, so only these two small cases support the rule.
+**A renumbered change that is dead here.** A phone's edit 2 waits, and the phone deletes it under its new id. Then the bucket holds a different edit 2. If only the tombstone moves, the phone and the others differ. After [a rebuild](storage-sync-next/copies-and-device-identity.md#when-the-bucket-holds-a-different-change) they agree. The edit is back everywhere, and the other edit 2 is hidden everywhere. If the phone had also deleted it under the old id, letting the change remove its own new tag isn't enough: the phone alone shows the other edit 2. A rebuild fixes that too.
 
-**A restore from an export on the device that wrote it.** A phone without the full log has announced 1 to 5, and the bucket loses 2. If the restore leaves the phone's own id to the own-remote check, it ends without a word, 2 is still missing, and a new device stops at 1. So [a restore covers its own id](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) through `uploaded_seq`. That rule itself wasn't run.
+**A restore from an export on the device that wrote it.** A phone without the full log has announced 1 to 5, and the bucket loses 2. If the restore leaves the phone's own id to the own-remote check, it ends without a word, 2 is still missing, and a new device stops at 1. So [a restore covers its own id](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) through `uploaded_seq`.
 
-**What these runs leave out:** exports of waiting changes, the names and vectors of statuses, the report of a gap, files that can't be read, stored ETags, deleting `device` rows after a merge, and switches to synced. A merge also ends in them if an own change is held back.
+**What these runs leave out:** exports of waiting changes, the names and vectors of statuses, the report of a gap, files that can't be read, stored ETags, and switches to synced.
+
+**The parts that nobody had run.** [test_recovery_rules.py](../verification/test_recovery_rules.py) runs them with all the rules of the text that the engines know. Each rule also has a control without it. One agent wrote and ran these.
+
+| Runs | Without the rule | With it |
+|---|---|---|
+| Clones in use that the marker misses, retirement and rebuilds: devices end up different, and no conflict in the bucket says why | 23 of 20,000 | 0 of 20,000 |
+| The same, if a crash [forgets `rebuild_needed`](storage-sync-next/copies-and-device-identity.md#when-the-bucket-holds-a-different-change) | 14 of 20,000 | 0 of 20,000 |
+| The same, if the end of a rebuild clears the mark that was set during it | 3 of 20,000 | 0 of 20,000 |
+| Only a phone restores, from an export, and the restore [covers its own id](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) while others write | 1,766 of 12,000, with a gap below a head | 0 of 12,000 |
+| Merges in which an own change can never go up, and [the history of others goes first](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history) | 561 of 12,000, with history that the target lacks | 0 of 12,000 |
+| Merges with every fault | not run | 0 of 12,000 |
+| One graph with every fault | not run | 0 of 12,000 |
+
+- **Lost edits remain with clones.** In the runs of the first row, 5 of 20,000 lose an edit on every device with the rule. A removal already written under the new id names the old tag, which then belongs to the other history's edit.
+- **Deleting the `device` rows after a merge.** Random runs pass with and without it. A small case shows its use: a device of the old graph has a status and never wrote anything. If its row is kept, a later restore writes it a status in the target (`test_silent_devices_stay_behind`).
+- **A restore while a rebuild waits.** A phone without the full log rebuilds, and the bucket has lost one of its own changes. The rebuild waits for a restore, but [no recovery starts](storage-sync-next/rebuilding-and-recovery.md#running-a-recovery) during a rebuild. In 1,000 of 12,000 runs with rebuilds, the phone therefore never used the export. If it may restore while the rebuild waits, none of 12,000 fail, nor any of 12,000 with more faults. The engine runs the two one after the other, so a rebuild that ends during the restore isn't covered. Neither is a retired device.
+- **A rebuild during a merge.** The merging device rebuilds only [from its own log](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history). In merges with a change that never goes up, and with moves, copies, retirement and rebuilds, 4 of 12,000 then leave out history of others. If it could also rebuild from the bucket, 24 did. The one of the 4 that was looked at had a program downgraded in the middle of a rebuild. Nothing is lost there, and the merge goes on after the upgrade.
+
+These merges forget the changes that wait, as in the [other runs of merges](#merging-graphs-with-whole-engines). No device is retired or rejoins during its merge.
+
+### Waiting changes that differ from the bucket's
+
+A reader holds one history's changes 5 and 6 behind a gap at 4, and the bucket then exchanges them for another history's. [test_waiting_changes.py](../verification/test_waiting_changes.py) tries every order of up to seven events with one reader: uploads and deletions of both histories, the arrival of 4, discoveries and restarts. Then 4 arrives, and the reader discovers three times. The counts are end states, which compare the rules but aren't probabilities.
+
+| Rule | Differs from a new reader without a notice | The waiting change is neither with the reader nor in the bucket | Applies both histories mixed |
+|---|---|---|---|
+| Apply without comparing | 96 | 0 | 0 |
+| Compare once per run of the engine, take the bucket's | 58 | 205 | 71 |
+| Compare whenever the listed segments change, take the bucket's | 18 | 250 | 74 |
+| The same, but [apply nothing from the difference on](storage-sync-next/writing-and-applying-changes.md#receiving) | 18 | 0 | 0 |
+
+- **The 18 that stay silent** applied a change while the bucket held nothing at its seq. The different one came later, which no comparison before applying can see.
+- **The price** is that the reader waits in 96 end states although the bucket's history is whole. It shows a notice, and a rebuild from the remote ends the wait.
+- **The engine has to remember where it stopped.** If a discovery skips the comparison because the listed segments are the same, and forgets the earlier result, it applies the changes after all. Then 214 end states differ in spite of a notice, instead of 8.
+
+Whole engines with a cleanup by hand never reached this case in 60,000 runs, so they say nothing about the rule. The same stop in a rebuild from the own log wasn't run.
 
 ### Leaving a bucket, exports and lost changes
 
@@ -1191,7 +1227,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), the [compaction runs](../verification/test_compaction.py), the [engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) and [without restores](../verification/test_without_restores.py), the [merging runs](../verification/test_merging.py) and the [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), the [compaction runs](../verification/test_compaction.py), the [engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) and [without restores](../verification/test_without_restores.py), the [merging runs](../verification/test_merging.py), the [recovery rules](../verification/test_recovery_rules.py), the [waiting changes](../verification/test_waiting_changes.py) and the [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 

@@ -83,6 +83,9 @@ class Graph(World):
         self.first.ids += 1
         return self.first.ids
 
+    def log_only(self, d):
+        return d.union is not None and self.options["order"] == "others"
+
     def history(self, d):
         if d.union is None:
             return False

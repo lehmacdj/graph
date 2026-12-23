@@ -600,6 +600,10 @@ class World:
         return False
         yield
 
+    def log_only(self, d):
+        """Whether a rebuild may use nothing but the device's own log"""
+        return False
+
     def after_sync(self, d):
         yield from ()
 
@@ -913,13 +917,16 @@ def may_rebuild(w, d):
     own = d.mine()
     if not d.vv and not d.last:
         return "snapshot"  # A new device
-    if d.has_log() and not (d.vv and w.rng.random() < 0.2):
+    only = w.log_only(d)
+    if d.has_log() and (only or not (d.vv and w.rng.random() < 0.2)):
         # The heads last read count, so it needs no network.
         if any(op.ahead and d.behind for op in d.op.values()) or any(
                 v > (d.table[dev].head if dev in d.table else 0)
                 for dev, v in d.vv.items() if dev not in own):
             return None
         return "log"
+    if only:
+        return None
     if d.vv:
         head = w.bucket.status[d.id].head if d.id in w.bucket.status else 0
         if head < d.uploaded and not all(

@@ -499,7 +499,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** If a renumbered change created a tag that is dead on this device, the device rebuilds its tables afterwards. A mark in `sync_state` keeps the need across a crash.
 - **Instead of:** (a) Moving the tombstone and leaving it there, after which this device differs from the others for good. (b) Letting the renumbered change remove its own new tag, and keeping some tombstones under the old one. It keeps the edit deleted, but fails if both a renumbered and an unchanged removal name it.
 - **Why:** The tables are a function of the operations, so a rebuild makes them agree with everyone's. It needs no new kind of write. The price is that a deleted edit can come back, visibly.
-- **Checked:** Two agents. In two small cases with the engines, the devices agree with the rebuild. In 20,000 random runs with clones in use, 34 left devices that differed without a notice, and none did with the rebuild. That includes renumberings in the middle of a rebuild. A crash between the renumbering and the rebuild was only reasoned through.
+- **Checked:** Two agents. In two small cases with the engines, the devices agree with the rebuild. In 20,000 random runs with clones in use, 34 left devices that differed without a notice, and none did with the rebuild. That includes renumberings in the middle of a rebuild. If a crash forgets the mark, 14 of 20,000 differ.
 - **To change it later:** Change the engine. The mark is a local key.
 - **Details:** [When the bucket holds a different change](copies-and-device-identity.md#when-the-bucket-holds-a-different-change), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
 
@@ -544,7 +544,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** Clients can write while a restore uploads. The restore uploads its own id's operations only through `uploaded_seq`, and ordinary upload sends the rest.
 - **Instead of:** (a) Holding back writes until the upload ends, which can take long. (b) Leaving the own id to the own-remote check alone. A device without the full log doesn't notice a loss in the middle of its history, and the restore from an export that holds it would end without repairing it.
 - **Why:** Restores read the log and change no tables, so writes don't disturb them.
-- **Checked:** Two agents. Devices write during restores in all runs that lose objects. The case under (b) was reproduced with the engines. The rule through `uploaded_seq` itself was only reasoned through.
+- **Checked:** Two agents. Devices write during restores in all runs that lose objects. Without the rule for the own id, 1,766 of 12,000 restores from an export on a phone left a gap. With it, none did. One agent ran that part.
 - **To change it later:** Change the engine. Nothing is stored.
 - **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
 
@@ -562,7 +562,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** No ETag of a status is stored. The engine sends only those it received since it started. A move keeps the `device` rows. A merge deletes those of other ids when its upload has ended, and discovery fills them again.
 - **Instead of:** (a) Storing the ETags and clearing them with every change of the remote, a rule that is easy to forget. (b) Clearing the rows at once, although a restore or union needs their names and retirements. (c) Keeping them after a merge. Devices of the old graph that never wrote anything would then get into the target's directory, and a later restore would write them live statuses.
 - **Why:** An ETag from another bucket can then never be sent. The price is one whole read of each status per start. After a merge, a rebuild from the log has to wait for the next discovery.
-- **Checked:** Two agents. Keeping and clearing the rows both pass the runs of merges and moves. Deleting them at the end of a merge, and the ETags, were only reasoned through.
+- **Checked:** Two agents. Keeping and clearing the rows both pass the runs of merges and moves. Deleting them at the end of a merge passed 12,000 merges, and a small case shows the harm under (c). One agent ran that part. The ETags were only reasoned through.
 - **To change it later:** Change the engine. Both are local.
 - **Details:** [Discovery](discovery-and-upload.md#discovery), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
 
@@ -598,7 +598,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A union or a switch uploads other ids' history and writes their statuses first, and its own operations last. Until every status is confirmed, the engine downloads nothing.
 - **Instead of:** (a) Its own operations first, through the last one at the local step, which has to be saved. (b) Downloading meanwhile, which needs a saved list of the rows to upload. (c) Downloading once the other ids are done. A bad own change then holds back nothing, but a device retired at that point could rejoin before its merge is finished.
 - **Why:** The rows in `op` then say what is left to do. The device sees nothing new from the target during a long upload, or while a change of its own can't be uploaded. Its own status also comes later, which leaves more time for [another merge to create it as retired](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation).
-- **Checked:** Two agents. 24,000 merges passed. The runs end the job also if an own change is held back, so they don't show that case, and they cover no switch.
+- **Checked:** Two agents. 24,000 merges passed. In 12,000 more, some own changes could never go up, and the target still got all the history of others. One agent ran that part. No run covers a switch.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history), [the rows a restart may upload](../storage-sync-verification.md#which-rows-a-restart-may-upload), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
 
