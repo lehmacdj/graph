@@ -140,7 +140,7 @@ import Testing
     }
 
     /// The second history arrives while the first waits behind a gap.
-    @Test func forgetsWaitingChangesThatDiffer() async throws {
+    @Test func keepsWaitingChangesThatDiffer() async throws {
         try await remote.putSegment(1, from: 2, operations(1, 2...3))
         try await announce(1, 3)
         #expect(try await run().missing == [testDevice(1): 1...1])
@@ -149,6 +149,17 @@ import Testing
         try await remote.putSegment(1, from: 1, operations(1, 1...1))
         #expect(try await run().diverged == [testDevice(1): 2])
         #expect(try await applied(1) == 1)
+
+        // They don't apply either when an engine starts and can't compare.
+        let again = Discovery(
+            remote: remote, store: store,
+            options: .init(cache: FileManager.default.temporaryDirectory))
+        await bucket.inject(
+            .init(.list, keyPrefix: remote.root + "ops/v1/\(testDevice(1).hex)/"))
+        let report = try await again.run(ownStatus: nil) { _ in }
+        #expect(Set(report.failures.keys) == [testDevice(1)])
+        #expect(try await applied(1) == 1)
+        #expect(try await store.holds(2...3, of: testDevice(1)))
     }
 
     @Test func fetchesJunkTwice() async throws {

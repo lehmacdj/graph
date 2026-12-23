@@ -124,18 +124,6 @@ extension LogStore {
         return next == seq + 1 ? nil : next - 1
     }
 
-    /// Forgets the waiting operations of the device from `seq` on, because the
-    /// bucket holds two different ones there. They must not apply when what
-    /// they wait for arrives.
-    public func dropWaitingChanges(from seq: UInt64, of device: DeviceID) async throws {
-        try await transaction {
-            for table in ["deferred", "deferred_chunk"] {
-                try db.run(
-                    "DELETE FROM \(table) WHERE device = ? AND seq >= ?", [device, seq])
-            }
-        }
-    }
-
     public func addNotice(_ kind: NoticeKind, _ text: String) async throws {
         try await transaction { try tables.addNotice(kind, text) }
         announceChange()

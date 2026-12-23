@@ -414,14 +414,19 @@ public actor LogStore {
 
     /// Applies the changes in `deferred` that can apply now, such as those
     /// behind a gap that has closed or that an older version didn't know.
+    /// - Parameter limits: the devices whose changes may apply, each with a seq
+    ///   from which on none may. Without it, those of every device may.
     /// - Returns: when the first change that waits for the clock can apply, in
     ///   milliseconds since the epoch.
     @discardableResult
-    public func applyWaitingChanges() async throws -> Int64? {
+    public func applyWaitingChanges(
+        before limits: [DeviceID: UInt64]? = nil
+    ) async throws -> Int64? {
         let devices = try db.rows("SELECT DISTINCT device FROM deferred")
             .map { DeviceID(uncheckedBytes: $0.blob(0)) }
         var due: Int64?
         for device in devices {
+            guard let limit = limits.map({ $0[device] }) ?? .max else { continue }
             var goesOn = true
             while goesOn {
                 let applied: Int
@@ -430,7 +435,9 @@ public actor LogStore {
                     var size = 0
                     while size < Self.batchSize {
                         let id = OperationID(device: device, seq: try tables.appliedSeq(device) + 1)
-                        guard let bytes = try tables.operation(id, in: .deferred) else {
+                        guard id.seq < limit,
+                            let bytes = try tables.operation(id, in: .deferred)
+                        else {
                             return (false, size)
                         }
                         // A large change gets a transaction of its own.

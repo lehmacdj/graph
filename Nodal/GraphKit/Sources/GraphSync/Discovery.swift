@@ -50,6 +50,11 @@ public actor Discovery {
         public init() {}
     }
 
+    /// The devices whose segments this discovery has compared, each with the
+    /// seq of the first operation that differs, or `.max`. Waiting changes of
+    /// any other device don't apply, since they may differ from the bucket's.
+    private var limits: [DeviceID: UInt64] = [:]
+
     // What the engine remembers while it runs.
     private var directory: (etag: ETag, devices: Set<DeviceID>)?
     private var statuses: [DeviceID: (etag: ETag, state: StatusState)] = [:]
@@ -90,6 +95,7 @@ public actor Discovery {
         checkOwnStatus: (RemoteGraph.RecordReading<DeviceStatus>) async throws -> Void
     ) async throws -> Report {
         var report = Report()
+        limits = [:]
         let devices = try await readDirectory(&report)
         for device in devices.sorted() where device != (try await store.deviceID()) {
             do {
@@ -112,7 +118,7 @@ public actor Discovery {
             try await options.pause()
             for device in again { _ = try await receive(device, junkIsFinal: true, &report) }
         }
-        report.due = try await store.applyWaitingChanges()
+        report.due = try await store.applyWaitingChanges(before: limits)
         try await findMissing(&report)
         return report
     }
@@ -200,7 +206,9 @@ public actor Discovery {
             var isFirst = true
             while true {
                 switch try await receiveOnce(device, junkIsFinal: junkIsFinal, &report) {
-                case .done: return true
+                case .done:
+                    limits[device] = report.diverged[device] ?? .max
+                    return true
                 case .junk: return false
                 case .disappeared:
                     // Merged into another segment, by a compactor that may have
@@ -282,9 +290,6 @@ public actor Discovery {
             let from = try await store.appliedSeq(of: device)
             let conflict = try Self.conflict(
                 in: opened, graph: remote.graph, above: from)
-            if let conflict {
-                try await store.dropWaitingChanges(from: conflict.seq, of: device)
-            }
             for (segment, content) in opened {
                 _ = try await store.receive(
                     segment: content.source(), of: device, seqs: segment.seqs,
