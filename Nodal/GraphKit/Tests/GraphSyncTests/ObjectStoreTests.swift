@@ -38,97 +38,113 @@ import Testing
     }
 }
 
-/// What every store does alike, checked on the two that run here.
+/// What every store does alike. S3's runs against a server on this machine.
 @Suite struct ObjectStoreSemanticsTests {
-    static func stores() -> [any ObjectStore] {
-        [
-            InMemoryObjectStore(),
-            FileSystemObjectStore(directory: temporaryGraphDirectory("bucket")),
-        ]
-    }
+    enum Kind: CaseIterable { case memory, files, s3 }
 
-    @Test(arguments: stores()) func reads(store: any ObjectStore) async throws {
-        #expect(try await store.head("k") == nil)
-        #expect(try await store.get("k") == nil)
-        #expect(try await store.get("k", unless: ETag(rawValue: "x")) == .absent)
-        #expect(try await store.get("k", range: 0..<1, of: ETag(rawValue: "x")) == .absent)
-
-        let before = Date()
-        let etag = try await store.put("k", .data(Data("content".utf8)))
-        let object = try #require(try await store.get("k"))
-        #expect(object.data == Data("content".utf8))
-        #expect(object.etag == etag)
-        #expect(abs(object.lastModified.timeIntervalSince(before)) < 60)
-        #expect(try await store.get("k", unless: etag) == .unchanged)
-        #expect(try await store.get("k", unless: ETag(rawValue: "x")) == .object(object))
-        let info = ObjectInfo(
-            key: "k", size: 7, etag: etag, lastModified: object.lastModified)
-        #expect(try await store.head("k") == info)
-        #expect(try await store.listAll(prefix: "").objects == [info])
-
-        #expect(try await store.get("k", range: 2..<5, of: etag)
-            == .bytes(Data("nte".utf8)))
-        #expect(try await store.get("k", range: 0..<7, of: etag) == .bytes(object.data))
-        await #expect(throws: ObjectStoreError.self) {
-            try await store.get("k", range: 5..<8, of: etag)
+    /// Runs a test on a new store of this kind.
+    func with(_ kind: Kind, _ test: (any ObjectStore) async throws -> Void) async throws {
+        switch kind {
+        case .memory: try await test(InMemoryObjectStore())
+        case .files:
+            try await test(FileSystemObjectStore(directory: temporaryGraphDirectory("bucket")))
+        case .s3:
+            let server = try await LocalS3Server()
+            try await test(server.client())
+            withExtendedLifetime(server) {}
         }
-        let later = try await store.put("k", .data(Data("content".utf8)))
-        #expect(later != etag)
-        #expect(try await store.get("k", range: 2..<5, of: etag) == .changed)
     }
 
-    @Test(arguments: stores()) func conditionalWrites(store: any ObjectStore) async throws {
-        let missing = ETag(rawValue: "x")
-        #expect(try await store.put("k", .data(Data("0".utf8)), if: .unchanged(missing))
-            == .refused)
-        #expect(try await store.get("k") == nil)
+    @Test(arguments: Kind.allCases) func reads(kind: Kind) async throws {
+        try await with(kind) { store in
+            #expect(try await store.head("k") == nil)
+            #expect(try await store.get("k") == nil)
+            #expect(try await store.get("k", unless: ETag(rawValue: "x")) == .absent)
+            #expect(try await store.get("k", range: 0..<1, of: ETag(rawValue: "x")) == .absent)
 
-        guard case .written(let first) = try await store.put(
-            "k", .data(Data("1".utf8)), if: .absent)
-        else { return #expect(Bool(false), "a create was refused") }
-        #expect(try await store.put("k", .data(Data("2".utf8)), if: .absent) == .refused)
-        guard case .written(let second) = try await store.put(
-            "k", .data(Data("3".utf8)), if: .unchanged(first))
-        else { return #expect(Bool(false), "a replacement was refused") }
-        #expect(try await store.put("k", .data(Data("4".utf8)), if: .unchanged(first))
-            == .refused)
-        #expect(try await store.get("k")?.data == Data("3".utf8))
+            let before = Date()
+            let etag = try await store.put("k", .data(Data("content".utf8)))
+            let object = try #require(try await store.get("k"))
+            #expect(object.data == Data("content".utf8))
+            #expect(object.etag == etag)
+            #expect(abs(object.lastModified.timeIntervalSince(before)) < 60)
+            #expect(try await store.get("k", unless: etag) == .unchanged)
+            #expect(try await store.get("k", unless: ETag(rawValue: "x")) == .object(object))
+            let info = ObjectInfo(
+                key: "k", size: 7, etag: etag, lastModified: object.lastModified)
+            #expect(try await store.head("k") == info)
+            #expect(try await store.listAll(prefix: "").objects == [info])
 
-        try await store.delete("k")
-        try await store.delete("k")
-        #expect(try await store.put("k", .data(Data("5".utf8)), if: .unchanged(second))
-            == .refused)
-        #expect(try await store.get("k") == nil)
+            #expect(try await store.get("k", range: 2..<5, of: etag)
+                == .bytes(Data("nte".utf8)))
+            #expect(try await store.get("k", range: 0..<7, of: etag) == .bytes(object.data))
+            await #expect(throws: ObjectStoreError.self) {
+                try await store.get("k", range: 5..<8, of: etag)
+            }
+            let later = try await store.put("k", .data(Data("content".utf8)))
+            #expect(later != etag)
+            #expect(try await store.get("k", range: 2..<5, of: etag) == .changed)
+        }
+    }
+
+    @Test(arguments: Kind.allCases) func conditionalWrites(kind: Kind) async throws {
+        try await with(kind) { store in
+            let missing = ETag(rawValue: "x")
+            #expect(try await store.put("k", .data(Data("0".utf8)), if: .unchanged(missing))
+                == .refused)
+            #expect(try await store.get("k") == nil)
+
+            guard case .written(let first) = try await store.put(
+                "k", .data(Data("1".utf8)), if: .absent)
+            else { return #expect(Bool(false), "a create was refused") }
+            #expect(try await store.put("k", .data(Data("2".utf8)), if: .absent) == .refused)
+            guard case .written(let second) = try await store.put(
+                "k", .data(Data("3".utf8)), if: .unchanged(first))
+            else { return #expect(Bool(false), "a replacement was refused") }
+            #expect(try await store.put("k", .data(Data("4".utf8)), if: .unchanged(first))
+                == .refused)
+            #expect(try await store.get("k")?.data == Data("3".utf8))
+
+            try await store.delete("k")
+            try await store.delete("k")
+            #expect(try await store.put("k", .data(Data("5".utf8)), if: .unchanged(second))
+                == .refused)
+            #expect(try await store.get("k") == nil)
+        }
     }
 
     /// Of writers that all read the same version, one gets through each time.
-    @Test(arguments: stores()) func racingWriters(store: any ObjectStore) async throws {
-        @Sendable func addOne() async throws {
-            while true {
-                let current = try await store.get("n")
-                let count = current.flatMap { Int(String(decoding: $0.data, as: UTF8.self)) }
-                let result = try await store.put(
-                    "n", .data(Data(String((count ?? 0) + 1).utf8)),
-                    if: current.map { .unchanged($0.etag) } ?? .absent)
-                if result != .refused { return }
+    @Test(arguments: Kind.allCases) func racingWriters(kind: Kind) async throws {
+        try await with(kind) { store in
+            @Sendable func addOne() async throws {
+                while true {
+                    let current = try await store.get("n")
+                    let count = current.flatMap { Int(String(decoding: $0.data, as: UTF8.self)) }
+                    let result = try await store.put(
+                        "n", .data(Data(String((count ?? 0) + 1).utf8)),
+                        if: current.map { .unchanged($0.etag) } ?? .absent)
+                    if result != .refused { return }
+                }
             }
-        }
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for _ in 0..<8 {
-                group.addTask { for _ in 0..<5 { try await addOne() } }
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for _ in 0..<8 {
+                    group.addTask { for _ in 0..<5 { try await addOne() } }
+                }
+                try await group.waitForAll()
             }
-            try await group.waitForAll()
+            #expect(try await store.get("n")?.data == Data("40".utf8))
         }
-        #expect(try await store.get("n")?.data == Data("40".utf8))
     }
 
-    @Test(arguments: stores()) func contentOfAFile(store: any ObjectStore) async throws {
-        let url = temporaryGraphDirectory("content")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("from a file".utf8).write(to: url)
-        try await store.put("k", .file(url))
-        #expect(try await store.get("k")?.data == Data("from a file".utf8))
+    @Test(arguments: Kind.allCases) func contentOfAFile(kind: Kind) async throws {
+        try await with(kind) { store in
+            let url = temporaryGraphDirectory("content")
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("from a file".utf8).write(to: url)
+            try await store.put("k", .file(url))
+            #expect(try await store.get("k")?.data == Data("from a file".utf8))
+        }
     }
 }
 
