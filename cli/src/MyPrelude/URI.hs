@@ -2,6 +2,8 @@
 module MyPrelude.URI
   ( HttpUrl,
     httpUrlText,
+    httpUrlParts,
+    hasUserName,
     pHttpUrl,
     qurl,
     typedUrls,
@@ -10,6 +12,7 @@ where
 
 import ClassyPrelude
 import Control.DeepSeq (NFData)
+import Data.Text qualified as T
 import Data.Void (Void)
 import Language.Haskell.TH.Quote (QuasiQuoter (..))
 import Language.Haskell.TH.Syntax (Lift)
@@ -31,6 +34,22 @@ instance Show HttpUrl where
 
 httpUrlText :: HttpUrl -> Text
 httpUrlText (HttpUrl t) = t
+
+-- | The domain in lowercase, with the port if there is one, and the rest of the
+-- URL as it was typed, without the slash that follows the domain
+-- (docs/storage-sync-next/imports-types-and-migration.md, "Where imported URLs
+-- are stored")
+httpUrlParts :: HttpUrl -> (Text, Text)
+httpUrlParts url = (toLower domain, fromMaybe rest (stripPrefix "/" rest))
+  where
+    (domain, rest) = authority url
+
+-- | Whether the URL has a user name or a password
+hasUserName :: HttpUrl -> Bool
+hasUserName = ('@' `elem`) . fst . authority
+
+authority :: HttpUrl -> (Text, Text)
+authority (HttpUrl t) = break (`elem` ['/', '?', '#']) (drop 3 (T.dropWhile (/= ':') t))
 
 pHttpUrl :: (MonadParsec e Text m) => m HttpUrl
 pHttpUrl =

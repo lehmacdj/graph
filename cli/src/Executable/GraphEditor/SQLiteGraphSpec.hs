@@ -269,9 +269,17 @@ spec_sqliteGraph = do
             (code, _, err) <- ge dir ["-e", "mk x/" <> unpack url]
             (url, code, err) `shouldBe` (url, 0, "")
           readIORef asked `shouldReturn` (paths <> ["/A"])
-          (_, out, _) <- ge dir ["-e", "ls " <> show importUrlsNID <> "/*"]
-          for_ urls \url ->
-            decodeUtf8 out `shouldSatisfy` (tshow url `isInfixOf`)
+          -- a SQLite graph has them by their domains
+          let isSQLite = "--sqlite" `elem` options
+          if isSQLite
+            then do
+              contents <- sqliteContents dir
+              let labels = [e.transition | e <- toList contents.edges]
+              filter (`notElem` labels) (map (drop 1) paths <> ["A"]) `shouldBe` []
+            else do
+              (_, out, _) <- ge dir ["-e", "ls " <> show importUrlsNID <> "/*"]
+              for_ urls \url ->
+                decodeUtf8 out `shouldSatisfy` (tshow url `isInfixOf`)
   it "fetches a URL before the transaction that imports it" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -753,9 +761,9 @@ spec_changesOfCommands = do
       count `shouldBe` oneMore before
       -- the import: the node with the data, which the URL leads to from
       -- the system node of imported URLs
-      [imported] <- pure [n | DataSet n (Just _) <- actions]
-      [e.sink | Added e <- actions, e.transition == pack url]
-        `shouldBe` [imported]
+      (imported, _) : _ <- pure [(n, d) | DataSet n (Just d@(_, 7)) <- actions]
+      [(d.source, d.transition, e.sink) | Added e <- actions, e.transition == "data", Added d <- actions, d.sink == e.source]
+        `shouldBe` [(systemNodeNamed "https", "127.0.0.1:" <> tshow port, imported)]
       -- a command that fails undoes the import with the rest of it
       (code', _, err') <- ge dir ["-e", "mv b/" <> url <> " nowhere"]
       (code', err') `shouldSatisfy` ((== 1) . fst)
@@ -765,6 +773,21 @@ spec_changesOfCommands = do
       code'' `shouldBe` 0
       out `shouldSatisfy` contains "would add the edge"
       operationCount dir `shouldReturn` count
+  it "stores a URL by its domain, and refuses one with a user name" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      dir <- graphWith scratch [] "mk a"
+      let url host rest = "http://" <> host <> ":" <> show port <> rest
+      for_ [url "LocalHost" "", url "localhost" "/", url "localhost" "?q=1", url "localhost" "/?q=1"] \u -> do
+        (code, _, err) <- ge dir ["-e", "ls " <> u]
+        (u, code, err) `shouldBe` (u, 0, "")
+      edges <- edgesIn dir
+      [domain] <- pure [e.sink | e <- edges, e.source == systemNodeNamed "https"]
+      -- one node, since the content is the same
+      sort [e.transition | e <- edges, e.source == domain] `shouldBe` ["", "?q=1"]
+      before <- operationCount dir
+      (code, _, err) <- ge dir ["-e", "mk a/" <> url "me:pass@localhost" "/x"]
+      (code, decodeUtf8 err) `shouldSatisfy` \(c, e) -> c == 1 && ("(url-with-user-name)" :: Text) `isInfixOf` e
+      operationCount dir `shouldReturn` before
   it "writes nothing to look at a URL that was imported" $
     inScratch \scratch -> servingHttp "fetched" \port -> do
       dir <- graphWith scratch [] "mk a"
@@ -789,7 +812,7 @@ spec_changesOfCommands = do
       -- imported once, and merged with b
       edges <- edgesIn dir
       [imported] <-
-        pure [e.sink | e <- edges, e.source == importUrlsNID, e.transition == pack url]
+        pure [e.sink | e <- edges, e.transition == "data"]
       [e.sink | e <- edges, e.source == nilNID, e.transition == "b"]
         `shouldBe` [imported]
   it "writes only what dedup changes: nothing for a label with one target" $

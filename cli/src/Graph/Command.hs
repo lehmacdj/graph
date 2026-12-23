@@ -471,6 +471,13 @@ fetching ::
   HttpUrl ->
   Eff effs Imported
 fetching uri = do
+  store <- getGraphStore
+  case store of
+    SQLiteStore _
+      | hasUserName uri ->
+          throwText
+            "a URL with a user name or password isn't imported, since it would be stored with it (url-with-user-name)"
+    _ -> pure ()
   i <- imported <$> getHttp uri
   i.sha `seq` (runIdentity <$> findingTypes (Identity (httpUrlText uri, i)))
 

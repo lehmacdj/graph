@@ -11,6 +11,7 @@ import Graph.GraphEditing (HasGraph)
 import Graph.GraphMetadataEditing
 import Graph.Labels
 import Graph.SystemNodes
+import Graph.SystemNodes.Shared (systemNodeNamed)
 import Graph.TextLabels
 import Graph.Time
 import Graph.Types
@@ -49,24 +50,28 @@ imported content = Imported content (computeSHA content) (contentHash content) N
 
 -- | Import what was fetched from the URL (fetched before the transaction
 -- that this runs in, which may not wait for the network), under the system
--- node of imported URLs
+-- node of imported URLs. Where labels are nodes, that is by the URL's domain
+-- (@import-urls -https-> H -example.com-> D -the/rest-> node@).
 importUrl ::
   (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
   HttpUrl ->
   Imported ->
   Eff effs NID
-importUrl url = importUnder importUrlsNID (httpUrlText url) noFileDates
+importUrl url d =
+  labelsAreNodes >>= \case
+    False -> importUnder importUrlsNID (httpUrlText url) noFileDates d
+    True -> do
+      let (domain, rest) = httpUrlParts url
+          https = systemNodeNamed "https"
+      -- two devices that each import a first URL of a domain make twins
+      domains <- childrenNamed https domain
+      importInto domains (newChild https domain noFileDates) rest noFileDates d
 
 -- | Import data to a node that an edge with the text leads to from the given
 -- one. What was imported there already changes nothing: the edge is only made
 -- sure of. A new node gets the dates of the file that it is imported from.
 --
--- Where labels are texts, data has one node, which its hash finds. Otherwise
--- it goes to a node that has the data already
--- (docs/storage-sync-next/imports-types-and-migration.md, "Reusing a node with
--- the same content"): one that such an edge leads to, or else the first by id
--- that has the type found for it too and whose data isn't in conflict. If there
--- is none, a new node gets the data and its type.
+-- Where labels are texts, data has one node, which its hash finds.
 importUnder ::
   (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
   NID ->
@@ -82,22 +87,42 @@ importUnder parent text dates d =
       let edge = Edge parent label n
       unlessM (edgeExists edge) (insertEdge edge)
       pure n
-    True -> do
-      same <- nodesWithContent d.digest
-      children <- childrenNamed parent text
-      case filter (`member` same) children of
-        n : _ -> pure n
-        [] ->
-          foldr (\n next -> isSameFile d n >>= bool next (pure (Just n))) (pure Nothing) (toList same) >>= \case
-            Just n -> do
-              label <- plainLabelFor text
-              insertEdge (Edge parent label n)
-              pure n
-            Nothing -> do
-              n <- newChild parent text dates
-              writeHashedData n d.digest d.content
-              traverse_ (writeType n) d.mimeType
-              pure n
+    True -> importInto [parent] (pure parent) text dates d
+
+-- | 'importUnder' where labels are nodes, for a node that has twins or isn't
+-- there yet: the first of these nodes gets the edge, or else a new one.
+--
+-- The data goes to a node that has it already
+-- (docs/storage-sync-next/imports-types-and-migration.md, "Reusing a node with
+-- the same content"): one that such an edge leads to, or else the first by id
+-- that has the type found for it too and whose data isn't in conflict. If there
+-- is none, a new node gets the data and its type.
+importInto ::
+  (Members [FreshNID, Labels] effs, HasGraph LabelRef effs) =>
+  [NID] ->
+  Eff effs NID ->
+  Text ->
+  FileDates ->
+  Imported ->
+  Eff effs NID
+importInto parents newParent text dates d = do
+  same <- nodesWithContent d.digest
+  children <- concat <$> traverse (`childrenNamed` text) parents
+  case filter (`member` same) children of
+    n : _ -> pure n
+    [] -> do
+      let firstSame = foldr (\n next -> isSameFile d n >>= bool next (pure (Just n)))
+      parent <- maybe newParent pure (headMay parents)
+      firstSame (pure Nothing) (toList same) >>= \case
+        Just n -> do
+          label <- plainLabelFor text
+          insertEdge (Edge parent label n)
+          pure n
+        Nothing -> do
+          n <- newChild parent text dates
+          writeHashedData n d.digest d.content
+          traverse_ (writeType n) d.mimeType
+          pure n
 
 -- | Whether a node with the data has the type found for it too, which a label
 -- never has, and isn't in conflict
