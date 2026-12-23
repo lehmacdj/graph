@@ -138,8 +138,7 @@ Choices where the text is open: a retired device finishes its rebuild
 before it rejoins.
 
 Left out: timestamps, keys, the directory, paging, and sizes.
-test_merging.py merges graphs, test_blobs.py adds blobs, and
-test_without_restores.py looks before anyone restores. Blocks are powers of 4.
+test_blobs.py adds blobs. Blocks are powers of 4.
 """
 
 import copy
