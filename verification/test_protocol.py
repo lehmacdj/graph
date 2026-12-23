@@ -92,6 +92,20 @@ a control, a snapshot without its uncovered tombstones.
     half      as "moved", but the new tag stays
     plain     as "moved", but nothing removes the old tag
     stay      as "moved", but the old id stays among those that wait
+  histories  readers and compaction stop where two segments disagree, and
+          a device whose announced changes differ from the bucket keeps
+          its id
+  first   while changes wait under an earlier id, the device compares them
+          with the bucket before it applies any change of that id
+  needed  a device that renumbers a change that is dead there rebuilds
+    kept      the mark survives a crash, and only the start of a later
+              rebuild deletes it, as the text says
+    memory    a control: a crash forgets the mark
+    end       a control: the end of a rebuild deletes it too
+  own     a restore covers the device's own changes through
+          `uploaded_seq` too
+  beside  a device can restore from an export while its rebuild waits
+          for own changes that were lost
   drop    with "keep" and without "patient", a change that is renumbered
           behind a lost one also removes itself under the old id.
 
@@ -141,12 +155,15 @@ OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
            "unread": "send", "clean": False,
            "prune": "own", "rebuild": "again", "limited": False,
            "pending": False, "patient": False, "watch": False, "partial": False,
+           "histories": False, "first": False, "needed": None, "own": False,
+           "beside": False,
            "faults": ()}
 # fact is None for a removal. Some readers can't apply an `ahead` one yet.
 # gone is for the test only: the fact that a removal was meant to remove.
 # A program with a bug wrote a `bad` one. It applies as nothing.
-Op = namedtuple("Op", "fact kills ahead gone bad",
-                defaults=(False, None, False))
+# n tells two edits apart, as their timestamps do.
+Op = namedtuple("Op", "fact kills ahead gone bad n",
+                defaults=(False, None, False, 0))
 Status = namedtuple("Status", "head retired version")
 Snapshot = namedtuple("Snapshot", "vector facts dead")
 
@@ -206,6 +223,16 @@ class Bucket:
         return self.version
 
 
+def conflict(segs, after=0):
+    """The first seq to which two segments give different operations"""
+    held, bad = {}, []
+    for seg in segs:
+        for s, op in seg.items():
+            if s > after and held.setdefault(s, op) != op:
+                bad.append(s)
+    return min(bad, default=None)
+
+
 class Device:
     """What survives a crash."""
 
@@ -217,6 +244,7 @@ class Device:
         # The source once the tables are empty, and `rebuild_ready`
         self.rebuild_source, self.ready = None, False
         self.redo = False  # A rebuild that the engine wants.
+        self.needed = False  # `rebuild_needed`
         self.uploaded, self.seen = 0, None
         self.retired = self.repaired = False
         self.rejoin = self.restore = False
@@ -285,6 +313,11 @@ class Device:
             moved[old, s] = self.id, self.last
         self.rename(moved)
         self.owed[old] = seq - 1
+        if self.world.options["needed"] and any(
+                k in self.dead and self.op[k].fact is not None
+                for k in moved.values()):
+            self.needed = True
+            self.world.seen["rebuilds needed"] += 1
         if self.rebuilding and self.catches_up():
             # The new id has nothing yet, and what is applied comes first.
             applied = self.vv.get(old, 0)
@@ -332,10 +365,14 @@ class Device:
     def rename(self, moved):
         if self.behind and any(self.op[k].ahead for k in moved):
             self.world.seen["rewrote what it can't read"] += 1
-        fix = lambda ts: frozenset(moved.get(t, t) for t in ts)
+        # Only a change that adds something creates a tag. Another device's
+        # change may have the tag that a renumbered removal would have.
+        tags = {k: n for k, n in moved.items()
+                if self.op[k].fact is not None}
+        fix = lambda ts: frozenset(tags.get(t, t) for t in ts)
         self.op = {moved.get(k, k): o._replace(kills=fix(o.kills))
                    if k in moved else o for k, o in self.op.items()}
-        self.facts = {moved.get(t, t): f for t, f in self.facts.items()}
+        self.facts = {tags.get(t, t): f for t, f in self.facts.items()}
         self.dead = set(fix(self.dead))
 
     def prune(self):
@@ -422,6 +459,8 @@ class Device:
             op = Op(self.world.facts, frozenset())
         if "wait" in self.world.options["faults"] and rng.random() < 0.2:
             op = op._replace(ahead=True)
+        self.world.edits += 1
+        op = op._replace(n=self.world.edits)
         self.last += 1
         # The program that writes an invalid operation doesn't notice.
         self.apply(self.id, self.last, op)
@@ -542,6 +581,8 @@ class World:
         self.lost_retired = set()
         self.seen = Counter()
 
+    edits = 0  # Every edit is an operation of its own.
+
     def new_id(self):
         self.ids += 1
         return self.ids
@@ -553,6 +594,11 @@ class World:
     def before_counting(self, d, ops):
         """Before a device counts operations as announced"""
         yield from ()
+
+    def history(self, d):
+        """An upload of history. True if discovery has to wait for it."""
+        return False
+        yield
 
     def after_sync(self, d):
         yield from ()
@@ -695,7 +741,8 @@ def own_check(w, d):
     if w.options["patient"] or w.options["compare"]:
         # A conflict renumbers what follows before anything is applied.
         differ = [s for seg in segs for s, op in seg.items()
-                  if d.op.get((d.id, s), op) != op]
+                  if (s > d.uploaded or not w.options["histories"]) and
+                  d.op.get((d.id, s), op) != op]
         if differ:
             if not w.shared_ids() and not d.copied:
                 raise Broken("a conflict", d.id, min(differ))
@@ -704,7 +751,8 @@ def own_check(w, d):
     held = {}
     for seg in segs:
         for s, op in seg.items():
-            if held.setdefault(s, op) != op:
+            if held.setdefault(s, op) != op and (
+                    s > d.uploaded or not w.options["histories"]):
                 if not w.shared_ids() and not d.copied:
                     raise Broken("two operations", d.id, s)
                 yield
@@ -712,7 +760,8 @@ def own_check(w, d):
                 return True
     for s, op in held.items():
         mine = d.op.get((d.id, s))
-        if s > d.uploaded and mine != op or mine and mine != op:
+        if mine != op and (s > d.uploaded or
+                           mine and not w.options["histories"]):
             if not w.shared_ids() and not d.copied:
                 raise Broken("took itself for a copy", d.id, s)
             yield from leave(w, d, d.uploaded)
@@ -815,12 +864,23 @@ def fetch(w, d, dev, status):
     """Applies what the segments of a device hold, through its head."""
     b = w.bucket
     for _ in range(20):
-        v = d.vv.get(dev, 0)
-        if v >= status.head:
+        if d.vv.get(dev, 0) >= status.head:
             break
         yield
+        if w.options["first"] and dev in d.owed:
+            differ = [s for seg in b.list(dev) for s, op in seg.items()
+                      if s <= d.owed[dev] and d.op.get((dev, s), op) != op]
+            if differ:
+                w.seen["compared first"] += 1
+                d.split(dev, min(differ))
+        v = d.vv.get(dev, 0)
         listed = b.list(dev, v)
         use = [s for s in listed if s.hi <= status.head]
+        stop = conflict(use, v) if w.options["histories"] else None
+        if stop:
+            w.seen["readers that stopped"] += 1
+            if stop == v + 1:
+                break
         if use and all((dev, q) in d.deferred or q <= v or
                        d.catches_up() and (dev, q) in d.op
                        for s in use for q, _ in s.items()):
@@ -842,7 +902,8 @@ def fetch(w, d, dev, status):
                 break  # 404
             yield
             for s, op in seg.items():
-                d.receive(dev, s, op)
+                if not stop or s < stop:
+                    d.receive(dev, s, op)
             d.retry()
 
 
@@ -886,6 +947,7 @@ def catch_up(w, d):
             d.rebuilding = False
             return
         d.rebuild_source = source
+        d.needed = False
         d.facts, d.dead, d.vv = {}, set(), {}
         d.ready = source == "log"
         w.seen["rebuilds from the " + source] += 1
@@ -935,8 +997,13 @@ def catch_up(w, d):
             # No head limits its own changes. A restored one can be too low
             # to reach them, and a rebuilding device can't raise it.
             yield
-            for seg in b.list(dev, d.vv.get(dev, 0)):
+            mine = b.list(dev, d.vv.get(dev, 0))
+            stop = conflict(mine, d.vv.get(dev, 0)) \
+                if w.options["histories"] else None
+            for seg in mine:
                 for s, op in seg.items():
+                    if stop and s >= stop:
+                        continue
                     if s <= (d.uploaded if dev == d.id else last) and \
                             not w.options["limited"]:
                         d.receive(dev, s, op)
@@ -950,6 +1017,8 @@ def catch_up(w, d):
         w.seen["rebuilds that wait"] += 1
         raise Refused  # For a restore, or an upgrade.
     d.rebuilding = d.ready = d.redo = False
+    if w.options["needed"] == "end":
+        d.needed = False
     d.rebuild_source = None
     w.seen["rebuilds"] += 1
 
@@ -1140,6 +1209,8 @@ def compact(w, dev):
         yield
         if seg in b.segs[dev]:
             opened.append(seg)
+    if w.options["histories"] and conflict(opened):
+        return
     known, span = list(listed), BLOCK
     while span <= status.head:
         for lo in range(1, status.head - span + 2, span):
@@ -1175,7 +1246,7 @@ def restore(w, d):
     if w.options["known"] == "all":
         devs |= {dev for dev in b.segs if b.segs[dev]}
     for dev in sorted(devs):
-        if dev == d.id:
+        if dev == d.id and not w.options["own"]:
             continue  # The own-remote check repairs these.
         yield
         segs = b.list(dev)
@@ -1189,6 +1260,13 @@ def restore(w, d):
             w.seen["refused restores"] += 1
             return
         seqs = sorted(s for k, s in log if k == dev)
+        if dev == d.id:
+            # The own-remote check and ordinary upload do the rest.
+            held = {s for seg in segs for s, _ in seg.items()}
+            lost = [s for s in seqs if s <= d.uploaded and s not in held]
+            w.seen["own changes restored"] += len(lost)
+            yield from send(w, d, dev, log, lost, history=True)
+            continue
         own = 0  # The last seq that it holds without a gap.
         while (dev, own + 1) in log:
             own += 1
@@ -1274,14 +1352,22 @@ def engine(w, d):
                     yield from after_retirement(w, d)
                     return
                 checked = True
-            d.rebuilding |= d.redo
+            d.rebuilding |= d.redo or d.needed
             if d.rebuilding:
+                if d.restore and d.source and w.options["beside"]:
+                    yield from restore(w, d)
+                    yield
+                    d.restore, d.source = False, None
+                    w.seen["restores beside a rebuild"] += 1
                 yield from rebuild(w, d)
                 checked = False
-                if d.copied or not d.redo:
+                if d.copied or not (d.redo or d.needed):
                     continue
                 # The bucket went back. Discovery goes on, since this waits
                 # for a higher head.
+            if (yield from w.history(d)):
+                yield "idle"
+                continue
             if d.restore and (d.source or d.complete() or
                               w.options["partial"]):
                 yield from restore(w, d)
@@ -1376,6 +1462,8 @@ class Run:
     def step(self, d):
         if d not in self.engines:
             self.engines[d] = engine(self.w, d)
+            if self.w.options["needed"] == "memory":
+                d.needed = False
         try:
             return next(self.engines[d])
         except StopIteration:

@@ -18,6 +18,17 @@ merging device in the source just before it merges.
   bookkeeping  what the merge does with the rows about the old statuses
     clear      forgets them
     keep       keeps them
+    delete     forgets those of other devices when its upload has ended
+
+  order        what the merging device uploads first
+    own        its own changes
+    blocked    a control: its own changes first, and nothing else until
+               all of them could go up
+    others     the history and statuses of others. Its own changes come
+               last, and it downloads nothing before all are announced
+  heads        what the statuses count that it writes for others
+    log        its own rows that the bucket holds
+    bucket     all that the bucket holds
 
   empty        whether the merge forgets the changes that were waiting
   retired      a source's device whose id is retired there
@@ -27,7 +38,9 @@ merging device in the source just before it merges.
 
 Left out: a second merge from the same source, and retiring the device
 before its merge has finished, which RetiredMerge.tla and BlockedMerge.tla
-cover. "loss" makes the target's bucket lose segments that its first
+cover. "held" keeps
+the merging device from ever uploading some of its own changes, with
+"wait" and unread="wait". "loss" makes the target's bucket lose segments that its first
 device holds, or any status. The source's bucket loses nothing.
 """
 
@@ -36,9 +49,8 @@ import random
 import unittest
 
 from test_protocol import (
-    OPTIONS, Ambiguous, Broken, Device, Refused, Run, World, build, compact,
-    after_retirement, discover, own_check, publish, rebuild, restore, retire,
-    send, shown, survey, upload)
+    OPTIONS, Broken, Device, Run, World, build, compact, engine, held_back,
+    publish, retire, send, shown, survey, upload)
 
 
 class Member(Device):
@@ -70,6 +82,14 @@ class Graph(World):
     def new_id(self):
         self.first.ids += 1
         return self.first.ids
+
+    def history(self, d):
+        if d.union is None:
+            return False
+        yield from publish(self, d)
+        yield from (union if self.options["order"] == "own" else
+                    others_first)(self, d)
+        return d.union is not None
 
 
 def ready(d, target):
@@ -145,41 +165,52 @@ def union(w, d):
     d.union = None
 
 
-def engine(w, d):
-    """test_protocol.engine, with an unfinished merge before discovery"""
-    yield
-    if d.copied:
-        d.new_identity(d.uploaded)
-    if d.retired:
-        yield from after_retirement(w, d)
+def others_first(w, d):
+    """Steps 3 to 5 as the text has them. The rows say what is left."""
+    b = w.bucket
+    ids = sorted({dev for dev, _ in d.op} - {d.id} - set(d.owed))
+    if w.options["order"] == "blocked":
+        yield from upload(w, d)
+        pending = d.own(d.uploaded)
+        if len(held_back(w, d, d.id, pending)) < len(pending):
+            return
+    for dev in ids:
+        yield
+        held = {s for seg in b.list(dev) for s, _ in seg.items()}
+        yield from send(w, d, dev, d.op, sorted(
+            s for k, s in d.op if k == dev and s not in held), True)
+    for dev in ids:
+        yield
+        there = {}
+        for seg in b.list(dev):
+            for s, op in seg.items():
+                if w.options["heads"] == "bucket" or (dev, s) in d.op:
+                    there.setdefault(s, set()).add(op)
+        head = 0
+        while len(there.get(head + 1, ())) == 1:
+            head += 1
+        yield
+        status = b.status.get(dev)
+        if not status or status.head < head:
+            yield
+            w.request(b.put_status, dev, head,
+                      status.retired if status else True,
+                      status.version if status else None)
+    yield from upload(w, d)
+    pending = d.own(d.uploaded)
+    if len(held_back(w, d, d.id, pending)) < len(pending):
+        w.seen["merges that wait"] += 1
         return
-    checked = False
-    while True:
-        try:
-            if not checked:
-                if not (yield from own_check(w, d)):
-                    yield from after_retirement(w, d)
-                    return
-                checked = True
-            if d.rebuilding:
-                yield from rebuild(w, d)
-                checked = False
-                continue
-            if d.union is not None:
-                yield from publish(w, d)
-                yield from union(w, d)
-            if d.restore and (d.complete() or w.options["partial"]):
-                yield from restore(w, d)
-                yield
-                d.restore = False
-                w.seen["restores"] += 1
-            checked = yield from discover(w, d)
-            if checked:
-                yield from publish(w, d)
-                yield from upload(w, d)
-        except (Refused, Ambiguous):
-            checked = False
-        yield "idle"
+    if d.seen is None:
+        yield
+        d.seen = w.request(b.put_status, d.id, 0, False, None)
+    yield
+    if w.options["bookkeeping"] == "delete":
+        for rows in d.table, d.heads:
+            for dev in set(rows) - {d.id}:
+                del rows[dev]
+    d.union = None
+    w.seen["merges finished"] += 1
 
 
 class Merge(Run):
@@ -187,6 +218,7 @@ class Merge(Run):
         self.rng = rng = random.Random(seed)
         options = {**OPTIONS, "rejoin": "head", "bookkeeping": "clear",
                    "retired": "refuse", "empty": True,
+                   "order": "own", "heads": "log",
                    "faults": faults, **options}
         self.faults = faults
         self.w = self.target = target = Graph(rng, options)
@@ -232,7 +264,8 @@ class Merge(Run):
             self.jobs.append(compact(w, rng.choice(
                 sorted(w.bucket.status))))
         elif r < 0.1605 and "rebuild" in self.faults and \
-                not w.local and d.union is None:
+                not w.local and (d.union is None or
+                                 w.options["order"] == "others"):
             self.engines.pop(d, None)
             d.rebuilding = True
         elif r < 0.162 and len(self.jobs) < 3 and not w.local:
@@ -322,7 +355,7 @@ class Merge(Run):
         self.source.calm = self.target.calm = True
         self.engines.clear()
         for d in self.devices:
-            d.behind = False
+            d.behind = "held" in self.faults and d is self.merger
         if not self.source.local:
             self.settle(self.members[self.source])
         if not self.merger and self.members[self.source]:
@@ -340,6 +373,8 @@ class Merge(Run):
             if len(views) > 1:
                 raise Broken("the source differs", "missing", views,
                              "extra", ())
+        if "held" in self.faults and self.merger and self.merger.behind:
+            return self.check_the_others()
         want = self.target.added - self.target.removed
         for i, d in enumerate(self.members[self.target]):
             if shown(d) != want:
@@ -348,6 +383,26 @@ class Merge(Run):
             if d.own(d.uploaded) or d.union is not None:
                 raise Broken("device %d is stuck" % i, "missing", (),
                              "extra", ())
+
+
+    def check_the_others(self):
+        """The merging device can't upload some of its changes. All that
+        it held of others is announced, and the others miss nothing."""
+        b, d = self.target.bucket, self.merger
+        ops = {(dev, s): op for dev, status in b.status.items()
+               for seg in b.list(dev) for s, op in seg.items()
+               if s <= status.head}
+        lacks = {k for k in d.op if k not in ops and
+                 k[0] != d.id and k[0] not in d.owed}
+        if lacks:
+            raise Broken("history is missing", "missing", lacks, "extra", ())
+        want = {op.fact for op in ops.values()} - {None} - {
+            op.gone for op in ops.values()}
+        for i, other in enumerate(self.members[self.target]):
+            if other is not d and shown(other) != want:
+                raise Broken("device %d differs" % i, "missing",
+                             want - shown(other), "extra",
+                             shown(other) - want)
 
 
 class Merging(unittest.TestCase):
