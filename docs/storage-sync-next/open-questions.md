@@ -14,42 +14,16 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
 
-1. **Times.** [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
-2. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [rebuild-missing-status](#rebuild-missing-status), [replay-unknown](#replay-unknown), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [replay-waiting-row](#replay-waiting-row), [backfill-past-vector](#backfill-past-vector).
-3. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
-4. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [invalid-own-operation-repair](#invalid-own-operation-repair).
-5. **Taking a new device id.** [flush-every-edit](#flush-every-edit), [pending-changes-keep-their-id](#pending-changes-keep-their-id), [renumber-after-lost-changes](#renumber-after-lost-changes), [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
-6. **Two histories under one id, and compaction.** [two-segments-one-seq](#two-segments-one-seq), [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
-7. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [restored-head-from-bucket](#restored-head-from-bucket), [restore-waiting-changes](#restore-waiting-changes), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
-8. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-unknown-ids](#export-unknown-ids), [export-into-new-directory](#export-into-new-directory), [durable-before-handing-on](#durable-before-handing-on).
-9. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [move-from-synced-device](#move-from-synced-device), [switch-after-restore](#switch-after-restore), [remote-change-bookkeeping](#remote-change-bookkeeping).
-10. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
-11. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
-
-### remote-rebuild-below-applied
-
-- **New:** Suggest 2. It hides edits, and can remove their last trace.
-- **Question:** What should a rebuild from a snapshot or from the remote do when the bucket has gone back, so that this device would show fewer changes afterwards?
-- **The text assumes:** It goes ahead, and those changes disappear from the tables until the head is raised.
-- **Example:** The iPhone shows 40 changes made on the Mac. An old backup was copied over the bucket, which now announces only 25. The user rebuilds the iPhone.
-- **Recommendation:** Refuse with `remote-behind`, as a rebuild from the log does, and name the device and the number of changes. The user can go ahead anyway by confirming. The message says that the changes come back only if the Mac, another device or an export still holds them.
-- **What it needs:** The engine reads the statuses before it empties the tables. The check runs once, and not when an interrupted rebuild starts again. Confirming isn't offered if the bucket lacks this device's own changes, since the rebuild [couldn't finish](#rebuild-missing-own-operations). A rebuild that the engine starts by itself, as [invalid-own-operation-repair](#invalid-own-operation-repair) recommends, waits with a notice.
-- **What it gives up:** One more question in a rare case. The check compares heads, so it misses a bucket whose heads are right but whose segments are gone.
-- **Alternatives:** Go ahead without a word. Or refuse with no way around it, which leaves the iPhone with damaged tables if nobody can repair the bucket.
-- **Decisive premise:** A device without the full log doesn't hold the changes that it applied from others, only their effect in its tables ([The log](local-database.md#the-log)). So a rebuild from the bucket is its only repair, and it can't bring back what the bucket lacks.
-- **Details:** [Starting from a snapshot](compaction-and-snapshots.md#starting-from-a-snapshot), [a rebuild from the log refuses](rebuilding-and-recovery.md#rebuilding).
-
-### creation-time-without-add-node
-
-- **New:** The owner answered on 2026-12-23 that a creation without a time takes the time of its operation. That is already the rule. This question is about a device that doesn't hold that operation.
-- **Question:** What creation time does a node have while a device holds no operation that created it?
-- **The text assumes:** Nothing. It says that the rule isn't settled.
-- **Example:** The Mac creates a note, and the iPhone links to it. The iPad gets the iPhone's link first. Until the Mac's operation arrives, the iPad knows that the note exists, but not when it was created.
-- **Recommendation:** Unknown, until an operation that created it arrives. An imported node without a date already has an unknown creation time, so this adds no new case.
-- **What it gives up:** The origin of a new graph has no creation date, since it always exists and nothing creates it. If an operation is lost for good, its nodes have none either. Lists still show the modification time.
-- **Alternative:** Use the first operation that mentions the node. That is a date later than the real one, which changes when the creation arrives.
-- **Decisive premise:** A writer adds an endpoint only [if it doesn't exist yet](merge-semantics.md#node-existence), and operations of different devices arrive in any order.
-- **Details:** [compaction question 2](../storage-sync-drafts/compaction-v2.md#2-node-times-for-nodes-that-no-longer-exist-new-from-t2-and-the-snapshot)
+1. **Rebuilding.** [replay-past-gap](#replay-past-gap), [rebuild-missing-status](#rebuild-missing-status), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations), [snapshot-deferred-history](#snapshot-deferred-history).
+2. **Rows that wait, and the check for copies.** [rebuild-retained-operations](#rebuild-retained-operations), [replay-waiting-row](#replay-waiting-row), [backfill-past-vector](#backfill-past-vector), [own-check-during-rebuild](#own-check-during-rebuild).
+3. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [invalid-own-operation-repair](#invalid-own-operation-repair).
+4. **Taking a new device id.** [flush-every-edit](#flush-every-edit), [pending-changes-keep-their-id](#pending-changes-keep-their-id), [renumber-after-lost-changes](#renumber-after-lost-changes), [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
+5. **Two histories under one id, and compaction.** [two-segments-one-seq](#two-segments-one-seq), [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
+6. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [restored-head-from-bucket](#restored-head-from-bucket), [restore-waiting-changes](#restore-waiting-changes), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
+7. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-unknown-ids](#export-unknown-ids), [export-into-new-directory](#export-into-new-directory), [durable-before-handing-on](#durable-before-handing-on).
+8. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [move-from-synced-device](#move-from-synced-device), [switch-after-restore](#switch-after-restore), [remote-change-bookkeeping](#remote-change-bookkeeping).
+9. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
+10. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
 
 ### check-change-when-written
 
@@ -178,8 +152,13 @@ No format change, but devices could disagree, or data could be lost. Some of the
 ### snapshot-deferred-history
 
 - **New:** Suggest 2
-- **Question:** Should a device keeping the full log preserve covered deferred operations as history when finishing a snapshot load?
-- **The text assumes:** It discards them. The snapshot retains their effect but backfill cannot recover their bytes if the remote lost them. Moving them into `op` without applying them would preserve the bytes. This would need to include chunk rows in the same transaction and handle any existing row at the same seq. If copies diverged, coverage alone cannot establish which bytes the snapshot represents.
+- **Question:** A device that keeps the full log loads a snapshot that covers changes which it still holds as waiting. Does it keep them as history?
+- **The text assumes:** No. It deletes them, since the snapshot has their effect.
+- **Example:** The Mac holds the iPhone's changes 7 and 8, which wait because 6 is missing. A rebuild loads a snapshot that covers all three. Then the bucket loses 7 and 8 too. The Mac had the only copy, and deleted it.
+- **Recommendation:** Yes. It moves them into `op` in the same transaction that finishes the load, without applying them.
+- **What it gives up:** One more step in a snapshot load. If the bucket had held a different change under the same number, the kept one may not be the one that the snapshot contains, and nothing shows that.
+- **Alternative:** Delete them, and rely on the bucket for the history.
+- **Decisive premise:** Backfill gets missing history only [from the bucket](compaction-and-snapshots.md#backfill). The [snapshot recovery model](../storage-sync-verification.md#snapshot-recovery) finds the loss.
 - **Details:** [Model, counterexample and bounds](../storage-sync-verification.md#snapshot-recovery), [starting from a snapshot](compaction-and-snapshots.md#starting-from-a-snapshot), [divergence over a lost range](#divergence-over-lost-range).
 
 ### rebuild-retained-operations
@@ -187,43 +166,38 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2
 - **Question:** When a snapshot or remote rebuild finds a missing operation of another device at or below its head, does it apply the retained `op` row for that seq?
 - **The text assumes:** The reader keeps the row. Only the fallback for its own operations is explicit. Without fallback for other devices, a subsequent local replay can restore facts the remote rebuild omitted. Using retained rows [preserves the prefix](../storage-sync-verification.md#rebuilding-twice) if gaps are the only thing that can stop a row and the head stays the same, but cannot detect a different history over a lost range.
+- **Recommendation:** Yes. A yes to [replay-past-gap](#replay-past-gap) answers this, since catching up takes a change from `op` if it is there.
 - **Details:** [Rebuilding twice](../storage-sync-verification.md#rebuilding-twice), [divergence over a lost range](#divergence-over-lost-range).
 
 ### replay-past-gap
 
-- **New:** Suggest 2
-- **Question:** Does a rebuild from the device's own log apply exactly the changes that the device had applied before?
-- **The text assumes:** Nothing. It empties the version vector first, so an interrupted rebuild no longer knows how far the device had got.
-- **Example:** The Mac has applied the iPhone's changes 1–40, and its log also holds 41–45, which must still wait. The rebuild is interrupted. When it starts again, nothing says that 40 was the end.
-- **Recommendation:** Yes. The rebuild leaves the version vector as it is, empties only the tables, and applies every log row that the vector covers. If it is interrupted, it empties the tables and starts again.
-- **What it needs:** Replay keeps its own position, since the ordinary rules skip what the vector covers. The maintenance flag is then the only sign that the tables are incomplete, so taking a new identity or migrating the schema must not clear it. A restore into a new directory sets the vector from its export.
-- **What it gives up:** A rebuild never applies anything new. A row beyond the vector waits for ordinary syncing, and stays unused if the bucket no longer has it.
-- **Alternative:** Empty the vector and apply everything up to the first gap or the head. That mixes repairing the tables with catching up, and needs the head, gap and clock rules in the rebuild.
-- **Decisive premise:** A log is [complete](compaction-and-snapshots.md#backfill) if it holds every operation that the vector covers, and only a device with a complete log rebuilds from it. A second agent's random model, which isn't in the repository, found no wrong tables in 40,000 runs with interruptions, and wrong tables if a new identity clears the flag.
-- **Not changed by it:** The rebuild still [refuses while the bucket is behind](rebuilding-and-recovery.md#rebuilding), as the owner decided. The tables would be right without the refusal, so its remaining reason is that nothing above a head is applied.
+- **New:** Suggest 2. The owner asked on 2026-12-23 whether rebuilding and catching up have to be different.
+- **Question:** Is a rebuild ordinary catching up that starts from an earlier point?
+- **The text assumes:** Almost. It has rules of its own for replaying the log, such as skipping the clock check, and doesn't say how far a replay goes.
+- **Example:** The Mac has applied the iPhone's changes 1–40, and also holds 41–45, which had to wait. A rebuild empties the tables and starts at 1. If 41–45 may apply by now, it applies them too.
+- **Recommendation:** Yes. A rebuild goes back to an earlier point: nothing at all, or a snapshot. From there the engine applies changes by the ordinary rules. It takes the next change from `op` or `deferred` if one of them holds it, and otherwise from the bucket.
+- **What it needs:**
+  - A snapshot load that is interrupted starts again. After the load, an interrupted rebuild goes on where it stopped.
+  - `--from-remote` first compares the rows that it holds of other devices with the bucket, and replaces those that differ.
+  - A change waits for the clock only if it is also above the device's own stored clock. This replaces the exception for replays.
+  - Own rows apply whatever the head says, and a local graph has no heads. Clients can write again once every own change is applied.
+  - Taking a new identity or migrating the schema leaves the graph marked as rebuilding. A new identity never raises the old id's vector entry, and the new id's entry counts only what was applied.
+- **What it gives up:** If another device's head falls during a rebuild, its changes above that head disappear until somebody raises it.
+- **Alternative:** Keep the vector, and replay exactly what it covers. A rebuild from the log then always ends where the device was, but it needs a second position for each device. The other two sources can't use it, so there would be two mechanisms.
+- **Decisive premise:** The state [depends only on which changes were applied](merge-semantics.md#state-is-a-function-of-the-operations). A second agent's random model, which isn't in the repository, compared rebuilds with a device that was never interrupted. With the rules above, none of 6,000 runs for each case differed. Leaving out any one of those that it tested made some fail. It leaves out node times, data versions and blobs.
 - **Details:** [Rebuilding twice](../storage-sync-verification.md#rebuilding-twice), [replay limits and restart](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild), [applying a change](writing-and-applying-changes.md#applying-a-change).
 
 ### rebuild-missing-status
 
-- **New:** Split from [replay-past-gap](#replay-past-gap). Ask it after that.
-- **Question:** Does a rebuild from the log also refuse if the bucket has lost another device's status altogether?
+- **New:** Split from [replay-past-gap](#replay-past-gap). Ask it with that.
+- **Question:** The bucket has lost another device's status altogether. Does a rebuild from the device's own log go ahead?
 - **The text assumes:** Nothing. It refuses if a status shows a lower head than this device has applied.
-- **Recommendation:** Yes, the same refusal. A lost status is the extreme case of one that went back, and the same repair helps.
-- **What it gives up:** The tables can't be repaired until the status is back.
-- **Alternative:** Go ahead, since a rebuild that keeps the vector gives the right tables in any case. The refusal for a lower head would then need a reason of its own.
+- **Example:** The Mac has applied 40 changes from the iPhone, and the iPhone's status is gone from the bucket. The Mac still knows that it last read head 40.
+- **Recommendation:** Yes, with the last head that it read. Nothing disappears, and the rebuild needs no network. A rebuild from a snapshot or the bucket asks first, as for a head that went back.
+- **What it gives up:** The user isn't told about the lost status by the rebuild.
+- **Alternative:** Refuse, as for a lower head. The device would have to store that a status is missing, or ask the bucket first.
+- **Decisive premise:** The local [`device` table](local-database.md#schema) keeps the last head read, and has no column for a missing status.
 - **Details:** [Rebuilding](rebuilding-and-recovery.md#rebuilding).
-
-### replay-unknown
-
-- **New:** Suggest 2
-- **Question:** Does a rebuild from the log refuse before it empties the tables if the log holds a change that this version of the program can't read?
-- **The text assumes:** Nothing.
-- **Example:** The Mac runs an older version. It loaded a snapshot that already contained the effect of a newer kind of change, and later downloaded that change into its history. A rebuild would have to apply the change itself, and can't.
-- **Recommendation:** Yes. It first reads every row that it is going to apply, and refuses with `upgrade-needed` if it can't read one. It also refuses if a row is damaged, or if the disk has too little space for the largest change. The check covers rows that are added before the tables are emptied. The graph stays usable.
-- **What it gives up:** The tables can't be repaired from the log before the upgrade, and each rebuild reads the log twice. If an older version resumes an interrupted rebuild, the tables are already empty, and it waits with a notice.
-- **Alternative:** Rebuild without that device's later changes. They disappear from view until the upgrade, and the vector has to be lowered for them to come back.
-- **Decisive premise:** A device can hold a change that it can't read below its vector: because it [loaded a snapshot](compaction-and-snapshots.md#starting-from-a-snapshot) that covers it, because it was downgraded, or because a newer program on the same device wrote it.
-- **Details:** [ReplayBoundary, including interrupted replay](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild), [classification](unknown-and-invalid-operations.md#how-a-reader-classifies-an-operation).
 
 ### backfill-past-vector
 
@@ -231,6 +205,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** When backfill opens a segment to fill a hole in history, may it create a new `op` row for a seq beyond the current vector?
 - **The text assumes:** No. Check coverage for each seq inside the store transaction. A Mac has loaded a snapshot through 1 and fetches 1–2. Even at head 2, operation 2 may still be waiting for the clock. Inserting 2 duplicates the waiting row. A replay that reaches it and skips the drift check can admit it early. If 2 is announced but absent from both tables, saving it now can spare a download or even preserve the last copy if the remote loses it. That choice needs a [replay limit](#replay-past-gap). If readers also open segments across head 1, inserting all their rows could even put an unannounced 2 into an export.
 - **Checked:** [Backfill](compaction-and-snapshots.md#backfill) defines completeness through the vector. [The log](local-database.md#the-log) requires keeping written and applied operations. Neither expressly forbids saving more. [BackfillRows](../storage-sync-verification.md#backfill-across-a-waiting-row) tests insertion under each reading. The later consequences depend on [replay step 2](rebuilding-and-recovery.md#rebuilding) and [exporting other devices' rows](rebuilding-and-recovery.md#log-exports). The model assumes the [crossing segment](#restored-head-inside-segment) in that case. Discovery currently skips it.
+- **Recommendation:** Keep the text's rule. After a yes to [replay-past-gap](#replay-past-gap), a replay is no longer a reason for it, but a row above the head could still get into an export.
 - **Details:** [Waiting rows](#replay-waiting-row), [storing a large row](../storage-sync-verification.md#moving-chunked-rows).
 
 ### replay-waiting-row
@@ -238,13 +213,19 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **New:** Suggest 2
 - **Question:** Where should a full-log reader keep a row already in `op` that must now wait in `deferred`?
 - **The text assumes:** The remote's operation replaces the old row on a difference during `--from-remote`. If it is 61 seconds ahead, it must wait one second. Both tables could hold the bytes, provided local replay skips the waiting row and retry reconciles both copies and their chunks. Moving it to `deferred` alone simplifies replay but leaves a log export without those bytes. Keeping it only in `op` misses the ordinary retry. A row can also wait for an upgrade or behind a gap.
+- **Recommendation:** Leave it where it is, and let the retry read `op` as well as `deferred`. It rests on a yes to [replay-past-gap](#replay-past-gap): a replay then checks the clock and can't admit a row early, so one copy is enough.
 - **Details:** [The two rebuilds and retry](../storage-sync-verification.md#a-replacement-waiting-for-the-clock), [backfill during a retry](../storage-sync-verification.md#backfill-across-a-waiting-row), [applying a change](writing-and-applying-changes.md#the-steps), [keeping deferred history](#snapshot-deferred-history).
 
 ### rebuild-missing-own-operations
 
-- **New:** Suggest 2
-- **Question:** A rebuild from a snapshot or from the remote must apply the device's own announced operations before its unannounced ones. What does it do when one of them is in neither the remote nor `op`, for a device that doesn't keep the full log? Taking a new identity in the middle of the rebuild would renumber own operations that the tables don't hold yet, and set the old id's version vector entry above what was applied.
-- **The text assumes:** nothing. A gap in its own operations stops every later own operation from being applied, the announced ones in the remote and those in `op` alike, so the unannounced ones can't be applied first. Options include taking a new identity that renumbers the rows still pending, sets the old id's version vector entry at the last seq actually applied, and replays them under the new id; or leaving the rebuild unfinished, with `maintenance` set and a notice, until a restore brings the operations back.
+- **New:** Suggest 2. Ask it after [replay-past-gap](#replay-past-gap).
+- **Question:** During a rebuild, a device finds that one of its own announced changes is neither in the bucket nor on the device. What does it do with its later changes, which it still holds?
+- **The text assumes:** Nothing. The gap stops every later own change from applying, so the rebuild never finishes, and the device stays read-only.
+- **Example:** The iPhone made changes 1–10 and announced 1–8. It rebuilds, and the bucket has lost 6. Changes 9 and 10 exist only on the iPhone.
+- **Recommendation:** It takes a new id and gives 9 and 10 new numbers under it. The rebuild then finishes and the iPhone can write again. The old id stays at 5, and 7 and 8 wait until somebody brings 6 back.
+- **What it gives up:** One more retired id. Changes 6–8 are missing from the iPhone until a device or an export that holds 6 restores it.
+- **Alternative:** Leave the rebuild unfinished, with a notice, until a restore brings 6 back. If nobody holds 6, the iPhone can never be used for writing again without joining as a new device, which loses 9 and 10.
+- **Decisive premise:** A device's changes apply [only in order and without gaps](writing-and-applying-changes.md#applying-a-change). In a second agent's random model, which isn't in the repository, 346 of 6,000 runs never finished without this rule, and all finished with it.
 - **Details:** this specification only; raised by a Neon review of the rebuild's catch-up step.
 
 ### fixed-removal-before-renumbering
@@ -330,12 +311,14 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### own-rows-during-rebuild
 
-- **New:** Suggest 2. Ask after [own-check-during-rebuild](#own-check-during-rebuild). A rebuild can stop at a gap that it made itself.
-- **Question:** During a rebuild, does a device without the full log keep its own rows in `op` until a check after the rebuild finds them in the remote?
-- **The text assumes:** No. Confirming an announcement deletes the row, and step 4 deletes the rows that the snapshot covers.
-- **Recommendation:** Yes. During maintenance the check confirms announcements without deleting rows, and step 4 keeps own rows. A check after the rebuild deletes those it finds in the remote. This costs one more check and some rows for the length of the rebuild. A restart after step 4 should then resume at step 5, or a later snapshot can still replace the one that covered them. It passed the checks in either order.
-- **Alternative:** Delete at once, as now. If the remote then loses the segment before catch-up, and the rebuild loads a snapshot that doesn't cover the operation, the device has deleted its only copy and stops at the gap. Keeping the rows can't help if the row was deleted before the rebuild began.
-- **Decisive premise:** On a device without the full log, the transaction that records an announcement also deletes the announced operations from `op` ([upload, step 4](discovery-and-upload.md#upload)). The own-remote check records announcements too. No second agent has checked this wording.
+- **New:** Suggest 2. A rebuild can stop at a gap that it made itself.
+- **Question:** When does a device without the full log delete its own changes from `op`?
+- **The text assumes:** As soon as they are announced. A snapshot load also deletes every row that the snapshot covers.
+- **Example:** The iPhone uploads a change, but the reply to its last status write is lost. During a rebuild, a snapshot already covers the change, so the iPhone deletes it. Then it finds a status that it doesn't remember writing, takes itself for a copy, and takes a new id for nothing.
+- **Recommendation:** Only once a change is both announced and applied in the tables. Outside a rebuild, every own change is applied, so nothing differs there.
+- **What it gives up:** Some rows stay a little longer during a rebuild.
+- **Alternative:** Delete them as now, and accept needless new ids.
+- **Decisive premise:** On a device without the full log, the transaction that records an announcement also deletes the announced operations from `op` ([upload, step 4](discovery-and-upload.md#upload)). In a second agent's random model, which isn't in the repository, the text's rule made 927 of 6,000 runs take the device for a copy, and this rule none.
 - **Details:** [The checked rules](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild), [an own operation in neither place](#rebuild-missing-own-operations).
 
 ### resuming-history-upload
@@ -476,18 +459,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **The text assumes:** It is accepted.
 - **Details:** [review question 10](../storage-sync-drafts/review-findings-questions.md#10-what-bytes-count-as-a-labels-text-when-it-is-edited-by-hand)
 
-### imported-version-times
-
-- **New:** Suggest 2. The recommendation would narrow the owner's decision of 2026-11-02 that imported data has an unknown time.
-- **Question:** When a conflict lists a version that came from the import, which time does it show?
-- **The text assumes:** The time is unknown, but the rows don't record that, so a device without the import's operation can't tell.
-- **Example:** The same node files are imported twice, into two graphs. You edit a note in the first one, and import the second a day later. Then you merge the graphs. The note is in conflict between your edit and the untouched copy, and the untouched copy shows the later time.
-- **Recommendation:** The time of the import, like any other operation's time. Nothing new is stored, and it takes an unusual merge to see it.
-- **What it gives up:** The time says when the text was imported, not when it was written, and can make old text look newer than an edit.
-- **Alternative:** Mark imported versions and show `imported` instead of a time, as review question 18 recommends. It is clearer, but adds a field to the data rows and to the snapshot rows.
-- **Decisive premise:** An edit replaces the versions that its writer saw. After one import that all devices share, no imported version is therefore left in a conflict. It takes a merge of two graphs that have the same node ids. The [flag is on the operation](operations.md#the-import-flag), and the [snapshot rows](compaction-and-snapshots.md#snapshot-format-1) don't carry it.
-- **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
-
 ### flush-every-edit
 
 - **New:** Suggest 2, and ask it together with [pending-changes-keep-their-id](#pending-changes-keep-their-id). A yes would also answer [durable-before-handing-on](#durable-before-handing-on).
@@ -590,6 +561,16 @@ The migration writes the answer into history.
 - **Question:** Which existing node may an import reuse if it has the same content? The owner's tentative answer is a node with a matching media type. It is to be asked again after the type questions. A type corrected by hand no longer matches, so each later import of that file would make a new node.
 - **The text assumes:** Only a node with the same hash and the type that the import detects, and never one in conflict. The smallest id wins. Node-file graphs keep `@file-hashes`.
 - **Details:** [review question 7](../storage-sync-drafts/review-findings-questions.md#7-which-nodes-an-import-may-reuse-by-hash)
+
+### import-file-times
+
+- **New:** From the owner's answer of 2026-12-23: "importing a folder should probably use mtimes of the files".
+- **Question:** Does the node-file import write the modification time of a node's files as the node's modification time?
+- **The text assumes:** No. A node gets its earliest instant from the date tree, and imported data has no time.
+- **Recommendation:** None yet. First look at whether the modification times in the owner's graph are real, or were changed by copying, syncing or `fix`.
+- **What it would need:** No format change for node times: a second add-node with the later time raises the modification time and leaves the creation time ([Node times](merge-semantics.md#node-times)). The time of a version in a conflict stays that of the import, since a set-data has no time field.
+- **Also to ask:** Whether the owner also meant the ordinary import of a folder into a graph.
+- **Details:** [Importing node files](imports-types-and-migration.md), [import-creation-times](#import-creation-times).
 
 ### import-creation-times
 

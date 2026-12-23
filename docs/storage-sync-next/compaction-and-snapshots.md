@@ -235,7 +235,7 @@ A device that keeps the full log is **backfilling** while its `op` table lacks o
 - Backfill runs beside discovery, at low priority. It lists each device's prefix from the start and fetches the segments that hold covered operations that `op` lacks. It checks them as any reader does.
 - Backfill creates a missing `op` row only for a seq the vector covers in the write transaction, even if a [fetched segment extends further](../storage-sync-verification.md#backfill-across-a-waiting-row). [OPEN: backfill-past-vector]
 - It stores the operations in short transactions, a large operation in a transaction of its own.
-- Backfill never applies an operation. A covered operation's effect is already in the tables, through the snapshot or because it was applied before. While the vector covers it, an upgrade doesn't apply it either. A [local rebuild](rebuilding-and-recovery.md#rebuilding) clears that vector and can meet an operation the reader still doesn't understand. [OPEN: replay-unknown]
+- Backfill never applies an operation. A covered operation's effect is already in the tables, through the snapshot or because it was applied before. While the vector covers it, an upgrade doesn't apply it either. A [local rebuild](rebuilding-and-recovery.md#rebuilding) clears that vector. It refuses first if it would meet an operation that the reader still doesn't understand.
 - If a segment disappears during backfill, the engine lists that prefix again.
 - Backfill never blocks uploads, wants or discovery.
 - Until its log is complete, the device rebuilds from a snapshot, doesn't build snapshots [OPEN: snapshot-builders], and doesn't count as having the full log for restores and unions (see Rebuilding and recovery).

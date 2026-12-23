@@ -111,7 +111,7 @@ Every node has a creation time and a modification time. Both are functions of th
 - **What touches a node:** an add-node, remove-node or set-data touches the node it names. An add-edge or remove-edge touches the edge's source and sink, but not its label. An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node.
 - **Clamping** compares with the change's timestamp.
 - A time that nothing gives is unknown. In particular, imported nodes without a date get no time from the import, and neither do imported edges and data.
-- What creation time a node has when no add-node action ever named it is not settled. [OPEN: creation-time-without-add-node]
+- The creation time is also unknown while no applied add-node names the node, for example until the operation that created it arrives. The origin of a new graph has none.
 - Times are kept for every node that any applied operation touched, whether or not the node exists now. If they were dropped with the node, the times of a node that reappears would depend on the order in which operations arrived, and on whether the device started from a snapshot.
 
 The original creation of every node must stay in the history, so that creation times remain part of it.

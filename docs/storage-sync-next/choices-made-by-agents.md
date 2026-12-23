@@ -253,7 +253,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## version-order
 
-- **Chosen:** Contents are in order of their earliest version: by its operation's timestamp, then by its seq and index. This is also used for imported versions, although their times are unknown. How to show such a time is open (`imported-version-times`).
+- **Chosen:** Contents are in order of their earliest version: by its operation's timestamp, then by its seq and index. This is also used for imported versions, which show the time of the import.
 - **Instead of:** Put imported versions first, or last: this treats unknown times alike, but needs the missing mark on their rows. Order by the content's hash if versions have the same time: this needs no seq, but the deletion needs a rule of its own.
 - **Why:** Every device has these fields for every version, snapshots included, so the order is total and the same everywhere.
 - **To change it later:** Change only the sort, and the content that `split` keeps when none is named. The order isn't stored. Nodes that were already split stay as they are.
