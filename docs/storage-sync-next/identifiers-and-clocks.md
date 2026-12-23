@@ -44,7 +44,9 @@ A graph keeps its id for good. A restore keeps it, and no command changes the id
 
 ## Integers
 
-Every unsigned integer of format version 1 is below 2^63, so that it fits SQLite's signed 64-bit `INTEGER` exactly **(permanent)**. This covers seqs, wall times, sizes, action kinds, action indexes and segment ranges. An operation with a larger value in a known field, or a segment with one in its framing, is invalid. A value under a key that the reader doesn't know may be any CBOR, so the operation waits for an upgrade instead (see Unknown and invalid operations).
+Every unsigned integer of format version 1 is below 2^63, so that it fits SQLite's signed 64-bit `INTEGER` exactly **(permanent)**. This covers seqs, the clock's wall times, sizes, action kinds, action indexes and segment ranges. An operation with a larger value in a known field, or a segment with one in its framing, is invalid. A value under a key that the reader doesn't know may be any CBOR, so the operation waits for an upgrade instead (see Unknown and invalid operations).
+
+The only signed integer is the wall time in an add-node's time field (see Operations: Add node).
 
 The seq is in `1 ..< 2^63` in every format version **(permanent)**. An operation whose seq is out of this range has no identity (see Operations: Decoding).
 

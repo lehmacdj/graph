@@ -92,7 +92,7 @@ A replaces list may also name data versions of other nodes **(permanent)**. This
 
 An add-node may carry the node's creation time in an optional field. It is for a writer that knows that the node is older than the operation. No other action carries the creation time of its fact.
 
-The field is key 5, and its value is `[wall (uint), counter (uint, below 2^32)]`. Key 4 is not used, since it holds the removed tags in the removals. A value of another shape makes the operation invalid, as for any known field of the wrong type. There is no value for an unknown time: an add-node without a time, or the import flag, says that.
+The field is key 5, and its value is `[wall (int), counter (uint, below 2^32)]`. This `wall` counts milliseconds since the Unix epoch, as the clock's does, but it is signed, so that a node can be older than 1970. It is at least −2^63 and below 2^63 **(permanent)**. Times compare as signed numbers. Key 4 is not used, since it holds the removed tags in the removals. A value of another shape makes the operation invalid, as for any known field of the wrong type. There is no value for an unknown time: an add-node without a time, or the import flag, says that.
 
 A time later than its operation's timestamp is valid. Readers clamp it to that timestamp. It never makes the operation invalid, so a wrong time can't erase an operation's other effects.
 
