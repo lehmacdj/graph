@@ -16,19 +16,41 @@ public enum LogSegment {
         graph: GraphID, device: DeviceID, start: UInt64, operations: [Data]
     ) -> Data {
         precondition(!operations.isEmpty, "a segment holds at least one operation")
-        var out: [UInt8] = []
+        let seqs = start...(start + UInt64(operations.count) - 1)
+        var out = header(graph: graph, device: device, seqs: seqs)
         out.reserveCapacity(operations.reduce(64) { $0 + $1.count + 9 })
+        for operation in operations {
+            out.append(operationHeader(length: operation.count))
+            out.append(operation)
+        }
+        return out
+    }
+
+    /// What the plaintext of a segment starts with. Its operations follow, each
+    /// after its `operationHeader`.
+    public static func header(
+        graph: GraphID, device: DeviceID, seqs: ClosedRange<UInt64>
+    ) -> Data {
+        var out: [UInt8] = []
         CBOR.appendHead(major: 4, argument: 6, to: &out)
         for item in [
             CBOR.unsigned(formatVersion), .bytes(graph.bytes), .bytes(device.bytes),
-            .unsigned(start), .unsigned(start + UInt64(operations.count) - 1),
+            .unsigned(seqs.lowerBound), .unsigned(seqs.upperBound),
         ] {
             item.encode(into: &out)
         }
-        CBOR.appendHead(major: 4, argument: UInt64(operations.count), to: &out)
-        for operation in operations { CBOR.bytes(operation).encode(into: &out) }
+        CBOR.appendHead(major: 4, argument: UInt64(seqs.count), to: &out)
         return Data(out)
     }
+
+    public static func operationHeader(length: Int) -> Data {
+        var out: [UInt8] = []
+        CBOR.appendHead(major: 2, argument: UInt64(length), to: &out)
+        return Data(out)
+    }
+
+    /// Writers keep a segment of several operations within this size.
+    public static let writtenSize = 4 * 1_024 * 1_024
 
     public enum Verdict: Equatable, Sendable {
         case valid

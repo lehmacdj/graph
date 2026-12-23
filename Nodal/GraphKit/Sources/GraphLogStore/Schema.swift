@@ -114,6 +114,12 @@ public enum NoticeKind: String, Sendable {
     case invalidSegment = "invalid segment"
     case invalidDeviceStatus = "invalid device status"
     case copyDiverged = "copy diverged"
+    /// It stays until the uploads go on.
+    case uploadBlocked = "upload blocked"
+    case dataLost = "data lost before upload"
+    case remoteRepaired = "remote repaired"
+    /// The bucket lost changes that this device no longer holds.
+    case changesLost = "changes lost"
     /// The bucket shows a device as live that this one had seen retired.
     case retirementLost = "retirement lost"
 }

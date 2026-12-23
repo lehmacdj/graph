@@ -50,8 +50,9 @@ extension LogStore {
         /// announced, so the bucket holds two histories.
         case twoHistories(UInt64)
         /// Another database wrote the operation with this seq under the same
-        /// device id, so this one is a copy.
-        case foreign(UInt64)
+        /// device id, so this one is a copy. `announced` is the first seq that
+        /// differs and that this database has announced, if one does.
+        case foreign(UInt64, announced: UInt64?)
     }
 
     /// Compares a valid segment of this device's own id with its log.
@@ -75,7 +76,7 @@ extension LogStore {
                     differing = id.seq
                 }
             }
-            if let foreign { return .foreign(foreign) }
+            if let foreign { return .foreign(foreign, announced: differing) }
             return differing.map(OwnComparison.twoHistories) ?? .same
         }
     }

@@ -141,18 +141,23 @@ public struct OwnRemoteCheck: Sendable {
                     "the segment \(segment.name.path) can't be used: \(reason)")
             case .newerVersion:
                 return .copy("a newer program uploaded \(segment.name.path)")
-            case .valid(.foreign(let seq)):
+            case .valid(.foreign(let seq, let announced)):
+                if let announced { try await reportTwoHistories(announced, segment) }
                 return .copy("\(segment.name.path) holds another change \(seq)")
             case .valid(.twoHistories(let seq)):
-                try await store.addNotice(
-                    .copyDiverged,
-                    "the remote holds another change \(seq) of this device than this database "
-                        + "has announced, in \(segment.name.path), so other devices apply none "
-                        + "from there on")
+                try await reportTwoHistories(seq, segment)
             case .valid(.same): valid.append(segment)
             }
         }
         return .own(Self.judge(valid, history))
+    }
+
+    private func reportTwoHistories(_ seq: UInt64, _ segment: RemoteSegment) async throws {
+        try await store.addNotice(
+            .copyDiverged,
+            "the remote holds another change \(seq) of device \(segment.device.hex) than this "
+                + "database has announced, in \(segment.name.path), so other devices apply none "
+                + "from there on")
     }
 
     private static func judge(_ segments: [RemoteSegment], _ history: OwnHistory) -> Pass {
