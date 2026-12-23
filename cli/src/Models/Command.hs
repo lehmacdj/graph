@@ -54,9 +54,8 @@ data Command
     ShowImage (Maybe VersionName)
   | -- | :i
     Import FilePath
-  | -- | gc [--indexed] [--tagged]: list the nodes that the origin doesn't lead
-    -- to
-    ListUnreached (Set UnreachedGroup)
+  | -- | gc [--tagged]: list the nodes that the origin doesn't lead to
+    ListUnreached TaggedNodes
   | -- | fsck
     Check
   | -- | fix [--dry-run] [@nid…]: repair the damage that fsck lists, or only
@@ -113,12 +112,8 @@ data DataSource
 data LargeMerge = AskIfLarge | DontAsk
   deriving (Eq, Show, Ord, Generic)
 
--- | Nodes that @gc@ lists only when asked to
-data UnreachedGroup
-  = -- | @--indexed@: a type, an import URL or the like leads to them
-    LedToByTypes
-  | -- | @--tagged@: a tag leads to them
-    LedToByTags
+-- | Whether @gc@ also lists the nodes that a tag leads to (@--tagged@)
+data TaggedNodes = LeaveOutTagged | ListTagged
   deriving (Eq, Show, Ord, Generic)
 
 -- | A version of the current node's data, as the user names it

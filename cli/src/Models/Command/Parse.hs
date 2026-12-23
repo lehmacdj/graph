@@ -204,10 +204,9 @@ pCheck = pure Check
 -- in each form that @fsck@ shows one in: @\@<id>@, or the name of its file,
 -- @<id>.json@; and bare.
 pListUnreached :: Parser Command
-pListUnreached = ListUnreached . setFromList <$> MyPrelude.many group
-  where
-    group =
-      try (command "--indexed" $> LedToByTypes) <|> try (command "--tagged" $> LedToByTags)
+pListUnreached =
+  ListUnreached
+    <$> (try (command "--tagged" $> ListTagged) <|> pure LeaveOutTagged)
 
 pFix :: Parser Command
 pFix =
@@ -473,8 +472,8 @@ test_parseCommand =
         `parsesTo` Seq (twoElemList (At Wild NodeId) (ShowImage Nothing) []),
       "{nid}" `parsesTo` NodeId,
       "fsck" `parsesTo` Check,
-      "gc" `parsesTo` ListUnreached mempty,
-      "gc --tagged --indexed" `parsesTo` ListUnreached (setFromList [LedToByTypes, LedToByTags]),
+      "gc" `parsesTo` ListUnreached LeaveOutTagged,
+      "gc --tagged" `parsesTo` ListUnreached ListTagged,
       "fix" `parsesTo` Fix ApplyRepairs AllDamage,
       "fix --dry-run" `parsesTo` Fix ListRepairs AllDamage,
       "fix @000000000001 @000000000002"

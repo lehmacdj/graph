@@ -48,7 +48,7 @@ A directory that contains `graph.sqlite3` is a SQLite graph; any other directory
 
 ## Unreached nodes
 
-`gc` lists the nodes that no path from the origin leads to. It deletes nothing: delete them with `rmnf`, or link them again. By itself it lists those that nothing else leads to either. `--indexed` adds those that types, import URLs or other system nodes lead to, and `--tagged` those that a tag leads to. In each group, nodes that were deleted or merged but are still in use have a heading of their own. It leaves out system nodes, labels with their names and descriptions, the nodes of tags, types and domains, and stubs. ([data-conflicts-in-use.md](../../docs/storage-sync-next/data-conflicts-in-use.md) has the rules.) A graph of node files refuses it (`gc-on-node-files`).
+`gc` lists the nodes that no path from the origin leads to. It deletes nothing: delete them with `rmnf`, or link them again. It lists those that nothing else leads to either, and then those that types, import URLs or other system nodes lead to. `--tagged` adds those that a tag leads to. In each group, nodes that were deleted or merged but are still in use have a heading of their own. It leaves out system nodes, labels with their names and descriptions, the nodes of tags, types and domains, and stubs. ([data-conflicts-in-use.md](../../docs/storage-sync-next/data-conflicts-in-use.md) has the rules.) A graph of node files refuses it (`gc-on-node-files`).
 
 ## The code
 

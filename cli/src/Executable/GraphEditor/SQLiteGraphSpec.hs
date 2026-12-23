@@ -1283,20 +1283,17 @@ spec_unreachedNodes = do
         ]
       indexed = ["1 node that only types, import URLs and the like lead to:", tshow (n 8)]
       tagged = ["1 node that only tags, or tags and the like, lead to:", tshow (n 5)]
-  it "lists the nodes that nothing leads to" $ inGraph \dir ->
-    listed <$> ge dir ["-e", "gc"] `shouldReturn` (0, cutOff, "")
-  it "lists those that system nodes lead to when asked" $ inGraph \dir -> do
-    listed <$> ge dir ["-e", "gc --indexed"] `shouldReturn` (0, cutOff <> indexed, "")
-    listed
-      <$> ge dir ["-e", "gc --tagged --indexed"]
-        `shouldReturn` (0, cutOff <> indexed <> tagged, "")
+  it "lists the nodes that nothing or only system nodes lead to" $ inGraph \dir ->
+    listed <$> ge dir ["-e", "gc"] `shouldReturn` (0, cutOff <> indexed, "")
+  it "lists those that tags lead to when asked" $ inGraph \dir ->
+    listed <$> ge dir ["-e", "gc --tagged"] `shouldReturn` (0, cutOff <> indexed <> tagged, "")
   it "leaves out stubs" $ inGraph \dir -> do
     (code, _, _) <- printed <$> ge dir ["-e", "mg @000000000002 @000000000003; rmnf @000000000009"]
     code `shouldBe` 0
     listed
       <$> ge dir ["-e", "gc"]
-        `shouldReturn` (0, ["1 node that nothing leads to:", tshow (n 2)], "")
-    printed <$> ge dir ["-e", "rmnf @000000000002; gc"] `shouldReturn` (0, "no nodes to list\n", "")
+        `shouldReturn` (0, ["1 node that nothing leads to:", tshow (n 2)] <> indexed, "")
+    printed <$> ge dir ["-e", "rmnf @000000000002; rmnf @000000000008; gc"] `shouldReturn` (0, "no nodes to list\n", "")
   it "refuses a graph of node files" $ withSystemTempDirectory "ge-files" \scratch -> do
     (code, _, err) <- printed <$> ge (scratch </> "g") ["--new", "-e", "gc"]
     code `shouldBe` 1

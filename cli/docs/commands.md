@@ -71,7 +71,7 @@ not undone (section 6).
 | `mg [--yes] [--keep] p1 [--keep] p2 …` | each at least one node; a `--keep` one exactly one | `\|` | merges every node they reach (2.5) |
 | `%targets(p)` in any path | `p`, a query of its own | `\|`, whatever surrounds it, unless an `%override({plus = …}, …)` is written inside `p` | the nodes `p` reaches, as a union (2.6) |
 
-`sd p` (`set-data`) and `swd p` (`swap-data`) take a path that must reach one node, and `sd ^v` takes none. `dd l` (`dedup`) and `text l …` (`mkt`) take a label, not a path, and `desc …` (`describe`) takes free text. `cat`, `si` (`show-image`), `vi` and `split` take nothing or a version `^v` of the current node's data. The other commands (`nid`, `d`, `back n`, `gc [--indexed] [--tagged]`, `fsck`, `fix [--dry-run] [@id …]` (whole node ids, not paths), `:i dir` (`:import`), `:d` (`:debug`)) take no path.
+`sd p` (`set-data`) and `swd p` (`swap-data`) take a path that must reach one node, and `sd ^v` takes none. `dd l` (`dedup`) and `text l …` (`mkt`) take a label, not a path, and `desc …` (`describe`) takes free text. `cat`, `si` (`show-image`), `vi` and `split` take nothing or a version `^v` of the current node's data. The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `fsck`, `fix [--dry-run] [@id …]` (whole node ids, not paths), `:i dir` (`:import`), `:d` (`:debug`)) take no path.
 
 `vi` edits the current node's data with the editor that `$VISUAL`, or
 `$EDITOR`, names (`vim` when neither is set), as Ctrl-G at the prompt

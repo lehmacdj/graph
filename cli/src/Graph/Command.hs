@@ -2410,7 +2410,7 @@ runCommand' open = \case
         . mapLabels labelAsTyped
     echo "history:"
     get @History >>= echo . show
-  ListUnreached groups -> do
+  ListUnreached tagged -> do
     listed <- readingGraph do
       unlessM labelsAreNodes . throwText $
         "gc can't list the unreached nodes of a graph of node files"
@@ -2419,9 +2419,10 @@ runCommand' open = \case
       for
         [ (heading, chosen)
         | (ledToBy, heading) <-
-            [(NoSystemNode, "nothing leads to")]
-              <> [(AnotherSystemNode, "only types, import URLs and the like lead to") | LedToByTypes `member` groups]
-              <> [(ATag, "only tags, or tags and the like, lead to") | LedToByTags `member` groups],
+            [ (NoSystemNode, "nothing leads to"),
+              (AnotherSystemNode, "only types, import URLs and the like lead to")
+            ]
+              <> [(ATag, "only tags, or tags and the like, lead to") | tagged == ListTagged],
           (isDeleted, state) <- [(False, ""), (True, ", deleted or merged but still in use")],
           let chosen = [u.node | u <- unreached, u.ledToBy == ledToBy, u.isDeleted == isDeleted],
           heading <- [heading <> state],
