@@ -38,13 +38,12 @@ A transaction holds the write lock for at most about a second, except for the lo
 
 ## Durability
 
-**Every edit is flushed before its command returns.** Each transaction that writes own operations commits with `synchronous = FULL` and `fullfsync = 1`, in local and in synced graphs. On Apple platforms, plain `fsync` doesn't reach stable storage. So a power loss or a kernel panic doesn't undo an edit that the user saw succeed, as long as the disk keeps what it reported as written. This matters most for an edit that another database, an export or the bucket already holds: the device would reuse its seq for a different operation. The device's other commits use `synchronous = NORMAL` and can roll back, which costs only work.
+**Every edit is flushed before its command returns.** Each transaction that writes own operations commits with `synchronous = FULL` and `fullfsync = 1`, in local and in synced graphs. On Apple platforms, plain `fsync` doesn't reach stable storage. So a power loss or a kernel panic doesn't undo an edit that the user saw succeed, as long as the disk keeps what it reported as written. This matters most for an edit that another database or the bucket already holds: the device would reuse its seq for a different operation. The device's other commits use `synchronous = NORMAL` and can roll back, which costs only work.
 
 - The engine records each cut (`cut_seq`) in a transaction committed in the same way. This commit makes itself and every earlier commit durable before any operation of the cut is uploaded.
 - The same barrier comes before any other upload of own operations, uploads of history included.
 - `uploaded_seq` means **announced**. It is recorded only after the status write that announces the cut (see Discovery and upload).
 - **Flush before relying on it.** A program flushes a commit in the same way before it does anything outside the database that relies on it. This covers a merge's local step before the configuration entry changes, and a new identity before its directory entry and status are written. In the other direction, it flushes a changed configuration file before it commits anything that relies on it, such as deleting `merge_remote`. [AGENT CHOICE: flush-before-relying]
-- An export needs no flush of its own for own operations, since each was flushed when it was written.
 - A file copy of a graph directory can catch an edit in the milliseconds before its flush ends (see Copies and device identity: Copies of a local graph).
 
 ## Schema
@@ -201,7 +200,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `rebuild_source` | TEXT: `log`, `snapshot` or `remote` (see Rebuilding and recovery) |
 | `rebuild_ready` | INTEGER 1: an unfinished rebuild has gone back to its earlier point and is catching up (see Rebuilding and recovery) [AGENT CHOICE: rebuild-ready-mark] |
 | `rebuild_needed` | INTEGER 1: the tables need a rebuild, which the engine starts as soon as a rebuild from its source is allowed (see Copies and device identity: When the bucket holds a different change) [AGENT CHOICE: rebuild-after-renumbering] |
-| `history_upload` | TEXT: `restore`, `restore <export directory>`, `union` or `switch`, while the engine uploads the history that one of these covers. A recovery's local step writes it, or the transaction that switches a graph to synced. [AGENT CHOICE: switch-as-history-upload] [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history) says when the engine clears it |
+| `history_upload` | TEXT: `restore`, `union` or `switch`, while the engine uploads the history that one of these covers. A recovery's local step writes it, or the transaction that switches a graph to synced. [AGENT CHOICE: switch-as-history-upload] [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history) says when the engine clears it |
 | `retired_repair` | INTEGER 1: this device's own id is retired, and the engine has not yet found every own operation that it holds through the retired head in a valid segment ending at or below that head, or has not yet raised the head as far as the rule allows (see Retiring, pausing and rejoining) [AGENT CHOICE: retired-repair-after-crash] |
 | `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) [AGENT CHOICE: merge-configuration-crash] |
 | `key_id` | TEXT: the 16-byte key id of the graph's key, in lowercase hex, used to look up the graph's Keychain item (see Encryption) [AGENT CHOICE: local-key-lookup] |

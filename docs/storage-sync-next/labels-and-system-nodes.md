@@ -95,7 +95,15 @@ A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file g
 
 **Creating them.** Every program makes sure that the system nodes, the hierarchy and the index entries (see System labels) exist: when it creates or opens a graph that it may write. These writes only make sure that something exists, so they write nothing that is already there. Opening a graph only to read it, or during maintenance, writes nothing. `ge` looks for missing parts in a transaction that only reads, and adds them in a transaction of its own. A system node that was deleted is therefore repaired the next time a program opens the graph to write it. `ge` never deletes a system node with `rmnf`, and never merges one away.
 
-**Data of hard-coded system nodes.** `ge` and the app refuse data writes to system nodes with fixed ids. That includes the hierarchy's plain labels, although other plain labels can be edited. [OPEN: hierarchy-label-edits] The origin's data is refused in the same way. An import of a node-file graph whose origin has data refuses before it writes anything, and asks the user to move the data to another node first. [AGENT CHOICE: import-origin-data] When a program ensures a hierarchy label, it creates the node and its membership, and it sets the text only if the node has no current version. It never overwrites a version, so if another writer changes such a text anyway, that is an ordinary edit. The text of a fixed id never changes between versions of a program: a new text gets a new id. [AGENT CHOICE: hierarchy-texts]
+**Programs refer to system nodes by id only.** No program finds a system node or a system label by its name or by a label's text, except where it looks up what the user typed. A text in the hierarchy therefore only decides what the user types and sees. Node files have no ids for labels, so there the texts stay (see Imports, types and migration: Node-file graphs until the migration).
+
+**Data of system nodes.** `ge` and the app refuse to change the data of the nodes in the table above, the origin included, and of the member label's description. The plain labels of the hierarchy are labels like any other in this, so their texts can be edited.
+
+- **Example.** The user opens the label `description` in `vi` and changes it to `note`. Typing `note` then finds the system label, and lists show `note`. Every description stays one, and `desc` goes on working. Typing `description` makes an ordinary label. As for any plain label, the user's own edges with that label show the new text too.
+- **Two labels with one text.** If the user gives `description` the text `name`, a construction with `name` is refused as ambiguous until one of them is changed.
+- **Programs never overwrite such a text.** When a program ensures a hierarchy label, it creates the node and its membership, and it sets the text only if the node has no current version. [AGENT CHOICE: hierarchy-texts] The text that a program has for a fixed id never changes between its versions: a new text gets a new id. [AGENT CHOICE: hierarchy-texts]
+
+An import of a node-file graph whose origin has data refuses before it writes anything, and asks the user to move the data to another node first. [AGENT CHOICE: import-origin-data]
 
 ### System labels
 
@@ -108,7 +116,7 @@ A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file g
 | `worse` | `1xBVwSoUx0oe` | the app | from a parent to its worse list node |
 | `merged-into` | `4EaGEVNlNrqz` | `mg` | from a stub to its survivor |
 
-- A system label has no name node. The text it is shown by comes from the program's table, which maps its id to a string. `ge` uses the canonical name, and the app uses a localized one.
+- A system label has no name node. The text it is shown by comes from the program's table, which maps its id to a string. `ge` uses the canonical name, and the app uses a localized one. If the label has keys in the index and the canonical name is no longer one of them, the user has renamed it. It is then shown by its first key in code point order. [AGENT CHOICE: hierarchy-texts]
 - The member label is named `.`, and it has a description in every graph: `Membership: the node this edge leads to is in the node it comes from.` The description is an ordinary one, on a node with a fixed id (`kRexjxFKjOSg`), and programs create it with the system nodes. That node counts as a system node. An edge that a user labels `member` has an ordinary label.
 - Because `merged-into` is a system label, an edge that a user writes with the text `merged-into` never redirects anything, unless the user has indexed the system label under a text by hand.
 - Every program ensures index entries for `name`, `description`, `favorites` and `worse`, each keyed by the hierarchy's plain label for its name. A user who removes such an entry therefore finds it again later. The member label and `merged-into` get none, so typing `"."` or `merged-into` on a new edge makes an ordinary label. An entry that a user adds for them by hand works like any other.
@@ -120,7 +128,7 @@ A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file g
 
 `system-nodes` links directly to each other system node, the system labels included, with an edge labelled by its name. There are three exceptions: `historical-special-nodes` links to `sequence-ids`, `import-urls` links to the scheme nodes, and the hierarchy's own plain labels have only their membership edges. A reorganization into a hierarchy that people can read more easily waits until the parts that carry meaning are designed. Its shape is for the owner to decide. [OPEN: hierarchy-shape]
 
-The labels of these edges are plain labels with hard-coded ids. They count as system nodes, and each has its membership edge and its text. Their texts include `mime-types`, `file-extensions` and `https`.
+The labels of these edges are plain labels with hard-coded ids. They count as system nodes, so they can't be deleted or merged away, but their texts can be edited. Each has its membership edge and its text. Their texts include `mime-types`, `file-extensions` and `https`.
 
 The hierarchy is the first thing written in every graph, an imported one included. So an edge with one of its texts uses the hierarchy's plain label, and the text has no twin from the first day. If a twin arises later, the usual rules for twins apply, and the hierarchy's label has no precedence. [AGENT CHOICE: hierarchy-texts]
 
@@ -166,7 +174,7 @@ A typed text is converted to NFC and hashed. Through the `data_hash` index (see 
 **Output can be typed back.** `ge` writes labels in a listing by these rules:
 
 - The member label is written `.`. A plain label with the text `.` is written `"."`, and any other text that would not be read back is quoted.
-- A plain label is shown by its text. If its texts are in conflict, the first in code point order is used. A system label that the program knows is shown by the text in its table. Any other label is shown by its first name in code point order, otherwise by its first key, otherwise by its id.
+- A plain label is shown by its text. If its texts are in conflict, the first in code point order is used. A system label that the program knows is shown as System labels says. Any other label is shown by its first name in code point order, otherwise by its first key, otherwise by its id.
 - A label that is not plain is written bare only when the text it is shown by is one of its keys and no other label in the listing is shown by that text. Otherwise it is written `text@L`. A semantic label that is not indexed is therefore always written `text@L`.
 - A plain label is written bare. The exception is when a label in the same listing is indexed under its text. Then the plain label is written `text@P`, since the bare text would mean the indexed label in a construction. `P` is the label node that the edge really uses, so edges that differ only in which twin labels them have a line each. Typed back, `text@P` selects only the label node `P`, never its twins.
 - A label with no text to show is written `*@N`.

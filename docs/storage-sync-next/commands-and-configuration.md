@@ -66,13 +66,13 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 | Command | What it does |
 |---|---|
 | `set-credentials [--access-key-id <id>]` | stores the credentials (below) |
-| `add <dir> [remote options]` | syncs a SQLite graph, switching a local graph to synced |
+| `add <dir> [remote options]` | syncs a SQLite graph, switching a local graph to synced. For one that is synced already, such as a [backup](rebuilding-and-recovery.md#backups), it only writes the configuration entry [AGENT CHOICE: directory-copies] |
 | `join <dir> <graph id> [remote options]` | makes a missing or empty directory a new device of that graph (see Rebuilding and recovery) |
 | `join --merge <dir> <graph id> [remote options] [--yes]` | merges the graph at `<dir>`, local or synced, into that graph (see Rebuilding and recovery) |
 | `status [<dir>]` | shows the state of all graphs, or of one (below) |
 | `dismiss <dir>` | dismisses the notices of a graph |
 | `rebuild <dir> [--from-remote]` | rebuilds the tables (see Rebuilding and recovery) |
-| `restore <dir> [--from <export directory>]` | restores the remote (see Rebuilding and recovery) |
+| `restore <dir>` | restores the remote (see Rebuilding and recovery) |
 | `retire <dir> [<device>] [--force]` | retires another device, or this one (see Retiring, pausing and rejoining) |
 | `rejoin <dir>` | lets this retired device take a new identity, only on request (see Retiring, pausing and rejoining) |
 | `pause <dir>`, `resume <dir>` | stop and resume syncing, keeping the device's id and membership (see Retiring, pausing and rejoining) |
@@ -80,15 +80,15 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 | `all-files <dir> on\|off` | keeps every file on this device, or stops doing so (see Settings in the app) [AGENT CHOICE: pinning-commands] |
 | `help` | lists the commands |
 
-Rebuilding and recovery gives the command for checking a backup. Blobs gives `ge sync repair-blobs`. `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
+Blobs gives `ge sync repair-blobs`. `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
 
-Two commands are `ge` commands, not `ge sync` commands. `ge log export <dir> <export directory>` needs no engine (see Rebuilding and recovery). `ge blob gc`, a later command, deletes unused blobs (see Blobs).
+`ge blob gc`, a later command that deletes unused blobs, is a `ge` command and not a `ge sync` command (see Blobs).
 
 Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`. Recovery commands wait for the outcome and show progress. Interrupting one stops only the waiting. If no engine runs, the command says that the work finishes when the sync service runs (`sync-service-not-running`).
 
 **`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`.
 
-**If the bucket already holds a graph of this id,** `add` refuses with `graph-already-exists` before it changes anything, and prints the `ge sync join --merge` command that merges this copy into it. That happens when a local graph was copied and the other copy was added first. If it can't look, because the bucket can't be reached or there are no credentials yet, it goes on, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: merge-under-a-new-id] The same merge command then works.
+**If the bucket already holds a graph of this id,** and `<dir>` is a local graph, `add` refuses with `graph-already-exists` before it changes anything, and prints the `ge sync join --merge` command that merges this copy into it. That happens when a local graph was copied and the other copy was added first. If it can't look, because the bucket can't be reached or there are no credentials yet, it goes on, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: merge-under-a-new-id] The same merge command then works.
 
 It also refuses these:
 
@@ -125,7 +125,7 @@ If the directory object is damaged or fails to open under the key, it refuses wi
 For each graph, it shows:
 
 - its graph id, whether its engine runs, and its last error;
-- `paused since <date>` for a paused graph, and the retirement and `ge sync rejoin` for a retired one, or the export steps if its own merge is unfinished (see Rebuilding and recovery: Resuming uploads of history);
+- `paused since <date>` for a paused graph, and the retirement and `ge sync rejoin` for a retired one, or how to finish its own merge in a copy if that is unfinished (see Rebuilding and recovery: Resuming uploads of history);
 - the last seq that this device has announced, and the last one under each earlier id under which it had announced any; [AGENT CHOICE: keep-the-announced-history]
 - own operations not yet uploaded, changes that wait under earlier ids, deferred operations by reason, invalid operations, and whether a long write is running;
 - the number of changes of each device that wait for an update, and once after the upgrade, which devices' changes have then been applied;

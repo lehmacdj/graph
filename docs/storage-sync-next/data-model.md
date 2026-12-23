@@ -5,7 +5,7 @@
 - Single user, several devices. There are no permissions for several users, and no sharing.
 - All structure and metadata replicate to every device, as state. The history replicates to object storage and to every device (see Local database: The log).
 - Blob contents are partial: a device downloads a blob when it is needed, or on request for offline use (see Blobs).
-- Everything in object storage is encrypted and authenticated (see Encryption). The local database with its log, the local blob files and log exports are not encrypted by the protocol.
+- Everything in object storage is encrypted and authenticated (see Encryption). The local database with its log, the local blob files and backups of them are not encrypted by the protocol.
 - There is no embedded graph database and no off-the-shelf sync engine. None has a change feed that fits, and the sync engines assume a canonical server database.
 - Signing operations per device is left for later. A signature can come with a new object version.
 
@@ -15,7 +15,7 @@ A graph is a set of nodes and a set of edges `(source, label, sink)`. Source, la
 
 **The operation log is the definitive copy of a graph.** A graph is the set of its operations, and every graph keeps its log, local graphs included. Each device materializes the operations it has applied into SQLite tables for reading. The tables are a function of those operations and can be rebuilt from them (see Rebuilding and recovery).
 
-Object storage holds the complete log of a synced graph. A device with a complete log holds a complete copy, and a log export is a plaintext copy.
+Object storage holds the complete log of a synced graph. A device with a complete log holds a complete copy.
 
 The log is the definitive copy of metadata only. It names each content by hash and size, and may carry small content inline, but blob contents are not part of it. The complete history of operations is kept. It may move to colder storage (see Compaction and snapshots). Blobs are kept forever for now (see Blobs).
 

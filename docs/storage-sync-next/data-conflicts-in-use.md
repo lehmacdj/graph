@@ -94,10 +94,10 @@ Garbage collection finds the nodes that the origin doesn't lead to. It only list
 The nodes are in three groups, by what still leads to them:
 
 1. neither the origin nor any system node;
-2. `import-urls`, `mime-types`, `file-extensions` or another system node, but not `tags`;
+2. `import-urls` or another system node, but not `tags`;
 3. `tags`, possibly along with the above.
 
-A node counts as reached if a path of any length leads to it. The walk from the origin stops at `tags`, which the hierarchy links to. Otherwise every tagged node would count as reached from the origin. A walk from a system node stops at the origin and at `tags`. Otherwise everything would count as reached from a system node. So two folders that were moved into each other are in the first group, unless something in one of them has a tag, a type or an import URL and links back to the folder. The options of the command choose the groups. Without an option, `gc` in `ge` lists the first group, and `--indexed` and `--tagged` each add one. [AGENT CHOICE: gc-options]
+A node counts as reached if a path of any length leads to it. The edge from a type or an extension to its file doesn't count, since nearly every file has a type. [OPEN: gc-and-types] The walk from the origin stops at `tags`, which the hierarchy links to. Otherwise every tagged node would count as reached from the origin. A walk from a system node stops at the origin and at `tags`. Otherwise everything would count as reached from a system node. So two folders that were moved into each other are in the first group, unless something in one of them has a tag or an import URL and links back to the folder. The options of the command choose the groups. Without an option, `gc` in `ge` lists the first group, and `--indexed` and `--tagged` each add one. [AGENT CHOICE: gc-options]
 
 It leaves out system nodes, labels (every node that labels an edge) with their names and descriptions, and the nodes that make up the trees of tags, types, extensions and import URLs. Deleting one of those would untag or untype its members. It also leaves out the stubs of merges, if they have one redirect and no other live edge or data, since those are unreachable on purpose. A deletion that `mg` left on the stub doesn't count as data. [AGENT CHOICE: gc-leaves-out]
 

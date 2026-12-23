@@ -2,14 +2,14 @@
 
 Everything in object storage is encrypted and authenticated on the device, with a key the provider never sees. That covers segments, blobs, statuses, the directory and snapshots. There is no unencrypted mode: tests use a fixed test key.
 
-The local database with its log, the blob files and log exports are not encrypted by the protocol. The operating system's file protection covers them.
+The local database with its log, the blob files and backups of them are not encrypted by the protocol. The operating system's file protection covers them.
 
 ## Primitives
 
 Format version 1 encrypts with ChaCha20-Poly1305 (RFC 8439: 32-byte key, 12-byte nonce, 16-byte tag). It derives keys and names with HKDF (RFC 5869) and HMAC (RFC 2104), both with SHA-256. **(permanent)** These, with SHA-256 for the key code's check, are the only cryptographic functions of the encryption layer.
 
 - In Swift they all come from CryptoKit (`ChaChaPoly`, `HKDF<SHA256>`, `HMAC<SHA256>`, `SHA256`), and random bytes come from `SecRandomCopyBytes`. This is a requirement: the app's encryption is then limited to the operating system's, which needs no export documentation in App Store Connect.
-- SHA-256 is also the content hash that names data, blobs and export files, so the entire protocol uses one hash function and needs no vendored C hash library in Swift or separate hash package in Haskell.
+- SHA-256 is also the content hash that names data and blobs, so the entire protocol uses one hash function and needs no vendored C hash library in Swift or separate hash package in Haskell.
 - The Haskell implementation uses `crypton` (`Crypto.Cipher.ChaChaPoly1305`, `Crypto.KDF.HKDF`, `Crypto.MAC.HMAC`) only for the shared test vectors, since the CLI never talks to object storage. The encryption layer adds no Swift dependency.
 
 Below, `‖` is concatenation. `hkdf(ikm, salt, info, n)` is HKDF-SHA256 (extract with `salt`, then expand with `info` to `n` bytes). `hmac(k, x)` is HMAC-SHA256 (32 bytes). Every `info` string is ASCII and part of this specification.
@@ -109,11 +109,11 @@ Rebuilding and recovery gives the steps of a restore. A restore uploads under th
 
 If this device does not hold `K`, it cannot restore into the same graph id. After total key loss, recover into a new graph instead (see Lost keys).
 
-A log export is plaintext, and a restore seals its operations when it uploads them. A copy of the remote that is copied back is used as it is, and needs the graph's key.
+A copy of the remote that is copied back is used as it is, and needs the graph's key.
 
 ## Keys when a graph is first synced, joined or merged
 
-**First sync.** In its local step, `ge sync add` checks the Keychain for existing `<graph id hex>.*` items (verifying each item's derived key id). If none exists, it generates a random 32-byte key `K` and stores its Keychain item (`account = <graph id hex>.<key id hex>`). If exactly one valid item already exists for this graph id (for instance after restoring an export into a new directory), it reuses that item rather than creating a second key for the same graph id. [AGENT CHOICE: export-into-new-directory] If more than one valid item exists, it refuses with `ambiguous-graph-key`. If storing a new item fails, the step fails and changes nothing. Only after the Keychain item is stored (or verified) does the step's transaction switch `mode` to `synced`, record `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and set `sync_state.first_sync_pending = 1`. [AGENT CHOICE: first-sync-pending]
+**First sync.** In its local step, `ge sync add` checks the Keychain for existing `<graph id hex>.*` items (verifying each item's derived key id). If none exists, it generates a random 32-byte key `K` and stores its Keychain item (`account = <graph id hex>.<key id hex>`). If exactly one valid item already exists for this graph id (for instance because another copy of this local graph was added elsewhere), it reuses that item rather than creating a second key for the same graph id. [AGENT CHOICE: local-key-lookup] If more than one valid item exists, it refuses with `ambiguous-graph-key`. If storing a new item fails, the step fails and changes nothing. Only after the Keychain item is stored (or verified) does the step's transaction switch `mode` to `synced`, record `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and set `sync_state.first_sync_pending = 1`. [AGENT CHOICE: first-sync-pending]
 
 While `sync_state.first_sync_pending` is set, the engine runs the first-sync gate before any own-remote check, discovery, directory repair, status write or upload. [AGENT CHOICE: first-sync-pending]
 
@@ -152,7 +152,7 @@ Two points are not yet verified on a provisioned build. One is that `graph-syncd
 
 **Who reads and writes keys.** Engines read them: the app's engine on iOS, and `graph-syncd` on a Mac. The program that makes a key writes it: `graph-syncd` for `ge sync`, or the app. The Mac app makes a key when it enables sync, but it never runs an engine. The apps may read a key to show it, but only after the device owner authenticates (`LAContext`, `deviceOwnerAuthentication`).
 
-The CLI never reads or writes keys. No key is ever written in the clear to `graph.sqlite3`, `config.json`, logs, `sync_state`, a log export or the bucket. Key ids are not secret and may appear anywhere (including `sync_state.key_id`). Keys are not part of the database. A restored or copied database finds its key in the Keychain if iCloud Keychain or an encrypted device backup brought it. Otherwise its engine reports `key needed`.
+The CLI never reads or writes keys. No key is ever written in the clear to `graph.sqlite3`, `config.json`, logs, `sync_state` or the bucket. Key ids are not secret and may appear anywhere (including `sync_state.key_id`). Keys are not part of the database. A restored or copied database finds its key in the Keychain if iCloud Keychain or an encrypted device backup brought it. Otherwise its engine reports `key needed`.
 
 **The key code (permanent: a code that was once shown must stay valid).** A graph key is shown as `gk1-` followed by 55 characters in groups of 5 separated by hyphens. They are the Crockford base32 encoding (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by the first 2 bytes of their SHA-256 hash. The bytes are read as one bit string, most significant bit first, and each character takes the next 5 bits. Crockford defines base32 for numbers, which would pad at the front; this encoding pads at the end. The 34 bytes are 272 bits and 55 characters hold 275, so the last character's three low bits are zero.
 
@@ -211,7 +211,7 @@ Names are keyed for each graph, so the same file in two graphs has unrelated nam
 
 **Not protected:**
 
-- the local database, its log, the blob files and log exports;
+- the local database, its log, the blob files and backups of them;
 - a device in the wrong hands with its passcode. It holds the key and the graph with its full history;
 - authenticity between devices: any holder of the key can write as any device id. Signing operations per device is left for later, and a signature can come with a new object version;
 - availability: anyone with a credential can delete objects;

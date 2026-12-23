@@ -237,7 +237,7 @@ A device is **backfilling** while its `op` table lacks operations that its versi
 - Backfill never applies an operation. A covered operation's effect is already in the tables, through the snapshot or because it was applied before. While the vector covers it, an upgrade doesn't apply it either. A [local rebuild](rebuilding-and-recovery.md#rebuilding) clears that vector. It refuses first if it would meet an operation that the reader still doesn't understand.
 - If a segment disappears during backfill, the engine lists that prefix again.
 - Backfill never blocks uploads, wants or discovery.
-- Until its log is complete, the device rebuilds from a snapshot, doesn't build snapshots, and can't restore, merge or export without a gap (see Rebuilding and recovery).
+- Until its log is complete, the device rebuilds from a snapshot, doesn't build snapshots, and can't restore or merge (see Rebuilding and recovery).
 
 ## Cold storage
 

@@ -15,21 +15,22 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Keeping the rows changes no stored operation, so a later program can still decide to remove them. The method with ordinary operations, above, needs no format change or migration. Version 1 already defines removals that kill data versions, and every device would apply them alike. Dropping rows locally would need a new rule that makes all devices agree first, so it should not be added as a local policy.
 - **Details:** [conflicts (opus), section 10, question 13](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner), [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion)
 
-## backup-check
-
-- **Chosen:** `ge sync verify-backup <dir> <backup>` checks exports, and copies of the remote if the graph's key is held. It compares them with the heads in the devices' statuses and reports missing ranges. `--from` reads exports only.
-- **Instead of:** (a) No check, which needs no new command. The documentation tells the owner to run a copy twice, and a hole in it may be found only once the copy is needed. (c) The check, with `--from` reading copies of the remote too. Restores then need no separate copying tool, but need a second input format and another way to read envelopes.
-- **Why:** Copying a remote during compaction can miss operations. Found early, such a hole can still be repaired, but after a loss it may not be. This outweighs having one command fewer. A copy of the remote can already be copied back, so a second input format for restores isn't needed.
-- **To change it later:** Add, remove or extend a command that only reads. No backup, object, operation or local schema changes. Existing backups can be checked by a later version, and `--from` can read copies of the remote later.
-- **Details:** [operation log question 6](../storage-sync-drafts/oplog-v2.md#6-checking-a-backup-and-reading-a-copy-of-the-remote-with---from)
-
 ## rebuild-local-graph
 
 - **Chosen:** `ge sync rebuild <dir>` also works on a local graph. It replays the log and runs no engine afterwards. Running the command again goes on with a rebuild that was interrupted.
 - **Instead of:** A separate `ge log rebuild` command, which separates local recovery from sync but adds another set of commands for recovery. Or no rebuild of local graphs in version 1, which needs less code. Their owner would then need a backup, or would have to sync a graph to repair its tables.
-- **Why:** Local graphs have a complete log by design, so the existing command and replay apply to them. Running the command again is enough, so nothing has to run in the background. This choice doesn't cover making a new graph from an export, the other half of the question. That half stays open, because it could lose data.
+- **Why:** Local graphs have a complete log by design, so the existing command and replay apply to them. Running the command again is enough, so nothing has to run in the background. 
 - **To change it later:** Change where the command is and how an interrupted rebuild goes on. The log and the tables it produces stay the same, so no migration is needed.
 - **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md#7-graphs-without-a-remote-rebuilding-and-restoring-a-local-graph)
+
+## directory-copies
+
+- **Chosen:** Without log exports, a copy of the graph's directory does their work. It is a backup. It also finishes a merge whose device was retired meanwhile, and lets a retired graph be merged when its old bucket is gone. `ge sync add` on a copy of a synced graph only writes the configuration entry.
+- **Instead of:** (a) Letting `ge sync rejoin` take the new id in the middle of a merge and go on. That saves the copy, but the owner decided that rejoining is refused there. (b) No way out, so that the edits stay in the old directory. (c) A command that makes the copy.
+- **Why:** A copy already takes a new device id and keeps its unsent changes under their old names, also in the middle of a merge, so no new rule is needed. The files come along. The old directory stays until the copy has uploaded everything, so a failure loses nothing.
+- **Checked:** One agent, by reading. No run or model covers a copy made during a merge, a retired one, or a copy of a database in use.
+- **To change it later:** Add a command, or let rejoining do it. Nothing in the format changes.
+- **Details:** [Backups](rebuilding-and-recovery.md#backups), [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history)
 
 ## large-change-warning
 
@@ -108,7 +109,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A fan-in of 16: blocks of 16, 256, 4,096 seqs and so on. Uploads are cut at the block boundaries. (The 4 MiB cap is a separate choice, `segment-cap`.)
 - **Instead of:** A fan-in of 64. In the draft's comparison (64 with a 16 MiB cap), it needs about a quarter as many merge uploads (1,573 against 6,785 a year). But it leaves more objects (322 against 145 after a year), and catching up after a week takes about twice as many requests (104 against 54). 64 with a 4 MiB cap was not measured.
 - **Why:** The rules are the same for either number. Compaction exists to make catching up cheap, and 16 does that better. Both fit in the free tier.
-- **To change it later:** Change the number. Compactors with different fan-ins work side by side, because deleting depends on spans, not on levels. Log exports may use the same block boundaries, but readers accept any segment files, and later files can use other boundaries. No format change or migration.
+- **To change it later:** Change the number. Compactors with different fan-ins work side by side, because deleting depends on spans, not on levels. No format change or migration.
 - **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the fan-in only
 
 ## join-before-key
@@ -198,8 +199,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## types-after-data-changes
 
 - **Chosen:** `sd`, `swd`, `vi` and resolving a conflict leave a node's types as they are.
-- **Instead of:** Let `sd p` and `swd p` carry the types: they stay right after those commands, but both commands need a rule for the type tree, and types set by hand move too. Inspect the data after each write: also covers `vi`, but either replaces types set by hand or leaves the old type in place.
-- **Why:** It has no exceptions, and display is right wherever the content is local. A device without the content shows a wrong type until the user corrects it.
+- **Instead of:** (a) Let `sd p` and `swd p` carry the types: they stay right after those commands, but both need a rule for the type tree, and types set by hand move too. (b) Find the type again after each write, and replace the old one if it was what the program had found for the old content. Lists by type then stay right, also after `vi`, but every data write needs to read the old content, which may not be on the device.
+- **Why:** It has no exceptions, and display is right wherever the content is local. Nearly all data is images, which nobody edits in `vi`, and an edited note stays text. A bookmark that becomes a note stays listed as `text/uri-list` until the user corrects it, and so do two files that `swd` exchanged.
 - **To change it later:** Change only what these commands write from then on. The types are ordinary edges and need no format change. Wrong types that are there already need no migration: readers handle them, and the user can correct them.
 - **Details:** [types and extensions question 9](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
@@ -213,11 +214,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## type-detection-on-two-platforms
 
-- **Chosen:** `ge` and the app share no table of aliases for types. This has no effect until the app can import something.
-- **Instead of:** A shared table of aliases that both programs use before they store a type: one name for each kind of file, but a table to keep up to date in two programs.
-- **Why:** The app imports nothing, so a table would do nothing yet.
-- **To change it later:** Add the table before the app gets imports. Nothing stored differs until then, so there is no format change or migration. Bring this up again before building imports in the app: after that, stored names may differ.
-- **Details:** [types and extensions question 10](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
+- **Chosen:** `ge` and the app share the rule for text, but no table of names for other types. For files that the app imports one day, it uses the MIME type of the item's `UTType`. If a name changes, nothing stored is rewritten, and the user can merge the two type nodes with `mg`.
+- **Instead of:** (a) A shared table with one name for each kind of file, to keep up to date in two programs. (b) A library that finds types in both programs, instead of `file` and `UTType`. (c) Rewriting stored types when a program names them differently, which makes many files look modified.
+- **Why:** The app imports no files yet, so a table would do nothing. The migration is done by `ge` alone, so the owner's files all get names from one program. Whether `UTType` and `file` name the owner's kinds alike hasn't been checked.
+- **To change it later:** Add a table before the app gets imports, if the names differ. Types that are stored by then can be merged by hand.
+- **Details:** [How a type is found](imports-types-and-migration.md#how-a-type-is-found), [types and extensions question 10](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
 ## split-without-conflict
 
@@ -373,7 +374,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## gc-options
 
-- **Chosen:** In `ge`, `gc` lists the nodes that nothing leads to. `--indexed` adds those that only types, import URLs and the like lead to, and `--tagged` adds those that only a tag also leads to. Each group has its own heading.
+- **Chosen:** In `ge`, `gc` lists the nodes that nothing leads to. `--indexed` adds those that only import URLs and the like lead to, and `--tagged` adds those that only a tag also leads to. Each group has its own heading.
 - **Instead of:** One option with a level from 1 to 3, which needs its numbers explained. Or listing all groups by default, which could bury the first one.
 - **Why:** The owner named the three groups and asked for options. The names and the default are the agent's.
 - **To change it later:** Change the command. Nothing is stored.
@@ -406,7 +407,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## replay-waiting-row
 
 - **Chosen:** A row of `op` that must wait stays there. The retry and its wake-up time read `op` as well as `deferred`.
-- **Instead of:** Moving it to `deferred`, which leaves a log export without its bytes. Or keeping it in both tables, which then have to agree.
+- **Instead of:** Moving it to `deferred`, which is one more write for the same row. Or keeping it in both tables, which then have to agree.
 - **Why:** Catching up reads both tables anyway and checks the clock, so one copy is enough.
 - **To change it later:** Move the rows. Only the local database is affected.
 - **Details:** [A replacement waiting for the clock](../storage-sync-verification.md#a-replacement-waiting-for-the-clock)
@@ -414,7 +415,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## backfill-past-vector
 
 - **Chosen:** Backfill stores only operations that the version vector covers.
-- **Instead of:** Storing everything that a fetched segment holds. That can spare a download, but a row above the head could get into an export.
+- **Instead of:** Storing everything that a fetched segment holds. That can spare a download, but the log would then hold what its writer hasn't announced, and a restore could upload it.
 - **Why:** The history then never holds something that its writer hasn't announced. Discovery fetches the rest.
 - **To change it later:** Store more. Nothing in the bucket changes.
 - **Details:** [Backfill across a waiting row](../storage-sync-verification.md#backfill-across-a-waiting-row)
@@ -548,19 +549,19 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## waiting-changes-as-log
 
-- **Chosen:** Restores, exports, merges and switches to synced treat rows in `deferred` like rows in `op`. A restore says how many of them the program can't read, and a merge names a gap.
-- **Instead of:** (a) Leaving them out and naming them. The user would have to upgrade and do it again, and until then the bucket and the export lack them. (b) Refusing a merge while changes wait. If nobody holds the missing change, that graph could never be merged.
+- **Chosen:** Restores, merges and switches to synced treat rows in `deferred` like rows in `op`. A restore says how many of them the program can't read, and a merge names a gap.
+- **Instead of:** (a) Leaving them out and naming them. The user would have to upgrade and do it again, and until then the bucket lacks them. (b) Refusing a merge while changes wait. If nobody holds the missing change, that graph could never be merged.
 - **Why:** They can be the only copy. If one differs from the bucket, the restore or merge refuses as for any difference. A gap harms nobody, since the head stops before it, and a later restore or merge that has the missing change raises the head.
 - **Checked:** Two agents. In moves with changes that wait, 2,639 of 12,000 runs failed without it and none with it. In merges, 139 of 6,000 did, and none. The models cover neither files nor switches as such.
 - **To change it later:** Change the engine and `ge`. Nothing in the format changes, but edits left out of a merge don't come back by themselves.
-- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [Log exports](rebuilding-and-recovery.md#log-exports), [moves](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering), [merges](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
+- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [moves](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering), [merges](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
 
 ## restore-beside-writes
 
 - **Chosen:** Clients can write while a restore uploads. The restore uploads its own id's operations only through `uploaded_seq`, and ordinary upload sends the rest.
 - **Instead of:** (a) Holding back writes until the upload ends, which can take long. (b) Leaving the own id to the own-remote check alone. It repairs the same losses, as long as the database still holds the changes, but the restore could end before that with a gap.
 - **Why:** Restores read the log and change no tables, so writes don't disturb them.
-- **Checked:** Two agents. Devices write during restores in all runs that lose objects. Without the rule for the own id, 1,766 of 12,000 restores from an export left a gap, on a phone that kept no history. With it, none did. One agent ran that part.
+- **Checked:** Two agents. Devices write during restores in all runs that lose objects. Without the rule for the own id, 1,766 of 12,000 restores from a log export, which version 1 no longer has, left a gap, on a phone that kept no history. With it, none did. One agent ran that part.
 - **To change it later:** Change the engine. Nothing is stored.
 - **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
 
@@ -605,7 +606,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A merge refuses a source whose own id is retired, and names the ways out.
 - **Instead of:** (a) Keeping the id, which breaks the rule that a device never writes a live status after it has read its retirement. (b) Taking a new id as part of the merge.
 - **Why:** Refusing is the simplest, and can be relaxed later. The user retired the device on purpose, and asks for its return with `ge sync rejoin`.
-- **Checked:** Two agents. All three pass the runs that merge graphs. The way out without the old remote or its key is [export-into-new-directory](#export-into-new-directory).
+- **Checked:** Two agents. All three pass the runs that merge graphs. The way out without the old remote or its key is a copy of the directory ([directory-copies](#directory-copies)), which wasn't run.
 - **To change it later:** Let the merge take a new id. Nothing in the format changes.
 - **Details:** [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
 
@@ -644,24 +645,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** Two agents read the text. Not modelled.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Uploading](blobs.md#uploading)
-
-## partial-export-refusal
-
-- **Chosen:** A device with an incomplete log refuses to export without `--partial`, and names the missing ranges.
-- **Instead of:** Exporting what is there with a warning, which is easily taken for a full backup.
-- **Why:** An export is a backup, so a gap must be a deliberate choice.
-- **Checked:** Two agents read the text. Not modelled.
-- **To change it later:** Change `ge`.
-- **Details:** [Log exports](rebuilding-and-recovery.md#log-exports)
-
-## exports-hold-segments
-
-- **Chosen:** An export holds segment files only. Readers ignore other files, and report those that end in `.seg`.
-- **Instead of:** Also storing names and retirements, which are out of date soon and need a rule for which side wins.
-- **Why:** Such records can be added later, since readers ignore them. Until then, a restore from an export alone publishes ids without a name and as live.
-- **Checked:** Two agents read the text. Not modelled.
-- **To change it later:** Add files. Older programs ignore them.
-- **Details:** [Log exports](rebuilding-and-recovery.md#log-exports)
 
 ## keep-the-announced-history
 
@@ -820,15 +803,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the engine. Readers accept segments of up to 4 GiB.
 - **Details:** [Segments](object-storage.md#segments), [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3)
 
-## export-into-new-directory
-
-- **Chosen:** An export restored into a new directory makes a local graph with a new device id. Changes that can't apply yet wait and are named, the user copies the files, and a later `ge sync add` publishes the other ids as retired.
-- **Instead of:** (a) Refusing an export with gaps or unreadable changes. It would refuse the only backup when it is needed most. (b) Leaving the command out. An export could then restore a bucket only if a device survived, and an unfinished merge of a retired device could not be finished.
-- **Why:** The owner chose this route for finishing such a merge (2026-12-22). A rebuild of a local graph already applies waiting changes, so no new mechanism is needed.
-- **Checked:** Two agents. With waiting changes, 202 of 492 new graphs lacked edits if only `op` was uploaded, and none if waiting changes were too. If a phone that kept no history was left, its unsent edits waited behind a gap in 331 of 404 runs. Now that every device keeps its history, it can fill the gap itself, which wasn't run. Files, keys and an interrupted merge weren't run.
-- **To change it later:** Change the command. Nothing in the format changes.
-- **Details:** [Log exports](rebuilding-and-recovery.md#log-exports), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
-
 ## divergence-over-lost-range
 
 - **Chosen:** Where the bucket has lost a range, restores, merges and a device's repair upload what they hold, without a check for another history. A device whose announcement is confirmed only in part uploads the rest again.
@@ -914,7 +888,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## same-place-first
 
 - **Chosen:** If the edge that an import would write already leads to a node with the same content, the import uses that node and writes nothing. Only otherwise does it look for the content elsewhere.
-- **Instead of:** Looking for the content everywhere at once and using the smallest id. If two nodes have the content, a URL that is downloaded again can then get a second edge, to the other node. Small files, which aren't looked for elsewhere, would get a new node each time.
+- **Instead of:** Looking for the content everywhere at once and using the smallest id. If two nodes have the content, a URL that is downloaded again can then get a second edge, to the other node. A file whose type the user replaced by hand would get a new node each time.
 - **Why:** Importing the same thing twice must change nothing.
 - **Checked:** Two agents. `ge` does this on SQLite graphs already (`importUnder` in `cli/src/Graph/Import/ByteString.hs`).
 - **To change it later:** Change the import. Nothing stored changes.
@@ -922,18 +896,43 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## types-as-tags
 
-- **Chosen:** A type is a node under `mime-types`, in two steps such as `image/png`, and an extension is a node under `file-extensions`. Files are their members, as with tags. What the user sets is stored as typed.
-- **Instead of:** (a) The type as the label of the edge to the file. It needs no node for the type, but nothing can then be said about a type, and `tag` doesn't make this shape. (b) One label for the whole type, `"image/png"`, which needs quotes in every path and has no simple path for all videos. (c) Changing what the user types to lowercase, which `tag` can't do without a rule for types.
-- **Why:** It is the structure of tags again. The owner decided that membership in a type is read as for tags, which needs a node for each type.
+- **Chosen:** What the user sets by hand is stored as typed. Only a member of a node two steps under `mime-types` has a type. `tag` and other commands may write there.
+- **Instead of:** (a) Changing what the user types to lowercase, which `tag` can't do without a rule for types. (b) Counting members one step under `mime-types` too, which would give a file a type such as `image`.
+- **Why:** It is the structure of tags again. That files are members of a type in two steps, such as `image/png`, comes with the owner's answer on types, and isn't an agent's choice.
 - **Checked:** The owner's graph has no edges under either node. An agent made and listed such a type with today's `ge`, on graphs of both kinds.
-- **To change it later:** Move the edges that users made by hand. That holds only while nothing else writes types. If the owner wants the migration to write them, [migration-typing](open-questions.md#migration-typing) shows this shape, and the answer covers it.
-- **Details:** [types and extensions question 1](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
+- **To change it later:** Change the commands. Types set by hand until then can be moved with `mg`.
+- **Details:** [Media types and file extensions](imports-types-and-migration.md#media-types-and-file-extensions), [types and extensions question 1](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
+
+## type-with-first-data
+
+- **Chosen:** Whatever first gives a node data writes its type: the migration, imports, `text`, `desc`, `vi` and notes in the app. `sd` and `swd` don't.
+- **Instead of:** (a) Only the migration and imports, which is what the owner was asked about. Notes written before the migration would then be in the list of texts, and later ones not. (b) `sd` and `swd` too, which would have to download the content or copy the types.
+- **Why:** The owner wants all files to have types. One rule, "with the first data", covers every way to make a file, and descriptions need no exception.
+- **Checked:** One agent, by reading. Of the owner's 1,917 small texts, 941 were descriptions on 2026-11-04.
+- **To change it later:** Change what the commands write. Adding types to older nodes then shows them as modified that day.
+- **Details:** [Who writes types](imports-types-and-migration.md#who-writes-types)
+
+## labels-without-types
+
+- **Chosen:** Plain labels, the nodes that hold a label's name, and system nodes get no type.
+- **Instead of:** Typing them as `text/plain` like other small texts. That is more than 100,000 further edges, and the list of texts would be mostly labels. An import could also take a label for a file with the same text.
+- **Why:** The owner said "except perhaps plain labels". Names and system nodes are left out for the same reason.
+- **To change it later:** Write the types. The labels that the migration made would then show as modified, which no list of files shows.
+- **Details:** [Who writes types](imports-types-and-migration.md#who-writes-types), [Reusing a node with the same content](imports-types-and-migration.md#reusing-a-node-with-the-same-content)
 
 ## hierarchy-texts
 
-- **Chosen:** Programs write the text of a hierarchy label only if it has none, and never give an id another text. A writer that needs a label for such a text treats the hierarchy's label like any other plain label, and uses the smallest id.
-- **Instead of:** Always using the hierarchy's own label for its text, which is an exception to the rule for twins.
+- **Chosen:** Programs write the text of a hierarchy label only if it has none, and never give an id another text. A writer that needs a label for such a text treats the hierarchy's label like any other plain label, and uses the smallest id. If the user has renamed an indexed system label, it is shown by its first key and not by the program's own text.
+- **Instead of:** Always using the hierarchy's own label for its text, which is an exception to the rule for twins. Or always showing the program's text, so that a renamed label is listed as `description@…` although typing `note` finds it.
 - **Why:** The hierarchy is written first, so there is no other label with these texts at that point. One can arise later, if a user edits another label's text or a new version adds a text that is in use. Twins are read as one, also as keys of the index, so nothing goes wrong then.
-- **Checked:** Two agents, by reasoning over the rules for twins, the index and repair. Both programs still have the exception (`plainLabelFor` in `cli/src/DAL/Log/Labels.hs`, `plainLabel` in `GraphEditor.swift`), which does no harm until it is removed.
+- **Checked:** Two agents, by reasoning over the rules for twins, the index and repair. One agent, by reading, for a renamed label. Both programs still have the exception (`plainLabelFor` in `cli/src/DAL/Log/Labels.hs`, `plainLabel` in `GraphEditor.swift`). It has to go before the texts can be edited: after `description` was renamed to `note`, a new label `description` would become the one that says `note`.
 - **To change it later:** Change the programs. Nothing stored changes.
 - **Details:** [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy)
+
+## Choices that no longer apply
+
+The verification tracker still links to these.
+
+### export-into-new-directory
+
+Moot, since version 1 has no log exports. A [copy of the directory](#directory-copies) takes their place.

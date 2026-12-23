@@ -33,10 +33,14 @@ The edges to an imported node are ensure writes. If the content is the same, dow
 A SQLite graph has no `@file-hashes`. Content is named by its SHA-256 hash, so the blob store already keeps one copy of it. An import finds nodes that hold the same content through the `data_hash` index (see Local database), in this order:
 
 1. **The same place.** If the edge that it would write already leads to a node with this content among its current versions, it uses that node and writes nothing. [AGENT CHOICE: same-place-first]
-2. **The same file elsewhere.** Otherwise, if the content is stored as a blob, it uses a node that has it already, whatever led to that node. A node whose data is in conflict doesn't count. If there are several, it uses the one with the smallest id. Nodes that the same import has made count too. [OPEN: reuse-by-hash]
+2. **The same file elsewhere.** Otherwise, it uses a node that has this content already and that has, among its types, the type that the import finds for it (see Media types and file extensions), whatever led to that node. A node whose data is in conflict doesn't count. If there are several, it uses the one with the smallest id. Nodes that the same import has made count too.
 3. Otherwise it creates a node.
 
-Content that travels inline, up to 1 KiB, is never shared between places. So an import never takes the node of a label, a name or a short description for a file with the same text. [OPEN: reuse-by-hash]
+An import that uses an existing node writes no type for it. The size of the content doesn't matter:
+
+- **A label is never taken for a file.** Plain labels and names have no type, so a file that contains only `TODO` doesn't become the node of the label `TODO`.
+- **Small files are shared like large ones.** The same small file in two folders is one node, and so are a file and a note or description with the same text. Editing it in one place changes the other.
+- **A type that was changed by hand counts as it is now.** If the user replaces `text/plain` by `text/markdown`, an import of the same text from another place makes a new node. If they add `text/markdown` beside it, the import finds the node.
 
 Two devices that import a file at the same time may leave two nodes with the same content. This is accepted. Node-file graphs go on using `@file-hashes` while they can be edited.
 
@@ -49,7 +53,7 @@ Types and extensions are ordinary edges, so a file can deliberately have several
 @file-extensions -png-> E -.-> file
 ```
 
-- `K`, `T` and `E` stand for the top-level type, the type and the extension. They are ordinary nodes with random ids, created when they are first needed. They can have edges of their own, such as a description. [AGENT CHOICE: types-as-tags]
+- `K`, `T` and `E` stand for the top-level type, the type and the extension. They are ordinary nodes with random ids, created when they are first needed. They can have edges of their own, such as a description.
 - A file is a member of each of its types and extensions. Their two labels are plain labels, and membership is the member label, exactly as for tags (see Labels and system nodes).
 - `ls @mime-types/image/png/.` lists every PNG that has a type, and the path `@mime-types/video/*/.` matches every such video. `@mime-types/video/*` matches the type nodes. A subtype that contains `+` needs quotes, as in `@mime-types/image/"svg+xml"`.
 - Only this shape counts. A member of a node directly under `mime-types` has no type. [AGENT CHOICE: types-as-tags]
@@ -64,13 +68,35 @@ A node may have several types or extensions, or none. None means that the type i
 
 ### Who writes types
 
-In version 1, only the user does. No import writes a type or an extension, and the migration doesn't either. [OPEN: migration-typing] A program that finds the type by looking at the content never stores it.
+**Whoever first gives a node its data also writes its type,** in the same change. That covers the migration, for every data file whatever its size, imports of URLs and folders, `text`, `desc`, `vi` on a node without data, and notes written in the app. So descriptions have types too. [AGENT CHOICE: type-with-first-data]
+
+- It writes one type, found as the next section says. If the node has a type already, it writes none. [AGENT CHOICE: type-with-first-data]
+- **Labels get no type:** neither plain labels nor the nodes that hold a label's name. [AGENT CHOICE: labels-without-types] The data of system nodes gets none either. [AGENT CHOICE: labels-without-types]
+- **Later changes of the data leave the type as it is** (see Commands that rearrange facts: `sd` and `swd`). A node that gets its first data from `sd` or `swd` stays without a type, since its content may not be on the device. [AGENT CHOICE: type-with-first-data]
+- **Only the user writes extensions.** The name or URL that a file came from stays on the edge that leads to it.
+- On node-file graphs, nothing writes types. The migration does that for every file.
+
+A program that finds a type only to show some data never stores it.
+
+### How a type is found
+
+The type comes from the content alone, never from the file's name or from what a server says. `ge` finds it before the transaction, in these steps: [OPEN: corrected-type-detection]
+
+1. It asks `file --brief --mime-type`. An answer that names a kind of file is the type, such as `image/png`, `text/csv` or `application/zip`. [OPEN: corrected-type-detection]
+2. The answers `text/plain`, `application/octet-stream` and `inode/x-empty` don't say much. If the content is then UTF-8 without U+0000, it is `text/uri-list` if it holds one or more URLs and nothing else, and otherwise `text/plain`. [OPEN: corrected-type-detection] Each line that isn't blank must be one URL, with a scheme, `://` and no white space. [OPEN: corrected-type-detection]
+3. Anything else is what `file` said. [OPEN: corrected-type-detection]
+
+So a bookmark is `text/uri-list`, and a Markdown file is `text/plain`, whatever its name is. The user can give it `text/markdown` by hand.
+
+**The app** has no `file`. For text that is written in it, step 2 is enough. It imports no files yet. Once it does, it uses the MIME type of the item's `UTType`, and step 2 if that says only that it is text or data. [AGENT CHOICE: type-detection-on-two-platforms]
+
+**If two programs or versions name a kind differently,** new files go under the new name, and nothing that is stored changes. The same file from another place then becomes a second node. `mg` on the two type nodes makes them one type with both names, for old and new files. [AGENT CHOICE: type-detection-on-two-platforms]
 
 ### Reading types
 
 - A node's types are the type nodes that it is a member of, united over twins. Its extensions are found the same way.
 - A program that needs one type uses the first that it can show, in its own order of preference, and then the first in code point order. No preferred type is stored. For the extension, it uses the first stated one in code point order, and otherwise the usual one of the type, from a table in the program. [AGENT CHOICE: choosing-among-types]
-- If no type is stated and the content is on the device, the program inspects the content: `ge` with `file(1)`, and the app with the system's `UTType`. They share no table of names for types. [AGENT CHOICE: type-detection-on-two-platforms]
+- If no type is stated and the content is on the device, the program inspects the content: `ge` as above, and the app by what it can show. [AGENT CHOICE: type-detection-on-two-platforms]
 - If the content isn't on the device either, the program shows the data as of unknown kind, with its size, and downloads it only when asked. Inline content is always on the device.
 - If the stated type contradicts the content, and the content is on the device, the program shows what the content is. The stated type is used for what the content can't tell yet, such as data that has not been downloaded. Nothing is corrected automatically, so lists by type show the stored types until the user corrects them.
 
@@ -80,7 +106,7 @@ Types may be wrong after the data changes (see Commands that rearrange facts: `s
 
 - `si` refuses data whose chosen type is not an image, with a readable error that names the type. If no type is stated, it inspects the content.
 - `vi` names its temporary copy of the data `<nid>.<ext>`, so that the editor knows the kind of file. If it has no extension to use, it names it `<nid>.data`.
-- `ls` doesn't show types by default.
+- `ls` doesn't show types by default. The edge from a type to its file is an incoming edge like any other.
 - The app reads the types of a set of nodes in one indexed query. It uses them to choose a viewer, thumbnails, and placeholders for data that is not on the device. Sharing and "open in" give out a copy named with the extension, or an item provider with the `UTType`, but not the blob's path.
 
 ## Importing node files
@@ -97,6 +123,7 @@ Types may be wrong after the data changes (see Commands that rearrange facts: `s
 |---|---|
 | nodes | the same ids, each with an add-node |
 | data | set-data, with inline content up to 1 KiB, and otherwise blobs. Its time is unknown |
+| the type of each data file | a member edge from the node of that type |
 | each distinct label text, after NFC | one plain label, with its membership edge and text. Labels may be of any length. Labels that are the same after NFC become one |
 | a text of the hierarchy | the hierarchy's plain label, which the import writes first |
 | `favorites`, `worse` and `description` edges | the same edges with the system labels |
@@ -109,13 +136,13 @@ Types may be wrong after the data changes (see Commands that rearrange facts: `s
 
 It also writes the system nodes, the hierarchy, and the index entries of the system labels that have one. More `""` edges may be migrated later, as more places get a meaning.
 
-**Times.** In node files, a time of a node `n` is a chain of edges `import-dates -YYYY-> y -MM-> m -DD-> d -HH:MM:SS.ffffffffffff-> n`, in UTC. `import-dates` is `S00KkOYoVpFu`, and the hash index, `file-hashes`, is `AhQufiPzgyRf`. The labels have 4, 2 and 2 digits, then a time of day with 12 digits after the point. A chain counts only if its four labels have these shapes and give a valid date and time. A node's creation time is its earliest time in the date tree. It is carried by the time field of the add-node (see Operations). The import writes one add-node for each distinct time that the tree has for a node, rounded down to whole milliseconds, with counter 0. The latest so becomes the modification time, and lists show the same date as before. [OPEN: import-creation-times] A node that has no time in the tree gets no time. Its add-node has no time field, and the import flag keeps the operation's clock out of its times. Edges have no times, and imported data has an unknown one. A time that is later than its operation is handled as in Merge semantics.
+**Times.** In node files, a time of a node `n` is a chain of edges `import-dates -YYYY-> y -MM-> m -DD-> d -HH:MM:SS.ffffffffffff-> n`, in UTC. `import-dates` is `S00KkOYoVpFu`, and the hash index, `file-hashes`, is `AhQufiPzgyRf`. The labels have 4, 2 and 2 digits, then a time of day with 12 digits after the point. A chain counts only if its four labels have these shapes and give a valid date and time. A node's creation time is its earliest time in the date tree. It is carried by the time field of the add-node (see Operations). The import writes one add-node for each distinct time that the tree has for a node, rounded down to whole milliseconds, with counter 0. The latest so becomes the modification time, and lists show the same date as before. A node that has no time in the tree gets no time. Its add-node has no time field, and the import flag keeps the operation's clock out of its times. Edges have no times, and imported data has an unknown one. A time that is later than its operation is handled as in Merge semantics.
 
-The import uses no dates of the graph's files, neither of the node files nor of the data files. [OPEN: import-file-times]
+The import uses no dates of the graph's files, neither of the node files nor of the data files. A node without a time in the date tree stays without one, since the dates of these files often say when a program copied them.
 
 The import converts the date tree before it creates plain labels, so its time texts become neither labels nor nodes. `import-dates` is removed completely, so nothing can stay under it.
 
-**Types.** The import writes none (see Who writes types). [OPEN: migration-typing] Edges that are already under `mime-types` or `file-extensions` are imported like any others.
+**Types.** The import writes a type for every data file (see Who writes types), as a member edge like the user's own. Since it has the import flag, no file shows as modified for it. Edges that are already under `mime-types` or `file-extensions` are imported like any others.
 
 ## Node-file graphs until the migration
 

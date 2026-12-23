@@ -107,7 +107,7 @@ A conflict is never represented as an automatic split into several nodes. Splitt
 Every node has a creation time and a modification time. Both are functions of the valid operations applied, so they are the same on every device that has applied the same operations. They don't depend on which facts are still live. The local tables cache them, and snapshots carry them. Edges have no times of their own. Their operation's timestamp is enough. The graph itself holds no date tree.
 
 - **Creation time:** the earliest time given by any add-node of the node. An add-node gives its own time field, clamped to its operation's timestamp, when it has one. Otherwise it gives its operation's timestamp, unless the operation has the import flag, in which case it gives none.
-- **Modification time:** the latest of two kinds of time. The first is the timestamp of every operation without the import flag that has an action which touches the node. The second is every time field of the node's add-node actions, clamped in the same way. [OPEN: import-creation-times]
+- **Modification time:** the latest of two kinds of time. The first is the timestamp of every operation without the import flag that has an action which touches the node. The second is every time field of the node's add-node actions, clamped in the same way.
 - **What touches a node:** an add-node, remove-node or set-data touches the node it names. An add-edge or remove-edge touches the edge's source and sink, but not its label. An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node.
 - **Clamping** compares with the change's timestamp.
 - A time that nothing gives is unknown. In particular, imported nodes without a date get no time from the import, and neither do imported edges and data.
@@ -116,7 +116,7 @@ Every node has a creation time and a modification time. Both are functions of th
 
 The original creation of every node must stay in the history, so that creation times remain part of it.
 
-The node-file import gives each node its earliest instant from the date tree as its creation time. Imports, types and migration says which times it writes.
+The node-file import writes every instant that the date tree has for a node, so the earliest is its creation time and the latest its modification time (see Imports, types and migration: Importing node files).
 
 ## Label text and twins
 

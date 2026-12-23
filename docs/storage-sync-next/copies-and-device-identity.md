@@ -51,7 +51,7 @@ An edit keeps its one name wherever a copy of the database goes. If the original
 3. It lists the id's segments and compares again, since another copy may have uploaded meanwhile. If they hold every seq through the last waiting one, it raises the head of the old id's status to that seq, if the head is lower. A retired status stays retired. If the status is missing, it writes a live one, or a retired one if this device knows that the id was retired, since the id may belong to a live original. Its other fields are those of a [restored status](devices-and-the-directory.md#statuses-that-restores-and-unions-write).
 4. It deletes the id from `waiting_ids`.
 
-**Behind a gap, they wait.** This device normally holds every earlier change of the id that the bucket lacks. If its database has lost one, the head can't pass the gap. A notice names the missing changes, and says that a restore from a device or an export that holds them brings them back. If nobody has them, the waiting changes stay on this device. Version 1 has no command to go on without the lost ones, and one can be added later without a format change. [OPEN: giving-up-on-lost-changes]
+**Behind a gap, they wait.** This device normally holds every earlier change of the id that the bucket lacks. If its database has lost one, the head can't pass the gap. A notice names the missing changes, and says that a restore from a device or a backup that holds them brings them back. If nobody has them, they are gone, and the waiting changes stay on this device. There is no command to go on without the lost ones.
 
 **Until they are announced, waiting changes count as the device's own:** in a rebuild, in its test for a bucket that went back, and wherever a rule spares own operations that are not announced yet.
 
@@ -61,7 +61,7 @@ Two databases can still have written different changes under one seq, for exampl
 
 - They become the next seqs of the current id, in their order, and the last waiting seq of the old id ends before them.
 - In the renumbered changes and in the tables, every reference to a tag or a data version that one of them created is rewritten, and no other reference. Other tags of the old id belong to operations that other devices may have. References occur in removal lists and replaces lists, and in `edge`, `node`, `data` and `tombstone`.
-- Changes already written under the current id keep their bytes, since an export or the bucket may hold them. A removal among them then still names the old tag (see below).
+- Changes already written under the current id keep their bytes, since a backup or the bucket may hold them. A removal among them then still names the old tag (see below).
 - Each rewritten list is sorted again, since a list of tags must be ascending by device bytes. An unsorted list would make the operation invalid.
 - They keep their timestamps.
 - An operation larger than the item cap is re-encoded one item at a time, through the decoding window (see Operations: Decoding).

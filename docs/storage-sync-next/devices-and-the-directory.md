@@ -89,11 +89,11 @@ Rebuilding and recovery gives the steps of a restore and of a union. This sectio
 
 **A restore:**
 
-- **Lost statuses.** It writes every status that was lost, from its local `device` table, with the name and any retirement. The head is the last seq of that device that the restorer and the bucket hold together without a gap. An export counts too (see Rebuilding and recovery).
+- **Lost statuses.** It writes every status that was lost, from its local `device` table, with the name and any retirement. The head is the last seq of that device that the restorer and the bucket hold together without a gap.
 - **Retirements.** It sets the retirements again that its `device` table records and a status no longer shows.
-- **Heads that are too low.** It may raise any device's head to the point above, retired devices included (their statuses stay retired), and it never lowers one. A foreign operation in a log or [export](rebuilding-and-recovery.md#log-exports) needn't have been announced. Shared history can be there before its first upload. Without raising, when a restore that was behind wrote a low head, the operations above it would stay unannounced for good, although some devices had applied them.
+- **Heads that are too low.** It may raise any device's head to the point above, retired devices included (their statuses stay retired), and it never lowers one. A foreign operation in a log needn't have been announced. Shared history can be there before its first upload. Without raising, when a restore that was behind wrote a low head, the operations above it would stay unannounced for good, although some devices had applied them.
 - **Program text.** Every status that it writes for another device has the program text (element 6) "restored by <restorer's name> on <date>", until a live device's next write replaces it. The text is for display only. The device may be gone without having been retired, and then the status would look like any live one. At the end, `ge sync restore` lists these statuses, each with the command to retire it. A restore never writes a device as retired just because it might be gone: a live device that found itself retired would stop syncing.
-- **Unknown ids.** An id that its `device` table does not know, from the bucket or from an export, gets a live status, with the head that every restored status gets. A live device that found itself retired would stop syncing. In return, an id that was retired looks live until the user retires it again.
+- **Unknown ids.** An id that its `device` table does not know, but that has segments in the bucket, gets a live status, with the head that every restored status gets. A live device that found itself retired would stop syncing. In return, an id that was retired looks live until the user retires it again.
 
 **A union:**
 
