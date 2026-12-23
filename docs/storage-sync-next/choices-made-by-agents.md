@@ -374,9 +374,9 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## gc-options
 
-- **Chosen:** In `ge`, `gc` lists the nodes that nothing leads to. `--indexed` adds those that only import URLs and the like lead to, and `--tagged` adds those that only a tag also leads to. Each group has its own heading.
-- **Instead of:** One option with a level from 1 to 3, which needs its numbers explained. Or listing all groups by default, which could bury the first one.
-- **Why:** The owner named the three groups and asked for options. The names and the default are the agent's.
+- **Chosen:** In `ge`, the option that adds the nodes that a tag leads to is `--tagged`. Each group has its own heading.
+- **Instead of:** One option with a level from 1 to 3, which needs its numbers explained. Or an option for each group, although the first two are always listed.
+- **Why:** The owner decided the groups, and that the first two are listed by default. The name and the headings are the agent's.
 - **To change it later:** Change the command. Nothing is stored.
 - **Details:** [Garbage collection](data-conflicts-in-use.md#garbage-collection)
 

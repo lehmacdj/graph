@@ -76,26 +76,11 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 The migration writes the answer into history.
 
-**Conversations.** One sitting, together with [gc-and-types](#gc-and-types) from the next group.
-
-1. **What types mean in practice.** [gc-and-types](#gc-and-types).
+No question is left in this group.
 
 ## Can change at any time, but not chosen
 
-These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. This one goes to the owner, since its recommendation changes an earlier answer of theirs.
-
-### gc-and-types
-
-- **New:** From the owner's answer of 2026-12-23 that all files get a type.
-- **Problem:** You remove the last link to a photo. `gc` should then list it as lost. But the photo still has its type, so the node `image/png` leads to it. You decided that `gc` has three groups: what nothing leads to, what only a type or an import URL leads to, and what a tag leads to. Now that every file has a type, the first group would never hold a file.
-- **Question:** Does `gc` ignore types when it decides what still leads to a node?
-- **The text assumes:** Yes. The three groups stay, and a type or an extension alone counts as nothing.
-- **Recommendation:** Yes. A type that a program wrote says nothing about whether you still want the file.
-- **What it gives up:** A file that you gave a type by hand and linked nowhere else is listed as lost too. `gc` only lists, so nothing is deleted.
-- **Alternatives:** *Count types, as you decided.* It needs no exception, but `gc` without an option then shows only nodes without data, and lost files show up only under `--indexed`, among everything that an import URL leads to. Or *list the first two groups by default*, which buries lost files the same way.
-- **Decisive premise:** Every file with data has a type after the migration ([Who writes types](imports-types-and-migration.md#who-writes-types)), and `gc` as built follows types like any other link (`unreachedNodes` in `cli/src/DAL/Log/Unreached.hs`). Checked by reading.
-- **Changing it later:** Free. Nothing is stored.
-- **Details:** [Garbage collection](data-conflicts-in-use.md#garbage-collection)
+These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. No question is left in this group.
 
 ## Reserved for the owner
 
