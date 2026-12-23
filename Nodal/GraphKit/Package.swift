@@ -31,7 +31,7 @@ let package = Package(
         ),
         .target(
             name: "GraphSync",
-            dependencies: ["GraphEncryption", "GraphStore"]
+            dependencies: ["GraphLogStore", "GraphLog", "GraphEncryption", "GraphStore"]
         ),
         .target(
             name: "SyncService",
@@ -56,7 +56,9 @@ let package = Package(
         ),
         .testTarget(
             name: "GraphSyncTests",
-            dependencies: ["GraphSync", "GraphEncryption", "GraphStore"],
+            dependencies: [
+                "GraphSync", "GraphLogStore", "GraphLog", "GraphEncryption", "GraphStore",
+            ],
             resources: [.copy("Resources")]
         ),
         .testTarget(
