@@ -372,9 +372,6 @@ public actor LogStore {
     /// have, and applies those that can apply. A segment that isn't valid
     /// changes nothing. Operations from `limit` on are left out.
     ///
-    /// The bucket's operation replaces a different one that waits here, which
-    /// a notice says. The caller has checked that no segment holds the latter.
-    ///
     /// Then call `applyWaitingChanges`, since they may apply now.
     public func receive(
         segment: sending ByteSource, of device: DeviceID, seqs: ClosedRange<UInt64>,
@@ -402,24 +399,12 @@ public actor LogStore {
                 }
                 var size = 0
                 var end = next
-                var replaced: [UInt64] = []
                 repeat {
                     size += operations[end].bytes.count
-                    if try dropDifferentWaitingChange(operations[end].bytes, operations[end].verdict) {
-                        replaced.append(operations[end].verdict.id!.seq)
-                    }
                     try receive(operations[end].bytes, operations[end].verdict)
                     end += 1
                 } while end < operations.count
                     && size + operations[end].bytes.count <= Self.batchSize
-                if let first = replaced.first, let last = replaced.last {
-                    try tables.addNotice(
-                        .copyDiverged,
-                        "\(replaced.count) waiting changes of device \(device.hex), with seqs "
-                            + "from \(first) to \(last), differed from those in the remote, "
-                            + "which replaced them; perhaps one of two histories was deleted from "
-                            + "the remote")
-                }
                 return end
             }
             announceChange()
@@ -427,21 +412,30 @@ public actor LogStore {
         return verdict
     }
 
-    /// Forgets the operation in `deferred` with the id of this one if its bytes
-    /// differ. Returns whether it did.
-    private func dropDifferentWaitingChange(
-        _ bytes: ByteSource, _ verdict: OperationVerdict
-    ) throws -> Bool {
-        guard let id = verdict.id, id.seq > (try tables.appliedSeq(id.device)),
-            let waiting = try tables.operation(id, in: .deferred)
-        else { return false }
-        var isSame = waiting.count == bytes.count
-        for start in stride(from: 0, to: bytes.count, by: Self.batchSize) where isSame {
-            let range = start..<min(start + Self.batchSize, bytes.count)
-            isSame = try waiting.read(range) == bytes.read(range)
+    /// The first seq at which an operation that waits here differs from the one
+    /// in this segment, which is valid. From there on nothing of the device may
+    /// apply: either may be the only copy of an edit.
+    public func firstDifference(
+        from segment: sending ByteSource, of device: DeviceID, seqs: ClosedRange<UInt64>
+    ) throws -> UInt64? {
+        try db.readTransaction {
+            var first: UInt64?
+            let applied = try tables.appliedSeq(device)
+            _ = try LogSegment.read(
+                segment, graph: try tables.graphID(), device: device, seqs: seqs
+            ) { verdict, bytes in
+                guard first == nil, let id = verdict.id, id.seq > applied,
+                    let waiting = try tables.operation(id, in: .deferred)
+                else { return }
+                var isSame = waiting.count == bytes.count
+                for start in stride(from: 0, to: bytes.count, by: Self.batchSize) where isSame {
+                    let range = start..<min(start + Self.batchSize, bytes.count)
+                    isSame = try waiting.read(range) == bytes.read(range)
+                }
+                if !isSame { first = id.seq }
+            }
+            return first
         }
-        if !isSame { try tables.deleteOperation(id, in: .deferred) }
-        return !isSame
     }
 
     /// Applies the changes in `deferred` that can apply now, such as those
@@ -584,6 +578,8 @@ public actor LogStore {
 
     public func graphID() throws -> GraphID { try tables.graphID() }
     public func deviceID() throws -> DeviceID { try tables.deviceID() }
+    /// Rises whenever a rebuild or a renumbering has changed what tags mean.
+    public func tagGeneration() throws -> UInt64 { try tables.tagGeneration() }
     public func mode() throws -> Mode { try tables.mode() }
     public func maintenance() throws -> Maintenance? { try tables.maintenance() }
     public func clock() throws -> HLC { try tables.clock() }

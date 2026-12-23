@@ -63,9 +63,11 @@ public actor Discovery {
     /// one plaintext, so they aren't fetched again.
     private var unusable: [ObjectName: Unusable] = [:]
     /// Overlapping segments, or one alone, that were compared with each other
-    /// and with what waits here, and the seq of the first operation of which
-    /// they hold two, if there is one.
+    /// and with what waits here, and the seq of the first operation that
+    /// differs, if one does. What waits changes only as they are received, and
+    /// in a rebuild, after which nothing here counts.
     private var compared: [Set<ObjectName>: UInt64?] = [:]
+    private var comparedGeneration: UInt64?
 
     private enum StatusState {
         case head(UInt64, isRetired: Bool)
@@ -97,6 +99,9 @@ public actor Discovery {
     ) async throws -> Report {
         var report = Report()
         limits = [:]
+        let generation = try await store.tagGeneration()
+        if generation != comparedGeneration { compared = [:] }
+        comparedGeneration = generation
         let devices = try await readDirectory(&report)
         for device in devices.sorted() where device != (try await store.deviceID()) {
             do {
@@ -292,12 +297,29 @@ public actor Discovery {
             let from = try await store.appliedSeq(of: device)
             let conflict = try Self.conflict(
                 in: opened, graph: remote.graph, above: from)
+            var limit = conflict?.seq ?? .max
+            var differing: RemoteSegment?
+            for (segment, content) in opened {
+                if let seq = try await store.firstDifference(
+                    from: content.source(), of: device, seqs: segment.seqs), seq < limit
+                {
+                    (limit, differing) = (seq, segment)
+                }
+            }
             for (segment, content) in opened {
                 _ = try await store.receive(
-                    segment: content.source(), of: device, seqs: segment.seqs,
-                    before: conflict?.seq ?? .max)
+                    segment: content.source(), of: device, seqs: segment.seqs, before: limit)
             }
-            compared[Set(opened.map(\.segment.name))] = .some(conflict?.seq)
+            compared[Set(opened.map(\.segment.name))] = .some(limit == .max ? nil : limit)
+            if let differing {
+                report.diverged[device] = limit
+                try await store.addNotice(
+                    .copyDiverged,
+                    "change \(limit) of device \(device.hex) waits here and differs from the one in "
+                        + "the remote, in \(differing.name.path), so none of its changes from there "
+                        + "on are applied; ge sync rebuild --from-remote takes the remote's")
+                return .done
+            }
             if let conflict {
                 report.diverged[device] = conflict.seq
                 try await store.addNotice(

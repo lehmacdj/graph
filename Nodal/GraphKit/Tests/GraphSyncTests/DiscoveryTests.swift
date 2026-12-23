@@ -165,7 +165,7 @@ import Testing
     /// One of two histories is deleted from the bucket, and it is the one that
     /// waits here.
     @Test(arguments: [false, true])
-    func bucketReplacesWaitingChanges(hasRestarted: Bool) async throws {
+    func stopsWhereWaitingChangesDiffer(hasRestarted: Bool) async throws {
         let first = try await remote.putSegment(1, from: 2, operations(1, 2...4))
         try await announce(1, 4)
         #expect(try await run().missing == [testDevice(1): 1...1])
@@ -179,12 +179,14 @@ import Testing
                 remote: remote, store: store,
                 options: .init(cache: FileManager.default.temporaryDirectory))
             : discovery
-        #expect(try await engine.run(ownStatus: nil) { _ in } == .init())
-        #expect(try await applied(1) == 4)
-        #expect(try await store.nodeExists(#require(NodeID("nnnnnnnnnnn2"))))
-        let notice = try #require(await notices(.copyDiverged).first)
-        #expect(notice.contains("2 waiting changes"))
-        #expect(notice.contains("from 3 to 4"))
+        for _ in 0..<2 {
+            #expect(try await engine.run(ownStatus: nil) { _ in }.diverged == [testDevice(1): 3])
+            #expect(try await applied(1) == 2)
+            #expect(try await store.holds(3...4, of: testDevice(1)))
+        }
+        #expect(try await !store.nodeExists(#require(NodeID("nnnnnnnnnnn2"))))
+        #expect(try await notices(.copyDiverged).count == 1)
+        #expect(try await notices(.copyDiverged)[0].contains("ge sync rebuild --from-remote"))
     }
 
     @Test func appliesWaitingChangesThatTheBucketLost() async throws {
