@@ -66,7 +66,7 @@ import Data.Bits (complement, setBit, (.&.))
 import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Graph.SystemNodes.Shared (labelsNID)
+import Graph.SystemNodes.Shared (hierarchyLabels, labelsNID)
 import Models.Edge
 import Models.Label
 import Models.NID
@@ -728,10 +728,12 @@ data Walk = Walk
 
 -- | The label of an edge that a step with a literal label creates, given the
 -- labels that it finds: the one that is not plain if there is one, and
--- otherwise the plain label. Several that are not plain are ambiguous. The
--- key of an index entry (the first argument) is always the plain label.
+-- otherwise the plain label. Of several plain labels with the text it is the
+-- hierarchy's own, or else the first by id. Several that are not plain are
+-- ambiguous. The key of an index entry (the first argument) is always the plain
+-- label.
 labelToCreate :: Bool -> P.TypedLabel -> Set KnownLabel -> PatchLabel
-labelToCreate isKey typed found = case (typed, partition isPlain (toList found)) of
+labelToCreate isKey typed found = case (typed, (sortOn (not . ofHierarchy) plain, others)) of
   (P.ByText _, (l : _, _)) | isKey -> Known (OfGraph l)
   (P.ByText t, ([], _)) | isKey -> Known (NewPlain t)
   (_, (_, [l])) -> Known (OfGraph l)
@@ -739,6 +741,11 @@ labelToCreate isKey typed found = case (typed, partition isPlain (toList found))
   (_, (l : _, _)) -> Known (OfGraph l)
   (P.ByText t, ([], [])) -> Known (NewPlain t)
   (P.ById _ n, _) -> error ("not one label has the id " <> show n)
+  where
+    (plain, others) = partition isPlain (toList found)
+    ofHierarchy l = case typed of
+      P.ByText t -> lookup t hierarchyLabels == Just l.nid
+      P.ById _ _ -> False
 
 -- | Whether the edge of a step is an entry of the label index, out of the
 -- system node of labels

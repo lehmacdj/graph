@@ -23,7 +23,13 @@ import Data.List qualified as List
 import Data.Text qualified as T
 import Executable.GraphEditor.GoldenSpec
 import Graph.SystemNodes (importUrlsNID, memberLabelNID)
-import Graph.SystemNodes.Shared (labelsNID, nameLabelNID, plainLabelsNID, systemNodeNamed)
+import Graph.SystemNodes.Shared
+  ( hierarchyLabels,
+    labelsNID,
+    nameLabelNID,
+    plainLabelsNID,
+    systemNodeNamed,
+  )
 import Models.Edge
 import Models.Label
 import Models.NID
@@ -824,6 +830,19 @@ spec_labelsInCommands = do
       run "rn a b"
       map (.sink) <$> edges `shouldReturn` [smallNID 1]
       listed dir "ls *" `shouldReturn` ["b"]
+  it "labels an edge with the hierarchy's own plain label, whatever its twins" $
+    withAuthors \dir _ -> do
+      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        Store.insertEdge tx (Edge plainLabelsNID (smallNID 60) (smallNID 60))
+        Store.setBytes tx (smallNID 60) "tags"
+      let own = lookup "tags" hierarchyLabels
+      (code, _, err) <- ge dir "mk new/tags"
+      (code, err) `shouldBe` (0, "")
+      edges <- withLogGraph (pure ()) dir \g ->
+        withTransaction g Reading id (Store.allEdges . connection)
+      -- the edge of the hierarchy itself is the other one
+      length [() | e <- toList edges, Just e.transition == own, e.source /= plainLabelsNID]
+        `shouldBe` 2
   it "writes membership as ." $ withAuthors \dir _ -> do
     _ <- ge dir "mk folder/."
     listed dir "ls folder/*" `shouldReturn` ["folder/."]
