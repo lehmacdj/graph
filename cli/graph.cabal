@@ -33,6 +33,7 @@ library
       DAL.FileSystemOperations.Data
       DAL.FileSystemOperations.Metadata
       DAL.FileSystemOperations.MetadataWriteDiff
+      DAL.FileSystemOperations.WritingSpec
       DAL.Interpreters
       DAL.Interpreters.GraphDataEditing
       DAL.Interpreters.GraphEditing

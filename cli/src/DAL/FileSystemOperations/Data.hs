@@ -42,11 +42,13 @@ writeNodeData_ ::
 writeNodeData_ nid extension rawData = do
   path <- getNodeDataFile nid extension
   writes <- getGraphWrites
-  -- a change of its own, on record once it is made: see 'writeNodeMetadata_'
-  embedCatchingErrors $
+  -- a change of its own, on record once it is made, whose data is computed
+  -- before the file is opened: see 'writeNodeMetadata_'
+  embedCatchingErrors do
+    evaluated <- evaluate rawData
     coordinateWriting path False defaultWritingOptions $
       \path' ->
-        changingGraphFile writes (writeFile path' rawData)
+        changingGraphFile writes (writeFile path' evaluated)
 
 deleteNodeData_ ::
   (Members [RawGraph, IOE, Error UserError] effs) =>

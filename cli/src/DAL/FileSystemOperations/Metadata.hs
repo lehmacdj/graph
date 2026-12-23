@@ -74,18 +74,19 @@ readNodeMetadata_ shouldCoordinate nid path = withEarlyReturn do
 -- as a change of its own ('changingGraphFile'): it is on record once it is
 -- made, and the program does not end in the middle of it. That is done
 -- where the file is changed, inside of what coordinates the access, so
--- that waiting for the access is no part of it.
+-- that waiting for the access is no part of it. Opening a file to write it
+-- empties it, so all of what is written is computed before that: if that
+-- fails, the file stays as it is.
 writeNodeMetadata_ ::
-  (Members [RawGraph, IOE, Error UserError] effs) =>
+  (Ord t, ToJSON (NodeDTO t), Members [RawGraph, IOE, Error UserError] effs) =>
   Bool ->
   FilePath ->
-  Node Text () ->
+  Node t () ->
   Eff effs ()
 writeNodeMetadata_ shouldCoordinate path node = do
-  let dto = nodeToDTO node
-  let serialized = toStrict $ encodeJSON dto
   writes <- getGraphWrites
-  embedCatchingErrors $
+  embedCatchingErrors do
+    serialized <- evaluate . toStrict . encodeJSON $ nodeToDTO node
     (if shouldCoordinate then coordinateWriting path False defaultWritingOptions else ($ path)) $
       \path' ->
         changingGraphFile writes (writeFile path' serialized)
