@@ -153,7 +153,7 @@ inMaintenance :: Text -> UserError
 inMaintenance = \case
   "rebuilding" ->
     OtherError $
-      "the graph is being rebuilt from the remote; try again shortly"
+      "the graph is being rebuilt; try again shortly"
         <> " (graph-in-maintenance: rebuilding)"
   what ->
     OtherError $

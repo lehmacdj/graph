@@ -456,7 +456,7 @@ spec_sqliteGraph = do
       (code, _, err) <- ge dir ["-e", "mk a"]
       code `shouldBe` 1
       decodeUtf8 err
-        `shouldSatisfy` ( ( "the graph is being rebuilt from the remote; try again shortly"
+        `shouldSatisfy` ( ( "the graph is being rebuilt; try again shortly"
                               <> " (graph-in-maintenance: rebuilding)" ::
                               Text
                           )

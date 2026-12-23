@@ -570,7 +570,10 @@ geWith options = do
                 eputStr "this change takes more than 64 MB to sync (large-change)"
             }
       sayWaiting =
-        eputStr "another program is writing a large change to the graph; waiting for it"
+        eputStr
+          ( "waiting for a large change to the graph to finish being written; "
+              <> "this can take minutes"
+          )
   exitWith =<< bracket openStore closeStore (geWithStore options)
 
 -- | @ge@ with its options, on the graph that the store has open: the exit

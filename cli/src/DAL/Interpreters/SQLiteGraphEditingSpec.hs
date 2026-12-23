@@ -1,7 +1,7 @@
 module DAL.Interpreters.SQLiteGraphEditingSpec where
 
 import DAL.Interpreters.SQLiteGraphEditing
-import DAL.Log.Blobs (readBlob)
+import DAL.Log.Blobs (blobPath, hashHex, readBlob)
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes)
 import DAL.Log.Operation (contentHash)
@@ -9,11 +9,16 @@ import DAL.RawGraph
 import DAL.SQLite.Database (SQLData (..), query)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Map.Strict qualified as Map
+import Effect.IOWrapper.GetTime
 import Effectful.State.Dynamic
+import Error.Missing
 import Error.UserError
 import Graph.Dualizeable (IsDual (..), dualizingGraphMetadataEditing)
+import Graph.FreshNID
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
+import Graph.Import.ByteString (imported)
+import Graph.Import.FileSystem (ImportTree (..), addDirectories)
 import Graph.Labels
 import Graph.SystemNodes (memberLabelNID, tagsNID)
 import Graph.SystemNodes.Shared (labelsNID, plainLabelsNID)
@@ -25,6 +30,7 @@ import Models.NID
 import Models.Node
 import Models.Path (TypedLabel' (..))
 import MyPrelude
+import System.Mem (getAllocationCounter)
 import System.Random (StdGen, mkStdGen)
 import Utils.Testing
 
@@ -104,6 +110,15 @@ graphState = do
 -- | The edges that aren't the one to the origin in the hierarchy
 withoutSystem :: Set (Connect LabelRef) -> Set (Connect LabelRef)
 withoutSystem = setFromList . filter ((`elem` [la, lb]) . (.transition)) . toList
+
+-- | Bytes this thread allocates while running an action. Unlike time, this
+-- does not depend on the load of the machine.
+allocatedBy :: IO a -> IO Int64
+allocatedBy action = do
+  before <- getAllocationCounter
+  _ <- action
+  after <- getAllocationCounter
+  pure (before - after)
 
 -- * Against the graph in memory
 
@@ -350,6 +365,34 @@ spec_transactions = do
       swapRawData n1 n2
     runOnSQLite g (traverse getRawData [n1, n2, n3])
       `shouldReturn` [Just "two", Just big, Just big]
+  it "says that a node's data is damaged when its blob doesn't hold it" $ withGraph \g -> do
+    let big = Char8.replicate 2000 'b'
+        digest = contentHash big
+    runOnSQLite g (writeRawData n1 big)
+    writeFile (blobPath g.directory digest) ("wrong" :: ByteString)
+    refusedWith g (getRawData n1) ("blob-damaged " <> hashHex digest)
+    -- setting it again, by another run of the program, repairs the file
+    withLogGraph (pure ()) g.directory \again -> runOnSQLite again (writeRawData n1 big)
+    runOnSQLite g (getRawData n1) `shouldReturn` Just big
+  it "imports a folder in work that grows linearly" do
+    -- the first import, and one that finds everything there
+    let folder size =
+          ImportedDirectory "f" Nothing $
+            [ImportedFile (tshow i) Nothing (imported (encodeUtf8 (tshow i))) | i <- [1 .. size]]
+        importing size =
+          evalStateLocal (mkStdGen 0)
+            . runErrorNoCallStack @Missing
+            . runFreshNIDRandom
+            . interpretTimeAsMonotonicIncreasingUnixTime
+            $ addDirectories (folder size) nilNID
+        work size = withGraph \g -> do
+          first' <- allocatedBy (runOnSQLite g (importing size))
+          again <- allocatedBy (runOnSQLite g (importing size))
+          pure [first', again]
+    small <- work (100 :: Int)
+    large <- work 200
+    zipWith (\s l -> fromIntegral l / fromIntegral s) small large
+      `shouldSatisfy` all (< (3 :: Double))
   it "makes no change in a transaction that only reads" $ withGraph \g -> do
     result <- runWithAccess g Reading (touchNode @LabelRef n1)
     either show (const "nothing") result
