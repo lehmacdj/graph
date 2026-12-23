@@ -20,7 +20,7 @@ Every program on a device opens the same copy of a graph. On a Mac these are `ge
 The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It syncs the graph and fetches blobs. All the other processes are clients, which read and write the database directly. Two engines would share one device id and race to update `uploaded_seq`, so the lock allows only one.
 
 - Only the service waits to become the engine when another one exits. Any other process that can't take the lock doesn't wait for it, apart from a recovery, which waits a limited time for its local step (see Rebuilding and recovery: Running a recovery).
-- **Is an engine running?** A client tests the lock with `LOCK_SH | LOCK_NB`. The test uses a shared lock so that two clients testing at once don't take each other for an engine. If it gets the lock, no engine is running, and it releases the lock at once. On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many own operations above `uploaded_seq` are pending. This needs no heartbeat, since the kernel keeps the state of the lock.
+- **Is an engine running?** A client tests the lock with `LOCK_SH | LOCK_NB`. The test uses a shared lock so that two clients testing at once don't take each other for an engine. If it gets the lock, no engine is running, and it releases the lock at once. On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many own operations are pending, changes that wait under earlier ids included. This needs no heartbeat, since the kernel keeps the state of the lock.
 - A client that waits for a blob may also wait for a shared lock, to learn when the engine stops. As soon as it has the lock, it releases it. An engine that doesn't wait for the lock retries briefly, because a client may hold it for that instant.
 - **Hand-over time.** A client may get the shared lock before a service that is waiting to take over, even when one is there. After the engine stops, a client therefore waits 1 second for another engine before it decides that none is running.
 
@@ -35,7 +35,7 @@ The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It s
 
 The engine doesn't answer requests. It makes the database and the remote match the state it wants. When it starts, receives a notification or wakes at one of its own times, it looks for anything that differs and fixes it:
 
-- Every own operation is announced: `uploaded_seq` reaches `next_seq − 1`.
+- Every own operation is announced: `uploaded_seq` reaches `next_seq − 1`, and `waiting_ids` is empty.
 - Every wanted blob is in `blobs/`.
 - The remote has every own operation that this device holds (see Copies and device identity: When the remote lacks own operations).
 - `op` matches `meta.full_log`, by backfilling or deleting rows.

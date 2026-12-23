@@ -121,7 +121,7 @@ For each graph, it shows:
 
 - its graph id, whether its engine runs, and its last error;
 - `paused since <date>` for a paused graph, and the retirement and `ge sync rejoin` for a retired one, or the export steps if its own merge is unfinished (see Rebuilding and recovery: Resuming uploads of history);
-- own operations not yet uploaded, deferred operations by reason, invalid operations, and whether a long write is running;
+- own operations not yet uploaded, changes that wait under earlier ids, deferred operations by reason, invalid operations, and whether a long write is running;
 - the number of changes of each device that wait for an update, and once after the upgrade, which devices' changes have then been applied;
 - missing operations at a gap (see Discovery and upload);
 - the clock offset;

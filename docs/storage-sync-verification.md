@@ -19,7 +19,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 
 ### Decisions that shape the protocol
 
-1. **Give an edit one lasting identity.** Even on [one Mac](#can-an-export-restore-a-deleted-edge), exporting an add, moving the database, removing the renumbered add and restoring the export can bring the edge back. Every reader can agree on that wrong result. Decide what makes an edit safe to renumber **before** implementing copy, rejoin, merge or export. I would make edits durable before handing them on, preserve inherited tags and use a fresh id only for new edits. Where provenance or the right to finish a prefix is uncertain, retain those rows for explicit recovery. A hold can also block later edits that refer to them. That cost matters given [decision 5.5](storage-sync-decisions.md#devices-and-discovery-batch-5) on taking a fresh identity for newer-format segments. [Silence](#progress-when-the-original-stays-offline), a marker and a recorded upload number cannot prove exclusivity. [Runs of whole engines](#power-failures) support both rules that this needs, to [flush every edit](storage-sync-next/open-questions.md#flush-every-edit) and [keep the ids of pending changes](storage-sync-next/open-questions.md#pending-changes-keep-their-id).
+1. **Give an edit one lasting identity.** Even on [one Mac](#can-an-export-restore-a-deleted-edge), exporting an add, moving the database, removing the renumbered add and restoring the export can bring the edge back. Every reader can agree on that wrong result. Decide what makes an edit safe to renumber **before** implementing copy, rejoin, merge or export. I would make edits durable before handing them on, preserve inherited tags and use a fresh id only for new edits. Where provenance or the right to finish a prefix is uncertain, retain those rows for explicit recovery. A hold can also block later edits that refer to them. That cost matters given [decision 5.5](storage-sync-decisions.md#devices-and-discovery-batch-5) on taking a fresh identity for newer-format segments. [Silence](#progress-when-the-original-stays-offline), a marker and a recorded upload number cannot prove exclusivity. [Runs of whole engines](#power-failures) support both rules that this needs, to [flush every edit](storage-sync-next/local-database.md#durability) and [keep the ids of pending changes](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id).
 2. **Decide what establishes the contents of an announced prefix.** A head gives a limit. [Two Swift readers](#a-conflict-split-across-pages) reached 16 with different nodes at 3 given conflicting uploads and a merge inserted between pages. The test supplies the objects. The prototype has no status gate. Collect and compare the candidates before applying one. Stop if they disagree. That handles visible disagreement only.
 
    Version 1 doesn't have to notice a conflict when only the wrong operation is visible. The owner [chose to state that assumption](storage-sync-decisions.md#devices-and-discovery-batch-5) and not to make every status [commit to the prefix](#committing-to-an-announced-prefix). Automatic repair of a gap can't rely on readers catching a wrong source. [Matching the snapshot](#a-missing-operation-behind-a-surviving-snapshot) cannot settle a lost range.
@@ -189,7 +189,7 @@ This is a theorem about membership in a complete finite history. It assumes a de
 
 `originalAddAfterRenumbering` exercises the later case with real store writes. A second store receives the original add and may remove it too. After renumbering, a fresh reader and the copy agree the node is gone. Delivering just the original add brings it back on the copy. If the second store removed it, the node stays gone on the fresh reader. Without that second removal both bring it back. The test drives delivery directly. It makes no assumption that the engine would schedule that history.
 
-[The immediate case](storage-sync-next/open-questions.md#fixed-removal-before-renumbering) affects devices even with a complete log. [Late delivery](storage-sync-next/open-questions.md#marker-renumbers-announced) creates an additional problem for devices that discarded the fixed operations.
+[The immediate case](storage-sync-next/open-questions.md#fixed-removal-before-renumbering) affects devices even with a complete log. [Late delivery](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id) creates an additional problem for devices that discarded the fixed operations.
 
 ## Which operations should keep their old tags?
 
@@ -211,7 +211,7 @@ This is a theorem about membership in a complete finite history. It assumes a de
 
 1. On a Mac, A adds an edge at A:1. Its endpoints and label exist in earlier shared history. The operation is durable. A [local export](storage-sync-next/rebuilding-and-recovery.md#log-exports) saves it.
 2. [Sync starts](storage-sync-next/local-database.md#the-log). The directory create succeeds. The gate clears. A writes its first status at 0. Before announcing 1, move the database to another volume. No other copy keeps writing.
-3. Under the [proposed marker rule](storage-sync-next/open-questions.md#copy-before-first-announcement), the database takes id R and renumbers the add as R:1. R removes the edge at R:2 and announces both operations. The removal names only R:1. Discovery sees A's live status at 0.
+3. Under a [marker rule that renumbers](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), the database takes id R and renumbers the add as R:1. R removes the edge at R:2 and announces both operations. The removal names only R:1. Discovery sees A's live status at 0.
 4. On that same Mac the user asks to [restore with the export](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote), for example to make sure the backup made it to the bucket. Same graph, known id, no conflicting operations. Raising A to 1 exposes the old add. A reader that has applied everything sees the edge again (`origin-local`). This needs no lost object, second writer, partial log or unknown id.
 
 **Which backups?** Updating that directory from R adds R's files without removing A's (`origin-update`, `origin-retained`). If A uploaded the segment before the move but never announced it, the comparison even finds matching bytes (`origin-staged`). A fresh directory written only in synced mode avoids this particular failure when the own-id cap is observed (`origin-fresh`, `origin-uncapped`).
@@ -230,7 +230,7 @@ Keeping the inherited tag and finishing that prefix before removing the edge pas
 
 ## Copy marker and late announcements
 
-**Counterexample at `f86e1935`.** [CopyMarker.tla](../verification/tla/CopyMarker.tla) checks whether a single durable add can reappear after a reader removes it, with no second user edit adding it. TLC reproduced the [marker problem](storage-sync-next/open-questions.md#marker-renumbers-announced), including a backup taken after the original announced the add but before recording success.
+**Counterexample at `f86e1935`.** [CopyMarker.tla](../verification/tla/CopyMarker.tla) checks whether a single durable add can reappear after a reader removes it, with no second user edit adding it. TLC reproduced the [marker problem](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), including a backup taken after the original announced the add but before recording success.
 
 The more revealing trace starts with the original offline. The copy checks the bucket before renumbering. To test whether a second check would help, the `check` configuration explores only publications where the original segment is still absent at that instant.
 
@@ -533,7 +533,7 @@ If the phone's announcement **commits but the response is lost**, the Mac can re
 
 **Proved in Lean.** [Status.lean](../verification/lean/Status.lean) considers the head and retirement bit of a readable status. A read is sufficient for **every** modeled proposal to preserve the current facts exactly when it covers at least the current head and already reflects any current retirement. A retirement preserves a stale low head, and a live announcement can lose a retirement. The proposals are an announcement, a retirement, and a restore that raises a head, sets a lost retirement again, or both. For arbitrarily many successful conditional writes made from matching reads, the head never falls and a retirement stays set, assuming equal ETags for this object imply equal values of both fields. This includes a successful PUT whose response never arrives.
 
-**Scope.** TLC has two writers, one object, distinct ETags per write, one possible ambiguous outcome per writer before or after commit, and otherwise successful operations or a failed condition. Every non-stuttering run has finitely many steps, so weak fairness of the next step suffices. A previously written matching head already confirms the phone's exact segment in this example. The checks don't cover other status fields, local pruning, conflicting copies, the [rejoin boundary](storage-sync-next/open-questions.md#retired-head-mismatch), key loss, missing objects or rollback. The errors model outcomes without assuming how any provider chooses an HTTP code.
+**Scope.** TLC has two writers, one object, distinct ETags per write, one possible ambiguous outcome per writer before or after commit, and otherwise successful operations or a failed condition. Every non-stuttering run has finitely many steps, so weak fairness of the next step suffices. A previously written matching head already confirms the phone's exact segment in this example. The checks don't cover other status fields, local pruning, conflicting copies, the [rejoin boundary](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), key loss, missing objects or rollback. The errors model outcomes without assuming how any provider chooses an HTTP code.
 
 ## Recreating a missing status
 
@@ -657,7 +657,7 @@ Trying to claim a live status at 0 before the local step avoided stopping after 
 
 **What finishing first would change.** The status stays retired, and rejoining still waits for the user. It needs an exception to the rules that a [retired device](storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device) uploads nothing above its retired head, doesn't write its status and stops syncing, and to the permanent rule that a union writes statuses [for other devices](storage-sync-next/devices-and-the-directory.md#who-writes-a-status). A can't tell a union's retirement from one that a person asked for, so it would also finish a merge after a deliberate retirement. The owner [chose to stop](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history), and to [finish the merge from an export](#finishing-the-merge-from-an-export) in a new directory.
 
-**Limits.** Every overlap agrees and every upload can succeed. The third copy holds nothing beyond the local step. No status goes back. If the retired head fell after A recorded it, A:2 would be missing under both ids for new readers, as in [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
+**Limits.** Every overlap agrees and every upload can succeed. The third copy holds nothing beyond the local step. No status goes back. If the retired head fell after A recorded it, A:2 would be missing under both ids for new readers, as in [a rejoin that renumbers](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id).
 
 **When something blocks the union.** [BlockedMerge.tla](../verification/tla/BlockedMerge.tla) adds one obstacle to that story and asks whether A can ever rejoin. The text now refuses to rejoin while the merge is unfinished, so these runs compare designs that it doesn't use.
 
@@ -689,6 +689,8 @@ The last row needs a way to [bring the blobs across](storage-sync-next/open-ques
 
 [test_protocol.py](../verification/test_protocol.py) runs the rules together, where the other checks isolate one each. Two to four devices edit, upload, discover, rebuild, take new ids, rejoin and restore against one bucket, while others compact it and build snapshots. Any engine can stop at any request or local transaction and start again. A write can fail, lose its reply, or land long after its engine gave up on it. At the end every device restarts, every device with the full log runs a restore if the bucket lost anything, and one more device joins. All of them must then show exactly the facts that were added and not removed.
 
+In the tables of runs from here on, "as the text says" means the specification at `177dd93c`: a device renumbers its pending changes when it takes a new id, and flushes edits only before an upload. The specification has since adopted both other rules, so the three rules' ids and flushing are what it says now.
+
 With no loss, copy or retirement, 24,000 runs as the text says passed. No device took itself for a copy. The other rows also cover 24,000 runs each.
 
 | Faults | Rule for a new id | Runs that failed |
@@ -701,7 +703,7 @@ With no loss, copy or retirement, 24,000 runs as the text says passed. No device
 | Copied or restored databases, all caught by the copy marker | As the text says | 3,325, the same way |
 | The same | [Pending changes keep their id](#pending-changes-that-keep-their-id) | 0 |
 
-**Where an edit gets two ids.** One way starts with a status write whose reply is lost. The device recorded nothing, its head is up, and someone retires it. On rejoining it gives the announced edit a second id. It then removes the edit, but the removal names only the new tag. Everyone who had read the old id still shows the edit. A stop between the write and recording it has the same effect. This is the first case of [retired-head-mismatch](storage-sync-next/open-questions.md#retired-head-mismatch).
+**Where an edit gets two ids.** One way starts with a status write whose reply is lost. The device recorded nothing, its head is up, and someone retires it. On rejoining it gives the announced edit a second id. It then removes the edit, but the removal names only the new tag. Everyone who had read the old id still shows the edit. A stop between the write and recording it has the same effect. This is the first case of [a rejoin that renumbers](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id).
 
 **Splitting before the head is fixed.** A device that lost changes it no longer holds [goes on under a new id](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations). Its last status write can still be on its way. If that lands after the split, it announces the changes under the old id as well. [Retiring first](storage-sync-next/open-questions.md#lost-operations-retire-first) makes the late write fail.
 
@@ -751,7 +753,7 @@ The runs don't show how long this takes in hours, and nobody writes edits while 
 
 ### Blobs with whole engines
 
-[test_blobs.py](../verification/test_blobs.py) adds [blobs](storage-sync-next/blobs.md) to the engines. About half of the edits name a blob, some by copying a hash. At the end, every version that a device shows must have its blob in the bucket. Only the first device restores. Unless a row says otherwise, pending changes [keep their id](storage-sync-next/open-questions.md#pending-changes-keep-their-id), and nothing evicts blobs, as in version 1. Each row covers 24,000 runs.
+[test_blobs.py](../verification/test_blobs.py) adds [blobs](storage-sync-next/blobs.md) to the engines. About half of the edits name a blob, some by copying a hash. At the end, every version that a device shows must have its blob in the bucket. Only the first device restores. Unless a row says otherwise, pending changes [keep their id](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), and nothing evicts blobs, as in version 1. Each row covers 24,000 runs.
 
 | Situation | Rule | Runs in which the bucket lacks a blob |
 |---|---|---|
@@ -774,7 +776,7 @@ The runs don't show how long this takes in hours, and nobody writes edits while 
 
 ### Operations that a program can't use
 
-These runs of [test_protocol.py](../verification/test_protocol.py) have copies, retirement and rebuilds, and pending changes [keep their id](storage-sync-next/open-questions.md#pending-changes-keep-their-id). Each row covers 24,000 runs.
+These runs of [test_protocol.py](../verification/test_protocol.py) have copies, retirement and rebuilds, and pending changes [keep their id](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id). Each row covers 24,000 runs.
 
 **An own operation that is invalid.** A program with a bug wrote it, about once per run. Its effect shows only on that device. The [question](storage-sync-next/open-questions.md#invalid-own-operation-repair) is what the engine does when it finds it before uploading.
 
@@ -810,9 +812,9 @@ With an up-to-date first device, it doesn't matter whether devices [forget the s
 
 ### Pending changes that keep their id
 
-The text renumbers a device's pending changes when the device takes a new id. The runs also tried [another rule](storage-sync-next/open-questions.md#pending-changes-keep-their-id). The device leaves them under the old id, publishes them there as history and raises that id's head, as a restore does. Only what it writes afterwards gets the new id. This is what a [copy of a local graph](storage-sync-next/copies-and-device-identity.md#copies-of-a-local-graph) does already.
+When a device takes a new id, its pending changes could be renumbered, or [keep their id](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), which the text now says. The device leaves them under the old id, publishes them there as history and raises that id's head, as a restore does. Only what it writes afterwards gets the new id. This is what a [copy of a local graph](storage-sync-next/copies-and-device-identity.md#copies-of-a-local-graph) does already.
 
-| Faults | Renumbering, as the text says | Keeping the ids |
+| Faults | Renumbering | Keeping the ids |
 |---|---|---|
 | Copies | 3,325 of 24,000 | 0 |
 | Retirement, loss and rebuilds | fails as above | 0 with the restore rule above |
@@ -834,8 +836,8 @@ The last row is the weak point. An original can lose its last edit in a power fa
 
 These runs have every fault at once: retirement, loss, rebuilds, copied databases, log exports, power failures, old copies of the bucket put back, removals that name tags read earlier, and changes that wait. Three rules together leave no failure if changes behind a lost own change wait, which has costs of its own.
 
-1. **Ids.** Nothing renumbers a change unless the bucket holds a different one under the same seq. Pending changes [keep their id](storage-sync-next/open-questions.md#pending-changes-keep-their-id). If the device lacks own changes that the bucket lost, the later ones [wait or are renumbered](storage-sync-next/open-questions.md#renumber-after-lost-changes).
-2. **Flushing.** [Every edit reaches stable storage](storage-sync-next/open-questions.md#flush-every-edit) before its command returns.
+1. **Ids.** Nothing renumbers a change unless the bucket holds a different one under the same seq. Pending changes [keep their id](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id). If the device lacks own changes that the bucket lost, the later ones [wait or are renumbered](storage-sync-next/open-questions.md#renumber-after-lost-changes).
+2. **Flushing.** [Every edit reaches stable storage](storage-sync-next/local-database.md#durability) before its command returns.
 3. **Restores.** A restore [counts whatever the bucket holds](storage-sync-next/open-questions.md#restored-head-from-bucket) without a gap, announced or not, for every id that has segments there. It publishes an id that it doesn't know as live.
 
 In the last column, some devices never come back at the end. The others must then agree, and show everything that was ever announced.
@@ -863,7 +865,7 @@ Changes that remove themselves have costs too. If the old tag is already dead on
 
 **Why it works, for any number of devices.** [OneName.lean](../verification/lean/OneName.lean) proves rules 1 and 2 enough for one claim. Databases, buckets, exports and old copies may hand each other any part of what they hold, in any order, with or without heads, and lose any part of it. As long as only one place at a time writes under an id, and no written seq is taken back, one seq names one change everywhere (`one_name`). Devices that applied the same prefixes then show the same (`same_view`). If a power failure can take back an edit that was already copied, two changes can share a seq (`undone_edit_conflicts`). The proof assumes that a copied database always notices, and says nothing about whether changes arrive.
 
-**Why a restore can count everything.** The text forbids it, since a change in the bucket may have been renumbered by a retired device that rejoined. Rule 1 ends that. What remains above a head is then an edit that somebody made, from an upload that stopped halfway. With renumbering, counting everything fails 217 of 24,000 runs even without copies.
+**Why a restore can count everything.** If pending changes are renumbered, a change in the bucket may have been renumbered by a retired device that rejoined. Rule 1 ends that. What remains above a head is then an edit that somebody made, from an upload that stopped halfway. With renumbering, counting everything fails 217 of 24,000 runs even without copies.
 
 **What becomes simpler.** Restores need no complete log. Exports may hold pending changes, so they need no cap at `uploaded_seq`. If changes behind a lost one wait, a new id needs no rule for where to split either.
 
@@ -953,8 +955,8 @@ The database [doesn't flush every commit](storage-sync-next/local-database.md#du
 | Every fault but copies, with the two rules for low statuses | The same | 0 of 24,000 |
 | No other fault | Never | 10,283 of 24,000 |
 | Copies, and [pending changes keep their id](#pending-changes-that-keep-their-id) | Before an upload | 32 of 24,000 |
-| The same | [Also after every edit](storage-sync-next/open-questions.md#flush-every-edit) | 0 of 24,000 |
-| Copies, and renumbering as the text says | Before an upload | 3,426 of 24,000 |
+| The same | [Also after every edit](storage-sync-next/local-database.md#durability) | 0 of 24,000 |
+| Copies, and renumbering | Before an upload | 3,426 of 24,000 |
 | The same | Also after every edit | 3,509 of 24,000 |
 
 So the flush before an upload is needed, and it is enough for a database that nobody copies. In the runs with losses, the bucket loses only what the first device holds in stable storage. Otherwise the bucket and the device could lose the same change, and no rule helps.
@@ -976,7 +978,7 @@ A user can look at an edge, and remove it only after the database has taken a ne
 | The databases move to another disk or phone, once or more | As the text says | 1,226 of 24,000, with an edit that a removal misses |
 | Moves, copies, retirement and rebuilds | [Pending changes keep their id](#pending-changes-that-keep-their-id) | 0 of 24,000 |
 
-Of 312 failures looked at more closely, 74 had a device that took a new id during its merge. That is [renumbering-announced-operations](storage-sync-next/open-questions.md#renumbering-announced-operations) or one of the ordinary cases of [renumbering after a copy](storage-sync-next/open-questions.md#marker-renumbers-announced). The runs don't tell them apart.
+Of 312 failures looked at more closely, 74 had a device that took a new id during its merge. That is [renumbering what the old remote announced](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id) or one of the ordinary cases of [renumbering after a copy](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id). The runs don't tell them apart.
 
 The merge has to [forget the changes that were waiting](storage-sync-next/rebuilding-and-recovery.md#merging-graphs), as the text says. If it kept them, 288 of 24,000 runs would apply changes that the target never got. If it forgets them, none fail.
 

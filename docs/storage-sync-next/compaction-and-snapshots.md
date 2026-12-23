@@ -89,7 +89,7 @@ A later program can add trimming without a new format version. It must wait unti
 - which content no device needs again. At least, a valid operation in object storage must replace that version, and every device that isn't retired must publish a version vector that covers the replacing operation;
 - the content of a version that is still current, which must not go before its blob is in the bucket (see Blobs).
 
-A version-1 program that joins later, or restores an old log, can still meet both encodings of an operation. It reports a difference, leaves those blocks unmerged and refuses the restore until it is upgraded. No operation is lost. After a downgrade, a program can take its own trimmed operation above `uploaded_seq` for a copy's and renumber it, which can bring back a removed fact. [OPEN: marker-renumbers-announced]
+A version-1 program that joins later, or restores an old log, can still meet both encodings of an operation. It reports a difference, leaves those blocks unmerged and refuses the restore until it is upgraded. No operation is lost. After a downgrade, a program can take its own trimmed operation above `uploaded_seq` for a copy's and renumber it, which can bring back a removed fact. [OPEN: own-operations-after-downgrade]
 
 Purging history on purpose is left for later. Version 1 has no redacted form, and fixes nothing about one except that action kind 0 is reserved (see Unknown and invalid operations). A purge must leave every device with the same state and the same node times. It can run only once every device that is not retired reports, in its status, a program that supports it.
 

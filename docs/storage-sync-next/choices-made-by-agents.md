@@ -171,7 +171,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## former-device-ids
 
-- **Chosen:** A database keeps no list of the device ids it used to hold. The device list shows an old id like any other silent device, and the user retires it by hand. (The drafts recommend the first alternative.)
+- **Chosen:** A database keeps no list of the device ids it used to hold, apart from those with changes that still wait to be announced. The device list shows an old id like any other silent device, and the user retires it by hand. (The drafts recommend the first alternative.)
 - **Instead of:**
   - Keep a local list of former ids, mark them "formerly this device" in the device list, and offer to retire the old id when a new identity is taken. It helps when there is no other copy. But when there is one, the mark and the offer point at the original device's live id, on the copy. Only the user knows which case it is.
   - Retire the old id automatically. That would retire the original device whenever a copy takes a new identity, and the original would have to rejoin under yet another id.
@@ -373,7 +373,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## flush-before-relying
 
-- **Chosen:** A program flushes a commit to stable storage before it does anything outside the database that relies on it, and flushes a configuration file before it commits anything that relies on that file. This does not cover whether every edit is flushed, which is the open question `flush-every-edit`.
+- **Chosen:** A program flushes a commit to stable storage before it does anything outside the database that relies on it, and flushes a configuration file before it commits anything that relies on that file. Edits themselves are always flushed, as the owner decided.
 - **Instead of:** Flushing only before uploads. A power failure right after a merge's local step could then bring back the source's database, while the configuration already names the target's remote. `merge_remote`, which would repair that, would be gone too.
 - **Why:** One rule covers every such step. They are rare, so a few milliseconds each don't matter. The gap was found by reading the text, and no model covers it.
 - **To change it later:** Change when the programs flush. Nothing stored changes.
@@ -442,3 +442,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** It fits the rule that a copy takes its new identity before it downloads anything.
 - **To change it later:** Change the order. Nothing is stored.
 - **Details:** [Checking the own remote during a rebuild](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild)
+
+## waiting-ids-key
+
+- **Chosen:** `sync_state.waiting_ids` lists the earlier ids of this device whose changes wait to be announced, each with the last seq of those changes.
+- **Instead of:** (a) A table of its own, for a list that is empty on almost every device and rarely has more than one entry. (b) A mark on each `op` row, which every write and query of the log would carry. (c) Deriving it from `op`: on a device without the full log, rows of other ids can also be shared history.
+- **Why:** One key, written in the transaction that takes the new identity, and deleted when the changes are announced.
+- **To change it later:** Only a local key changes. No object in the bucket shows it.
+- **Details:** [Changes that wait under an earlier id](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id)

@@ -14,7 +14,7 @@ A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory
 
 ## Connections and transactions
 
-- The database is in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`.
+- The database is in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`, except for transactions that write own operations (see Durability).
 - Every connection sets `PRAGMA checkpoint_fullfsync = 1`, so that a checkpoint that any process runs moves committed operations into `graph.sqlite3` with `F_FULLFSYNC`. Otherwise a client's automatic checkpoint could move operations out of the WAL with a plain `fsync` before the engine's barrier below, which then flushes only the WAL.
 - Every connection sets a busy timeout of 5 seconds and `PRAGMA journal_size_limit = 67108864` (64 MiB). The size limit truncates the WAL after the checkpoint that follows a long transaction, since SQLite otherwise reuses the file without shrinking it. [AGENT CHOICE: long-write-lock]
 - Every write transaction starts with `BEGIN IMMEDIATE`. A transaction that only reads starts with a deferred `BEGIN`. Concurrent writers therefore wait, and none fails while upgrading a read lock.
@@ -34,14 +34,14 @@ A transaction holds the write lock for at most about a second, except for the lo
 
 ## Durability
 
-With `synchronous = NORMAL`, a committed transaction can roll back after a power loss or a kernel panic. That is harmless for an operation that no other holder has. It is fatal for an operation that was uploaded: the device would reuse its seq for a different operation, and devices that had the first one would skip the second. Whether every edit is flushed at once instead is open. [OPEN: flush-every-edit]
+**Every edit is flushed before its command returns.** Each transaction that writes own operations commits with `synchronous = FULL` and `fullfsync = 1`, in local and in synced graphs. On Apple platforms, plain `fsync` doesn't reach stable storage. So a power loss or a kernel panic doesn't undo an edit that the user saw succeed, as long as the disk keeps what it reported as written. This matters most for an edit that another database, an export or the bucket already holds: the device would reuse its seq for a different operation. The device's other commits use `synchronous = NORMAL` and can roll back, which costs only work.
 
-- The engine records each cut (`cut_seq`) in a transaction committed with `synchronous = FULL` and `fullfsync = 1`. On Apple platforms, plain `fsync` doesn't reach stable storage. This commit makes itself and every earlier commit durable before any operation of the cut is uploaded.
+- The engine records each cut (`cut_seq`) in a transaction committed in the same way. This commit makes itself and every earlier commit durable before any operation of the cut is uploaded.
 - The same barrier comes before any other upload of own operations, uploads of history included.
 - `uploaded_seq` means **announced**. It is recorded only after the status write that announces the cut (see Discovery and upload). On a device that doesn't keep the full log, the same transaction deletes the announced operations from `op`, as far as they are applied in the tables (see Discovery and upload: Upload). A device that keeps the full log deletes nothing.
 - **Flush before relying on it.** A program flushes a commit in the same way before it does anything outside the database that relies on it. This covers a merge's local step before the configuration entry changes, a new identity before its directory entry and status are written, and the record of an id to retire before that id is retired. In the other direction, it flushes a changed configuration file before it commits anything that relies on it, such as deleting `merge_remote`. [AGENT CHOICE: flush-before-relying]
-- An export makes every operation it writes durable before it writes the first file. [OPEN: durable-before-handing-on]
-- A file copy of a graph directory has no such barrier (see Copies and device identity: Copies of a local graph).
+- An export needs no flush of its own for own operations, since each was flushed when it was written.
+- A file copy of a graph directory can catch an edit in the milliseconds before its flush ends (see Copies and device identity: Copies of a local graph).
 
 ## Schema
 
@@ -189,6 +189,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `cut_seq` | INTEGER: the last seq of the latest recorded cut, which can be ahead of the [upload in progress](discovery-and-upload.md#upload); 0 when there is none |
 | `uploaded_key` | TEXT: the object name of the segment that the engine uploaded and that ends at `uploaded_seq`, recorded together with it. It names the device id of its time, so after a new identity it matches no name of the new id |
 | `uploaded_etag` | TEXT: the ETag of that segment as the upload's response gave it, recorded together with it [AGENT CHOICE: uploaded-segment-etag] |
+| `waiting_ids` | TEXT: JSON, earlier ids of this device in hex, each with the last seq of its changes that wait to be announced (see Copies and device identity) [AGENT CHOICE: waiting-ids-key] |
 | `last_error` | TEXT: readable, with the raw code |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `invalid_ops` | INTEGER: a count of invalid operations |
@@ -221,10 +222,10 @@ Every graph keeps a log, and local graphs do too. The `op` table is this device'
 What `op` holds depends on the mode and on a setting of the device:
 
 - **A device that keeps the full log** keeps every operation it writes and every operation it applies, from every device. It keeps invalid operations too, and deletes none. An invalid operation keeps its bytes, because the log keeps bytes and not interpretations.
-- **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, and operations of other device ids that a switch to synced or a merge still has to upload. Newly received operations that can't apply yet are in `deferred`, not in `op`. They include changes that wait for an upgrade or behind a gap.
+- **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, changes that wait under an earlier id of this device, and operations of other device ids that a switch to synced or a merge still has to upload. Newly received operations that can't apply yet are in `deferred`, not in `op`. They include changes that wait for an upgrade or behind a gap.
 - **A local graph keeps every operation**, whatever the setting, because its log has no other copy.
 
-Taking a new identity and a rebuild from the remote that finds another device's operation different there (see Rebuilding and recovery) are the only cases in which a device stores an operation with other bytes than it first had.
+Renumbering after a difference in the bucket (see Copies and device identity) and a rebuild from the remote that finds another device's operation different there (see Rebuilding and recovery) are the only cases in which a device stores an operation with other bytes than it first had.
 
 ### The full-log setting
 

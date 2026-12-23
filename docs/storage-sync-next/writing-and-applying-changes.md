@@ -20,7 +20,7 @@ After a commit, in both modes, the writer posts the Darwin notification `io.gith
 
 **Before uploading**, the engine also decodes and validates every own operation, including those that `ge` wrote. A change that fails was written by a buggy program. The engine doesn't upload it, records the error and uploads nothing more until it is fixed. No other device has synced it. How it is repaired is not specified. [OPEN: invalid-own-operation-repair]
 
-After a downgrade, `op` may hold own operations that have a format version, kind or key that the program doesn't know. They are neither valid nor invalid to it. Whether it uploads them, waits for an upgrade or does something else is not settled. Nor is how it renumbers them if it takes a new identity, since it can't rewrite references that it doesn't understand. [OPEN: own-operations-after-downgrade]
+After a downgrade, `op` may hold own operations that have a format version, kind or key that the program doesn't know. They are neither valid nor invalid to it. Whether it uploads them, waits for an upgrade or does something else is not settled. Nor is how it renumbers them if the bucket holds a different change under their seq, since it can't rewrite references that it doesn't understand. [OPEN: own-operations-after-downgrade]
 
 ## Applying a change
 
@@ -39,7 +39,7 @@ Each received operation of that device is handled as follows. A fetched segment 
 
 These, together with `clock drift` below, are all the values of `deferred.reason`. An operation that is already in `deferred` need not be fetched again, so a segment whose operations are all there isn't fetched again.
 
-Only operations at or below `h` apply. The device's own changes, which a rebuild applies again, and every change in a local graph are exempt, since no head limits them. A reader that has the operation at `v + 1` above `h` holds it, applies nothing and waits for the head to move, as at a gap.
+Only operations at or below `h` apply. The device's own changes, and those that wait under its earlier ids, which a rebuild applies again, and every change in a local graph are exempt, since no head limits them. A reader that has the operation at `v + 1` above `h` holds it, applies nothing and waits for the head to move, as at a gap.
 
 ### The steps
 
@@ -79,7 +79,7 @@ These transactions may hold the write lock for longer than about a second, becau
 - applying another device's large change, including one that a union or a restore brought in;
 - replaying a large change from the local log during a rebuild;
 - applying a large change that waited for an upgrade;
-- taking a new identity when many own operations must be renumbered.
+- renumbering many own operations after a difference in the bucket.
 
 A **large** change is one whose operation is larger than the item cap. [AGENT CHOICE: large-change-threshold] All other long work is split. Small changes are applied in batches of about a second, and snapshot loads and backfill insert in batches. An import of node files writes its graph in a directory that no other process opens until the graph is complete, so it blocks nobody.
 
@@ -114,15 +114,17 @@ Readers never wait. The kernel releases the lock if its holder crashes, which is
 
 A tombstone records that a tag was killed, so that a late add of that tag stays dead. It matters only while the add can still be applied. Once the version vector covers the add's operation, that operation is never applied again. A rebuild empties the tables first, so it needs no old tombstones.
 
-Version 1 doesn't delete tombstones. [AGENT CHOICE: tombstone-pruning] Pruning is local and needs no retirement. Devices that prune and devices that don't can sync with each other, and keeping a covered tombstone is harmless. Whichever program deletes tombstones must do so outside maintenance, and may delete only those whose tag the version vector covers and whose operation is not an own operation that has yet to be announced. This applies to data tags too, and to both modes:
+Version 1 doesn't delete tombstones. [AGENT CHOICE: tombstone-pruning] Pruning is local and needs no retirement. Devices that prune and devices that don't can sync with each other, and keeping a covered tombstone is harmless. Whichever program deletes tombstones must do so outside maintenance, and may delete only those whose tag the version vector covers and whose operation is not an own operation, or one waiting under an earlier id, that has yet to be announced. This applies to data tags too, and to both modes:
 
 ```sql
 DELETE FROM tombstone
 WHERE seq <= (SELECT v.seq FROM version_vector v
               WHERE v.device = tombstone.device)
-  AND NOT (device = :own_device AND seq > :uploaded_seq);
+  AND NOT (device = :own_device AND seq > :uploaded_seq)
+  -- and the same for each id in sync_state.waiting_ids, through its last seq
+  ;
 ```
 
-The last condition protects operations that a new identity may still renumber. A condition that kept every tombstone whose operation is in `op` would never prune anything on a device that keeps the full log.
+The last condition protects operations that a difference in the bucket may still renumber. A condition that kept every tombstone whose operation is in `op` would never prune anything on a device that keeps the full log.
 
 Snapshots hold only uncovered tombstones (see Compaction and snapshots), so a device that started from one never had the others. Comparisons of two devices' states, for example in tests, therefore compare only uncovered tombstones.
