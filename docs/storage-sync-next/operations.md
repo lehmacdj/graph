@@ -72,7 +72,7 @@ An action is a map whose key 0 is its kind **(permanent)**:
 | 0 | reserved | never written in version 1 |
 | 1 | add edge | 1: source (NID), 2: label (NID), 3: sink (NID) |
 | 2 | remove edge | 1: source (NID), 2: label (NID), 3: sink (NID), 4: removed tags (array of tag) |
-| 3 | add node | 1: node (NID); 5: creation time (`[wall, counter]`), optional (see Add node) |
+| 3 | add node | 1: node (NID); 5: creation time (`[wall, counter]`), optional; 6: the imported file's modification date (wall, int), optional (see Add node) |
 | 4 | remove node | 1: node (NID), 4: removed tags (array of tag) |
 | 5 | set data | 1: node (NID); 2: content hash (bytes(32)), or `null` for a deletion; 3: size in bytes (uint); 4: inline content (bytes), optional; 5: replaces (array of tag) |
 
@@ -97,6 +97,8 @@ The field is key 5, and its value is `[wall (int), counter (uint, below 2^32)]`.
 A time later than its operation's timestamp is valid. Readers clamp it to that timestamp. It never makes the operation invalid, so a wrong time can't erase an operation's other effects.
 
 The writers of this field are the two imports (see Imports, types and migration) and `mg` (see Commands that rearrange facts).
+
+Key 6 is the modification date that an imported file or folder had, as a wall time **(permanent)**. Only the import of a folder writes it. It counts for no node's times, and no version-1 program shows it. A value of another type or outside the range of wall times makes the operation invalid.
 
 ### Set data
 
@@ -132,7 +134,7 @@ No other change is refused for its size.
 
 **One encoding (permanent).** No version-1 program writes a second encoding of an operation. It removes no inline content from a stored operation, and a repair never gives different bytes to a seq that is already used.
 
-**When bytes differ,** a program never combines the encodings. Compaction merges and deletes nothing there and reports the difference, and a restore or union refuses. The own-remote check and a rebuild from the remote have rules of their own. The notice says that two databases used one device id, that a power loss rolled back an operation that a copy still holds, or that a newer program shortened the operation (see Compaction and snapshots: Trimming). Which of two differing operations a reader applies is open. [OPEN: two-segments-one-seq]
+**When bytes differ,** a program never combines the encodings. Compaction merges and deletes nothing there and reports the difference, and a restore or union refuses. The own-remote check and a rebuild from the remote have rules of their own. The notice says that two databases used one device id, that a power loss rolled back an operation that a copy still holds, or that a newer program shortened the operation (see Compaction and snapshots: Trimming). A reader that sees two differing operations applies neither (see Writing and applying changes: Receiving).
 
 **Large operations.** A program compares two encodings of an operation larger than the item cap as streams of bytes, without decoding them.
 

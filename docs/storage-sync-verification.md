@@ -285,7 +285,7 @@ The [durability barrier](storage-sync-next/local-database.md#durability) before 
 
 Refusing to apply anything when a fetch shows a difference avoids splits that a reader can see, but stops readers for good (`branch-stop`). The own-remote check of B looks only under B's new id, so it can't find a conflict under A's. Matching histories agree and catch up (`branch-agree`, `branch-match`), with one exception. If A uploads 2–3 and disappears, B counts 2 as present and announces head 2. Readers can't fetch a segment that ends above the head, so they wait for good (`branch-blocked`). This is [the restored head inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment), caused by a union. They catch up if A starts again (`branch-repairing`).
 
-The model fixes the first segment in name order as the reader's choice, which is [open](storage-sync-next/open-questions.md#two-segments-one-seq). It has three seqs and three readers, and no deletions, compaction, loss or rejoining.
+The model fixes the first segment in name order as the reader's choice, while a reader that sees both [now stops](storage-sync-next/writing-and-applying-changes.md#receiving). It has three seqs and three readers, and no deletions, compaction, loss or rejoining.
 
 ## A missing operation behind a surviving snapshot
 
@@ -810,7 +810,7 @@ These runs of [test_protocol.py](../verification/test_protocol.py) have copies, 
 
 With every other fault too, and changes behind a lost one waiting, the second row fails 52 times and the third never. The third needs no new id, since [every reader applies an invalid operation as nothing](storage-sync-next/unknown-and-invalid-operations.md#invalid-operations). The engine has to look for invalid operations before the own-remote check. Otherwise a copy may have uploaded the operation already, and the device counts it as sent and keeps its effect. The runs assume that every program judges validity alike, and that the operation still has its identity and fits in a segment. A copied local graph also holds the invalid operations of the original, under the original's id. If the copy doesn't look for those, it goes on showing their effect.
 
-**Own operations after a downgrade.** Some pending changes were written by a newer version of the program. It makes no difference to the final state whether the older one [uploads them as they are or waits](storage-sync-next/open-questions.md#own-operations-after-downgrade) for the upgrade that every run ends with. Renumbering is the difficulty, since the program can't rewrite what it can't read. As the text says, that came up 2,104 times. If pending changes keep their id, it never did, and 44 times if the bucket also loses objects. These runs have no blobs.
+**Own operations after a downgrade.** Some pending changes were written by a newer version of the program. It makes no difference to the final state whether the older one [uploads them as they are or waits](storage-sync-next/local-database.md) for the upgrade that every run ends with. Renumbering is the difficulty, since the program can't rewrite what it can't read. As the text says, that came up 2,104 times. If pending changes keep their id, it never did, and 44 times if the bucket also loses objects. These runs have no blobs.
 
 An older program can't tell which blobs such a change names. [test_blobs.py](../verification/test_blobs.py) hides them from it (`unknown`). Each row covers 24,000 runs with waiting changes, and with the rebuild that catches up.
 
@@ -840,6 +840,19 @@ The text warns about devices that aren't paused. It doesn't say that the first d
 
 **A move that never failed.** The first device holds the complete log and has applied everything. The others change their settings only after its restore has finished. Then 0 of 24,000 runs fail, also with changes that waited, under the text's rules and under the three rules if changes behind a lost one are renumbered at once. With losses before and after the move, 2 and 5 of 24,000 still bring a deleted edit back.
 
+**When the others change their settings.** Under the specification's rules, the others needn't wait for the first restore. The first device has applied everything from the old bucket in these runs.
+
+| Faults | Runs per cell | Changes behind a lost one wait, settings changed at any time | The same, only after the restore | Renumbered, at any time | Renumbered, only after the restore |
+|---|---|---|---|---|---|
+| None | 120,000 | 0 | 0 | 204 | 0 |
+| Changes that wait for the clock or an upgrade | 24,000 | 0 | 0 | 40 | 0 |
+| Losses | 24,000 | 0 | 0 | 65 | 18 |
+| Copies, retirement and rebuilds | 24,000 | 0 | 0 | 26 | 0 |
+
+The price of not waiting is a new id: without faults, about 13,000 were taken in 120,000 runs, against 6.
+
+**A status that the old bucket lost.** The first device can't tell that it lacks a device's changes if the old bucket lost that device's status. Then 173 of 24,000 runs with such losses fail, and edits are missing in the new bucket, whether or not the others wait. None fail if the first device also restores the old bucket before it moves, since that restore counts all segments there (`test_lost_status_before_a_move`). With every other fault too, 72 fail without that restore and none with it.
+
 With an up-to-date first device, it doesn't matter whether devices [forget the statuses](storage-sync-next/open-questions.md#remote-change-bookkeeping) that they had read in the old bucket. With the three rules, 24,000 runs pass either way. The runs cover no blobs and no directory.
 
 ### Pending changes that keep their id
@@ -862,7 +875,7 @@ The device must count only segments that end at or below the head it writes. One
 
 Two exceptions still renumber. A device that lacks own changes that the bucket lost can't publish past the gap, so it retires the old id and splits at its head. [Waiting instead](#when-only-a-conflict-renumbers) does better. A device that finds a different operation in the bucket under one of its pending seqs renumbers from there on.
 
-The last row is the weak point. An original can lose its last edit in a power failure after it was copied, and then write another edit under the same seq. Both copies can upload before either sees the other. This is [two segments for one seq](storage-sync-next/open-questions.md#two-segments-one-seq), which copies of local graphs can meet too. The runs roll back an edit in more than half of all copies, which is far more often than a real power failure would.
+The last row is the weak point. An original can lose its last edit in a power failure after it was copied, and then write another edit under the same seq. Both copies can upload before either sees the other. This is [two segments for one seq](storage-sync-next/writing-and-applying-changes.md#receiving), which copies of local graphs can meet too. The runs roll back an edit in more than half of all copies, which is far more often than a real power failure would.
 
 ### When only a conflict renumbers
 
@@ -880,10 +893,10 @@ In the last column, some devices never come back at the end. The others must the
 | Such changes are [renumbered at once](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id) | 51 of 24,000 | 41 of 24,000 |
 | They are renumbered at once, and remove themselves under the old id | 20 of 24,000 | 18 of 24,000 |
 | Edits are flushed only before an upload, and exports leave out pending changes | 27 of 24,000 | 13 of 24,000 |
-| A restore counts only what the restoring device holds, as the text says | 287 of 24,000 | 707 of 24,000 |
+| A restore counts only what the restoring device holds | 287 of 24,000 | 707 of 24,000 |
 | A restore also counts the bucket up to the last head it read | 192 of 24,000 | 533 of 24,000 |
 
-In the last three rows such changes wait. Only devices with a complete log restore in the last two, and any device in the others. Under the text's rules, about 2,900 of 24,000 fail with these faults and a restored disk.
+In the last three rows such changes wait. Only devices with a complete log restore in the last two, and any device in the others. The specification has the first row's rules, but lets [only a device with a complete log](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) restore. With that and the [specification's rebuild](#rebuilds-that-catch-up), 0 of 24,000 runs fail in either column. Nor do any with damaged tables, or with new versions of a node's data and forgotten tombstones. Under the text's older rules, about 2,900 of 24,000 fail with these faults and a restored disk.
 
 **Waiting or renumbering at once.** Every failure of the two renumbering rows is an edit that comes back after it was removed. In the last column, 2 of 60,000 runs with changes that remove themselves also lack an announced edit. In 480,000 further runs of the first renumbering row, with new versions of a node's data and forgotten tombstones too, 986 failed. In each of them a deleted edit came back, all devices agreed, and no edit was lost. Waiting has costs that the counts don't show.
 
@@ -892,6 +905,19 @@ In the last three rows such changes wait. Only devices with a complete log resto
 - Until then, other devices can show an older version of a node's data beside the newest one.
 
 Changes that remove themselves have costs too. If the old tag is already dead on the device, the change must remove its new tag as well, or devices disagree for good. It must cover the tags of nodes, not only of edges and data. After a disk was restored and the bucket lost the evidence, it can hide a different edit that has the same tag.
+
+**Giving up on lost changes.** If nobody holds the lost change any more, the user may want what waits behind it [sent under the current id](storage-sync-next/open-questions.md#giving-up-on-lost-changes). In these runs (the fault `"give up"`), a device does that in one transaction. It renumbers every waiting change behind the gap that isn't announced as far as it knows, and no other change is rewritten. Each renumbered change also removes what it made under the old id, and its own new tag if the old one is already dead here. Restores come later than in the other runs, so that changes do wait. Each row covers 24,000 runs, with the specification's other rules. The second column counts the runs in which the command sent something. In every failure a deleted edit comes back.
+
+| Faults | The command sent something | Failed | Failed if a dead edit's new tag stays | Failed if nothing removes the old tag |
+|---|---|---|---|---|
+| Losses | 255 | 0 | 99 | 147 |
+| Losses, retirement, rebuilds, exports, power failures and waiting changes | 77 | 2 | 17 | 31 |
+| Every fault at once | 50 | 5 | 16 | 27 |
+| The same, and some devices never come back | 48 | 4 | 11 | 20 |
+
+- **What still fails.** Five of the failures were traced, and all have one cause: a device that hasn't received the new name deletes the edit under its old one. In three, a restore had announced the old name. In two, the device was a copy that waited with the same change. The user can delete the edit again (`test_sending_what_waits`).
+- **The old id must stop waiting.** If the device goes on listing it, its next rebuild waits for the lost change for good, and the graph is read-only (`test_phone_rebuilds_after_giving_up`).
+- **Not covered:** the command during a rebuild that already waits, a lost change of the current id, and waiting changes that are invalid.
 
 **A copy can wait in either case.** Suppose an old phone is lost with an edit that it hadn't sent, and its backup goes onto a new phone. If the bucket has lost an earlier change of the old phone that nobody else has, the edit waits on the new phone. It needs a notice and a command to send the edit under the new id.
 
@@ -1081,7 +1107,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | Order | Property to check | Next experiment |
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Once the [order of the own-remote check](storage-sync-next/choices-made-by-agents.md#own-check-during-rebuild) is chosen, run it with the [SQLite restart tests](#restarting-a-snapshot-load) and a new identity taken during maintenance. |
-| 2 | Readers agree on the operation at each announced ID | Add copies of a database file to the [engine runs](#whole-engines-against-one-bucket), once the owner has answered [two-segments-one-seq](storage-sync-next/open-questions.md#two-segments-one-seq). |
+| 2 | Readers agree on the operation at each announced ID | Add copies of a database file to the [engine runs](#whole-engines-against-one-bucket), with readers that [stop at a conflict](storage-sync-next/writing-and-applying-changes.md#receiving). |
 | 3 | Compaction preserves readable history | Verify [grouped end scans](#scanning-complete-end-groups) against real provider pagination under concurrent writes. Define recovery from a stall caused by junk names, and check restored heads inside merged blocks. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |

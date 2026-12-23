@@ -20,7 +20,7 @@ After a commit, in both modes, the writer posts the Darwin notification `io.gith
 
 **Before uploading**, the engine also decodes and validates every own operation, including those that `ge` wrote. A change that fails was written by a buggy program. The engine doesn't upload it, records the error and uploads nothing more until it is fixed. No other device has synced it. How it is repaired is not specified. [OPEN: invalid-own-operation-repair]
 
-After a downgrade, `op` may hold own operations that have a format version, kind or key that the program doesn't know. They are neither valid nor invalid to it. Whether it uploads them, waits for an upgrade or does something else is not settled. Nor is how it renumbers them if the bucket holds a different change under their seq, since it can't rewrite references that it doesn't understand. [OPEN: own-operations-after-downgrade]
+`op` holds no own operation that the program can't read, since a program refuses a database that a newer one has written such an operation to (see Local database).
 
 ## Applying a change
 
@@ -32,6 +32,7 @@ A device applies each other device's changes in seq order, each whole and in one
 
 Each received operation of that device is handled as follows. A fetched segment reaches the database only once it has opened whole and passed its checks (see Object storage: Segments).
 
+- **If the bucket holds two different operations at its seq,** in valid segments through the head and above `v`, the reader applies neither, and nothing later from that device. It adds a `copy diverged` notice that names the device, the seq and both objects. Changes of other devices go on. This ends only when one of the two histories is deleted from the bucket. [OPEN: resolving-two-histories] A reader that saw only one of them applies it, and compares no more after that (see Copies and device identity).
 - **At or below `v`,** it is a duplicate. It is skipped, and removed from `deferred` if it is there.
 - **Of an unknown format version,** it waits in `deferred` with reason `unknown format version N`, and so does everything after it. Deferral reads only the version, device and seq, since other keys may mean something else. [Comparing two encodings](operations.md#comparing-operations) compares their bytes.
 - **With an action kind or a map key that the reader doesn't know,** in the operation or in an action, it waits in `deferred` with reason `unknown kind or key`, and so does everything after it. An operation is never applied in part. An operation that also breaks a rule for a known field waits too.
