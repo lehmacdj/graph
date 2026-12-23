@@ -84,6 +84,12 @@ enum LogSchema {
 /// Keys of `sync_state`.
 enum SyncStateKey {
     static let uploadedSeq = "uploaded_seq"
+    /// JSON: earlier ids of this device in hex, each with the last seq of its
+    /// changes that wait to be announced.
+    static let waitingIDs = "waiting_ids"
+    /// JSON: earlier ids of this device in hex, each with the last seq that it
+    /// had announced under them. Nothing deletes an entry.
+    static let formerIDs = "former_ids"
     /// What an unfinished rebuild is made from: `log`, `snapshot` or `remote`.
     static let rebuildSource = "rebuild_source"
     /// 1 if an unfinished rebuild has emptied the tables and only has to apply

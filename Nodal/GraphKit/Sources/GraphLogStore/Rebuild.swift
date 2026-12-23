@@ -86,6 +86,7 @@ extension LogStore {
         for table in ["edge", "node", "node_time", "tombstone", "data", "version_vector"] {
             try db.run("DELETE FROM \(table)")
         }
+        try tables.setSyncState(SyncStateKey.invalidOperations, 0)
         try tables.setSyncState(SyncStateKey.rebuildReady, 1)
     }
 
@@ -125,7 +126,7 @@ extension LogStore {
 
     /// Applies an operation that is in the log. Another device's stays there
     /// and waits if this program can't read it, or if its time is too far
-    /// ahead. An invalid one was counted when it arrived.
+    /// ahead.
     private func replay(_ bytes: ByteSource, _ id: OperationID) throws -> Bool {
         let own = try deviceID()
         let verdict: OperationVerdict
@@ -135,7 +136,11 @@ extension LogStore {
             return false
         }
         if bytes.count > options.itemCap { try announceLongWrite() }
-        if case .valid(let header) = verdict, try !apply(bytes, header) { return false }
+        switch verdict {
+        case .valid(let header): if try !apply(bytes, header) { return false }
+        case .invalid: try tables.countInvalidOperation()
+        case .waits, .noIdentity: break  // `readableVerdict` has thrown
+        }
         try tables.setAppliedSeq(id.device, id.seq)
         return true
     }

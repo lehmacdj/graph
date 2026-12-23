@@ -63,6 +63,11 @@ extension LogStore {
         }
     }
 
+    func syncState() throws -> [String: SQLValue] {
+        Dictionary(uniqueKeysWithValues: try db.rows("SELECT key, value FROM sync_state")
+            .map { ($0.text(0), $0[1]) })
+    }
+
     func count(_ from: String) throws -> Int64 {
         try db.row("SELECT count(*) FROM \(from)")!.int(0)
     }

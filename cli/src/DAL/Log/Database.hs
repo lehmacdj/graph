@@ -46,6 +46,8 @@ import DAL.Log.Operation
 import DAL.SQLite.ChangeNotification (postChange)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (nextHlc)
+import Data.Aeson (encode)
+import Data.ByteArray.Encoding (Base (Base16), convertToBase)
 import Data.ByteString.Lazy qualified as L
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Database.SQLite3 (SQLError (..))
@@ -663,31 +665,22 @@ takeNewIdentityIfCopied g =
     conn = g.database
 
 -- | The old id's operations stay, as history that both copies share. In a
--- synced graph, those that weren't announced would have to move to the new
--- id, for which questions are open.
+-- synced graph, those that weren't announced keep their id and wait under it
+-- for the sync engine to send them.
 takeNewIdentity :: Connection -> ByteString -> IO ()
 takeNewIdentity conn marker = do
   old <- ownDevice conn
   mode <- graphMode conn
   when (mode == Synced) do
     uploaded <- fromMaybe 0 <$> syncInteger conn "uploaded_seq"
-    pending <-
-      query
-        conn
-        "SELECT seq FROM op WHERE device = ? AND seq > ?"
-        [SQLBlob old, SQLInteger uploaded]
-    unless (null pending) . throwIO . OtherError $
-      "the graph is a copy of a synced graph and must take a new device id"
-        <> " before it is written to, but it has "
-        <> tshow (length pending)
-        <> " changes that were never uploaded, and this ge can't move them to"
-        <> " a new id (copy-with-pending-changes)"
-    execute conn "DELETE FROM version_vector WHERE device = ?" [SQLBlob old]
-    when (uploaded > 0) $
-      execute
-        conn
-        "INSERT INTO version_vector (device, seq) VALUES (?, ?)"
-        [SQLBlob old, SQLInteger uploaded]
+    query
+      conn
+      "SELECT max(seq) FROM op WHERE device = ? AND seq > ?"
+      [SQLBlob old, SQLInteger uploaded]
+      >>= \case
+        [[SQLInteger final]] -> recordDeviceSeq conn "waiting_ids" old final
+        _ -> pure ()
+    when (uploaded > 0) $ recordDeviceSeq conn "former_ids" old uploaded
   new :: ByteString <- getRandomBytes 16
   setMetaValue conn "device_id" (SQLBlob new)
   setMetaValue conn "copy_marker" (SQLBlob marker)
@@ -696,3 +689,24 @@ takeNewIdentity conn marker = do
     "UPDATE sync_state SET value = 0 WHERE key IN ('uploaded_seq', 'cut_seq');"
       <> " DELETE FROM sync_state"
       <> " WHERE key IN ('uploaded_key', 'uploaded_etag')"
+
+-- | Record a seq of a device in a value of the sync state that holds seqs by
+-- device, as a JSON object with the devices in hex
+recordDeviceSeq :: Connection -> Text -> ByteString -> Int64 -> IO ()
+recordDeviceSeq conn key device seqNumber = do
+  recorded :: Map Text Int64 <-
+    query conn "SELECT value FROM sync_state WHERE key = ?" [SQLText key] >>= \case
+      [[SQLText json]] -> eitherDecodeStrict (encodeUtf8 json) `onLeft` const damaged
+      [[SQLNull]] -> pure mempty
+      [] -> pure mempty
+      _ -> damaged
+  let hex = decodeUtf8 (convertToBase Base16 device :: ByteString)
+      json = decodeUtf8 . toStrict . encode $ insertMap hex seqNumber recorded
+  execute
+    conn
+    "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)"
+    [SQLText key, SQLText json]
+  where
+    damaged =
+      throwIO . invalidDatabase $
+        "its sync state " <> key <> " can't be read (damaged-sync-state)"

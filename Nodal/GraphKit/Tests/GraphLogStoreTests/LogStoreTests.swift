@@ -547,15 +547,46 @@ import Testing
         try await store.run("UPDATE meta SET value = zeroblob(24) WHERE key = 'copy_marker'")
         let old = try await store.deviceID()
         let opened = try LogStore(at: store.directory, options: scratch.options)
-        await #expect(throws: LogStoreError.copyWithPendingChanges(count: 1)) {
-            try await opened.write { try $0.addNode(node(3)) }
+        try await opened.write { try $0.addNode(node(3)) }
+        let second = try await opened.deviceID()
+        #expect(second != old)
+        #expect(try await opened.versionVector() == [old: 2, second: 1])
+        #expect(try await opened.syncState() == [
+            "uploaded_seq": .integer(0),
+            "waiting_ids": .text("{\"\(old.hex)\":2}"),
+            "former_ids": .text("{\"\(old.hex)\":1}"),
+        ])
+        // What waits keeps its name.
+        #expect(try await opened.operation(OperationID(device: old, seq: 2)) != nil)
+
+        // A copy of the copy keeps the ids that are recorded. This one had
+        // announced nothing.
+        try await store.run("UPDATE meta SET value = zeroblob(24) WHERE key = 'copy_marker'")
+        let again = try LogStore(at: store.directory, options: scratch.options)
+        try await again.write { try $0.addNode(node(4)) }
+        let ids = [(old, 2), (second, 1)].map { "\"\($0.0.hex)\":\($0.1)" }.sorted()
+        #expect(try await again.syncState() == [
+            "uploaded_seq": .integer(0),
+            "waiting_ids": .text("{\(ids.joined(separator: ","))}"),
+            "former_ids": .text("{\"\(old.hex)\":1}"),
+        ])
+    }
+
+    /// The transaction that finds damage changes nothing.
+    @Test func newIdentityRefusesDamagedState() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        try await store.write { try $0.addNode(node(1)) }
+        try await store.run(
+            """
+            INSERT INTO sync_state VALUES ('waiting_ids', '{"x":1}');
+            UPDATE meta SET value = zeroblob(24) WHERE key = 'copy_marker'
+            """)
+        let old = try await store.deviceID()
+        let opened = try LogStore(at: store.directory, options: scratch.options)
+        await #expect(throws: LogStoreError.damagedSyncState(key: "waiting_ids")) {
+            try await opened.write { try $0.addNode(node(2)) }
         }
         #expect(try await opened.deviceID() == old)
-        try await store.run("UPDATE sync_state SET value = 2 WHERE key = 'uploaded_seq'")
-        try await opened.write { try $0.addNode(node(3)) }
-        #expect(try await opened.deviceID() != old)
-        #expect(try await opened.versionVector()[old] == 2)
-        #expect(try await opened.column("SELECT value FROM sync_state") == [.integer(0)])
     }
 
     // MARK: Rebuilding
@@ -639,6 +670,8 @@ import Testing
         #expect(try await store.versionVector() == [otherDevice: 3])
         let invalid = try await store.column("SELECT value FROM sync_state WHERE key = 'invalid_ops'")
         #expect(invalid == [.integer(1)])
+        // A rebuild counts anew.
+        try await store.run("UPDATE sync_state SET value = 5 WHERE key = 'invalid_ops'")
         try await store.expectRebuilds()
         #expect(
             try await store.column("SELECT value FROM sync_state WHERE key = 'invalid_ops'")

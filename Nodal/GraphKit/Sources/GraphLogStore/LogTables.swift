@@ -95,7 +95,37 @@ struct LogTables {
             "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)", [key, value.sqlValue])
     }
 
+    /// Seqs by device, as `waiting_ids` and `former_ids` hold them.
+    func deviceSeqs(_ key: String) throws -> [DeviceID: UInt64] {
+        guard let value = try syncState(key), value != .null else { return [:] }
+        guard let text = value.text,
+            let seqs = try? JSONDecoder().decode([String: UInt64].self, from: Data(text.utf8))
+        else { throw LogStoreError.damagedSyncState(key: key) }
+        var result: [DeviceID: UInt64] = [:]
+        for (hex, seq) in seqs {
+            guard let device = DeviceID(hex: hex) else {
+                throw LogStoreError.damagedSyncState(key: key)
+            }
+            result[device] = seq
+        }
+        return result
+    }
+
+    func setDeviceSeqs(_ key: String, _ seqs: [DeviceID: UInt64]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let json = try encoder.encode(
+            Dictionary(uniqueKeysWithValues: seqs.map { ($0.key.hex, $0.value) }))
+        try setSyncState(key, String(decoding: json, as: UTF8.self))
+    }
+
     func uploadedSeq() throws -> UInt64 { try syncState(SyncStateKey.uploadedSeq)?.uint64 ?? 0 }
+
+    func countInvalidOperation() throws {
+        try setSyncState(
+            SyncStateKey.invalidOperations,
+            (try syncState(SyncStateKey.invalidOperations)?.int64 ?? 0) + 1)
+    }
 
     /// Adds a one-off diagnostic, once, and keeps the latest 50.
     func addNotice(_ kind: NoticeKind, _ text: String) throws {

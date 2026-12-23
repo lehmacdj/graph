@@ -17,6 +17,7 @@ import DAL.SQLite.Database
     ownDevice,
     query,
   )
+import Data.ByteArray.Encoding (Base (Base16), convertToBase)
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Database.SQLite3 qualified as Direct
@@ -234,17 +235,31 @@ spec_logStore = do
       versions
         `shouldMatchList` [[SQLBlob old, SQLInteger 1], [SQLBlob new, SQLInteger 1]]
 
-  it "doesn't write in a copy of a synced graph with pending changes" $ inGraph \g -> do
-    withChange g False \c -> addNode c n1 Nothing
+  it "keeps what waits in a copy of a synced graph under the old id" $ inGraph \g -> do
+    for_ [n1, n3] \n -> withChange g False \c -> addNode c n Nothing
+    old <- ownDevice g.database
     executeScript g.database $
       "UPDATE meta SET value = 'synced' WHERE key = 'mode';"
         <> " UPDATE meta SET value = zeroblob(24) WHERE key = 'copy_marker'"
     withLogGraph (pure ()) g.directory \copy -> do
+      execute copy.database "INSERT INTO sync_state VALUES ('waiting_ids', '{')" []
       withChange copy False (\c -> addNode c n2 Nothing)
-        `shouldThrow` \(e :: SomeException) -> "copy-with-pending-changes" `isInfixOf` show e
-      execute copy.database "INSERT INTO sync_state VALUES ('uploaded_seq', 1)" []
+        `shouldThrow` \(e :: SomeException) -> "damaged-sync-state" `isInfixOf` show e
+      ownDevice copy.database `shouldReturn` old
+      executeScript copy.database $
+        "DELETE FROM sync_state; INSERT INTO sync_state VALUES ('uploaded_seq', 1)"
       withChange copy False \c -> addNode c n2 Nothing
-      rows copy "SELECT value FROM sync_state" `shouldReturn` [[SQLInteger 0]]
+      new <- ownDevice copy.database
+      versions <- rows copy "SELECT device, seq FROM version_vector"
+      versions
+        `shouldMatchList` [[SQLBlob old, SQLInteger 2], [SQLBlob new, SQLInteger 1]]
+      let seqOfOld n =
+            SQLText ("{\"" <> decodeUtf8 (convertToBase Base16 old :: ByteString) <> "\":" <> n <> "}")
+      rows copy "SELECT key, value FROM sync_state ORDER BY key"
+        `shouldReturn` [ [SQLText "former_ids", seqOfOld "1"],
+                         [SQLText "uploaded_seq", SQLInteger 0],
+                         [SQLText "waiting_ids", seqOfOld "2"]
+                       ]
 
   it "refuses databases of the prototype and of newer programs" $
     for_ [(1 :: Int, "prototype-database"), (3, "newer-database")] \(version, code) ->

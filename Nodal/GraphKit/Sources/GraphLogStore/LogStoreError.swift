@@ -9,9 +9,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case prototypeDatabase
     /// The store was opened only to read.
     case readOnly
-    /// A copy of a synced database must take a new device id, but it has
-    /// changes that were never announced, and moving those isn't built.
-    case copyWithPendingChanges(count: Int64)
+    /// A value of `sync_state` isn't what the program writes there.
+    case damagedSyncState(key: String)
     /// A change that this program encoded isn't valid: a bug in it.
     case wroteInvalidChange(reason: String)
     /// The versions that a change is to replace were read before a rebuild or a
@@ -41,10 +40,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + "program no longer uses (prototype-database)"
         case .readOnly:
             "The graph was opened only to read (read-only)"
-        case .copyWithPendingChanges(let count):
-            "This graph is a copy of a synced graph and must take a new device id before it "
-                + "is written to, but it has \(count) changes that were never uploaded, and "
-                + "this version can't move them to a new id (copy-with-pending-changes)"
+        case .damagedSyncState(let key):
+            "The database is damaged: its sync state \(key) can't be read (damaged-sync-state)"
         case .wroteInvalidChange(let reason):
             "The program encoded this change wrongly, so it wasn't saved: \(reason). "
                 + "This is a bug (wrote-invalid-change)"

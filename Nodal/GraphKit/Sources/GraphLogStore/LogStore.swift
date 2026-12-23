@@ -316,9 +316,7 @@ public actor LogStore {
     /// one id (docs/storage-sync-next/copies-and-device-identity.md).
     private func takeNewIdentityIfCopied(isRebuilding: Bool) throws {
         if isKnownNotToBeACopy { return }
-        let marker = try MachineIdentity.copyMarker(
-            machine: try options.machineID(),
-            databasePath: directory.appending(path: Self.databaseFileName).path)
+        let marker = try currentCopyMarker()
         if try tables.meta("copy_marker").blob != marker {
             try checkedTransaction(isRebuilding: isRebuilding) {
                 if try tables.meta("copy_marker").blob != marker {
@@ -329,17 +327,29 @@ public actor LogStore {
         isKnownNotToBeACopy = true
     }
 
+    func currentCopyMarker() throws -> Data {
+        try MachineIdentity.copyMarker(
+            machine: try options.machineID(),
+            databasePath: directory.appending(path: Self.databaseFileName).path)
+    }
+
     /// The old id's operations stay, as history that both copies share. In a
-    /// synced graph, those above `uploaded_seq` would have to move to the new
-    /// id, for which questions are open.
-    private func takeNewIdentity(marker: Data) throws {
+    /// synced graph, those that weren't announced keep their id and wait under
+    /// it for the engine to send them.
+    func takeNewIdentity(marker: Data) throws {
         let old = try tables.deviceID()
         if try tables.mode() == .synced {
             let uploaded = try tables.uploadedSeq()
-            let pending = try db.row(
-                "SELECT count(*) FROM op WHERE device = ? AND seq > ?", [old, uploaded])!.int(0)
-            guard pending == 0 else { throw LogStoreError.copyWithPendingChanges(count: pending) }
-            try tables.setAppliedSeq(old, uploaded)
+            let last = try db.row(
+                "SELECT max(seq) FROM op WHERE device = ? AND seq > ?", [old, uploaded])?[0].uint64
+            for (key, seq) in [
+                (SyncStateKey.waitingIDs, last), (SyncStateKey.formerIDs, uploaded),
+            ] {
+                guard let seq, seq > 0 else { continue }
+                var seqs = try tables.deviceSeqs(key)
+                seqs[old] = seq
+                try tables.setDeviceSeqs(key, seqs)
+            }
         }
         try tables.setMeta("device_id", DeviceID.random())
         try tables.setMeta("copy_marker", marker)
@@ -543,9 +553,7 @@ public actor LogStore {
             let message =
                 "change \(id.seq) of device \(id.device.hex) is invalid and was skipped: "
                 + "\(reason) (invalid-operation)"
-            try tables.setSyncState(
-                SyncStateKey.invalidOperations,
-                (try tables.syncState(SyncStateKey.invalidOperations)?.int64 ?? 0) + 1)
+            try tables.countInvalidOperation()
             try tables.setSyncState(SyncStateKey.lastError, message)
             try tables.addNotice(.invalidOperation, message)
         }
