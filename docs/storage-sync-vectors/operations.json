@@ -1212,6 +1212,14 @@
    "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a5016c4162336445663668496a394c026c4162336445663668496a394c036c4162336445663668496a394c04800580"
   },
   {
+   "name": "kind-missing-key-6",
+   "note": "An action without a kind. Key 6 is known, since an add-node has it, so the operation doesn't wait.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a2016c4162336445663668496a394c061b00000199c82cc000"
+  },
+  {
    "name": "kind-text",
    "note": "A kind that is text.",
    "outcome": "invalid",

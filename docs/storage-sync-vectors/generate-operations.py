@@ -427,6 +427,9 @@ INVALID = [
     ("kind-missing", "An action without a kind.", with_actions({1: N_A})),
     ("kind-missing-other-keys", "Without a kind, the keys that some action uses "
      "aren't unknown.", with_actions({1: N_A, 2: N_A, 3: N_A, 4: [], 5: []})),
+    ("kind-missing-key-6", "An action without a kind. Key 6 is known, since an "
+     "add-node has it, so the operation doesn't wait.",
+     with_actions({1: N_A, 6: WALL})),
     ("kind-text", "A kind that is text.", with_actions({0: "3", 1: N_A})),
     ("kind-2^63", "No kind is 2^63 or more, known or not.", with_actions({0: 2**63})),
     ("edge-label-text", "The label is text, not a node.",
