@@ -386,3 +386,27 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** Both databases have the same file name and some of the same tables. Every build of the prototype already refuses a newer version.
 - **To change it later:** Raise the number and migrate the local database. Nothing in the bucket depends on it.
 - **Details:** [Schema](local-database.md#schema)
+
+## gc-options
+
+- **Chosen:** In `ge`, `gc` lists the nodes that nothing leads to. `--indexed` adds those that only types, import URLs and the like lead to, and `--tagged` adds those that only a tag also leads to. Each group has its own heading.
+- **Instead of:** One option with a level from 1 to 3, which needs its numbers explained. Or listing all groups by default, which could bury the first one.
+- **Why:** The owner named the three groups and asked for options. The names and the default are the agent's.
+- **To change it later:** Change the command. Nothing is stored.
+- **Details:** [Garbage collection](data-conflicts-in-use.md#garbage-collection)
+
+## gc-leaves-out
+
+- **Chosen:** Garbage collection never lists system nodes, labels with their names and descriptions, the nodes that make up the trees of tags, types, extensions and import URLs, or stubs that have nothing but their redirect.
+- **Instead of:** Listing them too. They aren't reached from the origin, so every label, tag and type would be listed.
+- **Why:** The graph needs them, and deleting them would break names, tags, types or old ids.
+- **To change it later:** Change the filter. Labels that no edge uses could get an option of their own.
+- **Details:** [Garbage collection](data-conflicts-in-use.md#garbage-collection)
+
+## gc-deleted-but-kept
+
+- **Chosen:** Nodes that exist without a node tag are listed separately as deleted or merged but still in use. That includes stubs that have reappeared.
+- **Instead of:** One list for all, which mixes them with nodes that were disconnected on purpose. Or a search of the history for changes that two devices made at the same time, which needs the full log, and can only guess, since operations don't record what their writer had seen.
+- **Why:** The owner asked for accidental cases to be separate if they can be told apart. This finds most nodes that one device deleted or merged while another used them. It misses one if the other device also wrote a new node tag for it, and it can include a node whose creation hasn't arrived. It doesn't cover folders that were moved into each other, or a node whose last two links were removed on two devices.
+- **To change it later:** Change the list. Nothing is stored for it.
+- **Details:** [Garbage collection](data-conflicts-in-use.md#garbage-collection)

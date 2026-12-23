@@ -22,7 +22,7 @@ A conflict is always shown with every content. No rule, such as taking the lates
 
 **What is shown with a version:** the device's name, the time it was written, and its size. The name is shown by the rules in Devices and the directory. `ge` adds `(this device)` after its own device's name. The time is that of the version's operation, in local time. A version that restates another, when a conflict is resolved by choosing a version or in `split`, shows the device and time of the operation that restates it. If a time is ambiguous in the list, seconds are shown too, and the year is shown if it isn't the current one. `ge` reads names from its local table (see Local database), since it has neither credentials nor keys. The name is not in the operation, so a device that was renamed shows its new name on every version it wrote. Listing never downloads anything.
 
-A version from the import has an unknown time. The data rows and the snapshot rows do not say which versions those are, so no reader can tell them apart from the others. [OPEN: imported-version-times]
+A version from the import has an unknown time. The data rows and the snapshot rows do not say which versions those are, so a device that doesn't hold the import's operation can't tell them apart from the others. [OPEN: imported-version-times]
 
 **Order.** Contents are listed by the earliest version of each content: by its operation's timestamp `(wall, counter, device)`, then by its seq and index. This also decides which content is the oldest. It uses the operation's own timestamp even if the import flag says that its clock counts for no node's times. So every device that has the same versions uses the same order. [AGENT CHOICE: version-order]
 
@@ -85,6 +85,20 @@ Concurrent changes can leave a node that a user can't walk to:
 - One device deletes a node while another edits its data, or adds an edge out of it. The node still exists, but the deletion removed the edges that led to it.
 - Two devices each move a node under the other one. Each node then has an edge only from the other (see Commands that rearrange facts).
 
-Nothing repairs this, and no notice is stored. Garbage collection lists every node that can't be reached from the origin. The list walks the whole graph, so it is made only when the user asks. It leaves out the stubs of merges, if they have one redirect and no other live edge or data, since those are unreachable on purpose. A deletion that `mg` left on the stub doesn't count as data.
+Nothing repairs this, and no notice is stored.
 
-What else is left out, such as labels, system nodes and tagged nodes, is not decided. [OPEN: gc-what-is-reachable] Nor is what garbage collection does with the nodes that it lists. [OPEN: gc-unreachable-nodes]
+## Garbage collection
+
+Garbage collection finds the nodes that the origin doesn't lead to. It only lists them. The user deletes them with `rmnf`, or links them again. A list walks the whole graph, so it is made only when the user asks.
+
+The nodes are in three groups, by what still leads to them:
+
+1. neither the origin nor any system node;
+2. `import-urls`, `mime-types`, `file-extensions` or another system node, but not `tags`;
+3. `tags`, possibly along with the above.
+
+A node counts as reached if a path of any length leads to it. So two folders that were moved into each other are in the first group, unless something in one of them has a tag, a type or an import URL and links back to the folder. The options of the command choose the groups. Without an option, `gc` in `ge` lists the first group, and `--indexed` and `--tagged` each add one. [AGENT CHOICE: gc-options]
+
+It leaves out system nodes, labels with their names and descriptions, and the nodes that make up the trees of tags, types, extensions and import URLs. Deleting one of those would untag or untype its members. It also leaves out the stubs of merges, if they have one redirect and no other live edge or data, since those are unreachable on purpose. A deletion that `mg` left on the stub doesn't count as data. [AGENT CHOICE: gc-leaves-out]
+
+**Accident or intention.** An operation names the tags that it removes or replaces, but not the other changes that its writer had seen. A part of the graph can also be cut off on purpose. So the list can't say in general whether a node was cut off by accident. Some cases show in the current state. A deletion or a merge removes every node tag that its writer saw, so a node that still exists without a node tag was usually deleted or merged on one device while another used it. In rare cases, its creation hasn't arrived yet. The list shows these nodes separately in each group, as deleted or merged but still in use. It includes stubs that have reappeared. [AGENT CHOICE: gc-deleted-but-kept]

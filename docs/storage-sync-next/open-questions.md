@@ -14,43 +14,17 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
 
-1. **Twins, copies and typed text.** [mg-on-a-stub](#mg-on-a-stub), [mg-stub-edge-again](#mg-stub-edge-again).
-2. **Times.** [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
-3. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
-4. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
-5. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [invalid-own-operation-repair](#invalid-own-operation-repair).
-6. **Taking a new device id.** [flush-every-edit](#flush-every-edit), [pending-changes-keep-their-id](#pending-changes-keep-their-id), [renumber-after-lost-changes](#renumber-after-lost-changes), [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
-7. **Two histories under one id, and compaction.** [two-segments-one-seq](#two-segments-one-seq), [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
-8. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [restored-head-from-bucket](#restored-head-from-bucket), [restore-waiting-changes](#restore-waiting-changes), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
-9. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-unknown-ids](#export-unknown-ids), [export-into-new-directory](#export-into-new-directory), [durable-before-handing-on](#durable-before-handing-on).
-10. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [move-from-synced-device](#move-from-synced-device), [switch-after-restore](#switch-after-restore), [remote-change-bookkeeping](#remote-change-bookkeeping).
-11. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
-12. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
-
-### mg-on-a-stub
-
-- **New:** The verification work found it.
-- **Question:** What does `mg` do when a path in it reaches a node that was already merged into another, and that other node isn't part of this merge?
-- **The text assumes:** It goes on, and removes the earlier redirect.
-- **Example:** Node 5 was merged into 1. Another device then added an edge to 5, so you can walk to it again, and you merge it with node 3. Node 5 then no longer leads to 1, where its earlier data and edges are, and nothing says so.
-- **Recommendation:** Refuse, and list every node that 5 leads to: `@5 was merged into @1; add @1 to this merge, or finish that merge first`. If you name 1 too, all three become one node. If 5 was merged into both 1 and 4, naming either is enough. That is how you [settle a fork](commands-that-rearrange-facts.md#stubs), and the other one stays a node of its own. `mg` then says so: `@5 no longer leads to @4`. So `mg` never changes a node that you didn't name. If 1 is a system node, a plain label or a node with data, the usual rules apply once you name it.
-- **What it gives up:** You type one more argument in a rare case. A typed id isn't affected, since `@5` already means 1.
-- **Alternative:** Let node 1 join by itself, unless 5 also leads to a node that you named. It saves the extra argument, but changes a node that you didn't name. It also needs rules for a fork whose nodes you didn't name, and for `--keep` when node 1 has data. The refusal can be relaxed to this later.
-- **Decisive premise:** `mg` removes the [`merged-into` edges out of every merged node](commands-that-rearrange-facts.md#mg), apart from the one to the survivor. In 20,000 [random runs of three devices](../storage-sync-verification.md#several-merges-one-after-another), the rule in the text left nodes apart that a user had merged in 5,226. With the refusal, a merge gives up a redirect only when you settle a fork.
-- **Details:** [Stubs](commands-that-rearrange-facts.md#stubs).
-
-
-### mg-stub-edge-again
-
-- **New:** The verification work found it. It extends your answer that destination edges are always added afresh.
-- **Question:** When `mg` finds that a redirect it needs is already there, does it write it again?
-- **The text assumes:** No. The edge stays as it is.
-- **Example:** Node 5 was merged into 1 on the Mac and into 4 on the iPhone. To settle it, the Mac merges 5 and 1, and the iPhone merges 5 and 4. The Mac removes the redirect to 4 and the iPhone the one to 1. Afterwards 5 leads nowhere.
-- **Recommendation:** Yes, as an exception to the rule that a command doesn't add a fact that is already there. Then 5 still leads to both nodes. The next command that names 5 refuses and lists the two, and you can settle it once more.
-- **What it gives up:** Each merge that finishes an earlier one writes one more action.
-- **Alternative:** Accept it. It takes two opposite settlements at the same time.
-- **Decisive premise:** A removal takes away only the adds that its writer saw. [test_commands.py](../../verification/test_commands.py) has the case (`test_opposite_settlements`). In 20,000 random runs, nodes that a user had merged came apart in 11, and in 1 with this rule. In that one, two devices settled two forks at the same time. The counts assume the recommendation for [merged nodes](#mg-on-a-stub).
-- **Details:** [the runs](../storage-sync-verification.md#several-merges-one-after-another), [`mg`, step 5](commands-that-rearrange-facts.md#mg).
+1. **Times.** [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
+2. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
+3. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
+4. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [invalid-own-operation-repair](#invalid-own-operation-repair).
+5. **Taking a new device id.** [flush-every-edit](#flush-every-edit), [pending-changes-keep-their-id](#pending-changes-keep-their-id), [renumber-after-lost-changes](#renumber-after-lost-changes), [copy-before-first-announcement](#copy-before-first-announcement), [marker-renumbers-announced](#marker-renumbers-announced), [renumbering-announced-operations](#renumbering-announced-operations), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity).
+6. **Two histories under one id, and compaction.** [two-segments-one-seq](#two-segments-one-seq), [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
+7. **Restoring the bucket.** [restore-needs-complete-log](#restore-needs-complete-log), [restored-head-from-bucket](#restored-head-from-bucket), [restore-waiting-changes](#restore-waiting-changes), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields), [missing-blob-uploads](#missing-blob-uploads).
+8. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-unknown-ids](#export-unknown-ids), [export-into-new-directory](#export-into-new-directory), [durable-before-handing-on](#durable-before-handing-on).
+9. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [move-from-synced-device](#move-from-synced-device), [switch-after-restore](#switch-after-restore), [remote-change-bookkeeping](#remote-change-bookkeeping).
+10. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
+11. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
 
 ### remote-rebuild-below-applied
 
@@ -61,24 +35,36 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### deleted-node-times
 
-- **Question:** Are creation and modification times kept for every node that any applied operation touched, or dropped when a node no longer exists? If they are dropped, devices can show different times for a node that reappears.
-- **The text assumes:** they are kept for every touched node.
+- **Question:** Are the creation and modification times of a node kept after it is deleted?
+- **The text assumes:** Yes, for every node that any applied operation touched.
+- **Example:** You create a node on Monday, and the Mac deletes it on Tuesday. The iPhone, still offline, had linked to it, so the node comes back on Wednesday. If times were dropped with the node, one device could show Monday as its creation date and another none, depending on the order in which the changes arrived.
+- **Recommendation:** Yes. Then every device shows the same times.
+- **What it gives up:** One small row for each deleted node, in the database and in snapshots. The draft estimates 40 bytes.
+- **Alternative:** Drop them with the node, and accept different times for nodes that come back.
+- **Decisive premise:** Changes can arrive in [any order](merge-semantics.md#state-is-a-function-of-the-operations), and a new device starts from a [snapshot](compaction-and-snapshots.md#snapshots) without the earlier operations.
 - **Details:** [compaction question 2](../storage-sync-drafts/compaction-v2.md#2-node-times-for-nodes-that-no-longer-exist-new-from-t2-and-the-snapshot)
-
 ### label-touched-by-add
 
 - **New:** Suggested
-- **Question:** Does adding an edge with a label change the label node's modification time? The decision says that removing an edge counts for both endpoints and not for its label, and otherwise that every action touching a node counts. It doesn't say whether an add-edge touches its label. All devices must use the same rule.
-- **The text assumes:** it doesn't, so adding and removing an edge touch the same two nodes.
-- **Details:** [decision log, entry T2, under Clocks and times](../storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign)
-
+- **Question:** Does adding or removing an edge change the modification time of the edge's label?
+- **The text assumes:** No. It changes the times of the edge's two ends only.
+- **Example:** You add a link labelled `author` between two notes. Both notes get today's date. The label `author` keeps the date when the label itself last changed.
+- **Recommendation:** No. Otherwise a common label always looks changed today, and its date says nothing.
+- **What it gives up:** The label's date doesn't show when it was last used.
+- **Alternative:** Yes, for both adding and removing.
+- **Decisive premise:** The owner decided on 2026-11-02 that every action touching a node raises its time ([T2](../storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign)), but not whether an edge touches its label. All devices must use the same rule, because the times are [cached and carried in snapshots](merge-semantics.md#node-times).
+- **Details:** [Node times](merge-semantics.md#node-times)
 ### creation-time-without-add-node
 
 - **New:** Suggested
-- **Question:** What creation time does a node have when no add-node action ever named it, for example when only an edge names it? Is it unknown, or does it come from the first operation that named the node? Correct writers add each new node, so this arises only with a faulty writer, for an id that only labels edges, or until a missing operation arrives.
-- **The text assumes:** nothing. It says that the rule isn't settled. All devices must use the same rule. The compaction draft mentions both answers in passing, in the example of its question 2.
-- **Details:** [compaction question 2](../storage-sync-drafts/compaction-v2.md#2-node-times-for-nodes-that-no-longer-exist-new-from-t2-and-the-snapshot), [decision log, Clocks and times](../storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign)
-
+- **Question:** What creation time does a node have while a device holds no operation that created it?
+- **The text assumes:** Nothing. It says that the rule isn't settled.
+- **Example:** The Mac creates a note, and the iPhone links to it. The iPad gets the iPhone's link first. Until the Mac's operation arrives, the iPad knows that the note exists, but not when it was created.
+- **Recommendation:** Unknown, until an operation that created it arrives. An imported node without a date already has an unknown creation time, so this adds no new case.
+- **What it gives up:** The origin of a new graph has no creation date, since it always exists and nothing creates it. If an operation is lost for good, its nodes have none either. Lists still show the modification time.
+- **Alternative:** Use the first operation that mentions the node. That is a date later than the real one, which changes when the creation arrives.
+- **Decisive premise:** A writer adds an endpoint only [if it doesn't exist yet](merge-semantics.md#node-existence), and operations of different devices arrive in any order.
+- **Details:** [compaction question 2](../storage-sync-drafts/compaction-v2.md#2-node-times-for-nodes-that-no-longer-exist-new-from-t2-and-the-snapshot)
 ### check-change-when-written
 
 - **Question:** Does a writer decode and validate each change before committing it, or is a change checked only before it is uploaded? What does the engine do if its own check still fails? It is asked before real data syncs because otherwise a local graph can build months of changes on an invalid operation, and then be unable to sync.
@@ -484,11 +470,15 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### imported-version-times
 
-- **New:** Suggest 2
-- **Question:** How does a reader know that a version's time is unknown because it was imported? The import flag is on the operation, but the rows of versions, in the tables and in snapshots, don't have it. Review question 18 wants to show "imported" instead of a time.
-- **The text assumes:** The time is unknown, and nothing records that.
+- **New:** Suggest 2. The recommendation would narrow the owner's decision of 2026-11-02 that imported data has an unknown time.
+- **Question:** When a conflict lists a version that came from the import, which time does it show?
+- **The text assumes:** The time is unknown, but the rows don't record that, so a device without the import's operation can't tell.
+- **Example:** The same node files are imported twice, into two graphs. You edit a note in the first one, and import the second a day later. Then you merge the graphs. The note is in conflict between your edit and the untouched copy, and the untouched copy shows the later time.
+- **Recommendation:** The time of the import, like any other operation's time. Nothing new is stored, and it takes an unusual merge to see it.
+- **What it gives up:** The time says when the text was imported, not when it was written, and can make old text look newer than an edit.
+- **Alternative:** Mark imported versions and show `imported` instead of a time, as review question 18 recommends. It is clearer, but adds a field to the data rows and to the snapshot rows.
+- **Decisive premise:** An edit replaces the versions that its writer saw. After one import that all devices share, no imported version is therefore left in a conflict. It takes a merge of two graphs that have the same node ids. The [flag is on the operation](operations.md#the-import-flag), and the [snapshot rows](compaction-and-snapshots.md#snapshot-format-1) don't carry it.
 - **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
-
 ### flush-every-edit
 
 - **New:** Suggest 2, and ask it together with [pending-changes-keep-their-id](#pending-changes-keep-their-id). A yes would also answer [durable-before-handing-on](#durable-before-handing-on).
@@ -628,30 +618,6 @@ The migration writes the answer into history.
 ## Can change at any time, but not chosen
 
 These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. These have no recommendation or design yet, came up while this document was written, or need the owner because they would replace an earlier decision.
-
-### gc-unreachable-nodes
-
-- **New:** It follows from the owner's answer of 2026-12-23 that garbage collection lists these nodes. Ask it with [gc-what-is-reachable](#gc-what-is-reachable).
-- **Question:** What does garbage collection do with the [nodes that can't be reached](data-conflicts-in-use.md#nodes-that-dropped-out-of-view)?
-- **The text assumes:** It lists them. It doesn't say whether it deletes any.
-- **Example:** Two devices moved `trips` and `photos` into each other. Both folders, and everything that only they lead to, are in the list. They were lost by accident, and deleting them would be wrong. An empty node that you disconnected last year is in the same list.
-- **Recommendation:** List them, and delete only the ones that you then choose. A cut-off part of the graph is one line, with the number of nodes in it. Nothing is ever deleted without being shown first.
-- **What it gives up:** You have to look through the list.
-- **Alternatives:** Only list, and leave deleting to `rmnf`. Or delete everything that the list finds, which would also delete what an accident cut off.
-- **Decisive premise:** A deletion is an ordinary change. If another device has meanwhile linked to the node, the edge keeps the node, but its data is deleted unless that device also edited it ([Deleting a node](merge-semantics.md#deleting-a-node)). The data is then only in the history. This follows from the text and has no test.
-- **Details:** [Nodes that dropped out of view](data-conflicts-in-use.md#nodes-that-dropped-out-of-view).
-
-### gc-what-is-reachable
-
-- **New:** It follows from the same answer.
-- **Question:** Does a node count as reachable if only a tag, its type or its import URL leads to it?
-- **The text assumes:** Nothing. It says that nodes are reached from the origin.
-- **Example:** You remove the last ordinary link to a downloaded picture. Its import URL still leads to it, and so does its type. If those count, garbage collection never lists the picture.
-- **Recommendation:** A tag counts, since you can open the tag and find the node. A type and an import URL don't, since programs write them. System nodes, and labels and names in use, are never listed.
-- **What it gives up:** The rule has to name which system nodes count. A tagged folder that two devices moved out of view isn't listed, but its tag still finds it.
-- **Alternatives:** Count only the origin. Tagged nodes are then listed even though you can find them. Or count every system node, which hides most of what was imported.
-- **Decisive premise:** `tags`, the type nodes and `import-urls` all hang under `system-nodes`, which the origin doesn't lead to, and they lead to the nodes that they describe ([Labels and system nodes](labels-and-system-nodes.md), [Imports, types and migration](imports-types-and-migration.md)). An [earlier count](../storage-sync-decisions.md#url-imports-and-file-hashes-from-34) found 21,525 nodes with an import URL in the owner's graph. How many of them nothing else leads to hasn't been measured.
-- **Details:** [Nodes that dropped out of view](data-conflicts-in-use.md#nodes-that-dropped-out-of-view).
 
 ### union-history-boundary
 

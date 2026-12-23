@@ -9,7 +9,7 @@ Each command is one transaction and one change (see Changes). It reads the state
 - **For each edge it takes away,** a remove-edge action that lists every live tag of that edge. An edge that was added twice has two. This includes each edge that reads as the same edge because its label is a twin (see Labels and system nodes: Plain labels).
 - **For each edge it puts somewhere,** an add-edge action with a fresh tag, as the sections below say.
 - **For data,** set-data actions that replace exactly the versions that the writer saw.
-- **For a fact that ends where it started,** nothing. A rearranging command never removes and adds again a fact that stays, and never sets data to the value a node already has when its data is not in conflict. The one exception is `mg --keep` (see Data in `mg`). Adding it again under a new tag would undo concurrent edits on other devices.
+- **For a fact that ends where it started,** nothing. A rearranging command never removes and adds again a fact that stays, and never sets data to the value a node already has when its data is not in conflict. There are two exceptions, both in `mg`: `--keep` (see Data in `mg`), and the redirect of a stub, which is written again. Adding it again under a new tag would undo concurrent edits on other devices.
 
 An **explicit add** writes a fresh tag even if the fact exists, so that it survives a concurrent removal that did not see it. An **ensure write** makes sure that a fact exists, and writes nothing if it does (see Merge semantics). Creating a plain label, system nodes and the endpoints of an edge are ensure writes.
 
@@ -58,15 +58,25 @@ Afterwards the current location is the survivor.
 **What it writes,** all in one change, for each merged-away node `a` and the survivor `b`:
 
 1. **Edges.** It removes every edge that has `a` as source, sink or label, listing all its live tags. For each, it adds the edge with `b` in place of `a`, wherever `a` stood. Edges between merged nodes become loops. The adds are explicit, even when `b` already has the edge. Otherwise, if another device concurrently removes `b`'s edge, the connection disappears from both nodes. These edges are not copied:
-   - the `merged-into` edges out of any merged node. Those out of `a`, except to `b`, and those out of `b` are removed. Without this, finishing a merge would leave a loop on the survivor, and the redirect would be lost. If a merged node is a stub of a node that isn't part of the merge, its redirect to that node is lost too. [OPEN: mg-on-a-stub]
+   - the `merged-into` edges out of any merged node. Those out of `a`, except to `b`, and those out of `b` are removed. Without this, finishing a merge would leave a loop on the survivor, and the redirect would be lost. Such a redirect is given up only to finish a merge or to settle a fork or a cycle (see A node that was already merged).
    - the membership edge of a merged plain label, which is only removed.
 2. **Uses of a label.** The edges that `a` labels are moved as in step 1. Nothing reads the uses of a stub as uses of its survivor. That can be added later as a reading rule, without a format change. Moving a use costs about 120 bytes. Index entries that a merged plain label keys move in the same way, and mean the same since the survivor is a twin. Index entries that point to `a` are ordinary edges into it, so `b` can then be found by `a`'s keys.
 3. **Data.** See Data in `mg`, below.
 4. **Node tags.** It removes all of `a`'s node tags.
-5. **The stub.** It adds the edge `a -merged-into-> b`. If the edge exists already, it stays. [OPEN: mg-stub-edge-again]
+5. **The stub.** It adds the edge `a -merged-into-> b` as an explicit add, even if the edge exists already. Otherwise, if another device concurrently settles a fork the other way and removes the edge, `a` leads nowhere.
 6. **Times.** The change has no import flag. It writes one add-node of `b` that carries `a`'s creation time, and so the survivor takes the earlier creation time. If `a`'s creation time is unknown, it writes none. The earlier time then stays on the survivor for good, and a later split cannot take it back. Later deletions of the survivor also list the add-node's tag.
 
 A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-into-> b` becomes `a -merged-into-> c`. So chains of merges made one after another need no rule of their own.
+
+### A node that was already merged
+
+A path in `mg` can reach a stub `a`. If none of the nodes that `a` leads to is part of the merge, `mg` refuses and lists them. It follows redirects transitively, so if `a` leads to `b` and `b` to `c`, naming `c` is enough:
+
+```
+@5 was merged into @1; add @1 to this merge, or finish that merge first
+```
+
+If at least one of them is named, the merge goes ahead. If `a` also led to nodes in another branch of a fork, they stay nodes of their own, and `mg` says which redirects it dropped: `@5 no longer leads to @4`. So `mg` never cuts off or changes a node without naming it. An id that is typed isn't affected, since it already means the survivor (see Stubs).
 
 ### Data in `mg`
 
@@ -79,7 +89,7 @@ A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-in
 
 ### `mg` on labels
 
-A plain label may be merged only into a twin. `mg` refuses any other merge that involves a plain label, with a readable error and its code. This covers two plain labels with different texts, and a plain label with a node that is not plain. One case is allowed: finishing a merge, where a stub that has reappeared is merged into the survivor its `merged-into` edge names, although the stub lost its text and membership in the first merge. Use `rn` to move uses to a label with another text. Merging twins changes nothing a user sees except that the duplicate is gone. The merged twin becomes a stub, and its uses move.
+A plain label may be merged only into a twin. `mg` refuses any other merge that involves a plain label, with a readable error and its code. This covers two plain labels with different texts, and a plain label with a node that is not plain. One case is allowed: finishing a merge, where a stub that has reappeared is merged into the survivor its `merged-into` edge names, although the stub lost its text and membership in the first merge. Further twins of that survivor may join the same merge. Use `rn` to move uses to a label with another text. Merging twins changes nothing a user sees except that the duplicate is gone. The merged twin becomes a stub, and its uses move.
 
 Two semantic labels can be merged. The survivor then has the names, the description, the index entries and the uses of both.
 
@@ -105,14 +115,14 @@ If it meets a cycle or a fork, it refuses and lists the candidates: `@a was merg
 There are three exceptions:
 
 - **As a label in a query,** `*@a` means the stub itself. Stray uses are listed this way, can be typed back, and can be removed with `rm x/*@a`. Creating an edge whose label is a stub is refused, and the message names the survivor.
-- **`rmnf` of a stub's id deletes the stub.** The redirect is gone and the survivor is not changed. It prints `removed stub @a (merged into @b); @b is unchanged`.
+- **`rmnf` of a stub's id deletes the stub.** The redirect is gone and the survivor is not changed. Deleting the survivor instead removes the redirects into it, like all its edges. Its stubs then lead nowhere, and those that have nothing else no longer exist. It prints `removed stub @a (merged into @b); @b is unchanged`.
 - **`mg` with a stub and its survivor** finishes a merge (below). There a stub's id names the stub itself when another argument is its survivor, or one of the candidates at a cycle or a fork. [OPEN: naming-a-stub] How a user names a stub in any other command, for example to look at its data, is not specified, apart from walking to it. [OPEN: naming-a-stub]
 
 **Reappeared stubs.** A stub has **reappeared** when it has anything besides one `merged-into` edge. These can be an edge or data that another device added concurrently, a concurrent use as a label, two `merged-into` edges, or its part in a cycle.
 
 - A stub that has not reappeared gets no marker, warning or badge.
 - `ls` marks a reappeared stub with `(merged, has new changes)` at the end of its line, after its tags. [AGENT CHOICE: listing-markers] `cd` to a reappeared stub warns and names the command that finishes the merge, and the app shows a badge.
-- **Finishing the merge** is an ordinary `mg` that names the survivor, such as `mg a b` again. It moves everything except the `merged-into` edges, by the rules above, and removes the survivor's own `merged-into` edges. For a fork, the user names one of the targets. Finishing a cycle needs no rule of its own: the node that survives loses its own redirect. Finishing is offered, and never happens automatically: several devices would do it at once, and each would write its own copies.
+- **Finishing the merge** is an ordinary `mg` that names the survivor, such as `mg a b` again. It moves everything except the stub's own `merged-into` edges, by the rules above, and removes the survivor's own `merged-into` edges. For a fork, the user names one of the targets. Finishing a cycle needs no rule of its own: the node that survives loses its own redirect. Finishing is offered, and never happens automatically: several devices would do it at once, and each would write its own copies.
 
 **Where stubs show.** `merged-into` edges are not hidden. They show among the backlinks of the survivor, which are less prominent than forward links. Stubs also show in lists of all nodes, though they can't be reached from the origin.
 

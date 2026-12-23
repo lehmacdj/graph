@@ -41,7 +41,7 @@ Renaming or moving an edge removes the tags seen and adds a new edge. Concurrent
 
 **Ensure writes stay quiet.** A write that only makes sure a fact exists writes nothing when it already exists. These are the system nodes and their edges, and the add-node actions for the endpoints of an inserted edge or for a node whose data is set.
 
-**Commands change only what changes.** A command that rearranges facts (merging, renaming, moving or deduplicating) never removes and re-adds a fact that stays, and never sets a node's data to the value it already has, except in `mg --keep`. Such a write would undo concurrent edits on other devices: a concurrent removal of the edge, or a concurrent change of the data. A conflicted node has no single value, so a write that resolves its conflict is always written. Commands that rearrange facts says which edges each command writes as explicit adds, even when they already exist.
+**Commands change only what changes.** A command that rearranges facts (merging, renaming, moving or deduplicating) never removes and re-adds a fact that stays, and never sets a node's data to the value it already has, except in the two cases that `mg` needs. Such a write would undo concurrent edits on other devices: a concurrent removal of the edge, or a concurrent change of the data. A conflicted node has no single value, so a write that resolves its conflict is always written. Commands that rearrange facts says which edges each command writes as explicit adds, even when they already exist.
 
 ## Node existence
 
@@ -55,7 +55,7 @@ A node exists if any of these holds **(permanent)**:
 
 Node tags follow the same add-wins rule as edges. A remove-node kills the node tags that its writer saw.
 
-Inserting an edge also writes an add-node for each endpoint that doesn't exist yet, so the endpoints stay when the edge is removed later. Touching a node that doesn't exist, or setting its data, writes an add-node too. A disconnected node may therefore stay, and may still hold data. Collecting fully disconnected nodes may come later.
+Inserting an edge also writes an add-node for each endpoint that doesn't exist yet, so the endpoints stay when the edge is removed later. Touching a node that doesn't exist, or setting its data, writes an add-node too. A disconnected node may therefore stay, and may still hold data. Garbage collection lists such nodes (see Data conflicts in use: Nodes that dropped out of view).
 
 The fixed system nodes are ordinary nodes. Labels and system nodes says which programs create the missing ones, and when.
 
@@ -108,7 +108,7 @@ Every node has a creation time and a modification time. Both are functions of th
 
 - **Creation time:** the earliest time given by any add-node of the node. An add-node gives its own time field, clamped to its operation's timestamp, when it has one. Otherwise it gives its operation's timestamp, unless the operation has the import flag, in which case it gives none.
 - **Modification time:** the latest of two kinds of time. The first is the timestamp of every operation without the import flag that has an action which touches the node. The second is every time field of the node's add-node actions, clamped in the same way. [OPEN: import-creation-times]
-- **What touches a node:** an add-node, remove-node or set-data touches the node it names. A remove-edge touches the edge's source and sink, but not its label. An add-edge does the same. [OPEN: label-touched-by-add] An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node.
+- **What touches a node:** an add-node, remove-node or set-data touches the node it names. An add-edge or remove-edge touches the edge's source and sink, but not its label. [OPEN: label-touched-by-add] An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node.
 - **Clamping** compares with the change's timestamp.
 - A time that nothing gives is unknown. In particular, imported nodes without a date get no time from the import, and neither do imported edges and data.
 - What creation time a node has when no add-node action ever named it is not settled. [OPEN: creation-time-without-add-node]
