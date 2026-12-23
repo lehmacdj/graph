@@ -64,7 +64,7 @@ Afterwards the current location is the survivor.
 3. **Data.** See Data in `mg`, below.
 4. **Node tags.** It removes all of `a`'s node tags.
 5. **The stub.** It adds the edge `a -merged-into-> b` as an explicit add, even if the edge exists already. Otherwise, if another device concurrently settles a fork the other way and removes the edge, `a` leads nowhere.
-6. **Times.** The change has no import flag. It writes one add-node of `b` that carries `a`'s creation time, and so the survivor takes the earlier creation time. If `a`'s creation time is unknown, it writes none. The earlier time then stays on the survivor for good, and a later split cannot take it back. Later deletions of the survivor also list the add-node's tag.
+6. **Times.** The change has no import flag. It writes one add-node of `b` that carries `a`'s creation time, and so the survivor takes the earlier creation time. If several nodes are merged away, one add-node carries the earliest of their creation times. If none is known, it writes none. The earlier time then stays on the survivor for good, and a later split cannot take it back. Later deletions of the survivor also list the add-node's tag.
 
 A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-into-> b` becomes `a -merged-into-> c`. So chains of merges made one after another need no rule of their own.
 
@@ -80,8 +80,8 @@ If at least one of them is named, the merge goes ahead. If `a` also led to nodes
 
 ### Data in `mg`
 
-- **With `--keep`,** on at most one argument that reaches exactly one node, the survivor ends with that node's data. `mg` writes a set-data with that content that replaces the survivor's current versions, even if the survivor already has the content. If two devices merge the same nodes and keep different data, the survivor then shows a conflict between the two. The cost is that a concurrent edit of the survivor conflicts with the old value. The data of the other nodes is discarded, with a warning that names them. `--keep` on a node without data is refused. If the survivor is a system node, so is `--keep` on another node.
-- **Without `--keep`,** at most one of the nodes may have data. Empty data counts as none here. If the survivor is not that node, `mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it. It replaces the survivor's current versions, such as an old deletion. It reads no blob. If several nodes have data, `mg` changes nothing, names them, and suggests a `--keep`.
+- **With `--keep`,** on at most one argument that reaches exactly one node, the survivor ends with that node's data. `mg` writes a set-data with that content that replaces the survivor's current versions, even if the survivor already has the content. If two devices merge the same nodes and keep different data, the survivor then shows a conflict between the two. The cost is that a concurrent edit of the survivor conflicts with the old value. The data of the other nodes is discarded, with a warning that names them. `--keep` on a node without data is refused, and so is `--keep` on a node whose only current version is a deletion. A node whose data is empty can be kept, since the user names it. If the survivor is a system node, so is `--keep` on another node.
+- **Without `--keep`,** at most one of the nodes may have data. Empty data counts as none here. If the survivor is not that node, `mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it. It replaces the survivor's current versions, such as an old deletion. It reads no blob. If the survivor is a system node, which can't have its data written, `mg` refuses with `system-node-data`, and the user first moves or deletes the other node's data. If several nodes have data, `mg` changes nothing, names them, and suggests a `--keep`.
 - **Twins** have the same data, so there is nothing to choose, and `mg` refuses `--keep`. Nothing is written to the survivor's data.
 - For each merged-away node with data, it writes a deletion that replaces its current versions.
 - If the data of any of the nodes is in conflict, `mg` fails with `data-conflict`, with or without `--keep`. The user first resolves the conflict.
@@ -114,11 +114,11 @@ If it meets a cycle or a fork, it refuses and lists the candidates: `@a was merg
 
 There are three exceptions:
 
-- **As a label in a query,** `*@a` means the stub itself. Stray uses are listed this way, can be typed back, and can be removed with `rm x/*@a`. Creating an edge whose label is a stub is refused, and the message names the survivor.
+- **As a label in a query,** `*@a` means the stub itself. Stray uses are listed this way, can be typed back, and can be removed with `rm x/*@a`. Creating an edge whose label is a stub is refused with `label-is-merged`, and the message names the survivor. This includes `mv` and `cp` of an edge that a stub labels, since they keep the label. `rn` gives it another label.
 - **`rmnf` of a stub's id deletes the stub.** The redirect is gone and the survivor is not changed. Deleting the survivor instead removes the redirects into it, like all its edges. Its stubs then lead nowhere, and those that have nothing else no longer exist. It prints `removed stub @a (merged into @b); @b is unchanged`.
 - **`mg` with a stub and its survivor** finishes a merge (below). There a stub's id names the stub itself when another argument is its survivor, or one of the candidates at a cycle or a fork. [OPEN: naming-a-stub] How a user names a stub in any other command, for example to look at its data, is not specified, apart from walking to it. [OPEN: naming-a-stub]
 
-**Reappeared stubs.** A stub has **reappeared** when it has anything besides one `merged-into` edge. These can be an edge or data that another device added concurrently, a concurrent use as a label, two `merged-into` edges, or its part in a cycle.
+**Reappeared stubs.** A stub has **reappeared** when it has anything besides one `merged-into` edge. These can be an edge or data that another device added concurrently, a concurrent use as a label, two `merged-into` edges, or its part in a cycle. A node tag alone doesn't count, for example from a creation that arrives after the merge, and neither does a deletion of its data.
 
 - A stub that has not reappeared gets no marker, warning or badge.
 - `ls` marks a reappeared stub with `(merged, has new changes)` at the end of its line, after its tags. [AGENT CHOICE: listing-markers] `cd` to a reappeared stub warns and names the command that finishes the merge, and the app shows a badge.
@@ -163,7 +163,7 @@ On a node whose data is not in conflict, `split` creates one new node with a ran
 
 Some edges stay on the original only and are not copied: `merged-into` edges in either direction, and index entries. A copied redirect would lead an old id to two nodes, and a copied index entry would make constructions with its key ambiguous. A user who wants the new node in the index adds an entry by hand.
 
-`split` refuses a plain label, with or without a conflict. The new node would not be a plain label, and nothing says which edges meant which text. The message says what to do instead: choose one text with `sd`, then move the edges that should have the other text with `rn`. `rn` alone changes nothing before the conflict is resolved, since both texts find the same label. `split` therefore can't undo a merge of twins, which changes nothing a user sees.
+`split` refuses a plain label with `split-plain-label`, with or without a conflict. The new node would not be a plain label, and nothing says which edges meant which text. The message says what to do instead: choose one text with `sd`, then move the edges that should have the other text with `rn`. `rn` alone changes nothing before the conflict is resolved, since both texts find the same label. `split` therefore can't undo a merge of twins, which changes nothing a user sees.
 
 ```
 $ ge -e 'cd notes; split'
