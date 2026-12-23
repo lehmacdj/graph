@@ -84,6 +84,7 @@ library
       Executable.GraphEditor.GoldenSpec
       Executable.GraphEditor.Options
       Executable.GraphEditor.SQLiteGraphSpec
+      Executable.GraphEditor.SQLiteTypesSpec
       Graph.AppInterpreters
       Graph.Augmentation
       Graph.Command
@@ -115,6 +116,7 @@ library
       Graph.SystemNodes.Shared
       Graph.TextLabels
       Graph.Time
+      Graph.Types
       Graph.Utils
       Graph.Versions
       Models.Augmentation.Bundled
@@ -132,6 +134,7 @@ library
       Models.Common
       Models.Completion
       Models.Connect
+      Models.ContentType
       Models.Damage
       Models.Edge
       Models.FileDates

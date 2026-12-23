@@ -61,8 +61,8 @@ dumpGraph graphDir = do
 
 -- | What a graph holds besides what its kind of store keeps in it for itself:
 -- the system nodes and the edges between them; in node files the tree of dates
--- and the file hashes; in a SQLite graph the plain labels and the descriptions
--- of system nodes.
+-- and the file hashes; in a SQLite graph the plain labels, the descriptions of
+-- system nodes, and the types of data.
 data Contents = Contents
   { nodes :: Set NID,
     -- | the member label as the empty text, which node files have for it
@@ -122,7 +122,10 @@ sqliteContents graphDir =
               e.source `member` fixedNodes,
               e.transition == descriptionLabelNID
             ]
-    pure . without (setFromList [labelsNID, plainLabelsNID] <> plain <> descriptions) $
+        below ns = setFromList [e.sink | e <- toList edges, e.source `member` ns] :: Set NID
+        kinds = below (singletonSet mimeTypesNID)
+        types = kinds <> below kinds
+    pure . without (setFromList [labelsNID, plainLabelsNID] <> plain <> descriptions <> types) $
       Contents
         { nodes = ids,
           edges = setFromList named,

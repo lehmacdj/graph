@@ -12,10 +12,12 @@ import DAL.Log.Wants (wantIfFree)
 import DAL.RawGraph
 import DAL.SQLite.Database (catchingDatabaseErrors)
 import DAL.Serialization (doesNodeExist)
+import Data.Char (isAlphaNum)
 import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence qualified as Seq
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Traversable (mapAccumL)
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
 import Effect.IOWrapper.Editor
@@ -51,9 +53,10 @@ import Graph.PathPattern.Resolve
     resolveQuery,
   )
 import Graph.Stubs
-import Graph.SystemNodes (systemNodeNIDs, tagsNID)
+import Graph.SystemNodes (mimeTypesNID, systemNodeNIDs, tagsNID)
 import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes, labelsNID, mergedIntoNID)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
+import Graph.Types
 import Graph.Utils
 import Graph.Versions
 import Models.Augmentation.Fetcher
@@ -63,13 +66,15 @@ import Models.Augmentation.Tags
 import Models.Augmentation.Timestamps
 import Models.Command
 import Models.Connect
+import Models.ContentType (usualExtension)
 import Models.Damage
 import Models.Edge
 import Models.History
 import Models.Label
+import Models.MimeType
 import Models.NID
 import Models.Node (Node, nodeEdges)
-import Models.Path.Parse (pPath)
+import Models.Path.Parse (pPath, renderLabel)
 import Models.Path.ParsedPath
 import Models.Path.Simple (Path)
 import Models.Path.Simple qualified as Simple
@@ -213,6 +218,7 @@ interpretDirective ::
         Error UserError,
         GetTime,
         Web,
+        FileTypeOracle,
         FreshNID,
         Dualizeable,
         Readline
@@ -294,6 +300,7 @@ expandWith ::
         Error UserError,
         GetTime,
         Web,
+        FileTypeOracle,
         FreshNID,
         Dualizeable,
         Readline
@@ -388,6 +395,7 @@ importUrlOnce ::
         Error UserError,
         GetTime,
         Web,
+        FileTypeOracle,
         FreshNID,
         Dualizeable,
         Readline
@@ -433,6 +441,7 @@ prefetchUrl ::
         Error UserError,
         GetTime,
         Web,
+        FileTypeOracle,
         FreshNID,
         Dualizeable,
         Readline
@@ -456,9 +465,38 @@ prefetchUrl uri = do
 fetchedFrom :: HttpUrl -> Text
 fetchedFrom uri = "what was fetched from " <> httpUrlText uri
 
--- | Fetch a URL to import, and hash what it fetched
-fetching :: (Members [Web, Error UserError] effs) => HttpUrl -> Eff effs Imported
-fetching uri = getHttp uri <&> imported >>= \i -> i.sha `seq` pure i
+-- | Fetch a URL to import, hash what it fetched, and find its type
+fetching ::
+  (Members [Web, RawGraph, FileTypeOracle, Error UserError] effs) =>
+  HttpUrl ->
+  Eff effs Imported
+fetching uri = do
+  i <- imported <$> getHttp uri
+  i.sha `seq` (runIdentity <$> findingTypes (Identity (httpUrlText uri, i)))
+
+-- | Imports, given with their names or URLs, with their types: for a SQLite
+-- graph, and before the transaction that writes them
+findingTypes ::
+  (Traversable t, Members [RawGraph, FileTypeOracle] effs) =>
+  t (Text, Imported) ->
+  Eff effs (t Imported)
+findingTypes named =
+  getGraphStore >>= \case
+    NodeFiles -> pure (snd <$> named)
+    SQLiteStore _ -> do
+      types <- findTypes [([name], i.content) | (name, i) <- Foldable.toList named]
+      let next (_, i) = \case
+            t : ts -> (ts, i {mimeType = t})
+            [] -> ([], i)
+      pure . snd $ mapAccumL (flip next) types named
+
+-- | The type of data that a command writes, for a SQLite graph
+typeOfNew ::
+  (Members [RawGraph, FileTypeOracle] effs) => ByteString -> Eff effs (Maybe MimeType)
+typeOfNew content =
+  getGraphStore >>= \case
+    NodeFiles -> pure Nothing
+    SQLiteStore _ -> findType [] content
 
 -- | On a SQLite graph, store the blobs of data that a transaction will set
 -- before it, which may not wait for that, so that it doesn't have to run
@@ -642,6 +680,7 @@ expandDirectives ::
         Error UserError,
         GetTime,
         Web,
+        FileTypeOracle,
         FreshNID,
         Dualizeable,
         Readline
@@ -667,6 +706,7 @@ expandDirectivesAs ::
         Error UserError,
         GetTime,
         Web,
+        FileTypeOracle,
         FreshNID,
         Dualizeable,
         Readline
@@ -695,6 +735,7 @@ expandTyped ::
         Error UserError,
         GetTime,
         Web,
+        FileTypeOracle,
         FreshNID,
         Dualizeable,
         Readline
@@ -1598,7 +1639,7 @@ mergeIntoStubs large args = do
 mergeArguments ::
   ( Members [ProviderList_ GraphEditing Access, RawGraph, Echo, IOE] effs,
     Members [State History, State ImportedUrls, State EmptyTargets, State ShownWarnings] effs,
-    Members [Warn UserError, GetLocation, Error UserError, GetTime, Web, FreshNID, Dualizeable, Readline] effs,
+    Members [Warn UserError, GetLocation, Error UserError, GetTime, Web, FileTypeOracle, FreshNID, Dualizeable, Readline] effs,
     LabelledReading effs
   ) =>
   NID ->
@@ -1936,7 +1977,7 @@ onNodeFiles command meaning action =
 -- that makes sure the node is there.)
 editingCopyOfData ::
   ( Members
-      [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, FreshNID, GetTime, IOE, Error UserError]
+      [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, FileTypeOracle, FreshNID, GetTime, IOE, Error UserError]
       effs
   ) =>
   LogGraph ->
@@ -1948,13 +1989,28 @@ editingCopyOfData g n version = do
   -- writer from the database
   whenM (liftIO (inTransaction g)) $
     throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
-  (original, seen, contents) <- readingGraph do
+  (original, seen, contents, extensions, types) <- readingGraph do
     original <- case version of
       Nothing -> getRawData n
       Just v -> contentOf n v >>= readContent n
-    (original,,) <$> getSeenVersions n <*> getDataContents n
+    (original,,,,)
+      <$> getSeenVersions n
+      <*> getDataContents n
+      <*> extensionsOf n
+      <*> (map (.name) <$> typesOf n)
+  found <- case (types, original) of
+    ([], Just content) -> do
+      names <- readingGraph (namesOf n)
+      toList <$> findType names content
+    _ -> pure types
   withSystemTempDirectory "ge-vi" \dir -> do
-    let name = unpack (nidRepresentation n) <> ".data"
+    -- an editor shows text, so a type of text goes first
+    let kinds = sortOn (\t -> t.type' /= "text") found
+        extension =
+          fromMaybe "data" . headMay $
+            filter isExtension extensions <> mapMaybe usualExtension kinds
+        isExtension e = not (null e) && length e <= 20 && all isAlphaNum e
+        name = unpack (nidRepresentation n <> "." <> extension)
         file = dir </> name
     for_ original (writeFile file)
     -- as old as no file that an editor saves, to see whether it did
@@ -1975,10 +2031,19 @@ editingCopyOfData g n version = do
             -- what fails other than with a user error (an interrupt) is
             -- passed on, with the note printed before it
             result <-
-              tryError @UserError (editing (replaceSeen edited))
+              tryError @UserError (setEdited edited)
                 `withException` \(_ :: SomeException) ->
                   keepEdit edited >>= warn
             either (\(_, e) -> keepEdit edited >>= throwError . (e <>)) pure result
+        setEdited edited = do
+          -- (a node that had data keeps the types it had)
+          mime <-
+            if any (isJust . (.hash)) contents
+              then pure Nothing
+              else join <$> traverse typeOfNew edited
+          warningOfTypes . editing $ checkingTypes [n] do
+            replaceSeen edited
+            traverse_ (writeType n) mime
         -- what another device wrote since then stays, in conflict with it
         replaceSeen edited = do
           now <- getDataContents n
@@ -2031,6 +2096,70 @@ dataToShow version = do
                 <> " that has no data, so there is nothing to show"
                 <> " (deleted-version)"
           content -> readContent n content
+
+-- | A node whose data a command set, and which has types
+data TypeCheck = TypeCheck
+  { node :: NID,
+    -- | the texts of the edges to it
+    names :: [Text],
+    stored :: [StoredType],
+    -- | its contents before, none for one that isn't on this device
+    old :: [Maybe ByteString],
+    new :: ByteString
+  }
+
+-- | Run what sets the data of the nodes, and see whether their types may be
+-- wrong now: for 'warningOfTypes', after the transaction that this is in
+checkingTypes ::
+  (LabelledReading effs) => [NID] -> Eff effs () -> Eff effs [TypeCheck]
+checkingTypes ns action = do
+  typed <-
+    labelsAreNodes >>= \case
+      False -> pure []
+      True -> filter (not . null . snd) <$> for ns \n -> (n,) <$> typesOf n
+  before <- for typed \(n, stored) -> (n,stored,) <$> contentsHere n
+  action
+  catMaybes <$> for before \(node, stored, old) ->
+    contentsHere node >>= \case
+      [Just new] | old /= [Just new] -> do
+        names <- namesOf node
+        pure (Just TypeCheck {..})
+      -- no data, a conflict, or data that isn't on this device
+      _ -> pure Nothing
+
+-- | Warn of each node whose new data has a type that it doesn't have, unless
+-- its data had that type before, or it had no data: the user has then set its
+-- types by hand
+-- (docs/storage-sync-next/commands-that-rearrange-facts.md, "`sd` and `swd`")
+warningOfTypes ::
+  (Members [FileTypeOracle, Warn UserError] effs) =>
+  Eff effs [TypeCheck] ->
+  Eff effs ()
+warningOfTypes action =
+  action >>= traverse_ \check ->
+    findType check.names check.new >>= traverse_ \mime -> do
+      let same = \case
+            Nothing -> pure False
+            Just content -> (== Just mime) <$> findType check.names content
+      hadType <- and <$> traverse same check.old
+      unless (hadType || any ((== mime) . (.name)) check.stored) . warnText $
+        "the data of "
+          <> tshow check.node
+          <> " is now "
+          <> tshow mime
+          <> ", but its type is "
+          <> intercalate " and " [tshow t.name | t <- check.stored]
+          <> " (type-changed)\nto give it the new type: tag "
+          <> pathOfType mime
+          <> " "
+          <> tshow check.node
+          <> concat
+            [ "\nto remove the type " <> tshow t.name <> ": rm " <> tshow t.node <> "/./" <> tshow check.node
+            | t <- check.stored
+            ]
+  where
+    pathOfType mime =
+      intercalate "/" [tshow mimeTypesNID, renderLabel mime.type', renderLabel mime.subtype]
 
 -- | The hash of the version of the node's data that the user named, or none if
 -- that is the deletion
@@ -2292,13 +2421,16 @@ runCommand' open = \case
     reportPlainLabels labels
   Text t s -> do
     nid <- currentLocation
+    let bytes = encodeUtf8 s
+    mime <- typeOfNew bytes
     -- text always adds a fresh data node, even if the label already exists
     editing do
       label <- Paths.labelFromTyped t
       vNid <-
         (subsumeUserError @Missing . taggingFreshNodesWithTime)
           (transitionsFreshVia nid label)
-      writeRawData vNid (encodeUtf8 s)
+      writeRawData vNid bytes
+      traverse_ (writeType vNid) mime
   Describe d -> runCommand' open (Text (ById Nothing descriptionLabelNID) d)
   At p0 c -> do
     p <- expandDirectives p0
@@ -2380,8 +2512,19 @@ runCommand' open = \case
     -- unchanged, so not as a line; once the transaction has ended
     for_ bytes \b -> liftIO (hPut stdout b >> hFlush stdout)
   ShowImage version -> do
+    n <- currentLocation
     bytes <- dataToShow version
-    forM_ bytes $ subsumeUserError @Missing . displayImage . fromStrict
+    forM_ bytes \content -> do
+      names <- readingGraph (namesOf n)
+      mime <- findType names content
+      for_ mime \t ->
+        when (t.type' /= "image") . throwText $
+          "the data of "
+            <> tshow n
+            <> " is "
+            <> tshow t
+            <> ", which si can't show as an image (not-an-image)"
+      subsumeUserError @Missing . displayImage $ fromStrict content
   -- it probably would make sense to factor these commands out into separate
   -- layers of commands that can be handled at different levels
   Import fp -> do
@@ -2393,7 +2536,7 @@ runCommand' open = \case
     fp' <- subsumeUserError @IOError . untry $ canonicalizePath expanded
     -- read, hashed and stored before the transaction, which may wait for
     -- none of it
-    tree <- readImport fp'
+    tree <- readImport fp' >>= findingTypes . withNames
     storingBlobsFirst ("a file of " <> pack fp') (Foldable.toList tree)
     editing . subsumeUserError @Missing $ addDirectories tree nilNID
     changeLocation nilNID
@@ -2495,8 +2638,8 @@ runCommand' open = \case
       SQLiteStore g -> editingCopyOfData g n version
   SetData source -> do
     nid <- currentLocation
-    case source of
-      VersionOfData version -> editing . tellingReplaced nid $ do
+    warningOfTypes case source of
+      VersionOfData version -> editing . checkingTypes [nid] . tellingReplaced nid $ do
         _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
         case version of
           DeletedVersion -> deleteRawData nid
@@ -2505,7 +2648,7 @@ runCommand' open = \case
             copyContent nid content nid
       DataOfNode p0 -> do
         p <- expandDirectives p0
-        editing . tellingReplaced nid $ do
+        editing . checkingTypes [nid] . tellingReplaced nid $ do
           _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
           other <-
             the' (singleErr "set-data") =<< Paths.queryTargets nid p
@@ -2522,10 +2665,10 @@ runCommand' open = \case
   SwapData p0 -> do
     p <- expandDirectives p0
     nid <- currentLocation
-    editing do
+    warningOfTypes $ editing do
       _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
       other <- the' (singleErr "swap-data") =<< Paths.queryTargets nid p
-      when (other /= nid) (swapRawData nid other)
+      checkingTypes [nid, other] $ when (other /= nid) (swapRawData nid other)
   Split version -> do
     nid <- currentLocation
     editing do

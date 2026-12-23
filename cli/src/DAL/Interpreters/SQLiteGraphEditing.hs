@@ -116,6 +116,7 @@ runGraphEditingSQLite g access action = do
                 SeenVersions tags <$> metaCount conn "tag_generation"
               ReadContent n digest ->
                 db (Versions.versionContent tx n digest >>= Versions.bytesOf tx n)
+              ContentsHere n -> db (Versions.contentsHere tx n)
               CopyContent n digest target -> db do
                 checkData target
                 Versions.versionContent tx n digest >>= Store.setData tx target

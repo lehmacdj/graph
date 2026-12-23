@@ -6,6 +6,8 @@
 module Effect.IOWrapper.FileTypeOracle
   ( runFileTypeOracle,
     getFileTypeInfo,
+    findTypes,
+    findType,
     FileTypeOracle (..),
   )
 where
@@ -13,6 +15,7 @@ where
 import Control.Lens.Regex.ByteString as ByteString
 import Control.Lens.Regex.Text as Text
 import Data.Text qualified as T
+import Models.ContentType
 import Models.FileTypeInfo
 import Models.MimeType
 import MyPrelude
@@ -21,8 +24,27 @@ import System.Process.Typed
 data FileTypeOracle :: Effect where
   GetFileTypeInfo ::
     Either ByteString FilePath -> FileTypeOracle m (Maybe FileTypeInfo)
+  -- | The media type of each content ('refinedType'), given the names or URLs
+  -- that it is imported from. None if file(1) can't be asked and the content
+  -- isn't text. file(1) is a process for each: not to be waited for in a
+  -- transaction.
+  FindTypes :: [([Text], ByteString)] -> FileTypeOracle m [Maybe MimeType]
 
 makeEffect ''FileTypeOracle
+
+findType :: (FileTypeOracle :> r) => [Text] -> ByteString -> Eff r (Maybe MimeType)
+findType names content = join . headMay <$> findTypes [(names, content)]
+
+findTypeIO :: [Text] -> ByteString -> IO (Maybe MimeType)
+findTypeIO names content =
+  tryAny (readProcessStdout_ (fileCommand ["--mime-type"] (Left content))) <&> \case
+    Right output
+      -- a program for several architectures has a line for each
+      | Just answer <- headMay (lines (decodeUtf8 (toStrict output))) >>= parseMimeType . T.strip ->
+          Just (refinedType answer names content)
+    _ -> refinedType unknown names content <$ guard (refinedType unknown names content /= unknown)
+  where
+    unknown = MimeType "application" "octet-stream"
 
 -- | Extension lookup table for mimetypes where file(1) can't determine
 -- extension
@@ -121,3 +143,4 @@ runFileTypeOracle ::
   Eff r a
 runFileTypeOracle = interpret \_ -> \case
   GetFileTypeInfo source -> liftIO $ getFileTypeInfoIO source
+  FindTypes contents -> liftIO $ pooledMapConcurrentlyN 8 (uncurry findTypeIO) contents

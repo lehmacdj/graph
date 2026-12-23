@@ -60,6 +60,10 @@ data Labels :: Effect where
   -- | One of the contents of the node's data, which its hash names (none is the
   -- deletion)
   ReadContent :: NID -> Maybe ByteString -> Labels m (Maybe ByteString)
+  -- | The bytes of each of the contents of the node's data that isn't a
+  -- deletion, none for one that isn't on this device: this asks for no
+  -- download. Nothing in other graphs.
+  ContentsHere :: NID -> Labels m [Maybe ByteString]
   -- | Make one of the contents of the first node the data of the second, which
   -- settles a conflict there
   CopyContent :: NID -> Maybe ByteString -> NID -> Labels m ()

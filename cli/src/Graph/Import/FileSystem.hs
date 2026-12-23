@@ -17,6 +17,7 @@ import Graph.GraphEditing (HasGraph)
 import Graph.Import.ByteString
 import Graph.Labels
 import Graph.Time (taggingFreshNodesWithTime)
+import Graph.Types (newChild)
 import Graph.Utils
 import Models.FileDates
 import Models.Label
@@ -29,7 +30,14 @@ import System.FilePath qualified as FilePath
 data ImportTree a
   = ImportedFile Text FileDates a
   | ImportedDirectory Text FileDates [ImportTree a]
-  deriving stock (Foldable)
+  deriving stock (Functor, Foldable, Traversable)
+
+-- | Every file with the name that it has
+withNames :: ImportTree a -> ImportTree (Text, a)
+withNames = \case
+  ImportedFile name dates a -> ImportedFile name dates (name, a)
+  ImportedDirectory name dates children ->
+    ImportedDirectory name dates (map withNames children)
 
 -- | Read the directory to import, before the transaction that imports it
 -- ('addDirectories'): every file, with its hash. A directory that can't be
@@ -81,7 +89,6 @@ addDirectories ::
   NID ->
   Eff effs ()
 addDirectories tree parent = case tree of
-  -- TODO: possibly add handling of filename extensions, to categorize
   ImportedFile name dates d -> void (importUnder parent name dates d)
   ImportedDirectory name dates children -> do
     n <- directory name dates

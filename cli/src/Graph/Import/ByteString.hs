@@ -13,11 +13,14 @@ import Graph.Labels
 import Graph.SystemNodes
 import Graph.TextLabels
 import Graph.Time
+import Graph.Types
 import Graph.Utils
+import Models.Augmentation.Standing (Standing (..))
 import Models.Edge (Edge' (..))
 import Models.FileDates
 import Models.Graph (Graph, emptyGraph)
 import Models.Label
+import Models.MimeType
 import Models.NID
 import Models.Node
 import MyPrelude
@@ -36,11 +39,13 @@ computeSHA = pack . showDigest . sha512 . fromStrict
 data Imported = Imported
   { content :: ByteString,
     sha :: !Text,
-    digest :: ByteString
+    digest :: ByteString,
+    -- | found before that transaction, and only for a SQLite graph
+    mimeType :: Maybe MimeType
   }
 
 imported :: ByteString -> Imported
-imported content = Imported content (computeSHA content) (contentHash content)
+imported content = Imported content (computeSHA content) (contentHash content) Nothing
 
 -- | Import what was fetched from the URL (fetched before the transaction
 -- that this runs in, which may not wait for the network), under the system
@@ -57,10 +62,11 @@ importUrl url = importUnder importUrlsNID (httpUrlText url) noFileDates
 -- sure of. A new node gets the dates of the file that it is imported from.
 --
 -- Where labels are texts, data has one node, which its hash finds. Otherwise
--- the node is a new one, unless such an edge leads to a node with the data.
--- (Which other nodes with it an import may use is not decided yet:
--- docs/storage-sync-next/imports-types-and-migration.md, "Reusing a node with
--- the same content".)
+-- it goes to a node that has the data already
+-- (docs/storage-sync-next/imports-types-and-migration.md, "Reusing a node with
+-- the same content"): one that such an edge leads to, or else the first by id
+-- that has the type found for it too and whose data isn't in conflict. If there
+-- is none, a new node gets the data and its type.
 importUnder ::
   (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
   NID ->
@@ -81,25 +87,25 @@ importUnder parent text dates d =
       children <- childrenNamed parent text
       case filter (`member` same) children of
         n : _ -> pure n
-        [] -> do
-          n <- newChild parent text dates
-          writeHashedData n d.digest d.content
-          pure n
+        [] ->
+          foldr (\n next -> isSameFile d n >>= bool next (pure (Just n))) (pure Nothing) (toList same) >>= \case
+            Just n -> do
+              label <- plainLabelFor text
+              insertEdge (Edge parent label n)
+              pure n
+            Nothing -> do
+              n <- newChild parent text dates
+              writeHashedData n d.digest d.content
+              traverse_ (writeType n) d.mimeType
+              pure n
 
--- | A new node with an edge from this one, in a graph whose labels are nodes
-newChild ::
-  (Members [FreshNID, Labels] effs, HasGraph LabelRef effs) =>
-  NID ->
-  Text ->
-  -- | of what it is imported from
-  FileDates ->
-  Eff effs NID
-newChild parent text dates = do
-  n <- freshNID
-  unless (dates == noFileDates) $ addImportedNode n dates
-  label <- plainLabelFor text
-  insertEdge (Edge parent label n)
-  pure n
+-- | Whether a node with the data has the type found for it too, which a label
+-- never has, and isn't in conflict
+isSameFile :: (LabelledReading r) => Imported -> NID -> Eff r Bool
+isSameFile d n = do
+  types <- typesOf n
+  standing <- getStanding n
+  pure (standing.contents < 2 && any ((== d.mimeType) . Just . (.name)) types)
 
 -- | Find the node for the data by its hash, or create one tagged with the
 -- current time; data already in the graph keeps the time it was first

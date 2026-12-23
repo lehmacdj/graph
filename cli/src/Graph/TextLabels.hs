@@ -57,6 +57,7 @@ textLabels = labels . metadata
       GetDataContents _ -> pure []
       GetSeenVersions _ -> pure (SeenVersions [] 0)
       ReadContent _ _ -> noVersions
+      ContentsHere _ -> pure []
       CopyContent {} -> noVersions
       WriteDataOver {} -> noVersions
       PlanMerge _ -> noStubs

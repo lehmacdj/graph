@@ -329,7 +329,7 @@ spec_sqliteGraph = do
         writeFile (files </> file) (content :: ByteString)
       ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
       blobFiles dir `shouldReturn` hexes [big "one", big "two"]
-      sort . map snd <$> dataIn dir `shouldReturn` [big "one", big "one", big "two"]
+      sort . map snd <$> dataIn dir `shouldReturn` [big "one", big "two"]
       graph <- sqliteContents dir
       -- again: the same graph, and no other blob
       ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")

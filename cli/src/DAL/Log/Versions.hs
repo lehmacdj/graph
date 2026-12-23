@@ -7,6 +7,7 @@ module DAL.Log.Versions
     bytesOf,
     dataContents,
     versionContent,
+    contentsHere,
     contentsInConflict,
   )
 where
@@ -87,6 +88,14 @@ dataContents tx n = do
         }
   where
     conn = connection tx
+
+-- | The bytes of each content that isn't a deletion, none for one that isn't on
+-- this device
+contentsHere :: Transaction -> NID -> IO [Maybe ByteString]
+contentsHere tx n = do
+  versions <- dataVersions (connection tx) n
+  let digests = asSet (setFromList (mapMaybe (contentDigest . (.content)) versions))
+  for (toList digests) (versionContent tx n . Just >=> contentBytes tx)
 
 -- | How many different contents the node's data is in conflict between, 0 if it
 -- is not in conflict
