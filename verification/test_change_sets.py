@@ -1,0 +1,641 @@
+#!/usr/bin/env python3
+"""A proposed design, "A+": a log is a set of changes, named by their hashes.
+
+This isn't in docs/storage-sync-next. It is a proposal, compared in
+docs/storage-sync-verification.md (Changes named by their hashes).
+
+- A change is named by the hash of its bytes, which hold some random bytes.
+  Here the name is a number of its own. A removal names changes.
+- A device keeps the set of changes that it has applied, and every change's
+  bytes. Nothing is ever renumbered.
+- A segment's name says which positions of its log it fills, and a hash of
+  its content. The status says how many positions are announced. Positions
+  only serve to find segments. Two segments can fill the same one.
+- A device uploads a segment, then writes its status on the condition that
+  it hasn't changed. If that is refused, it sends the changes again at the
+  next positions. Two databases can share an id for good.
+- A reader lists from the position that it has reached. Once a day it lists
+  all names, and reads each segment that it hasn't read.
+- Merging writes the union of all segments that it opened in a block. It
+  deletes one only if another one that is still there holds all of it.
+- Each change names the one that its database wrote before it, and the
+  status names the last ones. They only serve to notice what is missing.
+- Repair, on request: a device uploads every change that it holds and that
+  a complete listing lacks.
+
+Every job is a generator that yields between requests and transactions. The
+scheduler interleaves them, and stops them anywhere. A write can fail, land
+late or land without an answer. Listings have two pages.
+
+Options
+  daily     the daily listing of all names
+  contents  merging deletes by contents. Off: by the range of positions
+  delete    merging deletes at all
+  snapshots devices can join from a snapshot, and read the log afterwards
+  tombstones  a snapshot holds the tombstones of changes that it lacks
+  sent      only a device that has sent all its changes builds a snapshot
+  holds     a merged segment lists the names of all segments whose changes
+            it holds. A reader starts with the largest segments, and counts
+            the listed ones as read. Nothing merges a block in which one
+            segment holds all the others
+  previous  changes and statuses name what comes before. Off: a joining
+            device notices a loss by missing positions alone
+
+Faults
+  copy    a copy of a database that nothing notices
+  disk    a device goes back to an older state of itself
+  power   a copy holds an edit that a power failure then undoes
+  segment, status   the bucket loses one
+  bucket  an older copy of the bucket replaces it
+  wipe    the bucket is empty
+
+Repeat the counts with: python3 verification/test_change_sets.py RUNS
+"""
+import random
+import sys
+import unittest
+from collections import Counter, namedtuple
+from multiprocessing import Pool
+
+Change = namedtuple("Change", "id adds removes previous version ahead blob "
+                              "invalid")
+Segment = namedtuple("Segment", "log first last ids holds",
+                     defaults=(frozenset(),))
+Status = namedtuple("Status", "version last_ids retired count ids")
+Snapshot = namedtuple("Snapshot", "version applied facts dead missing")
+OPTIONS = dict(daily=True, contents=True, delete=True, snapshots=True,
+               tombstones=True, sent=True, previous=True, holds=False)
+TRUSTED = "copy", "disk", "power"
+LOSSES = "segment", "status", "bucket", "wipe"
+
+
+class Device:
+    def __init__(self, id, version=2):
+        self.id, self.version, self.behind = id, version, False
+        self.log = {}           # Every change whose bytes it holds
+        self.applied, self.facts, self.dead = set(), set(), set()
+        self.unsent, self.blobs = set(), set()
+        self.previous = None    # The last change that this database wrote
+        self.status = None      # Its own, as it last read or wrote it
+        self.position, self.read = {}, set()
+        self.missing = set()    # Named by others, and never received
+        self.gap = False
+
+    def become(self, other):
+        for name, value in vars(other).items():
+            setattr(self, name, type(value)(value)
+                    if isinstance(value, (set, dict)) else value)
+
+    def copy(self):
+        twin = Device(None)
+        twin.become(self)
+        return twin
+
+    def refer(self, ids):
+        self.missing |= {i for i in ids if i and i not in self.log and
+                         i not in self.applied}
+
+    def waits(self, change):
+        return change.version > self.version or change.ahead and self.behind
+
+    def receive(self, change, previous=True):
+        self.log[change.id] = change
+        self.missing.discard(change.id)
+        if previous:
+            self.refer([change.previous])
+        if change.id in self.applied or self.waits(change):
+            return
+        if not change.invalid:
+            self.dead |= set(change.removes)
+            self.facts -= set(change.removes)
+            if change.adds and change.id not in self.dead:
+                self.facts.add(change.id)
+        self.applied.add(change.id)
+
+    def retry(self):
+        for i in sorted(set(self.log) - self.applied):
+            self.receive(self.log[i], False)
+
+
+class Run:
+    def __init__(self, seed, faults=(), **options):
+        self.rng, self.faults = random.Random(seed), sorted(faults)
+        self.options = {**OPTIONS, **options}
+        self.devices = [Device(1), Device(2), Device(3), Device(4, 1)]
+        self.ids, self.versions, self.changes = 4, 0, {}
+        self.segments, self.statuses, self.blobs = set(), {}, set()
+        self.snapshots, self.jobs, self.late, self.calm = [], [], [], False
+        self.disks, self.backup = [], None
+        self.before = {}        # Devices before an edit that isn't sent yet
+        self.announced, self.destroyed = set(), set()
+        self.seen = Counter()
+
+    def bucket(self):
+        return {i for s in self.segments for i in s.ids}
+
+    def held(self):
+        return self.bucket().union(*[d.log for d in self.devices])
+
+    def write(self, land):
+        """One write: its result, or None without an answer"""
+        r = 1 if self.calm else self.rng.random()
+        if r < 0.02:
+            return None
+        if r < 0.04:
+            self.late.append(land)
+            self.seen["late writes"] += 1
+            return None
+        result = land()
+        return None if r < 0.06 else result
+
+    def name(self, segment):
+        """The real name holds a hash of the content."""
+        return hash(segment)
+
+    def put(self, segment):
+        self.segments.add(segment)
+        return True
+
+    def put_status(self, log, status, expected):
+        now = self.statuses.get(log)
+        if now != expected or now and now.retired:
+            return False
+        self.statuses[log] = status
+        self.announced |= status.ids
+        return True
+
+    # What a device does
+
+    def edit(self, d):
+        rng = self.rng
+        self.before[d] = d.copy()
+        removes = tuple(i for i in sorted(d.facts) if rng.random() < 0.3)[:2] \
+            if rng.random() < 0.5 else ()
+        i = len(self.changes) + 1
+        change = Change(
+            i, not removes or rng.random() < 0.4, removes, d.previous,
+            2 if d.version == 2 and rng.random() < 0.3 else 1,
+            not d.behind and rng.random() < 0.1,
+            i if rng.random() < 0.3 else None, rng.random() < 0.05)
+        self.changes[i] = change
+        d.receive(change, False)
+        d.unsent.add(i)
+        d.previous = i
+        if change.blob:
+            d.blobs.add(i)
+
+    def upload(self, d):
+        for _ in range(4):
+            if not d.unsent:
+                return
+            send = sorted(d.unsent)
+            ids = frozenset(send[:self.rng.randint(1, len(send))])
+            self.before.pop(d, None)
+            self.blobs |= {self.changes[i].blob for i in ids} & d.blobs
+            yield
+            status, log = d.status, d.id
+            first = (status.count if status else 0) + 1
+            last = first + len(ids) - 1
+            segment = Segment(log, first, last, ids)
+            if self.write(lambda: self.put(segment)) is None:
+                return
+            yield
+            last_ids = (set(status.last_ids) if status else set()) | ids
+            last_ids -= {self.changes[i].previous for i in last_ids
+                         if i in d.log}
+            self.versions += 1
+            new = Status(self.versions, frozenset(last_ids), False, last, ids)
+            done = self.write(lambda: self.put_status(log, new, status))
+            yield
+            if done is None:
+                return
+            if done:
+                d.status = new
+                d.unsent -= ids
+                return
+            self.seen["refused statuses"] += 1
+            d.status = self.statuses.get(log)
+            if d.status and d.status.retired:
+                self.ids += 1
+                d.id, d.status = self.ids, None
+            elif d.status:
+                d.refer(d.status.last_ids)
+            yield
+
+    def listing(self, log, after=0):
+        """Two pages. Segments can come and go between them."""
+        def page(k):
+            return [s for s in self.segments if s.log == log and
+                    s.last > after and hash(s) % 2 == k]
+        names = page(0)
+        yield
+        return names + page(1)
+
+    def in_order(self, segments):
+        return sorted(segments, key=lambda s: (
+            s[:3], sorted(s.ids), len(s.holds), hash(s)))
+
+    def discover(self, d, everything=False):
+        """Returns whether it could read all that it listed."""
+        statuses, whole = dict(self.statuses), True
+        yield
+        logs = set(statuses)
+        if everything:
+            logs |= {s.log for s in self.segments}
+        for log in self.rng.sample(sorted(logs), len(logs)):
+            status = statuses.get(log)
+            count = status.count if status else 0
+            if status:
+                d.refer(status.last_ids)
+            if count < d.position.get(log, 0):
+                d.position[log] = 0
+            start = 0 if everything else d.position.get(log, 0)
+            if start >= count and not everything:
+                continue
+            got = []
+            names = self.in_order((yield from self.listing(log, start)))
+            names = self.rng.sample(names, len(names))
+            if self.options["holds"]:
+                names.sort(key=lambda s: s.first - s.last)
+            for s in names:
+                yield
+                if s.last > count and not everything:
+                    continue
+                if s not in self.segments:
+                    whole = False
+                    continue
+                got.append(s)
+                if self.name(s) not in d.read:
+                    for i in sorted(s.ids):
+                        d.receive(self.changes[i])
+                    d.read |= {self.name(s)} | s.holds
+                    self.seen["segments fetched"] += 1
+            reached = start
+            for s in self.in_order(got):
+                if s.first <= reached + 1 and s.last <= count:
+                    reached = max(reached, s.last)
+            d.gap |= reached < count
+            if everything and whole:
+                reached = count
+            d.position[log] = max(d.position.get(log, 0), reached)
+            yield
+        return whole
+
+    def repair(self, d):
+        """Returns whether it saw a complete listing."""
+        if not (yield from self.discover(d, True)):
+            return False
+        there = set()
+        for log in {s.log for s in self.segments}:
+            one = yield from self.listing(log)
+            yield
+            two = yield from self.listing(log)
+            if set(one) != set(two) or not {
+                    self.name(s) for s in one} <= d.read:
+                return False
+            for s in one:
+                there |= s.ids
+        lacks = set(d.log) - there
+        self.seen["repairs"] += bool(lacks - d.unsent)
+        d.unsent |= lacks
+        self.blobs |= d.blobs
+        yield
+        d.blobs |= self.blobs & {c.blob for c in d.log.values()}
+        return True
+
+    def merge(self):
+        if not self.statuses:
+            return
+        log = self.rng.choice(sorted(self.statuses))
+        count = self.statuses[log].count
+        yield
+        names = yield from self.listing(log)
+        span = 2 ** self.rng.randint(1, 2)
+        if count < span:
+            return
+        first = self.rng.randrange(0, count - span + 1, span) + 1
+        last = first + span - 1
+        inputs = [s for s in names if s.first <= last and s.last >= first]
+        if len(inputs) < 2 or any(
+                s.first < first or s.last > last for s in inputs):
+            return
+        opened = []
+        for s in self.in_order(inputs):
+            yield
+            if s in self.segments:
+                opened.append(s)
+        if {p for s in opened for p in range(s.first, s.last + 1)} != set(
+                range(first, last + 1)):
+            return
+        names = frozenset(map(self.name, opened))
+        new = Segment(log, first, last,
+                      frozenset().union(*[s.ids for s in opened]),
+                      names.union(*[s.holds for s in opened])
+                      if self.options["holds"] else frozenset())
+        if new in opened or any(
+                names <= s.holds | {self.name(s)} for s in opened):
+            return
+        yield
+        if self.write(lambda: self.put(new)) is None:
+            return
+        self.seen["merges"] += 1
+
+        def rank(s):
+            return len(s.ids), s.first, s.last, sorted(s.ids), len(s.holds)
+        for s in opened if self.options["delete"] else ():
+            yield
+            if any(rank(s) < rank(t) and
+                   (s.ids <= t.ids or not self.options["contents"])
+                   for t in opened + [new] if t in self.segments):
+                self.segments.discard(s)
+
+    def snapshot(self, d):
+        yield
+        # It covers only what is in the bucket: a device can lose its own.
+        if self.options["snapshots"] and set(d.log) <= d.applied and (
+                not d.unsent or not self.options["sent"]):
+            self.snapshots.append(Snapshot(
+                max([c.version for c in d.log.values()], default=1),
+                frozenset(d.applied), frozenset(d.facts),
+                frozenset(d.dead - d.applied if self.options["tombstones"]
+                          else ()), frozenset(d.missing)))
+
+    def sync(self, d):
+        yield from self.discover(d, self.options["daily"] and
+                                 self.rng.random() < 0.1)
+        yield from self.upload(d)
+
+    # What happens to it
+
+    def event(self):
+        kind = self.rng.choice(("upgrade", "clock", "retire", "join", "id"))
+        d = self.rng.choice(self.devices)
+        if kind == "upgrade":
+            d.version = 2
+            d.retry()
+        elif kind == "clock":
+            d.behind = not d.behind
+            d.retry()
+        elif kind == "retire" and self.statuses:
+            log = self.rng.choice(sorted(self.statuses))
+            self.versions += 1
+            self.statuses[log] = self.statuses[log]._replace(
+                version=self.versions, retired=True)
+        elif kind == "join" and len(self.devices) < 12:
+            self.ids += 1
+            new = Device(self.ids, self.rng.randint(1, 2))
+            fit = [s for s in self.snapshots if s.version <= new.version]
+            if fit:
+                # It shows the snapshot, and reads the whole log from now on.
+                s = self.rng.choice(fit[-2:])
+                new.applied, new.facts = set(s.applied), set(s.facts)
+                new.dead, new.missing = set(s.dead), set(s.missing)
+                self.seen["joined from a snapshot"] += 1
+            self.devices.append(new)
+        elif kind == "id":
+            self.stop(d)
+            self.ids += 1
+            d.id, d.status = self.ids, None
+
+    def stop(self, d):
+        self.jobs = [job for job in self.jobs if job[0] is not d]
+
+    def fault(self):
+        rng, kind = self.rng, self.rng.choice(self.faults)
+        d = rng.choice(self.devices)
+        if kind == "copy" and len(self.devices) < 8:
+            self.devices.append(d.copy())
+        elif kind == "power" and d in self.before and len(self.devices) < 8:
+            self.devices.append(d.copy())
+            self.stop(d)
+            d.become(self.before.pop(d))
+            self.seen["edits undone that a copy holds"] += 1
+        elif kind == "disk":
+            self.stop(d)
+            self.before.pop(d, None)
+            if self.disks and rng.random() < 0.6:
+                d.become(rng.choice(self.disks))
+            else:
+                self.disks.append(d.copy())
+        elif kind == "segment" and self.segments:
+            self.segments.discard(rng.choice(self.in_order(self.segments)))
+        elif kind == "status" and self.statuses:
+            del self.statuses[rng.choice(sorted(self.statuses))]
+        elif kind == "bucket":
+            if self.backup and rng.random() < 0.4:
+                self.segments, self.statuses = (type(x)(x)
+                                                for x in self.backup)
+            else:
+                self.backup = set(self.segments), dict(self.statuses)
+        elif kind == "wipe" and rng.random() < 0.15:
+            self.segments, self.statuses = set(), {}
+
+    def step(self, job):
+        """Runs a part of a job. A step of a program must never destroy the
+        last copy of a change."""
+        before = self.held()
+        try:
+            for _ in range(self.rng.randint(1, 4)):
+                next(job[1])
+        except StopIteration:
+            self.jobs.remove(job)
+        self.destroyed |= before - self.held()
+
+    def interleave(self, steps):
+        rng = self.rng
+        for _ in range(steps):
+            r, d = rng.random(), rng.choice(self.devices)
+            if self.jobs and r < 0.62:
+                job = rng.choice(self.jobs)
+                if rng.random() < 0.02:
+                    self.jobs.remove(job)
+                else:
+                    self.step(job)
+            elif self.faults and r < 0.66:
+                self.fault()
+            elif self.late and r < 0.67:
+                self.late.pop(rng.randrange(len(self.late)))()
+            elif r < 0.68:
+                self.event()
+            elif rng.random() < 0.35:
+                self.edit(d)
+            elif all(job[0] is not d for job in self.jobs):
+                kind = rng.choice((self.sync,) * 5 + (self.merge,) * 4 +
+                                  (self.snapshot,))
+                self.jobs.append((d, kind() if kind == self.merge else
+                                  kind(d)))
+
+    def finish(self, job):
+        for _ in job:
+            pass
+
+    def calm_down(self):
+        while self.late:
+            self.late.pop()()
+        self.jobs, self.calm = [], True
+        for d in self.devices:
+            d.version, d.behind = 2, False
+            d.retry()
+
+    def go(self):
+        """With a bucket that keeps everything"""
+        self.interleave(170)
+        self.calm_down()
+        held = self.held()
+        had = self.blobs.union(*[d.blobs for d in self.devices])
+        for _ in range(4):
+            for d in self.devices:
+                while d.unsent:
+                    self.finish(self.upload(d))
+                self.finish(self.discover(d))
+                if self.options["daily"]:
+                    self.finish(self.discover(d, True))
+        return self.check(held, had)
+
+    def check(self, held, had=frozenset()):
+        bad = set()
+        if self.destroyed:
+            bad.add("a step destroyed the last copy")
+        valid = [c for c in self.changes.values() if not c.invalid]
+        for d in self.devices:
+            if d.applied != held:
+                bad.add("devices differ")
+            want = {c.id for c in valid if c.adds and c.id in d.applied} - {
+                i for c in valid if c.id in d.applied for i in c.removes}
+            if d.facts != want:
+                bad.add("wrong facts")
+        # A disk that went back can take the only copy with it.
+        if had & {self.changes[i].blob for i in held} - self.blobs:
+            bad.add("a blob isn't in the bucket")
+        return bad
+
+    def go_and_repair(self):
+        """With losses, and then one repair by each device, and by each
+        backup of a database that someone opens again. Meanwhile devices
+        write, merge and repair, and writes land late."""
+        self.interleave(170)
+        self.devices += [d.copy() for d in self.disks]
+        self.calm_down()
+        for d in self.devices:
+            self.finish(self.discover(d))
+        held = set().union(*[d.log for d in self.devices])
+        new = Device(0)
+        self.finish(self.discover(new, True))
+        if held & self.announced - new.applied:
+            self.seen["joins that lack something"] += 1
+            if not (new.missing if self.options["previous"] else new.gap):
+                self.seen["and don't notice"] += 1
+        self.calm = False
+
+        def once(d):
+            while not (yield from self.repair(d)):
+                yield
+            while d.unsent:
+                yield from self.upload(d)
+                yield
+        repairs = [(d, once(d)) for d in self.devices]
+        self.jobs = list(repairs)
+        while any(job in repairs for job in self.jobs):
+            r = self.rng.random()
+            if r < 0.05:
+                self.edit(self.rng.choice(self.devices))
+            elif r < 0.1:
+                self.jobs.append((None, self.merge()))
+            elif r < 0.14 and self.late:
+                self.late.pop(self.rng.randrange(len(self.late)))()
+            else:
+                self.step(self.rng.choice(self.jobs))
+        self.calm_down()
+        bad = set()
+        if held - self.bucket():
+            bad.add("the round left something out")
+        self.devices.append(new)
+        for d in self.devices:
+            while d.unsent:
+                self.finish(self.upload(d))
+        for d in self.devices:
+            self.finish(self.discover(d, True))
+        return bad | self.check(self.held())
+
+
+def one(job):
+    seed, faults, repair, options = job
+    run = Run(seed, faults, **options)
+    return run.go_and_repair() if repair else run.go(), run.seen
+
+
+def survey(runs, faults=(), repair=False, **options):
+    """Failures by kind, the first failing seeds, and what was reached"""
+    jobs = [(seed, faults, repair, options) for seed in range(runs)]
+    if runs < 1000:
+        results = map(one, jobs)
+    else:
+        with Pool(6) as pool:
+            results = pool.map(one, jobs, chunksize=50)
+    kinds, first, seen = Counter(), [], Counter()
+    for seed, (bad, reached) in enumerate(results):
+        kinds.update(bad)
+        seen.update(reached)
+        if bad:
+            first.append(seed)
+    return len(first), kinds, first[:4], seen
+
+
+REPAIR = dict(repair=True, snapshots=False)
+CASES = [
+    ("no faults", (), {}),
+    ("bucket keeps everything", TRUSTED, {}),
+    ("the same without snapshots", TRUSTED, dict(snapshots=False)),
+    ("the same without snapshots, nothing deleted", TRUSTED,
+     dict(snapshots=False, delete=False)),
+    ("nothing deleted, merged segments list what they hold", TRUSTED,
+     dict(snapshots=False, delete=False, holds=True)),
+    ("CONTROL no daily listing", TRUSTED, dict(daily=False)),
+    ("CONTROL no daily listing, nothing deleted", TRUSTED,
+     dict(daily=False, delete=False)),
+    ("CONTROL no tombstones in snapshots", TRUSTED, dict(tombstones=False)),
+    ("CONTROL snapshots of unsent changes", TRUSTED, dict(sent=False)),
+    ("repair, lost segments", ("segment",), REPAIR),
+    ("repair, lost segments and copies", ("segment", "copy"), REPAIR),
+    ("repair, the same without previous ids", ("segment", "copy"),
+     dict(REPAIR, previous=False)),
+    ("repair, lost statuses", ("status",), REPAIR),
+    ("repair, older buckets", ("bucket",), REPAIR),
+    ("repair, empty bucket", ("wipe",), REPAIR),
+    ("repair, everything", TRUSTED + LOSSES, REPAIR),
+    ("repair, nothing deleted, merged segments list what they hold",
+     TRUSTED + LOSSES, dict(REPAIR, delete=False, holds=True)),
+    ("CONTROL repair, everything, with snapshots", TRUSTED + LOSSES,
+     dict(repair=True)),
+]
+
+
+class ChangeSets(unittest.TestCase):
+    def test_a_bucket_that_keeps_everything(self):
+        for options in {}, dict(snapshots=False):
+            failed, kinds, first, seen = survey(400, TRUSTED, **options)
+            self.assertEqual((failed, first), (0, []), kinds)
+            for reached in "merges", "late writes", "refused statuses", \
+                    "edits undone that a copy holds":
+                self.assertGreater(seen[reached], 0, reached)
+
+    def test_one_round_of_repairs(self):
+        failed, kinds, first, seen = survey(400, TRUSTED + LOSSES, **REPAIR)
+        self.assertEqual((failed, first), (0, []), kinds)
+        self.assertGreater(seen["joins that lack something"], 0)
+
+    def test_joining_devices_notice_lost_segments(self):
+        seen = survey(400, ("segment", "copy"), **REPAIR)[3]
+        self.assertGreater(seen["joins that lack something"], 0)
+        self.assertEqual(seen["and don't notice"], 0)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 2 and sys.argv[1].isdigit():
+        for name, faults, options in CASES:
+            failed, kinds, first, seen = survey(
+                int(sys.argv[1]), faults, **options)
+            print(name, "|", failed, dict(kinds), first, dict(seen),
+                  flush=True)
+    else:
+        unittest.main()

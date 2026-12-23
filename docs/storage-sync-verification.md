@@ -9,8 +9,8 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 | Area | Evidence |
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
-| Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [rules for restores and merges](#rules-for-restores-merges-and-renumbering), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
+| Identity | [Changes named by their hashes (a proposal)](#changes-named-by-their-hashes), [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [rules for restores and merges](#rules-for-restores-merges-and-renumbering), [a lost announced change](#an-announced-change-that-loses-against-another-history), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
@@ -1104,6 +1104,17 @@ A reader holds one history's changes 5 and 6 behind a gap at 4, and the bucket t
 
 Whole engines with a cleanup by hand never reached this case in 60,000 runs, so they say nothing about the rule. The same stop in a rebuild from the own log wasn't run.
 
+### An announced change that loses against another history
+
+A device announces its change 2, edit X. An older copy of the bucket comes back, and a copy of the device that nothing noticed announces its own change 2. The [cleanup by hand](storage-sync-next/copies-and-device-identity.md#two-histories-in-the-bucket) then keeps the copy's history and rebuilds every device from the bucket. [test_announced_difference.py](../verification/test_announced_difference.py) runs this with whole engines and a simplified cleanup.
+
+| The device's changes under its old id | The copy also announced a change 3 | It didn't |
+|---|---|---|
+| Only the waiting ones move to the new id, as the text says | X is gone on every device | X is gone on every device |
+| The announced ones that differ move too, as `test_protocol.py` does | X survives | X is gone on every device |
+
+It makes no difference whether the device has a waiting change. The text says that the other databases have sent their changes again, which isn't true for announced ones. The device shows a notice before the cleanup. These are four cases, not random runs.
+
 ### Leaving a bucket, exports and lost changes
 
 Two agents ran these rules with the engines above. The counts are the second agent's, with other seeds. The scripts aren't in the repository, and none of them model files, keys or real listings.
@@ -1133,6 +1144,51 @@ Two agents ran these rules with the engines above. The counts are the second age
 | Changes in the bucket that some device can't apply | 575 | 575 | 0 |
 
 The rebuilds make these worst cases, not rates. Filling was run from a device with the full log.
+
+## Changes named by their hashes
+
+**This is a proposal, not the specification.** A tag names a place in a device's log, and two databases can put different edits into one place. A removal can then hide an edit that its writer never saw. In the whole engines, 246 announced removals did that in 20,000 runs with copies that nothing noticed. (The script that counted them isn't in the repository.) The proposal names a change by a hash of its bytes, so that a log is a set of changes and nothing is ever renumbered. The docstring of [test_change_sets.py](../verification/test_change_sets.py) states its rules.
+
+A removal can't name an edit that its writer didn't have, since two different changes have different names. The runs check the rest: that devices end with the same changes and the right facts, and that no step of a program destroys the last copy of a change. Each count is out of 20,000 runs. Repeat them with `python3 verification/test_change_sets.py 20000`.
+
+| With a bucket that keeps everything | Runs that fail |
+|---|---|
+| Copies that nothing notices, disks that go back, power failures, late writes, merging, retiring, joining, changes that wait for an upgrade or a clock | 0 |
+| The same without snapshots | 0 |
+| The same without snapshots, and merging deletes nothing | 0 |
+| Without the daily listing of all names | 1,243 |
+| Without the daily listing, and merging deletes nothing | 1,155 |
+| A snapshot may cover changes that its builder hasn't sent | 401 |
+
+- **The daily listing** is needed because a refused upload leaves its segment behind. A reader that goes by positions can take it for the announced one, or never see it.
+- **One control didn't fail:** leaving the tombstones of missing changes out of snapshots. So these runs don't show that the rule is needed.
+
+**Losses and the repair.** The bucket loses something. Then each device, and each older copy of a database that someone opens, once uploads what a complete listing lacks. Meanwhile devices write, merge and repair. Without snapshots, every edit that any of them held was in the bucket after that round, and all devices agreed, in every run. With snapshots, 43 runs failed: a device that joined from one shows edits whose bytes it hasn't received yet, and then the last bytes are lost.
+
+| Loss | Joins that lacked something | The joining device didn't notice |
+|---|---|---|
+| Segments | 20,000 | 0 |
+| Segments, with copies | 19,605 | 0, but 399 if it goes by missing positions alone |
+| Statuses | 0 | – |
+| An older copy of the bucket came back | 17,241 | 5,438 |
+| The bucket was emptied | 19,455 | 6,909 |
+
+It notices when a change or a status names a change that it can't find. In the last two rows nothing in the bucket may name it. Then only a device that holds more than the bucket can tell.
+
+**Merging.** [test_set_merging.py](../verification/test_set_merging.py) visits every state of two compactors over two or three segments, with late writes and at most one loss from outside, and without repair. No change is lost, and one more quiet pass leaves one segment. Deleting by the range of positions loses a change, and so does deleting without listing again. Checking that the other segment is there and deleting are one step in the model. A loss between the two can still cost a change. Leaving out the order between segments with equal contents didn't fail.
+
+**Requests.** [segment_requests.py](../verification/segment_requests.py) counts them for a synthetic year of 124,000 changes in 72,926 uploads by four devices. The times assume 85 ms for each request, and no time for the transfer.
+
+| | Listings | Fetches | With 6 at once | With 16 at once |
+|---|---|---|---|---|
+| A new device, nothing merged | 75 | 72,926 | 17 minutes | 7 minutes |
+| A new device, merged | 4 | 117 | 2 s | 1 s |
+| A new device, merged without deleting | 75 | 117 | 8 s | 7 s |
+| A day offline, nothing merged | 4 | 199 | 3 s | 1 s |
+
+In the third row a merged segment lists the names of all segments that it holds, about 3 MB for the year, so that a reader counts them as read. A block isn't merged again if one of its segments already holds the others. Otherwise each pass writes a new segment.
+
+**Limits.** At most 12 devices and backups, and about 170 steps before the end. Changes hold no real bytes, so neither the hash nor the encoding is checked. The daily listing always runs at the end.
 
 ## Commands on two devices at once
 
@@ -1227,7 +1283,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), the [compaction runs](../verification/test_compaction.py), the [engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) and [without restores](../verification/test_without_restores.py), the [merging runs](../verification/test_merging.py), the [recovery rules](../verification/test_recovery_rules.py), the [waiting changes](../verification/test_waiting_changes.py) and the [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for [row moves](../verification/test_history_rows.py), [history restarts](../verification/test_history_resume.py) and [snapshot restarts](../verification/test_snapshot_restart.py), the [compaction runs](../verification/test_compaction.py), the [engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) and [without restores](../verification/test_without_restores.py), the [merging runs](../verification/test_merging.py), the [recovery rules](../verification/test_recovery_rules.py), the [waiting changes](../verification/test_waiting_changes.py), the [lost announced change](../verification/test_announced_difference.py), the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), and the [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
