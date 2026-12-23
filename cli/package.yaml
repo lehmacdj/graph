@@ -94,6 +94,7 @@ dependencies:
 - transformers
 - type-map
 - typed-process
+- unicode-transforms
 - unix
 - unliftio
 - vary

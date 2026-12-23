@@ -1,0 +1,120 @@
+module DAL.Log.LabelsSpec where
+
+import DAL.Log.Database
+import DAL.Log.Labels
+import DAL.Log.Operation
+import DAL.Log.Store
+import DAL.SQLite.Database (SQLData (..), query)
+import Graph.SystemNodes.Shared
+import Models.Edge
+import Models.NID
+import MyPrelude
+import Utils.Testing
+
+spec_logLabels :: Spec
+spec_logLabels = do
+  it "adds the system nodes once" $ inGraph \g -> do
+    reading g lacksSystemNodes `shouldReturn` True
+    writing g ensureSystemNodes
+    reading g lacksSystemNodes `shouldReturn` False
+    writing g ensureSystemNodes
+    operations g `shouldReturn` 1
+    nodes <- reading g allNodes
+    [n.name | n <- systemNodes, n.nid `notMember` nodes] `shouldBe` []
+    -- a deleted one is repaired
+    writing g (`deleteNode` plainLabelsNID)
+    reading g lacksSystemNodes `shouldReturn` True
+    writing g ensureSystemNodes
+    reading g lacksSystemNodes `shouldReturn` False
+
+  it "leaves the text of a system node that has another one" $ inSystemGraph \g -> do
+    tags <- maybe (fail "no label") pure (lookup "tags" hierarchyLabels)
+    writing g \tx -> setData tx tags (inlineContent "edited")
+    reading g lacksSystemNodes `shouldReturn` False
+    writing g ensureSystemNodes
+    reading g (`nodeData` tags) `shouldReturn` HasData (inlineContent "edited")
+
+  it "creates a plain label once for a text, compared in NFC" $ inSystemGraph \g -> do
+    n <- writing g (`plainLabelFor` "caf\233")
+    writing g (`plainLabelFor` "cafe\769") `shouldReturn` n
+    reading g (`labelsWithText` "cafe\769") `shouldReturn` LabelsFound [n] []
+    info g n `shouldReturn` PlainLabel (setFromList [text "caf\233"])
+    -- the creation of the system nodes, and one of the label
+    operations g `shouldReturn` 2
+    writing g (`plainLabelFor` "a\0b")
+      `shouldThrow` \(e :: SomeException) -> "label-with-nul" `isInfixOf` show e
+
+  it "uses the plain labels of the hierarchy for their texts" $ inSystemGraph \g ->
+    Just <$> writing g (`plainLabelFor` "tags") `shouldReturn` lookup "tags" hierarchyLabels
+
+  it "uses the first of the plain labels with one text" $ inSystemGraph \g -> do
+    writing g \tx -> for_ [n2, n1] \n -> do
+      insertEdge tx (Edge plainLabelsNID n n)
+      setData tx n (inlineContent "twin")
+    -- data alone, or an edge to another node, makes no label
+    writing g \tx -> do
+      setData tx n3 (inlineContent "twin")
+      insertEdge tx (Edge plainLabelsNID n3 n1)
+    reading g (`labelsWithText` "twin") `shouldReturn` LabelsFound [n1, n2] []
+    writing g (`plainLabelFor` "twin") `shouldReturn` n1
+
+  it "finds a label by its keys, and not by its names" $ inSystemGraph \g -> do
+    key <- writing g \tx -> do
+      insertEdge tx (Edge n1 nameLabelNID n2)
+      setData tx n2 (inlineContent "Author")
+      key <- plainLabelFor tx "author"
+      insertEdge tx (Edge labelsNID key n1)
+      -- an entry for a plain label doesn't count
+      other <- plainLabelFor tx "other"
+      insertEdge tx (Edge labelsNID key other)
+      pure key
+    reading g (`labelsWithText` "author") `shouldReturn` LabelsFound [key] [n1]
+    reading g (`labelsWithText` "Author") `shouldReturn` LabelsFound [] []
+    known <- info g n1
+    known
+      `shouldBe` OtherLabel
+        { names = setFromList [text "Author"],
+          keys = setFromList [text "author"]
+        }
+    shownText n1 known `shouldBe` Just "Author"
+
+  it "finds the system labels that are indexed" $ inSystemGraph \g -> do
+    found <- reading g (`labelsWithText` "description")
+    found.indexed `shouldBe` [descriptionLabelNID]
+    (.indexed) <$> reading g (`labelsWithText` ".") `shouldReturn` []
+    shownText memberLabelNID <$> info g memberLabelNID `shouldReturn` Just "."
+
+  it "tells a text that is missing from data that is no text" $ inSystemGraph \g -> do
+    let missing = contentHash "missing"
+    writing g \tx -> for_ [n1, n2, n3] \n -> insertEdge tx (Edge plainLabelsNID n n)
+    writing g \tx -> do
+      setData tx n1 (Content missing 2000 Nothing)
+      setData tx n2 (inlineContent "\xff")
+      setData tx n3 (inlineContent (encodeUtf8 "cafe\769"))
+    info g n1 `shouldReturn` PlainLabel (setFromList [LabelText missing NotOnDevice])
+    for_ [n2, n3] \n -> do
+      PlainLabel texts <- info g n
+      map (.content) (toList texts) `shouldBe` [NotText]
+    -- its hash is enough to find it
+    reading g (`labelsWithText` "missing") `shouldReturn` LabelsFound [n1] []
+
+  it "says what a dry run would do, with the labels' texts" $ inSystemGraph \g -> do
+    label <- writing g (`plainLabelFor` "a label")
+    withTransaction g Reading id (`describeAction` AddEdge (Edge n1 label n2))
+      `shouldReturn` ("would add the edge " <> tshow n1 <> " -\"a label\"-> " <> tshow n2)
+  where
+    n1 = smallNID 1
+    n2 = smallNID 2
+    n3 = smallNID 3
+    text t = LabelText (contentHash (encodeUtf8 t)) (Text t)
+    inGraph test = withSystemTempDirectory "log-labels" \dir -> do
+      createLogGraph dir
+      withLogGraph (pure ()) dir test
+    inSystemGraph test = inGraph \g -> writing g ensureSystemNodes >> test g
+    writing g = withTransaction g Writing id
+    reading g action = withTransaction g Reading id (action . connection)
+    info g n = withTransaction g Reading id (`labelInfo` n)
+    operations g = reading g \conn ->
+      query conn "SELECT count(*) FROM op" [] >>= \case
+        [[SQLInteger count]] -> pure count
+        other -> fail (show other)
