@@ -30,12 +30,12 @@ It takes one in a single transaction with `maintenance = 'new-identity'`:
 1. **Generate** a fresh device id, and record the current copy marker.
 2. **Keep the pending changes.** The own operations in `op` above `uploaded_seq` keep their old id and seqs. If there are any, record the old id and its last seq in `sync_state.waiting_ids`. [AGENT CHOICE: waiting-ids-key] The old id's version vector entry stays as it is, so the engine downloads what another copy announced after them.
 3. **Start** the new id with no version vector entry and `next_seq` 1.
-4. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, and delete `uploaded_key`, `uploaded_etag` and `status_etag`, since they belong to the old id.
+4. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, and delete `uploaded_key` and `uploaded_etag`, since they belong to the old id.
 5. **Clear** `maintenance`, or set it back to `rebuilding` if it interrupted a rebuild.
 
 A database that takes a second new identity keeps the ids that it had already recorded.
 
-The new id has no status yet. Its directory entry and status come before its first segment, and its first status write uses `If-None-Match: *`, whatever `status_etag` was recorded for the old id. Except where a rule below says otherwise, the old id's status is left alone, since the other copy may be its rightful writer. The graph key isn't part of the database. A copied or restored database finds it in the Keychain if iCloud Keychain or an encrypted backup brought it there. Otherwise, its engine reports `key needed` (see Encryption).
+The new id has no status yet. Its directory entry and status come before its first segment, and its first status write uses `If-None-Match: *`. Except where a rule below says otherwise, the old id's status is left alone, since the other copy may be its rightful writer. The graph key isn't part of the database. A copied or restored database finds it in the Keychain if iCloud Keychain or an encrypted backup brought it there. Otherwise, its engine reports `key needed` (see Encryption).
 
 ### Changes that wait under an earlier id
 
@@ -47,7 +47,7 @@ An edit keeps its one name wherever a copy of the database goes. If the original
 
 1. It uploads the blobs that the waiting changes name and the bucket lacks, also for changes that are already in the bucket.
 2. It uploads the waiting changes, and any earlier changes of that id that it holds, that no valid segment holds. A segment that ends above both the last waiting seq and the head doesn't count here or in step 3, since readers skip it.
-3. It lists the id's segments and compares again, since another copy may have uploaded meanwhile. If they hold every seq through the last waiting one, it raises the head of the old id's status to that seq, if the head is lower. A retired status stays retired. If the status is missing, it writes a live one, or a retired one if this device knows that the id was retired, since the id may belong to a live original.
+3. It lists the id's segments and compares again, since another copy may have uploaded meanwhile. If they hold every seq through the last waiting one, it raises the head of the old id's status to that seq, if the head is lower. A retired status stays retired. If the status is missing, it writes a live one, or a retired one if this device knows that the id was retired, since the id may belong to a live original. Its other fields are those of a [restored status](devices-and-the-directory.md#statuses-that-restores-and-unions-write).
 4. It deletes the id from `waiting_ids`. A device that doesn't keep the full log deletes the operations from `op`.
 
 **Behind a gap, they wait.** If the bucket lacks an earlier change of the id that this device doesn't hold, the head can't pass the gap. A notice names the missing changes, and says that a restore from a device or an export that holds them brings them back. If nobody has them, the user can have the waiting changes sent under the current id after all. How that works is not specified yet. [OPEN: giving-up-on-lost-changes]
@@ -66,7 +66,7 @@ Two databases can still have written different changes under one seq, for exampl
 - An operation larger than the item cap is re-encoded one item at a time, through the decoding window (see Operations: Decoding).
 - The old id's version vector entry drops to the last seq before the difference, unless it is lower, as it can be during a rebuild. The current id's entry covers the renumbered changes that are applied in the tables. Outside a rebuild, that is all of them.
 
-A removal in another operation can name a renumbered tag without this device being able to rewrite it. [The tombstone then moves although the removal doesn't](../storage-sync-verification.md#renumbering-a-pending-add), so the node is dead here and live on replay. [OPEN: fixed-removal-before-renumbering]
+A removal in another operation can name a renumbered tag without this device being able to rewrite it. [The tombstone then moves although the removal doesn't](../storage-sync-verification.md#renumbering-a-pending-add), so the node is dead here and live on replay. If a renumbered change created a tag that is dead here, the device therefore rebuilds its tables afterwards. [AGENT CHOICE: rebuild-after-renumbering] The renumbering transaction sets `sync_state.rebuild_needed`, and the transaction that starts a later rebuild deletes it. [AGENT CHOICE: rebuild-after-renumbering] A deleted edit can come back in this, on every device, and is then deleted again.
 
 A device that compares late may already have announced changes that name the old tags. This can happen behind a gap, or after a whole-disk restore. A removal in the current id's changes that it already announced can then miss the edit it meant.
 
@@ -117,7 +117,7 @@ A power loss can lead there too, if a file copy has caught an edit whose flush h
 4. Resume each device, one after the other, and run `ge sync rebuild <dir> --from-remote` or its button in the app. Every device needs it, since one that applied only the deleted history shows no notice.
 5. Delete everything under `snapshots/`.
 
-A deleted edit can come back in this, and is then deleted again. A command for step 3 can be added later without a format change.
+A deleted edit can come back in this, and is then deleted again. A removal that was already sent can also hide the other history's edit with the same number on every device, and renumbering doesn't prevent that. A command for step 3 can be added later without a format change.
 
 ## When the remote lacks own operations
 
@@ -126,7 +126,7 @@ The remote has lost own operations in either of these cases:
 - `uploaded_seq` is above 0 and no valid segment of this device contains that seq. A [later segment alone](../storage-sync-verification.md#recreating-a-missing-status) doesn't count. With 2 recorded, segments holding just 1 and just 3 leave 2 missing.
 - The device's listing of its own prefix finds earlier seqs that no valid segment holds.
 
-These tests concern whether the operations exist. If a segment crosses the head the engine is about to write, [readers that skip that segment](../storage-sync-verification.md#a-restored-head-inside-a-block) can still face a gap. [OPEN: restored-head-inside-segment]
+These tests concern whether the operations exist. If a segment crosses the head the engine is about to write, [readers that skip that segment](../storage-sync-verification.md#a-restored-head-inside-a-block) wait as at a gap (see Devices and the directory: Statuses that restores and unions write).
 
 A remote of another graph never gets this far, because its directory and segments fail the checks of the graph id and key.
 

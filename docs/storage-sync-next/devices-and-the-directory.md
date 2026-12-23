@@ -34,11 +34,13 @@ A reader ignores the elements after those it knows, so a later version may appen
 
 - the envelope opens as kind 5;
 - element 1 is the remote's graph id, and element 2 is the device its name gives;
-- every integer is below 2^63;
-- the version vector is sorted and has no duplicates;
+- every integer is below 2^63, and the wall time of a retirement, which is signed, is at least -2^63;
+- the version vector is sorted and has no duplicates, and each seq in it is at least 1;
 - the texts contain no U+0000.
 
-A status that fails is junk. The engine adds an `invalid device status` notice and treats the device as having no status, so its operations are not announced.
+Elements after 7 have to pass only the checks that every CBOR object must pass, such as the depth limit of 16. A later version must stay within those.
+
+A status that fails is read once more, since the download may have been damaged. If it fails again, it is junk. The engine adds an `invalid device status` notice and treats the device as having no status, so its operations are not announced.
 
 **Readers believe the bucket about other devices.** They keep no record that overrides a status they can read. Reading a lower head doesn't roll back applied operations or lower the reader's version vector. A new reader or a [rebuild from the remote](../storage-sync-verification.md#which-prefix-can-an-offline-reader-rebuild) can see less history. Treating a retired id as live is conservative for trimming and blob collection. Retirement also affects the device list and when snapshots are built. A device may see an id that it had seen retired shown as live again. It then adds a notice: the remote's record of that device went back, perhaps because an old backup was copied back, and the user should run `ge sync restore` or retire the device again.
 
@@ -67,7 +69,7 @@ The device ids are ascending by their bytes, without duplicates.
 
 - **Later elements.** A reader ignores the elements after those it knows, and every program that rewrites the directory keeps them **(permanent)**. A rebuilt directory loses them, so a later version may put there only what is safe to lose. A changed meaning goes to `devices/v2/`.
 - **An unknown version.** If the first element is a uint other than `1`, the engine reports that an upgrade is needed, never writes the object, and goes on with the devices it already knows. A device that hasn't added its own id to the directory before then writes no status and uploads nothing until it is upgraded, and joining, rejoining and restoring refuse with the same report.
-- **Junk.** A directory that fails any other check, including one that names another graph id, is junk.
+- **Junk.** A directory that fails any other check, including one that names another graph id, is read once more, as a status is, and is junk if it fails again. So a damaged download doesn't make an engine replace a good directory, which would drop its later elements.
 - **Retirements** are not recorded in it. Only the status says that a device is retired.
 
 Who writes it, and when:
@@ -97,19 +99,23 @@ Rebuilding and recovery gives the steps of a restore and of a union. This sectio
 **A union:**
 
 - **Own id known.** It is refused when the target knows the merging device's own id. Support for this can be added later.
-- **Other ids without a status in the target.** It writes the directory entry and a retired status. The head is the last seq of that id that the source holds without a gap, once the target holds each of those operations, whether the union uploaded it or found it there. When no status exists yet in the target, a racing union and restore both try to create it, so the first conditional write sets whether the new status starts live or retired (see [concurrent merges and foreign status creation](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation)). If a racing union creates a retired status for a device whose own merge already committed locally, that device stops with its merge unfinished (see Rebuilding and recovery: Resuming uploads of history).
-- **Other ids with a status in the target,** live or retired. It leaves the status as it is, but raises its head to the last seq of that id that the source holds without a gap, if that is above it, once the target holds each of those operations, whether the union uploaded it or found it there. Operations that an interrupted upload left above the head count too, since the comparison found them equal to the source's. So a union never retires a live device. The target may share history with the source, so an id may be live there.
+- **Other ids without a status in the target.** It writes the directory entry and a retired status, with the [head that a restore would write](rebuilding-and-recovery.md#restoring-a-remote). [AGENT CHOICE: one-head-rule] When no status exists yet in the target, a racing union and restore both try to create it, so the first conditional write sets whether the new status starts live or retired (see [concurrent merges and foreign status creation](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation)). If a racing union creates a retired status for a device whose own merge already committed locally, that device stops with its merge unfinished (see Rebuilding and recovery: Resuming uploads of history).
+- **Other ids with a status in the target,** live or retired. It leaves the status as it is, but raises its head to that point if it is lower. [AGENT CHOICE: one-head-rule] Operations that an interrupted upload left above the head count too. So a union never retires a live device. The target may share history with the source, so an id may be live there.
 
 Switching a local graph to synced uploads the operations of other device ids in its log with statuses, as a union into an empty remote does.
 
 A restore or union that finds two different operations under one `(device, seq)` refuses before it uploads or writes anything (see Rebuilding and recovery).
 
-Not specified yet: which version vector statuses written by a restore or a union carry, and where the name, program text and time of retirement come from when the writer has no record of the device. [OPEN: restored-status-fields]
+**Fields.** When a program creates a status for another id:
+
+- The name, the version vector and any retirement come from the id's `device` row. Without a row, or where a value is missing, the name and the vector are empty. [AGENT CHOICE: restored-status-content] An empty vector holds back trimming until the device writes its status or is retired.
+- A union writes the retirement in the row, or else one of now by the merging device. [AGENT CHOICE: restored-status-content]
+- The program text of a union is "merged by <merging device's name> on <date>". [AGENT CHOICE: restored-status-content]
 
 Two further rules:
 
 - A restore or union's statuses take part in discovery, compaction, snapshots and the conditions for trimming like any others.
-- A status may be lost while its segments survive, and a merged segment may run past the head that a restore then writes. No reader fetches that segment, and the restore uploads nothing there, since the operations are already in a valid segment. Devices that lack them wait at the last seq they can get from other segments, until the head is raised to the segment's end or above. A copied-back old status has the same effect. There is no rule for this yet. [OPEN: restored-head-inside-segment]
+- **A head can stand inside a merged segment,** for example after an old status was copied back, at a conflict, or after a late write. Readers never fetch a segment that ends above the head. [AGENT CHOICE: one-head-rule] Devices that lack its operations wait and [report them as missing](discovery-and-upload.md#missing-operations), until the device itself or a restore raises the head.
 
 **A live device** whose status another device wrote learns of it when its next conditional write of that status fails, at its next discovery, or when its engine starts. See Discovery and upload: When a status write is refused.
 

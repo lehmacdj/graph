@@ -22,6 +22,8 @@ A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory
 
 **Every write transaction checks the database first.** After `BEGIN IMMEDIATE`, a writer reads `user_version`, `meta.mode` and `meta.maintenance`. It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress. Checking only on opening isn't enough, because another process may migrate the database or start a rebuild while a client has it open. The mode tells it whether an engine syncs the graph, for example before it asks for blobs (see Modes). The writer also reads the device id, the clock and `next_seq` inside the transaction, since another process may have changed them.
 
+**A write refuses tags that may have changed their meaning.** `meta.tag_generation` rises in every transaction that renumbers changes, and in every one with which a rebuild empties the tables. [AGENT CHOICE: tag-generation] A program that reads tags in one transaction and writes them in a later one, as `vi` and the app do, remembers the number. If it has changed, the write refuses with a readable message, and the program keeps the edited text. [AGENT CHOICE: tag-generation]
+
 A program refuses to open a database whose `user_version` is newer than it knows. **A program raises `user_version` before older ones would misread its edits.** It does so in the transaction in which it first stores an own operation that programs of the current version can't read, or would encode differently. So no program ever has to upload, judge, renumber or replay an own operation that it can't read. `ge` warns before it writes such an operation, since the older programs on that device then refuse the graph until they are updated. If one of them is the sync service, the device doesn't sync until then. An engine that is running stops when it sees the newer version. Newer programs can open both versions. Going back to an older program means setting the device up again from the bucket, which loses edits that weren't sent, and a local graph can't go back.
 
 Apart from that, only the program that creates or migrates a database changes its schema. A migration in the middle of a rebuild sets `maintenance` back to `rebuilding` afterwards.
@@ -55,6 +57,8 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- mode ('local' | 'synced': whether an engine syncs the graph; every
 --   write produces operations in both modes),
 -- hlc_wall, hlc_counter, next_seq (integers),
+-- tag_generation (integer, 0 if absent; see Connections and
+--   transactions),
 -- maintenance (NULL | 'rebuilding' | 'migrating' | 'new-identity'),
 -- copy_marker (blob; see Copies and device identity),
 -- pin_all (INTEGER 0/1: keep every blob downloaded for offline use; a
@@ -142,7 +146,6 @@ CREATE TABLE device (               -- what the bucket says about each device
   vector BLOB,                      -- its version vector, as encoded in
                                     --   its status
   seen_ms INTEGER,                  -- LastModified of its status
-  etag TEXT,                        -- of the status these columns came from
   retired_ms INTEGER, retired_by BLOB,  -- NULL while not retired
   retire_requested_ms INTEGER,      -- a client asked to retire it (the
                                     --   engine clears it)
@@ -196,11 +199,11 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `invalid_ops` | INTEGER: a count of invalid operations |
 | `notices` | TEXT: see below |
-| `status_etag` | TEXT: the ETag of the own status as last written or read, for conditional writes. A restart still checks the status |
 | `rejoin_requested` | INTEGER 1: a client asked a retired device to rejoin |
 | `rebuild_source` | TEXT: `log`, `snapshot` or `remote` (see Rebuilding and recovery) |
 | `rebuild_ready` | INTEGER 1: an unfinished rebuild has gone back to its earlier point and is catching up (see Rebuilding and recovery) [AGENT CHOICE: rebuild-ready-mark] |
-| `history_upload` | TEXT: `restore`, `restore <export directory>` or `union`, while the engine uploads a restore's or a union's operations. The recovery's local step writes it, and the engine clears it when the upload ends. [Recording a switch or a union's own boundary](rebuilding-and-recovery.md#resuming-uploads-of-history) is open. [OPEN: resuming-history-upload, union-history-boundary] |
+| `rebuild_needed` | INTEGER 1: the tables need a rebuild, which the engine starts as soon as a rebuild from its source is allowed (see Copies and device identity: When the bucket holds a different change) [AGENT CHOICE: rebuild-after-renumbering] |
+| `history_upload` | TEXT: `restore`, `restore <export directory>`, `union` or `switch`, while the engine uploads the history that one of these covers. A recovery's local step writes it, or the transaction that switches a graph to synced. [AGENT CHOICE: switch-as-history-upload] [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history) says when the engine clears it |
 | `retired_repair` | INTEGER 1: this device's own id is retired, and the engine has not yet found every own operation that it holds through the retired head in a valid segment ending at or below that head, or has not yet raised the head as far as the rule allows (see Retiring, pausing and rejoining) [AGENT CHOICE: retired-repair-after-crash] |
 | `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) [AGENT CHOICE: merge-configuration-crash] |
 | `key_id` | TEXT: the 16-byte key id of the graph's key, in lowercase hex, used to look up the graph's Keychain item (see Encryption) [AGENT CHOICE: local-key-lookup] |
@@ -236,7 +239,7 @@ The setting is `meta.full_log`. The command is `ge sync full-log <dir> on|off`, 
 
 - **Turned on**, the device backfills (see Compaction and snapshots: Backfill). Its log is **complete** once `op` holds every operation that its version vector covers. Until then, it counts as not keeping the full log for restores, unions and rebuilds. Before it turns on, the client states the size of the download ("downloads about 180 MB of history"). [AGENT CHOICE: full-log-setting]
 - **Turned off**, the engine deletes every row that a device without the full log doesn't keep, outside maintenance. [OPEN: full-log-off-deletes] Later writes reuse the space, but the file shrinks only when it is vacuumed. Turning it off asks for confirmation first. [AGENT CHOICE: full-log-setting]
-- Turning it off is refused while `sync_state.history_upload` is set, since a restore or a union is reading the log.
+- Turning it off is refused while `sync_state.history_upload` is set, since a restore, a union or a switch is reading the log.
 
 Statuses do not publish whether a device keeps the full log, and neither `ge sync status` nor the app warns when no device keeps it.
 
@@ -246,13 +249,13 @@ Statuses do not publish whether a device keeps the full log, and neither `ge syn
 
 Every write produces operations in both modes (see Writing and applying changes). The writer posts the change notification in both modes too, since another program may have the graph open. In synced mode, clients may also want blobs.
 
-**Switching a local graph to synced** sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and sets `sync_state.first_sync_pending = 1` (see Encryption). [AGENT CHOICE: first-sync-pending] It commits in one short transaction, and the upload is background work.
+**Switching a local graph to synced** sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and sets `sync_state.first_sync_pending = 1` (see Encryption). [AGENT CHOICE: first-sync-pending] It also sets `history_upload = 'switch'`. [AGENT CHOICE: switch-as-history-upload] It commits in one short transaction, and the upload is background work.
 
 1. While `first_sync_pending` is set, the engine checks that `<prefix>/<graph id hex>/` is empty, creates `devices/v1/directory` with `If-None-Match: *`, and clears `first_sync_pending` only once that succeeds or an existing directory is confirmed to be its own create (see Encryption: Keys when a graph is first synced, joined or merged). [AGENT CHOICE: first-sync-pending] A directory is its own create only if it lists this device's id and no other. If anything else is already there, it stops durably with `graph-already-exists`. [OPEN: add-existing-graph]
 2. It then writes its own status (`If-None-Match: *`) and uploads the log from seq 1, as uploads of history (see Discovery and upload).
 
 - Nothing is rewritten: no tag changes, `next_seq` continues, and every fact keeps the operation that created it.
-- The log may hold operations of other device ids. For example, the copy of a local graph holds the original's operations as shared history. The engine uploads these too, and writes statuses for their ids, as a union into an empty remote does (see Rebuilding and recovery: Merging graphs). How a restart [finishes that upload](../storage-sync-verification.md#resuming-a-history-upload) after the directory gate clears is open. [OPEN: resuming-history-upload]
+- The log may hold operations of other device ids. For example, the copy of a local graph holds the original's operations as shared history. The engine uploads these too, and writes statuses for their ids, as a union into an empty remote does (see Rebuilding and recovery: Merging graphs). The order, and what a restart does, are in [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history).
 - What `ge sync add` does when the remote already holds a graph of this id is not settled. In particular, nothing says what an original can do when its copy synced first. [OPEN: add-existing-graph]
 
 Importing node files makes a new local graph. The whole import is the first change of its log (see Imports, types and migration). Nothing else re-adds a graph's worth of facts.

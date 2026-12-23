@@ -6,7 +6,7 @@ Compaction merges small segments, so that devices list and fetch fewer objects. 
 
 For every device `D` with announced head `h`, and every seq `s` from 1 to `h`, some segment under `ops/v1/<D>/` holds operation `(D, s)`, as the same operation that was uploaded (see Operations: Comparing operations). **(permanent)** Nothing ever deletes the last segment that holds an announced operation. **(permanent)** This is what writers must keep true. Objects can still be lost through a failure or a deletion, and the repairs for that are under Copies and device identity, and Rebuilding and recovery.
 
-For readers that skip segments ending above `h`, every seq through `h` needs a segment ending at or below `h`. When `h` is positive this implies that some segment ends exactly there. The converse need not hold, and a [restored head can strand a reader](../storage-sync-verification.md#a-restored-head-inside-a-block). [OPEN: restored-head-inside-segment] No reader applies an operation above the head.
+For readers that skip segments ending above `h`, every seq through `h` needs a segment ending at or below `h`. When `h` is positive this implies that some segment ends exactly there. The converse need not hold, and a [head inside a merged segment](../storage-sync-verification.md#a-restored-head-inside-a-block) makes readers wait (see Devices and the directory: Statuses that restores and unions write). No reader applies an operation above the head.
 
 ## Merging segments
 

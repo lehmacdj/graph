@@ -491,3 +491,147 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The owner wants a warning, then "at your own risk", and ideally all files downloaded first (2026-12-23). How the engine does it, and that missing changes are treated like missing files, is the agent's.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote)
+
+## rebuild-after-renumbering
+
+- **Chosen:** If a renumbered change created a tag that is dead on this device, the device rebuilds its tables afterwards. A mark in `sync_state` keeps the need across a crash.
+- **Instead of:** (a) Moving the tombstone and leaving it there, after which this device differs from the others for good. (b) Letting the renumbered change remove its own new tag, and keeping some tombstones under the old one. It keeps the edit deleted, but fails if both a renumbered and an unchanged removal name it.
+- **Why:** The tables are a function of the operations, so a rebuild makes them agree with everyone's. It needs no new kind of write. The price is that a deleted edit can come back, visibly.
+- **Checked:** Two agents. In two small cases with the engines, the devices agree with the rebuild. Random runs hardly reach the case. The mark, and a renumbering in the middle of a rebuild, were only reasoned through.
+- **To change it later:** Change the engine. The mark is a local key.
+- **Details:** [When the bucket holds a different change](copies-and-device-identity.md#when-the-bucket-holds-a-different-change), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+
+## tag-generation
+
+- **Chosen:** A counter in `meta` rises with every renumbering and every rebuild that empties the tables. A write that uses tags read before such a change refuses, and keeps the edited text.
+- **Instead of:** (a) Writing the tags as read, which can bring a removed edit back. (b) Translating them, which needs a stored table of old and new tags. (c) Checking only the device id, which misses renumbering that comes later.
+- **Why:** One number covers every case. After a rebuild from the bucket a tag can name another change, so rebuilds count too. A user is sometimes refused although nothing changed.
+- **Checked:** Two agents. With restored disks, 15 of 16,000 runs failed without it and 1 with it, which wasn't traced.
+- **To change it later:** Change the programs that write. A missing key counts as 0.
+- **Details:** [Connections and transactions](local-database.md#connections-and-transactions), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+
+## one-head-rule
+
+- **Chosen:** A union and a switch put a head where a restore would, counting what the log and the bucket hold together. Readers never open a segment that crosses the head. They report a gap, and a restore raises the head.
+- **Instead of:** (a) Counting only what the source holds, which can leave the head inside a segment. (b) Letting readers open such a segment and apply part of it. An interrupted, conflicting upload that nobody announced would then stop them. (c) Uploading the operations again as a segment that ends at the head, which a late compactor can delete.
+- **Why:** One rule for every writer of heads, and none for readers. That a restore counts everything in the bucket is the owner's decision. That a union does is the agents'.
+- **Checked:** Two agents. In 24,000 merges none failed. The older rule for unions left a head stuck inside a segment 4 times in 12,000 runs, this one never. The report of the gap isn't modelled.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [Statuses that restores and unions write](devices-and-the-directory.md#statuses-that-restores-and-unions-write), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+
+## restored-status-content
+
+- **Chosen:** A status created for another id takes its name, vector and retirement from the `device` row, and leaves the name and the vector empty without one. A union retires with the row's retirement, or as of now by the merging device, and names itself in the program text.
+- **Instead of:** (a) Refusing to write a status without a row, which hides that id's operations. (b) Making up a vector from the operations, which could claim that the device has applied something that it hasn't.
+- **Why:** An empty vector errs on the safe side: it only holds back trimming. An empty name shows as the short id.
+- **Checked:** Two agents compared it with the text. The models have no names or vectors.
+- **To change it later:** Change the engine. Later writes replace the fields.
+- **Details:** [Statuses that restores and unions write](devices-and-the-directory.md#statuses-that-restores-and-unions-write)
+
+## waiting-changes-as-log
+
+- **Chosen:** A restore and an export treat rows in `deferred` like rows in `op`, and say how many of them the program can't read.
+- **Instead of:** Leaving them out and naming them. The user would have to upgrade and restore again, and until then the bucket and the export lack them.
+- **Why:** They can be the only copy. If one differs from the bucket, the restore refuses as for any difference.
+- **Checked:** Two agents. In moves with changes that wait, 2,639 of 12,000 runs failed without it and none with it. The models cover restores, not exports.
+- **To change it later:** Change the engine and `ge`. Nothing in the format changes.
+- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [Log exports](rebuilding-and-recovery.md#log-exports), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+
+## restore-beside-writes
+
+- **Chosen:** Clients can write while a restore uploads. The restore uploads its own id's operations only through `uploaded_seq`, and ordinary upload sends the rest.
+- **Instead of:** (a) Holding back writes until the upload ends, which can take long. (b) Leaving the own id to the own-remote check alone. A device without the full log doesn't notice a loss in the middle of its history, and the restore from an export that holds it would end without repairing it.
+- **Why:** Restores read the log and change no tables, so writes don't disturb them.
+- **Checked:** Two agents. Devices write during restores in all runs that lose objects. The case under (b) was reproduced with the engines. The rule through `uploaded_seq` itself was only reasoned through.
+- **To change it later:** Change the engine. Nothing is stored.
+- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+
+## one-pause-flag
+
+- **Chosen:** A recovery and `ge sync pause` share one flag, and `ge sync resume` clears it, also after an interrupted recovery.
+- **Instead of:** A flag for each, which says who paused the graph but needs a rule for both at once.
+- **Why:** One state to show and one command to leave it. If the user pauses during a recovery, its end clears that pause.
+- **Checked:** Two agents read the text. Not modelled.
+- **To change it later:** Add a second flag to the configuration.
+- **Details:** [Running a recovery](rebuilding-and-recovery.md#running-a-recovery)
+
+## old-remote-bookkeeping
+
+- **Chosen:** No ETag of a status is stored. The engine sends only those it received since it started. A move keeps the `device` rows. A merge deletes those of other ids when its upload has ended, and discovery fills them again.
+- **Instead of:** (a) Storing the ETags and clearing them with every change of the remote, a rule that is easy to forget. (b) Clearing the rows at once, although a restore or union needs their names and retirements. (c) Keeping them after a merge. Devices of the old graph that never wrote anything would then get into the target's directory, and a later restore would write them live statuses.
+- **Why:** An ETag from another bucket can then never be sent. The price is one whole read of each status per start. After a merge, a rebuild from the log has to wait for the next discovery.
+- **Checked:** Two agents. Keeping and clearing the rows both pass the runs of merges and moves. Deleting them at the end of a merge, and the ETags, were only reasoned through.
+- **To change it later:** Change the engine. Both are local.
+- **Details:** [Discovery](discovery-and-upload.md#discovery), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+
+## move-one-device-first
+
+- **Chosen:** When a graph moves, the owner changes the other devices after the first restore has finished. Nothing enforces it.
+- **Instead of:** (a) Saying that they can be changed at any time, which costs an early device a new id and a notice. (b) Enforcing it, which needs a mark in the bucket.
+- **Why:** It is only an instruction, and no edit is lost if it isn't followed.
+- **Checked:** Two agents. In 192,000 runs in which the others didn't wait, none failed.
+- **To change it later:** Change the instruction.
+- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#moving-a-graph-to-another-bucket)
+
+## retired-source-refused
+
+- **Chosen:** A merge refuses a source whose own id is retired, and names the ways out.
+- **Instead of:** (a) Keeping the id, which breaks the rule that a device never writes a live status after it has read its retirement. (b) Taking a new id as part of the merge.
+- **Why:** Refusing is the simplest, and can be relaxed later. The user retired the device on purpose, and asks for its return with `ge sync rejoin`.
+- **Checked:** Two agents. All three pass the runs that merge graphs. The way out without the old remote or its key depends on [export-into-new-directory](open-questions.md#export-into-new-directory).
+- **To change it later:** Let the merge take a new id. Nothing in the format changes.
+- **Details:** [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+
+## restore-before-move
+
+- **Chosen:** Before a move, the first device restores the old bucket and then reads it once more. If it can't, it says so, and the user can go on.
+- **Instead of:** Only reading it. If the old bucket has lost a device's status, that device's changes don't show, and the first device looks up to date.
+- **Why:** A restore counts every segment there, also without a status.
+- **Checked:** Two agents. With such losses, 149 of 24,000 moves failed without the restore and none with it, nor any of 24,000 with every fault.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+
+## history-upload-order
+
+- **Chosen:** A union or a switch uploads other ids' history and writes their statuses first, and its own operations last. Until every status is confirmed, the engine downloads nothing.
+- **Instead of:** (a) Its own operations first, through the last one at the local step, which has to be saved. (b) Downloading meanwhile, which needs a saved list of the rows to upload. (c) Downloading once the other ids are done. A bad own change then holds back nothing, but a device retired at that point could rejoin before its merge is finished.
+- **Why:** The rows in `op` then say what is left to do. The device sees nothing new from the target during a long upload, or while a change of its own can't be uploaded. Its own status also comes later, which leaves more time for [another merge to create it as retired](../storage-sync-verification.md#concurrent-merges-and-foreign-status-creation).
+- **Checked:** Two agents. 24,000 merges passed. The runs end the job also if an own change is held back, so they don't show that case, and they cover no switch.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history), [the rows a restart may upload](../storage-sync-verification.md#which-rows-a-restart-may-upload), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
+
+## switch-as-history-upload
+
+- **Chosen:** The transaction that switches a graph to synced records the upload as `history_upload = 'switch'`. Rejoining is refused until it ends, as in a merge.
+- **Instead of:** (a) Recording it once the directory gate has passed, which leaves a moment in which a crash forgets it. (b) Uploading whatever other ids' history the bucket lacks, which would also repair unrelated losses unasked.
+- **Why:** The same value and the same rules as for a restore and a union.
+- **Checked:** A model of the restarts and a SQLite check. That a merge replaces the value, and that rejoining is refused, were only reasoned through. If the gate stops at `graph-already-exists`, the job stays recorded.
+- **To change it later:** Change the engine. The value is local.
+- **Details:** [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history), [the checked restarts](../storage-sync-verification.md#resuming-a-history-upload)
+
+## unreadable-blob-holds-history
+
+- **Chosen:** In an upload of history, a file that can't be read holds back its segment, whoever wrote the change. Other ids go on.
+- **Instead of:** Uploading the segment without the file. Other devices would then see a version whose content still exists only here.
+- **Why:** One rule for own and other changes, with one notice. For the device's own data it is the owner's decision.
+- **Checked:** Two agents read the text. Not modelled.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [Uploading](blobs.md#uploading)
+
+## partial-export-refusal
+
+- **Chosen:** A device with an incomplete log refuses to export without `--partial`, and names the missing ranges.
+- **Instead of:** Exporting what is there with a warning, which is easily taken for a full backup.
+- **Why:** An export is a backup, so a gap must be a deliberate choice.
+- **Checked:** Two agents read the text. Not modelled.
+- **To change it later:** Change `ge`.
+- **Details:** [Log exports](rebuilding-and-recovery.md#log-exports)
+
+## exports-hold-segments
+
+- **Chosen:** An export holds segment files only. Readers ignore other files, and report those that end in `.seg`.
+- **Instead of:** Also storing names and retirements, which are out of date soon and need a rule for which side wins.
+- **Why:** Such records can be added later, since readers ignore them. Until then, a restore from an export alone publishes ids without a name and as live.
+- **Checked:** Two agents read the text. Not modelled.
+- **To change it later:** Add files. Older programs ignore them.
+- **Details:** [Log exports](rebuilding-and-recovery.md#log-exports)

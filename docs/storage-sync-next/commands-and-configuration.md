@@ -170,7 +170,7 @@ Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Ma
 
 An endpoint may also be a `file:` URL of a local directory that holds buckets. It behaves like object storage, conditional writes included. Tests use it to sync processes on one machine without a network. On iOS, the app keeps its object storage settings in its user defaults.
 
-A recovery's local step sets the same `paused` flag, and clears it afterwards. [OPEN: recovery-pause-flag] A recovery refuses on a paused graph. [OPEN: recovery-pause-flag] `ge sync resume` resumes a graph that an unfinished recovery left paused (see Rebuilding and recovery: Running a recovery). [OPEN: recovery-pause-flag] Before it clears the flag, it writes a merge's pending `merge_remote` into the entry, creating the entry if there is none, and then deletes `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
+A recovery uses the same `paused` flag (see Rebuilding and recovery: Running a recovery). Before `ge sync resume` clears the flag, it writes a merge's pending `merge_remote` into the entry, creating the entry if there is none, and then deletes `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
 
 **Reloading.** Whoever changes the configuration or the credentials then posts the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. The service registers for it before it first reads either, then reads both when it starts and after each notification. It handles a burst of notifications together. It loses nothing if it misses one, because it reads both when it starts. Then it makes its engines match:
 

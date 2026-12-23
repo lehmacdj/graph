@@ -138,6 +138,6 @@ No other change is refused for its size.
 
 **Large operations.** A program compares two encodings of an operation larger than the item cap as streams of bytes, without decoding them.
 
-**Received operations are not re-encoded.** A device keeps and passes on a received operation as its bytes, so fields and action kinds that newer programs added survive passing through older devices. Only [a difference in the bucket](copies-and-device-identity.md#when-the-bucket-holds-a-different-change) makes a device re-encode its own pending operations under another id and new seqs. [Unchanged removals can name their tags](../storage-sync-verification.md#renumbering-a-pending-add). [OPEN: fixed-removal-before-renumbering]
+**Received operations are not re-encoded.** A device keeps and passes on a received operation as its bytes, so fields and action kinds that newer programs added survive passing through older devices. Only [a difference in the bucket](copies-and-device-identity.md#when-the-bucket-holds-a-different-change) makes a device re-encode its own pending operations under another id and new seqs. [Unchanged removals can name their tags](../storage-sync-verification.md#renumbering-a-pending-add), which that section deals with.
 
 **Bytes are not identity (permanent).** Nothing authenticates or names an operation by a hash of its bytes, except the segments and snapshots that hold it, which are rewritten.

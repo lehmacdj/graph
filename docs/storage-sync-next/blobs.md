@@ -36,7 +36,9 @@ For each segment, the engine checks with HEAD which referenced blobs are missing
 - **Can't be read.** A file that exists but can't be read, because of permissions or an I/O error, isn't lost. The upload fails and is retried with backoff, and an `upload blocked` notice names the file and the error. Uploading the segment without the blob would lose data on other devices although it still exists here. The notice says that deleting the file lets the operations go without it.
 - **Junk in the remote.** If a device holds a blob and finds junk under its name, it uploads the blob again and replaces the junk. Otherwise, HEAD would go on finding the name, and the content would never reach the bucket.
 
-**Uploads of history** also upload first each referenced blob that the uploader holds and the remote lacks. A blob that the uploader doesn't hold doesn't hold back its segment. It may still be in the remote, it may have been lost with it, or it may have been lost before its first upload. If the remote lost it, only a device that still holds the file can upload it again. The rule for files that can't be read covers own operations. Whether one holds back an upload of other devices' operations is not settled. [OPEN: unreadable-blob-in-history]
+**Uploads of history** also upload first each referenced blob that the uploader holds and the remote lacks. A blob that the uploader doesn't hold doesn't hold back its segment. It may still be in the remote, it may have been lost with it, or it may have been lost before its first upload. If the remote lost it, only a device that still holds the file can upload it again.
+
+A file that exists but can't be read holds back its segment and that device's later ones, if the remote lacks the blob. [AGENT CHOICE: unreadable-blob-holds-history] That applies whoever wrote the change, with the same `upload blocked` notice. The history of other device ids goes on. During a union or a switch, the notice also says that nothing is downloaded until this is solved. [AGENT CHOICE: unreadable-blob-holds-history]
 
 ### Blobs the remote lacks
 

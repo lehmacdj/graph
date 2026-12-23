@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [rules for restores and merges](#rules-for-restores-merges-and-renumbering), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
@@ -189,7 +189,7 @@ This is a theorem about membership in a complete finite history. It assumes a de
 
 `originalAddAfterRenumbering` exercises the later case with real store writes. A second store receives the original add and may remove it too. After renumbering, a fresh reader and the copy agree the node is gone. Delivering just the original add brings it back on the copy. If the second store removed it, the node stays gone on the fresh reader. Without that second removal both bring it back. The test drives delivery directly. It makes no assumption that the engine would schedule that history.
 
-[The immediate case](storage-sync-next/open-questions.md#fixed-removal-before-renumbering) affects devices even with a complete log. [Late delivery](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id) creates an additional problem for devices that discarded the fixed operations.
+[The immediate case](storage-sync-next/copies-and-device-identity.md#when-the-bucket-holds-a-different-change) affects devices even with a complete log. [Late delivery](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id) creates an additional problem for devices that discarded the fixed operations.
 
 ## Which operations should keep their old tags?
 
@@ -283,7 +283,7 @@ The [durability barrier](storage-sync-next/local-database.md#durability) before 
 | A difference at a seq that A has recorded as announced | The check finds it, and no rule says what to do (`branch-recorded`). |
 | B restarts and compares again | It can find a difference after its local step, when it can no longer refuse (`branch-resume`). |
 
-Refusing to apply anything when a fetch shows a difference avoids splits that a reader can see, but stops readers for good (`branch-stop`). The own-remote check of B looks only under B's new id, so it can't find a conflict under A's. Matching histories agree and catch up (`branch-agree`, `branch-match`), with one exception. If A uploads 2–3 and disappears, B counts 2 as present and announces head 2. Readers can't fetch a segment that ends above the head, so they wait for good (`branch-blocked`). This is [the restored head inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment), caused by a union. They catch up if A starts again (`branch-repairing`).
+Refusing to apply anything when a fetch shows a difference avoids splits that a reader can see, but stops readers for good (`branch-stop`). The own-remote check of B looks only under B's new id, so it can't find a conflict under A's. Matching histories agree and catch up (`branch-agree`, `branch-match`), with one exception. If A uploads 2–3 and disappears, B counts 2 as present and announces head 2. Readers can't fetch a segment that ends above the head, so they wait for good (`branch-blocked`). This is [the restored head inside a segment](storage-sync-next/devices-and-the-directory.md#statuses-that-restores-and-unions-write), caused by a union. They catch up if A starts again (`branch-repairing`).
 
 The model fixes the first segment in name order as the reader's choice, while a reader that sees both [now stops](storage-sync-next/writing-and-applying-changes.md#receiving). It has three seqs and three readers, and no deletions, compaction, loss or rejoining.
 
@@ -354,7 +354,7 @@ The receipts come from an Astra review, which proved the matching agreement prop
 
 TLC found a fair execution in which a new reader never reaches 8 under the [whole-segment rule](storage-sync-next/discovery-and-upload.md#discovery), even if restoring the prefix and publishing its status are atomic. The same end state is possible when an older status is copied back. The compactor never deletes the last physical copy.
 
-**Candidate only.** Opening a crossing segment and applying only through the announced head reached 8 and never applied beyond it in all 22 states. The reader can lose a listed segment between listing and fetching, then list again. The restore and continuously enabled reads eventually run. Only one stale pass runs and the restored head stays fixed. See [restored-head-inside-segment](storage-sync-next/open-questions.md#restored-head-inside-segment).
+**Candidate only.** Opening a crossing segment and applying only through the announced head reached 8 and never applied beyond it in all 22 states. The reader can lose a listed segment between listing and fetching, then list again. The restore and continuously enabled reads eventually run. Only one stale pass runs and the restored head stays fixed. The specification [keeps whole segments](storage-sync-next/devices-and-the-directory.md#statuses-that-restores-and-unions-write).
 
 **Proved in Lean.** With a stable listing, [ReadPrefix.lean](../verification/lean/ReadPrefix.lean) proves a fresh reader can reach the head exactly when every seq through it has an eligible segment, provided no operation has to wait for an upgrade or the clock. Starting at any earlier vector entry, at most one advancing fetch per missing seq is needed. For whole-segment readers the eligible listing excludes all segments ending above the head. A block 1–16 plus a singleton 8 has an object ending exactly at head 8 but still cannot supply seq 1 to such a reader.
 
@@ -417,7 +417,7 @@ The proposed reader keeps its observations and compares all relevant operations 
 | Lists again, but the head was restored inside 1–32 before the scan, or falls during it | Can accept the conflicting operation alone (`headscan-fallen`, `headscan-falls`) |
 | Opens every segment that holds a seq at or below the head, wherever it ends, uses it through the head, and lists the whole prefix | Finds the original or reports the conflict, and finishes, even if the head falls before or during the scan (`headscan-cross`, `headscan-cross-fallen`, `headscan-cross-falls`) |
 
-**Opening crossing segments has a price.** It makes the result independent of the head. `end_value` in [Scan.lean](../verification/lean/Scan.lean) covers it as it stands, because such a reader passes every live name. But a conflicting upload that nobody announced then stops readers too (`headscan-cross-stop`). A reader that skips it goes on correctly (`headscan-relist`). This matters for [restored-head-inside-segment](storage-sync-next/open-questions.md#restored-head-inside-segment).
+**Opening crossing segments has a price.** It makes the result independent of the head. `end_value` in [Scan.lean](../verification/lean/Scan.lean) covers it as it stands, because such a reader passes every live name. But a conflicting upload that nobody announced then stops readers too (`headscan-cross-stop`). A reader that skips it goes on correctly (`headscan-relist`). This is why [readers never open such a segment](storage-sync-next/devices-and-the-directory.md#statuses-that-restores-and-unions-write).
 
 A 404 restarts the scan in each. The head rises twice at most and falls once at most, and a page returns complete end groups. The [GroupScan](../verification/tla/GroupScan.tla) runs check how to get such pages, with a fixed head.
 
@@ -489,7 +489,7 @@ The proof assumes a clock step for every observation, a truthful snapshot maximu
 3. B publishes the shared history, adding A's id to the directory [as a union does](storage-sync-next/devices-and-the-directory.md#statuses-that-restores-and-unions-write).
 4. A opens the directory, sees A and clears its gate. A never even sent a create.
 
-The same test can admit A after a restart. The model ends at admission. By [the own-remote rule](storage-sync-next/copies-and-device-identity.md#the-own-remote-check), a retired status already written by B would retire A. A user-requested [rejoin](storage-sync-next/retiring-pausing-and-rejoining.md#rejoining) could then publish A's branch in B's graph without going through the merge checks. Between the directory addition and retirement, A's status may still be absent. The model doesn't check either consequence or [how to resume shared history](storage-sync-next/open-questions.md#resuming-history-upload) after the gate clears.
+The same test can admit A after a restart. The model ends at admission. By [the own-remote rule](storage-sync-next/copies-and-device-identity.md#the-own-remote-check), a retired status already written by B would retire A. A user-requested [rejoin](storage-sync-next/retiring-pausing-and-rejoining.md#rejoining) could then publish A's branch in B's graph without going through the merge checks. Between the directory addition and retirement, A's status may still be absent. The model doesn't check either consequence or [how to resume shared history](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history) after the gate clears.
 
 **How much can the ids say?** [Directory.lean](../verification/lean/Directory.lean) assumes an initial singleton, distinct device ids, arbitrary additions and no removals or outside loss. Only the resulting set and the engine's own id are known. Every member is a possible creator (`possible_iff`). On a nonempty set the most permissive safe test is exactly the engine's own singleton (`sole_safe`, `safe_le_sole`). No such test also recovers every real creator (`no_safe_recovery`). A list sorted by id gives no more evidence.
 
@@ -595,7 +595,7 @@ Announcing only through a completed segment, then recording exactly the acknowle
 
 The last policy needs no separate progress counter in this model. A restart checks for matching segments and the directory entry, then checks the status. An outstanding conditional create may finish after a retry. Here both propose the same retirement and head. These tests assume the source rows and the target are still the ones the user chose. Inferring authorization from a lost prefix alone is unsafe even if a device with additional durable information could tell the cases apart.
 
-**Union.** [Step 3](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) assigns own operations through the last seq at the local step to the history upload. Suppose R:1 existed then, a client adds R:2, and a later cut covers 2. Reconstructing the boundary from the latest cut includes R:2 in history (`resume-latest`). A local source can even have no recorded cut yet. Reading that as 0 excludes R:1 (`resume-nocut`). These are errors in the specified split. Neither example establishes data loss. If R has already published its own status, repeating the initial refusal because the target now knows R can strand A's work (`resume-known`). With a saved boundary and resuming after the local step, both prefixes finish (`resume-union`, `resume-local`).
+**Union.** [Step 3](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) could assign own operations through the last seq at the local step to the history upload. The specification uploads them last instead, and saves no such boundary. Suppose R:1 existed then, a client adds R:2, and a later cut covers 2. Reconstructing the boundary from the latest cut includes R:2 in history (`resume-latest`). A local source can even have no recorded cut yet. Reading that as 0 excludes R:1 (`resume-nocut`). These are errors in such a split. Neither example establishes data loss. If R has already published its own status, repeating the initial refusal because the target now knows R can strand A's work (`resume-known`). With a saved boundary and resuming after the local step, both prefixes finish (`resume-union`, `resume-local`).
 
 [Origin.lean](../verification/lean/Origin.lean) proves when exact recovery of a value from stored evidence is possible. Any two histories that look the same must require the same value (`exact_iff`). For n own operations, **if** all n + 1 splits before and after the local step can lead to the same remaining fields, the distinguishing information must encode n + 1 possibilities (`boundaries`). Saving the end suffices for this number. The theorem doesn't require a new column or decide whether a different split would also work.
 
@@ -620,9 +620,9 @@ For a union, let 0, 1 or 2 of two own edits precede the local step and record a 
 
 A complete source can have such a gap. A full-log device backfills 1 and 3 under a snapshot while 2 is lost, then rebuilds from a remote that has only 1. Its log is complete for its vector, and 3 stays in `op`. [Step 3](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) uploads 3, while the head stays at 1.
 
-**The simplest rule that passed** needs no list of rows. Don't download from the target, by discovery or by backfill, until the transaction that clears `history_upload`. [Merging graphs](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) already puts the downloads after the statuses, but doesn't say whether the job is cleared first. A switch has no stated order. The cost is that a device sees nothing new from the target during a long upload.
+**The simplest rule that passed** needs no list of rows. Don't download from the target, by discovery or by backfill, until the transaction that clears `history_upload`. [Merging graphs](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) already puts the downloads after the statuses, and [the specification](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history) has this rule for merges and switches. The cost is that a device sees nothing new from the target during a long upload.
 
-**Limits.** One target operation, one fault and one restart. The model assumes a saved job for a switch, which is [still open](storage-sync-next/open-questions.md#resuming-history-upload). With an exact list, the check for unrequested uploads holds by construction, so that run only shows that the work finishes. Deferred rows, other restorers and the uploader's own rows are left out.
+**Limits.** One target operation, one fault and one restart. The model assumes a saved job for a switch, as [the text has it](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history). With an exact list, the check for unrequested uploads holds by construction, so that run only shows that the work finishes. Deferred rows, other restorers and the uploader's own rows are left out.
 
 ## Concurrent merges and foreign status creation
 
@@ -640,7 +640,7 @@ Trying to claim a live status at 0 before the local step avoided stopping after 
 
 **Proved in Lean.** `ForeignStatus` in [Status.lean](../verification/lean/Status.lean) uses atomic `Option State` updates abstracting conditional writes for a restore knowing no retirement and a union (`Status.Writes` covers existing statuses only). On an existing status, every order and repeat keeps retirement and gives the exact maximum head (`apply_keeps`, `run_some`, `run_some_congr`). When the status is absent, reversing two updates gives the same result exactly when their retirement bits agree (`commute_iff`). The first update fixes retirement and the head reaches the maximum (`run_none_cons`).
 
-**Assumptions and limits.** `ForeignCreate.tla` tracks only A's history and status, assumes matching seq 1 bytes, and merges B's commit, upload, and directory write into one step, and A's upload and directory write into another. It omits errors, lost replies, claim-to-commit crashes, stale directories, ETag retries, other foreign ids, rejoin, and the [own-remote check](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) branch announcing confirmed seq 1 if B uploads before creating A's status. `ForeignStatus` assumes confirmed matching prefixes and atomic updates, and omits restores that set a retirement again, [unknown-id exports](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote), explicit retirements, live writes, loss, and [restored heads inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment).
+**Assumptions and limits.** `ForeignCreate.tla` tracks only A's history and status, assumes matching seq 1 bytes, and merges B's commit, upload, and directory write into one step, and A's upload and directory write into another. It omits errors, lost replies, claim-to-commit crashes, stale directories, ETag retries, other foreign ids, rejoin, and the [own-remote check](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) branch announcing confirmed seq 1 if B uploads before creating A's status. `ForeignStatus` assumes confirmed matching prefixes and atomic updates, and omits restores that set a retirement again, [unknown-id exports](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote), explicit retirements, live writes, loss, and [restored heads inside a segment](storage-sync-next/devices-and-the-directory.md#statuses-that-restores-and-unions-write).
 
 ### Rejoining with an unfinished merge
 
@@ -721,7 +721,7 @@ These counts let every device with the full log restore at the end. If only the 
 
 **The rarest failures.** With both rules, 3 of 120,000 longer runs failed. Each needed at least two faults together.
 
-- A restore wrote a head [inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment) of the bucket. This also happens without damage to the segments, when a change waits on the restoring device and the change before it doesn't. Making a segment end at the new head fixed one of the two runs. In the other, readers then got the change, but one device had already applied a later one that the restored head no longer covers.
+- A restore wrote a head [inside a segment](storage-sync-next/devices-and-the-directory.md#statuses-that-restores-and-unions-write) of the bucket. This also happens without damage to the segments, when a change waits on the restoring device and the change before it doesn't. Making a segment end at the new head fixed one of the two runs. In the other, readers then got the change, but one device had already applied a later one that the restored head no longer covers.
 - A device's status was lost, and the write that would create it again was delayed. The device then found that it lacked a lost change. It had no status to retire, so it renumbered its pending changes, and the delayed write announced them under the old id too. Creating a retired status with head 0 first makes the delayed write fail.
 - A status write whose reply was lost, then the loss of that status, a restore from a device that was behind, and a retirement. No remaining record shows that the change was announced. Neither fix helps.
 
@@ -828,12 +828,12 @@ The third row also holds with copies, retirement and rebuilds, and with losses i
 
 | Before the move | Rules | Runs that failed |
 |---|---|---|
-| The first device [may lack changes](storage-sync-next/open-questions.md#move-from-synced-device) | As the text says | 8,773 |
+| The first device [may lack changes](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) | As the text says | 8,773 |
 | The same, with losses | The [three rules](#when-only-a-conflict-renumbers) | 11,612 |
 | The others aren't paused, with losses | The three rules | 16,022 |
 | The first device has downloaded everything | As the text says | 31, with an edit that comes back |
-| The same, and the others change their settings [only after the restore](storage-sync-next/open-questions.md#switch-after-restore) | As the text says | 0 |
-| The first device has downloaded everything, but some changes [wait for the clock or an upgrade](storage-sync-next/open-questions.md#restore-waiting-changes) | The three rules | 5,700 |
+| The same, and the others change their settings [only after the restore](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) | As the text says | 0 |
+| The first device has downloaded everything, but some changes [wait for the clock or an upgrade](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) | The three rules | 5,700 |
 | The same, and the restore uploads waiting changes too | The three rules | 0 |
 
 The text warns about devices that aren't paused. It doesn't say that the first device must be up to date. Changes that only the old bucket holds then never reach the new one.
@@ -853,7 +853,7 @@ The price of not waiting is a new id: without faults, about 13,000 were taken in
 
 **A status that the old bucket lost.** The first device can't tell that it lacks a device's changes if the old bucket lost that device's status. Then 173 of 24,000 runs with such losses fail, and edits are missing in the new bucket, whether or not the others wait. None fail if the first device also restores the old bucket before it moves, since that restore counts all segments there (`test_lost_status_before_a_move`). With every other fault too, 72 fail without that restore and none with it.
 
-With an up-to-date first device, it doesn't matter whether devices [forget the statuses](storage-sync-next/open-questions.md#remote-change-bookkeeping) that they had read in the old bucket. With the three rules, 24,000 runs pass either way. The runs cover no blobs and no directory.
+With an up-to-date first device, it doesn't matter whether devices [forget the statuses](storage-sync-next/choices-made-by-agents.md#old-remote-bookkeeping) that they had read in the old bucket. With the three rules, 24,000 runs pass either way. The runs cover no blobs and no directory.
 
 ### Pending changes that keep their id
 
@@ -1023,7 +1023,7 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 ### Tags that a user read earlier
 
-A user can look at an edge, and remove it only after the database has taken a new id. The removal then [names the tags as they were](storage-sync-next/open-questions.md#captured-tags-after-new-identity). With retirement, rebuilds and the split at the old id's head, which otherwise never fail, 119 of 24,000 runs then show an edit that was removed. If pending changes keep their id, none do, with retirement or with copies. If the bucket also loses objects, 7 of 24,000 still fail, because a device that lost its own changes renumbers in either case.
+A user can look at an edge, and remove it only after the database has taken a new id. The removal then [names the tags as they were](storage-sync-next/local-database.md#connections-and-transactions). With retirement, rebuilds and the split at the old id's head, which otherwise never fail, 119 of 24,000 runs then show an edit that was removed. If pending changes keep their id, none do, with retirement or with copies. If the bucket also loses objects, 7 of 24,000 still fail, because a device that lost its own changes renumbers in either case.
 
 ### Merging graphs with whole engines
 
@@ -1040,13 +1040,33 @@ Of 312 failures looked at more closely, 74 had a device that took a new id durin
 
 The merge has to [forget the changes that were waiting](storage-sync-next/rebuilding-and-recovery.md#merging-graphs), as the text says. If it kept them, 288 of 24,000 runs would apply changes that the target never got. If it forgets them, none fail.
 
-Keeping the rows about the old remote's statuses did no harm in 12,000 runs ([remote-change-bookkeeping](storage-sync-next/open-questions.md#remote-change-bookkeeping)). Nothing was lost in those runs, and a stale head matters mostly when a restore uses it. With losses and [the three rules](#when-only-a-conflict-renumbers), another 24,000 runs passed.
+Keeping the rows about the old remote's statuses did no harm in 12,000 runs ([what the specification keeps](storage-sync-next/choices-made-by-agents.md#old-remote-bookkeeping)). Nothing was lost in those runs, and a stale head matters mostly when a restore uses it. With losses and [the three rules](#when-only-a-conflict-renumbers), another 24,000 runs passed.
 
-A device whose id was [retired in the source](storage-sync-next/open-questions.md#merge-retired-source) can keep that id in the target or take a new one first. Both passed 24,000 runs, 6,071 of which merged such a device.
+A device whose id was [retired in the source](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) can keep that id in the target or take a new one first. Both passed 24,000 runs, 6,071 of which merged such a device.
 
 **With losses.** Here the target's bucket also loses segments that its first device holds, and statuses of any device. With [the three rules](#when-only-a-conflict-renumbers), 0 of 24,000 runs fail, also together with moves, copies, retirement, rebuilds and changes that wait. As the text says, 11 of 24,000 fail with losses alone. If only the ids are kept and a restore counts only the restorer's own log, 185 of 24,000 fail with losses and moves.
 
 Each source merges once. A device isn't retired before its merge has finished, which [other models](#concurrent-merges-and-foreign-status-creation) cover. The source's bucket loses nothing.
+
+### Rules for restores, merges and renumbering
+
+Two agents checked the rules that they settled for [restores, merges, moves and renumbering](storage-sync-next/choices-made-by-agents.md#rebuild-after-renumbering) with the engines above. The models aren't in the repository. Each count is from the second agent's runs, with the specification's other rules.
+
+| Runs | Rule left out | Rule kept |
+|---|---|---|
+| Restored disks, and removals that [name tags read earlier](storage-sync-next/local-database.md#connections-and-transactions) | 15 of 16,000 fail | 1 of 16,000 |
+| Moves, with changes that [wait](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) on the first device | 2,639 of 12,000 | 0 of 12,000 |
+| Moves from a bucket that lost statuses, [restored first](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) or not | 149 of 24,000 | 0 of 24,000 |
+| The same with every fault, restored first | not run | 0 of 24,000 |
+| Merges with every fault, own operations [last](storage-sync-next/rebuilding-and-recovery.md#resuming-uploads-of-history), and heads that count the bucket | 0 of 12,000, but 4 heads stuck inside a segment | 0 of 24,000, and none stuck by a union |
+
+Without removals of tags read earlier, none of 16,000 runs with restored disks fail. The one failure that is left wasn't traced.
+
+**A renumbered change that is dead here.** A phone's edit 2 waits, and the phone deletes it under its new id. Then the bucket holds a different edit 2. If only the tombstone moves, the phone and the others differ. After [a rebuild](storage-sync-next/copies-and-device-identity.md#when-the-bucket-holds-a-different-change) they agree. The edit is back everywhere, and the other edit 2 is hidden everywhere. If the phone had also deleted it under the old id, letting the change remove its own new tag isn't enough: the phone alone shows the other edit 2. A rebuild fixes that too. Random runs reach the case about once in 16,000, so only these two small cases support the rule.
+
+**A restore from an export on the device that wrote it.** A phone without the full log has announced 1 to 5, and the bucket loses 2. If the restore leaves the phone's own id to the own-remote check, it ends without a word, 2 is still missing, and a new device stops at 1. So [a restore covers its own id](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) through `uploaded_seq`. That rule itself wasn't run.
+
+**What these runs leave out:** exports of waiting changes, the names and vectors of statuses, the report of a gap, files that can't be read, stored ETags, deleting `device` rows after a merge, switches to synced, and changes that wait on a graph when it merges. A merge also ends in them if an own change is held back.
 
 ## Commands on two devices at once
 

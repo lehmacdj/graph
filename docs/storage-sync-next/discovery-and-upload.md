@@ -7,7 +7,7 @@ Remote changes have no push channel, so engines look for them. Discovery reads t
 There is no manifest of segments and no stored listing position. A discovery:
 
 1. Reads the directory with a conditional `GET`. If it is missing or junk, or the engine has another reason to complete it, see Devices and the directory: The directory.
-2. Reads the status of every device it lists with a conditional `GET`, its own included. Retired devices can be read less often (see Retired devices below). For each status that changed, it records the fields, ETag and `LastModified` in the `device` table.
+2. Reads the status of every device it lists with a conditional `GET`, its own included. Retired devices can be read less often (see Retired devices below). For each status that changed, it records the fields and `LastModified` in the `device` table. The engine sends only ETags that it received since it started, so none is stored, and after a start it reads each status whole once. [AGENT CHOICE: old-remote-bookkeeping] If a status is absent, it fetches nothing of that device, whatever head the `device` row has. [AGENT CHOICE: old-remote-bookkeeping]
 3. For every other device whose head is above its version vector entry `v`, lists `ops/v1/<device>/`, starting after `ops/v1/<device>/<v>.`, with `v` padded to 20 digits. `.` sorts after `-` and before every digit, and that name never exists. So the listing holds exactly the segments whose last seq is above `v`, whether or not a provider's start position is inclusive.
 4. Fetches, checks and applies the listed segments whose seq end is at or below the head, in order of name. A segment that ends above the head is not fetched (but see After compaction). Applying is under Writing and applying changes.
 5. Compares the ETag of its own status with that of its own last write or read, before steps 3 and 4. If it differs, the engine reads that status. If it is retired, see Retiring, pausing and rejoining: A retired device. Otherwise the engine handles it as it handles a refused status write (see When a status write is refused). If its own status is absent, it does the same as after finding it missing on a write (see Object storage). [AGENT CHOICE: own-status-after-check]
@@ -27,11 +27,11 @@ A listed segment that answers 404 has been merged and deleted. The engine lists 
 
 A version vector entry `v` may fall inside a merged block. Discovery then lists the merged segment, since its seq end is above `v`. The engine downloads it whole and skips the operations through `v`. Blocks of one level are disjoint, so this wastes at most one merged segment per level and device.
 
-A compactor may have read a newer head than the reader, and merged the segment that ended at the reader's head into a block that ends above it. The reader then reads that device's status again and goes on. The block ends at or below the head it now reads, unless the head fell in between (see Devices and the directory: Statuses that restores and unions write). [OPEN: restored-head-inside-segment]
+A compactor may have read a newer head than the reader, and merged the segment that ended at the reader's head into a block that ends above it. The reader then reads that device's status again and goes on. The block ends at or below the head it now reads, unless the head fell in between (see Devices and the directory: Statuses that restores and unions write).
 
 ### Missing operations
 
-Another device's head may be above what the engine has applied, while the listing holds no segment with the next seq. The remote has then lost operations. The engine judges this only after handling compaction as above. Every device that waits at such a gap reports it: "50 changes of iPhone (seqs 851 to 900) are missing from the remote; a restore from a device or backup that holds them brings them back".
+Another device's head may be above what the engine has applied, while the listing holds no segment that has the next seq and ends at or below the head. The remote has then lost operations, or the [head stands inside a segment](devices-and-the-directory.md#statuses-that-restores-and-unions-write). Both are reported alike. [AGENT CHOICE: one-head-rule] The engine judges this only after handling compaction as above. Every device that waits at such a gap reports it: "50 changes of iPhone (seqs 851 to 900) are missing from the remote; a restore from a device or backup that holds them brings them back".
 
 The gap is not filled, and the head is not moved back. If new operations took those seqs, a device that had applied the old ones would skip the new ones. Filling a gap with empty operations can be added later without a format change.
 
@@ -108,7 +108,7 @@ Besides announcing, a device writes its status:
 
 A salt is new at every write, so a write that changes nothing would still change the ETag and make every reader fetch the status again. The engine therefore compares plaintexts, and writes nothing when nothing would change.
 
-The engine never writes its status while it lacks the graph's key, while `maintenance` is set, or after it has been retired, except to raise its own retired head (see Retiring, pausing and rejoining). The ETag of its status, as last read or written, is in `sync_state.status_etag` for conditional writes. A restart still [checks the device's own status](copies-and-device-identity.md#the-own-remote-check) before uploading. When the status is written, apart from announcing, is policy, including the write before the first segment.
+The engine never writes its status while it lacks the graph's key, while `maintenance` is set, or after it has been retired, except to raise its own retired head (see Retiring, pausing and rejoining). For conditional writes, the engine keeps the ETag of its status, as last read or written, in memory. After a restart it [checks the device's own status](copies-and-device-identity.md#the-own-remote-check) before uploading. When the status is written, apart from announcing, is policy, including the write before the first segment.
 
 ### At start
 
