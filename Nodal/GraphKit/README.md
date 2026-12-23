@@ -2,7 +2,7 @@
 
 The Swift implementation of SQLite graphs, shared by the Nodal app (iOS 26, Mac Catalyst) and the macOS sync service `graph-syncd`. Swift 6 language mode; no third-party dependencies.
 
-Nothing syncs now. The modules for [the design to build](../../docs/storage-sync-next.md) (`GraphEncryption`, `GraphLog`, `GraphLogStore`) are not used by any program yet. The prototype of syncing (designed in `docs/storage-sync.md`, now only in the history) was removed; commit 809106c0 is the last one with its engine, its operation format, its recovery commands and their tests. What stays of it is the local store that Nodal uses until `GraphLogStore` takes its place, and code that the new engine can build on.
+Nothing syncs now. The modules for [the design to build](../../docs/storage-sync-next.md) are `GraphEncryption`, `GraphLog` and `GraphLogStore`. Nodal opens graphs of `GraphLogStore`'s format, which `ge --new --sqlite` creates too, but creates them only with the launch arguments `-createsLogGraphs YES`. The prototype of syncing (designed in `docs/storage-sync.md`, now only in the history) was removed; commit 809106c0 is the last one with its engine, its operation format, its recovery commands and their tests. What stays of it is the local store that Nodal still creates graphs with, until `GraphLogStore` takes its place, and code that the new engine can build on.
 
 ## Modules
 
@@ -42,5 +42,7 @@ swift test
 Inside the Claude Code sandbox, SwiftPM's build fails with "Operation not permitted" (it writes through a system temporary-items directory); run it outside the sandbox. The package also builds for iOS: `xcodebuild -scheme GraphKit-Package -destination 'generic/platform=iOS' build`.
 
 The tests include the shared cross-language vectors in `docs/storage-sync-vectors/` (loaded from the repository by path), the official BLAKE3 vectors, the AWS SigV4 test suite, and randomized convergence tests of `GraphLogStore`.
+
+`CompareWithGeTests` makes the same random edits with `ge` and with `GraphEditor` and compares the graphs, on databases that both programs write. It runs only if `GE` names a `ge`, and outside the sandbox: `GE=$(cd ../../cli && stack exec which ge) swift test --filter CompareWithGe` (`GE_SEEDS=100` for more than the usual 4 sequences).
 
 The test of the built `graph-syncd` is in `Nodal.xcodeproj` (target `graph-syncdTests`). Run it with `xcodebuild -project ../Nodal.xcodeproj -scheme graph-syncd -destination 'platform=macOS' test` (outside the sandbox; add `CODE_SIGNING_ALLOWED=NO` where no provisioning profile is available).

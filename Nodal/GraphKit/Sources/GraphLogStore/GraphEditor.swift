@@ -3,7 +3,8 @@ import GraphEncryption
 import GraphLog
 import GraphStore
 
-/// An edit that a graph refuses. The codes are those of `ge`.
+/// An edit that a graph refuses. The codes are those of `ge`, which has none
+/// for deleting a system node.
 public enum GraphEditError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case labelWithNul(String)
     /// A new edge needs one label, and the text finds several.
@@ -23,7 +24,7 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
             "A label can't have the character U+0000 in it: \(text.debugDescription) (label-with-nul)"
         case .ambiguousLabel(let text, let labels):
             "The text \(text.debugDescription) finds several labels: "
-                + "\(Self.list(labels, "and")); choose one by its id (ambiguous-label)"
+                + "\(Self.list(labels, "and")); choose one by its id (AmbiguousLabel)"
         case .labelMissing(let label):
             "The label @\(label) doesn't exist (no-such-label)"
         case .labelIsMerged(let label, let survivors):
@@ -153,14 +154,14 @@ public struct GraphEditor {
     /// Adds the edge, also if it exists.
     public func insertEdge(from source: NodeID, _ choice: LabelChoice, to sink: NodeID) throws {
         if source == SystemNodes.plainLabels { throw GraphEditError.plainLabelsByPath }
-        if source == SystemNodes.labels, try reader.isPlain(sink) {
-            throw GraphEditError.indexPlainSink(sink)
-        }
         let label = try label(for: choice, from: source)
         let survivors = try reader.redirects(from: label)
         guard survivors.isEmpty else { throw GraphEditError.labelIsMerged(label, survivors) }
         if source == SystemNodes.labels, try !reader.isPlain(label) {
             throw GraphEditError.indexKeyNotPlain(label)
+        }
+        if source == SystemNodes.labels, try reader.isPlain(sink) {
+            throw GraphEditError.indexPlainSink(sink)
         }
         try change.insertEdge(LogEdge(source: source, label: label, sink: sink))
     }
