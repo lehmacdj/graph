@@ -1,0 +1,257 @@
+import Foundation
+import GraphEncryption
+import GraphLog
+import GraphStore
+
+/// A label and what is known of it. What it is, and its texts, are worked out
+/// from the graph at every read
+/// (docs/storage-sync-next/labels-and-system-nodes.md, Kinds of labels).
+public struct GraphLabel: Hashable, Sendable {
+    public enum Text: Hashable, Sendable {
+        /// In NFC, so that `==` compares it exactly.
+        case known(String)
+        /// The data isn't UTF-8 in NFC, so it counts as no text.
+        case invalid
+        /// The data is a blob that isn't on this device.
+        case notOnDevice(ContentHash)
+    }
+
+    public enum Kind: Hashable, Sendable {
+        /// With its texts: several while its data is in conflict.
+        case plain(Set<Text>)
+        /// Any other node, with its names, which are only for display, and its
+        /// keys, by which the index finds it.
+        case other(names: Set<Text>, keys: Set<Text>)
+    }
+
+    public let id: NodeID
+    public let kind: Kind
+
+    public var isPlain: Bool {
+        if case .plain = kind { true } else { false }
+    }
+
+    /// The text that the label is shown by, if one is known: of a system label
+    /// the one in the program's table, of a plain label its text, and of any
+    /// other its first name, or else its first key.
+    public var shownText: String? {
+        switch kind {
+        case .plain(let texts): Self.first(texts)
+        case .other(let names, let keys):
+            SystemNodes.labelNames[id] ?? Self.first(names) ?? Self.first(keys)
+        }
+    }
+
+    /// The hash of a text that isn't on this device, if that is why none is
+    /// shown.
+    public var missingText: ContentHash? {
+        guard shownText == nil else { return nil }
+        let texts = switch kind {
+        case .plain(let texts): texts
+        case .other(let names, let keys): names.union(keys)
+        }
+        return texts.compactMap { if case .notOnDevice(let hash) = $0 { hash } else { nil } }.min()
+    }
+
+    /// Plain labels with the same text ("twins") count as one label, and have
+    /// the same key. Any other label is only itself.
+    public enum Identity: Hashable, Sendable {
+        case plain(Set<Text>)
+        case node(NodeID)
+    }
+
+    public var identity: Identity {
+        if case .plain(let texts) = kind, !texts.isEmpty, !texts.contains(.invalid) {
+            .plain(texts)
+        } else {
+            .node(id)
+        }
+    }
+
+    private static func first(_ texts: Set<Text>) -> String? {
+        texts.compactMap { if case .known(let text) = $0 { text } else { nil } }
+            .min { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+    }
+
+    /// Listings are sorted by the texts that labels are shown by, in code
+    /// point order, with those that have none last, and then by id.
+    public static func isListed(_ a: GraphLabel, before b: GraphLabel) -> Bool {
+        switch (a.shownText, b.shownText) {
+        case (let x?, let y?) where !x.utf8.elementsEqual(y.utf8):
+            x.utf8.lexicographicallyPrecedes(y.utf8)
+        case (_?, nil): true
+        case (nil, _?): false
+        default: a.id.text < b.id.text
+        }
+    }
+}
+
+/// How a caller names a label.
+public enum LabelChoice: Hashable, Sendable {
+    /// What a typed text finds.
+    case text(String)
+    case node(NodeID)
+}
+
+/// What typing a text finds.
+struct LabelsFound: Hashable {
+    /// The plain labels with this text, by id.
+    var plain: [NodeID]
+    /// The other labels that the index has under it, by id.
+    var indexed: [NodeID]
+}
+
+/// Where the redirects from a node lead
+/// (docs/storage-sync-next/commands-that-rearrange-facts.md, Stubs).
+enum Survivor: Hashable {
+    case notMerged
+    case mergedInto(NodeID)
+    /// It was merged into several nodes, or the redirects lead in a circle.
+    case several([NodeID])
+}
+
+/// Reads labels inside a transaction of the caller.
+struct LabelReader {
+    let tables: LogTables
+    let blobs: ContentStore
+
+    static func normalized(_ text: String) -> String { text.precomposedStringWithCanonicalMapping }
+
+    static func membership(_ node: NodeID) -> LogEdge {
+        LogEdge(source: SystemNodes.plainLabels, label: node, sink: node)
+    }
+
+    func isPlain(_ node: NodeID) throws -> Bool {
+        try !tables.edgeTags(Self.membership(node)).isEmpty
+    }
+
+    /// The labels that the text finds. It is matched by its hash, so its
+    /// labels are found also when their text isn't on this device.
+    func labels(withText text: String) throws -> LabelsFound {
+        let hash = ContentHash(of: Data(Self.normalized(text).utf8))
+        let plain = try nodes(
+            """
+            SELECT DISTINCT d.n FROM data d WHERE d.hash = ?1 AND EXISTS
+              (SELECT 1 FROM edge e WHERE e.s = ?2 AND e.l = d.n AND e.o = d.n)
+            ORDER BY d.n
+            """, [hash, SystemNodes.plainLabels])
+        var indexed: Set<NodeID> = []
+        for key in plain {
+            for entry in try sinks(of: SystemNodes.labels, key) {
+                let label: NodeID
+                switch try survivor(of: entry) {
+                case .notMerged: label = entry
+                case .mergedInto(let survivor): label = survivor
+                case .several(let survivors):
+                    throw GraphEditError.mergedIntoSeveral(entry, survivors)
+                }
+                if try !isPlain(label) { indexed.insert(label) }
+            }
+        }
+        return LabelsFound(plain: plain, indexed: indexed.sorted { $0.text < $1.text })
+    }
+
+    func label(_ node: NodeID) throws -> GraphLabel {
+        if try isPlain(node) { return GraphLabel(id: node, kind: .plain(try texts(node))) }
+        let names = try sinks(of: node, SystemNodes.name)
+        // Also the keys of what was merged into it.
+        var keys = try keys(of: node)
+        for stub in try everyStub(of: node) where try survivor(of: stub) == .mergedInto(node) {
+            keys += try self.keys(of: stub)
+        }
+        return GraphLabel(
+            id: node,
+            kind: .other(
+                names: try names.reduce(into: []) { $0.formUnion(try texts($1)) },
+                keys: try keys.reduce(into: []) { $0.formUnion(try texts($1)) }))
+    }
+
+    /// The texts in the current versions of the node's data.
+    private func texts(_ node: NodeID) throws -> Set<GraphLabel.Text> {
+        var result: Set<GraphLabel.Text> = []
+        for version in try tables.dataVersions(node) {
+            guard case .content(let hash, _, let inline) = version.content else { continue }
+            guard let bytes = try? inline ?? blobs.read(hash) else {
+                result.insert(.notOnDevice(hash))
+                continue
+            }
+            if let text = String(validating: bytes, as: UTF8.self),
+                Self.normalized(text).utf8.elementsEqual(text.utf8)
+            {
+                result.insert(.known(text))
+            } else {
+                result.insert(.invalid)
+            }
+        }
+        return result
+    }
+
+    private func keys(of node: NodeID) throws -> [NodeID] {
+        try nodes(
+            "SELECT DISTINCT l FROM edge WHERE o = ? AND s = ?", [node, SystemNodes.labels]
+        ).filter(isPlain)
+    }
+
+    // MARK: Stubs
+
+    func survivor(of node: NodeID) throws -> Survivor {
+        var next = try redirects(from: node)
+        if next.isEmpty { return .notMerged }
+        var seen = [node]
+        while true {
+            if next.count > 1 { return .several(next) }
+            let node = next[0]
+            if let start = seen.firstIndex(of: node) { return .several(Array(seen[start...])) }
+            next = try redirects(from: node)
+            if next.isEmpty { return .mergedInto(node) }
+            seen.append(node)
+        }
+    }
+
+    /// The nodes that this one was merged into.
+    func redirects(from node: NodeID) throws -> [NodeID] {
+        try nodes(
+            "SELECT DISTINCT o FROM edge WHERE s = ?1 AND l = ?2 AND o <> ?1 ORDER BY o",
+            [node, SystemNodes.mergedInto])
+    }
+
+    /// Every node whose redirects lead here, in however many steps.
+    private func everyStub(of node: NodeID) throws -> Set<NodeID> {
+        var found: Set<NodeID> = []
+        var waiting = [node]
+        while let next = waiting.popLast() {
+            for stub in try nodes(
+                "SELECT DISTINCT s FROM edge WHERE o = ?1 AND l = ?2 AND s <> ?1",
+                [next, SystemNodes.mergedInto])
+            where found.insert(stub).inserted {
+                waiting.append(stub)
+            }
+        }
+        return found
+    }
+
+    /// Whether the node is a stub that has anything besides its one redirect:
+    /// mostly something that another device added while it was merged.
+    func isReappearedStub(_ node: NodeID) throws -> Bool {
+        let redirects = try redirects(from: node)
+        guard redirects.count == 1 else { return !redirects.isEmpty }
+        let redirect = LogEdge(
+            source: node, label: SystemNodes.mergedInto, sink: redirects[0])
+        for place in EdgePlace.allCases
+        where try tables.edges(place, node).contains(where: { $0 != redirect }) {
+            return true
+        }
+        return NodeData(try tables.dataVersions(node)) != .none
+    }
+
+    // MARK: Queries
+
+    func sinks(of source: NodeID, _ label: NodeID) throws -> [NodeID] {
+        try nodes(
+            "SELECT DISTINCT o FROM edge WHERE s = ? AND l = ? ORDER BY o", [source, label])
+    }
+
+    private func nodes(_ sql: String, _ arguments: [any SQLBindable]) throws -> [NodeID] {
+        try tables.db.rows(sql, arguments).map { NodeID($0.text(0))! }
+    }
+}

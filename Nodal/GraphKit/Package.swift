@@ -46,7 +46,9 @@ let package = Package(
         ),
         .target(
             name: "GraphLogStore",
-            dependencies: ["GraphLog", "GraphEncryption", "GraphStore"]
+            dependencies: ["GraphLog", "GraphEncryption", "GraphStore"],
+            // A link to the definitions that every implementation shares.
+            resources: [.embedInCode("Shared/system-nodes.json")]
         ),
         .target(
             name: "GraphSync",

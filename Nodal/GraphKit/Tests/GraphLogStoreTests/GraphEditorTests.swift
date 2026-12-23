@@ -1,0 +1,240 @@
+import Foundation
+import GraphEncryption
+import GraphLog
+import GraphStore
+import Testing
+@testable import GraphLogStore
+
+@Suite struct GraphEditorTests {
+    let scratch: Scratch
+    let store: LogStore
+
+    init() async throws {
+        scratch = try Scratch()
+        store = try scratch.store("g")
+        try await store.ensureSystemNodes()
+    }
+
+    /// The texts that the node's outgoing edges are shown by, with their sinks.
+    private func outgoing(_ node: NodeID) async throws -> Set<String> {
+        Set(try await store.view(of: node).outgoing.map {
+            "\($0.label.shownText ?? "*@\($0.label.id)") \($0.node)"
+        })
+    }
+
+    private func plainLabels(_ text: String) async throws -> [NodeID] {
+        try await store.write { [blobs = store.blobs] change in
+            try change.labelReader(blobs).labels(withText: text).plain
+        }
+    }
+
+    // MARK: System nodes
+
+    @Test func systemNodes() async throws {
+        #expect(SystemNodes.fixedIDs.isSubset(of: try await store.nodes()))
+        #expect(try await store.ownOperations().count == 1)
+        try await store.ensureSystemNodes()
+        #expect(try await store.ownOperations().count == 1)
+        #expect(try await store.label(SystemNodes.member).shownText == ".")
+        #expect(
+            try await outgoing(SystemNodes.labels) == [
+                "name \(SystemNodes.name)", "description \(SystemNodes.descriptionLabel)",
+                "favorites \(SystemNodes.favorites)", "worse \(SystemNodes.worse)",
+            ])
+    }
+
+    @Test func repairsSystemNodesButNotTheirTexts() async throws {
+        let tags = SystemNodes.hierarchyLabels["tags"]!
+        try await store.write { change in
+            for edge in try change.edges(.sink, SystemNodes.tags) { try change.removeEdge(edge) }
+            try change.setData(.inline(Data("other".utf8)), of: tags)
+        }
+        try await store.ensureSystemNodes()
+        #expect(try await store.view(of: SystemNodes.tags).incoming.count == 1)
+        #expect(try await store.label(tags).shownText == "other")
+    }
+
+    @Test func refusesChangesOfSystemNodes() async throws {
+        await #expect(throws: GraphEditError.systemNode(SystemNodes.tags)) {
+            try await store.edit { try $0.deleteNode(SystemNodes.tags) }
+        }
+        await #expect(throws: GraphEditError.systemNodeData(.origin)) {
+            try await store.edit { try $0.setData(.inline(Data("x".utf8)), of: .origin) }
+        }
+        await #expect(throws: GraphEditError.plainLabelsByPath) {
+            try await store.edit {
+                try $0.insertEdge(from: SystemNodes.plainLabels, .text("x"), to: node(1))
+            }
+        }
+    }
+
+    // MARK: Labels
+
+    @Test func createsAPlainLabelOnce() async throws {
+        try await store.edit { graph in
+            // the same text, not composed
+            try graph.insertEdge(from: node(1), .text("cafe\u{301}"), to: node(2))
+            try graph.insertEdge(from: node(1), .text("caf\u{e9}"), to: node(3))
+        }
+        #expect(try await plainLabels("caf\u{e9}").count == 1)
+        #expect(
+            try await outgoing(node(1)) == ["caf\u{e9} \(node(2))", "caf\u{e9} \(node(3))"])
+        await #expect(throws: GraphEditError.labelWithNul("a\0")) {
+            try await store.edit { try $0.insertEdge(from: node(1), .text("a\0"), to: node(2)) }
+        }
+    }
+
+    @Test func longLabelTexts() async throws {
+        let text = String(repeating: "x", count: 2_000)
+        try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
+        let label = try await plainLabels(text)[0]
+        #expect(try await store.label(label).shownText == text)
+        let hash = ContentHash(of: Data(text.utf8))
+        try FileManager.default.removeItem(at: store.blobs.url(for: hash))
+        #expect(try await store.label(label).shownText == nil)
+        #expect(try await store.label(label).missingText == hash)
+        // it is still found by its text
+        #expect(try await plainLabels(text) == [label])
+    }
+
+    @Test func textsThatAreNone() async throws {
+        try await store.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(2)) }
+        let label = try await plainLabels("a")[0]
+        for bytes in [Data([0xff]), Data("e\u{301}".utf8)] {
+            try await store.write { try $0.setData(.inline(bytes), of: label) }
+            #expect(try await store.label(label).kind == .plain([.invalid]))
+            #expect(try await store.label(label).identity == .node(label))
+        }
+    }
+
+    /// Two plain labels with one text, as two devices make them.
+    private func twins(_ text: String) async throws -> [NodeID] {
+        let labels = [node(91), node(92)]
+        try await store.write { change in
+            for label in labels {
+                try change.insertEdge(LabelReader.membership(label))
+                try change.setData(.inline(Data(text.utf8)), of: label)
+            }
+        }
+        return labels
+    }
+
+    @Test func twinsAreOneLabel() async throws {
+        let twins = try await twins("a")
+        try await store.edit { graph in
+            for label in twins { try graph.insertEdge(from: node(1), .node(label), to: node(2)) }
+            try graph.insertEdge(from: node(1), .text("a"), to: node(3))
+        }
+        let view = try await store.view(of: node(1))
+        #expect(Set(view.outgoing.map(\.label.identity)) == [.plain([.known("a")])])
+        #expect(view.outgoing.contains { $0.node == node(3) && $0.label.id == twins[0] })
+        try await store.edit {
+            try $0.removeEdge(from: node(1), .plain([.known("a")]), to: node(2))
+        }
+        #expect(try await outgoing(node(1)) == ["a \(node(3))"])
+    }
+
+    /// A label with a name of its own, found under a key.
+    @Test func indexedLabels() async throws {
+        try await store.edit { graph in
+            try graph.insertEdge(from: node(5), .text("name"), to: node(6))
+            try graph.setData(.inline(Data("Author".utf8)), of: node(6))
+            try graph.insertEdge(from: SystemNodes.labels, .text("by"), to: node(5))
+            try graph.insertEdge(from: node(1), .text("by"), to: node(2))
+        }
+        let edge = try #require(try await store.view(of: node(1)).outgoing.first)
+        #expect(edge.label.id == node(5))
+        #expect(edge.label.kind == .other(names: [.known("Author")], keys: [.known("by")]))
+        #expect(edge.label.shownText == "Author")
+
+        await #expect(throws: GraphEditError.indexPlainSink(try plainLabels("by")[0])) {
+            let key = try await plainLabels("by")[0]
+            try await store.edit {
+                try $0.insertEdge(from: SystemNodes.labels, .text("x"), to: key)
+            }
+        }
+        await #expect(throws: GraphEditError.indexKeyNotPlain(node(5))) {
+            try await store.edit {
+                try $0.insertEdge(from: SystemNodes.labels, .node(node(5)), to: node(7))
+            }
+        }
+        try await store.edit {
+            try $0.insertEdge(from: SystemNodes.labels, .text("by"), to: node(7))
+        }
+        await #expect(throws: GraphEditError.ambiguousLabel("by", [node(5), node(7)])) {
+            try await store.edit { try $0.insertEdge(from: node(1), .text("by"), to: node(2)) }
+        }
+    }
+
+    @Test func stubsAsLabels() async throws {
+        try await store.edit { graph in
+            try graph.insertEdge(from: SystemNodes.labels, .text("by"), to: node(5))
+            try graph.insertEdge(from: node(5), .node(SystemNodes.mergedInto), to: node(6))
+        }
+        // the entry counts for the node that survived
+        try await store.edit { try $0.insertEdge(from: node(1), .text("by"), to: node(2)) }
+        #expect(try await store.view(of: node(1)).outgoing.map(\.label.id) == [node(6)])
+        #expect(try await store.label(node(6)).shownText == "by")
+        await #expect(throws: GraphEditError.labelIsMerged(node(5), [node(6)])) {
+            try await store.edit {
+                try $0.insertEdge(from: node(1), .node(node(5)), to: node(2))
+            }
+        }
+        #expect(try await store.view(of: node(5)).isReappearedStub)
+        try await store.write { change in
+            for edge in try change.edges(.sink, node(5)) { try change.removeEdge(edge) }
+        }
+        #expect(try await !store.view(of: node(5)).isReappearedStub)
+    }
+
+    @Test func listingOrder() {
+        func label(_ n: Int, _ text: String?) -> GraphLabel {
+            GraphLabel(id: node(n), kind: .plain(text.map { [.known($0)] } ?? []))
+        }
+        let ordered = [
+            label(3, "B"), label(1, "a"), label(4, "a"), label(0, "\u{fffd}"),
+            label(9, "\u{1f600}"), label(2, nil),
+        ]
+        #expect(ordered.shuffled().sorted(by: GraphLabel.isListed(_:before:)) == ordered)
+    }
+
+    // MARK: Tags and lists
+
+    @Test func tags() async throws {
+        try await store.edit { graph in
+            try graph.addTag(" t\n", to: node(1))
+            try graph.addTag("t", to: node(2))
+        }
+        let tags = try await store.view(of: SystemNodes.tags).outgoing
+        #expect(tags.map(\.label.shownText) == ["t"])
+        #expect(
+            try await outgoing(tags.first!.node) == [". \(node(1))", ". \(node(2))"])
+    }
+
+    @Test func lists() async throws {
+        for _ in 1...2 {
+            try await store.edit {
+                try $0.set(node(2), of: node(1), inList: SystemNodes.favorites, included: true)
+            }
+        }
+        let lists = try await store.view(of: node(1)).outgoing
+        #expect(lists.map(\.label.id) == [SystemNodes.favorites])
+        #expect(try await outgoing(lists.first!.node) == [". \(node(2))"])
+        try await store.edit {
+            try $0.set(node(2), of: node(1), inList: SystemNodes.favorites, included: false)
+        }
+        #expect(try await outgoing(lists.first!.node) == [])
+    }
+
+    // MARK: Following changes
+
+    @Test(.timeLimit(.minutes(1))) func changes() async throws {
+        var changes = await store.changes().makeAsyncIterator()
+        try await store.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(2)) }
+        await changes.next()
+        let other = try LogStore(at: store.directory, options: scratch.options)
+        try await other.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(3)) }
+        await changes.next()
+        #expect(try await store.view(of: node(1)).outgoing.count == 2)
+    }
+}

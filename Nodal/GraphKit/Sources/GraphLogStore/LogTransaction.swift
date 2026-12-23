@@ -111,6 +111,10 @@ public final class LogTransaction {
     }
     public func data(of node: NodeID) throws -> NodeData { NodeData(try tables.dataVersions(node)) }
 
+    func labelReader(_ blobs: ContentStore) -> LabelReader {
+        LabelReader(tables: tables, blobs: blobs)
+    }
+
     // MARK: Edges
 
     /// Adds the edge, also if it exists, so that it survives a concurrent

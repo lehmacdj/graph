@@ -207,7 +207,7 @@ public actor LogStore {
             let result = try body(change)
             return (result, try change.finish())
         }
-        if changed { DarwinNotification.post() }
+        if changed { announceChange() }
         return result
     }
 
@@ -215,6 +215,60 @@ public actor LogStore {
     /// stored as a blob.
     public nonisolated func content(_ data: Data) throws -> DataContent {
         data.count <= 1_024 ? .inline(data) : try blobs.store(data)
+    }
+
+    // MARK: Following changes
+
+    private var followers: [UUID: AsyncStream<Void>.Continuation] = [:]
+    private var otherPrograms: Task<Void, Never>?
+    private var lastDataVersion: Int64?
+
+    /// Yields when the graph has changed, through this store or any other
+    /// program. Changes that come before the last one was taken are one.
+    public func changes() -> AsyncStream<Void> {
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        followers[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeFollower(id) }
+        }
+        if otherPrograms == nil {
+            lastDataVersion = try? db.row("PRAGMA data_version")?.int(0)
+            let notifications = DarwinNotification.observe()
+            otherPrograms = Task { [weak self] in
+                for await _ in notifications { await self?.lookForOtherChanges() }
+            }
+        }
+        return stream
+    }
+
+    private func removeFollower(_ id: UUID) {
+        followers[id] = nil
+        if followers.isEmpty {
+            otherPrograms?.cancel()
+            otherPrograms = nil
+        }
+    }
+
+    /// The notification is for every graph, and comes for this store's own
+    /// changes too. The data version changes when another connection commits.
+    private func lookForOtherChanges() {
+        guard let version = try? db.row("PRAGMA data_version")?.int(0),
+            version != lastDataVersion
+        else { return }
+        lastDataVersion = version
+        for follower in followers.values { follower.yield() }
+    }
+
+    private func announceChange() {
+        DarwinNotification.post()
+        for follower in followers.values { follower.yield() }
+    }
+
+    deinit {
+        otherPrograms?.cancel()
+        for follower in followers.values { follower.finish() }
     }
 
     // MARK: Copies
@@ -311,7 +365,7 @@ public actor LogStore {
                     && size + operations[end].bytes.count <= Self.batchSize
                 return end
             }
-            DarwinNotification.post()
+            announceChange()
         }
         return verdict
     }
@@ -353,7 +407,7 @@ public actor LogStore {
                     }
                     return (true, size)
                 }
-                if applied > 0 { DarwinNotification.post() }
+                if applied > 0 { announceChange() }
             }
         }
         return due
