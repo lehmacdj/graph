@@ -26,13 +26,13 @@ final class Scratch: Sendable {
     func advance(_ ms: Int64) { time.withLock { $0 += ms } }
 
     func store(
-        _ name: String, mode: LogStore.Mode = .local, fullLog: Bool = true, itemCap: Int? = nil,
+        _ name: String, mode: LogStore.Mode = .local, itemCap: Int? = nil,
         graph: GraphID = testGraph
     ) throws -> LogStore {
         var options = options
         if let itemCap { options.itemCap = itemCap }
         return try LogStore.create(
-            at: root.appending(path: name), mode: mode, graph: graph, keepsFullLog: fullLog,
+            at: root.appending(path: name), mode: mode, graph: graph,
             options: options)
     }
 }

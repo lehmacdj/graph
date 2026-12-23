@@ -19,9 +19,9 @@ import Testing
     }
 
     /// A synced graph with this many own changes.
-    func makeStore(_ changes: Int, fullLog: Bool = true) async throws -> LogStore {
+    func makeStore(_ changes: Int) async throws -> LogStore {
         let store = try LogStore.create(
-            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, keepsFullLog: fullLog,
+            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
             options: LogStore.Options(
                 now: { 1_760_000_000_000 }, machineID: { Data(repeating: 7, count: 16) }))
         for _ in 0..<changes { try await store.write { _ = try $0.createNode() } }
@@ -165,8 +165,8 @@ import Testing
         #expect(try await store.notices().contains { $0.hasPrefix("copy diverged: ") })
     }
 
-    @Test(arguments: [true, false]) func findsLosses(fullLog: Bool) async throws {
-        let store = try await makeStore(6, fullLog: fullLog)
+    @Test func findsLosses() async throws {
+        let store = try await makeStore(6)
         let segments = [
             try await upload(store, 1...2), try await upload(store, 3...3),
             try await upload(store, 4...5),
@@ -174,22 +174,19 @@ import Testing
         try await announce(store, 5)
         try await record(store, segments[2])
         #expect(try await own(store)?.missing == [])
-        #expect(try await (store.operation(
-            OperationID(device: store.deviceID(), seq: 5)) != nil) == fullLog)
 
         // Something else was written under the expected name.
         try await bucket.put(remote.key(segments[2].name), .data(Data("junk".utf8)))
-        let lost = fullLog ? 4...5 : UInt64(5)...5
-        #expect(try await own(store)?.missing == [lost])
+        #expect(try await own(store)?.missing == [4...5])
         #expect(try await store.notices().contains { $0.hasPrefix("invalid segment: ") })
 
         try await bucket.delete(remote.key(segments[1].name))
-        #expect(try await own(store)?.missing == (fullLog ? [3...5] : [5...5]))
+        #expect(try await own(store)?.missing == [3...5])
 
         // A later segment alone doesn't count.
         try await upload(store, 6...6)
         let found = try #require(try await own(store))
-        #expect(found.missing == (fullLog ? [3...5] : [5...5]))
+        #expect(found.missing == [3...5])
     }
 
     /// Merged segments still hold what this device announced.

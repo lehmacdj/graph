@@ -82,11 +82,9 @@ public actor LogStore {
     }
 
     /// Creates a graph in a directory that has none.
-    /// - Parameter keepsFullLog: whether a synced graph keeps every operation
-    ///   on this device. By default it does on a Mac.
     public static func create(
         at directory: URL, mode: Mode = .local, graph: GraphID = .random(),
-        keepsFullLog: Bool = keepsFullLogByDefault, options: Options = Options()
+        options: Options = Options()
     ) throws -> LogStore {
         guard !isGraph(directory) else {
             throw GraphStoreError.alreadyExists(directory)
@@ -120,7 +118,6 @@ public actor LogStore {
                 ("graph_id", graph), ("device_id", DeviceID.random()), ("mode", mode.rawValue),
                 ("hlc_wall", 0), ("hlc_counter", 0), ("next_seq", 1),
                 ("maintenance", SQLValue.null), ("copy_marker", marker), ("pin_all", 0),
-                ("full_log", keepsFullLog ? 1 : 0),
             ]
             for (key, value) in settings {
                 try LogTables(db: db, itemCap: options.itemCap).setMeta(key, value)
@@ -129,14 +126,6 @@ public actor LogStore {
         }
         isComplete = true
         return try LogStore(at: directory, options: options)
-    }
-
-    public static var keepsFullLogByDefault: Bool {
-        #if os(macOS) || targetEnvironment(macCatalyst)
-        true
-        #else
-        false
-        #endif
     }
 
     /// Opens an existing graph. This writes nothing, and with `readOnly`
@@ -561,9 +550,7 @@ public actor LogStore {
             try tables.setSyncState(SyncStateKey.lastError, message)
             try tables.addNotice(.invalidOperation, message)
         }
-        if try tables.mode() == .local || tables.keepsFullLog() {
-            try tables.store(bytes, of: id, in: .op, timestamp: timestamp)
-        }
+        try tables.store(bytes, of: id, in: .op, timestamp: timestamp)
         try tables.setAppliedSeq(id.device, id.seq)
         try tables.deleteOperation(id, in: .deferred)
         return true

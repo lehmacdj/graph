@@ -45,7 +45,6 @@ public struct OwnRemoteCheck: Sendable {
         /// The segment that ends there, if one does.
         public var segment: RemoteSegment?
         /// Announced operations that no valid segment holds, in two listings.
-        /// A device that doesn't keep the full log looks only at the last one.
         public var missing: [ClosedRange<UInt64>]
     }
 
@@ -117,8 +116,7 @@ public struct OwnRemoteCheck: Sendable {
     /// Nil if a listed segment was gone.
     private func passOnce(_ history: OwnHistory) async throws -> PassResult? {
         let announced = history.announced
-        let first = history.keepsFullLog || announced == 0 ? 0 : announced - 1
-        let listing = try await remote.segments(of: history.device, above: first)
+        let listing = try await remote.segments(of: history.device, above: 0)
         for name in listing.otherNames {
             try await store.addNotice(
                 .invalidSegment, "the object \(name) in the remote isn't a segment")
@@ -171,10 +169,9 @@ public struct OwnRemoteCheck: Sendable {
         for segment in sorted where segment.seqs.lowerBound <= confirmed + 1 {
             confirmed = max(confirmed, segment.seqs.upperBound)
         }
-        let first = history.keepsFullLog ? 1 : announced
         return Pass(
             confirmed: confirmed, segment: segments.first { $0.seqs.upperBound == confirmed },
-            missing: announced == 0 ? [] : uncovered(first...announced, by: sorted.map(\.seqs)))
+            missing: announced == 0 ? [] : uncovered(1...announced, by: sorted.map(\.seqs)))
     }
 
     /// The seqs of the range that none of the others holds.

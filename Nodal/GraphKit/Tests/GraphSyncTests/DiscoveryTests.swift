@@ -18,7 +18,7 @@ import Testing
             store: bucket, prefix: "", keys: testKeys(),
             retries: RetryPolicy(attempts: 2) { _ in })
         store = try LogStore.create(
-            at: root, mode: .synced, graph: testGraph, keepsFullLog: false,
+            at: root, mode: .synced, graph: testGraph,
             options: LogStore.Options(
                 now: { 1_760_000_000_000 }, machineID: { Data(repeating: 7, count: 16) }))
         let cache = root.appending(path: "cache")

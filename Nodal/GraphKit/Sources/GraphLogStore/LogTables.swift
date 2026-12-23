@@ -50,7 +50,6 @@ struct LogTables {
         try meta("mode") { $0.text.flatMap(LogStore.Mode.init) }
     }
     func nextSeq() throws -> UInt64 { try meta("next_seq") { $0.uint64 } }
-    func keepsFullLog() throws -> Bool { try meta("full_log") { $0.int64 } != 0 }
 
     /// Rises whenever tags may have come to name other writes.
     func tagGeneration() throws -> UInt64 {

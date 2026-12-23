@@ -15,7 +15,6 @@ public struct OwnHistory: Sendable, Equatable {
     /// with its ETag.
     public var segment: String?
     public var segmentETag: String?
-    public var keepsFullLog: Bool
     /// Whether it has read its own status as retired, which is final.
     public var isRetired: Bool
 }
@@ -30,7 +29,6 @@ extension LogStore {
                 cut: try tables.syncState(SyncStateKey.cutSeq)?.uint64 ?? 0,
                 segment: try tables.syncState(SyncStateKey.uploadedKey)?.text,
                 segmentETag: try tables.syncState(SyncStateKey.uploadedETag)?.text,
-                keepsFullLog: try tables.keepsFullLog(),
                 isRetired: try db.row(
                     "SELECT retired_ms FROM device WHERE device = ?", [device])?[0].int64 != nil)
         }
@@ -82,8 +80,7 @@ extension LogStore {
     }
 
     /// Records that a status announced the operations through `seq`, and the
-    /// segment that ends there, if one does. A device that doesn't keep the
-    /// full log then forgets those that its tables hold.
+    /// segment that ends there, if one does.
     public func recordAnnounced(
         _ seq: UInt64, of device: DeviceID, segment: (name: String, etag: String)?
     ) async throws {
@@ -102,9 +99,6 @@ extension LogStore {
                 } else {
                     try db.run("DELETE FROM sync_state WHERE key = ?", [key])
                 }
-            }
-            if try !tables.keepsFullLog() {
-                try tables.forgetOperations(of: device, through: seq)
             }
         }
     }

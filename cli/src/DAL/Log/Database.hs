@@ -58,7 +58,6 @@ import MyPrelude
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Flock
 import System.IO.Unsafe (unsafeInterleaveIO)
-import System.Info (os)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadWrite),
@@ -203,9 +202,7 @@ createLogGraph dir = do
         ("next_seq", SQLInteger 1),
         ("maintenance", SQLNull),
         ("copy_marker", SQLBlob marker),
-        ("pin_all", SQLInteger 0),
-        -- by default, a Mac keeps the full log once the graph is synced
-        ("full_log", SQLInteger (if os == "darwin" then 1 else 0))
+        ("pin_all", SQLInteger 0)
       ]
       (uncurry (setMetaValue conn))
     executeScript conn "COMMIT"

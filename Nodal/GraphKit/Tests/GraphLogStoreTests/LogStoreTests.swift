@@ -418,15 +418,6 @@ import Testing
         }
     }
 
-    @Test func withoutTheFullLog() async throws {
-        let store = try scratch.store("g", mode: .synced, fullLog: false)
-        try await store.receive(
-            [try operation(1, [.addNode(node(1), created: nil)])], from: otherDevice, at: 1)
-        #expect(try await store.count("op") == 0)
-        try await store.write { try $0.addNode(node(2)) }
-        #expect(try await store.count("op") == 1)
-    }
-
     // MARK: Large changes
 
     /// A change over the item cap is written in rows, and the same bytes come

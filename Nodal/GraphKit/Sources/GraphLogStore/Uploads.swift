@@ -196,9 +196,6 @@ extension LogStore {
             var former = try tables.deviceSeqs(SyncStateKey.formerIDs)
             former[device] = max(former[device] ?? 0, seq)
             try tables.setDeviceSeqs(SyncStateKey.formerIDs, former)
-            if try !tables.keepsFullLog() {
-                try tables.forgetOperations(of: device, through: seq)
-            }
         }
     }
 
@@ -230,14 +227,5 @@ extension LogTables {
             first <= last
         else { return nil }
         return first...last
-    }
-
-    /// Deletes announced operations that the tables hold, on a device that
-    /// doesn't keep the full log.
-    func forgetOperations(of device: DeviceID, through seq: UInt64) throws {
-        let last = min(seq, try appliedSeq(device))
-        for table in ["op", "op_chunk"] {
-            try db.run("DELETE FROM \(table) WHERE device = ? AND seq <= ?", [device, last])
-        }
     }
 }

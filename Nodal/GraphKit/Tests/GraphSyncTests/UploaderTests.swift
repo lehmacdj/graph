@@ -87,9 +87,9 @@ extension Data {
             retries: RetryPolicy(attempts: 3) { _ in })
     }
 
-    func makeStore(fullLog: Bool = true) throws -> LogStore {
+    func makeStore() throws -> LogStore {
         try LogStore.create(
-            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, keepsFullLog: fullLog,
+            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
             options: options)
     }
 
@@ -135,7 +135,7 @@ extension Data {
     }
 
     @Test func uploadsAndAnnounces() async throws {
-        let (a, b) = (try makeStore(), try makeStore(fullLog: false))
+        let (a, b) = (try makeStore(), try makeStore())
         try await write(a, 20)
         try await write(b, 3)
         for store in [a, b, a] { try await sync(store) }
@@ -146,7 +146,7 @@ extension Data {
         // Lined up with a compactor's blocks.
         #expect(try await remote().segments(of: device, above: 0).segments.map(\.seqs)
             == [1...16, 17...20])
-        #expect(try await b.count("op") == 0)
+        #expect(try await b.count("op") == 23)
 
         // Nothing changes when nothing is new.
         let log = await bucket.writeLog.count
@@ -161,22 +161,13 @@ extension Data {
     /// The engine crashes at each request, before or after it takes effect, and
     /// starts again.
     @Test(arguments: [true, false], [true, false])
-    func recoversFromCrashes(fullLog: Bool, afterwards: Bool) async throws {
-        try await crash(fullLog, afterwards, waits: false)
-    }
-
-    @Test(arguments: [true, false], [true, false])
-    func recoversFromCrashesWithWaitingChanges(fullLog: Bool, afterwards: Bool) async throws {
-        try await crash(fullLog, afterwards, waits: true)
-    }
-
-    func crash(_ fullLog: Bool, _ afterwards: Bool, waits: Bool) async throws {
+    func recoversFromCrashes(afterwards: Bool, waits: Bool) async throws {
         var number = 0
         var hasCrashed = true
         while hasCrashed {
             hasCrashed = false
             let bucket = InMemoryObjectStore()
-            let (a, b) = (try makeStore(fullLog: fullLog), try makeStore())
+            let (a, b) = (try makeStore(), try makeStore())
             try await write(a, 18)
             let big = try a.content(Data(repeating: 1, count: 3_000))
             try await a.write { try $0.setData(big, of: try $0.createNode(), replacingTags: []) }
@@ -201,7 +192,7 @@ extension Data {
                     return
                 }
                 #expect(status.head == 19)
-                #expect(try await a.count("op") == (fullLog ? 20 : 0))
+                #expect(try await a.count("op") == 20)
             }
             #expect(try await a.waitingIDs() == [:], "crash at request \(number)")
             let blobs = await bucket.keys.filter { $0.contains("/blobs/") }
@@ -236,18 +227,23 @@ extension Data {
         #expect(try await store.ownHistory().announced == 2)
     }
 
-    @Test(arguments: [true, false]) func repairsTheBucket(fullLog: Bool) async throws {
-        let store = try makeStore(fullLog: fullLog)
+    @Test(arguments: [true, false]) func repairsTheBucket(holdsChanges: Bool) async throws {
+        let store = try makeStore()
         try await write(store, 3)
         try await sync(store)
         let device = try await store.deviceID()
         for segment in try await remote().segments(of: device, above: 0).segments {
             try await bucket.delete(remote().key(segment.name))
         }
+        if !holdsChanges {
+            // As on a device that started from a snapshot and has yet to fetch
+            // the changes before it.
+            try await store.run("DELETE FROM op")
+        }
         try await write(store, 1)
-        try await sync(store, waiting: fullLog ? [:] : [device: .behindGap([1...3])])
+        try await sync(store, waiting: holdsChanges ? [:] : [device: .behindGap([1...3])])
         let other = try makeStore()
-        if fullLog {
+        if holdsChanges {
             #expect(try await store.deviceID() == device)
             #expect(try await store.notices().contains { $0.hasPrefix("remote repaired: ") })
             try await sync(other)
@@ -264,7 +260,7 @@ extension Data {
     /// The status announces changes that no segment holds, and the database
     /// hasn't recorded the announcement.
     @Test func uploadsWhatTheHeadCovers() async throws {
-        let store = try makeStore(fullLog: false)
+        let store = try makeStore()
         try await write(store, 2)
         let device = try await store.deviceID()
         _ = try await remote().write(
@@ -363,9 +359,9 @@ extension Data {
     /// A database with `announced` changes in the bucket and `pending` more,
     /// which took a new id.
     func makeWaiting(
-        announced: Int, pending: Int, fullLog: Bool = true
+        announced: Int, pending: Int
     ) async throws -> (store: LogStore, old: DeviceID) {
-        let store = try makeStore(fullLog: fullLog)
+        let store = try makeStore()
         try await write(store, announced)
         try await sync(store)
         try await write(store, pending)
@@ -374,15 +370,15 @@ extension Data {
         return (store, old)
     }
 
-    @Test(arguments: [true, false]) func sendsWhatWaits(fullLog: Bool) async throws {
-        let (store, old) = try await makeWaiting(announced: 2, pending: 3, fullLog: fullLog)
+    @Test func sendsWhatWaits() async throws {
+        let (store, old) = try await makeWaiting(announced: 2, pending: 3)
         try await write(store, 1)
         try await sync(store)
         #expect(try await status(old)?.head == 5)
         #expect(try await status(old)?.program.hasPrefix("restored by Mac on ") == true)
         #expect(try await status(old)?.name == "Mac")
         #expect(try await store.waitingIDs() == [:])
-        #expect(try await store.count("op") == (fullLog ? 6 : 0))
+        #expect(try await store.count("op") == 6)
         let other = try makeStore()
         try await sync(other)
         #expect(try await other.nodes() == store.nodes())
@@ -430,7 +426,8 @@ extension Data {
     }
 
     @Test func waitsBehindAGap() async throws {
-        let (store, old) = try await makeWaiting(announced: 2, pending: 1, fullLog: false)
+        let (store, old) = try await makeWaiting(announced: 2, pending: 1)
+        try await store.run("DELETE FROM op WHERE seq <= 2")
         for segment in try await remote().segments(of: old, above: 0).segments {
             try await bucket.delete(remote().key(segment.name))
         }
@@ -474,7 +471,7 @@ extension Data {
         try await sync(store)
         #expect(try await remote().segments(of: store.deviceID(), above: 0).segments.map(\.seqs)
             == [1...1, 2...2, 3...3])
-        let other = try makeStore(fullLog: false)
+        let other = try makeStore()
         try await sync(other)
         #expect(try await other.nodes() == store.nodes())
         #expect(try FileManager.default.contentsOfDirectory(atPath: cache.path).isEmpty)
