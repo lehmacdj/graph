@@ -68,7 +68,7 @@ Two databases can still have written different changes under one seq, for exampl
 
 A removal in another operation can name a renumbered tag without this device being able to rewrite it. [The tombstone then moves although the removal doesn't](../storage-sync-verification.md#renumbering-a-pending-add), so the node is dead here and live on replay. If a renumbered change created a tag that is dead here, the device therefore rebuilds its tables afterwards. [AGENT CHOICE: rebuild-after-renumbering] The renumbering transaction sets `sync_state.rebuild_needed`, and the transaction that starts a later rebuild deletes it. [AGENT CHOICE: rebuild-after-renumbering] A deleted edit can come back in this, on every device, and is then deleted again.
 
-A device that compares late may already have announced changes that name the old tags. This can happen behind a gap, or after a whole-disk restore. A removal in the current id's changes that it already announced can then miss the edit it meant.
+A device that compares late may already have announced changes that name the old tags. This can happen behind a gap, or after a whole-disk restore. A removal in the current id's changes that was written before the comparison can then miss the edit it meant, and remove the one that has its old number instead.
 
 ### Copies of a local graph
 
@@ -109,11 +109,11 @@ A power loss can lead there too, if a file copy has caught an edit whose flush h
 
 **What each database does.** Readers that see both edits stop there (see Writing and applying changes: Receiving). A database whose own operation differs at or below `uploaded_seq` has announced it. It keeps its id, renumbers nothing, goes on uploading and adds the `copy diverged` notice. Its new edits reach other devices after the cleanup. A database whose operation differs above `uploaded_seq` is a copy.
 
-**The cleanup is done by hand.** The notice links to these steps:
+**The cleanup is done by hand.** Each database's sync status says through which seq it has announced changes under its id. A database that leaves an id keeps that seq with the old id in a notice, since step 3 needs it. [AGENT CHOICE: keep-the-announced-history] The `copy diverged` notice links to these steps:
 
 1. Let the copy with the new id sync, so that its edits are in the bucket. If it is gone, note its edit, and make it again afterwards.
 2. Pause every device, and copy the bucket.
-3. Choose the history of the database that still uses the id. Delete the segments of the other one, from the first difference on, as named in the notice.
+3. Keep the history of the database that announced the head: the one that has announced its changes through that seq, even if it has taken a new id since. The other databases have sent their changes again under new ids. [AGENT CHOICE: keep-the-announced-history] Delete the segments of the other history, from the first difference on, as named in the notice. If no such database is left, keep the history that reaches the head without a gap, and first note the edits that only the other one has, to make them again.
 4. Resume each device, one after the other, and run `ge sync rebuild <dir> --from-remote` or its button in the app. Every device needs it, since one that applied only the deleted history shows no notice.
 5. Delete everything under `snapshots/`.
 

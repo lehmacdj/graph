@@ -472,7 +472,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** While changes wait under an earlier id, the device compares them with the bucket before every application of changes of that id.
 - **Instead of:** Comparing only before the first discovery. The original can announce a different change later, and the device could then hide its own edit.
-- **Why:** An agent found two such cases in 8,000 runs with clones in use, and both disappeared with this rule. No second agent has repeated the runs.
+- **Why:** Without it, a device's own edit can be lost for good. Rebuilding the tables after a renumbering ([rebuild-after-renumbering](#rebuild-after-renumbering)) repairs the cases found so far too, so this rule is a second safeguard. It needs no code of its own, since the comparison exists anyway.
+- **Checked:** Two agents. By itself it repaired 2 of 20,000 runs with clones in use. Together with the rebuild it changed none.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Changes that wait under an earlier id](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id)
 
@@ -497,7 +498,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** If a renumbered change created a tag that is dead on this device, the device rebuilds its tables afterwards. A mark in `sync_state` keeps the need across a crash.
 - **Instead of:** (a) Moving the tombstone and leaving it there, after which this device differs from the others for good. (b) Letting the renumbered change remove its own new tag, and keeping some tombstones under the old one. It keeps the edit deleted, but fails if both a renumbered and an unchanged removal name it.
 - **Why:** The tables are a function of the operations, so a rebuild makes them agree with everyone's. It needs no new kind of write. The price is that a deleted edit can come back, visibly.
-- **Checked:** Two agents. In two small cases with the engines, the devices agree with the rebuild. Random runs hardly reach the case. The mark, and a renumbering in the middle of a rebuild, were only reasoned through.
+- **Checked:** Two agents. In two small cases with the engines, the devices agree with the rebuild. In 20,000 random runs with clones in use, 34 left devices that differed without a notice, and none did with the rebuild. That includes renumberings in the middle of a rebuild. A crash between the renumbering and the rebuild was only reasoned through.
 - **To change it later:** Change the engine. The mark is a local key.
 - **Details:** [When the bucket holds a different change](copies-and-device-identity.md#when-the-bucket-holds-a-different-change), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
 
@@ -635,3 +636,12 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** Two agents read the text. Not modelled.
 - **To change it later:** Add files. Older programs ignore them.
 - **Details:** [Log exports](rebuilding-and-recovery.md#log-exports)
+
+## keep-the-announced-history
+
+- **Chosen:** In the cleanup by hand, the user keeps the history of the database that announced the head, also if it has left the id. Each database shows through which seq it has announced changes, and keeps that number when it leaves an id.
+- **Instead of:** Keeping the history of the database that still uses the id. Every database can have left it. In 559 of 2,667 conflicts the one that announced the head had.
+- **Why:** The databases that didn't announce have sent their changes again under new ids, so nothing is lost with their segments.
+- **Checked:** One agent. An earlier choice, of any history that reaches the head, lost an edit in 2 of 2,667 conflicts, and this one in none. In 334, no such database was left. That the user can read the number is only reasoned.
+- **To change it later:** Change the instructions and the notice. Nothing in the format changes.
+- **Details:** [Two histories in the bucket](copies-and-device-identity.md#two-histories-in-the-bucket)
