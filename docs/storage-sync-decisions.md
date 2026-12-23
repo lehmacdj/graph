@@ -166,6 +166,7 @@ Raised by the owner 2026-10-26, for its own sake (multilingual labels, labels wi
 - **The missing fixed ids are random, and one shared file defines all system nodes** (owner, 2026-12-22), instead of a copy of the definitions in each program. Rejected: readable ids. An agent chose the file's place and layout. Rule: [Labels and system nodes](storage-sync-next/labels-and-system-nodes.md): System nodes.
 - **A label deleted while another device uses it** may leave an edge without its text (owner, 2026-12-22, for `rmnf` of the label node). Rejected: writing the label's text again with every use, and never deleting label nodes. Rule: [Labels and system nodes](storage-sync-next/labels-and-system-nodes.md): Deleting a label node.
 - **R4, review question 5 (d), migration of special labels** (R4, 2026-10-28; owner, 2026-11-27, replacing "no `""` edge is migrated" of 2026-10-27): `favorites`, `worse` and `description` edges move onto their system labels, and `""` edges out of tag nodes and list nodes onto the member label; every writer writes the member label, and only it counts as membership. Accepted for now: other edges out of a tag node are not membership. If that proves annoying in practice, readers may go back to counting other labels (option (b)), since named edges, like file names in a directory, can also mean containment. Rule: [Labels and system nodes](storage-sync-next/labels-and-system-nodes.md): Membership, tags, descriptions and lists; [Imports, types and migration](storage-sync-next/imports-types-and-migration.md): Importing node files.
+- **The origin can't have data** (owner, 2026-12-23: "origin node can have data forbidden too to make it more consistent"), like the other system nodes with fixed ids. Rejected: an exception for the origin, which node-file graphs allow today. Whether users may edit the hierarchy's plain labels is still open: [`hierarchy-label-edits`](storage-sync-next/open-questions.md#hierarchy-label-edits). Rule: [Labels and system nodes](storage-sync-next/labels-and-system-nodes.md): System nodes.
 
 ### Typing and matching labels
 
@@ -564,6 +565,7 @@ Each slug was an open question or an agent choice in the specification. When a q
 | `replay-unknown`, `remote-rebuild-below-applied`, `replay-past-gap`, `rebuild-missing-status`, `own-rows-during-rebuild`, `snapshot-deferred-history`, `rebuild-retained-operations`, `rebuild-missing-own-operations` | Part 1, Compaction and snapshots |
 | `mg-on-a-stub`, `mg-stub-edge-again` | Part 1, Commands that rearrange facts, and `mg` |
 | `gc-unreachable-nodes`, `gc-what-is-reachable` | Part 1, after (6) under the data conflicts |
+| `origin-data` | Part 1, System labels and system nodes |
 | `flush-every-edit`, `durable-before-handing-on`, `pending-changes-keep-their-id`, `copy-before-first-announcement`, `marker-renumbers-announced`, `renumbering-announced-operations`, `retired-head-mismatch` | Part 1, The operation log as the definitive copy |
 | `deletion-leaves-a-mark`, `survived-node-query`, `moves-under-each-other` | Part 1, (6) under the data conflicts, and the entries after it |
 

@@ -451,10 +451,10 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Only a local key changes. No object in the bucket shows it.
 - **Details:** [Changes that wait under an earlier id](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id)
 
-## origin-data
+## import-origin-data
 
-- **Chosen:** The origin's data can be set, edited and imported like any other node's, although the origin has a fixed id.
-- **Instead of:** Refusing it, as for the other system nodes with fixed ids.
-- **Why:** The refusal protects texts that programs rely on, such as those that spell the names of system nodes. No program reads the origin's data. Node-file graphs allow it today, so a refusal would take something away, and a node-file graph with data on its origin couldn't be imported whole. The owner's graph has none (looked up on 2026-12-23: no data file beside the origin's metadata).
-- **To change it later:** Refuse new writes. Data that is already there stays an ordinary version. Nothing in the format changes.
-- **Details:** [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy), which doesn't mention the origin.
+- **Chosen:** An import of a node-file graph refuses if the origin has data, before it writes anything, and asks the user to move the data to another node first.
+- **Instead of:** (a) Dropping the data with a warning, which loses it. (b) Moving it to a new node, which needs a rule for where that node goes. (c) Importing it anyway, which leaves data that no program lets the user edit.
+- **Why:** The origin can't have data (owner, 2026-12-23), and refusing loses nothing. The owner's graph has none (looked up on 2026-12-23: no data file beside the origin's metadata).
+- **To change it later:** Change the import. Nothing in the format changes.
+- **Details:** [Data of hard-coded system nodes](labels-and-system-nodes.md#system-nodes)
