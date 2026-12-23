@@ -25,7 +25,7 @@ A node `P` is a plain label exactly when the edge `(plain-labels, P, P)` is live
 
 **Same-text plain labels count as one label.** They are called **twins**. Whether two labels are twins is worked out from their current texts at every read, and nothing records it. They arise when two devices first use a text at the same time, while a text has not arrived, or from a union. Twins have the same data hash, and they are matched by it, without needing their content.
 
-- A query for the text matches edges labelled by any of them, and a listing shows one label.
+- A query for the text matches edges labelled by any of them, and a listing shows one label, unless it writes their ids (see Typing labels).
 - A command that takes away an edge takes away every edge with the same source and sink whose label is a twin. It lists every live tag of each. A path that names one twin by its id acts only on that one.
 - A writer uses the one with the smallest node id, in code point order.
 - They are never merged automatically. `mg` folds them by hand (see Commands that rearrange facts: `mg` on labels). There is no separate command for it. Folding them automatically can be added later without a format change.
@@ -168,7 +168,7 @@ A typed text is converted to NFC and hashed. Through the `data_hash` index (see 
 - The member label is written `.`. A plain label with the text `.` is written `"."`, and any other text that would not be read back is quoted.
 - A plain label is shown by its text. If its texts are in conflict, the first in code point order is used. A system label that the program knows is shown by the text in its table. Any other label is shown by its first name in code point order, otherwise by its first key, otherwise by its id.
 - A label that is not plain is written bare only when the text it is shown by is one of its keys and no other label in the listing is shown by that text. Otherwise it is written `text@L`. A semantic label that is not indexed is therefore always written `text@L`.
-- A plain label is written bare. The exception is when a label in the same listing is indexed under its text. Then the plain label is written `text@P`, since the bare text would mean the indexed label in a construction. `P` is the first of its twins. [OPEN: listed-label-id] Typed back, `text@P` selects only the label node `P`, never its twins.
+- A plain label is written bare. The exception is when a label in the same listing is indexed under its text. Then the plain label is written `text@P`, since the bare text would mean the indexed label in a construction. `P` is the label node that the edge really uses, so edges that differ only in which twin labels them have a line each. Typed back, `text@P` selects only the label node `P`, never its twins.
 - A label with no text to show is written `*@N`.
 - Labels are sorted by the text they are shown by, in code point order, and then by label id and target id. Labels with no text come last. The app uses the same order, after any time it sorts by first. [OPEN: label-listing-details]
 - If a label's name is in conflict, `ge` writes the label with its id and adds one note that gives the versions and how to keep one on the name node. [OPEN: label-listing-details]
@@ -195,7 +195,7 @@ Applying the downloaded operations of all devices in timestamp order would make 
 
 **Data that is not valid label text.** Label texts are ordinary data, so a label or name node may hold something else, for example after `swd`. Data that is not valid UTF-8, or not in NFC, counts as no text. The label is shown as one whose text is missing (`*@N` in `ge`, the node id in the app), but without the note and without the cloud symbol. No typed text matches it, because the hash of a typed text is always that of its NFC bytes.
 
-Data writes neither refuse such data nor normalize it. `vi` keeps the final newline as it was: it writes the data without the final newline that the editor added, unless the data ended in one before the edit. Otherwise the first edit in an editor such as vim, which adds a final newline, would leave a label that no typed text finds. [OPEN: vi-final-newline]
+Data writes neither refuse such data nor normalize it. `vi` keeps the final newline as it was: it writes the data without the final newline that the editor added, unless the data ended in one before the edit. Otherwise the first edit in an editor such as vim, which adds a final newline, would leave a label that no typed text finds. This holds for all data on SQLite graphs, not only for labels, since `ge` can't tell whether the user or the editor added the newline. To end new data with a newline, the user leaves an empty last line.
 
 Two implementations may normalize code points differently if one of their Unicode tables does not assign them yet. This is accepted. [OPEN: nfc-unassigned-code-points]
 

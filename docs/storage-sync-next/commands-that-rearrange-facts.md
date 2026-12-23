@@ -151,9 +151,9 @@ A deletion is never given a node, and the current node does not keep it by defau
 
 On a node whose data is not in conflict, `split` creates one new node with a random id, the same data if there is any, and copies of every edge into and out of the node. A version argument is allowed only if it names the node's value. The user then removes the edges from each node that belong to the other. This is how to undo a merge by hand. It does not bring back the merged node's id, which belongs to the stub. [AGENT CHOICE: split-without-conflict]
 
-`split` copies every edge. For `merged-into` edges and index entries, it is not decided whether the copies should be left out. A copied `merged-into` edge gives each stub that points to the node a second redirect, a fork. A copied index entry makes constructions with its key ambiguous. [OPEN: split-structural-edges]
+Some edges stay on the original only and are not copied: `merged-into` edges in either direction, and index entries. A copied redirect would lead an old id to two nodes, and a copied index entry would make constructions with its key ambiguous. A user who wants the new node in the index adds an entry by hand.
 
-What `split` does on a plain label is not specified. A copied membership edge does not make the new node a plain label, and the edges that use the label stay with the original. [OPEN: split-plain-label]
+`split` refuses a plain label, with or without a conflict. The new node would not be a plain label, and nothing says which edges meant which text. The message says what to do instead: choose one text with `sd`, then move the edges that should have the other text with `rn`. `rn` alone changes nothing before the conflict is resolved, since both texts find the same label. `split` therefore can't undo a merge of twins, which changes nothing a user sees.
 
 ```
 $ ge -e 'cd notes; split'

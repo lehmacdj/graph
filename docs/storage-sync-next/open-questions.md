@@ -14,8 +14,8 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
 
-1. **Twins, copies and typed text.** [listed-label-id](#listed-label-id), [split-structural-edges](#split-structural-edges), [split-plain-label](#split-plain-label), [vi-final-newline](#vi-final-newline), [mg-on-a-stub](#mg-on-a-stub), [mg-stub-edge-again](#mg-stub-edge-again).
-2. **Times and deletions.** [deletion-leaves-a-mark](#deletion-leaves-a-mark), [moves-under-each-other](#moves-under-each-other), [survived-node-query](#survived-node-query), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
+1. **Twins, copies and typed text.** [mg-on-a-stub](#mg-on-a-stub), [mg-stub-edge-again](#mg-stub-edge-again).
+2. **Times and deletions.** [moves-under-each-other](#moves-under-each-other), [survived-node-query](#survived-node-query), [deletion-leaves-a-mark](#deletion-leaves-a-mark), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
 3. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
 4. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
 5. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [invalid-own-operation-repair](#invalid-own-operation-repair).
@@ -26,41 +26,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 10. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [move-from-synced-device](#move-from-synced-device), [switch-after-restore](#switch-after-restore), [remote-change-bookkeeping](#remote-change-bookkeeping).
 11. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
 12. **Upgrades and safety margins.** [check-change-when-written](#check-change-when-written), [own-operations-after-downgrade](#own-operations-after-downgrade), [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
-
-### listed-label-id
-
-- **New:** The owner decided on 2026-12-23 that `text@P` names a single label. This asks what listings print.
-- **Question:** When a listing writes a plain label with its id, is it the id of the label that the edge really uses?
-- **The text assumes:** No. It prints the first twin for every edge.
-- **Example:** The label `author` exists twice, as `P1` and `P2`, and a semantic label is indexed under `author` too. A listing with an edge of each kind writes the ids, and shows an edge labelled by `P2` as `author@P1`. If you type that back, for example in `rm`, it doesn't find the edge.
-- **Recommendation:** Yes. If both twins link the same two nodes, the listing then shows two lines, one with each id. Every printed id is then true, and `rm` on a line removes the edge it shows.
-- **What it gives up:** Twins show as two labels in such a listing, until you merge them with `mg`. Without an id, they still show as one. Completion may offer `author@P2` too, and a new edge typed that way uses `P2`.
-- **Alternative:** Keep printing the first twin. The listing shows one label, but a line can name an edge that isn't there.
-- **Decisive premise:** `text@P` [selects only the node `P`](labels-and-system-nodes.md#typing-labels), and a listing [adds an id to a plain label](labels-and-system-nodes.md#typing-labels) when another label in it is indexed under the same text.
-- **Details:** [Output can be typed back](labels-and-system-nodes.md#typing-labels).
-
-### split-structural-edges
-
-- **Question:** Does `split` leave merge redirects (`merged-into` edges, in either direction) and label index entries on the original node only?
-- **The text assumes:** nothing. Its general rule copies every edge.
-- **Example:** You merged node 5 into node 2. Node 5 still exists, with one edge that says "merged into 2", so typing `@5` takes you to 2. Now you split 2, and a new node 9 gets copies of its edges. If that edge is copied too, node 5 says "merged into 2" and "merged into 9", and `ge` refuses to follow it.
-- **Recommendation:** Yes. The original keeps its id, so redirects to it stay right. In the same way, a semantic label that is found by typing `author` stays the only one found by it.
-- **What it gives up:** `split` no longer copies literally every edge. To make the new node findable by typing, you add the index entry by hand.
-- **Alternative:** Copy everything. It is one rule without exceptions, and leaves you to repair the redirect or the name.
-- **Decisive premise:** Two `merged-into` edges out of one node are [a fork, which readers refuse](commands-that-rearrange-facts.md#stubs), and a text indexed for two labels is [refused as ambiguous](labels-and-system-nodes.md#the-label-index).
-- **Details:** [`split`](commands-that-rearrange-facts.md#split).
-
-### split-plain-label
-
-- **New:** Split from [split-structural-edges](#split-structural-edges).
-- **Question:** Does `split` refuse a plain label?
-- **The text assumes:** nothing
-- **Example:** The Mac changes the text of the label `todo` to `to do` while the iPhone changes it to `tasks`. If you split it, one node keeps the first text and a new node gets the other. The new node isn't a plain label, and no edge uses it.
-- **Recommendation:** Yes, with or without a conflict. You first choose one text with `sd`, and every edge with the label shows it. Then you move the edges that should have the other text with `rn`. The refusal says so. Until the conflict is resolved, both texts find the same label, so `rn` alone changes nothing.
-- **What it gives up:** `split` can't undo a merge of twins. That changes nothing you see, since twins count as one label.
-- **Alternative:** Let `split` make the new node a plain label too. No edge would use it either, because nothing says which edges meant which text.
-- **Decisive premise:** `split` [doesn't copy the edges that the node labels](commands-that-rearrange-facts.md#split), and a node is a plain label only by [an edge labelled by itself](labels-and-system-nodes.md#plain-labels).
-- **Details:** [`split`](commands-that-rearrange-facts.md#split).
 
 ### mg-on-a-stub
 
@@ -87,17 +52,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Decisive premise:** A removal takes away only the adds that its writer saw. [test_commands.py](../../verification/test_commands.py) has the case (`test_opposite_settlements`). In 20,000 random runs, nodes that a user had merged came apart in 11, and in 1 with this rule. In that one, two devices settled two forks at the same time. The counts assume the recommendation for [merged nodes](#mg-on-a-stub).
 - **Details:** [the runs](../storage-sync-verification.md#several-merges-one-after-another), [`mg`, step 5](commands-that-rearrange-facts.md#mg).
 
-### vi-final-newline
-
-- **Question:** Should `vi` leave out a final newline that wasn't there before the edit?
-- **The text assumes:** Yes.
-- **Example:** You fix a typo in a label's text with vim. Vim always ends a file with a newline, so the text becomes `author` plus a newline, and typing `author` no longer finds the label.
-- **Recommendation:** Yes, for all data and not only for labels, since `ge` can't tell whether you or the editor added it.
-- **What it gives up:** New text written with `vi` ends without a newline. To end with one, leave an empty last line, since `vi` removes only one newline. Data that already ended in a newline keeps it, so `vi` with vim doesn't repair a label that has one. The rule covers SQLite graphs only, since in node-file graphs the editor writes the data file itself.
-- **Alternatives:** Do it only for plain labels and name nodes, which leaves other data exactly as the editor saved it, but gives `vi` a rule about labels. Or keep the editor's bytes, so that the first edit of a label with vim breaks it.
-- **Decisive premise:** On SQLite graphs, `vi` writes the file as the editor left it today (`editingCopyOfData` in `cli/src/Graph/Command.hs`), and vim adds a newline to `foo` when it saves (run by an earlier review).
-- **Details:** [review question 10](../storage-sync-drafts/review-findings-questions.md#10-what-bytes-count-as-a-labels-text-when-it-is-edited-by-hand).
-
 ### remote-rebuild-below-applied
 
 - **New:** Suggest 2. It hides edits until the head is raised, and loses none that a device or the bucket still holds.
@@ -113,13 +67,14 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### deletion-leaves-a-mark
 
-- **Question:** Does deleting a node always write a new deletion version of its data, even when the node has no data or its data was already deleted?
+- **New:** The owner asked on 2026-12-23 where the conflict would show, since nothing leads to the node. Ask it after [survived-node-query](#survived-node-query), which decides the recommendation.
+- **Question:** When you delete a node that has no data, does the deletion still write a deletion version of its data?
 - **The text assumes:** Yes, always.
-- **Example:** A node has no data. The Mac deletes it while the iPhone writes text into it. Without a deletion version, the node stays alive with the iPhone's text, nothing leads to it, and nothing shows that the two devices disagreed.
-- **Recommendation:** Yes. The node then shows a conflict between the text and the deletion, and you choose.
-- **What it gives up:** Every deletion of an empty node writes one more action, and that deletion version stays for good.
-- **Alternative:** Write it only when there is data to delete. A concurrent edit then wins without a conflict.
-- **Decisive premise:** A write kills only the versions its writer saw, so an older deletion doesn't survive the edit but a new one does. [test_commands.py](../../verification/test_commands.py) checks both cases (`test_deletion_mark`). A second agent confirmed the premise.
+- **Example:** A node has no data. The Mac deletes it while the iPhone writes text into it. Either way, the node lives on with the iPhone's text and nothing leads to it. With a deletion version, its data is also in conflict.
+- **Recommendation:** No, if [a filter finds such nodes](#survived-node-query). It finds the node either way, and the text then stands without a conflict to resolve. This also follows the rule that a write that changes nothing writes nothing. If the stored notice stays instead, yes, since the notice finds only nodes with both a deletion and data.
+- **What it gives up:** The node doesn't say that another device deleted it. If a third device also adds an edge to it, nothing shows that it was deleted. It also narrows your decision that an edit during a deletion is a conflict: that would hold only for nodes that had data.
+- **Alternative:** Always write it. The conflict explains what happened once you have found the node. Every deletion of an empty node then writes one more action, and that deletion version stays for good.
+- **Decisive premise:** The [notice](data-conflicts-in-use.md#deleted-nodes-that-are-kept) needs a deletion among the current versions, and the filter only looks at which nodes can be reached. [test_commands.py](../../verification/test_commands.py) checks both cases (`test_deletion_mark`): the node is unreachable in both.
 - **Details:** [the checks](../storage-sync-verification.md#commands-on-two-devices-at-once), [Deleting a node](merge-semantics.md#deleting-a-node).
 
 ### survived-node-query
