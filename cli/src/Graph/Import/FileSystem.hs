@@ -24,6 +24,12 @@ import MyPrelude
 import System.Directory.Tree hiding (readDirectory)
 import System.FilePath qualified as FilePath
 
+-- | A file or directory to import, with when it was created, if that is known
+data ImportTree a
+  = ImportedFile Text (Maybe UTCTime) a
+  | ImportedDirectory Text (Maybe UTCTime) [ImportTree a]
+  deriving stock (Foldable)
+
 -- | Read the directory to import, before the transaction that imports it
 -- ('addDirectories'): every file, with its hash. A directory that can't be
 -- read fails; the parts of it that can't be read are skipped, with a
@@ -31,16 +37,29 @@ import System.FilePath qualified as FilePath
 readImport ::
   (Members [FileSystem, Warn UserError, Error UserError] effs) =>
   FilePath ->
-  Eff effs (DirTree Imported)
+  Eff effs (ImportTree Imported)
 readImport base = do
   fileTree <- readDirectory base
   case fileTree of
     Failed _ e -> throwError (UnreadableDirectory base e)
-    _ -> do
+    File name content -> file base name content
+    Dir name children -> do
       for_ (NonEmpty.nonEmpty (unreadableParts fileTree)) $
         warn . UnreadablePartsSkipped base
-      -- each file is read, and hashed, now
-      traverse (\d -> let i = imported d in i.sha `seq` pure i) fileTree
+      directory base name children
+  where
+    file path name content = do
+      created <- creationDate path
+      -- the file is read, and hashed, now
+      let i = imported content
+      i.sha `seq` pure (ImportedFile (pack name) created i)
+    directory path name children = do
+      created <- creationDate path
+      ImportedDirectory (pack name) created . catMaybes
+        <$> for children \case
+          File child content -> Just <$> file (path FilePath.</> child) child content
+          Dir child below -> Just <$> directory (path FilePath.</> child) child below
+          Failed _ _ -> pure Nothing
 
 -- | The parts of a directory tree that could not be read, each by its path
 -- below the root of the tree, with why.
@@ -57,22 +76,22 @@ unreadableParts = \case
 -- | Import the directory read by 'readImport' under the node
 addDirectories ::
   (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
-  DirTree Imported ->
+  ImportTree Imported ->
   NID ->
   Eff effs ()
-addDirectories dt' root = do
-  let go dt nid = case dt of
-        -- TODO: possibly add handling of filename extensions, to categorize
-        File fn cs -> void (importUnder nid (pack fn) cs)
-        Dir fn [] -> do
-          label <- plainLabelFor (pack fn)
-          void . taggingFreshNodesWithTime $ nid `transitionsVia` label
-        Dir fn (x : xs) -> do
-          label <- plainLabelFor (pack fn)
-          nid' <- taggingFreshNodesWithTime $ nid `transitionsVia` label
-          -- dfs down x
-          go x nid'
-          -- then continue evaluating at this point
-          go (Dir fn xs) nid
-        Failed _ _ -> pure ()
-  go dt' root
+addDirectories tree parent = case tree of
+  -- TODO: possibly add handling of filename extensions, to categorize
+  ImportedFile name created d -> void (importUnder parent name created d)
+  ImportedDirectory name created children -> do
+    n <- directory name created
+    traverse_ (`addDirectories` n) children
+  where
+    directory name created =
+      labelsAreNodes >>= \case
+        False -> do
+          label <- plainLabelFor name
+          taggingFreshNodesWithTime $ parent `transitionsVia` label
+        True ->
+          childrenNamed parent name >>= \case
+            n : _ -> pure n
+            [] -> newChild parent name created

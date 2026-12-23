@@ -1098,12 +1098,12 @@ relocateSelectedEdges removeOriginal cur destination source = do
             In -> Edge original.source original.transition destination
         )
   -- as for a rename: an edge that ends where it was stays, and the others are
-  -- added also when they are there already
+  -- added also when they are there already, even if they were selected too
   let written = setFromList . map (fmap withoutInfo) :: [Edge KnownLabel] -> Set (Edge LabelRef)
       originals = written (map fst moves)
       moved = written (map snd moves)
   when removeOriginal $ traverse_ deleteEdge (originals `difference` moved)
-  traverse_ insertEdge (moved `difference` originals)
+  traverse_ insertEdge (written [new | (old, new) <- moves, old /= new])
   pure (map fst moves)
 
 moveSelectedEdges ::

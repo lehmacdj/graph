@@ -12,6 +12,7 @@ import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store qualified as Store
 import DAL.SQLite.Database
   ( Connection,
+    Hlc (..),
     SQLData (..),
     execute,
     executeScript,
@@ -22,11 +23,13 @@ import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
 import Data.List qualified as List
 import Data.Text qualified as T
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Executable.GraphEditor.GoldenSpec
 import Graph.SystemNodes (importUrlsNID, memberLabelNID, tagsNID)
 import Graph.SystemNodes.Shared
   ( hierarchyLabels,
     labelsNID,
+    mergedIntoNID,
     nameLabelNID,
     plainLabelsNID,
     systemNodeNamed,
@@ -38,6 +41,7 @@ import MyPrelude hiding (link)
 import Network.Socket qualified as Socket
 import Network.Socket.ByteString qualified as Socket
 import System.Directory
+import System.Directory.CreationDate (creationDate)
 import System.Environment (getEnvironment)
 import System.FilePath (takeBaseName)
 import System.Posix.Files (setFileMode)
@@ -311,6 +315,33 @@ spec_sqliteGraph = do
       (_, listed, _) <- ge dir ["-e", "ls files/sub/*"]
       decodeUtf8 listed
         `shouldSatisfy` \l -> all (`isInfixOf` l) ["b.txt" :: Text, "dup.txt"]
+  it "gives what :import creates the dates of the files, and finds it by any twin" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectoryIfMissing True (files </> "sub")
+      writeFile (files </> "sub" </> "a.txt") ("one" :: ByteString)
+      -- (macOS moves the creation date back too)
+      setModificationTime (files </> "sub" </> "a.txt") (posixSecondsToUTCTime 1.5)
+      created <- creationDate (files </> "sub" </> "a.txt")
+      ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
+      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        let conn = connection tx
+        [n] <- toList <$> Store.nodesWithContent conn (contentHash "one")
+        times <- Store.nodeTimes conn n
+        let milliseconds t = floor (utcTimeToPOSIXSeconds t * 1000) :: Int64
+        for_ created \t ->
+          (milliseconds t, times >>= (.created)) `shouldBe` (1500, Just (Hlc 1500 0))
+        (times >>= (.modified)) `shouldSatisfy` (> (times >>= (.created)))
+        -- twins that come first, as another device makes them
+        for_ (zip [1 ..] ["sub", "a.txt"]) \(i, text) -> do
+          Store.insertEdge tx (Edge plainLabelsNID (smallNID i) (smallNID i))
+          Store.setBytes tx (smallNID i) text
+      graph <- withLogGraph (pure ()) dir \g -> withTransaction g Reading id (Store.allNodes . connection)
+      ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
+      withLogGraph (pure ()) dir (\g -> withTransaction g Reading id (Store.allNodes . connection))
+        `shouldReturn` graph
   it "refuses :import while the graph can't be written, before it reads a file" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -739,6 +770,10 @@ spec_changesOfCommands = do
     [e | Removed e <- moved] `shouldBe` [Edge m "n" n]
     [e | Added e <- moved] `shouldBe` [Edge o "n" n]
     length moved `shouldBe` 2
+    -- an edge that is there is added again also if it is one that is moved
+    _ <- ge dir ["-e", "cp o/n m"]
+    actions <- actionsOf dir "mv (m | o)/n o"
+    actions `shouldBe` [Removed (Edge m "n" n), Added (Edge o "n" n)]
 
 -- | How commands treat labels, which are nodes in a SQLite graph
 -- (docs/storage-sync-next/labels-and-system-nodes.md)
@@ -947,6 +982,18 @@ spec_mergingInCommands = do
     (code, out, err) <- printed <$> ge dir "mg a b"
     (code, err) `shouldBe` (1, "cancelled!\n")
     out `shouldSatisfy` isInfixOf "copies 10,003 edges (about 1 MB to sync)"
+    -- before a question that no answer to would help
+    withLogGraph (pure ()) dir \g ->
+      executeScript g.database "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
+    (_, unasked, refusal) <- printed <$> ge dir "mg a b"
+    (unasked, "graph-in-maintenance" `isInfixOf` refusal) `shouldBe` ("", True)
+    withLogGraph (pure ()) dir \g ->
+      executeScript g.database "UPDATE meta SET value = NULL WHERE key = 'maintenance'"
+    -- and not in a transaction, which would hold up other programs
+    servingHttp "fetched" \port -> do
+      (_, unasked', refusal') <-
+        printed <$> ge dir ("mg a b http://127.0.0.1:" <> show port <> "/data")
+      (unasked', "(large-merge)" `isInfixOf` refusal') `shouldBe` ("", True)
     printed <$> ge dir "mg --yes a b" `shouldReturn` (0, "", "")
 
 -- | Data that is in conflict, in a SQLite graph
@@ -1042,6 +1089,17 @@ spec_versionsInCommands = do
       >>= (`shouldSatisfy` \(code, out, _) -> code == 0 && " is a copy of " `isInfixOf` (decodeUtf8 out :: Text))
     (label, _) <- changing dir \tx -> plainLabelFor tx (getStdRandom uniform) "a"
     ge dir ["-e", "at " <> show label <> " split"] >>= (`shouldSatisfy` refusedWithCode "split-plain-label")
+  it "gives a copy no entry of the index, also in a dualized graph" $ withVersions [one] \dir -> do
+    ge dir ["-e", "mk " <> show labelsNID <> "/key/" <> show n1]
+      >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
+    ge dir ["-e", "cd a; d; split; d; split"]
+      >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
+    (copies, entries) <- withLogGraph (pure ()) dir \g -> withTransaction g Reading id \tx ->
+      (,)
+        <$> (filter ((/= mergedIntoNID) . (.transition)) <$> Store.edgesOf (connection tx) Store.AsSink (smallNID 2))
+        <*> labelsWithText (connection tx) "key"
+    length copies `shouldBe` 3
+    entries.indexed `shouldBe` [n1]
   it "says that node files have no versions" $ withSystemTempDirectory "ge-files" \scratch -> do
     let dir = scratch </> "g"
     _ <- ge dir ["--new", "-e", "text a b"]

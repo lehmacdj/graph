@@ -563,7 +563,12 @@ geWith options = do
         SQLiteStore g -> closeLogGraph g
         NodeFiles -> pure ()
       withDryRun g =
-        SQLiteStore g {dryRun = guard options.dryRun $> describeAction}
+        SQLiteStore
+          g
+            { dryRun = guard options.dryRun $> describeAction,
+              onLargeChange =
+                eputStr "this change takes more than 64 MB to sync (large-change)"
+            }
       sayWaiting =
         eputStr "another program is writing a large change to the graph; waiting for it"
   exitWith =<< bracket openStore closeStore (geWithStore options)

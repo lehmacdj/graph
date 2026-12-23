@@ -48,6 +48,7 @@ textLabels = labels . metadata
       CreatedPlainLabels -> pure 0
       LabelsAreNodes -> pure False
       GetNodeTimes _ -> pure (NodeTimes Nothing Nothing)
+      AddNodeCreatedAt _ _ -> error "node files don't keep the times of nodes"
       NodesWithContent _ -> pure mempty
       GetLabelUses _ -> pure mempty
       GetRedirects _ -> pure []

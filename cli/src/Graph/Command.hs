@@ -498,6 +498,13 @@ storingBlobsFirst what contents =
 -- it begins: before the work that comes before that transaction (reading,
 -- hashing and storing files, asking the user, fetching), which would be
 -- for nothing
+-- | Whether this is a part of a transaction of a SQLite graph
+inGraphTransaction :: (Members [RawGraph, IOE] effs) => Eff effs Bool
+inGraphTransaction =
+  getGraphStore >>= \case
+    SQLiteStore g -> liftIO (inTransaction g)
+    NodeFiles -> pure False
+
 checkingWritable :: (Members [RawGraph, IOE, Error UserError] effs) => Eff effs ()
 checkingWritable =
   getGraphStore >>= \case
@@ -1522,11 +1529,18 @@ mergeIntoStubs ::
 mergeIntoStubs large args = do
   nid <- currentLocation
   -- asked before the transaction, which would hold up other programs while
-  -- it waits (but a command that imports a URL is one already)
+  -- it waits
   dry <- onlyDescribesWrites
   when (large == AskIfLarge && not dry) do
+    checkingWritable
     plan <- readingGraph (plannedAt nid)
-    when (plan.copies > 10000) $ confirmOrCancel [unpack (sizeOf plan)]
+    when (plan.copies > 10000) do
+      -- a command that imports a URL is a transaction already
+      whenM inGraphTransaction . throwText $
+        sizeOf plan
+          <> ". mg can't ask whether to go on when a path of it has a URL; to"
+          <> " merge them, write mg --yes (large-merge)"
+      confirmOrCancel [unpack (sizeOf plan)]
   editing do
     plan <- plannedAt nid
     mergeAsPlanned plan
@@ -2034,7 +2048,7 @@ firstTagNode p = case p of
 -- of the node's edges. The node keeps the one that is named, or else the oldest
 -- that is no deletion. Data that is not in conflict is copied to one new node.
 splitNode ::
-  (Members [GraphMetadataEditing, Labels, GraphDataEditing, FreshNID, Echo, GetTime, Error UserError] effs) =>
+  (Members [GraphMetadataEditing, Labels, GraphDataEditing, FreshNID, Echo, GetTime, Dualizeable, Error UserError] effs) =>
   NID ->
   Maybe VersionName ->
   Eff effs ()
@@ -2079,11 +2093,13 @@ splitNode n version = do
       new <- freshNID
       touchNode @LabelRef new
       edges <- maybe mempty nodeEdges <$> getNodeMetadata @LabelRef n
+      dual <- get @IsDual
       let moved x = if x == n then new else x
+          isIndexEntry e = (ifDualized dual dualizeEdge e).source == labelsNID
       -- a copied redirect would lead an id to two nodes, and a copied entry of
       -- the index would make its key ambiguous
       for_ edges \e ->
-        unless (e.transition.nid == mergedIntoNID || e.source == labelsNID) $
+        unless (e.transition.nid == mergedIntoNID || isIndexEntry e) $
           insertEdge (Edge (moved e.source) e.transition (moved e.sink))
       pure new
 

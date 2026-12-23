@@ -11,11 +11,12 @@ import Graph.GraphMetadataEditing
 import Graph.Versions (DataContent, DataTag)
 import Models.Augmentation.Fetcher
 import Models.Augmentation.Standing
+import Models.Connect
 import Models.Edge
 import Models.Label
 import Models.NID
 import Models.Node
-import Models.Path (TypedLabel)
+import Models.Path (TypedLabel, TypedLabel' (..))
 import MyPrelude
 
 data Labels :: Effect where
@@ -36,6 +37,9 @@ data Labels :: Effect where
   -- 'NodesWithContent', which know nothing in other graphs.
   LabelsAreNodes :: Labels m Bool
   GetNodeTimes :: NID -> Labels m NodeTimes
+  -- | Add a new node that was created at this time, by what it is imported
+  -- from. Only of a graph whose labels are nodes.
+  AddNodeCreatedAt :: NID -> UTCTime -> Labels m ()
   -- | The nodes that have the data with this SHA-256 hash
   NodesWithContent :: ByteString -> Labels m (Set NID)
   -- | The edges that the node labels
@@ -129,6 +133,16 @@ labelsNamed typed = do
   found <- findLabels typed
   setFromList . map (uncurry Label) . mapToList
     <$> fetchAll fetchLabelInfo found
+
+-- | The nodes that an edge with the text leads to from this one, by id. In a
+-- graph whose labels are nodes, any plain label with the text counts.
+childrenNamed ::
+  (GraphMetadataReading :> r, Labels :> r) => NID -> Text -> Eff r [NID]
+childrenNamed parent text = do
+  found <- labelsNamed (ByText text)
+  let labels = setFromList [labelRef l.nid | l <- toList found, isPlain l]
+  there <- getNodeEdges parent Out (Just labels)
+  pure . sort . ordNub $ maybe [] (map (.node) . toList . (.outgoing)) there
 
 -- | What a path is matched against needs both
 type LabelledReading r = (GraphMetadataReading :> r, Labels :> r)

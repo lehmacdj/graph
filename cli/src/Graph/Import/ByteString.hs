@@ -14,7 +14,6 @@ import Graph.SystemNodes
 import Graph.TextLabels
 import Graph.Time
 import Graph.Utils
-import Models.Connect (matchConnect)
 import Models.Edge (Edge' (..))
 import Models.Graph (Graph, emptyGraph)
 import Models.Label
@@ -50,11 +49,12 @@ importUrl ::
   URI ->
   Imported ->
   Eff effs NID
-importUrl = importUnder importUrlsNID . renderURI
+importUrl uri = importUnder importUrlsNID (renderURI uri) Nothing
 
 -- | Import data to a node that an edge with the text leads to from the given
 -- one. What was imported there already changes nothing: the edge is only made
--- sure of.
+-- sure of. The time is when what it is imported from was created, if that is
+-- known.
 --
 -- Where labels are texts, data has one node, which its hash finds. Otherwise
 -- the node is a new one, unless such an edge leads to a node with the data.
@@ -65,9 +65,10 @@ importUnder ::
   (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
   NID ->
   Text ->
+  Maybe UTCTime ->
   Imported ->
   Eff effs NID
-importUnder parent text d =
+importUnder parent text created d =
   labelsAreNodes >>= \case
     False -> do
       n <- importData d
@@ -76,17 +77,29 @@ importUnder parent text d =
       unlessM (edgeExists edge) (insertEdge edge)
       pure n
     True -> do
-      label <- plainLabelFor text
-      there <- getNodeEdges parent Out (Just (singletonSet label))
       same <- nodesWithContent d.digest
-      let isSame n = n `member` same
-      case filter isSame (maybe [] (matchConnect label . (.outgoing)) there) of
+      children <- childrenNamed parent text
+      case filter (`member` same) children of
         n : _ -> pure n
         [] -> do
-          n <- freshNID
-          insertEdge (Edge parent label n)
+          n <- newChild parent text created
           writeHashedData n d.digest d.content
           pure n
+
+-- | A new node with an edge from this one, in a graph whose labels are nodes
+newChild ::
+  (Members [FreshNID, Labels] effs, HasGraph LabelRef effs) =>
+  NID ->
+  Text ->
+  -- | when what it is imported from was created
+  Maybe UTCTime ->
+  Eff effs NID
+newChild parent text created = do
+  n <- freshNID
+  for_ created (addNodeCreatedAt n)
+  label <- plainLabelFor text
+  insertEdge (Edge parent label n)
+  pure n
 
 -- | Find the node for the data by its hash, or create one tagged with the
 -- current time; data already in the graph keeps the time it was first

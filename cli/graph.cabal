@@ -188,6 +188,7 @@ library
       Spec
       System.ControllingTerminal
       System.Directory.Clone
+      System.Directory.CreationDate
       System.FileCoordination
       System.Flock
       System.IO.Term.BinarySerialize

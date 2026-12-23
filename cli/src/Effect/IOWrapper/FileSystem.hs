@@ -5,6 +5,7 @@ module Effect.IOWrapper.FileSystem where
 import Error.UserError
 import MyPrelude
 import System.Directory qualified as Directory
+import System.Directory.CreationDate qualified as Directory
 import System.Directory.Tree hiding (readDirectory, writeDirectory)
 import Utils.Testing
 
@@ -15,6 +16,8 @@ data FileSystem :: Effect where
     -- | filepath to convert
     FilePath ->
     FileSystem m (Either IOError FilePath)
+  -- | When a file or directory was created, if that can be told
+  CreationDate :: FilePath -> FileSystem m (Maybe UTCTime)
   -- | The user's home directory, for a path that the user writes with a
   -- @~@ ('expandHome').
   HomeDirectory :: FileSystem m (Either IOError FilePath)
@@ -31,6 +34,7 @@ runFileSystemIO = interpret \_ -> \case
     liftIO $ dirTree <$> writeDirectoryWith writeFile (fp :/ dt)
   CanonicalizePath fp ->
     liftIO . try . Directory.canonicalizePath $ fp
+  CreationDate fp -> liftIO (Directory.creationDate fp)
   HomeDirectory -> liftIO (try Directory.getHomeDirectory)
 
 -- | What follows the home directory in a path that starts there: one that

@@ -24,7 +24,6 @@ module DAL.Log.Database
     isDryRun,
     isImporting,
     record,
-    changeSize,
     nodesWithNewData,
     storedOperation,
 
@@ -75,6 +74,8 @@ data LogGraph = LogGraph
     -- | what to do when a write has to wait for another program's large
     -- change, which can take minutes: tell the user
     onLongWait :: IO (),
+    -- | what to do when a change grows beyond 'largeChangeSize': tell the user
+    onLargeChange :: IO (),
     -- | the most bytes in a row (only tests choose another than 'itemCap')
     rowSize :: Int,
     -- | in a dry run, what says what an action would change: transactions
@@ -236,7 +237,7 @@ openLogGraph onLongWait directory = do
     current <- newIORef Nothing
     storedBlobs <- newIORef mempty
     isKnownNotToBeACopy <- newIORef False
-    pure LogGraph {rowSize = itemCap, dryRun = Nothing, ..}
+    pure LogGraph {rowSize = itemCap, dryRun = Nothing, onLargeChange = pure (), ..}
 
 closeLogGraph :: LogGraph -> IO ()
 closeLogGraph g = Direct.close g.database
@@ -300,10 +301,9 @@ isDryRun tx = isJust tx.graph.dryRun
 isImporting :: Transaction -> Bool
 isImporting tx = tx.access == Importing
 
--- | How many bytes the change's actions take so far. Past 64 MiB, tell the
--- user that the change is large.
-changeSize :: Transaction -> IO Int64
-changeSize tx = (.size) <$> readIORef tx.pending
+-- | The user is told of a change whose actions take more bytes: 64 MiB
+largeChangeSize :: Int64
+largeChangeSize = 64 * 1024 * 1024
 
 -- | The nodes whose data the transaction has set or deleted so far
 nodesWithNewData :: Transaction -> IO (Set NID)
@@ -450,6 +450,7 @@ record tx action = do
   header <- maybe (startOperation tx) pure before.operation
   let size = before.size + fromIntegral (length encoded)
   when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
+  when (before.size <= largeChangeSize && size > largeChangeSize) tx.graph.onLargeChange
   when (before.buffered + length encoded > tx.graph.rowSize) $ writeRow tx header
   modifyIORef' tx.pending \p ->
     p

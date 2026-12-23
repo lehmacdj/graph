@@ -26,7 +26,7 @@ import DAL.RawGraph
 import DAL.SQLite.Database (Hlc (..), Tag (..), catchingDatabaseErrors, databaseFailure)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text.Normalize qualified as Normalize
-import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Effect.IOWrapper.Echo
 import Effectful.State.Dynamic (State, state)
 import Error.UserError
@@ -92,6 +92,7 @@ runGraphEditingSQLite g access action = do
               CreatedPlainLabels -> readIORef created
               LabelsAreNodes -> pure True
               GetNodeTimes n -> db $ maybe (NodeTimes Nothing Nothing) toTimes <$> Store.nodeTimes conn n
+              AddNodeCreatedAt n time -> db (Store.addNode tx n (Just (ofTime time)))
               NodesWithContent digest -> db (Store.nodesWithContent conn digest)
               GetLabelUses n ->
                 db $ setFromList . map (fmap labelRef) <$> Store.edgesOf conn Store.AsLabel n
@@ -152,6 +153,7 @@ runGraphEditingSQLite g access action = do
     ofIds = fmap (.nid) :: Edge LabelRef -> Edge NID
     toTimes times = NodeTimes (toTime <$> times.created) (toTime <$> times.modified)
     toTime (Hlc wall _) = posixSecondsToUTCTime (fromIntegral wall / 1000)
+    ofTime time = Hlc (floor (utcTimeToPOSIXSeconds time * 1000)) 0
 
 -- | The labels that something typed finds ('FindLabels')
 labelsTyped :: Transaction -> TypedLabel -> IO (Set NID)
