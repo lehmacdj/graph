@@ -7,7 +7,7 @@ A change is written, and applied on every other device, whole and in one transac
 In both modes, one write transaction does all of the following:
 
 1. It makes the checks every write transaction makes (see Local database: Connections and transactions).
-2. It inserts the change's row in `change`, without an id, which gives the change its local number.
+2. It inserts the change's row in `change`, without an id and in state 3, which gives the change its local number. So an action that kills a tag of the same change leaves no tombstone.
 3. It advances the clock once, as one local event. The change carries the timestamp.
 4. It applies the change's actions to the tables in order, by the same rules as for received changes, and updates the node times. It encodes and hashes each action as it makes it, and buffers the encoded actions in rows of the transaction, each at most the item cap.
 5. At commit it writes the parts that it knows only then: the map's header with the number of actions before the actions, and the import flag and the random bytes after them, each as a row of its own, so that no action row is cut again. It computes the id, and fills in the change's row, with `not_sent = 1`. It records the change in `meta.previous`.
@@ -44,8 +44,7 @@ Applying an action:
 
 - **add edge** or **add node:** insert the tag, unless it is tombstoned.
 - **remove edge** or **remove node:** kill each listed tag.
-- **set data:** first kill each tag in its replaces list. Then insert the version, with its tag, hash, size and inline content if it has any, unless its own tag is tombstoned. This order only matters when a set-data lists its own tag, which a correct writer never does. Keeping the order fixed makes every reader agree.
-
+- **set data:** kill each tag in its replaces list, and insert the version, with its tag, hash, size and inline content if it has any, unless its own tag is tombstoned.
 Killing a tag deletes its row wherever it is (`edge`, `node` or `data`). If the tag's change isn't in state 3 or 4, it also inserts the tag into `tombstone`. The tag may be one that hasn't arrived or never will. No step compares timestamps to choose a version.
 
 The engine posts the change notification after it commits. Changes no larger than the item cap may share a transaction, in batches of about a second. A larger change gets a transaction of its own, announced as a long write (see Long transactions). Until that transaction commits, other processes read the state before the change. Splitting a change over several transactions was rejected, because every query would have to filter out the part that isn't visible yet.

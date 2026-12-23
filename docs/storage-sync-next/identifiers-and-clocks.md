@@ -50,7 +50,7 @@ The clock's counter is below 2^32 **(permanent)**.
 
 ## The hybrid logical clock
 
-Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, signed (see Integers), and `counter` is a 32-bit unsigned integer. Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total **(permanent)**.
+Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, signed (see Integers), and `counter` is a 32-bit unsigned integer. Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total **(permanent)**. Two data versions of one change are ordered by their index. No order uses a change's local number, which differs between devices.
 
 The clock state `(wall, counter)` is stored in the database. It advances in the same transaction that writes the change, so two programs that share a database cannot hand out the same timestamp. This holds in local graphs too.
 

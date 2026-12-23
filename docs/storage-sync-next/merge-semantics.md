@@ -25,9 +25,9 @@ Edges, node tags and data versions follow one rule, over one space of tags **(pe
 - An add-edge, add-node or set-data action creates a fact under the action's own tag.
 - A tag is **killed** when any applied action lists it: in a removal's removed tags, or in a set-data's replaces list. It is killed wherever it is, whether it belongs to an edge, a node or a data version, and whatever node or edge the listing action names.
 - A fact is **live** while its action has been applied and its tag has not been killed.
-- A set-data first kills the tags it lists, then adds its version unless that version's own tag has been killed. The order matters only to an action that lists its own tag, which no correct writer writes. Such a version is never live.
+- A set-data kills the tags it lists, and adds its version unless that version's own tag has been killed. It can't list its own tag (see Operations: Tags and lists of tags).
 
-**Removals before adds.** Operations from different devices may arrive in any order, so a tag may be killed before the action that creates it arrives. Every killed tag is recorded as a **tombstone**, and a fact whose tag has a tombstone is not made live when it arrives. The killed tags form a set that only grows, so replaces lists need no merging. Writing and applying changes says when a device may forget a tombstone.
+**Removals before adds.** Operations from different devices may arrive in any order, so a tag may be killed before the action that creates it arrives. A tag that is killed before its change is applied is recorded as a **tombstone**, and a fact whose tag has a tombstone is not made live when it arrives. A tag of a change that has been applied needs none, since a change is applied only once. The killed tags form a set that only grows, so replaces lists need no merging. Once a change is applied, its tombstones go (see Writing and applying changes: Tombstones).
 
 ## Edges
 

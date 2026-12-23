@@ -9,7 +9,7 @@ A discovery:
 1. Reads the directory with a conditional `GET`. If it is missing or junk, or the engine has another reason to complete it, see Devices and the directory: The directory.
 2. Reads the status of every device it lists with a conditional `GET`, its own included. For each status that changed, it records the fields and `LastModified` in the `device` table. ETags aren't stored, so after a start the engine reads each status whole once. A status of a retired device whose log has been read to its count is read only in a complete listing.
 3. For every log whose count is above `read_to`, lists `ops/v1/<device>/`, starting after `ops/v1/<device>/<read_to>.`, with the number padded to 20 digits. `.` sorts after `-` and before every digit, and that name never exists. So the listing holds exactly the segments that end above `read_to`, whether or not a provider's start position is inclusive. The device's own log is read like any other, since a copy of its database may write there.
-4. Fetches and applies every listed segment that ends at or below the count and that it hasn't read (see Writing and applying changes). It tells segments apart by their whole names, never by their positions. When all are read, it sets `read_to` to the count.
+4. Fetches and applies every listed segment that ends at or below the count and that it hasn't read (see Writing and applying changes). It tells segments apart by their whole names, never by their positions. When all are read, it sets `read_to` to the count. A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up. The complete listing finds it again after an update.
 
 **If a status shows fewer positions than `read_to`,** the bucket went back or another database wrote it. The engine sets `read_to` to 0 and reads that log again from the start, skipping the segments that it has read. Otherwise new edits could take positions that it has passed.
 
@@ -30,7 +30,7 @@ After a complete listing, the engine compares it with what it holds. Two things 
 
 It lists once more before it reports, so that an upload in progress doesn't count. Then it adds a `changes missing` notice that says how many changes of which devices are missing, how many of them this device holds, and what to do: "The bucket lacks 214 changes; this device holds 210 of them. Run `ge sync repair <dir>` on this device, then on every other device and on backups." For changes that this device lacks, it says that they are "missing or not sent yet", and that a device which holds one back shows why. A complete listing that lacks nothing drops the notice. A device never deletes anything of its own because the bucket lacks it, and never repairs the bucket unasked.
 
-The user can dismiss the notice. It then comes back only when another change is missing, and `ge sync status` goes on showing the number. [AGENT CHOICE: dismissing-loss-notices]
+The engine records the missing changes in `sync_state.missing_changes`. The user can dismiss the notice. It then comes back only when a change is missing that isn't in `missing_dismissed`, and `ge sync status` goes on showing the number (see Local database: Sync state). [AGENT CHOICE: dismissing-loss-notices]
 
 **A change that its device holds back looks the same.** Its file can't be read, or it fails validation (see Upload), while later changes name it as their previous one. The notice then stays on the other devices, also after repairs, until that change is sent. The device that holds it shows an `upload blocked` notice with the reason. [AGENT CHOICE: held-back-changes]
 
@@ -68,17 +68,17 @@ Uploads wait while a repair is asked for and hasn't yet marked what the bucket l
 **The steps:**
 
 1. Take the changes that aren't sent, in the order of their local numbers. That is the order in which this device wrote its own, so other devices don't see one of them before the one that it names. Changes of other devices, which a repair sends, can have arrived in another order. A notice about a missing change then goes at the next complete listing. Leave out each change of this device that fails validation (see Unknown and invalid operations: Checks before uploading), and each that waits for a blob file which can't be read (see Blobs).
-2. Split them greedily into segments of at most 4 MiB of plaintext, framing included. A change that doesn't fit goes alone in its segment (see Object storage: Segments). The first segment starts after the count in the device's own status, and after every position of its own log that the device has seen in a listing. Each segment takes one position for each of its changes.
+2. Split them greedily into segments of at most 4 MiB of plaintext, framing included. A change that doesn't fit goes alone in its segment (see Object storage: Segments). The first segment starts right after the count in the status that the write of step 4 is conditional on, or at 1 if there is none. Each following one starts right after the one before it, and each takes one position for each of its changes. No other position is skipped. So a segment can share positions with one that an earlier, refused upload left behind. Their names differ, and readers go by whole names.
 3. For each segment: first upload every blob that its changes name, that this device holds and that the bucket lacks, checking the blob's name with `HEAD`. This covers every blob named, not just those that are still current. A set-data with inline content needs none. Then upload the segment.
 4. Write the status with the new count and the last ids (see Devices and the directory: The status object), on the condition that it hasn't changed since it was last read or written.
-5. When that write is accepted, clear the `not_sent` marks and record the segments as read, in one transaction.
+5. When that write is accepted, clear the `not_sent` marks and record the segments as read, in one transaction. If `read_to` of the own log was at the old count, it moves to the new one.
 
 In a long upload, the engine may write the status after any segment, so that a large backlog becomes visible bit by bit. This is policy. On iOS, a background upload must include the status write too. Otherwise what it uploads may stay invisible for up to a day.
 
 **After a crash, a refusal or an unknown outcome,** the changes are still marked as not sent. The engine reads the status and starts again from step 1, at the next free positions. The segments that it had uploaded stay as duplicates, which is harmless: readers skip the changes that they have. The changes keep their bytes and ids.
 
 - If the status is **retired**, the device stops syncing (see Retiring, pausing and rejoining: A retired device).
-- If it is **missing**, the engine creates one, with the count that step 2 gives. If it is **junk**, it replaces it.
+- If it is **missing**, the engine creates one, and its count starts again from 0. If it is **junk**, it replaces it.
 - If it changed in any other way, a copy of this database wrote it, an older bucket was copied back, or this device's own write had succeeded and only the reply was lost. None of that needs a rule of its own.
 
 Backoff and rereading are under Object storage (Conditional writes).

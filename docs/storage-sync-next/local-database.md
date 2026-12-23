@@ -45,7 +45,7 @@ A transaction holds the write lock for at most about a second, except for the lo
 
 ## Schema
 
-This is schema version 3 (`PRAGMA user_version = 3`). Programs for it refuse databases of versions 1 and 2, which held only test data. [AGENT CHOICE: schema-version-three] Local tables are not permanent, but both implementations use the same ones, because several programs open one database.
+This is schema version 3 (`PRAGMA user_version = 3`). Programs for it refuse databases of versions 1 and 2, which held only test data, both with the code `prototype-database`. [AGENT CHOICE: schema-version-three] Local tables are not permanent, but both implementations use the same ones, because several programs open one database.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
@@ -53,8 +53,9 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- mode ('local' | 'synced': whether an engine syncs the graph),
 -- hlc_wall, hlc_counter (integers),
 -- previous (integer: change.n of the last change that this database
---   wrote; absent when it wrote none),
--- maintenance (absent | 'joining' | 'rebuilding' | 'migrating'),
+--   wrote, under whatever device id; absent when it wrote none),
+-- maintenance ('joining' | 'rebuilding' | 'migrating'; the row is absent
+--   when there is none: programs delete it, and never write NULL),
 -- pin_all (INTEGER 0/1: keep every blob downloaded for offline use; a
 --   setting of this device, which clients write)
 
@@ -172,13 +173,13 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 
 Notes on the tables:
 
-- **Changes and their numbers.** `n` stands for the change in every other table, so a tag is `(change, idx)` and takes a few bytes. A program translates between numbers and ids only where tags enter or leave the database: when it encodes or decodes a change. A transaction that writes a change first inserts its row, with `id` NULL, and uses the number in the tables. At commit it fills in that one row, so a large import rewrites nothing. A received change's id is computed before its transaction.
+- **Changes and their numbers.** `n` stands for the change in every other table, so a tag is `(change, idx)` and takes a few bytes. A program translates between numbers and ids only where tags enter or leave the database: when it encodes or decodes a change. A transaction that writes a change first inserts its row, with `id` NULL and `state` 3, and uses the number in the tables. At commit it fills in that one row, so a large import rewrites nothing. A received change's id is computed before its transaction.
 - **Rows that are only named** (state 0) stand for changes that this device doesn't hold but that a removal, a replaces list, a `previous` field or a status names. When the change arrives, it fills in the row. No program deletes a row of `change` or gives its number to another change.
-- **Columns that a change doesn't fill.** `previous`, `device`, `hlc_wall` and `hlc_counter` are NULL in the states 0, 2 and 4, since the program can't read or trust them.
+- **Columns that a change doesn't fill.** `previous`, `device`, `hlc_wall` and `hlc_counter` are NULL in the states 0, 2 and 4, since the program can't read or trust them. There is one exception: an invalid change (state 4) has its `device` if its key 1 is 16 bytes, so that a device knows an invalid change of its own.
 - **Edges and nodes.** `edge` and `node` hold live tags. The set of triples is `SELECT DISTINCT s, l, o FROM edge`. The indexes serve a node's outgoing edges, the edges with a label (its uses, or those to one sink), and a node's incoming edges. Whether a node exists also depends on whether it is the label of a live edge and on its data versions (see Merge semantics: Node existence).
 - **Data.** `data` has one row per current version, keyed by its tag. Reading a node's versions is one probe of `data_n`, and one of `change` for the time and device of each. `data_hash` finds nodes by content, including labels by the hash of their text. A deletion that is a node's only current version keeps its row. [AGENT CHOICE: lone-deletion-versions]
 - **Node times.** The tables cache each node's creation and modification times, so that listings need no history. `node_time` holds them, one row per node, with no index for searching by date until such searches are designed. [AGENT CHOICE: node-times-table] Its values use the shape of the add-node time field, `(wall, counter)`. It keeps a row for every node that an applied action touched, whether or not the node still exists.
-- **Large changes.** A change larger than the item cap (see Operations: Limits) has `bytes` NULL, and its bytes in `change_part` rows of at most the item cap each, which are written in the transaction that writes its row (see the [SQLite rollback checks](../storage-sync-verification.md#moving-chunked-rows)). Every BLOB value in the database is at most the item cap.
+- **Large changes.** A change larger than the item cap (see Operations: Limits) has `bytes` NULL, and its bytes in `change_part` rows of at most the item cap each, which are written in the transaction that writes its row. A program may divide the bytes into rows as it likes, and every reader joins rows of any size (see the [SQLite rollback checks](../storage-sync-verification.md#moving-chunked-rows)). Every BLOB value in the database is at most the item cap.
 - **Segments.** A row of `segment` means that the device has read this segment, or one that lists it. It is written in the transaction that stores the last of the segment's changes. An invalid segment, and one of an unknown format version, gets no row. When a complete listing no longer holds a segment, its row goes, with its `segment_change` rows and the rows of the segments that it lists, which are then read themselves if they are still listed.
 - **Devices.** The engine owns every column of `device` except the request column. It fills the table at each discovery from the statuses it reads, including its own row. A client writes `retire_requested_ms`. The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table.
 
@@ -186,7 +187,7 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 
 ### Sync state
 
-`sync_state` belongs to the engine. Clients only read it, apart from deleting `notices`, when the user dismisses them, setting `rejoin_requested`, and setting `repair`.
+`sync_state` belongs to the engine. Clients only read it, apart from deleting `notices` and writing `missing_dismissed`, when the user dismisses them, setting `rejoin_requested`, and setting `repair`.
 
 | Key | Value |
 |---|---|
@@ -194,6 +195,8 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | `repair` | INTEGER. 1: the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own. A client sets it, and so does everything that uses the repair (see Rebuilding and recovery). 2: the engine has marked what the bucket lacks. The engine deletes the key when the repair is done |
 | `remote` | TEXT: the endpoint, bucket and prefix that this database syncs with, as JSON. The step that joins, merges, switches to synced or moves writes it [AGENT CHOICE: remote-changed] |
 | `repair_unread` | INTEGER 1: a repair met changes that wait for an update, so the user is asked for another one after it |
+| `missing_changes` | TEXT: the changes that the last complete listing showed as missing, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent. Absent if there are none. `ge sync status` takes its numbers from it: this device holds those that aren't in state 0 |
+| `missing_dismissed` | TEXT: the missing changes whose notice the user dismissed, in the same form. The client that dismisses the notice copies `missing_changes` here. After each complete listing, the engine takes out those that are no longer missing, and deletes the key when none is left [AGENT CHOICE: dismissing-loss-notices] |
 | `last_error` | TEXT: readable, with the raw code |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `notices` | TEXT: see below |

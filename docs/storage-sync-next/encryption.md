@@ -131,7 +131,7 @@ The conditional create serializes competing writes to that one name while it exi
 - It verifies that the key opens `devices/v1/directory` (otherwise it fails with `invalid-directory`). It also checks that the directory names `<graph id>`.
 - When initializing or switching the database, it records `sync_state.key_id`. [AGENT CHOICE: local-key-lookup]
 
-A merge uploads the other graph's operations from this device's plaintext log, sealed with the target graph's key. The upload never reads the other graph's key or remote. Completing the log before the merge may need both (see Rebuilding and recovery).
+A merge uploads the source graph's changes from this device's plaintext log, sealed with the target graph's key. The upload never reads the source graph's key or bucket. Only the look at the old bucket before a synced graph leaves it needs both (see Rebuilding and recovery: Moving a graph).
 
 **A new device.** iCloud Keychain brings the graph's key item, usually within minutes when both devices are online and unlocked. The device gets a bucket credential of its own and then joins.
 

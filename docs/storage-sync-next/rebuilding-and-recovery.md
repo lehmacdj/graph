@@ -79,7 +79,7 @@ The order doesn't matter for safety. A device that isn't paused goes on syncing 
 
 - marks every change that the database holds as not sent, since the new bucket may lack it;
 - deletes the rows of `segment`, `segment_change` and `device`. Of the row of the device's own id it keeps the retirement, if that id stays;
-- deletes `listed_ms`, `repair_unread` and the notices about the old bucket;
+- deletes `listed_ms`, `repair_unread`, `missing_changes`, `missing_dismissed` and the notices about the old bucket;
 - records the new bucket in `remote`, and sets `repair = 1`.
 
 The names of the other devices come back as each of them syncs with the new bucket. Until then their short ids are shown.
@@ -101,7 +101,7 @@ Version 1 has no log exports. The [implementation plan](implementation-plan.md#l
 A rebuild computes the tables again from the device's own log, after a bug has damaged them. It needs no network and no key, and works on local graphs too. The user starts it with `ge sync rebuild <dir>` or from the Recovery section of the app.
 
 1. **Check before anything is emptied.** Read every change that was applied or is to be applied. Refuse with `upgrade-needed` if this program can't read one, for example after a newer program applied it and the user went back to an older one. Its facts would vanish from the graph. Refuse with `damaged-change` if the bytes of one don't give its id, and with `not-enough-space` if the disk has too little space for the largest one. The graph then stays usable as it is. Changes that wait for an update anyway don't count.
-2. In one transaction, check in the same way what was written since, set `maintenance = 'rebuilding'`, empty `edge`, `node`, `node_time`, `tombstone` and `data`, and set the state of every change that was applied to 1.
+2. In one transaction, check in the same way what was written since, set `maintenance = 'rebuilding'`, empty `edge`, `node`, `node_time`, `tombstone` and `data`, and set the state of every change in state 3 to 1. Invalid changes keep state 4, and those that wait for an update keep state 2.
 3. Apply the changes in state 1 by the ordinary rules, in the order of their local numbers. A large change gets a transaction of its own. Others share transactions of about a second. After an interruption, this goes on where it stopped.
 4. Clear `maintenance` when no change is left that can apply now.
 

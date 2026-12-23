@@ -56,7 +56,7 @@ Format version 1 **(permanent)**:
 **In every format version,** a change is a map in which key 0 is the format version, a uint below 2^63, key 5 is the array of actions, of any types, and key 7 holds exactly 8 random bytes **(permanent)**. The id depends on them.
 
 - **Device** says who wrote the change, for display. It orders nothing and names nothing, and two databases may write under one device id.
-- **Previous** only serves to notice losses (see Discovery and upload: What the bucket lacks). It never orders or blocks anything.
+- **Previous** only serves to notice losses (see Discovery and upload: What the bucket lacks). It never orders or blocks anything. The chain belongs to the database, not to the device id. So it goes on when the database takes a new device id, and a copy goes on from the same change as the original. A malformed one makes the change invalid.
 - **The random bytes** keep two edits apart whose other bytes are equal. That can happen without a copy: a device whose clock state is ahead of the time restores its disk and makes the same edit again. With equal ids, a removal of the first edit would hide the second.
 - The import flag is `true` on a change of an import and absent otherwise. Any other value, `false` included, makes the change invalid, since it would be a second encoding of a change that isn't an import.
 - A change with no actions is valid. Writers don't write one.
@@ -103,7 +103,7 @@ NIDs are text strings.
 
 ### Tags and lists of tags
 
-A **tag** names what one action created: the id of its change, and the action's index in it, counted from 0. In a list of tags it is encoded as `[change id (bytes(16)), index (uint)]` **(permanent)**. A tag of the same change is encoded as the index alone, a uint, since a change can't contain its own id **(permanent)**.
+A **tag** names what one action created: the id of its change, and the action's index in it, counted from 0. In a list of tags it is encoded as `[change id (bytes(16)), index (uint)]` **(permanent)**. A tag of the same change is encoded as the index alone, a uint, since a change can't contain its own id **(permanent)**. That index must be below the index of the action whose list it is in, or the change is invalid **(permanent)**. [AGENT CHOICE: validity-details] So no action lists its own tag or that of a later action. Whether the named action creates anything isn't checked.
 
 A list of tags is in ascending bytewise order of the encoded tags, with no duplicates **(permanent)**. So the tags of the same change come first, by index, and then the others, by id and index. The list may be empty. A list that is not sorted, or has a duplicate, makes its change invalid.
 

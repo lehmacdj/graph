@@ -84,7 +84,7 @@ A **segment** holds changes, whoever wrote them. Its plaintext is a deterministi
 
 - **Elements 2 to 4** are those of its name: the device id whose log it is in, and its first and last position. An uploaded segment takes as many positions as it holds changes. A reader doesn't rely on that, since a merged segment can hold more or fewer.
 - **Element 5 lists the segments of the same log that this one holds,** by the parts of their names, in ascending bytewise order of their encodings and without duplicates **(permanent)**. A segment that lists others holds every change that they hold. Version 1 always writes an empty list. It is there so that a later program can merge segments, and every version-1 reader counts the listed ones as read once it has read this one (see Compaction and snapshots).
-- **Element 6 holds each change as a CBOR byte string** of its original encoding, so that a reader can skip one alone. Their order has no meaning for a reader.
+- **Element 6 holds each change as a CBOR byte string** of its original encoding, so that a reader can skip one alone. Their order has no meaning for a reader. An empty list is valid and holds nothing [AGENT CHOICE: validity-details], but no writer writes one.
 
 **Size.** A segment's plaintext is at most 4 GiB (4,294,967,296 bytes), and a larger segment is invalid **(permanent)**. The limit holds whatever the format versions of the changes inside. Raising it, or the item cap (see Operations: Limits), needs a new object format (`ops/v2/`).
 
@@ -96,13 +96,14 @@ Writers keep the whole plaintext of every segment with more than one change with
 
 ### How readers check a segment
 
-A name whose first position is 0, or greater than its last, is not a segment. The engine skips it, never fetches it, and reports it once with an `invalid segment` notice.
+A name whose first position is 0 or greater than its last, or whose last is 2^63 or more, is not a segment. The engine skips it, never fetches it, and reports it once with an `invalid segment` notice.
 
 Before taking anything from a segment, a reader opens the envelope (see Encryption: Opening an envelope), which includes checking the name's tag prefix. It then checks the frame:
 
 - its graph id is the bucket's, and its device and positions match the name;
 - it has exactly seven elements of the types above. A segment that needs more takes a new format version, so an older program reports that it needs an upgrade instead of skipping something;
-- every integer of its framing is below 2^63, the list in element 5 is sorted and without duplicates, and the plaintext is within the size limit above.
+- every integer of its framing is below 2^63, the list in element 5 is sorted and without duplicates, and each of its entries has a first position that is above 0 and not above its last, and a range that lies within the segment's own; [AGENT CHOICE: validity-details]
+- the plaintext is within the size limit above.
 
 The outcomes are:
 

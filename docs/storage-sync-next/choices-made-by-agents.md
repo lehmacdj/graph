@@ -636,11 +636,21 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the number after measuring.
 - **Details:** [New devices](rebuilding-and-recovery.md#new-devices), [the requests](../storage-sync-verification.md#changes-named-by-their-hashes)
 
+## validity-details
+
+- **Chosen:** Three details of what is valid. A tag of the same change must name an earlier action than the one that lists it. A segment without changes is valid. An entry of a segment's list of other segments must have a sound range that lies within the segment's own.
+- **Instead of:** Accepting any index, with which a change could kill a fact that it adds later, or name one that never exists. Refusing empty segments, or not checking the ranges, which leaves programs to differ.
+- **Why:** Both programs must agree on what is valid. No writer needs what these rules forbid.
+- **Checked:** Two agents, by reading: one found the gaps from the code, another settled them.
+- **To change it later:** Until the format is frozen, change the text and the vectors. Afterwards it needs a new format version. The owner can still decide otherwise before that.
+- **Details:** [Tags and lists of tags](operations.md#tags-and-lists-of-tags), [How readers check a segment](object-storage.md#how-readers-check-a-segment)
+
 ## held-back-changes
 
 - **Chosen:** A change that its device holds back alone, because its file can't be read or it fails validation, doesn't hold back the others. Other devices then report it as "missing or not sent yet". The device that holds it shows why.
 - **Instead of:** (a) Listing such changes in the status, so that other devices can tell them from a loss. That is a permanent field for a rare case. (b) Holding back every later change too, which stops the device's syncing because of one file.
 - **Why:** The words are true in both cases, and the user finds the reason on the device that has the change. The cost is a notice on every other device that no repair ends until the change is sent.
+- **Limit:** A device knows its own malformed change by its current device id. One written before `ge sync add`, a merge or a rejoin carries the earlier id, so it is sent, and every reader applies it as nothing. Writers check each change before they commit it, so this needs a bug in that check.
 - **Checked:** Two agents found the false notice, one of them in runs of a model. The wording wasn't tried on anyone.
 - **To change it later:** Add the ids to a status as a trailing element. Version-1 readers ignore elements that they don't know.
 - **Details:** [What the bucket lacks](discovery-and-upload.md#what-the-bucket-lacks), [The status object](devices-and-the-directory.md#the-status-object)
