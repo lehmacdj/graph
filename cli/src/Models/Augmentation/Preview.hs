@@ -1,6 +1,7 @@
 module Models.Augmentation.Preview where
 
 import Models.Augmentation.Bundled
+import Models.Augmentation.Standing
 import Models.Augmentation.Tags
 import Models.Augmentation.Timestamps
 import Models.NID
@@ -10,7 +11,7 @@ import Models.Path.Parse (renderTypedLabel)
 import MyPrelude hiding (group)
 import Utils.Prettyprinter
 
-type PreviewAugmentation = Bundled [Tags, Timestamps] -- , FileType]
+type PreviewAugmentation = Bundled [Tags, Timestamps, Standing] -- , FileType]
 
 renderNodeListing :: Int -> Doc Style -> Text
 renderNodeListing w =
@@ -68,9 +69,11 @@ docNodeListing ::
 docNodeListing timeZone currentTime transitions node =
   group $
     sepNonEmpty
-      [ transitionsToNid,
-        sepNonEmpty [tags, timestamp]
-      ]
+      ( [ transitionsToNid,
+          sepNonEmpty [tags, timestamp]
+        ]
+          <> map pretty (standingMarkers (lookupA @Standing node.augmentation))
+      )
   where
     transitionsToNid = docTransitionsToNid transitions node.nid
     timestamp = docTimestamp timeZone currentTime (lookupA @Timestamps node.augmentation)

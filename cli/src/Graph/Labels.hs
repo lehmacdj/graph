@@ -9,6 +9,8 @@ module Graph.Labels where
 
 import Graph.GraphMetadataEditing
 import Models.Augmentation.Fetcher
+import Models.Augmentation.Standing
+import Models.Edge
 import Models.Label
 import Models.NID
 import Models.Node
@@ -35,9 +37,47 @@ data Labels :: Effect where
   GetNodeTimes :: NID -> Labels m NodeTimes
   -- | The nodes that have the data with this SHA-256 hash
   NodesWithContent :: ByteString -> Labels m (Set NID)
+  -- | The edges that the node labels
+  GetLabelUses :: NID -> Labels m (Set (Edge LabelRef))
+  -- | The nodes that this one was merged into ("Graph.Stubs"): none unless it
+  -- is a stub
+  GetRedirects :: NID -> Labels m [NID]
+  -- | What a listing says of the node. Nothing of one of another graph.
+  GetStanding :: NID -> Labels m Standing
+  -- | What merging nodes would do, or why they can't be merged. Only of a graph
+  -- whose labels are nodes, as is 'MergeAsPlanned'.
+  PlanMerge :: Merging -> Labels m MergePlan
+  MergeAsPlanned :: MergePlan -> Labels m ()
 
 -- | When a node was created and last changed, as far as that is known
 data NodeTimes = NodeTimes {created :: Maybe UTCTime, modified :: Maybe UTCTime}
+  deriving stock (Eq, Show, Generic)
+
+-- | Nodes to merge: at least two
+data Merging = Merging
+  { nodes :: Set NID,
+    -- | the node whose data the survivor gets, if the user named one
+    kept :: Maybe NID,
+    -- | how messages name a node
+    describe :: NID -> Text,
+    -- | the command that keeps the data of the node
+    keeping :: NID -> Text
+  }
+
+data MergePlan = MergePlan
+  { survivor :: NID,
+    -- | the nodes that become stubs
+    merged :: Set NID,
+    -- | whose data the survivor gets, if it is not to stay as it is
+    dataFrom :: Maybe NID,
+    -- | the nodes whose data is lost
+    discarded :: [NID],
+    -- | the redirects to nodes that aren't part of the merge, which are given
+    -- up, by the nodes that have them
+    dropped :: [(NID, NID)],
+    -- | how many edges move to the survivor
+    copies :: Int
+  }
   deriving stock (Eq, Show, Generic)
 
 makeEffect ''Labels

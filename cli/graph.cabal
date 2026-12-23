@@ -46,6 +46,8 @@ library
       DAL.Log.Items
       DAL.Log.Labels
       DAL.Log.LabelsSpec
+      DAL.Log.Merge
+      DAL.Log.MergeSpec
       DAL.Log.Operation
       DAL.Log.Segment
       DAL.Log.Store
@@ -100,6 +102,7 @@ library
       Graph.PathPattern.ExecutionSpec
       Graph.PathPattern.Resolve
       Graph.Paths
+      Graph.Stubs
       Graph.SystemNodes
       Graph.SystemNodes.Init
       Graph.SystemNodes.InitSpec
@@ -114,6 +117,7 @@ library
       Models.Augmentation.IsThin
       Models.Augmentation.NodeEdits
       Models.Augmentation.Preview
+      Models.Augmentation.Standing
       Models.Augmentation.Tags
       Models.Augmentation.Timestamps
       Models.Command

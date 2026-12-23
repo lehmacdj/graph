@@ -27,9 +27,10 @@ data Command
     Dualize
   | -- | mk [--max-repairs N]
     Make MaxRepairs ParsedPath
-  | -- | mg [--keep] p1 [--keep] p2 …: merge every node the arguments reach
-    -- into one; at most one argument is marked @--keep@ (see 'MergeArgument')
-    Merge (NonEmpty MergeArgument)
+  | -- | mg [--yes] [--keep] p1 [--keep] p2 …: merge every node the arguments
+    -- reach into one; at most one argument is marked @--keep@ (see
+    -- 'MergeArgument')
+    Merge LargeMerge (NonEmpty MergeArgument)
   | -- | t, tag [--max-repairs N]
     Tag MaxRepairs ParsedPath ParsedPath
   | Text TypedLabel Text
@@ -99,9 +100,15 @@ data DataSource
     NoData
   deriving (Eq, Show, Ord, Generic)
 
+-- | Whether @mg@ asks before it merges nodes with very many edges, or was told
+-- not to (@--yes@). Only a SQLite graph asks.
+data LargeMerge = AskIfLarge | DontAsk
+  deriving (Eq, Show, Ord, Generic)
+
 -- | An argument of @mg@: a path that must reach at least one node; every
--- node it reaches is merged. A 'Kept' path must reach a single node, which
--- survives the merge, keeping its NID and data.
+-- node it reaches is merged. A 'Kept' path must reach a single node, whose
+-- data the merged node has. In a graph of node files, that node also keeps its
+-- id.
 data MergeArgument
   = Merged ParsedPath
   | Kept ParsedPath

@@ -68,7 +68,7 @@ not undone (section 6).
 | `rn [--all-parents] p q`, `cl`/`clone`/`alias [--all-parents] p q` | `p` an edge path, `q` a destination | `\|` | renames or clones the selected edge (3) |
 | `tag [--max-repairs N] p q`, `t …` | `p` constructed, `q` one node | `++` in `p`, `\|` in `q` | `mk p/./@T` for `q`'s target `T` (4.6) |
 | `at p cmd` | `p`; `cmd` has paths of its own | `\|` | runs `cmd` at each target (2.4) |
-| `mg [--keep] p1 [--keep] p2 …` | each at least one node; a `--keep` one exactly one | `\|` | merges every node they reach (2.5) |
+| `mg [--yes] [--keep] p1 [--keep] p2 …` | each at least one node; a `--keep` one exactly one | `\|` | merges every node they reach (2.5) |
 | `%targets(p)` in any path | `p`, a query of its own | `\|`, whatever surrounds it, unless an `%override({plus = …}, …)` is written inside `p` | the nodes `p` reaches, as a union (2.6) |
 
 `sd p` (`set-data`) and `swd p` (`swap-data`) take a path that must reach one node, and `sd ^deleted` takes none. `dd l` (`dedup`) and `text l …` (`mkt`) take a label, not a path, and `desc …` (`describe`) takes free text. The other commands (`nid`, `d`, `back n`, `vi`, `si` (`show-image`), `fsck`, `fix [--dry-run] [@id …]` (whole node ids, not paths), `:i dir` (`:import`), `:d` (`:debug`)) take no path.
@@ -392,7 +392,7 @@ $ at a {cd b}; nid
 
 ### 2.5 `mg`
 
-`mg p1 p2 …` merges every node its arguments reach into one; it takes one argument or more, each of which must reach at least one node, and the nodes must be two or more once a node reached more than once is counted once. One argument can reach them all: `mg foo` merges the nodes that the `foo` edges of the current node lead to, which leaves one `foo` edge. The nodes' edges are moved onto the one that survives (edges between merged nodes become loops), and the location is then the survivor. Only the edges that the survivor lacks are added to it, and the survivor's own edges and data are left as they are, so that on a synced graph `mg` undoes no concurrent change of them elsewhere. Which node survives:
+`mg p1 p2 …` merges every node its arguments reach into one; it takes one argument or more, each of which must reach at least one node, and the nodes must be two or more once a node reached more than once is counted once. One argument can reach them all: `mg foo` merges the nodes that the `foo` edges of the current node lead to, which leaves one `foo` edge. The nodes' edges are moved onto the one that survives (edges between merged nodes become loops), and the location is then the survivor. Only the edges that the survivor lacks are added to it, and the survivor's own edges and data are left as they are, so that on a synced graph `mg` undoes no concurrent change of them elsewhere. `--yes` only matters on [SQLite graphs](sqlite-graphs.md#merged-nodes), where `mg` follows other rules: which node survives doesn't depend on the arguments, and the others redirect to it. In a graph of node files, this node survives:
 
 - A system node (the origin, `tags`, …) is never merged away: if one
   of the nodes is one, it survives whatever the order of the arguments;

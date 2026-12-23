@@ -23,6 +23,7 @@ module DAL.Log.Store
     dataVersions,
     nodeData,
     nodeContent,
+    contentsInConflict,
     nodeTimes,
     contentBytes,
     nodeBytes,
@@ -38,7 +39,9 @@ module DAL.Log.Store
     addNode,
     ensureNode,
     deleteNode,
+    removeNodeTags,
     setData,
+    restateData,
     setDataReplacing,
     setBytes,
     setHashedBytes,
@@ -321,6 +324,15 @@ nodeContent conn n =
           <> " versions that were written at the same time; choose one of them"
           <> " (data-conflict)"
 
+-- | How many different contents the node's data is in conflict between, 0 if it
+-- is not in conflict
+contentsInConflict :: Connection -> NID -> IO Int
+contentsInConflict conn n =
+  nodeData conn n <&> \case
+    Conflict versions ->
+      length . asSet . setFromList $ map (contentDigest . (.content)) versions
+    _ -> 0
+
 -- * Changing
 
 -- | Add an action to the change and apply it to the tables, as every device
@@ -439,15 +451,21 @@ deleteNode :: Transaction -> NID -> IO ()
 deleteNode tx n = whenM (nodeExists conn n) do
   for_ [minBound .. maxBound] \place ->
     edgesOf conn place n >>= traverse_ (removeEdge tx)
-  tags <-
-    query conn "SELECT device, seq, idx FROM node WHERE n = ?" [nidValue n]
-      >>= traverse tagFromValues
-  unless (null tags) $ act tx (RemoveNode n tags)
+  removeNodeTags tx n
   versions <- dataVersions conn n
   when (any ((/= Deleted) . (.content)) versions) $
     act tx (SetData n Deleted (map (.tag) versions))
   where
     conn = connection tx
+
+-- | Remove what says that the node is there by itself. It stays as long as it
+-- has an edge or data.
+removeNodeTags :: Transaction -> NID -> IO ()
+removeNodeTags tx n = do
+  tags <-
+    query (connection tx) "SELECT device, seq, idx FROM node WHERE n = ?" [nidValue n]
+      >>= traverse tagFromValues
+  unless (null tags) $ act tx (RemoveNode n tags)
 
 -- | Set or delete the node's data, replacing every current version. A blob
 -- must be stored already. Writes nothing if the node has this content and
@@ -470,6 +488,13 @@ setDataReplacing tx n seen content = do
   unless isSame do
     when (content /= Deleted) $ ensureNode tx n
     act tx (SetData n content seen)
+
+-- | 'setData', but written also if the node has this content, so that it is in
+-- conflict with what another device sets at the same time
+restateData :: Transaction -> NID -> Content -> IO ()
+restateData tx n content = do
+  versions <- dataVersions (connection tx) n
+  act tx (SetData n content (map (.tag) versions))
 
 -- | 'setData' to these bytes. More than 1 KiB are a blob: if it isn't stored,
 -- the transaction fails with 'BlobsNotStored' at its end, to run again once

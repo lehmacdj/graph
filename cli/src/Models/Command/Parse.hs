@@ -53,7 +53,7 @@ commandPaths :: Command -> [ParsedPath]
 commandPaths = \case
   ChangeNode p -> [p]
   Make _ p -> [p]
-  Merge args -> map mergeArgumentPath (toList args)
+  Merge _ args -> map mergeArgumentPath (toList args)
   Tag _ p q -> [p, q]
   Remove _ p -> [p]
   RemoveNode _ p -> [p]
@@ -137,13 +137,14 @@ pMaxRepairs name = do
             <> " for --max-repairs; it accepts a positive number or unlimited"
 
 -- | @mg p1 p2 …@: at least one path; @--keep@ before at most one of them
--- marks the node that survives.
+-- marks the node whose data is kept, and @--yes@ before them all asks nothing.
 pMerge :: Parser Command
 pMerge = do
+  large <- try (command "--yes" $> DontAsk) <|> pure AskIfLarge
   args <- (:|) <$> pMergeArgument <*> MyPrelude.many pMergeArgument
   when (length (filter isKept (toList args)) > 1) $
     fail "mg takes --keep before at most one of its arguments"
-  pure (Merge args)
+  pure (Merge large args)
   where
     pMergeArgument =
       (try (command "--keep" $> Kept) <*> path) <|> (Merged <$> path)
@@ -608,30 +609,37 @@ test_parseCommand =
       "t #t %{foo}" `failsWith` "SpliceInCommand",
       "mg %targets(a) %last"
         `parsesTo` Merge
+          AskIfLarge
           ( Merged (directive (Targets (Literal "a")))
               :| [Merged (directive (LocationFromHistory 1))]
           ),
       "mg a b c"
         `parsesTo` Merge
+          AskIfLarge
           (Merged (Literal "a") :| [Merged (Literal "b"), Merged (Literal "c")]),
+      "mg --yes a b"
+        `parsesTo` Merge DontAsk (Merged (Literal "a") :| [Merged (Literal "b")]),
       "mg --keep a b"
-        `parsesTo` Merge (Kept (Literal "a") :| [Merged (Literal "b")]),
+        `parsesTo` Merge AskIfLarge (Kept (Literal "a") :| [Merged (Literal "b")]),
       "mg a --keep b c"
         `parsesTo` Merge
+          AskIfLarge
           (Merged (Literal "a") :| [Kept (Literal "b"), Merged (Literal "c")]),
       "mg a b --keep c/d"
         `parsesTo` Merge
+          AskIfLarge
           ( Merged (Literal "a")
               :| [Merged (Literal "b"), Kept (Literal "c" :/ Literal "d")]
           ),
       "mg --keep %last a"
         `parsesTo` Merge
+          AskIfLarge
           ( Kept (directive (LocationFromHistory 1))
               :| [Merged (Literal "a")]
           ),
       -- one path may reach every node to merge
-      "mg a" `parsesTo` Merge (Merged (Literal "a") :| []),
-      "mg --keep a" `parsesTo` Merge (Kept (Literal "a") :| []),
+      "mg a" `parsesTo` Merge AskIfLarge (Merged (Literal "a") :| []),
+      "mg --keep a" `parsesTo` Merge AskIfLarge (Kept (Literal "a") :| []),
       parseFails "mg",
       parseFails "mg a --keep",
       "mg --keep a --keep b" `failsWith` "at most one",

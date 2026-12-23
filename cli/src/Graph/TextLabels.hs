@@ -19,6 +19,7 @@ import Error.UserError
 import Graph.GraphMetadataEditing
 import Graph.Labels
 import Graph.SystemNodes.Shared (descriptionLabelNID)
+import Models.Augmentation.Standing
 import Models.Edge
 import Models.Graph (Graph, emptyGraph)
 import Models.Label
@@ -48,6 +49,12 @@ textLabels = labels . metadata
       LabelsAreNodes -> pure False
       GetNodeTimes _ -> pure (NodeTimes Nothing Nothing)
       NodesWithContent _ -> pure mempty
+      GetLabelUses _ -> pure mempty
+      GetRedirects _ -> pure []
+      GetStanding _ -> pure (Standing 0 False)
+      PlanMerge _ -> noStubs
+      MergeAsPlanned _ -> noStubs
+    noStubs = error "only nodes of a graph whose labels are nodes become stubs"
     info t = (textLabel t).augmentation
     metadata :: Eff (GraphMetadataEditing : Labels : r) a -> Eff (Labels : r) a
     metadata = interpret \_ -> \case

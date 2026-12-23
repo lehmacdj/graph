@@ -924,8 +924,9 @@ relabelPath ::
 relabelPath removeOriginal parents cur source destination = do
   rs <- resolveCommandQuery cur source
   let command = if removeOriginal then "rn" else "cl"
-  selected <- case selectedConcreteRoutes rs of
-    [single] -> pure single
+  -- routes that differ only in which twins label their edges are one
+  (selected, twins) <- case NE.groupAllWith readsAs (selectedConcreteRoutes rs) of
+    [single :| same] -> pure (single, same)
     [] ->
       throwError . OtherError $
         command
@@ -956,15 +957,24 @@ relabelPath removeOriginal parents cur source destination = do
   when (parents == OneParent && length edges > 1) $
     throwError . OtherError $
       renderSeveralParents command (keys edges)
-  if removeOriginal
-    then do
-      -- a rename changes only what changes (docs/storage-sync-next/merge-semantics.md): an
-      -- edge that it would remove and add again stays, and one that is
-      -- there already is not added
-      unless ((OfGraph <$> original) `elem` edges) $
-        deleteEdge (withoutInfo <$> original)
-      for_ edges $ traverse labelToWrite >=> \e -> unlessM (edgeExists e) (insertEdge e)
-    else for_ edges $ traverse labelToWrite >=> insertEdge
+  -- a destination that is the original stays as it is: adding it again would
+  -- undo a concurrent removal. The others are added also when they are there
+  -- already, so that a concurrent removal of them can't lose the connection
+  -- (docs/storage-sync-next/commands-that-rearrange-facts.md).
+  let originals = ordNub (original : mapMaybe (fmap fst . lastEdgeOf) twins)
+      isOriginal d o = case d.edge.transition of
+        OfGraph l
+          | d.isText -> on (==) (fmap twinKey) o (l <$ d.edge)
+          | otherwise -> o == (l <$ d.edge)
+        NewPlain _ -> False
+      new = [d.edge | d <- toList edges, not (any (isOriginal d) originals)]
+  when removeOriginal $
+    for_ (filter (\o -> not (any (`isOriginal` o) edges)) originals) $
+      deleteEdge . fmap withoutInfo
+  for_ new $ traverse labelToWrite >=> insertEdge
+  where
+    readsAs route =
+      (route.root, [(h.direction, twinKey h.label, h.target) | h <- route.hops])
 
 -- | The error of a command that edits the edge which the first walk of its
 -- path ends in, when that walk has no step: the command's name and what it
@@ -991,6 +1001,11 @@ renderSeveralParents command ps =
     <> command
     <> " --all-parents to create the edge under each. (SeveralParents)"
 
+-- | An edge for a rename to make, and whether its label was typed as a text,
+-- which means any of its twins
+data Destination = Destination {edge :: Edge EdgeLabel, isText :: Bool}
+  deriving stock (Eq, Ord, Generic)
+
 -- | Resolve @destination/\@endpoint@ where the last hop of route 0 need not
 -- exist yet: drop that pattern edge and connect the node before it. Returns
 -- the edge to create keyed by that parent node.
@@ -1001,7 +1016,7 @@ prospectiveEdges ::
   NID ->
   P.Path ->
   NID ->
-  Eff r (Map NID (Edge EdgeLabel))
+  Eff r (Map NID Destination)
 prospectiveEdges command cur destination endpoint = do
   let q = compilePath (destination P.:/ P.Absolute endpoint)
   perAlternative <- for (toList q.alternatives) $ \p -> do
@@ -1016,8 +1031,9 @@ prospectiveEdges command cur destination endpoint = do
                 <> "no step; nothing was changed. Write the new label last. "
                 <> "(NoDestinationLabel)"
           )
-    label <- case lastHop.matcher of
-      MLiteral t -> labelOfTyped t
+    (isText, label) <- case lastHop.matcher of
+      MLiteral t@(P.ByText _) -> (True,) <$> labelOfTyped t
+      MLiteral t -> (False,) <$> labelOfTyped t
       _ ->
         throwError . OtherError $
           "The destination of "
@@ -1033,9 +1049,12 @@ prospectiveEdges command cur destination endpoint = do
     pure $
       mapFromList
         [ ( parent,
-            case lastHop.direction of
-              Out -> Edge parent label endpoint
-              In -> Edge endpoint label parent
+            Destination
+              { edge = case lastHop.direction of
+                  Out -> Edge parent label endpoint
+                  In -> Edge endpoint label parent,
+                isText
+              }
           )
         | rt <- selectedConcreteRoutes rs,
           let parent = endOf rt
@@ -1078,20 +1097,14 @@ relocateSelectedEdges removeOriginal cur destination source = do
             Out -> Edge destination original.transition original.sink
             In -> Edge original.source original.transition destination
         )
-  if removeOriginal
-    then do
-      -- a move changes only what changes (docs/storage-sync-next/merge-semantics.md): an edge
-      -- that it would remove and add again stays, and one that is there
-      -- already is not added
-      let originals = setFromList (map (written . fst) moves) :: Set (Edge LabelRef)
-          moved = setFromList (map (written . snd) moves)
-      traverse_ deleteEdge (originals `difference` moved)
-      for_ (moved `difference` originals) \e ->
-        unlessM (edgeExists e) (insertEdge e)
-    else traverse_ (insertEdge . written . snd) moves
+  -- as for a rename: an edge that ends where it was stays, and the others are
+  -- added also when they are there already
+  let written = setFromList . map (fmap withoutInfo) :: [Edge KnownLabel] -> Set (Edge LabelRef)
+      originals = written (map fst moves)
+      moved = written (map snd moves)
+  when removeOriginal $ traverse_ deleteEdge (originals `difference` moved)
+  traverse_ insertEdge (moved `difference` originals)
   pure (map fst moves)
-  where
-    written = fmap withoutInfo
 
 moveSelectedEdges ::
   (PathReading r, GraphMetadataEditing :> r, Error UserError :> r) =>

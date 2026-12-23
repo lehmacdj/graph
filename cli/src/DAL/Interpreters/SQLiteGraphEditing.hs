@@ -17,10 +17,12 @@ import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels hiding (plainLabelFor)
 import DAL.Log.Labels qualified as Labels
+import DAL.Log.Merge qualified as Merge
 import DAL.Log.Operation (Content (..))
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph
 import DAL.SQLite.Database (Hlc (..), catchingDatabaseErrors, databaseFailure)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text.Normalize qualified as Normalize
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Effect.IOWrapper.Echo
@@ -32,6 +34,7 @@ import Graph.GraphEditing (GraphEditing)
 import Graph.GraphMetadataEditing
 import Graph.Labels
 import Graph.SystemNodes.Shared (fixedNodes, labelsNID, plainLabelsNID)
+import Models.Augmentation.Standing (Standing (..))
 import Models.Edge
 import Models.Label
 import Models.NID
@@ -88,6 +91,13 @@ runGraphEditingSQLite g access action = do
               LabelsAreNodes -> pure True
               GetNodeTimes n -> db $ maybe (NodeTimes Nothing Nothing) toTimes <$> Store.nodeTimes conn n
               NodesWithContent digest -> db (Store.nodesWithContent conn digest)
+              GetLabelUses n ->
+                db $ setFromList . map (fmap labelRef) <$> Store.edgesOf conn Store.AsLabel n
+              GetRedirects n -> db (redirectsOf conn n)
+              GetStanding n ->
+                db $ Standing <$> Store.contentsInConflict conn n <*> Merge.isReappeared conn n
+              PlanMerge merging -> db (Merge.planMerge conn merging)
+              MergeAsPlanned plan -> db (Merge.mergeNodes tx plan)
           )
         & interpret
           ( \_ -> \case
@@ -156,6 +166,7 @@ labelsTyped tx = \case
 checkWritten :: Transaction -> Edge LabelRef -> IO ()
 checkWritten tx e = do
   checkNotMembership e
+  redirectsOf conn e.transition.nid >>= traverse_ (throwIO . mergedLabel) . NonEmpty.nonEmpty
   when (e.source == labelsNID) do
     unlessM (isPlainLabel conn e.transition.nid) . throwIO . OtherError $
       "an entry of the label index must have a plain label as its key, and "
@@ -167,6 +178,13 @@ checkWritten tx e = do
         <> " is for other labels (index-plain-sink)"
   where
     conn = connection tx
+    mergedLabel survivors =
+      OtherError $
+        "the label "
+          <> tshow e.transition.nid
+          <> " was merged into "
+          <> intercalate " and " (map tshow (toList survivors))
+          <> "; label the edge with that (label-is-merged)"
 
 checkNotMembership :: Edge LabelRef -> IO ()
 checkNotMembership e =

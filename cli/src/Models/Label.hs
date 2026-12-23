@@ -16,6 +16,7 @@ module Models.Label
     KnownLabel,
     isPlain,
     labelTexts,
+    twinKey,
     shownText,
     renderKnownLabel,
     labelAsTyped,
@@ -128,6 +129,14 @@ labelTexts l = case l.augmentation of
   PlainLabel texts -> known texts
   OtherLabel nameTexts keyTexts ->
     toList (systemName l) <> known (nameTexts <> keyTexts)
+
+-- | What two labels have in common that count as one label, "twins": plain
+-- labels with the same text. Any other label is only itself.
+twinKey :: Label LabelInfo -> Either NID (Set LabelText)
+twinKey l = case l.augmentation of
+  -- texts that aren't known differ, as far as anyone can tell
+  PlainLabel texts | not (null texts), NotText `notMember` texts -> Right texts
+  _ -> Left l.nid
 
 -- | The text that a label is shown by, if one is known: of a system label the
 -- one that this program has for it, of a plain label its text, and of any

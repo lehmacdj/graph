@@ -13,6 +13,7 @@ module Graph.SystemNodes.Shared
     plainLabelsNID,
     nameLabelNID,
     descriptionLabelNID,
+    mergedIntoNID,
     spec_sharedSystemNodes,
   )
 where
@@ -107,9 +108,12 @@ labelsNID = systemNodeNamed "labels"
 plainLabelsNID :: NID
 plainLabelsNID = systemNodeNamed "plain-labels"
 
-nameLabelNID, descriptionLabelNID :: NID
+nameLabelNID, descriptionLabelNID, mergedIntoNID :: NID
 nameLabelNID = systemNodeNamed "name"
 descriptionLabelNID = systemNodeNamed "description"
+
+-- | The label of the edge from a merged node to what it was merged into
+mergedIntoNID = systemNodeNamed "merged-into"
 
 spec_sharedSystemNodes :: Spec
 spec_sharedSystemNodes = do

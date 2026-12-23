@@ -48,12 +48,14 @@ import Graph.PathPattern.Resolve
     resolvePath,
     resolveQuery,
   )
+import Graph.Stubs
 import Graph.SystemNodes (systemNodeNIDs)
-import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes)
+import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes, labelsNID)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
 import Graph.Utils
 import Models.Augmentation.Fetcher
 import Models.Augmentation.Preview
+import Models.Augmentation.Standing
 import Models.Augmentation.Tags
 import Models.Augmentation.Timestamps
 import Models.Command
@@ -542,7 +544,7 @@ commandUrls =
   concatMap urlsIn . \case
     ChangeNode p -> [p]
     Make _ p -> [p]
-    Merge args -> map mergeArgumentPath (toList args)
+    Merge _ args -> map mergeArgumentPath (toList args)
     Tag _ p q -> [p, q]
     Remove _ p -> [p]
     RemoveNode _ p -> [p]
@@ -696,9 +698,30 @@ expandTyped use p0 = do
   -- what the path imports is fetched (and asked for) first, since the
   -- transaction that expands the path may wait for neither
   traverse_ importUrlOnce (urlsIn p0)
-  (typed, p) <- readingGraph (expandWith use p0)
+  (typed, p) <- readingGraph (resolvingStubs survivingId p0 >>= expandWith use)
   checkPath (plusWritten typed) p
   pure (typed, p)
+
+-- | The node that an id which was typed means: the survivor, if the node was
+-- merged into another, which is said
+survivingId ::
+  (Members [Labels, Error UserError, Warn UserError, State ShownWarnings] effs) =>
+  NID ->
+  Eff effs NID
+survivingId n =
+  survivorOf getRedirects n >>= \case
+    NotMerged -> pure n
+    MergedInto survivor -> do
+      warnOnce $ tshow n ++ " was merged into " ++ tshow survivor
+      pure survivor
+    NameOne candidates -> throwError (severalSurvivors n candidates)
+
+-- | The nodes that a path which is nothing but ids names, where a stub means
+-- itself, if it is such a path. (Those of them that are there.)
+nodesNamed :: (LabelledReading effs) => NID -> ParsedPath -> Eff effs (Maybe (Set NID))
+nodesNamed nid p =
+  for (bareIds p) $
+    fmap concat . traverse (Paths.queryTargets nid . Simple.Absolute) . toList
 
 -- | Edit the graph as one transaction: the edits are written to the graph
 -- when the action finishes, and not at all if it fails. On a SQLite graph
@@ -984,11 +1007,16 @@ checkPathWith saying known written p = case checkCopies p of
   Left refusal ->
     throwError . OtherError . saying $ renderCopiedMeetingPoint written p refusal
   Right idle ->
-    for_ (saying <$> renderIdleJoins (filter (known . (.conjunct)) idle)) \warning -> do
-      ShownWarnings shown <- get
-      unless (warning `member` shown) do
-        put (ShownWarnings (insertSet warning shown))
-        warnText warning
+    for_ (saying <$> renderIdleJoins (filter (known . (.conjunct)) idle)) warnOnce
+
+-- | Warn, unless the command line has shown this warning
+warnOnce ::
+  (Members [Warn UserError, State ShownWarnings] effs) => Text -> Eff effs ()
+warnOnce warning = do
+  ShownWarnings shown <- get
+  unless (warning `member` shown) do
+    put (ShownWarnings (insertSet warning shown))
+    warnText warning
 
 -- | A path as part of a sentence: as it would be typed, with parentheses
 -- around a conjunction or a union.
@@ -1353,6 +1381,28 @@ runCommand open c = evalStateLocal (EmptyTargets []) do
       Seq _ -> id
       _ -> asOneDecision
 
+-- | Merge the nodes of @mg@'s arguments in a graph of node files, and return the
+-- survivor
+mergeInNodeFiles ::
+  (CommandEffects effs, Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs) =>
+  NonEmpty MergeArgument ->
+  Eff effs NID
+mergeInNodeFiles args = do
+  nid <- currentLocation
+  targets <- forM (zip [1 :: Int ..] (toList args)) $ \(i, arg) -> do
+    let p0 = mergeArgumentPath arg
+        name = "argument " ++ tshow i ++ " of mg (" ++ tshow p0 ++ ")"
+    p <- expandDirectives p0
+    nids <- readingGraph (Paths.queryTargets nid p)
+    when (null nids) . throwError . OtherError $
+      name
+        ++ " needs a path that resolves to at least one node\n"
+        ++ "but it resolved to: []"
+    when (isKept arg) . void $
+      the' (singleErr (name ++ ", marked --keep,")) nids
+    pure (arg, nids)
+  editing (mergeTargets targets)
+
 -- | Merge the nodes of @mg@'s arguments (paired with the nodes each
 -- resolved to, at least one, and one for a @--keep@ argument) and return the
 -- survivor. A node reached more than once counts once; fewer than two
@@ -1458,6 +1508,110 @@ mergeTargets targets = do
       ++ intercalate ", " (map describeNode dropped)
   pure survivor
 
+-- | Merge the nodes of @mg@'s arguments in a graph whose labels are nodes, and
+-- return the survivor: a system node, or else the first by id. The others
+-- become stubs, and the location is then the survivor
+-- (docs/storage-sync-next/commands-that-rearrange-facts.md, "`mg`").
+mergeIntoStubs ::
+  (CommandEffects effs, Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs) =>
+  LargeMerge ->
+  NonEmpty MergeArgument ->
+  Eff effs NID
+mergeIntoStubs large args = do
+  nid <- currentLocation
+  -- asked before the transaction, which would hold up other programs while
+  -- it waits (but a command that imports a URL is one already)
+  dry <- onlyDescribesWrites
+  when (large == AskIfLarge && not dry) do
+    plan <- readingGraph (plannedAt nid)
+    when (plan.copies > 10000) $ confirmOrCancel [unpack (sizeOf plan)]
+  editing do
+    plan <- plannedAt nid
+    mergeAsPlanned plan
+    for_ plan.dropped \(stub, other) ->
+      echo . unpack $ tshow stub ++ " no longer leads to " ++ tshow other
+    unless (null plan.discarded) . warnText $
+      "mg --keep discarded the data of "
+        ++ intercalate ", " (map tshow plan.discarded)
+    pure plan.survivor
+  where
+    sizeOf plan =
+      "merging "
+        ++ intercalate ", " (map tshow (toList plan.merged))
+        ++ " into "
+        ++ tshow plan.survivor
+        ++ " copies "
+        ++ withCommas plan.copies
+        ++ " edges (about "
+        -- an edge takes about 120 bytes
+        ++ tshow (max 1 (round (fromIntegral plan.copies * 120 / 1000000 :: Double) :: Int))
+        ++ " MB to sync)"
+    withCommas = pack . reverse . intercalate "," . chunksOf 3 . reverse . show :: Int -> Text
+    plannedAt nid = do
+      targets <- mergeArguments nid (toList args)
+      let nodes = foldMap snd targets
+          reaching n =
+            intercalate ", " [tshow (mergeArgumentPath a) | (a, ns) <- targets, n `member` ns]
+      when (length nodes < 2) . throwError . OtherError $
+        "mg needs at least two distinct nodes to merge\n"
+          ++ "but its arguments all resolved to "
+          ++ intercalate ", " (map tshow (toList nodes))
+      planMerge
+        Merging
+          { nodes,
+            kept = listToMaybe [n | (Kept _, ns) <- targets, n <- toList ns],
+            describe = \n ->
+              if reaching n == tshow n then tshow n else tshow n ++ " (" ++ reaching n ++ ")",
+            -- --keep goes before the argument if that reaches only the node
+            keeping = \n ->
+              let isOnly ns = ns == singletonSet n
+                  marked = [isOnly ns | (_, ns) <- targets]
+                  one = length (filter id marked) == 1
+               in unwords $
+                    "mg"
+                      : ["--keep " ++ tshow n | not one]
+                      ++ [ (if one && isOnly ns then "--keep " else "") ++ tshow (mergeArgumentPath a)
+                         | (a, ns) <- targets
+                         ]
+          }
+
+-- | The nodes that each argument of @mg@ reaches. The id of a stub names the
+-- stub itself where something that it leads to is merged too, which finishes
+-- its merge, and otherwise the survivor.
+mergeArguments ::
+  ( Members [ProviderList_ GraphEditing Access, RawGraph, Echo, IOE] effs,
+    Members [State History, State ImportedUrls, State EmptyTargets, State ShownWarnings] effs,
+    Members [Warn UserError, GetLocation, Error UserError, GetTime, Web, FreshNID, Dualizeable, Readline] effs,
+    LabelledReading effs
+  ) =>
+  NID ->
+  [MergeArgument] ->
+  Eff effs [(MergeArgument, Set NID)]
+mergeArguments nid args = do
+  -- with whether an argument is nothing but ids
+  reached <- for args \arg -> do
+    let p0 = mergeArgumentPath arg
+    named <- nodesNamed nid p0
+    (arg,isJust named,) <$> case named of
+      Just ns -> pure ns
+      Nothing -> expandDirectives p0 >>= Paths.queryTargets nid
+  let everything = foldMap (\(_, _, ns) -> ns) reached
+      meant n = do
+        leads <- everySurvivor getRedirects n
+        if any (/= n) (toList (leads `intersect` everything))
+          then pure n
+          else survivingId n
+  for (zip [1 :: Int ..] reached) \(i, (arg, areIds, ns)) -> do
+    targets <- if areIds then traverseSetInOrder meant ns else pure ns
+    let name = "argument " ++ tshow i ++ " of mg (" ++ tshow (mergeArgumentPath arg) ++ ")"
+    when (null targets) . throwError . OtherError $
+      name
+        ++ " needs a path that resolves to at least one node\n"
+        ++ "but it resolved to: []"
+    when (isKept arg) . void $
+      the' (singleErr (name ++ ", marked --keep,")) targets
+    pure (arg, targets)
+
 -- | The system nodes among some nodes ('systemNodeNIDs': the origin and the
 -- special nodes such as tags). @ge@ needs them to open the graph, so no
 -- command takes one out of it: @mg@ never merges one away and @rmnf@ doesn't
@@ -1513,6 +1667,26 @@ noticeNoMatch what p cur = do
       ++ ") matched nothing"
       ++ (if cur == prompt then "" else " at " ++ tshow cur)
       ++ "; nothing was changed."
+
+-- | What @rmnf@ says when it deletes the node, among these: that it was a stub,
+-- or which entries of the label index went with it
+notesOfDeletion :: (LabelledReading effs) => Set NID -> NID -> Eff effs [Text]
+notesOfDeletion deleted n = do
+  survivors <- getRedirects n
+  entries <- filter ((== labelsNID) . (.source)) . toList <$> getLabelUses n
+  key <- maybe (tshow n) (labelAsTyped . Label n) . lookup n <$> getLabelInfos (singletonSet n)
+  let kept = filter (`notMember` deleted) survivors
+      names = intercalate " and " . map tshow
+  pure $
+    [ "removed stub "
+        ++ tshow n
+        ++ " (merged into "
+        ++ names survivors
+        ++ ")"
+        ++ (if null kept then "" else "; " ++ names kept ++ (if length kept == 1 then " is" else " are") ++ " unchanged")
+    | not (null survivors)
+    ]
+      ++ ["un-indexed " ++ tshow e.sink ++ " from " ++ key | e <- entries]
 
 -- | The line that @rm --dry-run@ and @rmnf --dry-run@ print for an edge
 wouldDeleteEdge :: Edge KnownLabel -> String
@@ -1657,7 +1831,7 @@ listingOf nid p = do
     for (ordNub (map listed routes)) \(root, hops) -> do
       let listedNid = maybe root snd (lastMay hops)
           transitions = map fst hops
-      node <- getNodeWith (perNode fetchTags #| perNode fetchTimestamps) listedNid
+      node <- getNodeWith (perNode fetchTags ## perNode fetchTimestamps #| perNode getStanding) listedNid
       pure (transitions, listedNid, node)
   pure (mp.nonexistentNodes, targets)
   where
@@ -1785,6 +1959,24 @@ runCommand' open = \case
       -- every later command would start from a node that isn't there; an
       -- edge can only lead to one in a damaged graph
       _ <- subsumeUserError @Missing (getNodeSem @LabelRef target)
+      standing <- getStanding target
+      when (standing.contents > 0) . warnText $
+        "the data of "
+          ++ tshow target
+          ++ " is in conflict between "
+          ++ tshow standing.contents
+          ++ " versions; vi lists them"
+      when standing.isReappeared do
+        survivors <- map tshow <$> getRedirects target
+        warnText $
+          tshow target
+            ++ " was merged into "
+            ++ intercalate " and " survivors
+            ++ " and has new changes; mg "
+            ++ tshow target
+            ++ " "
+            ++ intercalate " or " survivors
+            ++ " finishes the merge"
       pure target
     changeLocation nid'
   NodeId -> currentLocation >>= echo . show
@@ -1799,21 +1991,9 @@ runCommand' open = \case
       (made,) <$> createdPlainLabels
     reportConstructed made
     reportPlainLabels labels
-  Merge args -> do
-    nid <- currentLocation
-    targets <- forM (zip [1 :: Int ..] (toList args)) $ \(i, arg) -> do
-      let p0 = mergeArgumentPath arg
-          name = "argument " ++ tshow i ++ " of mg (" ++ tshow p0 ++ ")"
-      p <- expandDirectives p0
-      nids <- readingGraph (Paths.queryTargets nid p)
-      when (null nids) . throwError . OtherError $
-        name
-          ++ " needs a path that resolves to at least one node\n"
-          ++ "but it resolved to: []"
-      when (isKept arg) . void $
-        the' (singleErr (name ++ ", marked --keep,")) nids
-      pure (arg, nids)
-    survivor <- editing (mergeTargets targets)
+  Merge large args -> do
+    areNodes <- readingGraph labelsAreNodes
+    survivor <- if areNodes then mergeIntoStubs large args else mergeInNodeFiles args
     changeLocation survivor
   Remove mode p0 -> do
     p <- expandDirectives p0
@@ -1826,7 +2006,10 @@ runCommand' open = \case
           edges <$ traverse_ (echo . wouldDeleteEdge) edges
       when (null selected) $ noticeNoMatch "the path of rm" p0 nid
   RemoveNode mode p0 -> do
-    p <- expandDirectives p0
+    -- the id of a stub deletes the stub
+    p <- case bareIds p0 of
+      Just ns -> pure (foldr (Simple.Union Relational . Simple.Absolute) Simple.Zero ns)
+      Nothing -> expandDirectives p0
     nid <- currentLocation
     editing do
       nids <- Paths.queryTargets nid p
@@ -1841,15 +2024,22 @@ runCommand' open = \case
               ++ intercalate ", " (map tshow (systemNodesAmong (toList nids)))
           )
       case mode of
-        DeleteSelected -> forM_ nids $ deleteNode @LabelRef
+        DeleteSelected -> for_ nids \n -> do
+          notes <- notesOfDeletion nids n
+          deleteNode @LabelRef n
+          traverse_ (echo . unpack) notes
         ListDeletions -> do
           -- a node's edges go with it; one between two deleted nodes, or
           -- from a node to itself, is listed once
           nodes <-
             catMaybes <$> traverse (getNodeMetadata >=> knowingLabels) (toList nids)
           for_ nids \n -> echo ("would delete node " <> show n)
+          -- the edges that it labels go too
+          labelled <- foldMap toList <$> traverse getLabelUses (toList nids)
+          infos <- fetchAll fetchLabelInfo (setFromList (map (.transition.nid) labelled))
+          let uses = [Label e.transition.nid info <$ e | e <- labelled, Just info <- [lookup e.transition.nid infos]]
           traverse_ (echo . wouldDeleteEdge) . setToList @(Set (Edge KnownLabel)) $
-            foldMap nodeEdges nodes
+            foldMap nodeEdges nodes <> setFromList uses
   Tag maxRepairs p0 q0 -> do
     (typed, p) <- expandTyped (Built "tag") p0
     q <- expandDirectives q0
@@ -1951,9 +2141,10 @@ runCommand' open = \case
       when (length ambiguities >= 2) do
         renamed <-
           for (zip (toList ambiguities) [1 :: Int ..]) \(a, i) ->
-            Paths.labelFromTyped (ByText (t <> tshow i)) <&> \label -> Edge nid label a
+            plainLabelFor (t <> tshow i) <&> \label -> Edge nid label a
         for_ edges (deleteEdge . fmap withoutInfo)
-        for_ renamed \e -> unlessM (edgeExists e) (insertEdge e)
+        -- also those that are there, as for any edge that a command moves
+        traverse_ insertEdge renamed
   ShowImage -> do
     n <- readingGraph $ subsumeUserError @Missing (currentNode @LabelRef)
     forM_ n.rawData $ subsumeUserError @Missing . displayImage . fromStrict

@@ -4,11 +4,11 @@ module Executable.GraphEditor.SQLiteGraphSpec where
 import Control.Concurrent (threadDelay)
 import Control.Lens.Regex.Text qualified as Regex
 import DAL.DumpGraph
+import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Operation
 import DAL.Log.Store qualified as Store
-import DAL.Log.Blobs
 import DAL.SQLite.Database
   ( Connection,
     SQLData (..),
@@ -619,45 +619,36 @@ spec_changesOfCommands = do
       oneMore = map (map \case SQLInteger n -> SQLInteger (n + 1); other -> other)
       set :: (Ord a) => [a] -> Set a
       set = setFromList
-  it "writes only what mg changes: the survivor's edges and data stay" $
+  it "writes only what mg changes: the survivor's other edges stay" $
     inScratch \scratch -> do
-      dir <-
-        graphWith
-          scratch
-          [("EDITOR", "sh -c 'echo kept > $0'")]
-          "mk a; mk b; mk a/x; mk b/y; mk a/s; cp a/s b; at a vi"
-      a <- childOf dir nilNID "a"
-      b <- childOf dir nilNID "b"
+      dir <- graphWith scratch [] "mk a; mk b; mk a/x; mk b/y; mk a/s; cp a/s b"
+      [survivor, merged] <- sort <$> traverse (childOf dir nilNID) ["a", "b"]
       before <- edgesIn dir
       actions <- actionsOf dir "mg a b"
-      let renamed n = if n == b then a else n
-          moved e = Edge (renamed e.source) e.transition (renamed e.sink)
-          gained =
-            set (map moved (incident b before))
-              `difference` set (incident a before)
-      set [e | Added e <- actions] `shouldBe` gained
-      set [e | Removed e <- actions]
-        `shouldBe` set (incident b before)
-      [n | RemovedNode n <- actions] `shouldBe` [b]
-      -- and nothing else: no data set, no node added
-      length actions `shouldBe` length gained + length (incident b before) + 1
+      let moved n = if n == merged then survivor else n
+          gone = set (incident merged before)
+      set [e | Added e <- actions]
+        `shouldBe` insertSet
+          (Edge merged "merged-into" survivor)
+          (mapSet (\e -> Edge (moved e.source) e.transition (moved e.sink)) gone)
+      set [e | Removed e <- actions] `shouldBe` gone
+      [n | RemovedNode n <- actions] `shouldBe` [merged]
+      -- with the time of the older node, and nothing else: no data is set
+      [n | AddedNode n <- actions] `shouldBe` [survivor]
+      length actions `shouldBe` 2 * length gone + 3
   it "merges nodes whose data isn't on this device, moving it by its hash" $
     inScratch \scratch -> do
-      let remote = big "remote data"
-      dir <- graphWith scratch [] ("mk a; mk b; text c " <> unpack (decodeUtf8 remote :: Text))
-      c <- childOf dir nilNID "c"
-      let digest = contentHash remote
-      a <- childOf dir nilNID "a"
-      -- c's blob is elsewhere, as when another device wrote it
-      renameFile (blobPath dir digest) (scratch </> "elsewhere")
-      _ <- actionsOf dir "mg a b"
-      actions <- actionsOf dir "mg a c"
-      -- a takes c's data, which goes with c
+      let dir = scratch </> "g"
+          remote = Content (contentHash "remote") 2000 Nothing
+          (a, b) = (smallNID 1, smallNID 2)
+      createLogGraph dir
+      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        ensureSystemNodes tx
+        for_ [a, b] \n -> link tx nilNID (tshow n) n
+        Store.setData tx b remote
+      actions <- actionsOf dir ("mg " <> show a <> " " <> show b)
       [(n, d) | DataSet n d <- actions]
-        `shouldBe` [ (a, Just (digest, fromIntegral (length remote))),
-                     (c, Nothing)
-                   ]
-      [n | RemovedNode n <- actions] `shouldBe` [c]
+        `shouldBe` [(a, Just (contentHash "remote", 2000)), (b, Nothing)]
   it "imports a URL in the operation of the command that has it" $
     inScratch \scratch -> servingHttp "fetched" \port -> do
       dir <- graphWith scratch [] "mk a; mk b/c"
@@ -733,10 +724,10 @@ spec_changesOfCommands = do
     -- a rename or a move to where the edge is changes nothing
     ge dir ["-e", "rn r r; mv m/n m"] `shouldReturn` (0, "", "")
     operationCount dir `shouldReturn` before
-    -- a rename to an edge that is there only removes the original
+    -- a rename to an edge that is there adds that again, so that it outlives
+    -- a concurrent removal
     renamed <- actionsOf dir "rn t u"
-    [e | Removed e <- renamed] `shouldBe` [Edge nilNID "t" t]
-    length renamed `shouldBe` 1
+    renamed `shouldBe` [Removed (Edge nilNID "t" t), Added (Edge nilNID "u" t)]
     moved <- actionsOf dir "mv m/n o"
     [e | Removed e <- moved] `shouldBe` [Edge m "n" n]
     [e | Added e <- moved] `shouldBe` [Edge o "n" n]
@@ -800,29 +791,142 @@ spec_labelsInCommands = do
       (code, _, err) <- ge dir ("ls editor" <> show plain)
       code `shouldBe` 1
       decodeUtf8 err `shouldSatisfy` (("(label-has-other-text)" :: Text) `isInfixOf`)
+  it "takes the edges of every twin of a label away, and of one that has an id" $
+    withSystemTempDirectory "ge-labels" \scratch -> do
+      let dir = scratch </> "g"
+          (p1, p2) = (smallNID 60, smallNID 61)
+          edges = withLogGraph (pure ()) dir \g ->
+            withTransaction g Reading id \tx -> Store.edgesOf (connection tx) Store.AsSource nilNID
+          restore = withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+            traverse_ (Store.removeEdge tx) =<< Store.edgesOf (connection tx) Store.AsSource nilNID
+            for_ [p1, p2] \p -> Store.insertEdge tx (Edge nilNID p (smallNID 1))
+          run line = do
+            (code, _, err) <- ge dir line
+            (line, code, err) `shouldBe` (line, 0, "")
+      createLogGraph dir
+      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        ensureSystemNodes tx
+        for_ [p1, p2] \p -> do
+          Store.insertEdge tx (Edge plainLabelsNID p p)
+          Store.setBytes tx p "a"
+      let leavesAfter line expected = do
+            restore
+            run line
+            left <- edges
+            (line, map (.transition) left) `shouldBe` (line, expected)
+      "rm a" `leavesAfter` []
+      ("rm a" <> show p2) `leavesAfter` [p1]
+      -- a rename to a text that the label has already changes nothing
+      "rn a a" `leavesAfter` [p1, p2]
+      ("rn a" <> show p2 <> " a") `leavesAfter` [p1, p2]
+      ("rn a a" <> show p1) `leavesAfter` [p1]
+      restore
+      run "rn a b"
+      map (.sink) <$> edges `shouldReturn` [smallNID 1]
+      listed dir "ls *" `shouldReturn` ["b"]
   it "writes membership as ." $ withAuthors \dir _ -> do
     _ <- ge dir "mk folder/."
     listed dir "ls folder/*" `shouldReturn` ["folder/."]
 
+-- | Merged nodes in a SQLite graph
+-- (docs/storage-sync-next/commands-that-rearrange-facts.md, "`mg`" and "Stubs")
+spec_mergingInCommands :: Spec
+spec_mergingInCommands = do
+  let n = smallNID
+      -- with ids like @1 written out
+      ge dir line = geWith [] dir ["-e", unpack (inFull (pack line))]
+      inFull :: Text -> Text
+      inFull = [Regex.regex|@\d(?![0-9A-Za-z])|] . Regex.match %~ \t -> "@00000000000" <> T.drop 1 t
+      changing dir action = withLogGraph (pure ()) dir \g -> withTransaction g Writing id action
+      -- 0 -a-> 1, 0 -b-> 2 -x-> 3
+      inGraph action = withSystemTempDirectory "ge-merging" \scratch -> do
+        let dir = scratch </> "g"
+        createLogGraph dir
+        changing dir \tx -> do
+          ensureSystemNodes tx
+          for_ [(0, "a", 1), (0, "b", 2), (2, "x", 3)] \(s, l, o) -> link tx (n s) l (n o)
+        action dir
+      merged = tshow (n 2) <> " was merged into " <> tshow (n 1)
+      printed (code, out, err) = (code, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
+      includes text (code, out, err) = code == (0 :: Int) && text `isInfixOf` (out <> err :: Text)
+  it "leaves a stub, whose id then means the survivor" $ inGraph \dir -> do
+    printed <$> ge dir "mg b a; nid" `shouldReturn` (0, tshow (n 1) <> "\n", "")
+    printed
+      <$> ge dir "cd @2; nid"
+        `shouldReturn` (0, tshow (n 1) <> "\n", merged <> "\n")
+    printed <$> ge dir "ls @2/x" >>= (`shouldSatisfy` includes (tshow (n 3)))
+    -- a walk reaches the stub itself
+    printed
+      <$> ge dir "cd @1/~*@4EaGEVNlNrqz; nid"
+        `shouldReturn` (0, tshow (n 2) <> "\n", "")
+    printed
+      <$> ge dir "mg @2 @1"
+        `shouldReturn` (0, "", "")
+    printed
+      <$> ge dir "rmnf @2"
+        `shouldReturn` (0, "removed stub " <> tshow (n 2) <> " (merged into " <> tshow (n 1) <> "); " <> tshow (n 1) <> " is unchanged\n", "")
+    printed <$> ge dir "nid; ls b" >>= (`shouldSatisfy` includes (tshow (n 1)))
+  it "marks a stub that has something new, until the merge is finished" $ inGraph \dir -> do
+    _ <- ge dir "mg a b"
+    changing dir \tx -> link tx (n 2) "new" (n 4)
+    let marker = "(merged, has new changes)"
+        backlinks = "ls @1/~*"
+    printed <$> ge dir backlinks >>= (`shouldSatisfy` includes marker)
+    printed <$> ge dir "cd @1/~*@4EaGEVNlNrqz"
+      >>= (`shouldSatisfy` includes "mg @000000000002 @000000000001 finishes the merge")
+    printed <$> ge dir "mg @000000000002 @000000000001" `shouldReturn` (0, "", "")
+    printed <$> ge dir backlinks >>= (`shouldNotSatisfy` includes marker)
+    printed <$> ge dir "ls @1/new" >>= (`shouldSatisfy` includes (tshow (n 4)))
+  it "refuses a node that was merged into one that isn't part of the merge" $ inGraph \dir -> do
+    _ <- ge dir "mg a b"
+    (code, _, err) <- printed <$> ge dir "mg @1/~*@4EaGEVNlNrqz @3"
+    code `shouldBe` 1
+    err `shouldSatisfy` isInfixOf "(already-merged)"
+    -- but the id of the stub means the survivor
+    printed <$> ge dir "mg @2 @3; nid" `shouldReturn` (0, tshow (n 1) <> "\n", merged <> "\n")
+  it "refuses a merged label for a new edge, and removes the edges that it has" $ inGraph \dir -> do
+    changing dir \tx -> for_ [5, 6] \l -> Store.insertEdge tx (Edge (n 3) (n l) (n 4))
+    _ <- ge dir "mg @5 @6"
+    (code, _, err) <- printed <$> ge dir "mk @3/*@6/x"
+    (code, err) `shouldSatisfy` \(c, e) -> c == 1 && "(label-is-merged)" `isInfixOf` e
+    changing dir \tx -> Store.insertEdge tx (Edge (n 3) (n 6) (n 4))
+    printed <$> ge dir "rm @3/*@6" `shouldReturn` (0, "", "")
+    printed <$> ge dir "ls @3/*@6" `shouldReturn` (0, "no targets\n", "")
+  it "says which entries of the index went with a label" $ inGraph \dir -> do
+    key <- changing dir \tx -> do
+      (key, _) <- plainLabelFor tx (getStdRandom uniform) "author"
+      Store.insertEdge tx (Edge labelsNID key (n 3)) $> key
+    printed
+      <$> ge dir ("rmnf " <> show key)
+        `shouldReturn` (0, "un-indexed " <> tshow (n 3) <> " from author\n", "")
+  it "asks before it merges a node with very many edges, unless told not to" $ inGraph \dir -> do
+    changing dir \tx -> for_ [1 .. 10001] \i -> Store.insertEdge tx (Edge (n 2) (n 9) (n (100 + i)))
+    (code, out, err) <- printed <$> ge dir "mg a b"
+    (code, err) `shouldBe` (1, "cancelled!\n")
+    out `shouldSatisfy` isInfixOf "copies 10,003 edges (about 1 MB to sync)"
+    printed <$> ge dir "mg --yes a b" `shouldReturn` (0, "", "")
+
 -- | The golden tests, run on a graph of node files and on a SQLite graph with
 -- the same contents: what @ge@ prints and what the graph then holds are the
 -- same, but for what 'comparable' leaves out. Not those on damaged graphs, whose
--- node files a SQLite graph can't have, and not those in 'differingGoldens'.
+-- node files a SQLite graph can't have, and not those of @mg@, which merges in
+-- its own way there ('spec_mergingInCommands'), or in 'differingGoldens'.
 test_goldensOnSQLite :: IO TestTree
 test_goldensOnSQLite =
   testGroup "goldens on SQLite"
     . map mkSQLiteGoldenTest
     . filter ((`notMember` differingGoldens) . pack . takeBaseName)
-    . filter (not . ("/damaged/" `isInfixOf`))
+    . filter (\file -> not (any (`isInfixOf` file) ["/damaged/", "/mg/"]))
     <$> inputFiles
 
 -- | The golden tests that differ on purpose, each with why
 differingGoldens :: Map Text Text
 differingGoldens =
   mapFromList
-    [ ("mg", "lists the edges from the tree of dates, which SQLite graphs don't have"),
-      ("import-twice", "an import reuses only the node that the same edge leads to"),
-      ("origin-survives", "the origin's data can't be changed")
+    [ ("mg", "the first node by id survives, and the other is a stub"),
+      ("mg-complex", "the first node by id survives, and the others are stubs"),
+      ("mg-targets", "the first node by id survives, and the others are stubs"),
+      ("import-twice", "an import reuses only the node that the same edge leads to")
     ]
 
 mkSQLiteGoldenTest :: FilePath -> TestTree

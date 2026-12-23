@@ -1,0 +1,131 @@
+module DAL.Log.MergeSpec where
+
+import DAL.Log.Database
+import DAL.Log.Labels
+import DAL.Log.LabelsSpec (labelFor)
+import DAL.Log.Merge
+import DAL.Log.Operation
+import DAL.Log.Store
+import DAL.SQLite.Database (Hlc (..))
+import Graph.Labels (MergePlan (..), Merging (..))
+import Graph.SystemNodes.Shared
+import Models.Edge
+import Models.NID
+import MyPrelude
+import Utils.Testing
+
+spec_merge :: Spec
+spec_merge = do
+  it "moves every edge to the first node by id, wherever the other one stood" $
+    inGraph \g -> do
+      writing g \tx ->
+        traverse_
+          (insertEdge tx)
+          [Edge a l c, Edge c l b, Edge c b c, Edge a l b, Edge b b b]
+      merge g [b, a]
+      edgesNow g
+        `shouldReturn` set [Edge a l c, Edge c l a, Edge c a c, Edge a l a, Edge a a a, redirect b a]
+      -- so nothing is left of b but the stub
+      reading g (`isReappeared` b) `shouldReturn` False
+
+  it "makes a system node the survivor, and refuses two" $ inGraph \g -> do
+    writing g \tx -> insertEdge tx (Edge nilNID l a)
+    (.survivor) <$> planned g [a, mergedIntoNID] `shouldReturn` mergedIntoNID
+    planned g [nilNID, labelsNID, a] `refusedAs` "(system-node)"
+    writing g \tx -> setData tx a (inlineContent "x")
+    planned g [nilNID, a] `refusedAs` "(system-node-data)"
+
+  it "gives the survivor the data, or that of the node to keep" $ inGraph \g -> do
+    writing g \tx -> do
+      traverse_ (\n -> insertEdge tx (Edge n l c)) [a, b]
+      setData tx b (inlineContent "b")
+    merge g [a, b]
+    reading g (`nodeData` a) `shouldReturn` HasData (inlineContent "b")
+    reading g (`nodeData` b) `shouldReturn` NoData
+    writing g \tx -> setData tx d (inlineContent "d")
+    planned g [a, d] `refusedAs` "(merge-discards-data)"
+    planning g (\m -> m {kept = Just c}) [a, c] `refusedAs` "(keep-without-data)"
+    plan <- planning g (\m -> m {kept = Just d}) [a, d]
+    (plan.survivor, plan.dataFrom, plan.discarded) `shouldBe` (a, Just d, [a])
+
+  it "refuses data that is in conflict" $ inGraph \g -> do
+    writing g \tx -> do
+      setData tx a (inlineContent "1")
+      setDataReplacing tx a [] (inlineContent "2")
+      insertEdge tx (Edge b l b)
+    planned g [a, b] `refusedAs` "(data-conflict)"
+
+  it "merges a plain label only into one with the same text" $ inGraph \g -> do
+    label <- writing g \tx -> do
+      label <- labelFor tx "label"
+      for_ [a, b] \n -> insertEdge tx (membership n) >> setData tx n (inlineContent "twin")
+      insertEdge tx (Edge c b c)
+      insertEdge tx (Edge labelsNID b d)
+      pure label
+    planned g [a, label] `refusedAs` "(merge-plain-label)"
+    planned g [a, c] `refusedAs` "(merge-plain-label)"
+    planning g (\m -> m {kept = Just a}) [a, b] `refusedAs` "(keep-of-twins)"
+    merge g [a, b]
+    reading g (`labelsWithText` "twin") `shouldReturn` LabelsFound [a] [d]
+    edges <- edgesNow g
+    toList edges `shouldContain` [Edge c a c]
+    toList edges `shouldNotContain` [membership b]
+    -- a use that arrives later is moved by finishing the merge
+    writing g \tx -> insertEdge tx (Edge d b d)
+    reading g (`isReappeared` b) `shouldReturn` True
+    merge g [a, b]
+    reading g (`isReappeared` b) `shouldReturn` False
+    toList <$> edgesNow g >>= (`shouldContain` [Edge d a d])
+
+  it "refuses a stub without what it was merged into, and settles a fork" $
+    inGraph \g -> do
+      writing g \tx -> do
+        for_ [b, c] \n -> insertEdge tx (redirect d n)
+        insertEdge tx (redirect c a)
+        for_ [a, b] \n -> insertEdge tx (Edge n l n)
+      planned g [d, l] `refusedAs` "(already-merged)"
+      -- through c
+      plan <- planned g [d, a]
+      sort plan.dropped `shouldBe` [(d, b), (d, c)]
+      merge g [d, a]
+      reading g (`redirectsOf` d) `shouldReturn` [a]
+
+  it "ends a circle at the node that survives" $ inGraph \g -> do
+    writing g \tx -> traverse_ (insertEdge tx) [redirect a b, redirect b a, Edge b l b]
+    merge g [a, b]
+    edgesNow g `shouldReturn` set [redirect b a, Edge a l a]
+
+  it "is as old as the oldest node" $ inGraph \g -> do
+    let long = Hlc 1000 0
+    writing g \tx -> addNode tx a Nothing >> addNode tx b (Just long)
+    merge g [a, b]
+    times <- reading g (`nodeTimes` a)
+    (times >>= (.created)) `shouldBe` Just long
+
+  it "finds a merged label by the index entries of its stub" $ inGraph \g -> do
+    writing g \tx -> do
+      insertEdge tx (Edge c a c)
+      insertEdge tx (redirect b a)
+      key <- labelFor tx "key"
+      insertEdge tx (Edge labelsNID key b)
+    (.indexed) <$> reading g (`labelsWithText` "key") `shouldReturn` [a]
+  where
+    (a, b, c, d, l) = (smallNID 1, smallNID 2, smallNID 3, smallNID 4, smallNID 9)
+    set = setFromList :: [Edge NID] -> Set (Edge NID)
+    redirect n = Edge n mergedIntoNID
+    inGraph :: (LogGraph -> IO x) -> IO x
+    inGraph test = withSystemTempDirectory "log-merge" \dir -> do
+      createLogGraph dir
+      withLogGraph (pure ()) dir test
+    writing g = withTransaction g Writing id
+    reading g action = withTransaction g Reading id (action . connection)
+    planning g change nodes =
+      reading g \conn ->
+        planMerge conn . change $
+          Merging {nodes = setFromList nodes, kept = Nothing, describe = tshow, keeping = tshow}
+    planned g = planning g id
+    merge g nodes = planned g nodes >>= \plan -> writing g (`mergeNodes` plan)
+    refusedAs action code =
+      action `shouldThrow` \(e :: SomeException) -> code `isInfixOf` show e
+    -- the edges that aren't between system nodes
+    edgesNow g = reading g allEdges

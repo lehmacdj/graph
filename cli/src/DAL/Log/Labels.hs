@@ -3,7 +3,8 @@
 -- design to build ("DAL.Log.Store").
 --
 -- What a label is, and its texts, are worked out from the graph at every
--- read. Stubs (nodes that were merged into another) aren't resolved yet.
+-- read. An index entry to a stub (a node that was merged into another) counts
+-- for the node that survived.
 module DAL.Log.Labels
   ( -- * Finding labels
     LabelsFound (..),
@@ -11,7 +12,9 @@ module DAL.Log.Labels
 
     -- * What is known of a label
     isPlainLabel,
+    membership,
     labelInfo,
+    redirectsOf,
 
     -- * Writing
     plainLabelFor,
@@ -29,6 +32,7 @@ import DAL.Log.Store
 import DAL.SQLite.Database (Connection, SQLData (..), query)
 import Data.Text.Normalize qualified as Normalize
 import Error.UserError
+import Graph.Stubs
 import Graph.SystemNodes.Shared
 import Models.Edge
 import Models.Label
@@ -61,10 +65,38 @@ labelsWithText conn text = do
     nids
       "SELECT DISTINCT o FROM edge WHERE s = ? AND l = ?"
       [nidValue labelsNID, nidValue key]
-  others <- filterM (fmap not . isPlainLabel conn) (concat entries)
+  others <-
+    traverse (survivingAs conn) (concat entries)
+      >>= filterM (fmap not . isPlainLabel conn)
   pure LabelsFound {plain, indexed = toList (asSet (setFromList others))}
   where
     nids sql values = sort <$> (query conn sql values >>= traverse toNID . concat)
+
+-- | The nodes that this one was merged into
+redirectsOf :: Connection -> NID -> IO [NID]
+redirectsOf conn n =
+  query
+    conn
+    "SELECT DISTINCT o FROM edge WHERE s = ?1 AND l = ?2 AND o <> ?1 ORDER BY o"
+    [nidValue n, nidValue mergedIntoNID]
+    >>= traverse toNID . concat
+
+-- | The nodes that were merged into this one
+redirectsTo :: Connection -> NID -> IO [NID]
+redirectsTo conn n =
+  query
+    conn
+    "SELECT DISTINCT s FROM edge WHERE o = ?1 AND l = ?2 AND s <> ?1"
+    [nidValue n, nidValue mergedIntoNID]
+    >>= traverse toNID . concat
+
+-- | The node itself, or the survivor of a stub
+survivingAs :: Connection -> NID -> IO NID
+survivingAs conn n =
+  survivorOf (redirectsOf conn) n >>= \case
+    NotMerged -> pure n
+    MergedInto survivor -> pure survivor
+    NameOne candidates -> throwIO (severalSurvivors n candidates)
 
 -- | Whether the node is a plain label: whether its membership edge is there
 isPlainLabel :: Connection -> NID -> IO Bool
@@ -84,17 +116,20 @@ labelInfo tx n =
           "SELECT DISTINCT o FROM edge WHERE s = ? AND l = ?"
           [nidValue n, nidValue nameLabelNID]
           >>= traverse toNID . concat
-      keyNodes <-
-        query
-          conn
-          "SELECT DISTINCT l FROM edge WHERE o = ? AND s = ?"
-          [nidValue n, nidValue labelsNID]
-          >>= traverse toNID . concat
-          >>= filterM (isPlainLabel conn)
+      -- also the keys of what was merged into it
+      stubs <- filterM leadsHere . toList =<< everySurvivor (redirectsTo conn) n
+      keyNodes <- foldMapM keysOf (n : stubs) >>= filterM (isPlainLabel conn)
       OtherLabel <$> foldMapM texts nameNodes <*> foldMapM texts keyNodes
   where
     conn = connection tx
     foldMapM f = fmap concat . traverse f
+    leadsHere stub = (== MergedInto n) <$> survivorOf (redirectsOf conn) stub
+    keysOf node =
+      query
+        conn
+        "SELECT DISTINCT l FROM edge WHERE o = ? AND s = ?"
+        [nidValue node, nidValue labelsNID]
+        >>= traverse toNID . concat
     texts node = do
       versions <- dataVersions conn node
       setFromList . catMaybes <$> for versions \version ->
