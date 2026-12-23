@@ -78,35 +78,7 @@ The migration writes the answer into history.
 
 **Conversations.** One sitting, together with [gc-and-types](#gc-and-types) from the next group.
 
-1. **What types mean in practice.** [corrected-type-detection](#corrected-type-detection), then [gc-and-types](#gc-and-types).
-
-### corrected-type-detection
-
-- **New:** From the owner's answer of 2026-12-23 that all files get a type, and that a script finds it.
-- **Problem:** Your script asks `file` for the kind of a file, and for its usual extension. If `file` knows no extension, the script judges by the text instead and drops what `file` said. So a ZIP file becomes "unknown bytes", a CSV or SVG file plain text, and a note that contains only `2019` becomes JSON. The migration would write that down.
-- **Question:** Does the migration find types by a corrected version of your script?
-- **The text assumes:** Yes. `file` decides, and only where it says plain text, unknown or empty does `ge` look at the text itself.
-- **Recommendation:** Yes. It is also shorter than the script: of its rules for text, only the one for URLs is left, since `file` finds JSON, HTML and XML by itself. Images and videos in your graph get the same types either way, apart from rare kinds such as AVIF.
-- **What changes for a file:**
-
-  | Content | Your script | Corrected |
-  |---|---|---|
-  | PNG, JPEG, GIF, WebP, MP4, PDF, JSON | the usual type | the same |
-  | only a URL, as in your 964 bookmarks | `text/uri-list` | the same |
-  | a note that starts with a URL | `text/uri-list` | `text/plain` |
-  | only `2019`, `true` or `"hi"` | `application/json` | `text/plain` |
-  | CSV, SVG | `text/plain` | `text/csv`, `image/svg+xml` |
-  | ZIP | `application/octet-stream` | `application/zip` |
-  | HEIC, AVIF, QuickTime | plain text or unknown | `image/heic`, `image/avif`, `video/quicktime` |
-  | XML | `application/xml` | `text/xml` |
-- **What it gives up:** The accuracy that you measured was the script's. The corrected rules have only been tried on small samples.
-- **Alternatives:**
-  - *The script as it is.* It was tested on your files, and gives the wrong types above.
-  - *Bookmarks as plain text too.* That needs no rule for text at all, but then no list separates your 964 bookmarks from your notes.
-- **Decisive premise:** `file` names no extension for these kinds, so the script falls back to the text. An agent ran the script's functions on 41 small samples with `file` 5.41 on 2026-12-23. The samples were made by hand, some of them only the first bytes of a file. In the table, the script asks for the extension with `--brief`, as `ge`'s copy of it does. Without that, as it is written, a file's path gets into the answer. Given a full path, it then finds no extension at all, and called the PNG sample unknown bytes.
-- **Not checked:** Your files. Before the migration, both versions can be run on them, to list every file where they differ. In your graph, by `file`, that is at least 1 ZIP, 2 CSV, 1 AVIF and 1 XML file, and any notes like those above.
-- **Changing it later:** Types that were written stay in the history. Correcting one is an edit that shows the file as modified that day.
-- **Details:** [How a type is found](imports-types-and-migration.md#how-a-type-is-found), [the counts](../storage-sync-decisions.md#migration-and-node-file-graphs)
+1. **What types mean in practice.** [gc-and-types](#gc-and-types).
 
 ## Can change at any time, but not chosen
 

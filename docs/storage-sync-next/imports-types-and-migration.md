@@ -80,11 +80,11 @@ A program that finds a type only to show some data never stores it.
 
 ### How a type is found
 
-The type comes from the content alone, never from the file's name or from what a server says. `ge` finds it before the transaction, in these steps: [OPEN: corrected-type-detection]
+The type comes from the content alone, never from the file's name or from what a server says. `ge` finds it before the transaction, in these steps:
 
-1. It asks `file --brief --mime-type`. An answer that names a kind of file is the type, such as `image/png`, `text/csv` or `application/zip`. [OPEN: corrected-type-detection]
-2. The answers `text/plain`, `application/octet-stream` and `inode/x-empty` don't say much. If the content is then UTF-8 without U+0000, it is `text/uri-list` if it holds one or more URLs and nothing else, and otherwise `text/plain`. [OPEN: corrected-type-detection] Each line that isn't blank must be one URL, with a scheme, `://` and no white space. [OPEN: corrected-type-detection]
-3. Anything else is what `file` said. [OPEN: corrected-type-detection]
+1. It asks `file --brief --mime-type`. An answer that names a kind of file is the type, such as `image/png`, `text/csv` or `application/zip`.
+2. The answers `text/plain`, `application/octet-stream` and `inode/x-empty` don't say much. If the content is then UTF-8 without U+0000, it is `text/uri-list` if it holds one or more URLs and nothing else, and otherwise `text/plain`. Each line that isn't blank must be one URL, with a scheme, `://` and no white space.
+3. Anything else is what `file` said.
 
 So a bookmark is `text/uri-list`, and a Markdown file is `text/plain`, whatever its name is. The user can give it `text/markdown` by hand.
 
