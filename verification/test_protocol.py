@@ -76,10 +76,19 @@ a control, a snapshot without its uncovered tombstones.
   unread  whether a device uploads own operations that its program can't
           read since a downgrade ("send"), or stops before them ("wait")
   restores  who restores at the end after losses: "all", "first" or "none"
+  rebuild "catch up" is the rebuild of the text. It goes back to an
+          earlier point and catches up by the ordinary rules, from the rows
+          that the device kept and from the bucket. An interrupted one goes
+          on. It refuses, or asks, if the bucket went back. "again" is the
+          older rule that most of the counts were made with. It uses no
+          rows of other devices, and begins again after an interruption
+  limited a control for "catch up": the rebuild reads the device's own
+          changes only through the head of its status, like any others
   drop    with "keep" and without "patient", a change that is renumbered
           behind a lost one also removes itself under the old id.
 
-Faults: "retire" for retiring any device but the first, "loss" for the
+Faults: "damage" is for a bug that damages the tables before each rebuild
+that the user starts, with the rule "catch up". "retire" is for retiring any device but the first, "loss" for the
 bucket losing segments and statuses that the first device knows, and
 "fall" for losing statuses whose head it doesn't know yet. After those
 the user restores from the first device, and at the end from every device
@@ -101,9 +110,8 @@ never come back at the end. The others must then agree, and show all that
 was ever announced.
 Every device restarts before the end.
 
-Choices where the text is open: the own-remote check comes before a
-rebuild, a rebuild doesn't use rows it kept of other devices, and a
-retired device finishes its rebuild before it rejoins.
+Choices where the text is open: a retired device finishes its rebuild
+before it rejoins.
 
 Left out: timestamps, keys, the directory, paging, and sizes.
 test_merging.py merges graphs, test_blobs.py adds blobs, and
@@ -121,7 +129,7 @@ OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
            "drop": False, "live": False, "compare": False,
            "waiting": False, "restores": "all", "invalid": "send",
            "unread": "send", "clean": False,
-           "prune": "own",
+           "prune": "own", "rebuild": "again", "limited": False,
            "pending": False, "patient": False, "watch": False, "partial": False,
            "faults": ()}
 # fact is None for a removal. Some readers can't apply an `ahead` one yet.
@@ -196,6 +204,9 @@ class Device:
         self.op, self.vv, self.facts, self.dead = {}, {}, {}, set()
         self.last = 0  # `next_seq` - 1, which a rebuild keeps.
         self.rebuilding = True  # A new device starts from a snapshot.
+        # The source once the tables are empty, and `rebuild_ready`
+        self.rebuild_source, self.ready = None, False
+        self.redo = False  # A rebuild that the engine wants.
         self.uploaded, self.seen = 0, None
         self.retired = self.repaired = False
         self.rejoin = self.restore = False
@@ -260,8 +271,15 @@ class Device:
             self.last += 1
             moved[old, s] = self.id, self.last
         self.rename(moved)
-        self.owed[old] = self.vv[old] = seq - 1
-        self.vv[self.id] = self.last
+        self.owed[old] = seq - 1
+        if self.rebuilding and self.catches_up():
+            # The new id has nothing yet, and what is applied comes first.
+            applied = self.vv.get(old, 0)
+            self.vv[old] = min(applied, seq - 1)
+            self.vv[self.id] = sum(s <= applied for _, s in moved)
+        else:
+            self.vv[old] = seq - 1
+            self.vv[self.id] = self.last
         self.world.seen["splits"] += 1
 
     def rename(self, moved):
@@ -288,10 +306,41 @@ class Device:
                      if s > self.vv.get(dev, 0) or pending(dev, s)}
         self.world.seen["pruned"] += before - len(self.dead)
 
-    def complete(self):
-        return self.full and not self.rebuilding and all(
+    def has_log(self):
+        return self.full and all(
             (dev, s) in self.op
             for dev, v in self.vv.items() for s in range(1, v + 1))
+
+    def complete(self):
+        return self.has_log() and not self.rebuilding
+
+    def catches_up(self):
+        return self.world.options["rebuild"] == "catch up"
+
+    def mine(self):
+        """The ids whose changes this device sends, and their last seqs"""
+        return {**self.owed, self.id: self.last}
+
+    def advance(self, dev):
+        """Applies the changes that the device holds, in `op` or in
+        `deferred`, and may apply."""
+        mine = self.mine()
+        while True:
+            s = self.vv.get(dev, 0) + 1
+            op = self.op.get((dev, s), self.deferred.get((dev, s)))
+            head = self.table[dev].head if dev in self.table else 0
+            if op is None or s > max(head, mine.get(dev, 0)):
+                return
+            if op.ahead and self.behind:
+                return
+            if self.rebuilding and (dev, s) in self.op and \
+                    dev not in mine:
+                self.world.seen["applied kept rows"] += 1
+            if self.full:
+                self.op[dev, s] = op
+            self.apply(dev, s, op)
+            if not self.full and dev == self.id and s <= self.uploaded:
+                self.op.pop((dev, s), None)
 
     def edit(self, rng):
         if self.rebuilding:
@@ -351,7 +400,15 @@ class Device:
         v = self.vv.get(dev, 0)
         if seq <= v:
             return
-        if seq > v + 1 or op.ahead and self.behind and dev != self.id:
+        if self.catches_up():
+            # A held row comes first, and no unreadable change applies.
+            if (dev, seq) in self.op:
+                if seq == v + 1:
+                    self.advance(dev)
+                return
+            op = self.deferred.get((dev, seq), op)
+        if seq > v + 1 or op.ahead and self.behind and (
+                dev != self.id or self.catches_up()):
             if (dev, seq) not in self.deferred:
                 self.world.seen["deferred"] += 1
             self.deferred[dev, seq] = op
@@ -361,6 +418,12 @@ class Device:
         self.apply(dev, seq, op)
 
     def retry(self):
+        if self.catches_up():
+            self.deferred = {k: op for k, op in self.deferred.items()
+                             if k[1] > self.vv.get(k[0], 0)}
+            for dev in sorted({*self.table, *self.owed, self.id}):
+                self.advance(dev)
+            return
         if not self.deferred:
             return
         for dev, seq in sorted(self.deferred):
@@ -383,6 +446,10 @@ class Device:
         self.world.seen["new ids"] += 1
         self.before = None
         old, new = self.id, self.world.new_id()
+        applied = self.vv.get(old, 0) if self.rebuilding and \
+            self.catches_up() else None
+        if applied is not None:
+            self.world.seen["new ids during a rebuild"] += 1
         if self.world.options["rejoin"] == "keep" and (
                 not self.gap or self.world.options["patient"]):
             if self.last:
@@ -406,6 +473,9 @@ class Device:
         self.vv[old] = boundary
         if moved:
             self.vv[new] = len(moved)
+        if applied is not None:
+            self.vv[old] = min(boundary, applied)
+            self.vv[new] = sum(s <= applied for _, s in moved)
         self.last = len(moved)
         self.id, self.uploaded, self.seen = new, 0, None
         self.retired = self.repaired = self.rejoin = False
@@ -535,7 +605,10 @@ def handle_invalid(w, d):
                     return True  # It was renumbered, and comes up again.
             del d.op[dev, s]
             d.split(dev, s)
-        d.rebuilding = True
+        if d.catches_up():
+            d.redo = True
+        else:
+            d.rebuilding = True
         return True
     return False
 
@@ -576,7 +649,7 @@ def own_check(w, d):
         differ = [s for seg in segs for s, op in seg.items()
                   if d.op.get((d.id, s), op) != op]
         if differ:
-            if not w.shared_ids():
+            if not w.shared_ids() and not d.copied:
                 raise Broken("a conflict", d.id, min(differ))
             yield from leave(w, d, d.uploaded)
             return True
@@ -584,7 +657,7 @@ def own_check(w, d):
     for seg in segs:
         for s, op in seg.items():
             if held.setdefault(s, op) != op:
-                if not w.shared_ids():
+                if not w.shared_ids() and not d.copied:
                     raise Broken("two operations", d.id, s)
                 yield
                 d.new_identity(d.uploaded)
@@ -592,15 +665,17 @@ def own_check(w, d):
     for s, op in held.items():
         mine = d.op.get((d.id, s))
         if s > d.uploaded and mine != op or mine and mine != op:
-            if not w.shared_ids():
+            if not w.shared_ids() and not d.copied:
                 raise Broken("took itself for a copy", d.id, s)
             yield from leave(w, d, d.uploaded)
             return True
     if status and status.head >= d.next():
-        if not w.shared_ids():
+        if not w.shared_ids() and not d.copied:
             raise Broken("took itself for a copy", d.id, status)
         yield from leave(w, d, d.uploaded)
         return True
+    if d.rebuilding and d.catches_up():
+        return True  # Then it only looks for a copy.
     need = range(1, d.uploaded + 1) if d.full else \
         [d.uploaded] if d.uploaded else []
     top = max(status.head if status else 0, d.uploaded)
@@ -698,7 +773,8 @@ def fetch(w, d, dev, status):
         yield
         listed = b.list(dev, v)
         use = [s for s in listed if s.hi <= status.head]
-        if use and all((dev, q) in d.deferred or q <= v
+        if use and all((dev, q) in d.deferred or q <= v or
+                       d.catches_up() and (dev, q) in d.op
                        for s in use for q, _ in s.items()):
             yield
             d.retry()
@@ -709,6 +785,8 @@ def fetch(w, d, dev, status):
             if again == status or again is None:
                 break
             status = again
+            if d.catches_up():
+                d.read({dev: again})
             continue
         for seg in use:
             yield
@@ -720,8 +798,117 @@ def fetch(w, d, dev, status):
             d.retry()
 
 
+def may_rebuild(w, d):
+    """What a rebuild asks before it empties the tables. `source` is the
+    device's own log, a snapshot, or the remote's segments alone."""
+    own = d.mine()
+    if not d.vv and not d.last:
+        return "snapshot"  # A new device
+    if d.has_log() and not (d.vv and w.rng.random() < 0.2):
+        # The heads last read count, so it needs no network.
+        if any(op.ahead and d.behind for op in d.op.values()) or any(
+                v > (d.table[dev].head if dev in d.table else 0)
+                for dev, v in d.vv.items() if dev not in own):
+            return None
+        return "log"
+    if d.vv:
+        head = w.bucket.status[d.id].head if d.id in w.bucket.status else 0
+        if head < d.uploaded and not all(
+                (d.id, s) in d.op for s in range(head + 1, d.uploaded + 1)):
+            return None  # It couldn't finish.
+        if any(v > (w.bucket.status[dev].head
+                    if dev in w.bucket.status else 0)
+               for dev, v in d.vv.items() if dev not in own):
+            if w.rng.random() < 0.5:
+                return None
+            w.seen["confirmed rebuilds"] += 1
+        if w.rng.random() < 0.3:
+            return "remote"
+    return "snapshot"
+
+
+def catch_up(w, d):
+    """Rebuilding: ordinary catching up from an earlier point"""
+    b = w.bucket
+    yield
+    if not d.rebuild_source:
+        source = may_rebuild(w, d)
+        if not source:
+            w.seen["refused rebuilds"] += 1
+            d.rebuilding = False
+            return
+        d.rebuild_source = source
+        d.facts, d.dead, d.vv = {}, set(), {}
+        d.ready = source == "log"
+        w.seen["rebuilds from the " + source] += 1
+    elif d.ready:
+        w.seen["resumed rebuilds"] += 1
+    if d.rebuild_source != "log":
+        yield
+        d.read(b.status)
+    if not d.ready:
+        yield
+        d.facts, d.dead, d.vv = {}, set(), {}
+        yield
+        usable = [s for s in b.snapshots if all(
+            dev in d.table and v <= d.table[dev].head for dev, v in s.vector)]
+        if d.rebuild_source == "remote":
+            for dev, status in w.shuffled(d.table.items()):
+                if dev in d.mine():
+                    continue
+                yield
+                for seg in b.list(dev):
+                    for s, op in seg.items() if seg.hi <= status.head else ():
+                        for rows in d.op, d.deferred:
+                            if rows.get((dev, s), op) != op:
+                                rows[dev, s] = op
+                                w.seen["replaced rows"] += 1
+        elif usable:
+            best = max(usable, key=lambda s: sum(v for _, v in s.vector))
+            for _ in range(2):  # Tombstones and rows, then the rest.
+                yield
+                d.facts, d.dead = dict(best.facts), set(best.dead)
+            d.vv = dict(best.vector)
+            covered = lambda k: k[1] <= d.vv.get(k[0], 0)
+            if d.full:
+                d.op = {**{k: op for k, op in d.deferred.items()
+                           if covered(k)}, **d.op}
+            else:
+                d.op = {k: op for k, op in d.op.items()
+                        if not covered(k) or k[0] in d.owed or
+                        k[0] == d.id and k[1] > d.uploaded}
+            d.last = max(d.last, d.vv.get(d.id, 0))
+            w.seen["loads"] += 1
+        d.ready = True
+    yield
+    d.retry()
+    if d.rebuild_source != "log":
+        for dev, last in sorted(d.mine().items()):
+            # No head limits its own changes. A restored one can be too low
+            # to reach them, and a rebuilding device can't raise it.
+            yield
+            for seg in b.list(dev, d.vv.get(dev, 0)):
+                for s, op in seg.items():
+                    if s <= (d.uploaded if dev == d.id else last) and \
+                            not w.options["limited"]:
+                        d.receive(dev, s, op)
+        for dev, status in w.shuffled(d.table.items()):
+            yield from fetch(w, d, dev, status)
+    yield
+    d.retry()
+    if any(d.vv.get(dev, 0) < last for dev, last in d.mine().items()):
+        w.seen["rebuilds that wait"] += 1
+        raise Refused  # For a restore, or an upgrade.
+    d.rebuilding = d.ready = d.redo = False
+    d.rebuild_source = None
+    w.seen["rebuilds"] += 1
+
+
 def rebuild(w, d):
     """Starting from a snapshot. A restart begins again from step 1."""
+    if d.catches_up():
+        yield from catch_up(w, d)
+        return
     b = w.bucket
     yield
     d.facts, d.dead, d.vv = {}, set(), {}
@@ -1004,7 +1191,7 @@ def restore(w, d):
 def engine(w, d):
     """Runs until it is stopped or retired."""
     yield
-    if d.copied:
+    if d.copied and not (d.rebuilding and d.catches_up()):
         d.new_identity(d.uploaded)
     if d.retired:
         yield from after_retirement(w, d)
@@ -1012,6 +1199,10 @@ def engine(w, d):
     checked = False
     while True:
         try:
+            if d.copied and not d.rebuilding:
+                # The copy marker is checked once `maintenance` is clear.
+                d.new_identity(d.uploaded)
+                checked = False
             if d.retire_old:
                 yield from retire(w, d.retire_old)
                 yield
@@ -1023,10 +1214,14 @@ def engine(w, d):
                     yield from after_retirement(w, d)
                     return
                 checked = True
+            d.rebuilding |= d.redo
             if d.rebuilding:
                 yield from rebuild(w, d)
                 checked = False
-                continue
+                if d.copied or not d.redo:
+                    continue
+                # The bucket went back. Discovery goes on, since this waits
+                # for a higher head.
             if d.restore and (d.source or d.complete() or
                               w.options["partial"]):
                 yield from restore(w, d)
@@ -1157,6 +1352,10 @@ class Run:
         elif r < 0.1605 and "rebuild" in self.faults:
             self.engines.pop(d, None)
             d.rebuilding = True
+            if "damage" in self.faults and d.facts and not d.ready:
+                # Only a rebuild that ends repairs the tables.
+                del d.facts[rng.choice(sorted(d.facts))]
+                d.redo = True
         elif r < 0.162 and len(self.jobs) < 3:
             self.jobs.append(build(w, d))
         elif r < 0.165 and "retire" in self.faults:
@@ -1246,7 +1445,7 @@ class Run:
 
     def copy(self, d):
         """The user copies a database, or restores a backup of it."""
-        if d.rebuilding or d.copied:
+        if d.copied or d.rebuilding and not d.catches_up():
             return
         twin = copy.copy(d)
         vars(twin).update(d.state())
@@ -1676,6 +1875,45 @@ class Protocol(unittest.TestCase):
         self.assertGreater(seen["pruned"], 1000)
         self.holds(*ALL, "prune", "copy", rejoin="keep", patient=True,
                    known="all", partial=True, live=True)
+
+    def test_rebuilds_that_catch_up(self):
+        """The rebuild of the text, with every fault at once"""
+        rules = dict(rejoin="keep", patient=True, flush="edits",
+                     known="all", partial=True, pending=True, live=True,
+                     rebuild="catch up")
+        self.holds("rebuild", "copy", "wait", "retire", **rules)
+        faults = ALL + ("copy", "export", "wait", "outage", "backup",
+                        "damage")
+        seen = self.holds(*faults, runs=800, **rules)
+        for event in ("applied kept rows", "resumed rebuilds",
+                      "new ids during a rebuild", "refused rebuilds",
+                      "confirmed rebuilds", "rebuilds that wait"):
+            self.assertGreater(seen[event], 0, event)
+        self.holds(*faults, "gone", runs=800, **rules)
+        self.holds("invalid", "copy", "retire", "rebuild", **{
+            **rules, "patient": False, "compare": True})
+
+    def test_rebuild_reads_past_its_own_head(self):
+        """A restore writes a phone's head too low while the phone rebuilds.
+        Its own announced changes are in the bucket above that head."""
+        for limited in (True, False):
+            w = self.small_world(rebuild="catch up", limited=limited)
+            phone = Device(w, False)
+            self.settled(w, phone)
+            self.write(phone, 1)
+            self.settled(w, phone)
+            self.write(phone, 2)
+            self.settled(w, phone)
+            old = w.bucket.status[phone.id]
+            w.bucket.status[phone.id] = old._replace(
+                head=1, version=old.version + 1)
+            w.bucket.version += 1
+            phone.rebuilding, phone.rebuild_source = True, "snapshot"
+            self.settled(w, phone)
+            self.assertEqual(phone.rebuilding, limited)
+            self.assertEqual(w.bucket.status[phone.id].head,
+                             1 if limited else 2)
+            self.assertEqual(shown(phone), {1} if limited else {1, 2})
 
     def test_rare_restores(self):
         """A head inside a segment, and a late write of a lost status"""

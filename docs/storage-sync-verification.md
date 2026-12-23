@@ -727,7 +727,28 @@ These counts let every device with the full log restore at the end. If only the 
 
 With pending changes that keep their id, 1 of 119,540 runs with waiting changes and power failures failed, and none of 110,339 runs without losses. If databases are copied too, about 1 run in 5,000 with losses fails.
 
-**Limits.** These are random runs, so a pass is not a proof. Timestamps, keys, the directory and paging are left out. [Blobs](#blobs-with-whole-engines) and [operations that a program can't use](#operations-that-a-program-cant-use) have runs of their own. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. The runs don't follow the specification's rebuild in three points: they ignore rows kept of other devices, begin an interrupted rebuild again, and delete own rows as soon as they are announced. They also let a retired device finish its rebuild before it rejoins, which the text leaves open.
+**Limits.** These are random runs, so a pass is not a proof. Timestamps, keys, the directory and paging are left out. [Blobs](#blobs-with-whole-engines) and [operations that a program can't use](#operations-that-a-program-cant-use) have runs of their own. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Except [where it is stated](#rebuilds-that-catch-up), the runs use an older rebuild, which ignores rows kept of other devices and begins again after an interruption. They also let a retired device finish its rebuild before it rejoins, which the text leaves open.
+
+### Rebuilds that catch up
+
+With `rebuild="catch up"`, [test_protocol.py](../verification/test_protocol.py) follows the [specification's rebuild](storage-sync-next/rebuilding-and-recovery.md#rebuilding). A device goes back to an empty graph or a snapshot. It then applies changes by the ordinary rules, from the rows that it kept and from the bucket. An interrupted rebuild goes on where it stopped. A rebuild refuses, or asks, if the bucket went back. Pending changes keep their id, every edit is flushed, and a restore counts all that the bucket holds. Changes behind a lost one wait. Each row covers 24,000 runs.
+
+| Faults | Runs that failed |
+|---|---|
+| Rebuilds | 0 |
+| Rebuilds, copies, retirement and waiting changes | 0 |
+| Rebuilds and losses | 0 |
+| Every fault at once | 0 |
+| The same, and some devices never come back | 0 |
+| Each of these again, with tables that a bug damages before each rebuild that the user starts | 0 |
+| Every fault at once, but changes behind a lost one get a new id | 53, with a deleted edit that comes back |
+
+The last row is the [known cost of renumbering](storage-sync-next/open-questions.md#renumber-after-lost-changes), not of the rebuild. The older rebuild fails 67 there. With damaged tables, a rebuild that never finishes shows up as a failure. In the row with every fault, rebuilds waited 18,955 times, for a restore or an upgrade, and refused 21,579 times.
+
+- **A rebuilding device has to read its own changes past its head.** A restore can write a phone's head too low while the phone rebuilds. If that happened earlier, the rebuild refuses first and the ordinary check raises the head. The phone doesn't keep the full log, so its announced changes are only in the bucket, partly above that head. If the rebuild fetches them only through the head, it can't finish. It can't raise the head either, since a rebuilding engine writes nothing. The phone then stays read-only (`test_rebuild_reads_past_its_own_head`). With older rules for restores, 62 of 24,000 runs ended like this or with a wrong graph, and none if the rebuild reads its own changes through the last one that it recorded as announced. The rebuild has to do that whatever the head says.
+- **A phone that can't read its own pending change can't finish a rebuild.** The rebuild from the log [refuses first](storage-sync-next/rebuilding-and-recovery.md#rebuilding) in that case. The one from a snapshot has no such check. It empties the tables and then waits for the upgrade, and the phone is read-only until then.
+
+**Limits.** Emptying the tables and the checks before it are one step. The clock, disk space and damaged rows are left out. The first device always holds what the bucket lost, except where devices never come back, so a rebuild that waits for good is rare in these runs.
 
 ### Before anyone restores
 
@@ -770,6 +791,7 @@ The runs don't show how long this takes in hours, and nobody writes edits while 
 
 - **A change without its blob.** If pending changes keep their id, a copy or an export can upload a change of the original. It doesn't have the blob, so it uploads the change without it. The original then finds its change in the bucket, counts it as sent, and never uploads the blob. The check in the fifth row closes this. If the changes are renumbered, each device uploads its own, blobs included.
 - **Repairs that come too early.** The 26 and 81 runs have a device that repaired its blobs before it had received the version that names one of them. Uploading every held blob avoids that, but also uploads files that no version ever named. Repairing now and then needs neither that nor a request from the device that restored.
+- **Blobs of replaced versions.** The table counts only versions that a device still shows. A second agent also looked at older ones, in 3,000 runs with losses and repairs now and then. In 374 runs, some device held the blob of an announced version that the bucket lacked, if repairs look only at current versions. If they also look at the log, 174 did, since a phone forgets which versions it wrote. If they upload every held blob, none did. Looking at the log has a cost once blobs are collected: collected blobs were back in the bucket at the end of 150 of 3,000 runs, and of 41 if only current versions count.
 - **Eviction** is [left for later](storage-sync-next/blobs.md#collection-and-eviction). If a device may evict everything but the blobs of pending changes under its present id, 669 runs end with a blob that nobody holds any more. Sparing pending changes under earlier ids too leaves none. With losses, copies, retirement and rebuilds, 2,098 runs still do, because the bucket had lost the blob before the device evicted it. If the device first asks the bucket whether it has the blob, none do. See [evict-checks-bucket](storage-sync-next/open-questions.md#evict-checks-bucket).
 
 **Limits.** Junk, blob files that can't be read, sizes, wants and old copies of the bucket are left out. A device checks and evicts in one step. The bucket loses only blobs that some device holds at that time.
@@ -788,7 +810,17 @@ These runs of [test_protocol.py](../verification/test_protocol.py) have copies, 
 
 With every other fault too, and changes behind a lost one waiting, the second row fails 52 times and the third never. The third needs no new id, since [every reader applies an invalid operation as nothing](storage-sync-next/unknown-and-invalid-operations.md#invalid-operations). The engine has to look for invalid operations before the own-remote check. Otherwise a copy may have uploaded the operation already, and the device counts it as sent and keeps its effect. The runs assume that every program judges validity alike, and that the operation still has its identity and fits in a segment. A copied local graph also holds the invalid operations of the original, under the original's id. If the copy doesn't look for those, it goes on showing their effect.
 
-**Own operations after a downgrade.** Some pending changes were written by a newer version of the program. It makes no difference to the final state whether the older one [uploads them as they are or waits](storage-sync-next/open-questions.md#own-operations-after-downgrade) for the upgrade that every run ends with. Renumbering is the difficulty, since the program can't rewrite what it can't read. As the text says, that came up 2,104 times. If pending changes keep their id, it never did, and 44 times if the bucket also loses objects. These runs have no blobs. An older program can't tell which blobs such a change names. When a second agent hid them, uploading the changes left the bucket without a blob in 615 of 3,000 runs. Waiting did so in 6.
+**Own operations after a downgrade.** Some pending changes were written by a newer version of the program. It makes no difference to the final state whether the older one [uploads them as they are or waits](storage-sync-next/open-questions.md#own-operations-after-downgrade) for the upgrade that every run ends with. Renumbering is the difficulty, since the program can't rewrite what it can't read. As the text says, that came up 2,104 times. If pending changes keep their id, it never did, and 44 times if the bucket also loses objects. These runs have no blobs.
+
+An older program can't tell which blobs such a change names. [test_blobs.py](../verification/test_blobs.py) hides them from it (`unknown`). Each row covers 24,000 runs with waiting changes, and with the rebuild that catches up.
+
+| What the older program does | Runs in which the bucket lacks a blob |
+|---|---|
+| It uploads the change without its blobs | 4,498 |
+| It waits, but counts a change that it finds in the bucket | 39 |
+| It first uploads every blob that it holds and the bucket lacks, then the change | 0 |
+
+The third row also holds with copies, retirement and rebuilds, and with losses if every device [repairs blobs now and then](storage-sync-next/open-questions.md#missing-blob-uploads).
 
 ### Moving a graph to another bucket
 

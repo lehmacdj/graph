@@ -44,6 +44,11 @@ means that only a device does.
   vector  the version vector of a status that a restore creates: "empty",
           or the "last" one that the restorer read
 
+  unknown what an older program does about the blobs of own changes that it
+          can't read since a downgrade: "known" is a control in which it
+          can tell them, with "none" it uploads none, and with "held" it
+          first uploads every blob that it holds and the bucket lacks
+
 Faults, beside those of test_protocol.py: "gc" for collecting blobs,
 "join" for devices that join on the way, and "blobs", with "loss", for a
 bucket that also loses blobs that some device holds then.
@@ -61,7 +66,7 @@ from test_protocol import Broken, Bucket, Device, Op, Run, World, shown
 
 OPTIONS = {"adopt": False, "evict": "text", "repair": "here",
            "names": "all", "collect": "stated", "early": False,
-           "bare": False, "vector": "last"}
+           "bare": False, "vector": "last", "unknown": "known"}
 
 
 class BlobBucket(Bucket):
@@ -108,6 +113,16 @@ class BlobWorld(World):
         return sorted({self.blob_of[op.fact] for op in ops
                        if op.fact in self.blob_of and not op.bad})
 
+    def readable(self, d, ops):
+        """Leaves out the changes whose blobs the program can't tell."""
+        hidden = [op for op in ops if op.ahead and d.behind]
+        if self.options["unknown"] == "known" or not hidden:
+            return ops
+        self.seen["uploads of unknown changes"] += 1
+        if self.options["unknown"] == "held":
+            yield from self.upload_blobs(d, sorted(d.blobs))
+        return [op for op in ops if op not in hidden]
+
     def upload_blobs(self, d, blobs):
         b = self.bucket
         for blob in blobs:
@@ -121,6 +136,7 @@ class BlobWorld(World):
                 self.seen["uploaded without its blob"] += 1
 
     def before_segment(self, d, ops):
+        ops = yield from self.readable(d, ops)
         yield from self.upload_blobs(d, self.named(ops))
 
     def before_counting(self, d, ops):
@@ -130,6 +146,7 @@ class BlobWorld(World):
             yield
             self.request(self.bucket.put_status, d.id, 0, False, None)
         if self.options["adopt"]:
+            ops = yield from self.readable(d, ops)
             yield from self.upload_blobs(d, self.named(ops))
 
     def after_sync(self, d):
@@ -415,6 +432,13 @@ class Blobs(unittest.TestCase):
         faults = *OLD, "export"
         self.fails(37, "missing", *faults, evict="never", pending=True)
         self.holds(*faults, evict="never", pending=True, adopt=True)
+
+    def test_blobs_of_unknown_changes(self):
+        """An older program can't tell which blobs a change names."""
+        rules = dict(adopt=True, evict="never", rebuild="catch up")
+        self.holds("wait", *OLD, unknown="held", **rules)
+        ends, _, _ = count(100, ("wait",), unknown="none", **RULES, **rules)
+        self.assertGreater(ends["missing"], 5)
 
     def test_losses(self):
         """Another device than the restorer may hold a lost blob."""
