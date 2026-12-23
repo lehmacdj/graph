@@ -185,7 +185,7 @@ $ ge -e 'cd notes; split'
 - Each writes the hash, the size and any inline content, so neither reads a blob nor needs a download. The set-data replaces every version that the writer saw. The argument of `sd` may later accept other sources, such as a file.
 - Setting the value that a node already has writes nothing, unless its data is in conflict. Then every write resolves the conflict. `sd` can't know which versions the user saw in an earlier list, so on a conflict it prints each content that it replaces, with its device and time. A version that arrived in between then shows. Each has one line, such as `replaced ^7692c3 (this device, Dec 23 2026 19:00:00)`. [AGENT CHOICE: sd-output]
 
-No command but an import writes types. After `sd`, `swd`, `vi` or a resolved conflict, a node keeps the types it had (see Imports, types and migration: Reading types). [AGENT CHOICE: types-after-data-changes]
+After `sd`, `swd`, `vi` or a resolved conflict, a node keeps the types it had (see Imports, types and migration: Reading types). [AGENT CHOICE: types-after-data-changes]
 
 ## `rmnf`
 

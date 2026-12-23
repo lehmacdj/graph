@@ -33,7 +33,7 @@ A node `P` is a plain label exactly when the edge `(plain-labels, P, P)` is live
 **The plain label for a text.** A writer that needs a plain label for a text does the following:
 
 1. It converts the text to NFC (see Merge semantics). A text that contains U+0000 is refused (`label-with-nul`).
-2. It finds the plain labels with the text's hash. If there are any, it uses the one with the smallest id. If the text is one of the hierarchy's texts, it uses the hierarchy's own plain label instead (see The hierarchy). [OPEN: hierarchy-label-edits]
+2. It finds the plain labels with the text's hash. If there are any, it uses the one with the smallest id.
 3. If there is none, it creates a node with a random id. In the same change it writes the membership edge and a set-data with the text.
 
 The membership edge and the text are written only for a new node: they only make sure that the plain label exists. No id is derived from a text. A plain label is created only when the command is certain to write its edge, so a refused or ambiguous construction creates nothing.
@@ -95,7 +95,7 @@ A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file g
 
 **Creating them.** Every program makes sure that the system nodes, the hierarchy and the index entries (see System labels) exist: when it creates or opens a graph that it may write. These writes only make sure that something exists, so they write nothing that is already there. Opening a graph only to read it, or during maintenance, writes nothing. `ge` looks for missing parts in a transaction that only reads, and adds them in a transaction of its own. A system node that was deleted is therefore repaired the next time a program opens the graph to write it. `ge` never deletes a system node with `rmnf`, and never merges one away.
 
-**Data of hard-coded system nodes.** `ge` and the app refuse data writes to system nodes with fixed ids, the hierarchy's plain labels among them. [OPEN: hierarchy-label-edits] The origin's data is refused in the same way. An import of a node-file graph whose origin has data refuses before it writes anything, and asks the user to move the data to another node first. [AGENT CHOICE: import-origin-data] When a program ensures a hierarchy label, it creates the node and its membership, and it sets the text only if the node has no current version. It never overwrites a version. [OPEN: hierarchy-label-edits] The text of a fixed id never changes between versions of a program: a new text gets a new id. [OPEN: hierarchy-label-edits] If another writer changes such a text anyway, the result is an ordinary conflict. [OPEN: hierarchy-label-edits]
+**Data of hard-coded system nodes.** `ge` and the app refuse data writes to system nodes with fixed ids. That includes the hierarchy's plain labels, although other plain labels can be edited. [OPEN: hierarchy-label-edits] The origin's data is refused in the same way. An import of a node-file graph whose origin has data refuses before it writes anything, and asks the user to move the data to another node first. [AGENT CHOICE: import-origin-data] When a program ensures a hierarchy label, it creates the node and its membership, and it sets the text only if the node has no current version. It never overwrites a version, so if another writer changes such a text anyway, that is an ordinary edit. The text of a fixed id never changes between versions of a program: a new text gets a new id. [AGENT CHOICE: hierarchy-texts]
 
 ### System labels
 
@@ -122,7 +122,7 @@ A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file g
 
 The labels of these edges are plain labels with hard-coded ids. They count as system nodes, and each has its membership edge and its text. Their texts include `mime-types`, `file-extensions` and `https`.
 
-The import and every later construction use the hard-coded plain label for its text, so that the text does not have a twin from the first day. [OPEN: hierarchy-label-edits]
+The hierarchy is the first thing written in every graph, an imported one included. So an edge with one of its texts uses the hierarchy's plain label, and the text has no twin from the first day. If a twin arises later, the usual rules for twins apply, and the hierarchy's label has no precedence. [AGENT CHOICE: hierarchy-texts]
 
 Searches that walk backwards from a node, such as the one that finds its tags, do not go through `plain-labels`, `labels` or the other large system nodes.
 

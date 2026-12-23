@@ -205,7 +205,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## types-after-data-changes
 
-- **Chosen:** Only imports write types. `sd`, `swd`, `vi` and resolving a conflict leave a node's types as they are.
+- **Chosen:** `sd`, `swd`, `vi` and resolving a conflict leave a node's types as they are.
 - **Instead of:** Let `sd p` and `swd p` carry the types: they stay right after those commands, but both commands need a rule for the type tree, and types set by hand move too. Inspect the data after each write: also covers `vi`, but either replaces types set by hand or leaves the old type in place.
 - **Why:** It has no exceptions, and display is right wherever the content is local. A device without the content shows a wrong type until the user corrects it.
 - **To change it later:** Change only what these commands write from then on. The types are ordinary edges and need no format change. Wrong types that are there already need no migration: readers handle them, and the user can correct them.
@@ -442,6 +442,30 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** One key, written in the transaction that takes the new identity, and deleted when the changes are announced.
 - **To change it later:** Only a local key changes. No object in the bucket shows it.
 - **Details:** [Changes that wait under an earlier id](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id)
+
+## own-status-unknown-version
+
+- **Chosen:** If the device's own status has another format version than 1, the own-remote check doesn't succeed. The engine reports that an upgrade is needed and uploads nothing until then.
+- **Instead of:** Taking a new identity, as for an own segment of an unknown version. The changes that wait under the old id then couldn't be announced, since that means writing the status.
+- **Why:** It is what the engine does for the statuses of other devices and for the directory. No writer that follows the specification writes such a status, since a new format gets a new directory. Edits stay on the device and are sent after the upgrade.
+- **To change it later:** Change what the engine does. Nothing is stored.
+- **Details:** [The own-remote check](copies-and-device-identity.md#the-own-remote-check)
+
+## own-listing-by-name
+
+- **Chosen:** Below `uploaded_seq`, a device with the full log looks for lost operations by the names in the listing, and fetches none of those segments.
+- **Instead of:** Fetching and opening them all, which downloads the device's whole history at every check. Or fetching only those whose ETag changed, which needs an ETag stored for each segment.
+- **Why:** The check is for lost objects. Damaged ones are noticed by any reader that needs them, such as a device that joins.
+- **To change it later:** Fetch more. No object changes.
+- **Details:** [The own-remote check](copies-and-device-identity.md#the-own-remote-check)
+
+## copy-if-both-differ
+
+- **Chosen:** If the bucket holds operations that differ from this database's both at or below `uploaded_seq` and above it, the database is a copy and takes a new identity. It adds the `copy diverged` notice as well.
+- **Instead of:** Keeping the id because of the announced difference. Two databases would then go on writing under one id.
+- **Why:** Another database has written under this id past what this one announced. `former_ids` keeps the announced seq, so the cleanup by hand still knows whose history the head means.
+- **To change it later:** Only what an engine does. No format changes.
+- **Details:** [Two histories in the bucket](copies-and-device-identity.md#two-histories-in-the-bucket)
 
 ## import-origin-data
 
@@ -754,7 +778,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) A directive around the URL, which can be pasted as it is, but adds a word to the language. (b) An option of each command that takes a path.
 - **Why:** The path needs nothing new.
 - **Gives up:** The user splits the URL into its scheme, domain and rest by hand.
-- **Checked:** `ge` accepts such a path. No import into this hierarchy is built yet, and how a URL is split is [open](open-questions.md#url-splitting).
+- **Checked:** `ge` accepts such a path. No import into this hierarchy is built yet. How a URL is split is the choice [url-root-and-user-names](#url-root-and-user-names).
 - **To change it later:** Add a directive. Nothing is stored.
 - **Details:** [Where imported URLs are stored](imports-types-and-migration.md#where-imported-urls-are-stored)
 
@@ -866,3 +890,49 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** Two agents. A small model tried every order of up to seven events with one reader. Only one case stays silent: a change applies while the bucket holds nothing at its seq, and a different one arrives later. No comparison can prevent that. Whole engines didn't reach the case.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Writing and applying changes](writing-and-applying-changes.md)
+
+## left-out-nodes-in-use
+
+- **Chosen:** The import of a node-file graph refuses, before it writes anything, if a node that it leaves out is used for something else: a day of the date tree with a link of the user's, for example. It lists every case at once, and the user tidies up in the old graph. The same goes for a label under `import-urls` that isn't a URL.
+- **Instead of:** (a) Keeping such a day as an ordinary node. It then no longer says which day it was, and links to `import-dates` and `file-hashes` need another rule. (b) Keeping it under `import-dates`, which the owner removes completely. (c) Dropping the links with a printed list, which is easy to miss.
+- **Why:** Refusing loses nothing and needs one check. The work is small: in the owner's graph, 30 links at 6 nodes. 25 of them are at 4 day or month nodes, and 5 only lead to `import-dates` or `file-hashes`. Every one of the owner's 22,266 URL links is a URL that can be split.
+- **Gives up:** The user has to tidy up before the import. Links from `sequence-ids` to these nodes (564) are dropped without asking, since they only hold the old number of a node that is gone.
+- **Checked:** Two agents. The [counts](../storage-sync-decisions.md#migration-and-node-file-graphs) are of 2026-12-23. `ge` never makes such links itself: the only one that it adds to these two nodes comes from `system-nodes`. The import isn't built.
+- **To change it later:** Change the import. Nothing is stored.
+- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
+
+## url-root-and-user-names
+
+- **Chosen:** The rest of a URL starts after the slash that follows the domain, if there is one. So `https://a.com?q=1` and `https://a.com/?q=1` are stored alike. A URL with a user name or password is refused.
+- **Instead of:** (a) Keeping the slash in the rest, so that it is never empty. Every label then starts with a slash that needs quotes in a path, and the decided example has none. (b) Storing the user name with the domain, which puts passwords into lists and into the history for good. (c) Dropping the user name silently, so that the stored URL doesn't download again.
+- **Why:** The two spellings are one address for http and https, and one rule covers every case.
+- **Checked:** The migration writes none of these cases: none of the owner's 22,266 URLs has a user name, no path, or a path of only `/`. An agent rebuilt 14,064 generated URLs from their two labels, up to the scheme, capitals in the domain and that slash. That the two spellings are one address (RFC 3986, section 6.2.3) is from memory.
+- **To change it later:** Accepting user names changes only `ge`. Another way to split would leave earlier URLs of these kinds under their old labels.
+- **Details:** [Where imported URLs are stored](imports-types-and-migration.md#where-imported-urls-are-stored)
+
+## same-place-first
+
+- **Chosen:** If the edge that an import would write already leads to a node with the same content, the import uses that node and writes nothing. Only otherwise does it look for the content elsewhere.
+- **Instead of:** Looking for the content everywhere at once and using the smallest id. If two nodes have the content, a URL that is downloaded again can then get a second edge, to the other node. Small files, which aren't looked for elsewhere, would get a new node each time.
+- **Why:** Importing the same thing twice must change nothing.
+- **Checked:** Two agents. `ge` does this on SQLite graphs already (`importUnder` in `cli/src/Graph/Import/ByteString.hs`).
+- **To change it later:** Change the import. Nothing stored changes.
+- **Details:** [Reusing a node with the same content](imports-types-and-migration.md#reusing-a-node-with-the-same-content)
+
+## types-as-tags
+
+- **Chosen:** A type is a node under `mime-types`, in two steps such as `image/png`, and an extension is a node under `file-extensions`. Files are their members, as with tags. What the user sets is stored as typed.
+- **Instead of:** (a) The type as the label of the edge to the file. It needs no node for the type, but nothing can then be said about a type, and `tag` doesn't make this shape. (b) One label for the whole type, `"image/png"`, which needs quotes in every path and has no simple path for all videos. (c) Changing what the user types to lowercase, which `tag` can't do without a rule for types.
+- **Why:** It is the structure of tags again. The owner decided that membership in a type is read as for tags, which needs a node for each type.
+- **Checked:** The owner's graph has no edges under either node. An agent made and listed such a type with today's `ge`, on graphs of both kinds.
+- **To change it later:** Move the edges that users made by hand. That holds only while nothing else writes types. If the owner wants the migration to write them, [migration-typing](open-questions.md#migration-typing) shows this shape, and the answer covers it.
+- **Details:** [types and extensions question 1](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
+
+## hierarchy-texts
+
+- **Chosen:** Programs write the text of a hierarchy label only if it has none, and never give an id another text. A writer that needs a label for such a text treats the hierarchy's label like any other plain label, and uses the smallest id.
+- **Instead of:** Always using the hierarchy's own label for its text, which is an exception to the rule for twins.
+- **Why:** The hierarchy is written first, so there is no other label with these texts at that point. One can arise later, if a user edits another label's text or a new version adds a text that is in use. Twins are read as one, also as keys of the index, so nothing goes wrong then.
+- **Checked:** Two agents, by reasoning over the rules for twins, the index and repair. Both programs still have the exception (`plainLabelFor` in `cli/src/DAL/Log/Labels.hs`, `plainLabel` in `GraphEditor.swift`), which does no harm until it is removed.
+- **To change it later:** Change the programs. Nothing stored changes.
+- **Details:** [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy)

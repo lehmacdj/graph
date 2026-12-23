@@ -69,90 +69,69 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 The migration writes the answer into history.
 
-### type-tree-shape
+**Conversations.** One sitting for the whole group, in this order. No answer here depends on another.
 
-- **Question:** How are media types and extensions stored: a node for each type with the files as its members, or the type as a label on an edge that leads to the file? The migration writes the shape into history.
-- **The text assumes:** One node for each type and each extension, with its files as members, as for tags.
-- **Details:** [types and extensions question 1](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
-
-### normalized-type-values
-
-- **Question:** Are types and extensions normalized before they are stored, or stored as found?
-- **The text assumes:** They are in lowercase. Types have no parameters. Extensions have no dot, and are what follows the last dot.
-- **Details:** [types and extensions question 2](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
-
-### import-types
-
-- **Question:** What does an import write for a file: a type, an extension, or both? Does it write an extension when the source names none?
-- **The text assumes:** Always a type. An extension only if the source names one that agrees. A reused node gets only what it lacks entirely.
-- **Details:** [types and extensions question 3](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
-
-### migration-typing
-
-- **Question:** Does the import of the owner's graph inspect every file and write its type? If it doesn't, 25,542 files have no type, and a device without the content can't tell what they are.
-- **The text assumes:** Yes, in the import's own change. Until then, imports on node-file graphs write no types.
-- **Details:** [types and extensions question 4](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
-
-### import-type-source
-
-- **Question:** If a file's content, its `Content-Type` and the extension in its name disagree, which one decides the type?
-- **The text assumes:** The content decides. `Content-Type` is used only when the content gives a generic type. An extension that disagrees is not written.
-- **Details:** [types and extensions question 6](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
-
-### import-text-data
-
-- **Question:** Does the migration give plain text a type? Most of it is bookmarks and descriptions, and new ones written by hand get no type.
-- **The text assumes:** Yes, like any other data, as `text/plain`.
-- **Details:** [types and extensions question 5](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
-
-### reuse-by-hash
-
-- **Question:** Which existing node may an import reuse if it has the same content? The owner's tentative answer is a node with a matching media type. It is to be asked again after the type questions. A type corrected by hand no longer matches, so each later import of that file would make a new node.
-- **The text assumes:** Only a node with the same hash and the type that the import detects, and never one in conflict. The smallest id wins. Node-file graphs keep `@file-hashes`.
-- **Details:** [review question 7](../storage-sync-drafts/review-findings-questions.md#7-which-nodes-an-import-may-reuse-by-hash)
-
-### import-file-times
-
-- **New:** From the owner's answer of 2026-12-23: "importing a folder should probably use mtimes of the files".
-- **Question:** Does the node-file import write the modification time of a node's files as the node's modification time?
-- **The text assumes:** No. A node gets its earliest instant from the date tree, and imported data has no time.
-- **Recommendation:** None yet. First look at whether the modification times in the owner's graph are real, or were changed by copying, syncing or `fix`.
-- **What it would need:** No format change for node times: a second add-node with the later time raises the modification time and leaves the creation time ([Node times](merge-semantics.md#node-times)). The time of a version in a conflict stays that of the import, since a set-data has no time field.
-- **Related:** For an ordinary folder, the modification time is that of the import, as the owner decided, and the file's own is [recorded in the log](operations.md#add-node) without being shown.
-- **Details:** [Importing node files](imports-types-and-migration.md), [import-creation-times](#import-creation-times).
+1. **What the migration writes.** [import-creation-times](#import-creation-times), [import-file-times](#import-file-times), [migration-typing](#migration-typing), [reuse-by-hash](#reuse-by-hash), [hierarchy-label-edits](#hierarchy-label-edits).
 
 ### import-creation-times
 
-- **Question:** A node can have several times in the date tree. Does the import write only the earliest as its creation time, or all of them? If it writes all, what do the others do to its modification time, and how are times finer than a millisecond converted?
-- **The text assumes:** The creation time is the earliest one, which is decided. The formula in Merge semantics counts every time field for the modification time, so the latest would become it if all were written. Nothing about whether the others are written, or the conversion.
-- **Details:** [decision log, T8 under Clocks and times](../storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign)
+- **Problem:** You imported a photo in March 2022 and tagged it in June 2025. Your graph holds both dates, and lists show the latest, June 2025. If the migration writes only the first, the list shows March 2022 afterwards, and nothing in the new graph says that you touched the photo in 2025.
+- **Question:** Which of a node's dates does the migration write?
+- **The text assumes:** All of them. The earliest is the creation time, which you decided, and the latest is the modification time.
+- **Recommendation:** All of them. Lists then show the same dates as before. You said this once already ("one time for every instant in the tree"), but about a design that was then replaced, so please confirm it.
+- **What it gives up:** About 0.4 MB of history. 11,054 nodes get the dot that marks a modified node, 7,576 of them for dates less than a minute apart. Hiding such dots can be decided at any time. Times are rounded down to the millisecond.
+- **Alternatives:** Only the earliest and the latest: the same lists and 3,584 fewer entries, but the dates between them are then only in the old graph. Or only the earliest: no dots, but for 2,568 nodes the date in lists moves back by a day or more, and for 930 of them by a year or more.
+- **Decisive premise:** `ge` and the app show the latest date today (`docTimestamp` in `cli/src/Models/Augmentation/Preview.hs`, `computeNodeWithTimestamp` in the app), and the new lists show the modification time, [as you decided](../storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign). An agent counted 23,991 nodes with a date and 38,629 dates on 2026-12-23. The size is an estimate, since the import isn't built.
+- **Changing it later:** Dates that were written can't be taken back. Missing ones could be added while the old graph exists, with a command that version 1 doesn't have.
+- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files), [Node times](merge-semantics.md#node-times)
+
+### import-file-times
+
+- **Problem:** 3,309 of your files have no date in the graph, so lists show none. The files themselves have dates, but those often say when a program copied or rewrote the file, not when you added it. You suggested that an import should probably use such dates. For folders that is decided.
+- **Question:** Does the migration use the dates of the files in your old graph?
+- **The text assumes:** No. A node without a date in the graph stays without one.
+- **Recommendation:** No. No date is better than one that may be wrong and can't be taken back.
+- **What it gives up:** A rough date for those 3,309 files. An edit that left no date in the graph stays undated, as today.
+- **Alternatives:** Give the 3,309 files the day on which their file was created. That matches folder imports, but 1,124 of them share one day, which suggests a copy. Or use modification dates too, which are much worse.
+- **Decisive premise:** File dates are unreliable in this graph. Of the 22,549 files that also have a date in the graph, 75% were created within a day of it, and 21% at least 30 days later. Of the 23,991 nodes with a date, 79% have a node file that was modified at least 30 days after the last one. You [measured](../storage-sync-decisions.md#migration-and-node-file-graphs) this on 2026-12-23. How good the dates of the 3,309 are can't be measured.
+- **Changing it later:** The dates exist only in the old graph and are easily lost in a copy, so keep it where it is. Adding them later needs a new command.
+- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files), [Directory imports](imports-types-and-migration.md#directory-imports)
+
+### migration-typing
+
+- **Problem:** After the migration, your iPhone knows about all your files but holds almost none of the large ones. A photo and a video then look the same until you tap one and it downloads. A stored type would tell them apart, and would let you list all your videos.
+- **Question:** Do the migration and later imports write down what type each file has?
+- **The text assumes:** No. A program looks at the content when it has it. You can still give a file a type by hand, with `tag`.
+- **Recommendation:** No, not in version 1. Nearly all your large files are images, so a program can assume an image and show the size. That leaves out a rule for every import, and types that go out of date when a file changes. It is a judgement about usefulness, and it goes against what an agent recommended before the counts.
+- **What it gives up:** Lists by type, and knowing before the download that a file isn't an image. You have said that types will be in the graph, and this puts it off.
+- **Alternative:** Yes. Each file above 1 KiB is put under one type, such as `@mime-types/image/png`, as if it were tagged. The type comes from the content alone (`file(1)`), never from the name or the server. Smaller files get none, since every device has their content. No extension is stored, since the file's name or URL is still there. This writes 23,941 links, about 1.1 MB. A yes covers all of this.
+- **Decisive premise:** Of the 23,941 files above 1 KiB, 23,842 are images. The other 99 are 60 JSON files, 12 web pages, 11 videos and 16 others. All 1,917 smaller files are plain text. You [measured](../storage-sync-decisions.md#migration-and-node-file-graphs) this on 2026-12-23. If you expect to add many videos or documents, the alternative is better.
+- **Changing it later:** From no to yes: a new command on a device that has every file, and your permission to use the import flag again, since otherwise every file shows as modified that day. No new format. From yes to no: about 24,000 removals, which stay in the history like the links themselves.
+- **Details:** [Media types and file extensions](imports-types-and-migration.md#media-types-and-file-extensions), [types and extensions questions 3 to 6](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
+
+### reuse-by-hash
+
+- **Problem:** You saved a picture in 2024 and tagged it. Today you import the same picture from another address. You want to land on your tagged picture, not on a second copy without tags. But a small text file that contains only `TODO` must not become the same node as your label `TODO`: editing the file would rename the label.
+- **Question:** When does an import use a node that you already have, instead of making a new one?
+- **The text assumes:** When the content is identical and larger than 1 KiB. Smaller content is only recognized in the place it was imported to before.
+- **Recommendation:** That rule. You leaned towards requiring a matching media type as well. That needs stored types, and a file whose type you corrected by hand would no longer be found. The size does the same job without them.
+- **What it gives up:** The same small file in two folders becomes two nodes, where today it is one. The same larger file in two folders is still one node, so editing it in one place changes the other, as today.
+- **Alternatives:** Only recognize a file in the same place, as the new `ge` does now. That is the simplest rule, but every further address gives you an untagged copy. Or require a matching type, as above.
+- **Decisive premise:** In your graph, 506 larger files were imported from more than one place, and no small one was. No label is longer than 1 KiB. Only 9 larger files didn't come from an import. You [measured](../storage-sync-decisions.md#migration-and-node-file-graphs) this on 2026-12-23.
+- **Changing it later:** Free, for imports from then on. Copies made until then have to be merged by hand.
+- **Details:** [Reusing a node with the same content](imports-types-and-migration.md#reusing-a-node-with-the-same-content), [review question 7](../storage-sync-drafts/review-findings-questions.md#7-which-nodes-an-import-may-reuse-by-hash)
 
 ### hierarchy-label-edits
 
-- **Question:** May users edit the hard-coded plain labels that spell the names of system nodes? Do the import and constructions use them, rather than a twin, for an edge with the same text?
-- **The text assumes:** Data writes to system nodes with fixed ids are refused, and ensure writes never overwrite. A text's id never changes its text. The import and constructions use the hard-coded label.
-- **Details:** [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy)
-
-### nfc-url-labels
-
-- **New:** Suggest 3
-- **Question:** Is it acceptable that the rest of a URL is normalized to NFC, so a URL with other raw characters is stored changed? The migration writes it, and nobody has counted such URLs in the owner's graph. It is part of review question 10.
-- **The text assumes:** It is accepted, and such URLs are counted at the migration.
-- **Details:** [review question 10](../storage-sync-drafts/review-findings-questions.md#10-what-bytes-count-as-a-labels-text-when-it-is-edited-by-hand)
-
-### url-splitting
-
-- **New:** Suggest 3
-- **Question:** How exactly is a URL split into its domain and the rest? Examples are an empty path or one that is only `/`, the slash before the path, a user name, and a query without a path. The migration writes the result as label texts.
-- **The text assumes:** The rest starts after the slash, as in the example. Nothing about the other cases.
-- **Details:** [URL imports: `@import-urls` shape](../storage-sync-decisions.md#url-imports-and-file-hashes-from-34)
-
-### converted-tree-remnants
-
-- **New:** Suggest 3
-- **Question:** What does the import keep of a year, month or day node that also has other edges or data, or of anything else under `import-dates` or `file-hashes` that `ge` didn't write? The date tree drafts keep it under `import-dates`, which the owner removes completely.
-- **The text assumes:** nothing
-- **Details:** [date tree drafts: Opus, section 8](../storage-sync-drafts/datetree-opus.md#8-migration) and [Fable, section 6](../storage-sync-drafts/datetree-fable.md#6-migration)
+- **Problem:** You open the label `description` in `vi` and change it to `note`. The graph finds descriptions through that text. From then on, on every device, typing `description` makes an ordinary link, and new descriptions no longer show as descriptions.
+- **Question:** Can you edit the texts of the 16 labels that the system itself uses, such as `tags` and `description`?
+- **The text assumes:** No. `ge` and the app refuse it, as they refuse data on the origin.
+- **Recommendation:** No. You can still rename any single link that uses such a label, and make another text find it.
+- **What it gives up:** It is an exception to your decision that a label's text can be edited by hand.
+- **Alternatives:** Allow it, and accept that one edit can break descriptions, favorites or names everywhere. Or allow it and restore the text when a graph is opened, which undoes an edit without a word.
+- **Decisive premise:** Typing finds these labels only through that text ([The label index](labels-and-system-nodes.md#the-label-index), [System labels](labels-and-system-nodes.md#system-labels)). Checked against the text by two agents.
+- **Changing it later:** Allowing it later costs nothing.
+- **Details:** [System nodes](labels-and-system-nodes.md#system-nodes), [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy)
 
 ## Can change at any time, but not chosen
 

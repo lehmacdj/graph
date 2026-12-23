@@ -194,8 +194,8 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `cut_seq` | INTEGER: the last seq of the latest recorded cut, which can be ahead of the [upload in progress](discovery-and-upload.md#upload); 0 when there is none |
 | `uploaded_key` | TEXT: the object name of the segment that the engine uploaded and that ends at `uploaded_seq`, recorded together with it. It names the device id of its time, so after a new identity it matches no name of the new id |
 | `uploaded_etag` | TEXT: the ETag of that segment as the upload's response gave it, recorded together with it [AGENT CHOICE: uploaded-segment-etag] |
-| `waiting_ids` | TEXT: JSON, earlier ids of this device in hex, each with the last seq of its changes that wait to be announced (see Copies and device identity) [AGENT CHOICE: waiting-ids-key] |
-| `former_ids` | TEXT: JSON, each earlier id of this device under which it had announced changes, in hex, with the last seq that it had announced. Nothing deletes an entry (see Copies and device identity: Two histories in the bucket) [AGENT CHOICE: keep-the-announced-history] |
+| `waiting_ids` | TEXT: JSON object from each earlier id of this device, in hex, to the last seq of its changes that wait to be announced (see Copies and device identity) [AGENT CHOICE: waiting-ids-key] |
+| `former_ids` | TEXT: JSON object from each earlier id of this device under which it had announced changes, in hex, to the last seq that it had announced. Nothing deletes an entry (see Copies and device identity: Two histories in the bucket) [AGENT CHOICE: keep-the-announced-history] |
 | `last_error` | TEXT: readable, with the raw code |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `invalid_ops` | INTEGER: a count of invalid operations |
