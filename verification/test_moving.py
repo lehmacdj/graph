@@ -10,7 +10,9 @@ others change their entries one by one. Clients go on editing throughout.
   synced       whether the first device first downloads everything that the
                others had announced in the old bucket. "applied" also
                lets it wait until its log is complete, and no change
-               waits for the clock or an upgrade there
+               waits for the clock or an upgrade there. "restored" also
+               restores the old bucket first, which shows what is there
+               under a lost status
   finished     whether the others change their entries only after the first
                restore has finished
   paused       whether the others are paused, or go on with the old bucket
@@ -66,14 +68,19 @@ class Move(Run):
         while self.old.late:
             self.old.land()
         self.old.calm = True
-        if self.old.options["synced"] == "applied":
+        applied = self.old.options["synced"] in ("applied", "restored")
+        if applied:
             first.behind = False
+        if self.old.options["synced"] == "restored":
+            self.engines.pop(first, None)  # A whole restore, from here on.
+            first.restore = True
         for _ in range(3000):
             # Only then does the user change its entry.
             if first.rebuilding or first.retired or first.copied or \
                     self.old.options["synced"] and self.behind(first) or \
-                    self.old.options["synced"] == "applied" and \
-                    not first.complete():
+                    applied and not first.complete() or \
+                    self.old.options["synced"] == "restored" and \
+                    first.restore:
                 self.w = self.old
                 self.old.options["paused"] = False
                 first.rejoin = first.retired
@@ -132,6 +139,27 @@ class Moving(unittest.TestCase):
             "wait", runs=800, synced="applied", **rules), [])
         self.assertEqual(self.failures(
             "wait", runs=800, waiting=True, **rules), [])
+
+    def test_adopted_rules(self):
+        """The others may change their entries at any time if changes
+        behind a lost one wait, but not if they are renumbered."""
+        rules = dict(RULES, live=True, pending=True, partial=False,
+                     rebuild="catch up")
+        faults = "loss", "copy", "retire", "rebuild"
+        self.assertEqual(self.failures(runs=2000, **rules), [])
+        self.assertEqual(self.failures(*faults, runs=800, **rules), [])
+        self.assertGreater(len(self.failures(runs=2000, **{
+            **rules, "patient": False, "compare": True})), 0)
+
+    def test_lost_status_before_a_move(self):
+        """The old bucket lost the status of another device. The first one
+        can't tell that it lacks changes, unless it restores there."""
+        rules = dict(RULES, live=True, pending=True, partial=False,
+                     rebuild="catch up")
+        self.assertGreater(len(self.failures(
+            "loss", "fall", runs=2000, synced="applied", **rules)), 0)
+        self.assertEqual(self.failures(
+            "loss", "fall", runs=2000, synced="restored", **rules), [])
 
     def test_restore_first(self):
         """The others change their entries before the restore is done."""

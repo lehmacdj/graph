@@ -84,6 +84,14 @@ a control, a snapshot without its uncovered tombstones.
           rows of other devices, and begins again after an interruption
   limited a control for "catch up": the rebuild reads the device's own
           changes only through the head of its status, like any others
+  give    how the command that gives up on lost changes renumbers what
+          waits behind them, for the fault "give up"
+    moved     only the renumbered changes are rewritten. Each removes
+              what it made under the old id, and its own new tag if the
+              old one is dead here
+    half      as "moved", but the new tag stays
+    plain     as "moved", but nothing removes the old tag
+    stay      as "moved", but the old id stays among those that wait
   drop    with "keep" and without "patient", a change that is renumbered
           behind a lost one also removes itself under the old id.
 
@@ -103,6 +111,8 @@ flush, or some of them. "prune" is for devices that forget old
 tombstones. "data" makes some removals add something too, as a new
 version of a node's data does. "invalid" makes programs write
 invalid operations. "wait" makes some changes wait on some devices, for the clock or an upgrade, until the end or an earlier moment.
+"give up" is for the user having waiting changes sent under the
+current id, on a device that found a gap before them.
 "export" is for exporting logs, and for restoring the bucket from an
 export on any device. "backup" is for copying the bucket's objects, and
 for copying them back over newer ones later. With "gone", some devices
@@ -126,7 +136,7 @@ from collections import Counter, namedtuple
 BLOCK = 4
 OPTIONS = {"rejoin": "uploaded", "known": False, "tombstones": True,
            "captured": False, "flush": "cut", "ends": False, "fence": False,
-           "drop": False, "live": False, "compare": False,
+           "drop": False, "give": "moved", "live": False, "compare": False,
            "waiting": False, "restores": "all", "invalid": "send",
            "unread": "send", "clean": False,
            "prune": "own", "rebuild": "again", "limited": False,
@@ -221,6 +231,9 @@ class Device:
         # States that a power failure can bring back, oldest first.
         self.journal = []
         self.owed = {}  # Old id: the last seq to publish as history.
+        self.announced = {}  # Old id: `uploaded_seq` when it was given up.
+        self.stuck = set()  # Old ids whose changes wait behind a gap.
+        self.give_up = False  # The user sends them under the current id.
         self.sent = {}  # Old id: the last seq that it announced.
         self.table = {}  # The last status read of every device.
         self.heads = {}  # The highest head read of every device.
@@ -281,6 +294,40 @@ class Device:
             self.vv[old] = seq - 1
             self.vv[self.id] = self.last
         self.world.seen["splits"] += 1
+
+    def renumber(self, old, missing, head):
+        """The user gives up on a lost change. What waits behind it goes
+        to the current id. What was announced keeps its id."""
+        how, last = self.world.options["give"], self.owed[old]
+        floor = max(head, self.announced.get(old, 0), self.heads.get(old, 0))
+        waits = [s for dev, s in sorted(self.op)
+                 if dev == old and floor < s <= last]
+        behind = [s for s in waits if s > missing]
+        moved = {(old, s): (self.id, self.last + i + 1)
+                 for i, s in enumerate(behind)}
+        if how == "stay":
+            self.owed[old] = min(behind, default=last + 1) - 1
+        elif any(s < missing for s in waits):
+            self.owed[old] = missing - 1
+        else:
+            del self.owed[old]
+        if not moved:
+            return
+        fix = lambda ts: frozenset(moved.get(t, t) for t in ts)
+        self.op = {moved.get(k, k): o._replace(kills=fix(o.kills))
+                   if k in moved else o for k, o in self.op.items()}
+        self.facts = {moved.get(t, t): f for t, f in self.facts.items()}
+        self.dead = set(fix(self.dead))
+        for t, k in moved.items():
+            if how != "plain":
+                own = {t, k} if k in self.dead and how != "half" else {t}
+                self.dead.add(t)
+                self.op[k] = self.op[k]._replace(
+                    kills=self.op[k].kills | own)
+        self.last += len(moved)
+        self.vv[old] = min(behind) - 1
+        self.vv[self.id] = self.last
+        self.world.seen["gave up"] += len(moved)
 
     def rename(self, moved):
         if self.behind and any(self.op[k].ahead for k in moved):
@@ -454,6 +501,7 @@ class Device:
                 not self.gap or self.world.options["patient"]):
             if self.last:
                 self.owed[old] = self.last
+                self.announced[old] = self.uploaded
             boundary = max(self.last, self.vv.get(old, 0))
             retire_old = False
         self.copied = self.gap = False
@@ -1029,8 +1077,18 @@ def publish(w, d):
         # Readers skip a segment that ends above the head.
         held = {s for seg in b.list(old) if seg.hi <= through
                 for s, _ in seg.items()}
-        if not all(s in held for s in range(1, last + 1)):
-            continue  # A gap. It waits for a restore.
+        lacks = [s for s in range(1, last + 1) if s not in held]
+        if lacks:
+            # A gap. It waits for a restore, or for the user to give up.
+            d.stuck.add(old)
+            if d.give_up and not (d.rebuilding or d.redo):
+                yield
+                d.renumber(old, lacks[0], status.head if status else 0)
+                d.flush()
+                d.give_up = False
+                d.stuck.discard(old)
+            continue
+        d.stuck.discard(old)
         yield from w.before_counting(d, [
             op for (dev, s), op in d.op.items() if dev == old and s <= last])
         if not status or status.head < last:
@@ -1333,6 +1391,8 @@ class Run:
         elif "prune" in self.faults and rng.random() < 0.03:
             if not d.rebuilding and self.w.options["prune"]:
                 d.prune()
+        elif "give up" in self.faults and d.stuck and rng.random() < 0.1:
+            d.give_up = True
         elif "export" in self.faults and rng.random() < 0.012:
             self.export(d)
         elif "backup" in self.faults and rng.random() < 0.006:
@@ -1487,8 +1547,9 @@ class Run:
                 w.lost_retired.add(dev)
             del w.bucket.status[dev]
             w.trace.append(("lost status", dev))
-        if w.options["restores"] == "none":
-            return
+        if w.options["restores"] == "none" or \
+                "give up" in self.faults and self.rng.random() < 0.9:
+            return  # Nobody restores yet, so changes wait behind gaps.
         keeper.restore = True
         if w.options["partial"]:
             self.rng.choice(self.devices).restore = True
@@ -1743,6 +1804,45 @@ class Protocol(unittest.TestCase):
             self.assertEqual(d.owed, {old: 1})
             self.assertEqual(shown(reader), set() if again else {2})
             self.assertEqual(shown(d), {1})
+
+    def test_sending_what_waits(self):
+        """The command that gives up on lost changes. The old names must
+        go, and so must a new one whose edit is already removed here."""
+        rules = dict(rejoin="keep", patient=True, flush="edits",
+                     known="all", pending=True, live=True, partial=True,
+                     rebuild="catch up")
+        seen = self.holds("loss", "give up", runs=1500, **rules)
+        self.assertGreater(seen["gave up"], 30)
+        self.holds(*ALL, "outage", "export", "wait", "give up", runs=800,
+                   **rules)
+        for how in "half", "plain":
+            self.fails(255, "extra", "loss", "give up", give=how, **rules)
+        # Someone removed the edit under its old name, after a restore had
+        # brought that back and before the new name arrived.
+        self.fails(10140, "extra", "loss", "give up", **rules)
+
+    def test_phone_rebuilds_after_giving_up(self):
+        """Nobody has the lost change. The old id must stop waiting, or
+        the phone's next rebuild waits for good."""
+        for how in "moved", "stay":
+            w = self.small_world(patient=True, give=how, partial=False,
+                                 rebuild="catch up")
+            phone, mac = Device(w, False), Device(w, True)
+            self.settled(w, phone)
+            self.write(phone, 1)
+            self.settled(w, phone)
+            for seg in w.bucket.list(phone.id):
+                w.bucket.delete(seg)
+            old = phone.id
+            self.write(phone, 2)
+            self.settled(w, phone, mac)
+            self.assertEqual(phone.stuck, {old})
+            phone.give_up = True
+            self.settled(w, phone, mac)
+            self.assertEqual(shown(mac), {2})
+            phone.rebuilding = True
+            self.settled(w, phone, mac)
+            self.assertEqual(phone.rebuilding, how == "stay")
 
     def settled(self, w, *devices):
         """Runs the engines in turn, without faults."""
