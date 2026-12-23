@@ -127,6 +127,10 @@ documents by hand. A block has what a golden test has (the graph, the
 input, the output), so they could be run through
 `Executable.GraphEditor.GoldenSpec`.
 
+### Random command lines
+
+After changing the path language or a command, run `test/fuzz/fuzz.py` (outside a sandbox): it runs the installed `ge` on random graphs and command lines and checks what must hold for all of them; the top of the file says what that is and how to run a case again.
+
 ## Avoiding Cyclic Imports
 
 When writing tests in MyPrelude modules:
