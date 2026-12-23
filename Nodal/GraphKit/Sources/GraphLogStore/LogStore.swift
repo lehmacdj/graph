@@ -125,11 +125,12 @@ public actor LogStore {
         // the WAL shrinks again after a long transaction.
         try db.execute(
             """
-            PRAGMA foreign_keys = OFF; PRAGMA synchronous = NORMAL;
-            PRAGMA checkpoint_fullfsync = 1; PRAGMA journal_size_limit = 67108864;
+            PRAGMA foreign_keys = OFF; PRAGMA checkpoint_fullfsync = 1;
+            PRAGMA journal_size_limit = 67108864;
             """)
         if readOnly { try db.execute("PRAGMA query_only = 1") }
-        try Self.checkVersion(db)    }
+        try Self.checkVersion(db)
+    }
 
     private static func checkVersion(_ db: SQLiteConnection) throws {
         let version = try db.row("PRAGMA user_version")?.int(0) ?? 0
@@ -148,11 +149,20 @@ public actor LogStore {
     /// Runs `body` in a write transaction. A writer that finds the database
     /// locked fails after 5 seconds, unless a long write is running, which it
     /// waits for.
-    private func transaction<T>(_ body: () throws -> T) async throws -> T {
+    /// - Parameter isOwnChange: whether it writes an operation of this device,
+    ///   which must be on stable storage when this returns. Everything else
+    ///   can be received or made again.
+    private func transaction<T>(
+        isOwnChange: Bool = false, _ body: () throws -> T
+    ) async throws -> T {
         guard !isReadOnly else { throw LogStoreError.readOnly }
         while true {
             do {
                 try takeNewIdentityIfCopied()
+                try db.execute(
+                    isOwnChange
+                        ? "PRAGMA synchronous = FULL; PRAGMA fullfsync = 1"
+                        : "PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0")
                 return try checkedTransaction(body)
             } catch GraphStoreError.sqlite(let code, let message, let context)
                 where code & 0xff == 5 /* SQLITE_BUSY */ && context == "BEGIN IMMEDIATE"
@@ -190,7 +200,7 @@ public actor LogStore {
     public func write<T: Sendable>(
         isImport: Bool = false, _ body: @Sendable (LogTransaction) throws -> T
     ) async throws -> T {
-        let (result, changed) = try await transaction {
+        let (result, changed) = try await transaction(isOwnChange: true) {
             let change = try LogTransaction(
                 tables: tables, now: options.now(), isImport: isImport,
                 becameLarge: announceLongWrite)

@@ -106,6 +106,20 @@ import Testing
         #expect(try await store.clock() == HLC(wall: 1_760_000_000_000, counter: 1))
     }
 
+    /// Own changes are on stable storage when `write` returns.
+    @Test func ownChangesAreFlushed() async throws {
+        let store = try scratch.store("g")
+        func settings() async throws -> [SQLValue] {
+            try await store.column("PRAGMA synchronous") + store.column("PRAGMA fullfsync")
+        }
+        try await store.write { try $0.addNode(node(1)) }
+        #expect(try await settings() == [.integer(2), .integer(1)])
+        try await store.setHead(1, of: .random())
+        #expect(try await settings() == [.integer(1), .integer(0)])
+        try await store.write { try $0.addNode(node(2)) }
+        #expect(try await settings() == [.integer(2), .integer(1)])
+    }
+
     @Test func nothingChangedOrFailedWritesNothing() async throws {
         let store = try scratch.store("g")
         try await store.write { try $0.insertEdge(edge(1, 2, 3)) }
