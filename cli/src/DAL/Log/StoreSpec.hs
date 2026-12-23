@@ -84,8 +84,18 @@ spec_logStore = do
     withChange g False (`deleteNode` n1)
     reading g allEdges `shouldReturn` setFromList [kept]
     reading g (`nodeExists` n1) `shouldReturn` False
+    reading g (`dataVersions` n1) `shouldReturn` []
+
+  it "deletes a node's data with it, if it has any" $ inGraph \g -> do
+    withChange g False \c -> setData c n1 (inlineContent "1")
+    withChange g False (`deleteNode` n1)
     map (.content) <$> reading g (`dataVersions` n1) `shouldReturn` [Deleted]
     reading g (`nodeData` n1) `shouldReturn` NoData
+    -- a version that deletes it is enough
+    withChange g False \c -> addNode c n1 Nothing
+    withChange g False (`deleteNode` n1)
+    (_, op) <- lastOperation g 4
+    [() | SetData {} <- op.actions] `shouldBe` []
 
   it "has versions that saw nothing of each other in conflict" $ inGraph \g -> do
     withChange g False \c -> setData c n1 (inlineContent "1")
@@ -188,8 +198,8 @@ spec_logStore = do
 
   it "says what a dry run would change, and changes nothing" $ inGraph \g' -> do
     described <- newIORef []
-    let describe _ action = modifyIORef' described (action :) $> "would change a test"
-        g = g' {dryRun = Just describe}
+    let say' _ action = modifyIORef' described (action :) $> "would change a test"
+        g = g' {dryRun = Just say'}
         big = replicate 2000 7
     withChange g False \c -> do
       setBytes c n1 big

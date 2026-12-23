@@ -164,8 +164,8 @@ public final class LogTransaction {
     }
 
     /// Removes the node with every edge that it is part of, also as the
-    /// label. Its data is always deleted, also when it has none, so that a
-    /// concurrent edit of it becomes a conflict. Returns whether the node
+    /// label. Data that it has is deleted with a version of its own, so that
+    /// a concurrent edit of it becomes a conflict. Returns whether the node
     /// existed.
     @discardableResult
     public func deleteNode(_ node: NodeID) throws -> Bool {
@@ -175,8 +175,10 @@ public final class LogTransaction {
         }
         let tags = try tables.nodeTags(node)
         if !tags.isEmpty { try record(.removeNode(node, removed: tags)) }
-        try record(
-            .setData(node, .deleted, replaces: try dataVersions(of: node).map(\.tag)))
+        let versions = try dataVersions(of: node)
+        if versions.contains(where: { $0.content.hash != nil }) {
+            try record(.setData(node, .deleted, replaces: versions.map(\.tag)))
+        }
         return true
     }
 

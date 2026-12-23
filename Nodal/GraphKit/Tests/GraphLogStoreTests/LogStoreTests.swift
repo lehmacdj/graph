@@ -150,9 +150,17 @@ import Testing
         try await store.write { _ = try $0.deleteNode(node(1)) }
         #expect(try await store.edges() == [edge(3, 2, 4)])
         #expect(try await !store.nodeExists(node(1)))
-        // The deletion is a version, also of a node without data.
-        #expect(try await store.dataVersions(of: node(1)).map(\.content) == [.deleted])
+        #expect(try await store.dataVersions(of: node(1)).isEmpty)
+        // Data is deleted with a version of its own, which is enough for the
+        // next deletion too.
+        try await store.write { try $0.setData(.inline(Data("1".utf8)), of: node(1)) }
+        try await store.write { _ = try $0.deleteNode(node(1)) }
+        let deletion = try await store.dataVersions(of: node(1))
+        #expect(deletion.map(\.content) == [.deleted])
         #expect(try await store.data(of: node(1)) == .none)
+        try await store.write { try $0.addNode(node(1)) }
+        try await store.write { _ = try $0.deleteNode(node(1)) }
+        #expect(try await store.dataVersions(of: node(1)).map(\.tag) == deletion.map(\.tag))
     }
 
     // MARK: Data

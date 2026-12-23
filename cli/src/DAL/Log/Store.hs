@@ -355,8 +355,8 @@ ensureNode :: Transaction -> NID -> IO ()
 ensureNode tx n = unlessM (nodeExists (connection tx) n) (addNode tx n Nothing)
 
 -- | Remove the node, if it is there, with every edge that it is part of, also
--- as the label. Its data is always deleted, also when it has none, so that a
--- concurrent edit of it becomes a conflict.
+-- as the label. Data that it has is deleted with a version of its own, so
+-- that a concurrent edit of it becomes a conflict.
 deleteNode :: Transaction -> NID -> IO ()
 deleteNode tx n = whenM (nodeExists conn n) do
   for_ [minBound .. maxBound] \place ->
@@ -366,7 +366,8 @@ deleteNode tx n = whenM (nodeExists conn n) do
       >>= traverse tagFromValues
   unless (null tags) $ act tx (RemoveNode n tags)
   versions <- dataVersions conn n
-  act tx (SetData n Deleted (map (.tag) versions))
+  when (any ((/= Deleted) . (.content)) versions) $
+    act tx (SetData n Deleted (map (.tag) versions))
   where
     conn = connection tx
 
