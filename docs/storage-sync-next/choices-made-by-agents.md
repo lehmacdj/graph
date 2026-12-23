@@ -33,10 +33,10 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## rebuild-local-graph
 
-- **Chosen:** `ge sync rebuild <dir>` also works on a local graph. It replays the log and runs no engine afterwards. Running the command again restarts a replay that was interrupted.
+- **Chosen:** `ge sync rebuild <dir>` also works on a local graph. It replays the log and runs no engine afterwards. Running the command again goes on with a rebuild that was interrupted.
 - **Instead of:** A separate `ge log rebuild` command, which separates local recovery from sync but adds another set of commands for recovery. Or no rebuild of local graphs in version 1, which needs less code. Their owner would then need a backup, or would have to sync a graph to repair its tables.
-- **Why:** Local graphs have a complete log by design, so the existing command and replay apply to them. Restarting the command is enough, so nothing has to run in the background. This choice doesn't cover making a new graph from an export, the other half of the question. That half stays open, because it could lose data.
-- **To change it later:** Change where the command is and how the interrupted replay restarts. The log and the tables it produces stay the same, so no migration is needed.
+- **Why:** Local graphs have a complete log by design, so the existing command and replay apply to them. Running the command again is enough, so nothing has to run in the background. This choice doesn't cover making a new graph from an export, the other half of the question. That half stays open, because it could lose data.
+- **To change it later:** Change where the command is and how an interrupted rebuild goes on. The log and the tables it produces stay the same, so no migration is needed.
 - **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md#7-graphs-without-a-remote-rebuilding-and-restoring-a-local-graph)
 
 ## large-change-warning
@@ -410,3 +410,35 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The owner asked for accidental cases to be separate if they can be told apart. This finds most nodes that one device deleted or merged while another used them. It misses one if the other device also wrote a new node tag for it, and it can include a node whose creation hasn't arrived. It doesn't cover folders that were moved into each other, or a node whose last two links were removed on two devices.
 - **To change it later:** Change the list. Nothing is stored for it.
 - **Details:** [Garbage collection](data-conflicts-in-use.md#garbage-collection)
+
+## rebuild-ready-mark
+
+- **Chosen:** `sync_state.rebuild_ready` says that a rebuild has gone back to its earlier point and is catching up.
+- **Instead of:** Starting every interrupted rebuild from the beginning. That needs no mark, but repeats a snapshot load, and a second load can find an older snapshot.
+- **Why:** The version vector is set only at the end of a load, so nothing else tells an unfinished load from one that is done.
+- **To change it later:** The mark is local and exists only during a rebuild.
+- **Details:** [Rebuilding](rebuilding-and-recovery.md#rebuilding), [restarting a snapshot load](../storage-sync-verification.md#restarting-a-snapshot-load)
+
+## replay-waiting-row
+
+- **Chosen:** A row of `op` that must wait stays there. The retry and its wake-up time read `op` as well as `deferred`.
+- **Instead of:** Moving it to `deferred`, which leaves a log export without its bytes. Or keeping it in both tables, which then have to agree.
+- **Why:** Catching up reads both tables anyway and checks the clock, so one copy is enough.
+- **To change it later:** Move the rows. Only the local database is affected.
+- **Details:** [A replacement waiting for the clock](../storage-sync-verification.md#a-replacement-waiting-for-the-clock)
+
+## backfill-past-vector
+
+- **Chosen:** Backfill stores only operations that the version vector covers.
+- **Instead of:** Storing everything that a fetched segment holds. That can spare a download, but a row above the head could get into an export.
+- **Why:** The history then never holds something that its writer hasn't announced. Discovery fetches the rest.
+- **To change it later:** Store more. Nothing in the bucket changes.
+- **Details:** [Backfill across a waiting row](../storage-sync-verification.md#backfill-across-a-waiting-row)
+
+## own-check-during-rebuild
+
+- **Chosen:** If an engine starts in the middle of a rebuild, the own-remote check runs before the rebuild goes on, and only looks for a copy. Announcing, uploading and repairing wait until the rebuild is finished.
+- **Instead of:** Checking after the rebuild. That is safe too, now that a rebuild keeps own rows until they are announced and applied, but a copy would download everything first.
+- **Why:** It fits the rule that a copy takes its new identity before it downloads anything.
+- **To change it later:** Change the order. Nothing is stored.
+- **Details:** [Checking the own remote during a rebuild](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild)

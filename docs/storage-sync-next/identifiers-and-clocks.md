@@ -59,7 +59,7 @@ A change is one local event of the clock, and its one operation carries the time
 The clock state `(wall, counter)` is stored in the database. It advances in the same transaction that writes the change, so two programs that share a database cannot hand out the same timestamp. This holds in local graphs too.
 
 - **Local event**, with `now` the physical clock: if `now > wall` the new state is `(now, 0)`, otherwise `(wall, counter + 1)`. If the counter would overflow, it is `(wall + 1, 0)` instead. The clock advances once for each change.
-- **Receiving** a remote timestamp `(rw, rc)`: if `rw > now + maxDrift`, the change is deferred. Otherwise the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule for each. A reader applies this rule, and judges drift, once for each change.
+- **Receiving** a remote timestamp `(rw, rc)`: if `rw > now + maxDrift` and `(rw, rc)` is above the state, the change is deferred. A timestamp that the state has already reached can't move the clock's wall time, so a rebuild never waits for it, even if the device's time was set back. Otherwise the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule for each. A reader applies this rule, and judges drift, once for each change.
 
 An invalid change is neither judged for drift nor used to advance the clock, since its timestamp cannot be trusted.
 

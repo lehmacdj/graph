@@ -13,7 +13,7 @@ No two databases may ever write under the same device id. Restoring a backup (iO
 
 Creating a database records its marker. When a process opens the database, it compares the marker with the current values before its first write. A mismatch means that the database was copied, restored or moved, so it takes a new identity. Moving it to another volume is a false alarm whose usual cost is only a new device id (see Copies made before the first announcement). Moving it within a volume keeps its id.
 
-While `maintenance` is set, the check waits until it is clear. Otherwise, a copy made during a rebuild would get a version vector entry that skips operations that the rebuild has yet to download.
+While `maintenance` is set, the check waits until it is clear. The rebuild writes nothing that another device sees, so the check can come after it.
 
 The marker misses a copy that keeps both the machine and the inode, such as a whole-disk restore on the same Mac or a VM clone. The check against the remote (see The own-remote check) catches some of these. It can't tell a crash from a copy that shares operations that weren't announced when the copy was made, if the other copy uploaded exactly those operations. Both then take the segment for their own upload. The marker is the defence against that. The first conditional status write also detects such a copy, but only after it has uploaded.
 
@@ -32,10 +32,10 @@ It takes one in a single transaction with `maintenance = 'new-identity'`:
    - Rewrite every reference to a tag or a data version that one of these operations created, and no other reference. Other tags of the old id belong to operations that other devices may have. References occur in the renumbered operations' own encodings (removal lists and replaces lists) and in `edge`, `node`, `data` and `tombstone`. Sort each rewritten list again, since a list of tags must be ascending by device bytes and the new id may sort elsewhere than the old one; an unsorted list would make the operation invalid.
    - Keep the timestamps. This step re-encodes pending operations. Whether all of them are safe to renumber is unsettled. [OPEN: marker-renumbers-announced] Whether they should keep their old id instead is open. [OPEN: pending-changes-keep-their-id]
    - Re-encode an operation larger than the item cap one item at a time, through the decoding window (see Operations: Decoding).
-   - Set the new id's version vector entry to the number of renumbered operations, or leave it out if there are none, since an entry is at least 1. Let `next_seq` follow it.
-3. **Set the old id's version vector entry** to `uploaded_seq`, or delete it if that is 0, so that the engine downloads what another copy announced above it. Every seq is a change, so this splits none.
+   - Set the new id's version vector entry to the number of renumbered operations that are applied in the tables. Outside a rebuild, that is all of them. Leave the entry out if there are none, since an entry is at least 1. Let `next_seq` follow the last renumbered operation.
+3. **Set the old id's version vector entry** to `uploaded_seq`, unless it is lower, as it can be during a rebuild, or delete it if that is 0, so that the engine downloads what another copy announced above it. Every seq is a change, so this splits none.
 4. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, and delete `uploaded_key`, `uploaded_etag` and `status_etag`, since they belong to the old id.
-5. **Clear** `maintenance`.
+5. **Clear** `maintenance`, or set it back to `rebuilding` if it interrupted a rebuild.
 
 The new id has no status yet. Its directory entry and status come before its first segment, and its first status write uses `If-None-Match: *`, whatever `status_etag` was recorded for the old id. Except where a rule below says otherwise, the old id's status is left alone, since the other copy may be its rightful writer. The graph key isn't part of the database. A copied or restored database finds it in the Keychain if iCloud Keychain or an encrypted backup brought it there. Otherwise, its engine reports `key needed` (see Encryption).
 
@@ -60,7 +60,7 @@ After a local graph switches to synced, `uploaded_seq` stays 0 until its first a
 
 ## The own-remote check
 
-Each time the engine starts, it checks its own id in the remote before its first discovery and its first upload, whether or not anything is pending. First it finds the graph's key (see Encryption). Discovery and upload wait until the check has succeeded once. Whether an unfinished rebuild waits for the check, or the check for the rebuild, [changes what the check finds](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild) and is open. [OPEN: own-check-during-rebuild]
+Each time the engine starts, it checks its own id in the remote before its first discovery and its first upload, whether or not anything is pending. First it finds the graph's key (see Encryption). Discovery and upload wait until the check has succeeded once. The order of the check and an unfinished rebuild [changes what the check finds](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild). The check runs first, so that a copy is found before it downloads. During a rebuild it only looks for a copy. What it finds to announce, upload again or repair waits until the rebuild is finished, since a rebuilding engine writes nothing to the bucket. [AGENT CHOICE: own-check-during-rebuild]
 
 The engine fetches its own status and lists its own segments ending at or above `uploaded_seq`. A device that keeps the full log also lists its whole own prefix, one request per 1,000 names, to find operations lost below `uploaded_seq`. That is policy. The check compares opened segments with `op`, by the same-operation rule, at every seq that both hold. A device that doesn't keep the full log no longer holds its announced operations, so missing them says nothing about a copy.
 

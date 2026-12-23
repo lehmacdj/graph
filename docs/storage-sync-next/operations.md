@@ -59,7 +59,7 @@ Format version 1 **(permanent)**:
 
 The import flag says that the operation's clock counts for no node's times. Those times come only from the time fields of the operation's add-node actions. A node that the operation touches without such a field gets no time from it.
 
-Only the import of node files sets it. `mg` does not.
+Only the import of node files sets it. `mg` does not. Whether the import of an ordinary folder sets it too is open. [OPEN: folder-import-times]
 
 The operation's timestamp still orders the change, defers it and places it in cuts of the history.
 

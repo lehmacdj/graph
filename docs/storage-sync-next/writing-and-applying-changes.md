@@ -39,14 +39,14 @@ Each received operation of that device is handled as follows. A fetched segment 
 
 These, together with `clock drift` below, are all the values of `deferred.reason`. An operation that is already in `deferred` need not be fetched again, so a segment whose operations are all there isn't fetched again.
 
-Only operations at or below `h` apply. A reader that has the operation at `v + 1` above `h` holds it, applies nothing and waits for the head to move, as at a gap.
+Only operations at or below `h` apply. The device's own changes, which a rebuild applies again, and every change in a local graph are exempt, since no head limits them. A reader that has the operation at `v + 1` above `h` holds it, applies nothing and waits for the head to move, as at a gap.
 
 ### The steps
 
 Once the change at `v + 1` is there and doesn't wait for an upgrade:
 
 - **If it is invalid,** it is applied as if it had no actions. The version vector advances past it. It counts in `sync_state.invalid_ops`, and the engine records the error in `last_error` and adds an `invalid operation` notice. Its timestamp can't be trusted, so it isn't checked against `maxDrift` and doesn't move the clock. A device that keeps the full log keeps its bytes in `op`.
-- **If its timestamp is more than `maxDrift` ahead of the receiver's clock,** the whole change waits in `deferred` with reason `clock drift` until the known time `wall − maxDrift`. The engine wakes at that time, so it doesn't poll. The device's later changes wait behind it. Applying the change without advancing the clock is not allowed: the next local edit could get a smaller timestamp than the change it follows.
+- **If its timestamp is more than `maxDrift` ahead of the receiver's time, and above its stored clock,** the whole change waits in `deferred` with reason `clock drift` until the known time `wall − maxDrift`. If the change is already in `op`, as it can be after a rebuild, it waits there. The engine wakes at that time, so it doesn't poll. The device's later changes wait behind it. Applying the change without advancing the clock is not allowed: the next local edit could get a smaller timestamp than the change it follows.
 - **Otherwise,** it is applied in one transaction:
   1. Keep its operation in `op` if the device keeps the full log. Then apply its actions in array order.
   2. Update the times of the nodes that the change touched. Advance the version vector entry to the change's seq. Advance the clock once, by the receive rule, from the change's timestamp. Delete the change from `deferred`.
@@ -59,7 +59,7 @@ Applying an action:
 
 Killing a tag deletes its row wherever it is (`edge`, `node` or `data`) and inserts it into `tombstone`. The tag may be one that hasn't arrived or never will. No step compares timestamps to choose a version.
 
-After applying, the engine retries deferred changes that may now apply, and posts the change notification after it commits. Changes no larger than the item cap may share a transaction, in batches of about a second. A larger change gets a transaction of its own, announced as a long write (see Long transactions). Until that transaction commits, other processes read the state before the change. Splitting a change over several transactions was rejected, because every query would have to filter out the part that isn't visible yet.
+After applying, the engine retries waiting changes that may now apply, and posts the change notification after it commits. Changes no larger than the item cap may share a transaction, in batches of about a second. A larger change gets a transaction of its own, announced as a long write (see Long transactions). Until that transaction commits, other processes read the state before the change. Splitting a change over several transactions was rejected, because every query would have to filter out the part that isn't visible yet.
 
 A later engine may apply each round's downloaded operations merged by timestamp, so that a label's use rarely arrives before the label. This is engine policy, not part of version 1. It must skip an operation that can't apply yet instead of waiting for it, one device's slow download must not hold back the others, and changes must still apply whole.
 
@@ -67,7 +67,7 @@ A later engine may apply each round's downloaded operations merged by timestamp,
 
 When a change waits for an upgrade, the engine records `upgrade needed`. `ge sync status` and the app say "N changes from <device> wait for an update".
 
-After the upgrade, the engine retries `deferred`. A change that waited for the upgrade now applies whole, by the ordinary rules, and the device's later changes follow it. If the newer reader finds the change invalid, it applies it as nothing, as every device does.
+After the upgrade, the engine retries the waiting changes, in `deferred` and in `op`. A change that waited for the upgrade now applies whole, by the ordinary rules, and the device's later changes follow it. If the newer reader finds the change invalid, it applies it as nothing, as every device does.
 
 Nothing is ever applied twice. Whatever the version vector covers has already had its whole effect. After the upgrade, the engine says once which devices' waiting changes applied. There is no list of affected nodes.
 

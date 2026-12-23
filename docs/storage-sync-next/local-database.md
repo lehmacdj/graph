@@ -22,7 +22,7 @@ A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory
 
 **Every write transaction checks the database first.** After `BEGIN IMMEDIATE`, a writer reads `user_version`, `meta.mode` and `meta.maintenance`. It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress. Checking only on opening isn't enough, because another process may migrate the database or start a rebuild while a client has it open. The writer also reads the device id, the clock and `next_seq` inside the transaction, since another process may have changed them.
 
-A program refuses to open a database whose `user_version` is newer than it knows. Only the program that creates or migrates a database changes its schema.
+A program refuses to open a database whose `user_version` is newer than it knows. Only the program that creates or migrates a database changes its schema. A migration in the middle of a rebuild sets `maintenance` back to `rebuilding` afterwards.
 
 **No transaction stays open** across user input, network I/O, waiting for a blob, or writing output that may block (such as a pipe whose reader is slow).
 
@@ -38,7 +38,7 @@ With `synchronous = NORMAL`, a committed transaction can roll back after a power
 
 - The engine records each cut (`cut_seq`) in a transaction committed with `synchronous = FULL` and `fullfsync = 1`. On Apple platforms, plain `fsync` doesn't reach stable storage. This commit makes itself and every earlier commit durable before any operation of the cut is uploaded.
 - The same barrier comes before any other upload of own operations, uploads of history included.
-- `uploaded_seq` means **announced**. It is recorded only after the status write that announces the cut (see Discovery and upload). On a device that doesn't keep the full log, the same transaction deletes the announced operations from `op`. A device that keeps the full log deletes nothing.
+- `uploaded_seq` means **announced**. It is recorded only after the status write that announces the cut (see Discovery and upload). On a device that doesn't keep the full log, the same transaction deletes the announced operations from `op`, as far as they are applied in the tables (see Discovery and upload: Upload). A device that keeps the full log deletes nothing.
 - **Flush before relying on it.** A program flushes a commit in the same way before it does anything outside the database that relies on it. This covers a merge's local step before the configuration entry changes, a new identity before its directory entry and status are written, and the record of an id to retire before that id is retired. In the other direction, it flushes a changed configuration file before it commits anything that relies on it, such as deleting `merge_remote`. [AGENT CHOICE: flush-before-relying]
 - An export makes every operation it writes durable before it writes the first file. [OPEN: durable-before-handing-on]
 - A file copy of a graph directory has no such barrier (see Copies and device identity: Copies of a local graph).
@@ -196,6 +196,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `status_etag` | TEXT: the ETag of the own status as last written or read, for conditional writes. A restart still checks the status |
 | `rejoin_requested` | INTEGER 1: a client asked a retired device to rejoin |
 | `rebuild_source` | TEXT: `log`, `snapshot` or `remote` (see Rebuilding and recovery) |
+| `rebuild_ready` | INTEGER 1: an unfinished rebuild has gone back to its earlier point and is catching up (see Rebuilding and recovery) [AGENT CHOICE: rebuild-ready-mark] |
 | `history_upload` | TEXT: `restore`, `restore <export directory>` or `union`, while the engine uploads a restore's or a union's operations. The recovery's local step writes it, and the engine clears it when the upload ends. [Recording a switch or a union's own boundary](rebuilding-and-recovery.md#resuming-uploads-of-history) is open. [OPEN: resuming-history-upload, union-history-boundary] |
 | `retire_old_id` | BLOB: an id this device gave up because it no longer held its lost own operations, until the engine has retired it or found that it has no live status (see Copies and device identity) [AGENT CHOICE: old-id-retirement-after-crash] |
 | `retired_repair` | INTEGER 1: this device's own id is retired, and the engine has not yet found every own operation that it holds through the retired head in a valid segment ending at or below that head, or has not yet raised the head as far as the rule allows (see Retiring, pausing and rejoining) [AGENT CHOICE: retired-repair-after-crash] |
@@ -220,7 +221,7 @@ Every graph keeps a log, and local graphs do too. The `op` table is this device'
 What `op` holds depends on the mode and on a setting of the device:
 
 - **A device that keeps the full log** keeps every operation it writes and every operation it applies, from every device. It keeps invalid operations too, and deletes none. An invalid operation keeps its bytes, because the log keeps bytes and not interpretations.
-- **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, and operations of other device ids that a switch to synced or a merge still has to upload. Received operations that can't apply yet are in `deferred`, not in `op`. They include changes that wait for an upgrade or behind a gap.
+- **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, and operations of other device ids that a switch to synced or a merge still has to upload. Newly received operations that can't apply yet are in `deferred`, not in `op`. They include changes that wait for an upgrade or behind a gap.
 - **A local graph keeps every operation**, whatever the setting, because its log has no other copy.
 
 Taking a new identity and a rebuild from the remote that finds another device's operation different there (see Rebuilding and recovery) are the only cases in which a device stores an operation with other bytes than it first had.
