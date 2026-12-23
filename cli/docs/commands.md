@@ -1505,7 +1505,8 @@ This path can be created in 3 ways; nothing was changed. To choose one, write
     use: tag b @9
 $ tag b t
 + 2 -""-> 9
-$ tag b t
+$ tag b t ; tag b t
++ 2 -""-> 9
 $ tag a/@1 t
 + 1 -""-> 9
 $ tag a/x t
@@ -2359,6 +2360,14 @@ section 1, is meant, and no bug.)
   2026-10-11; `fsck` lists them). After several programs wrote to a
   graph at the same time, run `fsck`
   ([damaged-graphs.md](damaged-graphs.md#several-programs-writing-at-once)).
+- **A dry run shows some node ids without their leading zeros.** In
+  `would write: @Yq0lMWOpspc{…}` the node is `0Yq0lMWOpspc`, and the
+  short form can't be typed, since a path needs all twelve characters.
+  The file name on the same line is right. A dry run of `rmnf` also says
+  `delete data for @…` for a node that has no data.
+- **`at` runs its command at a target that is gone by then.** Where
+  `a` leads to 1 and 2, `at a {rmnf @2; nid}` prints `@1` and then
+  `@2`. An `mk` there is refused (`MissingNodes`).
 - **An interrupted `rmnf` or `text` can be half done.** The data file
   of a node is written or deleted after its node files, as a change of
   its own, and an interrupt (or SIGTERM or SIGHUP, 5.1) can come

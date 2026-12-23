@@ -457,8 +457,9 @@ spec_walkStaging = describe "staging: mk p and then mk p/q" do
     -- none of them is the exception
     filter (not . stagingLawAlone) tried `shouldBe` []
   describe "the exception: the cases it was found on" do
-    -- docs/commands.md 4.7 and cli/tmp/law-staging's report, with node 1
-    -- for the current node (node 0 there); q is the last part
+    -- the case of docs/commands.md 4.7 and smaller ones that a search
+    -- found, with node 1 for the current node (node 0 in the document); q
+    -- is the last part
     let exceptionAt nodes edges t = do
           let p = typed t
               g = corpusGraph nodes edges

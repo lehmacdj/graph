@@ -417,7 +417,8 @@ editing a module.
 
 Tested 2026-10-17 with ghc-wasm-meta (commit `8079eb96`, installed by its
 `setup.sh` into `~/.ghc-wasm`, no nix), by building, not from docs. The test
-projects and logs are in `cli/tmp/wasm-feasibility/` (not committed).
+projects were not kept: [`cli/wasm/`](../../wasm) is built from what they
+showed, which is below.
 
 - **GHC 9.10.3 is enough.** Template Haskell works under the wasm backend
   on the 9.10, 9.12 and 9.14 flavours (9.10's is a backport in the

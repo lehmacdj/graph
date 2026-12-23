@@ -1748,6 +1748,9 @@ user sees is in [commands.md](commands.md#51-what-a-path-compiles-to)):
   them, which it never does now (a new node passes every test but that
   of being a given node).
 - **Picking among the possibilities of an ambiguous `mk`** (`mk --choose N`).
+- **Keeping independent choices of a walk apart**, as a product, instead
+  of making `n^k` walks for them (§5, *Limit on walks*). An idea that
+  was neither built nor decided.
 - **A label → edges index** for performance.
 - **Warning about every `@` that does nothing**, and relaxing the
   refusals that go further than the rule needs

@@ -8,11 +8,14 @@ The commands that take a path are `ls` (`preview`), `cd`, `mk`, `rm`,
 what each operator means, which paths are refused or warned about and
 what to write instead, and the laws that hold. What each command does
 with a path is in [commands.md](commands.md); how a path is compiled and
-run is in [path-route-ir.md](path-route-ir.md).
+run is in [path-route-ir.md](path-route-ir.md). Why the language is as it
+is, and what was rejected, is in
+[archive/path-language-decisions.md](archive/path-language-decisions.md).
 
 Every example in this document was run on the build it is checked in
-with. An example block names a graph and then shows commands and what
-`ge` printed. **Every `$` line runs on a fresh copy of the block's
+with; [check-examples.py](check-examples.py) runs them again. An
+example block names a graph and then shows commands and what `ge`
+printed. **Every `$` line runs on a fresh copy of the block's
 graph**: nothing an earlier `$` line did carries over. Where an example
 depends on an earlier command, the commands are written on one `$` line
 with `;` between them.
@@ -1055,9 +1058,9 @@ graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -
 $ ls g/m/%all(*)
 no targets
 $ tag g/m/%all(*) t ; ls g/m/%all(*)/.
+g/m/x/"" @9
 + 3 -""-> 9
 + 4 -""-> 9
-g/m/x/"" @9
 ```
 
 **Which walk a copy stands in** is what the product rule says of a
