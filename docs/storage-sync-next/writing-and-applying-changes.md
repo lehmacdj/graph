@@ -48,10 +48,10 @@ Only operations at or below `h` apply. The device's own changes, and those that 
 
 Once the change at `v + 1` is there and doesn't wait for an upgrade:
 
-- **If it is invalid,** it is applied as if it had no actions. The version vector advances past it. It counts in `sync_state.invalid_ops`, and the engine records the error in `last_error` and adds an `invalid operation` notice. Its timestamp can't be trusted, so it isn't checked against `maxDrift` and doesn't move the clock. A device that keeps the full log keeps its bytes in `op`.
+- **If it is invalid,** it is applied as if it had no actions. The version vector advances past it. It counts in `sync_state.invalid_ops`, and the engine records the error in `last_error` and adds an `invalid operation` notice. Its timestamp can't be trusted, so it isn't checked against `maxDrift` and doesn't move the clock. Its bytes stay in `op`.
 - **If its timestamp is more than `maxDrift` ahead of the receiver's time, and above its stored clock,** the whole change waits in `deferred` with reason `clock drift` until the known time `wall − maxDrift`. If the change is already in `op`, as it can be after a rebuild, it waits there. The engine wakes at that time, so it doesn't poll. The device's later changes wait behind it. Applying the change without advancing the clock is not allowed: the next local edit could get a smaller timestamp than the change it follows.
 - **Otherwise,** it is applied in one transaction:
-  1. Keep its operation in `op` if the device keeps the full log. Then apply its actions in array order.
+  1. Keep its operation in `op`. Then apply its actions in array order.
   2. Update the times of the nodes that the change touched. Advance the version vector entry to the change's seq. Advance the clock once, by the receive rule, from the change's timestamp. Delete the change from `deferred`.
 
 Applying an action:
@@ -128,6 +128,6 @@ WHERE seq <= (SELECT v.seq FROM version_vector v
   ;
 ```
 
-The last condition protects operations that a difference in the bucket may still renumber. A condition that kept every tombstone whose operation is in `op` would never prune anything on a device that keeps the full log.
+The last condition protects operations that a difference in the bucket may still renumber. A condition that kept every tombstone whose operation is in `op` would never prune anything.
 
 Snapshots hold only uncovered tombstones (see Compaction and snapshots), so a device that started from one never had the others. Comparisons of two devices' states, for example in tests, therefore compare only uncovered tombstones.

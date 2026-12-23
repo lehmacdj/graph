@@ -3,7 +3,7 @@
 ## Scope
 
 - Single user, several devices. There are no permissions for several users, and no sharing.
-- All structure and metadata replicate to every device, as state. The history replicates to object storage and to the devices that keep the full log, which is a setting of each device (see Local database).
+- All structure and metadata replicate to every device, as state. The history replicates to object storage and to every device (see Local database: The log).
 - Blob contents are partial: a device downloads a blob when it is needed, or on request for offline use (see Blobs).
 - Everything in object storage is encrypted and authenticated (see Encryption). The local database with its log, the local blob files and log exports are not encrypted by the protocol.
 - There is no embedded graph database and no off-the-shelf sync engine. None has a change feed that fits, and the sync engines assume a canonical server database.

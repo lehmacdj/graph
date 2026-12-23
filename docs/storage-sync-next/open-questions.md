@@ -14,29 +14,8 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions. Agents settle the entries that concern only internal correctness (see [Choices made by agents](choices-made-by-agents.md)), and the rest goes to the owner.
 
-1. **Copies and the full history.** [claim-before-upload](#claim-before-upload), [add-existing-graph](#add-existing-graph), [full-log-off-deletes](#full-log-off-deletes).
-2. **Deleting merged segments, and lost changes.** [compaction-design-base](#compaction-design-base), and from a later group [giving-up-on-lost-changes](#giving-up-on-lost-changes).
-
-### add-existing-graph
-
-- **Question:** Someone copies a local graph to a second Mac, edits both, and turns on sync on each. What can the second one do, since the bucket holds the graph already?
-- **The text assumes:** `ge sync add` stops with `graph-already-exists`, and its edits stay on that Mac. If the original was first, the copy could have used `ge sync join --merge` instead. If the copy was first, it has published the original's device id, and a merge [refuses a source whose id the target knows](rebuilding-and-recovery.md#merging-graphs). Once the second `add` has run, a merge fails in either order, since the graph counts as synced already and [`first_sync_pending`](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stays set.
-- **Recommendation:** `add` looks into the bucket before it changes anything, and if the graph is there, it refuses and prints the `join --merge` command. The gate stays for races. `join --merge` accepts a graph that is stopped at the gate, and clears the flag. If the target knows the source's own id, the merge first takes a new id and keeps the old edits as shared history.
-- **What it gives up:** It relaxes the owner's decision that such a merge is refused, which said that support can be added later. The Mac shows as a new device.
-- **Alternatives:** `add` merges by itself, which does something irreversible unasked. Or `add` gives the graph a new id, which leaves two graphs. Or no change: the way out is then an export, a restore into a new directory, copying the blobs by hand and a merge.
-- **Decisive premise:** The refusal in [Merging graphs](rebuilding-and-recovery.md#merging-graphs). An agent ran 3,000 merges of a graph and its copy, one after the other. None failed or left a database behind, and with the refusal about half did. The runs leave out blobs, keys, the gate, and merges at the same time.
-- **Details:** [operation log question 10](../storage-sync-drafts/oplog-v2.md#10-switching-to-synced-when-the-remote-already-holds-a-graph-of-that-id).
-
-### full-log-off-deletes
-
-- **Question:** Can a device that keeps the full history stop keeping it in version 1?
-- **The text assumes:** Yes. After a confirmation, it deletes the history that it holds.
-- **Example:** An old iPhone is gone, and the bucket has lost its changes 600 to 700 without anyone noticing. The Mac holds the only copy. The user turns the setting off to save space, and the Mac deletes them.
-- **Recommendation:** No. The setting can be turned on, but not off. No switch then destroys the last copy. Turning it off can be added later without a format change.
-- **What it gives up:** The space, about 24 MB for the owner's graph now and 175 to 225 MB after ten years, by the draft's estimate. An iPhone that turns it on keeps it, unless the graph is set up again there. It narrows the owner's decision that each device chooses.
-- **Alternatives:** Compare the history with the bucket first, as a restore does, and delete nothing if something is missing. It downloads the log once. Or delete after the confirmation, as the text says, although the user doesn't know about the loss.
-- **Decisive premise:** The log stays small ([the draft's numbers](../storage-sync-drafts/oplog-v2.md)). A device checks only its own changes in the bucket, so nobody notices the loss of a gone device's changes. An agent checked both against the text. The growth is simulated.
-- **Details:** [operation log question 1](../storage-sync-drafts/oplog-v2.md#1-the-full-log-setting-its-name-its-controls-and-turning-it-off).
+1. **Two edits with one number.** [claim-before-upload](#claim-before-upload).
+2. **Merged segments, snapshots and lost changes.** [compaction-design-base](#compaction-design-base), then [snapshots-in-version-1](#snapshots-in-version-1), whose recommendation assumes a yes to the first, and from a later group [giving-up-on-lost-changes](#giving-up-on-lost-changes).
 
 ### claim-before-upload
 
@@ -51,18 +30,44 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Decisive premise:** In 12,000 runs with clones in use, 1,325 ended in an announced conflict, and none with claims. In 3,000 runs in which a power failure followed a file copy, it was 66 and none. One agent ran this. The runs aren't in the repository.
 - **Details:** this specification and the runs.
 
+### snapshots-in-version-1
+
+- **New:** From the owner's answer of 2026-12-23 that every device keeps the full history.
+- **Problem:** You set up a new iPad. It loads a snapshot, which is the graph's state in one file, and shows the graph. Then it downloads the whole history in the background, since every device keeps it now. Without snapshots, it would download the history first and work the state out from it. You would wait longer once, on each new device.
+- **Question:** Does version 1 need snapshots?
+- **The text assumes:** Yes. You decided on 2026-11-04 that a new device loads a snapshot first, so that it is usable quickly. Devices then still differed in whether they kept the history.
+- **Recommendation:** No, leave them out of version 1, if [merged segments may replace small ones](#compaction-design-base). Merging then has to be on before a new device joins a graph that has synced for long. The main tradeoff is the wait on a new device.
+- **How long the wait is:** These are estimates for a graph like yours, at the speed measured on a Mac.
+
+  | Graph | Snapshot | History | Working through the history |
+  |---|---|---|---|
+  | just imported | 24 MB | 24 MB | 6 to 12 seconds |
+  | after a year | about 24 MB or more | 44 MB | 11 to 22 seconds |
+  | after ten years | not estimated | 175 to 225 MB | one to two minutes |
+
+  Loading a snapshot takes time too, so the difference is smaller than the last column, and at first there is none. The download comes on top. After a year it is about 145 objects if small segments are merged. If they aren't, it is about 73,000, or an hour and a half when they are fetched one by one.
+- **What it gives up:** The shorter wait. And if the bucket has lost an old change, a new device stops there until a restore, where a snapshot would have shown its effect. Every other device holds that change now, so a restore on one of them brings it back.
+- **What else snapshots do now:** Little. A device with its whole history rebuilds from that. Without snapshots, a new device keeps the marks of old deletions, about 11,000 small rows a year.
+- **What goes away:** Their format, the rules for building, checking, loading and pruning them, one of three ways to rebuild, and the state in which a device has the graph but not yet its history. Only damage to a database then leaves a log incomplete. An iPhone no longer works through its whole history into a second database at night, nor uploads 24 MB or more for each snapshot.
+- **Alternatives:**
+  - *Keep them,* as the text says. New devices stay quick however long the history gets, and it needs all of the above.
+  - *Build them after the first release.* This is the recommendation with a promise. The implementation can measure first.
+- **Changing it later:** Snapshots can be added at any time without a format change, since `snapshots/` is reserved. Devices that don't keep the full history would need them, so they fit with that feature.
+- **Decisive premise:** An iPhone works through the history fast enough. That isn't measured. The [24 MB](../storage-sync-decisions.md#compaction-and-snapshots) and the [growth](../storage-sync-drafts/oplog-v2.md) of 15 to 20 MB a year are a draft's estimate and a simulation, and [2 to 4 MiB a second](../storage-sync-decisions.md#atomic-groups) was measured on a Mac with the prototype. The import is one large change, so an iPhone has to apply it in one go with the app open. If that takes more than about a minute, keep snapshots.
+- **Checked:** One agent, by reading the specification and the drafts. No second agent has checked it.
+- **Details:** [Snapshots](compaction-and-snapshots.md#snapshots), [New devices and backfill](rebuilding-and-recovery.md#new-devices-and-backfill), [the simulated year](../storage-sync-drafts/compaction-v2.md#part-5-numbers).
+
 ### compaction-design-base
 
-- **Problem:** Your iPhone sends its changes 1 to 16 in three small objects. The Mac merges them into one and deletes the three. The merged object is then the only copy in the bucket. If the bucket ever loses it, 1 to 16 survive only on a device or in an export with the full log. In a simulated year, three devices left about 73,000 small objects without merging and deleting, and 145 with it. A device that was away for 30 days needed about 5,800 requests to catch up, and 62.
+- **Problem:** Your iPhone sends its changes 1 to 16 in three small objects. The Mac merges them into one and deletes the three. The merged object is then the only copy in the bucket. If the bucket ever loses it, your devices still hold 1 to 16, and a restore brings them back. In a simulated year, three devices left about 73,000 small objects without merging and deleting, and 145 with it. A device that was away for 30 days needed about 5,800 requests to catch up, and 62.
 - **Question:** May a device delete the small objects from the bucket once a merged one holds the same changes?
 - **The text assumes:** Yes, under the rules in [Deleting segments](compaction-and-snapshots.md#deleting-segments). The deleting device has written the merged object, or opened and checked it, in the same pass. Its changes are the same byte for byte, all of them are announced, and it is still listed just before each deletion.
-- **Recommendation:** Yes, under these rules.
-- **What it gives up:** The second copy in the bucket. If a merged object is lost, before or after the small ones are deleted, only a restore from a full log or an export brings its changes back.
+- **Recommendation:** Yes, under these rules. Your decision that every device keeps the full history makes it safer, since the bucket no longer holds the only complete copy.
+- **What it gives up:** The second copy in the bucket. If a merged object is lost, the bucket needs a repair from a device or an export.
 - **Alternatives:**
-  - *Delete nothing in version 1.* This is the simplest and safest, and deleting can be added later without a format change. But merging alone saves nothing, since readers fetch the small objects too. Catching up stays slow, and a new device without a recent snapshot fetches every small object.
-  - *Only a device with the complete history deletes.* That device then holds a second copy of all it deletes. It is one more condition, and a graph with only iPhones and iPads never shrinks, unless one of them keeps the full history.
+  - *Delete nothing in version 1.* This is the simplest and safest, and deleting can be added later without a format change. But merging alone saves nothing, since readers fetch the small objects too. Catching up stays slow, and every new device fetches every small object, since it downloads the whole history.
+  - *A device deletes only changes that it holds itself.* One more condition. Nearly every device meets it now, all but those that are still downloading the history. It only makes sure of a copy that normally exists anyway.
   - *Each device deletes only its own objects.* Fewer devices act at once, but the objects of devices that are gone never shrink.
-  - *Keep deleted objects for a while.* It needs a second place in the bucket and a second cleanup. A Mac with the full log already is such a copy.
 - **Decisive premise:** If nothing else deletes objects and no head falls, no change loses its last copy. That is [proved, and held in 1,500 random runs of each variant](../storage-sync-verification.md#compaction-with-delayed-writes). With outside losses, [listing again](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes) closes most of the gap: a forced loss cost history in 7 of 868 runs without it and in 0 of 810 with it. In other runs, history was missing in 4 of 24,000 with it and 33 without, until another restore. Real providers weren't tested. The object and request counts are from a [simulated year](../storage-sync-drafts/compaction-v2.md#part-5-numbers) with 124,000 changes, not from your graph.
 - **When it matters:** The first version that syncs [merges and deletes nothing](choices-made-by-agents.md#rollout), so the answer is needed only before merging is turned on.
 - **Details:** [compaction, Part 4](../storage-sync-drafts/compaction-v2.md#part-4-failure-and-concurrency-for-what-is-new). How segments are built and passes run is the agent choice [compaction-passes](choices-made-by-agents.md#compaction-passes).
@@ -141,17 +146,14 @@ These can change at any time, without a format change or a migration, so agents 
 
 ### giving-up-on-lost-changes
 
-- **Problem:** The bucket loses your iPhone's change 96, and no Mac or export has it. The iPhone's unsent edits 97 to 99 [wait behind it](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), and only the iPhone shows them. If it ever needs [a rebuild](rebuilding-and-recovery.md#rebuilding), its graph stays read-only. If the iPhone is then gone, no other device ever shows them, even though 97 to 99 may be in the bucket.
+- **Problem:** Your iPhone sends its changes 96 to 99. The bucket loses 96 before any other device has fetched it, and then the iPhone is gone. No device can show 97 to 99, although the bucket holds them.
 - **Question:** Can version 1 ship without a command that goes on without the lost change?
-- **The text assumes:** Yes. A notice names the missing changes, and the edits stay on the device.
-- **Recommendation:** Yes. It takes a loss that nobody can repair, nothing disappears without a notice, and the command can be added later without a format change.
-- **What it gives up:** Until then, you make the waiting edits again by hand on the iPhone, whose new edits do sync. If it is stuck in a rebuild, you note them and set the graph up again in an empty directory. When you decided that pending changes keep their id, the log recorded that stuck ones need a notice and a command. This leaves out the command for now. You have already accepted that a rebuild can stay stuck for good.
-- **Alternatives:** Build one of two commands now.
-  - *Send the waiting edits under new numbers.* It works on a phone alone. It doesn't help with later changes of a device that is gone, and a deleted edit can come back.
-  - *Declare change 96 empty.* Everything behind it then goes on under its own number, on every device. Only a device with the full log was tried in the runs. If 96 turns up after all, the bucket holds two histories.
-- **With or without a command:** A device that still shows change 96 can differ from the others, and loses it if it rebuilds from the bucket.
-- **Decisive premise:** No device, export or copy of the bucket holds the lost change. Otherwise a restore brings everything back. A Mac keeps the full log by default, so this mostly concerns graphs with only iPhones and iPads.
-- **Checked:** [Runs of both commands](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes), and [what renumbering has to solve](../storage-sync-verification.md#when-only-a-conflict-renumbers).
+- **The text assumes:** Yes. Each device shows a notice that names the missing change.
+- **Recommendation:** Yes. Every device keeps the full history now, so any device that ever had change 96 can restore it. The case needs a loss in the bucket, a device that is gone, and no other device that was in step. The command can be added later without a format change.
+- **What it gives up:** The later changes of a device that is gone, until there is a command. Also, if a database is damaged and has lost one of its own changes that the bucket lost too, its unsent edits [wait](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), and a [rebuild](rebuilding-and-recovery.md#rebuilding) stays read-only. When you decided that pending changes keep their id, the log recorded that stuck ones need a notice and a command. This leaves out the command for now.
+- **Alternative:** *Declare change 96 empty.* Everything behind it then goes on under its own number, on every device. If 96 turns up after all, the bucket holds two histories. (The other command that was studied sends a device's own waiting edits under new numbers. It doesn't help here.)
+- **Decisive premise:** A device holds all of its own changes unless its database is damaged ([The log](local-database.md#the-log)), so its own unsent edits no longer get stuck in ordinary use.
+- **Checked:** [Runs of both commands](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes), when iPhones didn't keep the history.
 - **Details:** [Copies and device identity](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), [Missing operations](discovery-and-upload.md#missing-operations).
 
 ## Reserved for the owner
@@ -175,15 +177,3 @@ These could change at any time too, but the owner has said they want to think ab
 - **Question:** Which token does `ge` use for the root of the hierarchy of system nodes? It must not read as the start of an id, a label or the current node.
 - **The text assumes:** nothing; system nodes are written by their ids until it is chosen
 - **Details:** [review question 20](../storage-sync-drafts/review-findings-questions.md#20-how-ge-names-a-system-node)
-
-### snapshot-builders
-
-- **The problem:** A snapshot lets a new device start without reading the whole history. By default, a Mac keeps the full history and a phone doesn't. If only devices with the full history build snapshots, none are built while no such device syncs.
-- **Example:** Your Mac is off for six months, and you edit on the iPhone. A new iPad then loads the Mac's last snapshot and reads six months of changes after it. If you only ever use a graph on phones, there is no snapshot at all, and a new phone reads the whole history. For a graph like yours that is about 24 MB, or 6 to 12 seconds of work at the speed measured on a Mac, and longer on a phone. A snapshot of it is about as large at first. The history then grows by 15 to 20 MB a year in a simulation, so ten years take one to two minutes on a Mac.
-- **Question:** Should only devices that keep the full history build snapshots? Changing this later changes nothing that is stored.
-- **The text assumes:** Yes. A phone builds them only if its full history is turned on.
-- **Recommendation:** Yes. There is then one way to build, from the device's own log, and no download.
-- **What it gives up:** The two cases in the example, and the same delay when a phone rebuilds. If the bucket is whole, only the start is slower. If it has lost an old change, a snapshot can still show its effect, while a device that reads the whole history stops there and misses that device's later changes until a restore. A graph with only phones can avoid all this by turning on the full history on one of them. It also narrows an earlier decision, that iOS builds snapshots in a background task, which was made before devices could keep the full history.
-- **Alternatives:** (a) A phone builds when no other device can. It loads the last snapshot, downloads the changes since and works from those, which is a second way to build. It also can't know when it applies, since you decided that devices don't publish whether they keep the full history. It would have to guess from the age of the newest snapshot. (b) Every device builds, phones included. This needs the same second way, and phones then download and upload in the background what a Mac has at hand. Both mean looking again at your decision that a snapshot is one object, since a phone's interrupted upload starts again whole.
-- **Decisive premise:** Reading the whole history is fast enough. The [24 MB](../storage-sync-decisions.md#compaction-and-snapshots) are a draft's estimate for your graph after its import, the [growth](../storage-sync-drafts/oplog-v2.md) is simulated, and [2 to 4 MiB a second](../storage-sync-decisions.md#atomic-groups) was measured on a Mac. The speed on an iPhone isn't measured, and nothing of this is built.
-- **Details:** [Building a snapshot](compaction-and-snapshots.md#building-a-snapshot), [compaction question 5](../storage-sync-drafts/compaction-v2.md#5-who-builds-snapshots-and-from-what-old-question-7-reshaped)

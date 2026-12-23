@@ -42,7 +42,7 @@ A transaction holds the write lock for at most about a second, except for the lo
 
 - The engine records each cut (`cut_seq`) in a transaction committed in the same way. This commit makes itself and every earlier commit durable before any operation of the cut is uploaded.
 - The same barrier comes before any other upload of own operations, uploads of history included.
-- `uploaded_seq` means **announced**. It is recorded only after the status write that announces the cut (see Discovery and upload). On a device that doesn't keep the full log, the same transaction deletes the announced operations from `op`, as far as they are applied in the tables (see Discovery and upload: Upload). A device that keeps the full log deletes nothing.
+- `uploaded_seq` means **announced**. It is recorded only after the status write that announces the cut (see Discovery and upload).
 - **Flush before relying on it.** A program flushes a commit in the same way before it does anything outside the database that relies on it. This covers a merge's local step before the configuration entry changes, and a new identity before its directory entry and status are written. In the other direction, it flushes a changed configuration file before it commits anything that relies on it, such as deleting `merge_remote`. [AGENT CHOICE: flush-before-relying]
 - An export needs no flush of its own for own operations, since each was flushed when it was written.
 - A file copy of a graph directory can catch an edit in the milliseconds before its flush ends (see Copies and device identity: Copies of a local graph).
@@ -62,10 +62,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- maintenance (NULL | 'rebuilding' | 'migrating' | 'new-identity'),
 -- copy_marker (blob; see Copies and device identity),
 -- pin_all (INTEGER 0/1: keep every blob downloaded for offline use; a
---   setting of this device, which clients write),
--- full_log (INTEGER 0/1: this device keeps the full log; a setting of
---   this device, which clients write; a local graph keeps every
---   operation whatever it says)
+--   setting of this device, which clients write)
 
 CREATE TABLE op (                   -- the log (see The log)
   device BLOB NOT NULL, seq INTEGER NOT NULL,
@@ -224,25 +221,11 @@ A graph is its set of operations, and the operation log is its definitive copy. 
 
 Every graph keeps a log, and local graphs do too. The `op` table is this device's copy of it, and there are no log files. A fact is stored twice locally: as a row of the tables, which are indexed for queries, and in its operation in `op`, which is indexed only by `(device, seq)`. No query of the current state reads `op`. The log is stored unencrypted, like the tables.
 
-What `op` holds depends on the mode and on a setting of the device:
+**Every device keeps the full log,** iPhones and iPads included. It keeps every operation it writes and every operation it applies, from every device, and deletes none. It keeps invalid operations too, with their bytes, because the log keeps bytes and not interpretations. Newly received operations that can't apply yet are in `deferred`, not in `op`. They include changes that wait for an upgrade or behind a gap.
 
-- **A device that keeps the full log** keeps every operation it writes and every operation it applies, from every device. It keeps invalid operations too, and deletes none. An invalid operation keeps its bytes, because the log keeps bytes and not interpretations.
-- **A device that doesn't keep the full log** keeps only operations in transit. These are its own operations until they are announced, changes that wait under an earlier id of this device, and operations of other device ids that a switch to synced or a merge still has to upload. Newly received operations that can't apply yet are in `deferred`, not in `op`. They include changes that wait for an upgrade or behind a gap.
-- **A local graph keeps every operation**, whatever the setting, because its log has no other copy.
+A device's log is **complete** when `op` holds every operation that its version vector covers. It isn't complete while a device that started from a snapshot downloads the older history (see Compaction and snapshots: Backfill), or if damage to the database file has destroyed rows. Restores, merges and rebuilds from the log need a complete one. A local graph's log is always complete, apart from such damage.
 
 Renumbering after a difference in the bucket (see Copies and device identity) and a rebuild from the remote that finds another device's operation different there (see Rebuilding and recovery) are the only cases in which a device stores an operation with other bytes than it first had.
-
-### The full-log setting
-
-Each device chooses whether it keeps the full log. A database is created with the setting on when `ge`, `graph-syncd` or the Mac app creates it on macOS, and with it off on iOS.
-
-The setting is `meta.full_log`. The command is `ge sync full-log <dir> on|off`, and the sync page has a switch, "Keep the full history on this device". [AGENT CHOICE: full-log-setting] The engine acts on a change of the setting:
-
-- **Turned on**, the device backfills (see Compaction and snapshots: Backfill). Its log is **complete** once `op` holds every operation that its version vector covers. Until then, it counts as not keeping the full log for restores, unions and rebuilds. Before it turns on, the client states the size of the download ("downloads about 180 MB of history"). [AGENT CHOICE: full-log-setting]
-- **Turned off**, the engine deletes every row that a device without the full log doesn't keep, outside maintenance. [OPEN: full-log-off-deletes] Later writes reuse the space, but the file shrinks only when it is vacuumed. Turning it off asks for confirmation first. [AGENT CHOICE: full-log-setting]
-- Turning it off is refused while `sync_state.history_upload` is set, since a restore, a union or a switch is reading the log.
-
-Statuses do not publish whether a device keeps the full log, and neither `ge sync status` nor the app warns when no device keeps it.
 
 ## Modes
 
@@ -252,11 +235,11 @@ Every write produces operations in both modes (see Writing and applying changes)
 
 **Switching a local graph to synced** sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and sets `sync_state.first_sync_pending = 1` (see Encryption). [AGENT CHOICE: first-sync-pending] It also sets `history_upload = 'switch'`. [AGENT CHOICE: switch-as-history-upload] It commits in one short transaction, and the upload is background work.
 
-1. While `first_sync_pending` is set, the engine checks that `<prefix>/<graph id hex>/` is empty, creates `devices/v1/directory` with `If-None-Match: *`, and clears `first_sync_pending` only once that succeeds or an existing directory is confirmed to be its own create (see Encryption: Keys when a graph is first synced, joined or merged). [AGENT CHOICE: first-sync-pending] A directory is its own create only if it lists this device's id and no other. If anything else is already there, it stops durably with `graph-already-exists`. [OPEN: add-existing-graph]
+1. While `first_sync_pending` is set, the engine checks that `<prefix>/<graph id hex>/` is empty, creates `devices/v1/directory` with `If-None-Match: *`, and clears `first_sync_pending` only once that succeeds or an existing directory is confirmed to be its own create (see Encryption: Keys when a graph is first synced, joined or merged). [AGENT CHOICE: first-sync-pending] A directory is its own create only if it lists this device's id and no other. If anything else is already there, it stops durably with `graph-already-exists`, and `ge sync join --merge` is the way on (see Rebuilding and recovery: Merging graphs).
 2. It then writes its own status (`If-None-Match: *`) and uploads the log from seq 1, as uploads of history (see Discovery and upload).
 
 - Nothing is rewritten: no tag changes, `next_seq` continues, and every fact keeps the operation that created it.
 - The log may hold operations of other device ids. For example, the copy of a local graph holds the original's operations as shared history. The engine uploads these too, and writes statuses for their ids, as a union into an empty remote does (see Rebuilding and recovery: Merging graphs). The order, and what a restart does, are in [Resuming uploads of history](rebuilding-and-recovery.md#resuming-uploads-of-history).
-- What `ge sync add` does when the remote already holds a graph of this id is not settled. In particular, nothing says what an original can do when its copy synced first. [OPEN: add-existing-graph]
+- `ge sync add` refuses before any of this if the remote already holds a graph of this id (see Commands and configuration). The check in step 1 is for two copies that are added at the same time.
 
 Importing node files makes a new local graph. The whole import is the first change of its log (see Imports, types and migration). Nothing else re-adds a graph's worth of facts.

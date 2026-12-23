@@ -80,13 +80,17 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 | `all-files <dir> on\|off` | keeps every file on this device, or stops doing so (see Settings in the app) [AGENT CHOICE: pinning-commands] |
 | `help` | lists the commands |
 
-Local database and Rebuilding and recovery give the commands for the full-log setting and for checking a backup. Blobs gives `ge sync repair-blobs`. `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
+Rebuilding and recovery gives the command for checking a backup. Blobs gives `ge sync repair-blobs`. `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
 
 Two commands are `ge` commands, not `ge sync` commands. `ge log export <dir> <export directory>` needs no engine (see Rebuilding and recovery). `ge blob gc`, a later command, deletes unused blobs (see Blobs).
 
 Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`. Recovery commands wait for the outcome and show progress. Interrupting one stops only the waiting. If no engine runs, the command says that the work finishes when the sync service runs (`sync-service-not-running`).
 
-**`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`. What it does when the remote already holds a graph of this id is in Rebuilding and recovery. [OPEN: add-existing-graph] It refuses these:
+**`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`.
+
+**If the bucket already holds a graph of this id,** `add` refuses with `graph-already-exists` before it changes anything, and prints the `ge sync join --merge` command that merges this copy into it. That happens when a local graph was copied and the other copy was added first. If it can't look, because the bucket can't be reached or there are no credentials yet, it goes on, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: merge-under-a-new-id] The same merge command then works.
+
+It also refuses these:
 
 - a node-file graph (`not-a-sqlite-graph`). The error names `ge --import-node-files`.
 - a directory that doesn't exist (`no-graph-directory`). The error names `ge --new --sqlite` and `ge sync join`.
@@ -128,7 +132,7 @@ For each graph, it shows:
 - missing operations at a gap (see Discovery and upload);
 - the clock offset;
 - its notices;
-- this device's log, such as `log: full, complete (412,118 changes, 27 MB)`, `log: full, backfilling (31% of 412,118)` or `log: changes in transit only` (see Local database);
+- this device's log, such as `log: complete (412,118 changes, 27 MB)` or `log: backfilling (31% of 412,118)` (see Local database);
 - its key id and whether the key is needed (see Encryption);
 - its devices, and how far behind each is (below).
 
@@ -192,11 +196,10 @@ The app has one screen with the sync settings of a graph, on iOS and on the Mac.
 - **Sync service** (Mac only): whether it is installed and running, with "Turn on" and "Turn off" (see Processes on one device).
 - **Status and notices:** what `ge sync status` shows for the graph. Notices can be dismissed.
 - **Devices:** the devices, with their actions to retire, rejoin, pause and resume. On iOS there is also a field for this device's name (see Devices and the directory, and Retiring, pausing and rejoining).
-- **The full-log setting** (see Local database).
 - **Keep all files on this device** (below).
 - **Keys:** showing the graph's key code after device authentication (see Encryption).
 - **Recovery** (synced graphs): rebuilding, restoring and merging. Each asks for confirmation and says what it does (see Rebuilding and recovery).
 
-The app's large-merge question and the question before a merge switches a device to the full log have the same text as in `ge`.
+The app's large-merge question has the same text as in `ge`.
 
 **Keeping all files.** `ge sync all-files <dir> on|off`, or the switch "Keep all files on this device", sets `meta.pin_all` (see Blobs: Wants and pins). It is off by default. Turning it on first shows how much will be downloaded. Turning it off deletes nothing. Version 1 has no command for pinning single nodes. [AGENT CHOICE: pinning-commands]

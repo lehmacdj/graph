@@ -38,7 +38,7 @@ The engine doesn't answer requests. It makes the database and the remote match t
 - Every own operation is announced: `uploaded_seq` reaches `next_seq − 1`, and `waiting_ids` is empty.
 - Every wanted blob is in `blobs/`.
 - The remote has every own operation that this device holds (see Copies and device identity: When the remote lacks own operations).
-- `op` matches `meta.full_log`, by backfilling or deleting rows.
+- `op` holds every operation that the version vector covers (see Compaction and snapshots: Backfill).
 - Unfinished work goes on: maintenance, `history_upload`, and requests to retire a device or to rejoin. This includes `blob_repair`.
 
 Own operations wait while the device is paused, retired or lacks the graph's key. The chapters on those states say what the engine may still do. It doesn't start work that they forbid.

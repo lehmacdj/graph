@@ -15,14 +15,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Keeping the rows changes no stored operation, so a later program can still decide to remove them. The method with ordinary operations, above, needs no format change or migration. Version 1 already defines removals that kill data versions, and every device would apply them alike. Dropping rows locally would need a new rule that makes all devices agree first, so it should not be added as a local policy.
 - **Details:** [conflicts (opus), section 10, question 13](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner), [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion)
 
-## full-log-setting
-
-- **Chosen:** `meta.full_log` is 0 or 1, set with `ge sync full-log <dir> on|off` or a switch on the sync page. Turning it on first shows the download size. Turning it off asks for confirmation. Whether it then deletes the history, or a separate command does, is open (`full-log-off-deletes`).
-- **Instead of:** (b) The setting as an option of `status` or `add`. That needs no new command, but makes the setting harder to find.
-- **Why:** One setting with one command and one switch is the simplest.
-- **To change it later:** Change the command, the app or the handling of the local setting, and migrate the local key if its name changes. Neither operations nor objects change. Turning the setting on again downloads the history the remote still holds. Deleted rows don't come back any other way.
-- **Details:** [operation log question 1](../storage-sync-drafts/oplog-v2.md#1-the-full-log-setting-its-name-its-controls-and-turning-it-off)
-
 ## backup-check
 
 - **Chosen:** `ge sync verify-backup <dir> <backup>` checks exports, and copies of the remote if the graph's key is held. It compares them with the heads in the devices' statuses and reports missing ranges. `--from` reads exports only.
@@ -333,7 +325,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## first-sync-pending
 
-- **Chosen:** Set `sync_state.first_sync_pending = 1` in the local transaction of `ge sync add`. Run the first-sync gate before ordinary work, including directory repair. After an ambiguous create and a read that finds no directory, list the prefix again before retrying with `If-None-Match: *`. Clear the flag only on confirmation of this attempt's create. [How to recover a losing copy](open-questions.md#add-existing-graph) remains open.
+- **Chosen:** Set `sync_state.first_sync_pending = 1` in the local transaction of `ge sync add`. Run the first-sync gate before ordinary work, including directory repair. After an ambiguous create and a read that finds no directory, list the prefix again before retrying with `If-None-Match: *`. Clear the flag only on confirmation of this attempt's create. A losing copy goes on with a [merge](rebuilding-and-recovery.md#merging-graphs).
 - **Instead of:** A flag in memory disappears on restart. The engine could enter ordinary directory repair without ever creating the directory. Creating the directory inside `ge sync add` before committing the local mode would require a network connection and still leave a crash window after the remote write.
 - **Why:** The local flag makes the engine run the check even after a crash. It cannot tell whether the engine created an existing directory. In particular, the original id can be listed because a copy uploaded shared history. A failed request can also leave the prefix empty, so absence alone doesn't justify reporting an existing graph.
 - **To change it later:** The flag and retry order affect only local startup. A random creation id could be added later as a trailing element of the directory.
@@ -438,7 +430,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## waiting-ids-key
 
 - **Chosen:** `sync_state.waiting_ids` lists the earlier ids of this device whose changes wait to be announced, each with the last seq of those changes.
-- **Instead of:** (a) A table of its own, for a list that is empty on almost every device and rarely has more than one entry. (b) A mark on each `op` row, which every write and query of the log would carry. (c) Deriving it from `op`: on a device without the full log, rows of other ids can also be shared history.
+- **Instead of:** (a) A table of its own, for a list that is empty on almost every device and rarely has more than one entry. (b) A mark on each `op` row, which every write and query of the log would carry. (c) Deriving it from `op`, where rows of other ids are also ordinary history.
 - **Why:** One key, written in the transaction that takes the new identity, and deleted when the changes are announced.
 - **To change it later:** Only a local key changes. No object in the bucket shows it.
 - **Details:** [Changes that wait under an earlier id](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id)
@@ -453,7 +445,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## own-listing-by-name
 
-- **Chosen:** Below `uploaded_seq`, a device with the full log looks for lost operations by the names in the listing, and fetches none of those segments.
+- **Chosen:** Below `uploaded_seq`, a device looks for lost operations by the names in the listing, and fetches none of those segments.
 - **Instead of:** Fetching and opening them all, which downloads the device's whole history at every check. Or fetching only those whose ETag changed, which needs an ETag stored for each segment.
 - **Why:** The check is for lost objects. Damaged ones are noticed by any reader that needs them, such as a device that joins.
 - **To change it later:** Fetch more. No object changes.
@@ -566,20 +558,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## restore-beside-writes
 
 - **Chosen:** Clients can write while a restore uploads. The restore uploads its own id's operations only through `uploaded_seq`, and ordinary upload sends the rest.
-- **Instead of:** (a) Holding back writes until the upload ends, which can take long. (b) Leaving the own id to the own-remote check alone. A device without the full log doesn't notice a loss in the middle of its history, and the restore from an export that holds it would end without repairing it.
+- **Instead of:** (a) Holding back writes until the upload ends, which can take long. (b) Leaving the own id to the own-remote check alone. It repairs the same losses, as long as the database still holds the changes, but the restore could end before that with a gap.
 - **Why:** Restores read the log and change no tables, so writes don't disturb them.
-- **Checked:** Two agents. Devices write during restores in all runs that lose objects. Without the rule for the own id, 1,766 of 12,000 restores from an export on a phone left a gap. With it, none did. One agent ran that part.
+- **Checked:** Two agents. Devices write during restores in all runs that lose objects. Without the rule for the own id, 1,766 of 12,000 restores from an export left a gap, on a phone that kept no history. With it, none did. One agent ran that part.
 - **To change it later:** Change the engine. Nothing is stored.
 - **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
-
-## restore-during-rebuild
-
-- **Chosen:** `ge sync restore <dir> --from <export directory>` may run while a rebuild from a snapshot or the remote waits for the device's own changes that the bucket has lost. The engine finishes the restore, then tries the rebuild again. It writes the statuses that a restore writes, and not its own.
-- **Instead of:** (a) Refusing it, as for any other maintenance. A single device with an export could then only be set up again in a new directory. (b) Only putting the export's missing changes into the log, so that the rebuild goes on. It needs no exception for statuses, but the bucket still lacks the changes, so a new device stops at the gap. (c) As (b), with the restore after the rebuild. It needs both steps, and two devices whose exports each hold what the other one lacks wait for each other.
-- **Why:** A restore reads `op`, `deferred`, the `device` table and the export, and a rebuild empties none of them. The device's own status stays unwritten because its version vector is incomplete then.
-- **Checked:** Two agents. The second ran whole engines with crashes, two devices restoring at once from half an export each, retirement, copies and further losses. None of 36,000 runs failed, nor 36,000 more in which the restore and the rebuild took steps in any order. In a control, a retired device that had to finish its rebuild before rejoining got stuck. Files, keys and the commands weren't modelled.
-- **To change it later:** Change the engine and the command. Nothing is stored.
-- **Details:** [Rebuilding](rebuilding-and-recovery.md#rebuilding), [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote)
 
 ## one-pause-flag
 
@@ -607,6 +590,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** Two agents. In 192,000 runs in which the others didn't wait, none failed.
 - **To change it later:** Change the instruction.
 - **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#moving-a-graph-to-another-bucket)
+
+## merge-under-a-new-id
+
+- **Chosen:** Details of the owner's answer that `ge sync add` refuses a graph that the bucket holds already, and that merging then works. A source whose id the target knows takes its new id in the merge's local step, and its old changes become shared history, not waiting changes. If `add` can't look into the bucket, it goes on, and the first-sync check stops the graph later.
+- **Instead of:** (a) Taking the new id before the checks. A refused merge would then have changed the source. (b) Recording the old changes that weren't sent as waiting. The union uploads them anyway, so two mechanisms would do one job. (c) Refusing `add` without a network. The first-sync check is needed for races in any case, and the merge accepts a graph that it has stopped.
+- **Why:** A copy of a local graph already has its old changes as shared history, so the merge needs nothing new.
+- **Checked:** One agent ran 3,000 merges of a graph and its copy, one after the other, with a new id and the old changes as shared history. None failed. Blobs, keys, the first-sync check, merges at the same time and these details weren't run, and no second agent has checked them.
+- **To change it later:** Change the command and the engine. Nothing in the format changes.
+- **Details:** [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [Keys when a graph is first synced](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged)
 
 ## retired-source-refused
 
@@ -692,9 +684,9 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## own-check-while-running
 
 - **Chosen:** A running engine repeats the own-remote check once a day, together with the format check, between two rounds. Whenever the check finds a loss, it lists again before it acts.
-- **Instead of:** (a) Leaving it to a restart, which needs no rule, but a service runs for weeks, and the user would have to restart it. (b) Checking at every discovery, which costs a listing each time. (c) A message from the device that sees the gap, which needs something new between devices. (d) Acting on one listing. A false loss would only repeat uploads on a device with the full log, but add a wrong notice.
+- **Instead of:** (a) Leaving it to a restart, which needs no rule, but a service runs for weeks, and the user would have to restart it. (b) Checking at every discovery, which costs a listing each time. (c) A message from the device that sees the gap, which needs something new between devices. (d) Acting on one listing. A false loss would repeat uploads and add a wrong notice.
 - **Why:** The device that holds the lost changes then repairs them by itself within a day, with a check that it has anyway. It costs one request per 1,000 segment names.
-- **Checked:** Two agents. In 6,000 runs with losses, some device showed something wrong before a restore in 496 if engines restarted, in 788 if they went on, and in 513 if they went on and checked again. Repeated checks broke none of 12,000 runs with other faults. The second agent ran a quarter of each again, with the same picture. It also listed a prefix twice beside compactors, page by page, in 480,000 runs. One listing saw a false loss in 13, all with segments that overlap across the blocks of compaction, and two listings in none. These scripts aren't in the repository. That a phone's check fits in one page, and so can't miss a segment this way, was only reasoned.
+- **Checked:** Two agents. In 6,000 runs with losses, some device showed something wrong before a restore in 496 if engines restarted, in 788 if they went on, and in 513 if they went on and checked again. Repeated checks broke none of 12,000 runs with other faults. The second agent ran a quarter of each again, with the same picture. It also listed a prefix twice beside compactors, page by page, in 480,000 runs. One listing saw a false loss in 13, all with segments that overlap across the blocks of compaction, and two listings in none. These scripts aren't in the repository.
 - **To change it later:** Change the engine. Nothing is stored.
 - **Details:** [The own-remote check](copies-and-device-identity.md#the-own-remote-check), [before anyone restores](../storage-sync-verification.md#before-anyone-restores)
 
@@ -795,7 +787,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** One setting per device, `ge sync all-files <dir> on|off` or a switch on the sync page, off by default. Turning it on shows the download size. Single nodes can't be pinned.
 - **Instead of:** (a) Also pinning single nodes, which needs a rule for how far to follow edges. Version 1 evicts nothing, so a file that was opened stays anyway. (b) No command, so that no device could be made to hold every file.
-- **Why:** It works like the setting for the full log. It covers working offline, and a full copy of the files on one Mac.
+- **Why:** It is one switch. It covers working offline, and a full copy of the files on one Mac.
 - **Checked:** Two agents searched the code. Both programs create the setting as off, and nothing turns it on. The download size can be added up from the sizes in `data`. Not built.
 - **To change it later:** Change the command or the switch. The setting is local.
 - **Details:** [Wants and pins](blobs.md#wants-and-pins)
@@ -833,7 +825,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** An export restored into a new directory makes a local graph with a new device id. Changes that can't apply yet wait and are named, the user copies the files, and a later `ge sync add` publishes the other ids as retired.
 - **Instead of:** (a) Refusing an export with gaps or unreadable changes. It would refuse the only backup when it is needed most. (b) Leaving the command out. An export could then restore a bucket only if a device survived, and an unfinished merge of a retired device could not be finished.
 - **Why:** The owner chose this route for finishing such a merge (2026-12-22). A rebuild of a local graph already applies waiting changes, so no new mechanism is needed.
-- **Checked:** Two agents. With waiting changes, 202 of 492 new graphs lacked edits if only `op` was uploaded, and none if waiting changes were too. If a phone was left, its unsent edits waited behind a gap in 331 of 404 runs. Files, keys and an interrupted merge weren't run.
+- **Checked:** Two agents. With waiting changes, 202 of 492 new graphs lacked edits if only `op` was uploaded, and none if waiting changes were too. If a phone that kept no history was left, its unsent edits waited behind a gap in 331 of 404 runs. Now that every device keeps its history, it can fill the gap itself, which wasn't run. Files, keys and an interrupted merge weren't run.
 - **To change it later:** Change the command. Nothing in the format changes.
 - **Details:** [Log exports](rebuilding-and-recovery.md#log-exports), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
 

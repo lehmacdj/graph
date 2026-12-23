@@ -20,7 +20,7 @@ Every other device learns of the retirement at its next discovery if the retired
 
 `ge sync retire <dir>` without a device, or "Retire this device" on the sync page, takes the device out of the graph for good. First the engine uploads and announces everything pending, changes that wait under earlier ids included, which needs the network. The command waits and shows progress. If it cannot upload, or changes wait behind a gap, it says how many changes are not uploaded yet, and the device is not retired. Otherwise the engine writes its own status with element 7 set to `[now, own device]`, and the device is then retired, as below.
 
-`ge sync retire <dir> --force` skips the upload. The changes not yet uploaded stay only in this database, a device that keeps the full log keeps its whole log, and the directory stays a readable graph. A later rejoin uploads the changes. `--force` still requires the status write. [AGENT CHOICE: retire-force-needs-bucket] If the write definitely fails, the command refuses and names `ge sync pause` and retiring this device from another one. [AGENT CHOICE: retire-force-needs-bucket]
+`ge sync retire <dir> --force` skips the upload. The changes not yet uploaded stay only in this database, which keeps its whole log, and the directory stays a readable graph. A later rejoin uploads the changes. `--force` still requires the status write. [AGENT CHOICE: retire-force-needs-bucket] If the write definitely fails, the command refuses and names `ge sync pause` and retiring this device from another one. [AGENT CHOICE: retire-force-needs-bucket]
 
 A [lost response](../storage-sync-verification.md#retrying-a-conditional-write) can leave the device retired without telling the command. The command [reads the status again](object-storage.md#conditional-writes) before retrying. [AGENT CHOICE: conditional-write-failures] If the command cannot confirm the outcome, it says “Couldn't confirm whether this device was retired. Check its status after reconnecting.” [AGENT CHOICE: retire-force-needs-bucket]
 
@@ -29,7 +29,7 @@ A [lost response](../storage-sync-verification.md#retrying-a-conditional-write) 
 Say device A retires device R while R uploads. R has uploaded seqs 101 to 120 and is about to announce head 120. A has read R's status, with head 100, and is about to write it as retired. Both writes carry `If-Match` with the same ETag, so at most one can commit with that condition. When both attempts reach the store and the only failure is a failed condition, there are two outcomes.
 
 - **R's write succeeds.** A's fails with 412. A reads the status again and retires it with head 120. At its next status write or discovery, R learns that it is retired. Every reader applies R's operations through 120.
-- **A's write succeeds.** R's fails with 412, and R learns that it is retired. Seqs 101 to 120 are in the bucket but not announced, so no reader applies them. R still has them in `op`, since nothing leaves `op` before it is announced. If R rejoins, it announces them under its old id.
+- **A's write succeeds.** R's fails with 412, and R learns that it is retired. Seqs 101 to 120 are in the bucket but not announced, so no reader applies them. R still has them in `op`, since nothing leaves `op`. If R rejoins, it announces them under its old id.
 
 If an attempt fails in another way, [reusing the body with a refreshed ETag](../storage-sync-verification.md#retrying-a-conditional-write) can undo the retirement or lower the head.
 

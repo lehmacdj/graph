@@ -97,7 +97,7 @@ Purging history on purpose is left for later. Version 1 has no redacted form, an
 
 A **snapshot** is the state at a version vector `V`. It is what an empty database holds after exactly the operations that `V` covers have been applied, with invalid operations applied as empty. For every device, `V` stands at or below the device's announced head. The builder's own entry is also at or below its `uploaded_seq`. Capping it there keeps out operations that are not announced and may still be renumbered.
 
-A snapshot holds only state, never operations, so a device can use one whether or not it keeps the full log. It holds:
+A snapshot holds only state, never operations. Whether version 1 needs snapshots is open. [OPEN: snapshots-in-version-1] A snapshot holds:
 
 - the live node tags and edge tags;
 - the live data versions of every node. Each has its tag, its hash and size, its inline content if the version came with it, and the timestamp of its operation;
@@ -111,7 +111,7 @@ If `V` covers a tag and the tag is not live, the tag was removed or never added.
 - A builder never covers an operation that it cannot decode fully.
 - A later program may know action kinds or fields whose effect format 1 cannot hold. It builds a format-1 snapshot only at a `V` that covers no operation that uses them. Above that, it builds its own format. Otherwise a device with an older program would load the snapshot, and would never learn the effect of those operations, even after an upgrade.
 
-Snapshots are built from a log, and only by devices whose log is complete. [OPEN: snapshot-builders]
+Snapshots are built from a log, and only by devices whose log is complete. That can be any device, iPhones included.
 
 ### Snapshot layout
 
@@ -176,21 +176,21 @@ If a snapshot fails a check, the reader records the error and tries the next one
 
 A builder never copies the tables of the database that it syncs. Any damage there would spread to every new device. Instead, it replays its log into a **scratch database**, which has the same schema and is outside every graph directory, in the engine's caches. No client opens it, and nothing syncs it. The builder may keep it between builds, and discards it when its program changes, so that a fixed bug in the materialization doesn't live on in it. It also discards it when a rebuild from the remote replaces a row that it has already applied, since it reads only the rows above its vector. [AGENT CHOICE: compaction-passes]
 
-Only a device whose log is complete builds snapshots (see Backfill). It needs no download and no earlier snapshot. [OPEN: snapshot-builders]
+Only a device whose log is complete builds snapshots (see Backfill). It needs no download and no earlier snapshot.
 
-1. **Base.** The scratch database starts from what it held after this builder's last build, or else empty. It never starts from another builder's snapshot, so it can't take over that builder's mistakes. [OPEN: snapshot-builders]
+1. **Base.** The scratch database starts from what it held after this builder's last build, or else empty. It never starts from another builder's snapshot, so it can't take over that builder's mistakes.
 2. **Catch up.** It applies the `op` rows above its version vector by the ordinary rules, up to each device's announced head (and up to `uploaded_seq` for its own device). For each device, it stops before the first change that it cannot apply. That may be because it can't decode the operation fully, or because the drift rule would defer it, or because of a gap. `V` is the scratch database's version vector when it stops. If it meets two different operations at one seq, it stops before that change too.
 3. **Export.** In one read transaction, it encodes the snapshot into a file in the engine's caches. It gives up above 4 GiB of plaintext, the limit that writers keep for blobs. [AGENT CHOICE: blob-size-limit]
 4. **Upload.** It lists `snapshots/v1/`. If it can use the snapshot under that name, or one with a larger total, the build is done. Otherwise it uploads the object, replacing one of the same name that can't be opened.
 
 Engines that build the same snapshot at the same time write the same names.
 
-**When to build.** An engine whose log is complete [OPEN: snapshot-builders] checks whether a snapshot is due, at most once a day, after a successful discovery and outside maintenance. An engine that isn't paused or retired, and that can upload, builds one when either holds: [AGENT CHOICE: snapshot-cadence]
+**When to build.** An engine whose log is complete checks whether a snapshot is due, at most once a day, after a successful discovery and outside maintenance. An engine that isn't paused or retired, and that can upload, builds one when either holds: [AGENT CHOICE: snapshot-cadence]
 
 - there is no snapshot it can use, and the log holds at least 1 MiB;
 - the operations above the `V` of the newest snapshot it can use amount to at least 1 MiB, and at least a quarter of that snapshot's size. [AGENT CHOICE: snapshot-cadence]
 
-It measures from its `op` rows. [OPEN: snapshot-builders] The user can also ask for one with `ge sync snapshot`. On a device whose log is not complete, that fails with a readable error that keeps its code and names the devices whose logs are complete. [OPEN: snapshot-builders] iOS builds only in a `BGProcessingTask`, usually overnight while charging. It builds only if its log is complete, so not with its default setting. [OPEN: snapshot-builders] Otherwise when and how often to build is policy.
+It measures from its `op` rows. The user can also ask for one with `ge sync snapshot`. On a device whose log is not complete, that fails with a readable error that keeps its code. iOS builds only in a `BGProcessingTask`, usually overnight while charging. Otherwise when and how often to build is policy.
 
 A union can make a snapshot due at once, because the newest snapshot covers none of the device ids it added. Until a new one exists, a new device loads the old snapshot and then applies the whole log that the union brought in. Until a graph's first snapshot exists, a new device applies the whole log, including an import as one change.
 
@@ -207,9 +207,8 @@ For each snapshot format version it knows, an engine keeps the two snapshots it 
 
 These devices start from a snapshot:
 
-- a new device, whether or not it will keep the full log. A joining device's store is created empty, as a synced store with `meta.maintenance = 'rebuilding'`, so its first sync is this procedure;
-- a device that does not keep the full log, when it rebuilds;
-- a device that keeps the full log, when it rebuilds before its log is complete.
+- a new device. A joining device's store is created empty, as a synced store with `meta.maintenance = 'rebuilding'`, so its first sync is this procedure;
+- a device that rebuilds before its log is complete.
 
 A device with a complete log rebuilds by replaying its own `op` rows. With `ge sync rebuild --from-remote`, any device can rebuild from the remote's segments, without a snapshot. Rebuilding and recovery says how the source is chosen and recorded. The steps are:
 
@@ -219,18 +218,18 @@ A device with a complete log rebuilds by replaying its own `op` rows. With `ge s
    - For a tombstone row, insert it and delete its tag from the tag tables.
    - Insert each tag row and each data-version row, unless it is tombstoned. Insert each node-times row.
    - If `meta.pin_all` is set, add pinned wants for the versions that need a blob.
-4. **Finish the load.** The transaction that loads the last rows also sets the version vector to `V`, and advances the clock by the receive rule from the snapshot's largest timestamp. The snapshot holds the whole effect of the operations that `V` covers, so they are never applied again. A device that keeps the full log keeps those rows of `op` as history, and moves the `deferred` rows that `V` covers into `op`, with their chunks, unless `op` already has a row at that seq. Otherwise it could delete the last copy of their bytes. A device that does not keep the full log deletes both, except its own operations above `uploaded_seq`. Without those, [a later own-remote check could take the device for a copy](../storage-sync-verification.md#checking-the-own-remote-during-a-rebuild).
+4. **Finish the load.** The transaction that loads the last rows also sets the version vector to `V`, and advances the clock by the receive rule from the snapshot's largest timestamp. The snapshot holds the whole effect of the operations that `V` covers, so they are never applied again. The device keeps those rows of `op` as history, and moves the `deferred` rows that `V` covers into `op`, with their chunks, unless `op` already has a row at that seq. Otherwise it could delete the last copy of their bytes.
 5. **Catch up.** Apply the operations above `V` through the heads, including those of its own device, from `op` and `deferred` where they are held and otherwise from the segments. Other devices' operations that wait in `deferred`, for an upgrade, for clock drift or at a gap, don't hold the rebuild back: they wait as after any discovery. A retained `op` row of another device fills a gap in the remote. Retry the `deferred` rows that step 4 kept. Then apply from `op` the device's own operations that are not announced yet, and clear `maintenance`. A rebuild from the remote also replaces rows of other devices that differ from the remote (see Rebuilding and recovery). If an own announced operation is in neither the remote nor `op`, the rebuild waits (see Rebuilding and recovery).
 
 An engine that starts in the middle of a load begins again at step 1. After step 4, it goes on with step 5. Beginning again is also right for an engine that finds the snapshot gone while it downloads it. Rows from two snapshots must never be combined (see [restarting a snapshot load](../storage-sync-verification.md#restarting-a-snapshot-load)). An engine may keep a downloaded snapshot in its caches, by name.
 
 **Example for step 4.** Device A adds an edge in its operation 7 and removes it in operation 9. A phone with an older program didn't know one of operation 7's fields, so it deferred 7 and everything that A wrote after it. Then the phone loads a snapshot that covers both operations. The snapshot holds neither the edge nor a tombstone for it. The phone's version vector now covers both, so its next upgrade applies neither of them, and the edge stays gone.
 
-After the load, a device that keeps the full log backfills the history below the snapshot (see Backfill).
+After the load, the device backfills the history below the snapshot (see Backfill).
 
 ## Backfill
 
-A device that keeps the full log is **backfilling** while its `op` table lacks operations that its version vector covers. This happens to a new device that started from a snapshot, and to a device that has just been switched to keeping the full log. Its log is **complete** once `op` holds every operation that the version vector covers.
+A device is **backfilling** while its `op` table lacks operations that its version vector covers. This happens to a device that started from a snapshot, and to one whose database has lost rows. Its log is **complete** once `op` holds every operation that the version vector covers. If the bucket has lost some of them, the log stays incomplete until a restore brings them back.
 
 - Backfill runs beside discovery, at low priority. It lists each device's prefix from the start and fetches the segments that hold covered operations that `op` lacks. It checks them as any reader does.
 - Backfill creates a missing `op` row only for a seq the vector covers in the write transaction, even if a [fetched segment extends further](../storage-sync-verification.md#backfill-across-a-waiting-row). [AGENT CHOICE: backfill-past-vector]
@@ -238,7 +237,7 @@ A device that keeps the full log is **backfilling** while its `op` table lacks o
 - Backfill never applies an operation. A covered operation's effect is already in the tables, through the snapshot or because it was applied before. While the vector covers it, an upgrade doesn't apply it either. A [local rebuild](rebuilding-and-recovery.md#rebuilding) clears that vector. It refuses first if it would meet an operation that the reader still doesn't understand.
 - If a segment disappears during backfill, the engine lists that prefix again.
 - Backfill never blocks uploads, wants or discovery.
-- Until its log is complete, the device rebuilds from a snapshot, doesn't build snapshots [OPEN: snapshot-builders], and doesn't count as having the full log for restores and unions (see Rebuilding and recovery).
+- Until its log is complete, the device rebuilds from a snapshot, doesn't build snapshots, and can't restore, merge or export without a gap (see Rebuilding and recovery).
 
 ## Cold storage
 
