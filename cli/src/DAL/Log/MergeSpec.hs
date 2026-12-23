@@ -45,6 +45,9 @@ spec_merge = do
     writing g \tx -> setData tx d (inlineContent "d")
     planned g [a, d] `refusedAs` "(merge-discards-data)"
     planning g (\m -> m {kept = Just c}) [a, c] `refusedAs` "(keep-without-data)"
+    writing g \tx -> setData tx c (inlineContent "")
+    empty <- planning g (\m -> m {kept = Just c}) [a, c]
+    (empty.dataFrom, empty.discarded) `shouldBe` (Just c, [a])
     plan <- planning g (\m -> m {kept = Just d}) [a, d]
     (plan.survivor, plan.dataFrom, plan.discarded) `shouldBe` (a, Just d, [a])
 

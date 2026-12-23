@@ -114,7 +114,8 @@ planMerge tx m = do
             "the nodes are plain labels with the same text, so there is no data"
               <> " to choose with --keep (keep-of-twins)"
     Just n
-      | n `notElem` withData ->
+      -- empty data can be named
+      | (n, Deleted) `elem` contents ->
           refuse $ m.describe n <> " has no data to keep (keep-without-data)"
       | otherwise -> pure (Just n)
     Nothing -> case withData of
