@@ -78,19 +78,13 @@ A child whose data is in conflict has a badge on its row. [AGENT CHOICE: app-con
 
 Keeping a version replaces exactly the versions that the screen showed. If another version arrived after the screen was drawn, it stays, and the screen then shows it. Nothing that the user didn't see is dropped. Deleting a node whose data is in conflict goes ahead, as `rmnf` does. Once the app can edit data, it uses the same rule: a write replaces the versions that the app showed. The node's screen refreshes when a version arrives or is replaced.
 
-## Deleted nodes that are kept
+## Nodes that dropped out of view
 
-When one device deletes a node or its data while another edits the data, both versions stay, and the node's data is in conflict. The node still exists because one of its current versions has a hash. But the deletion removed the edges that led to it, so a user would never find it. Whether a deletion version is also written for a node without data is covered in Merge semantics. [OPEN: deletion-leaves-a-mark]
+Concurrent changes can leave a node that a user can't walk to:
 
-A device therefore adds a **`deleted node kept`** notice after it applies a change that leaves a node as below. The recommended answer would replace this notice with a filter on the list of all nodes. [OPEN: survived-node-query]
+- One device deletes a node while another edits its data, or adds an edge out of it. The node still exists, but the deletion removed the edges that led to it.
+- Two devices each move a node under the other one. Each node then has an edge only from the other (see Commands that rearrange facts).
 
-- the node's current versions include both a deletion and one with a hash;
-- no live edge leads to it.
+Nothing repairs this, and no notice is stored. Garbage collection lists every node that can't be reached from the origin. The list walks the whole graph, so it is made only when the user asks. It leaves out the stubs of merges, if they have one redirect and no other live edge or data, since those are unreachable on purpose. A deletion that `mg` left on the stub doesn't count as data.
 
-It checks only the nodes that a set-data, remove-node or remove-edge action of the change touches, through indexed lookups.
-
-```
-deleted node kept: @Xy3q… was deleted on iPhone while Devins-MacBook-Pro changed its data; it was kept, in conflict, and nothing links to it (cd @Xy3q… to resolve it)
-```
-
-The example shortens the id, but the notice gives it in full. The notice is stored in `sync_state.notices` (see Local database). `ge sync status` shows it, `ge sync dismiss` dismisses it, and the app's sync settings list it with a link to the node. [OPEN: survived-node-query] Each device adds and dismisses its own notice. [OPEN: survived-node-query] Restoring the edges that the deletion removed, from the full log, may come later.
+What else is left out, such as labels, system nodes and tagged nodes, is not decided. [OPEN: gc-what-is-reachable] Nor is what garbage collection does with the nodes that it lists. [OPEN: gc-unreachable-nodes]

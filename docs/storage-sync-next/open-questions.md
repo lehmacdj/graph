@@ -15,7 +15,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
 
 1. **Twins, copies and typed text.** [mg-on-a-stub](#mg-on-a-stub), [mg-stub-edge-again](#mg-stub-edge-again).
-2. **Times and deletions.** [moves-under-each-other](#moves-under-each-other), [survived-node-query](#survived-node-query), [deletion-leaves-a-mark](#deletion-leaves-a-mark), [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
+2. **Times.** [deleted-node-times](#deleted-node-times), [label-touched-by-add](#label-touched-by-add), [creation-time-without-add-node](#creation-time-without-add-node), [imported-version-times](#imported-version-times).
 3. **Rebuilding from the log.** [replay-past-gap](#replay-past-gap), [replay-unknown](#replay-unknown), [replay-waiting-row](#replay-waiting-row), [remote-rebuild-below-applied](#remote-rebuild-below-applied), [backfill-past-vector](#backfill-past-vector).
 4. **Rebuilding from a snapshot.** [snapshot-deferred-history](#snapshot-deferred-history), [rebuild-retained-operations](#rebuild-retained-operations), [own-check-during-rebuild](#own-check-during-rebuild), [own-rows-during-rebuild](#own-rows-during-rebuild), [rebuild-missing-own-operations](#rebuild-missing-own-operations).
 5. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head), [retired-head-mismatch](#retired-head-mismatch), [lost-operations-retire-first](#lost-operations-retire-first), [invalid-own-operation-repair](#invalid-own-operation-repair).
@@ -64,42 +64,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** Are creation and modification times kept for every node that any applied operation touched, or dropped when a node no longer exists? If they are dropped, devices can show different times for a node that reappears.
 - **The text assumes:** they are kept for every touched node.
 - **Details:** [compaction question 2](../storage-sync-drafts/compaction-v2.md#2-node-times-for-nodes-that-no-longer-exist-new-from-t2-and-the-snapshot)
-
-### deletion-leaves-a-mark
-
-- **New:** The owner asked on 2026-12-23 where the conflict would show, since nothing leads to the node. Ask it after [survived-node-query](#survived-node-query), which decides the recommendation.
-- **Question:** When you delete a node that has no data, does the deletion still write a deletion version of its data?
-- **The text assumes:** Yes, always.
-- **Example:** A node has no data. The Mac deletes it while the iPhone writes text into it. Either way, the node lives on with the iPhone's text and nothing leads to it. With a deletion version, its data is also in conflict.
-- **Recommendation:** No, if [a filter finds such nodes](#survived-node-query). It finds the node either way, and the text then stands without a conflict to resolve. This also follows the rule that a write that changes nothing writes nothing. If the stored notice stays instead, yes, since the notice finds only nodes with both a deletion and data.
-- **What it gives up:** The node doesn't say that another device deleted it. If a third device also adds an edge to it, nothing shows that it was deleted. It also narrows your decision that an edit during a deletion is a conflict: that would hold only for nodes that had data.
-- **Alternative:** Always write it. The conflict explains what happened once you have found the node. Every deletion of an empty node then writes one more action, and that deletion version stays for good.
-- **Decisive premise:** The [notice](data-conflicts-in-use.md#deleted-nodes-that-are-kept) needs a deletion among the current versions, and the filter only looks at which nodes can be reached. [test_commands.py](../../verification/test_commands.py) checks both cases (`test_deletion_mark`): the node is unreachable in both.
-- **Details:** [the checks](../storage-sync-verification.md#commands-on-two-devices-at-once), [Deleting a node](merge-semantics.md#deleting-a-node).
-
-### survived-node-query
-
-- **New:** Split from [deletion-leaves-a-mark](#deletion-leaves-a-mark). It would change your decision of 2026-11-03 to store a notice.
-- **Question:** Should nodes that survived a deletion be found by a filter on the list of all nodes, instead of by a stored notice?
-- **The text assumes:** The stored notice, as you decided.
-- **Example:** The Mac deletes a node while the iPhone adds an edge out of it. The node stays alive and nothing leads to it. The notice misses it, because the notice needs an edit of the node's data.
-- **Recommendation:** Yes, with the same filter that [moves under each other](#moves-under-each-other) need: nodes that can't be reached from the origin. It leaves out a stub only if it has one redirect and no other live edge or data. The deletion that `mg` leaves on it doesn't count. A stub that has gained an edit stays in the list, and so do two stubs that lead to each other. One filter then covers both, and nothing is stored or dismissed.
-- **What it gives up:** Nothing tells you when it happens. The notice also names the two devices involved. The list also shows nodes that you disconnected on purpose.
-- **Alternatives:** Keep the notice. Or have both. A narrower filter, for nodes that have a deletion among their current versions and no edge leading to them, needs no walk of the graph. It also lists the stub of every merged node that had data, and it misses the moves.
-- **Decisive premise:** `mg` leaves a merged node that had data with a deletion version and no edge leading to it ([`mg`](commands-that-rearrange-facts.md#mg)), so the narrower filter must know about stubs. Two other agents confirmed this by reading the text.
-- **Details:** [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion), whose filter is the narrower one, and [Deleted nodes that are kept](data-conflicts-in-use.md#deleted-nodes-that-are-kept).
-
-### moves-under-each-other
-
-- **New:** Suggest 2, since nodes disappear from view. No data is lost.
-- **Question:** What happens when two devices each move a node under the other one?
-- **The text assumes:** The [table of concurrent commands](commands-that-rearrange-facts.md) describes the result. It gives no repair or notice, and no way to find such nodes.
-- **Example:** Your folders `trips` and `photos` sit side by side. The Mac moves `trips` into `photos` while the iPhone moves `photos` into `trips`. Each folder then sits only inside the other, and nothing else leads to either. Everything in them still exists, but you can't walk to it.
-- **Recommendation:** Let the edges stand, and find such nodes by filtering the list of all nodes to those that can't be reached from the origin. The list leaves out the stubs that merges leave behind, if they have one redirect and no other live edge or data, since those are unreachable on purpose. It would also find the nodes that [survived a deletion](#survived-node-query).
-- **What it gives up:** Nothing tells you at the moment it happens. The filter has to walk the whole graph, so it runs when you ask and not after each change.
-- **Alternatives:** Accept it without a filter. Or have `mv` keep the old edge, which makes it a copy. Listing nodes that nothing points to isn't enough, because each of the two folders has an edge from the other.
-- **Decisive premise:** `mv` removes the edge it moves, and each device's removal hits an edge that the other left alone. [test_commands.py](../../verification/test_commands.py) finds the case with always-added destination edges too. A second agent confirmed this against the specification and the test.
-- **Details:** [the checks](../storage-sync-verification.md#commands-on-two-devices-at-once), [`mv`](commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd).
 
 ### label-touched-by-add
 
@@ -664,6 +628,30 @@ The migration writes the answer into history.
 ## Can change at any time, but not chosen
 
 These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. These have no recommendation or design yet, came up while this document was written, or need the owner because they would replace an earlier decision.
+
+### gc-unreachable-nodes
+
+- **New:** It follows from the owner's answer of 2026-12-23 that garbage collection lists these nodes. Ask it with [gc-what-is-reachable](#gc-what-is-reachable).
+- **Question:** What does garbage collection do with the [nodes that can't be reached](data-conflicts-in-use.md#nodes-that-dropped-out-of-view)?
+- **The text assumes:** It lists them. It doesn't say whether it deletes any.
+- **Example:** Two devices moved `trips` and `photos` into each other. Both folders, and everything that only they lead to, are in the list. They were lost by accident, and deleting them would be wrong. An empty node that you disconnected last year is in the same list.
+- **Recommendation:** List them, and delete only the ones that you then choose. A cut-off part of the graph is one line, with the number of nodes in it. Nothing is ever deleted without being shown first.
+- **What it gives up:** You have to look through the list.
+- **Alternatives:** Only list, and leave deleting to `rmnf`. Or delete everything that the list finds, which would also delete what an accident cut off.
+- **Decisive premise:** A deletion is an ordinary change. If another device has meanwhile linked to the node, the edge keeps the node, but its data is deleted unless that device also edited it ([Deleting a node](merge-semantics.md#deleting-a-node)). The data is then only in the history. This follows from the text and has no test.
+- **Details:** [Nodes that dropped out of view](data-conflicts-in-use.md#nodes-that-dropped-out-of-view).
+
+### gc-what-is-reachable
+
+- **New:** It follows from the same answer.
+- **Question:** Does a node count as reachable if only a tag, its type or its import URL leads to it?
+- **The text assumes:** Nothing. It says that nodes are reached from the origin.
+- **Example:** You remove the last ordinary link to a downloaded picture. Its import URL still leads to it, and so does its type. If those count, garbage collection never lists the picture.
+- **Recommendation:** A tag counts, since you can open the tag and find the node. A type and an import URL don't, since programs write them. System nodes, and labels and names in use, are never listed.
+- **What it gives up:** The rule has to name which system nodes count. A tagged folder that two devices moved out of view isn't listed, but its tag still finds it.
+- **Alternatives:** Count only the origin. Tagged nodes are then listed even though you can find them. Or count every system node, which hides most of what was imported.
+- **Decisive premise:** `tags`, the type nodes and `import-urls` all hang under `system-nodes`, which the origin doesn't lead to, and they lead to the nodes that they describe ([Labels and system nodes](labels-and-system-nodes.md), [Imports, types and migration](imports-types-and-migration.md)). An [earlier count](../storage-sync-decisions.md#url-imports-and-file-hashes-from-34) found 21,525 nodes with an import URL in the owner's graph. How many of them nothing else leads to hasn't been measured.
+- **Details:** [Nodes that dropped out of view](data-conflicts-in-use.md#nodes-that-dropped-out-of-view).
 
 ### union-history-boundary
 

@@ -188,7 +188,7 @@ The app has one screen with the sync settings of a graph, on iOS and on the Mac.
 - **Object storage:** the endpoint, bucket, region and prefix. On a Mac, these are the graph's entry in the service's configuration.
 - **Credentials:** the access key id and the secret. The screen says "Not set: enter the access key id and secret of your bucket", or "Saved on this device for <id>; leave empty to keep them". After they change, iOS restarts its engine, and the Mac posts the configuration notification.
 - **Sync service** (Mac only): whether it is installed and running, with "Turn on" and "Turn off" (see Processes on one device).
-- **Status and notices:** what `ge sync status` shows for the graph. Notices can be dismissed, and a `deleted node kept` notice links to its node.
+- **Status and notices:** what `ge sync status` shows for the graph. Notices can be dismissed.
 - **Devices:** the devices, with their actions to retire, rejoin, pause and resume. On iOS there is also a field for this device's name (see Devices and the directory, and Retiring, pausing and rejoining).
 - **The full-log setting** (see Local database).
 - **Keys:** showing the graph's key code after device authentication (see Encryption).

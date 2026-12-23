@@ -994,10 +994,10 @@ Each source merges once. A device isn't retired before its merge has finished, w
 
 - **The chapter's tables hold.** The rows for `rn` and `mg` that were tried leave the stated edges visible. The test compares edges, not their tags.
 - **[Destination edges](storage-sync-next/commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd).** Skipping an edge that already exists loses nodes between `rn`, `mv` and `dd`. Two opposite renames are enough. Always adding avoids these losses, and leaves those of the next two points.
-- **[Two moves under each other](storage-sync-next/open-questions.md#moves-under-each-other).** One device moves node 1 under node 2 and the other moves 2 under 1. Each move is fine alone. Together they leave a cycle that nothing leads to, whatever rule is used for destination edges.
+- **[Two moves under each other](storage-sync-next/data-conflicts-in-use.md#nodes-that-dropped-out-of-view).** One device moves node 1 under node 2 and the other moves 2 under 1. Each move is fine alone. Together they leave a cycle that nothing leads to, whatever rule is used for destination edges.
 - **A move under a node that is merged away.** The moved node ends up under the stub, as [the text says](storage-sync-next/commands-that-rearrange-facts.md#mg).
 - **[Merging with `--keep`](storage-sync-next/commands-that-rearrange-facts.md#data-in-mg) and different data.** If two devices merge the same nodes and each keeps the data of another one, the survivor shows both contents as a conflict. An edit made during the merge conflicts with the kept data too.
-- **[Deleting a node without data](storage-sync-next/open-questions.md#deletion-leaves-a-mark).** Without a new deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With one, the conflict shows. The same holds if the node's data had been deleted before.
+- **[Deleting a node without data](storage-sync-next/merge-semantics.md#deleting-a-node).** Without a new deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With one, the conflict shows. The same holds if the node's data had been deleted before.
 
 The model has one command per device, no labels as nodes, no numbered twins and no third device.
 
