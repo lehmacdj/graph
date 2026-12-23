@@ -324,6 +324,24 @@ extension Data {
         #expect(try await status(store.deviceID())?.head == 2)
     }
 
+    /// What the engine can't write itself is no reason to delete a blob.
+    @Test func missingCacheFolder() async throws {
+        let store = try makeStore()
+        let content = try store.content(Data(repeating: 1, count: 2_000))
+        try await store.write { try $0.setData(content, of: try $0.createNode(), replacingTags: []) }
+        let uploader = uploader(store)
+        #expect(try await uploader.check() == .ready)
+        try await store.recordCut()
+        try FileManager.default.removeItem(at: cache)
+        for _ in 1...2 {
+            await #expect(throws: GraphStoreError.self) { try await uploader.upload() }
+        }
+        #expect(try await store.notices() == [])
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        #expect(try await uploader.upload() == .done)
+        #expect(try await status(store.deviceID())?.head == 1)
+    }
+
     /// A copy that the marker missed uploads first.
     @Test func copiesPart() async throws {
         let original = try makeStore()

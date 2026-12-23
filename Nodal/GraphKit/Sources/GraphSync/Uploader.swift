@@ -325,7 +325,11 @@ public actor Uploader {
                 if try await remote.upload(blob, from: store.blobs, cache: options.cache) {
                     continue
                 }
-            } catch GraphStoreError.fileSystem(let path, let code) {
+            } catch GraphStoreError.fileSystem(let path, let code)
+                where path == store.blobs.url(for: blob).path
+            {
+                // Any other file is the engine's own, and no reason to give up
+                // the blob: a later pass tries again.
                 throw UploadBlocked(
                     reason: "the file \(path) can't be read: \(String(cString: strerror(code))) "
                         + "(errno \(code)). If you delete it, they sync without it "
