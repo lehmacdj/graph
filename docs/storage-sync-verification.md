@@ -1174,6 +1174,8 @@ The runs check that devices end with the same changes and the right facts, and t
 
 It notices when a change or a status names a change that it can't find. Sometimes nothing in the bucket names it, as when the devices that hold it haven't written a status since. Then only those devices can tell.
 
+**Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 722 of 6,000 runs. If it waits, none do. No edit is lost either way.
+
 **Later features.** Version 1 merges no segments, deletes nothing and has no snapshots. The same runs with them:
 
 | Feature | Runs that fail |
@@ -1202,6 +1204,17 @@ It notices when a change or a status names a change that it can't find. Sometime
 In the third row a merged segment lists the names of all segments that it holds, about 3 MB for the year, so that a reader counts them as read. A block isn't merged again if one of its segments already holds the others. Otherwise each pass writes a new segment.
 
 **Limits.** At most 12 devices and backups, and about 170 steps before the end. Changes hold no real bytes. The [vectors for change ids](storage-sync-vectors/README.md#change-ids) check the hash and the encoding. The daily listing always runs at the end.
+
+## Two copies that sync for the first time
+
+[test_first_sync.py](../verification/test_first_sync.py) follows the rules for [the first sync](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged). Two copies of a local graph are added to one empty place, with one key or two. It visits every state, at most 367,550, with an `add` that can't look into the bucket, failed, late and unanswered creates, engines that start again at any step, a third device that joins, a disk that goes back to before `add`, and a copy made after it.
+
+- Both copies never go on without a merge, and no device goes on with another key than the directory's.
+- From every state, some steps lead to a bucket with the edits of both.
+- If the copies kept their device id, both would go on. If the directory were created without a condition, two keys would meet.
+- **The own id among others** would be enough to go on. No run needs the rule that the directory lists no other device, since `add` draws a new id.
+
+**Limits.** A merge is one step, and the directory's key has always arrived. If the bucket loses the directory between its creation and the first status, both copies can go on.
 
 ## The Swift engine with random faults
 

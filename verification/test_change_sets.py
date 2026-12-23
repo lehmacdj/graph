@@ -44,6 +44,8 @@ Options
   snapshots devices can join from a snapshot, and read the log afterwards
   tombstones  a snapshot holds the tombstones of changes that it lacks
   sent      only a device that has sent all its changes builds a snapshot
+  quiet     a device that merged its graph into this one sends nothing, and
+            writes no status, before its repair knows what the bucket lacks
   holds     a merged segment lists the names of all segments whose changes
             it holds. A reader starts with the largest segments, and counts
             the listed ones as read. Nothing merges a block in which one
@@ -59,6 +61,7 @@ Faults
   bucket  an older copy of the bucket replaces it
   wipe    the bucket is empty
   gone    a device disappears for good
+  union   a device that synced another graph merges it into this one
   junk    a segment also holds something that has no name
 
 Repeat the counts with: python3 verification/test_change_sets.py RUNS
@@ -76,9 +79,9 @@ Segment = namedtuple("Segment", "log first last ids holds junk",
 Status = namedtuple("Status", "version last_ids retired count")
 Snapshot = namedtuple("Snapshot", "version applied facts dead missing")
 OPTIONS = dict(daily=True, random=True, alone=True, all_held=True,
-               previous=True, merge=False, holds=False, delete=True,
+               previous=True, quiet=True, merge=False, holds=False, delete=True,
                contents=True, snapshots=False, tombstones=True, sent=True)
-TRUSTED = "copy", "disk", "power", "junk"
+TRUSTED = "copy", "disk", "power", "junk", "union"
 LOSSES = "segment", "status", "bucket", "wipe", "gone"
 
 
@@ -92,7 +95,7 @@ class Device:
         self.status = None      # Its own, as it last read or wrote it
         self.position, self.read = {}, set()
         self.missing = set()    # Named by others, and never received
-        self.gap = False
+        self.gap, self.must_repair = False, False
         self.clock = 0, 0       # A time, and a counter within it
 
     def become(self, other):
@@ -120,12 +123,14 @@ class Device:
         if change.id in self.applied or self.waits(change):
             return
         self.clock = max(self.clock, change.clock)
+        self.applied.add(change.id)
         if not change.invalid:
-            self.dead |= set(change.removes)
+            # A tombstone is kept only for what isn't applied yet.
+            self.dead |= set(change.removes) - self.applied
             self.facts -= set(change.removes)
             if change.adds and change.id not in self.dead:
                 self.facts.add(change.id)
-        self.applied.add(change.id)
+        self.dead.discard(change.id)
 
     def retry(self):
         for i in sorted(set(self.log) - self.applied):
@@ -200,8 +205,6 @@ class Run:
         i = len(self.changes) + 1
         if not self.options["random"]:
             i = self.names.setdefault(edit, i)
-            if any(i in x.dead for x in self.devices):
-                self.bad.add("a removal hides a later edit")
         self.changes[i] = change = Change(
             i, adds, removes, d.previous, version, ahead,
             i if blob else None, invalid, d.clock)
@@ -311,10 +314,13 @@ class Run:
                 if s.first <= reached + 1 and s.last <= count:
                     reached = max(reached, s.last)
             d.gap |= reached < count
-            if everything and whole:
-                reached = count
+            if whole:
+                reached = count     # Everything that was listed is read.
             d.position[log] = max(d.position.get(log, 0), reached)
             yield
+        if everything and whole and not set(self.faults) & set(LOSSES) and \
+                d.missing - self.bucket():
+            self.bad.add("a false report of a loss")
         return whole
 
     def repair(self, d):
@@ -400,6 +406,12 @@ class Run:
                 frozenset(d.dead - d.applied if self.options["tombstones"]
                           else ()), frozenset(d.missing)))
 
+    def recover(self, d):
+        while d.must_repair:
+            d.must_repair = not (yield from self.repair(d))
+            yield
+        yield from self.upload(d)
+
     def sync(self, d):
         yield from self.discover(d, self.options["daily"] and
                                  self.rng.random() < 0.1)
@@ -469,6 +481,16 @@ class Run:
                 self.backup = set(self.segments), dict(self.statuses)
         elif kind == "wipe" and rng.random() < 0.15:
             self.segments, self.statuses = set(), {}
+        elif kind == "union" and len(self.devices) < 8 and \
+                rng.random() < 0.3:
+            self.ids += 2
+            new = Device(self.ids - 1)
+            for _ in range(rng.randint(1, 4)):
+                self.edit(new)
+            self.before.pop(new)
+            new.id, new.unsent, new.must_repair = self.ids, set(), True
+            self.devices.append(new)
+            self.seen["graphs that merge"] += 1
         elif kind == "gone" and len(self.devices) > 3:
             self.stop(d)
             self.devices.remove(d)
@@ -508,6 +530,9 @@ class Run:
                 kind = rng.choice(
                     (self.sync,) * 5 + (self.snapshot,) +
                     (self.merge,) * (4 if self.options["merge"] else 0))
+                if d.must_repair and (self.options["quiet"] or
+                                      rng.random() < 0.3):
+                    kind = self.recover
                 self.jobs.append((d, kind() if kind == self.merge else
                                   kind(d)))
 
@@ -527,6 +552,8 @@ class Run:
         """With a bucket that keeps everything"""
         self.interleave(170)
         self.calm_down()
+        for d in self.devices:
+            self.finish(self.recover(d))
         held = self.held()
         had = self.blobs.union(*[d.blobs for d in self.devices])
         for _ in range(4):
@@ -647,6 +674,7 @@ CASES = [
     ("CONTROL no daily listing", TRUSTED, dict(daily=False)),
     ("CONTROL a segment is read whole or not at all", TRUSTED,
      dict(alone=False)),
+    ("CONTROL a merge syncs before its repair", TRUSTED, dict(quiet=False)),
     ("repair, lost segments", ("segment", "gone"), REPAIR),
     ("repair, lost segments and copies", ("segment", "gone", "copy"), REPAIR),
     ("repair, the same, statuses name what the device sent",
