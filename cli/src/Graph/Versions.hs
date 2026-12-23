@@ -10,6 +10,7 @@ module Graph.Versions
     listContents,
     describeContent,
     conflictError,
+    nameConflictNote,
     renderSize,
     spec_versions,
   )
@@ -157,7 +158,26 @@ conflictError zone now n contents =
              <> "`, or give each its own node with `split`"
          ]
   where
-    example = maybe "^deleted" (versionName contents) (find (isJust . (.hash)) contents)
+    example = anExample contents
+
+-- | What a listing says of a label, as the user sees it, whose name is in
+-- conflict: the data of this node
+nameConflictNote :: TimeZone -> UTCTime -> Text -> NID -> [DataContent] -> Text
+nameConflictNote zone now label n contents =
+  intercalate "\n" $
+    [ "the name of the label "
+        <> label
+        <> " is in conflict between "
+        <> tshow (length contents)
+        <> " versions (label-name-conflict):"
+    ]
+      <> listContents zone now contents
+      <> ["keep one with `at " <> tshow n <> " {sd " <> anExample contents <> "}`"]
+
+-- | How to name one of the contents that has data
+anExample :: [DataContent] -> Text
+anExample contents =
+  maybe "^deleted" (versionName contents) (find (isJust . (.hash)) contents)
 
 spec_versions :: Spec
 spec_versions = do

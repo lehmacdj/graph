@@ -86,7 +86,24 @@ planMerge tx m = do
               <> into
               <> " to this merge, or finish that merge first (already-merged)"
   -- fails for data in conflict
-  contents <- for (toList m.nodes) \n -> (n,) <$> nodeContent tx n
+  contents <- for (toList m.nodes) \n ->
+    (n,)
+      <$> nodeContent tx n `catch` \case
+        -- the id of a stub means its survivor
+        OtherError conflict
+          | Just (_, into) <- find ((== n) . fst) redirects ->
+              refuse $
+                conflict
+                  <> "\n"
+                  <> tshow n
+                  <> " was merged into "
+                  <> tshow into
+                  <> "; go to it with `cd "
+                  <> tshow into
+                  <> "/~*"
+                  <> tshow mergedIntoNID
+                  <> "`"
+        err -> throwIO err
   -- empty data counts as none
   let withData = [n | (n, Content _ size _) <- contents, size > 0]
       hashes = asSet (setFromList [digest | (_, Content digest _ _) <- contents])

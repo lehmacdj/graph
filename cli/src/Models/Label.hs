@@ -102,8 +102,9 @@ data LabelInfo
   = -- | with its texts: several while its data is in conflict
     PlainLabel (Set LabelText)
   | -- | any other node, with its names, which are only for display, and its
-    -- keys, by which the index finds it
-    OtherLabel {names :: Set LabelText, keys :: Set LabelText}
+    -- keys, by which the index finds it, and the nodes that hold a name
+    -- whose data is in conflict
+    OtherLabel {names :: Set LabelText, keys :: Set LabelText, disputed :: Set NID}
   deriving stock (Eq, Ord, Show, Generic)
   deriving anyclass (NFData)
 
@@ -121,14 +122,14 @@ type KnownLabel = Label LabelInfo
 isPlain :: KnownLabel -> Bool
 isPlain l = case l.augmentation of
   PlainLabel _ -> True
-  OtherLabel _ _ -> False
+  OtherLabel {} -> False
 
 -- | Every text that a regex tests of the label: the texts of a plain label,
 -- and the names and keys of another
 labelTexts :: KnownLabel -> [Text]
 labelTexts l = case l.augmentation of
   PlainLabel texts -> known texts
-  OtherLabel nameTexts keyTexts ->
+  OtherLabel nameTexts keyTexts _ ->
     toList (systemName l) <> known (nameTexts <> keyTexts)
 
 -- | What two labels have in common that count as one label, "twins": plain
@@ -145,7 +146,7 @@ twinKey l = case l.augmentation of
 shownText :: KnownLabel -> Maybe Text
 shownText l = case l.augmentation of
   PlainLabel texts -> headMay (known texts)
-  OtherLabel nameTexts keyTexts ->
+  OtherLabel nameTexts keyTexts _ ->
     systemName l <|> headMay (known nameTexts) <|> headMay (known keyTexts)
 
 -- | Whether the label is shown by its id because a text of it is not on this
@@ -155,7 +156,7 @@ lacksText l = isNothing (shownText l) && any isAway texts
   where
     texts = case l.augmentation of
       PlainLabel own -> own
-      OtherLabel nameTexts keyTexts -> nameTexts <> keyTexts
+      OtherLabel nameTexts keyTexts _ -> nameTexts <> keyTexts
     isAway = \case
       NotOnDevice _ -> True
       _ -> False
@@ -189,8 +190,10 @@ typedLabel l
 typedIn :: [KnownLabel] -> KnownLabel -> TypedLabel
 typedIn listed = \l -> case (shownText l, l.augmentation) of
   (Just t, PlainLabel _) | t `notMember` indexTexts -> ByText t
-  (Just t, OtherLabel _ keys)
+  (Just t, OtherLabel _ keys inConflict)
     | l.nid /= memberLabelNID,
+      -- its text may be another once the conflict is settled
+      null inConflict,
       LabelText t `member` keys,
       findWithDefault 0 t shownBy == 1 ->
         ByText t
@@ -198,7 +201,7 @@ typedIn listed = \l -> case (shownText l, l.augmentation) of
   where
     labels = toList (asSet (setFromList listed))
     indexTexts =
-      setFromList [t | l <- labels, OtherLabel _ keys <- [l.augmentation], t <- known keys] :: Set Text
+      setFromList [t | l <- labels, OtherLabel _ keys _ <- [l.augmentation], t <- known keys] :: Set Text
     -- how many of the labels each text shows
     shownBy = Map.fromListWith (+) [(t, 1 :: Int) | l <- labels, Just t <- [shownText l]]
 
@@ -254,10 +257,10 @@ spec_label = do
   it "is written in a listing as typing it back needs" do
     let text = singletonSet . LabelText
         plain i t = Label (smallNID i) (PlainLabel (text t))
-        other i name keys = Label (smallNID i) (OtherLabel name keys)
+        other i name keys = Label (smallNID i) (OtherLabel name keys mempty)
         as `areWritten` bs = map (tshow . typedIn as) as `shouldBe` bs
         at i = tshow (smallNID i)
-    [plain 1 "a", other 2 (text "b") (text "b"), Label memberLabelNID (OtherLabel mempty mempty)]
+    [plain 1 "a", other 2 (text "b") (text "b"), Label memberLabelNID (OtherLabel mempty mempty mempty)]
       `areWritten` ["\"a\"", "\"b\"", "."]
     -- the plain label's text would mean the indexed label
     [plain 1 "a", other 2 (text "a") (text "a")]

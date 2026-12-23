@@ -934,6 +934,29 @@ spec_labelsInCommands = do
       decodeUtf8 out `shouldSatisfy` (("*@" :: Text) `isInfixOf`)
       decodeUtf8 note
         `shouldSatisfy` (("the text of 1 label is not on this device (label-text-missing)" :: Text) `isInfixOf`)
+  it "says how to settle a conflict between names of a label" $
+    withAuthors \dir _ -> do
+      (code, _, _) <- index dir
+      code `shouldBe` 0
+      ge dir "ls" >>= \(_, _, quiet) -> quiet `shouldBe` ""
+      let name = smallNID 51
+      withLogGraph (pure ()) dir \g -> do
+        withTransaction g Writing id \tx ->
+          for_ [nameLabelNID] \l -> Store.insertEdge tx (Edge semantic l name)
+        for_ ["author", "writer"] \text ->
+          withTransaction g Writing id \tx ->
+            Store.setDataReplacing tx name [] (inlineContent text)
+      -- typing the listed label back means it, whichever name is kept
+      (_, out, note) <- ge dir "ls"
+      let label = "\"a name\"" <> tshow semantic
+      decodeUtf8 out `shouldSatisfy` (label `isInfixOf`)
+      let noted = lines (decodeUtf8 note :: Text)
+      take 1 noted
+        `shouldBe` ["the name of the label " <> label <> " is in conflict between 2 versions (label-name-conflict):"]
+      length noted `shouldBe` 4
+      let Just advice = lastMay noted >>= T.stripPrefix "keep one with `" >>= T.stripSuffix "`"
+      ge dir (unpack advice) >>= \(done, _, _) -> done `shouldBe` 0
+      ge dir "ls" >>= \(_, _, quiet) -> quiet `shouldBe` ""
   it "writes membership as ." $ withAuthors \dir _ -> do
     _ <- ge dir "mk folder/."
     listed dir "ls folder/*" `shouldReturn` ["folder/."]
@@ -988,6 +1011,16 @@ spec_mergingInCommands = do
     printed <$> ge dir "mg @000000000002 @000000000001" `shouldReturn` (0, "", "")
     printed <$> ge dir backlinks >>= (`shouldNotSatisfy` includes marker)
     printed <$> ge dir "ls @1/new" >>= (`shouldSatisfy` includes (tshow (n 4)))
+  it "says how to reach a stub whose data is in conflict" $ inGraph \dir -> do
+    _ <- ge dir "mg a b"
+    for_ ["one", "two"] \content ->
+      changing dir \tx -> Store.setDataReplacing tx (n 2) [] (inlineContent content)
+    (code, _, err) <- printed <$> ge dir "mg @2 @1"
+    code `shouldBe` 1
+    err `shouldSatisfy` isInfixOf "(data-conflict)"
+    err `shouldSatisfy` isInfixOf (merged <> "; go to it with `cd @000000000001/~*@4EaGEVNlNrqz`")
+    ge dir "cd @1/~*@4EaGEVNlNrqz; sd ^deleted" >>= \(done, _, _) -> done `shouldBe` 0
+    printed <$> ge dir "mg @2 @1" `shouldReturn` (0, "", "")
   it "refuses a node that was merged into one that isn't part of the merge" $ inGraph \dir -> do
     _ <- ge dir "mg a b"
     (code, _, err) <- printed <$> ge dir "mg @1/~*@4EaGEVNlNrqz @3"

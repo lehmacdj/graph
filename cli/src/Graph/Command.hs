@@ -1826,6 +1826,19 @@ spec_targetsWithoutFile = do
       `shouldBe` damage
     damageRefusedBy (OtherError "another failure") `shouldBe` mempty
 
+-- | What @ls@ shows
+data Listing = Listing
+  { nonexistent :: Set NID,
+    -- | the labels on the way to each node, and the node if it exists
+    targets :: [([TypedLabel], NID, Maybe (Node LabelRef PreviewAugmentation))],
+    -- | the labels that are listed by their ids because their texts are not on
+    -- this device
+    withoutText :: Set NID,
+    -- | the labels with a name in conflict, as they are listed, each with the
+    -- node of the name and its contents
+    nameConflicts :: [(Text, NID, [DataContent])]
+  }
+
 -- | What @ls@ lists of a path at a node: the nodes that the path met that
 -- aren't there, and the target of each route with the labels of the route, as
 -- they are typed back (each once: routes that differ only in which of the
@@ -1837,7 +1850,7 @@ listingOf ::
   (LabelledReading r) =>
   NID ->
   Path ->
-  Eff r (Set NID, [([TypedLabel], NID, Maybe (Node LabelRef PreviewAugmentation))], Set NID)
+  Eff r Listing
 listingOf nid p = do
   -- preview joins its outputs like every other query
   mp <- resolvePath nid (p Simple.:/ One)
@@ -1851,7 +1864,20 @@ listingOf nid p = do
           transitions = map fst hops
       node <- getNodeWith (perNode fetchTags ## perNode fetchTimestamps #| perNode getStanding) listedNid
       pure (transitions, listedNid, node)
-  pure (mp.nonexistentNodes, targets, setFromList [l.nid | l <- labels, lacksText l])
+  let disputedNames =
+        [ (tshow (typedLabel l), n)
+        | l <- toList (asSet (setFromList labels)),
+          OtherLabel {disputed} <- [l.augmentation],
+          n <- toList disputed
+        ]
+  nameConflicts <- for disputedNames \(l, n) -> (l,n,) <$> getDataContents n
+  pure
+    Listing
+      { nonexistent = mp.nonexistentNodes,
+        targets,
+        withoutText = setFromList [l.nid | l <- labels, lacksText l],
+        nameConflicts
+      }
   where
     routeOrder route = [(listingOrder h.label, h.target) | h <- route.hops]
 
@@ -2560,7 +2586,7 @@ runCommand' open = \case
     -- one operation: 'inOneOperation'), and listed once it has ended, so
     -- that a slow reader of the listing doesn't hold up the graph's other
     -- writers
-    (nonexistent, targets, withoutText) <- inOneOperation (urlsIn p) do
+    Listing {..} <- inOneOperation (urlsIn p) do
       p' <- expandDirectives p
       readingGraph (listingOf nid p')
     unless (null nonexistent) $
@@ -2587,3 +2613,8 @@ runCommand' open = \case
         <> tshow (length withoutText)
         <> (if length withoutText == 1 then " label" else " labels")
         <> " is not on this device (label-text-missing)"
+    unless (null nameConflicts) do
+      zone <- currentTimeZone
+      now <- currentTime
+      for_ nameConflicts \(label, n, contents) ->
+        warnText (nameConflictNote zone now label n contents)

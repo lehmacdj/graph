@@ -698,7 +698,7 @@ spec_labelsThatAreNodes = describe "what mk does with labels that are nodes" do
   where
     plain, other :: Int -> KnownLabel
     plain i = Label (smallNID i) (PlainLabel (singletonSet (LabelText "a")))
-    other i = Label (smallNID i) (OtherLabel mempty (singletonSet (LabelText "a")))
+    other i = Label (smallNID i) (OtherLabel mempty (singletonSet (LabelText "a")) mempty)
     mk :: [KnownLabel] -> [(Int, Int, Int)] -> Text -> Does
     mk found edges p =
       shown $
@@ -711,7 +711,7 @@ spec_labelsThatAreNodes = describe "what mk does with labels that are nodes" do
             }
         labelled l =
           fromMaybe
-            (Label l.nid (OtherLabel mempty mempty))
+            (Label l.nid (OtherLabel mempty mempty mempty))
             (find ((== l.nid) . (.nid)) found)
         byId =
           insertEdges

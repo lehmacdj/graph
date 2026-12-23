@@ -122,10 +122,17 @@ labelInfo tx n =
       -- also the keys of what was merged into it
       stubs <- filterM leadsHere . toList =<< everySurvivor (redirectsTo conn) n
       keyNodes <- foldMapM keysOf (n : stubs) >>= filterM (isPlainLabel conn)
-      OtherLabel <$> foldMapM texts nameNodes <*> foldMapM texts keyNodes
+      OtherLabel
+        <$> foldMapM texts nameNodes
+        <*> foldMapM texts keyNodes
+        <*> (setFromList <$> filterM isDisputed nameNodes)
   where
     conn = connection tx
     foldMapM f = fmap concat . traverse f
+    isDisputed node =
+      nodeData conn node <&> \case
+        Conflict _ -> True
+        _ -> False
     leadsHere stub = (== MergedInto n) <$> survivorOf (redirectsOf conn) stub
     keysOf node =
       query

@@ -121,7 +121,7 @@ data MergePlan = MergePlan
 makeEffect ''Labels
 
 fetchLabelInfo :: (Labels :> r) => Fetcher (Eff r) LabelInfo
-fetchLabelInfo = fetcher (OtherLabel mempty mempty) getLabelInfos
+fetchLabelInfo = fetcher (OtherLabel mempty mempty mempty) getLabelInfos
 
 -- | The node with what is known of its labels
 knowingLabels ::

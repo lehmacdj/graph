@@ -78,7 +78,8 @@ spec_logLabels = do
     known
       `shouldBe` OtherLabel
         { names = setFromList [text "Author"],
-          keys = setFromList [text "author"]
+          keys = setFromList [text "author"],
+          disputed = mempty
         }
     shownText (Label n1 known) `shouldBe` Just "Author"
 
