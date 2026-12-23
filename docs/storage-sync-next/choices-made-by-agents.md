@@ -212,6 +212,23 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change only how programs read types. A mark can be added later as ordinary edges. It needs no format change or migration, since a node without a mark uses this rule.
 - **Details:** [types and extensions question 8](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
+## markdown-detection
+
+- **Chosen:** A text is `text/markdown` if its name ends in `.md` or `.markdown`, or if it has at least two different signs of Markdown.
+- **Instead of:** (a) The name alone, which finds no notes, since they have none. (b) A single sign, which makes Markdown of shell comments and of plain lists. (c) A library that guesses the kind of a text, which is one more dependency and hard to match in the app.
+- **Why:** The owner asked for a best effort on import (2026-12-23). A wrong guess costs little: both types are shown as text.
+- **Not checked:** The owner's files. The comparison of old and new detection before the migration also counts these.
+- **To change it later:** Change the rule for new files. Types that are stored stay, until the user corrects them.
+- **Details:** [How a type is found](imports-types-and-migration.md#how-a-type-is-found)
+
+## type-change-warning
+
+- **Chosen:** After a command in `ge` that sets data, a warning if the content is of another kind than before and the node doesn't have the new type. It names the commands that correct the type.
+- **Instead of:** (a) Comparing with the stored types only, which would warn at every edit of a file whose type the user has set by hand. (b) Correcting the type without asking, which the owner may want later.
+- **Why:** The owner asked for at least a warning at first (2026-12-23), as types that go out of date will need some mitigation.
+- **To change it later:** Change the command. Nothing is stored.
+- **Details:** [`sd` and `swd`](commands-that-rearrange-facts.md)
+
 ## type-detection-on-two-platforms
 
 - **Chosen:** `ge` and the app share the rule for text, but no table of names for other types. For files that the app imports one day, it uses the MIME type of the item's `UTType`. If a name changes, nothing stored is rewritten, and the user can merge the two type nodes with `mg`.

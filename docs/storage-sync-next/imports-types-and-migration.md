@@ -72,7 +72,7 @@ A node may have several types or extensions, or none. None means that the type i
 
 - It writes one type, found as the next section says. If the node has a type already, it writes none. [AGENT CHOICE: type-with-first-data]
 - **Labels get no type:** neither plain labels nor the nodes that hold a label's name. [AGENT CHOICE: labels-without-types] The data of system nodes gets none either. [AGENT CHOICE: labels-without-types]
-- **Later changes of the data leave the type as it is** (see Commands that rearrange facts: `sd` and `swd`). A node that gets its first data from `sd` or `swd` stays without a type, since its content may not be on the device. [AGENT CHOICE: type-with-first-data]
+- **Later changes of the data leave the type as it is,** and `ge` warns if it no longer fits (see Commands that rearrange facts: `sd` and `swd`). A node that gets its first data from `sd` or `swd` stays without a type, since its content may not be on the device. [AGENT CHOICE: type-with-first-data]
 - **Only the user writes extensions.** The name or URL that a file came from stays on the edge that leads to it.
 - On node-file graphs, nothing writes types. The migration does that for every file.
 
@@ -80,13 +80,18 @@ A program that finds a type only to show some data never stores it.
 
 ### How a type is found
 
-The type comes from the content alone, never from the file's name or from what a server says. `ge` finds it before the transaction, in these steps:
+The type comes from the content, never from what a server says. The file's name counts only for Markdown. `ge` finds it before the transaction, in these steps:
 
 1. It asks `file --brief --mime-type`. An answer that names a kind of file is the type, such as `image/png`, `text/csv` or `application/zip`.
-2. The answers `text/plain`, `application/octet-stream` and `inode/x-empty` don't say much. If the content is then UTF-8 without U+0000, it is `text/uri-list` if it holds one or more URLs and nothing else, and otherwise `text/plain`. Each line that isn't blank must be one URL, with a scheme, `://` and no white space.
+2. The answers `text/plain`, `application/octet-stream` and `inode/x-empty` don't say much. If the content is then UTF-8 without U+0000, it is `text/uri-list` if it holds one or more URLs and nothing else, `text/markdown` if it looks like Markdown (see below), and otherwise `text/plain`. Each line that isn't blank must be one URL, with a scheme, `://` and no white space.
 3. Anything else is what `file` said.
 
-So a bookmark is `text/uri-list`, and a Markdown file is `text/plain`, whatever its name is. The user can give it `text/markdown` by hand.
+**Markdown** can only be guessed, since nearly every text is valid Markdown. The owner asked for a best effort. A text counts as Markdown if one of these holds: [AGENT CHOICE: markdown-detection]
+
+- The name or URL path that it is imported from, or that an import edge in the migrated graph still holds, ends in `.md` or `.markdown`, in any case.
+- It has at least two different signs of Markdown, outside fenced code: a heading (`#` to `######` and a space at the start of a line), a link or image (text in square brackets, with a target in parentheses right after it), a closed fence of three backticks, a task (`- [ ]` or `- [x]`), a list of at least two items, text between `**`, or a table's separator line.
+
+So a bookmark is `text/uri-list`, and a note with a heading and a list is `text/markdown`. A short note with one sign stays `text/plain`, and the user can give it `text/markdown` by hand.
 
 **The app** has no `file`. For text that is written in it, step 2 is enough. It imports no files yet. Once it does, it uses the MIME type of the item's `UTType`, and step 2 if that says only that it is text or data. [AGENT CHOICE: type-detection-on-two-platforms]
 

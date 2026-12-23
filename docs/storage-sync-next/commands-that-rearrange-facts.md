@@ -187,6 +187,8 @@ $ ge -e 'cd notes; split'
 
 After `sd`, `swd`, `vi` or a resolved conflict, a node keeps the types it had (see Imports, types and migration: Reading types). [AGENT CHOICE: types-after-data-changes]
 
+**`ge` warns when a change of data changes the type.** After a command that sets a node's data, it finds the type of the old and of the new content. If they differ, and the node has types but not the new one, it prints a warning that names the node, the stored types and the new type, and the two commands that correct it: the `tag` for the new type and the removal of the old member edge. [AGENT CHOICE: type-change-warning] So a type set by hand causes no warning as long as the content stays of one kind. If the old content isn't on the device, the new type is compared with the stored ones alone. A dry run warns too. The warning changes neither the exit code nor the data. [AGENT CHOICE: type-change-warning]
+
 ## `rmnf`
 
 `rmnf` removes every edge of each target node, its node tags, and every edge it labels, and deletes its data (see Merge semantics). Each removal lists all the live tags it saw. For the edges that a node labels, the index entries it keys, and stubs, see Labels and system nodes: Deleting a label node, and Stubs. If any target is a system node, `rmnf` deletes nothing. With `--dry-run`, it lists what it would delete, including the edges a node labels. `rmnf` of a node whose data is in conflict goes ahead, and its deletion replaces every current version that it saw.
