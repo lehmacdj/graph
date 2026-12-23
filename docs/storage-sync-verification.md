@@ -1218,20 +1218,20 @@ In the third row a merged segment lists the names of all segments that it holds,
 
 ## The Swift engine with random faults
 
-[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` against one bucket in memory. It uses only edits, passes of the engine and copies of the files, and compares the nodes and data that devices show, so it stays valid when changes get other names. At the end every engine starts again without faults, and a new device joins and fetches the data.
+[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` against one bucket in memory. It uses only edits, passes of the engine and copies of the files, and compares the nodes and data that devices show, so it stays valid when changes get other names. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 120000, 130000 and 140000. At the end every engine starts again without faults, and a new device joins and fetches the data.
 
 | Faults | Runs | Runs that fail | Of those, without a stop or a report |
 |---|---|---|---|
 | Failed requests, crashes at a request, other devices acting between two requests, copies, restored directories | 800 | 0 | – |
 | The bucket loses segments and statuses | 300 | 0 | – |
-| A database goes back or is cloned, and the engine can't notice | 300 | 163 | 0 |
-| The first two rows' faults together, and devices disappear | 300 | 7 | 2 |
+| A database goes back or is cloned, and the engine can't notice | 300 | 168 | 0 |
+| The first two rows' faults together, and devices disappear | 300 | 4 | 2 |
 
 - **Clones and databases that go back:** each failing run has a device that stopped because its waiting changes differ from the bucket's. The engine can't renumber them, since that was never written.
-- **Losses with devices that disappear:** nobody uploads another device's changes again. In one of the two runs without a report, the bucket had lost a segment and also the status that names it. The other one didn't fail when it was repeated. Its cause isn't known.
+- **Losses with devices that disappear:** nobody uploads another device's changes again. Two runs fail without a report. In one (seed 140001), the bucket had lost a segment and also the status that names it. In the other (seed 140204), a device sent an edit and went back to an older copy, which gave it a new id. Then the bucket lost the status under the old id, and no device shows the edit any more.
 - With names from hashes and a repair on request, the last two rows should have no failures.
 
-**Limits.** Passes of two devices interleave at requests, one inside the other. Nothing here makes a power failure undo a transaction. Ids are random, so a seed repeats the steps but not always the outcome. There are no labels, retired devices or changes from a newer program.
+**Limits.** Passes of two devices interleave at requests, one inside the other. Nothing here makes a power failure undo a transaction. There are no labels, retired devices or changes from a newer program.
 
 ## Commands on two devices at once
 

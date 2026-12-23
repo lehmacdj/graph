@@ -29,7 +29,7 @@
 //
 //   swift run -c release EngineRuns 0 100 requests crash between copy restore
 //
-// Ids are random, so a seed repeats the same steps, but not the same ids.
+// The system's random sources are replaced, so a seed repeats its run exactly.
 import Foundation
 import GraphEncryption
 import GraphLog
@@ -108,6 +108,8 @@ final class Device {
     var unsent: Set<Int> = []
     var backup: URL?
     var isBusy = false
+    /// As it was last printed
+    var id: DeviceID?
 
     init(_ name: String, _ directory: URL) { (self.name, self.directory) = (name, directory) }
 }
@@ -135,6 +137,7 @@ final class World: @unchecked Sendable {
 
     init(seed: UInt64, faults: Set<String>) throws {
         (random, self.faults) = (Random(state: seed), faults)
+        seedRandom(seed)
         // temporaryDirectory ignores TMPDIR.
         let temporary = ProcessInfo.processInfo.environment["TMPDIR"]
             ?? FileManager.default.temporaryDirectory.path
@@ -204,7 +207,7 @@ final class World: @unchecked Sendable {
     func facts(_ d: Device) async throws -> Set<Int> {
         let store = try open(d)
         var facts = Set(try await store.nodes().compactMap { nodes[$0] })
-        for node in nodes.keys {
+        for node in nodes.keys.sorted(by: { nodes[$0]! < nodes[$1]! }) {
             for version in try await store.dataVersions(of: node) {
                 if let hash = version.content.hash { facts.insert(versions[hash]!) }
             }
@@ -295,6 +298,9 @@ final class World: @unchecked Sendable {
             switch try await engine.uploader.upload() {
             case .done:
                 d.unsent.subtract(sending)
+                let id = try await store.deviceID()
+                if id != d.id { note("\(d.name) is device \(id.hex)") }
+                d.id = id
                 stops[d.name] = nil
                 note("\(d.name) is done")
             case let other:
@@ -487,6 +493,23 @@ final class World: @unchecked Sendable {
     }
 }
 
+/// Starts this program again with the seeded random sources, unless it has them.
+func seedRandomSources() -> @convention(c) (UInt64) -> Void {
+    if let seed = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "seed_random_sources") {
+        return unsafeBitCast(seed, to: (@convention(c) (UInt64) -> Void).self)
+    }
+    let program = Bundle.main.executableURL!
+    let library = program.deletingLastPathComponent().appending(path: "libSeeded.dylib").path
+    guard getenv("DYLD_INSERT_LIBRARIES") == nil, access(library, R_OK) == 0 else {
+        fatalError("\(library) can't be loaded; build the package with swift build")
+    }
+    setenv("DYLD_INSERT_LIBRARIES", library, 1)
+    var arguments = CommandLine.arguments.map { strdup($0) } + [nil]
+    execv(program.path, &arguments)
+    fatalError("the program can't start itself again: errno \(errno)")
+}
+
+let seedRandom = seedRandomSources()
 let arguments = Array(CommandLine.arguments.dropFirst())
 let first = UInt64(arguments.first ?? "0")!, runs = UInt64(arguments.dropFirst().first ?? "20")!
 let faults = Set(arguments.dropFirst(2))
@@ -496,13 +519,15 @@ for seed in first..<first + runs {
     let world = try World(seed: seed, faults: faults)
     do {
         let bad = try await world.run()
+        if faults.contains("trace") {
+            print(world.graph.hex, world.steps.joined(separator: "\n"))
+        }
         if !world.stops.isEmpty { stopped += 1 }
         if !bad.isEmpty {
             failed += 1
             if world.stops.isEmpty { silent += 1 }
             if world.stops.isEmpty || failed <= 2 || faults.contains("trace") {
                 print("seed \(seed):", bad.joined(separator: "; "), world.stops)
-                if faults.contains("trace") { print(world.steps.joined(separator: "\n")) }
             }
         }
     } catch {

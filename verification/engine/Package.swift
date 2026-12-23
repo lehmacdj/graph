@@ -5,8 +5,13 @@ import PackageDescription
 let package = Package(
     name: "EngineRuns",
     platforms: [.macOS(.v26)],
+    products: [.library(name: "Seeded", type: .dynamic, targets: ["Seeded"])],
     dependencies: [.package(path: "../../Nodal/GraphKit")],
     targets: [
+        // Replacing functions of the system takes a dynamic library that is
+        // loaded first, so the program starts itself again with it.
+        .target(
+            name: "Seeded", path: "seeded", linkerSettings: [.linkedFramework("Security")]),
         .executableTarget(
             name: "EngineRuns",
             dependencies: [
