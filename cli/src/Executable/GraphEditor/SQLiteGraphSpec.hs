@@ -22,7 +22,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.List qualified as List
 import Data.Text qualified as T
 import Executable.GraphEditor.GoldenSpec
-import Graph.SystemNodes (importUrlsNID, memberLabelNID)
+import Graph.SystemNodes (importUrlsNID, memberLabelNID, tagsNID)
 import Graph.SystemNodes.Shared
   ( hierarchyLabels,
     labelsNID,
@@ -843,6 +843,27 @@ spec_labelsInCommands = do
       -- the edge of the hierarchy itself is the other one
       length [() | e <- toList edges, Just e.transition == own, e.source /= plainLabelsNID]
         `shouldBe` 2
+  it "tags with the first of several nodes that are one tag" $
+    withAuthors \dir _ -> do
+      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+        for_ [71, 70] \n -> link tx tagsNID "t" (smallNID n)
+      ge dir ("tag #t " <> show (smallNID 1)) `shouldReturn` (0, "", "")
+      edges <- withLogGraph (pure ()) dir \g ->
+        withTransaction g Reading id \tx ->
+          Store.edgesOf (connection tx) Store.AsSink (smallNID 1)
+      [e.source | e <- edges, e.transition == memberLabelNID] `shouldBe` [smallNID 70]
+      listed dir ("ls #t/" <> show memberLabelNID) >>= \ls -> length ls `shouldBe` 1
+  it "says how many labels have a text that isn't on this device" $
+    withAuthors \dir _ -> do
+      let long = replicate 1100 'x'
+      (code, _, err) <- ge dir ("mk " <> long)
+      (code, err) `shouldBe` (0, "")
+      ge dir "ls" >>= \(_, _, quiet) -> quiet `shouldBe` ""
+      removeFile (blobPath dir (contentHash (encodeUtf8 (pack long :: Text))))
+      (_, out, note) <- ge dir "ls"
+      decodeUtf8 out `shouldSatisfy` (("*@" :: Text) `isInfixOf`)
+      decodeUtf8 note
+        `shouldSatisfy` (("the text of 1 label is not on this device (label-text-missing)" :: Text) `isInfixOf`)
   it "writes membership as ." $ withAuthors \dir _ -> do
     _ <- ge dir "mk folder/."
     listed dir "ls folder/*" `shouldReturn` ["folder/."]

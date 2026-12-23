@@ -18,6 +18,7 @@ module Models.Label
     labelTexts,
     twinKey,
     shownText,
+    lacksText,
     renderKnownLabel,
     labelAsTyped,
     typedLabel,
@@ -146,6 +147,18 @@ shownText l = case l.augmentation of
   PlainLabel texts -> headMay (known texts)
   OtherLabel nameTexts keyTexts ->
     systemName l <|> headMay (known nameTexts) <|> headMay (known keyTexts)
+
+-- | Whether the label is shown by its id because a text of it is not on this
+-- device
+lacksText :: KnownLabel -> Bool
+lacksText l = isNothing (shownText l) && any isAway texts
+  where
+    texts = case l.augmentation of
+      PlainLabel own -> own
+      OtherLabel nameTexts keyTexts -> nameTexts <> keyTexts
+    isAway = \case
+      NotOnDevice _ -> True
+      _ -> False
 
 known :: Set LabelText -> [Text]
 known texts = [t | LabelText t <- toList texts]

@@ -50,7 +50,7 @@ import Graph.PathPattern.Resolve
     resolveQuery,
   )
 import Graph.Stubs
-import Graph.SystemNodes (systemNodeNIDs)
+import Graph.SystemNodes (systemNodeNIDs, tagsNID)
 import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes, labelsNID, mergedIntoNID)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
 import Graph.Utils
@@ -1817,17 +1817,19 @@ spec_targetsWithoutFile = do
 -- they are typed back (each once: routes that differ only in which of the
 -- plain labels with a text their edges have are one), and the node with its tags and timestamps, if it is there.
 -- Of the nodes that tag and date a target it reads only the few edges
--- that lead there, not their others, which can be many.
+-- that lead there, not their others, which can be many. Last, the labels that
+-- are listed by their ids because their texts are not on this device.
 listingOf ::
   (LabelledReading r) =>
   NID ->
   Path ->
-  Eff r (Set NID, [([TypedLabel], NID, Maybe (Node LabelRef PreviewAugmentation))])
+  Eff r (Set NID, [([TypedLabel], NID, Maybe (Node LabelRef PreviewAugmentation))], Set NID)
 listingOf nid p = do
   -- preview joins its outputs like every other query
   mp <- resolvePath nid (p Simple.:/ One)
   let routes = sortOn routeOrder (concatMap selectedRoutes mp.resolutions)
-      typed = typedIn [h.label | route <- routes, h <- route.hops]
+      labels = [h.label | route <- routes, h <- route.hops]
+      typed = typedIn labels
       listed route = (route.root, [(typed h.label, h.target) | h <- route.hops])
   targets <-
     for (ordNub (map listed routes)) \(root, hops) -> do
@@ -1835,7 +1837,7 @@ listingOf nid p = do
           transitions = map fst hops
       node <- getNodeWith (perNode fetchTags ## perNode fetchTimestamps #| perNode getStanding) listedNid
       pure (transitions, listedNid, node)
-  pure (mp.nonexistentNodes, targets)
+  pure (mp.nonexistentNodes, targets, setFromList [l.nid | l <- labels, lacksText l])
   where
     routeOrder route = [(listingOrder h.label, h.target) | h <- route.hops]
 
@@ -2014,6 +2016,19 @@ tellingReplaced n action = do
     for_ (filter ((`notElem` map (.hash) after) . (.hash)) before) \c ->
       echo . unpack $ "replaced " <> describeContent zone now before c
   pure result
+
+-- | For @#t@: the first by id of the nodes that are the tag @t@, if there are
+-- several. In a graph whose labels are nodes they are read as one tag, so none
+-- has to be chosen (docs/storage-sync-next/labels-and-system-nodes.md, Tags).
+firstTagNode :: (Paths.PathReading effs) => Path -> Eff effs Path
+firstTagNode p = case p of
+  Simple.Absolute root Simple.:/ Simple.Literal _ | root == tagsNID -> do
+    isOneTag <- labelsAreNodes
+    tags <- if isOneTag then Paths.queryTargets root p else pure mempty
+    pure case toList tags of
+      first : _ : _ -> p Simple.:/ Simple.Absolute first
+      _ -> p
+  _ -> pure p
 
 -- | Give each content of the node's data but one a node of its own, with copies
 -- of the node's edges. The node keeps the one that is named, or else the oldest
@@ -2210,7 +2225,8 @@ runCommand' open = \case
     for_ (NonEmpty.nonEmpty (foldMap (concatMap snd) missing)) $
       throwError . DamagedGraph
     labels <- editing do
-      made <- Paths.constructTag maxRepairs prompt nid (asTyped typed) p target
+      tag <- firstTagNode p
+      made <- Paths.constructTag maxRepairs prompt nid (asTyped typed) tag target
       -- the target and the created nodes share one timestamp, if anything
       -- was created
       when (made.edges > 0) . subsumeUserError @Missing $
@@ -2528,7 +2544,7 @@ runCommand' open = \case
     -- one operation: 'inOneOperation'), and listed once it has ended, so
     -- that a slow reader of the listing doesn't hold up the graph's other
     -- writers
-    (nonexistent, targets) <- inOneOperation (urlsIn p) do
+    (nonexistent, targets, withoutText) <- inOneOperation (urlsIn p) do
       p' <- expandDirectives p
       readingGraph (listingOf nid p')
     unless (null nonexistent) $
@@ -2550,3 +2566,8 @@ runCommand' open = \case
               <> "led to nonexistent node "
               <> PP.pretty (tshow lnid)
       (ts, _, Just n) -> say . listing $ \tz now -> docNodeListing tz now ts n
+    unless (null withoutText) . warnText $
+      "the text of "
+        <> tshow (length withoutText)
+        <> (if length withoutText == 1 then " label" else " labels")
+        <> " is not on this device (label-text-missing)"
