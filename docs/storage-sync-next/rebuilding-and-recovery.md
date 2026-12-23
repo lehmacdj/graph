@@ -38,6 +38,12 @@ A rebuild from the log doesn't start from a snapshot, because one built by the c
 
 **If the device's own changes are missing,** the rebuild waits. An own announced operation can be in neither the remote nor `op`, for a device that doesn't keep the full log. The device's later changes can't apply past that gap, and some of them may exist only on this device. So the graph stays marked as rebuilding and read-only, and the later changes stay in `op`. A notice names the missing changes, and says that a restore from a device or an export that holds them lets the rebuild finish. The device doesn't take a new identity on account of the loss while it rebuilds.
 
+**A restore from an export may run while such a rebuild waits.** Otherwise a graph with one device and an export would have no way out in place. [AGENT CHOICE: restore-during-rebuild]
+
+- The graph stays marked as rebuilding. The engine runs the whole restore, its uploads and the statuses that a restore writes included, and then tries the rebuild again. It still doesn't write its own status. [AGENT CHOICE: restore-during-rebuild]
+- An engine that starts and finds both unfinished runs the own-remote check, then the restore, then the rebuild. If the restore refuses or fails, the rebuild goes on waiting, and the user can run the restore again, also from another export. [AGENT CHOICE: restore-during-rebuild]
+- A copy that hasn't taken its new identity yet may restore too, since its marker is only checked after the rebuild. A retired device rejoins first, and can do so in the middle of a rebuild. [AGENT CHOICE: restore-during-rebuild]
+
 **`--from-remote`** does the same without a snapshot, with one addition. Before it applies anything, it compares the rows that it holds of other devices with the remote, through their heads. Where the remote holds a different operation from an `op` or `deferred` row of another device at the same seq, the remote's operation replaces the row. So a rebuild from the remote, which a restore names as a way out after a difference, leaves no such row at or below that device's head. So a segment is fetched even if its operations wait in `deferred`. A replacement stays in the table where the old row was, also if it must wait for the clock now. [AGENT CHOICE: replay-waiting-row] Rows the remote doesn't hold stay, since they may be the only copy, and catching up applies them like any other. Own rows are never replaced. A difference above `uploaded_seq` is a copy, which the own-remote check handles. With one at or below it, the device keeps its id, renumbers nothing and goes on (see Copies and device identity: Two histories in the bucket). If the remote itself holds two different operations at one seq, the rebuild stops there like any reader, and rebuilding again doesn't help until one of them is deleted (see Copies and device identity: Two histories in the bucket). A rebuild from either source, snapshot or remote, also lists `devices/v1/` to complete the directory (see Devices and the directory).
 
 Only these two sources need the network.
@@ -47,7 +53,7 @@ Only these two sources need the network.
 - Clients refuse to write ("the graph is being rebuilt; try again shortly").
 - Readers go on and say that the graph is incomplete. `ge` doesn't create missing system nodes.
 - Clients can't want blobs, since that is a write.
-- The engine writes no status and doesn't compact.
+- The engine writes no status and doesn't compact. The one exception is a restore from an export during a rebuild that waits, which writes the statuses that a restore writes. [AGENT CHOICE: restore-during-rebuild]
 
 If an engine can't finish maintenance, because it is offline or a step fails, it retries with the same backoff as for downloads. While another program migrates the database (`maintenance = 'migrating'`), the engine waits for the change notification instead of retrying.
 
@@ -190,14 +196,14 @@ Rebuilding, restoring and merging change what an engine works on: its tables, wh
 
 The commands on a Mac are `ge sync rebuild <dir> [--from-remote]`, `ge sync restore <dir> [--from <export directory>]` and `ge sync join --merge <dir> <graph id>`. On iOS and the Mac, the Recovery section of a graph's sync settings offers the same recoveries. The procedure is:
 
-1. **Check.** No other maintenance may be in progress (`graph-in-maintenance`). The remote must be listable with the stored credentials, except for a rebuild from the device's own log, which needs no network. A recovery refuses on a paused graph and says to resume it first. [AGENT CHOICE: one-pause-flag]
+1. **Check.** No other maintenance may be in progress (`graph-in-maintenance`), except that a restore from an export may join a rebuild that waits for the device's own changes. [AGENT CHOICE: restore-during-rebuild] The remote must be listable with the stored credentials, except for a rebuild from the device's own log, which needs no network. A recovery refuses on a paused graph and says to resume it first. [AGENT CHOICE: one-pause-flag]
 2. **Let go of the graph.** On a Mac, the program running the recovery sets `paused` on the graph's configuration entry, saves it, and posts the configuration notification. `graph-syncd` then flushes and stops that graph's engine, while other graphs go on syncing. The iOS app stops its embedded engine.
 3. **Take the engine lock** exclusively, waiting up to 60 seconds and showing "Waiting for the sync service to stop syncing <dir>…". After a timeout, it resumes the graph as in step 5 and fails with `sync-service-busy`.
 4. **Run the local step.**
 5. **Resume.** On a Mac, clear `paused`, save, post the notification, and only then release the lock. The service is already waiting for it. On iOS, release the lock, reopen the graph's session (its graph id may have changed), and start its engine.
 6. **Wait for the outcome,** with progress, by watching the database as a client waits for a blob. A rebuild waits until `maintenance` is clear, a restore until its uploads end, and a merge until the source's log has been uploaded. If no engine holds the lock after the hand-over time, the program says that the work finishes when the sync service runs (`sync-service-not-running`). It stops waiting, with exit status 0. Interrupting the program stops only its wait.
 
-The local step refuses if other maintenance is in progress, even if the first check passed. A rebuild holds back writes until it ends. A restore changes no tables, and a merge changes the database only in its short local step. Clients can go on writing during their uploads, and an engine resumes an interrupted upload from `history_upload`. [AGENT CHOICE: restore-beside-writes]
+The local step refuses if other maintenance is in progress, with the same exception, even if the first check passed. A rebuild holds back writes until it ends. A restore changes no tables, and a merge changes the database only in its short local step. Clients can go on writing during their uploads, and an engine resumes an interrupted upload from `history_upload`. [AGENT CHOICE: restore-beside-writes]
 
 A recovery and `ge sync pause` use the same `paused` flag. [AGENT CHOICE: one-pause-flag] If a recovery stops before it resumes the graph, the entry stays paused. `ge sync resume <dir>` then clears the flag, and the engine finishes the work if the local step was committed. [AGENT CHOICE: one-pause-flag]
 

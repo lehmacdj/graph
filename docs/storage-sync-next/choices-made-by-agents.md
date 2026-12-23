@@ -572,6 +572,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the engine. Nothing is stored.
 - **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote), [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering)
 
+## restore-during-rebuild
+
+- **Chosen:** `ge sync restore <dir> --from <export directory>` may run while a rebuild from a snapshot or the remote waits for the device's own changes that the bucket has lost. The engine finishes the restore, then tries the rebuild again. It writes the statuses that a restore writes, and not its own.
+- **Instead of:** (a) Refusing it, as for any other maintenance. A single device with an export could then only be set up again in a new directory. (b) Only putting the export's missing changes into the log, so that the rebuild goes on. It needs no exception for statuses, but the bucket still lacks the changes, so a new device stops at the gap. (c) As (b), with the restore after the rebuild. It needs both steps, and two devices whose exports each hold what the other one lacks wait for each other.
+- **Why:** A restore reads `op`, `deferred`, the `device` table and the export, and a rebuild empties none of them. The device's own status stays unwritten because its version vector is incomplete then.
+- **Checked:** Two agents. The second ran whole engines with crashes, two devices restoring at once from half an export each, retirement, copies and further losses. None of 36,000 runs failed, nor 36,000 more in which the restore and the rebuild took steps in any order. In a control, a retired device that had to finish its rebuild before rejoining got stuck. Files, keys and the commands weren't modelled.
+- **To change it later:** Change the engine and the command. Nothing is stored.
+- **Details:** [Rebuilding](rebuilding-and-recovery.md#rebuilding), [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote)
+
 ## one-pause-flag
 
 - **Chosen:** A recovery and `ge sync pause` share one flag, and `ge sync resume` clears it, also after an interrupted recovery.
