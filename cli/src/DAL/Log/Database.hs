@@ -19,6 +19,8 @@ module DAL.Log.Database
     withTransaction,
     inTransaction,
     checkCanWrite,
+    writing,
+    writingIfFree,
     connection,
     graphDirectory,
     isDryRun,
@@ -391,6 +393,30 @@ checkCanWrite g =
 writing :: LogGraph -> IO a -> IO a
 writing g action = mask \restore -> do
   beginWriting restore g
+  finishWriting restore g action
+
+-- | 'writing', but nothing happens if another program is writing, which this
+-- doesn't wait for
+writingIfFree :: LogGraph -> IO a -> IO (Maybe a)
+writingIfFree g action = mask \restore ->
+  bracket
+    (query conn "PRAGMA busy_timeout" [])
+    (traverse_ (traverse_ setTimeout) . headMay)
+    (\_ -> setTimeout (SQLInteger 0) >> try (executeScript conn "BEGIN IMMEDIATE"))
+    >>= \case
+      Right () -> Just <$> finishWriting restore g action
+      Left (e :: SQLError)
+        | e.sqlError == Direct.ErrorBusy -> pure Nothing
+        | otherwise -> throwIO e
+  where
+    conn = g.database
+    setTimeout = \case
+      SQLInteger ms -> executeScript conn ("PRAGMA busy_timeout = " <> tshow ms)
+      _ -> pure ()
+
+-- | The rest of a write transaction that is no operation, once it has begun
+finishWriting :: (forall x. IO x -> IO x) -> LogGraph -> IO a -> IO a
+finishWriting restore g action = do
   let rollBack =
         executeScript conn "ROLLBACK" `catch` \(_ :: SQLError) -> pure ()
   flip onException rollBack do

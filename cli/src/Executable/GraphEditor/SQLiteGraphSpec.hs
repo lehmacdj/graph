@@ -10,6 +10,8 @@ import DAL.Log.Labels
 import DAL.Log.Operation
 import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store qualified as Store
+import DAL.Log.Wants (asEngine)
+import DAL.SQLite.ChangeNotification (listeningForChanges, postChange)
 import DAL.SQLite.Database
   ( Connection,
     Hlc (..),
@@ -954,7 +956,47 @@ spec_labelsInCommands = do
       (_, out, note) <- ge dir "ls"
       decodeUtf8 out `shouldSatisfy` (("*@" :: Text) `isInfixOf`)
       decodeUtf8 note
-        `shouldSatisfy` (("the text of 1 label is not on this device (label-text-missing)" :: Text) `isInfixOf`)
+        `shouldSatisfy` (("the text of 1 label is not on this device (label-text-missing)\n" :: Text) `isInfixOf`)
+      -- a synced graph's texts are fetched
+      withLogGraph (pure ()) dir \g ->
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      (_, _, note') <- ge dir "ls"
+      decodeUtf8 note'
+        `shouldSatisfy` (("(label-text-missing); no sync service is running\n" :: Text) `isInfixOf`)
+      asEngine dir do
+        (_, _, note'') <- ge dir "ls"
+        decodeUtf8 note''
+          `shouldSatisfy` (("(label-text-missing); it is being fetched\n" :: Text) `isInfixOf`)
+      -- also when nothing can be written
+      withLogGraph (pure ()) dir \g ->
+        execute g.database "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'" []
+      (code', _, note''') <- ge dir "ls"
+      code' `shouldBe` 0
+      decodeUtf8 note'''
+        `shouldSatisfy` (("(label-text-missing)\n" :: Text) `isInfixOf`)
+  it "waits for data that the sync service downloads" $
+    withAuthors \dir _ -> do
+      let content = replicate 3000 120 :: ByteString
+      withLogGraph (pure ()) dir \g -> do
+        stored <- storeBlob dir (fromStrict content)
+        withTransaction g Writing id \tx -> Store.setData tx (smallNID 1) stored
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      removeFile (blobPath dir (contentHash content))
+      let printing = ge dir ("at " <> show (smallNID 1) <> " cat")
+      (code, out, err) <- printing
+      (code, out) `shouldBe` (1, "")
+      decodeUtf8 err `shouldSatisfy` (("(sync-service-not-running)" :: Text) `isInfixOf`)
+      asEngine dir . withLogGraph (pure ()) dir $ \g -> do
+        execute g.database "DELETE FROM blob_want" []
+        listeningForChanges \nextChange -> do
+          let serving =
+                query g.database "SELECT hash FROM blob_want" [] >>= \case
+                  [] -> nextChange >> serving
+                  _ -> do
+                    void $ storeBlob dir (fromStrict content)
+                    execute g.database "DELETE FROM blob_want" []
+                    postChange
+          withAsync serving \_ -> printing `shouldReturn` (0, content, "")
   it "says how to settle a conflict between names of a label" $
     withAuthors \dir _ -> do
       (code, _, _) <- index dir

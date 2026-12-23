@@ -13,7 +13,8 @@ module DAL.Log.Blobs
 
     -- * Blobs that aren't there
     BlobNotDownloaded (..),
-    blobNotOnDevice,
+    blobGone,
+    blobMissing,
     blobDamaged,
 
     -- * Tests
@@ -143,19 +144,37 @@ data BlobNotDownloaded = BlobNotDownloaded NID ByteString
   deriving stock (Eq, Show, Generic)
 
 instance Exception BlobNotDownloaded where
-  displayException = show . blobNotOnDevice
+  displayException (BlobNotDownloaded nid digest) =
+    unpack $
+      "the data of "
+        <> tshow nid
+        <> " is not on this device (blob-not-downloaded "
+        <> hashHex digest
+        <> ")"
 
-blobNotOnDevice :: BlobNotDownloaded -> UserError
-blobNotOnDevice (BlobNotDownloaded nid digest) =
+-- | A blob that was stored in the graph in this directory is not there any
+-- more
+blobGone :: FilePath -> ByteString -> UserError
+blobGone graphDir digest =
   OtherError $
-    "the data of "
-      <> tshow nid
-      <> " is not on this device (blob-not-downloaded "
+    "a blob that was stored in "
+      <> pack (blobsDirectory graphDir)
+      <> " is gone again; try again (blob-gone "
       <> hashHex digest
       <> ")"
 
--- | What 'BlobNotDownloaded' is when the graph in this directory has a file
--- for the blob that doesn't hold it: damage, which this can't repair
+-- | What 'BlobNotDownloaded' is in a graph in this directory that isn't
+-- synced, if there is no file for the blob: damage, which this can't repair
+blobMissing :: FilePath -> BlobNotDownloaded -> UserError
+blobMissing graphDir (BlobNotDownloaded nid digest) =
+  OtherError $
+    "the data of "
+      <> tshow nid
+      <> " is missing: there is no file "
+      <> pack (blobPath graphDir digest)
+      <> " (blob-missing)"
+
+-- | The same if there is a file for the blob that doesn't hold it
 blobDamaged :: FilePath -> BlobNotDownloaded -> UserError
 blobDamaged graphDir (BlobNotDownloaded nid digest) =
   OtherError $

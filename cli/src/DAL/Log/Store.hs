@@ -65,7 +65,6 @@ import DAL.SQLite.Database
     tagValues,
   )
 import DAL.SQLite.Operation (nid)
-import Error.UserError
 import Models.Connect
 import Models.Edge
 import Models.Label (Label (..), LabelRef, labelRef)

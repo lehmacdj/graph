@@ -22,6 +22,7 @@ import DAL.Log.Operation (Content (..))
 import DAL.Log.Store qualified as Store
 import DAL.Log.Unreached (unreachedNodes)
 import DAL.Log.Versions qualified as Versions
+import DAL.Log.Wants (fetchBlob)
 import DAL.RawGraph
 import DAL.SQLite.Database
   ( Hlc (..),
@@ -50,7 +51,6 @@ import Models.Label
 import Models.NID
 import Models.Path (TypedLabel, TypedLabel' (..))
 import MyPrelude
-import System.Directory (doesFileExist)
 import System.Random (StdGen, uniform)
 
 -- | Run the action as one transaction of the database, which only reads or
@@ -259,7 +259,8 @@ inOneTransaction g = retryingForBlobs g . holdingOutput
 -- written and flushed to stable storage (which takes a while, with many), so
 -- that they are durable before the transaction that refers to them commits,
 -- and no transaction waits for that. One that reads data whose blob is not on
--- this device ('BlobNotDownloaded') fails.
+-- this device ('BlobNotDownloaded') runs again once the sync engine has
+-- downloaded it ('fetchBlob').
 retryingForBlobs ::
   (Members [IOE, Error UserError] r) =>
   LogGraph ->
@@ -271,24 +272,18 @@ retryingForBlobs g action = attempt mempty
       tryJust runsAgain action >>= \case
         Right result -> pure result
         Left (Left missing@(BlobNotDownloaded _ digest)) -> do
-          damaged <- liftIO (doesFileExist (blobPath g.directory digest))
-          throwError $
-            if damaged
-              then blobDamaged g.directory missing
-              else blobNotOnDevice missing
+          refuseIfStored [digest]
+          catchingDatabaseErrors (fetchBlob g missing)
+          attempt (insertSet digest stored)
         Left (Right (BlobsNotStored blobs)) -> do
-          -- one that was stored already and is gone again is not stored
-          -- for good
-          for_ (find (`member` stored) (keys blobs)) \digest ->
-            throwError . OtherError $
-              "a blob that was stored in "
-                <> pack (blobsDirectory g.directory)
-                <> " is gone again; try again (blob-gone "
-                <> hashHex digest
-                <> ")"
+          refuseIfStored (keys blobs)
           for_ (toList blobs) store
           -- only their hashes are kept: the run again has the blobs anew
           attempt $! keysSet blobs <> stored
+      where
+        -- one that was stored already and is gone again is not stored for good
+        refuseIfStored =
+          traverse_ (throwError . blobGone g.directory) . find (`member` stored)
     runsAgain e = (Left <$> fromException e) <|> (Right <$> fromException e)
     store content =
       void (liftIO (storeBlob g.directory (fromStrict content))) `catch` \(e :: IOException) ->

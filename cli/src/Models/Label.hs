@@ -19,6 +19,7 @@ module Models.Label
     twinKey,
     shownText,
     lacksText,
+    missingTexts,
     renderKnownLabel,
     labelAsTyped,
     typedLabel,
@@ -152,14 +153,16 @@ shownText l = case l.augmentation of
 -- | Whether the label is shown by its id because a text of it is not on this
 -- device
 lacksText :: KnownLabel -> Bool
-lacksText l = isNothing (shownText l) && any isAway texts
+lacksText = not . null . missingTexts
+
+-- | The hashes of the texts for want of which the label is shown by its id
+missingTexts :: KnownLabel -> [ByteString]
+missingTexts l =
+  if isJust (shownText l) then [] else [hash | NotOnDevice hash <- toList texts]
   where
     texts = case l.augmentation of
       PlainLabel own -> own
       OtherLabel nameTexts keyTexts _ -> nameTexts <> keyTexts
-    isAway = \case
-      NotOnDevice _ -> True
-      _ -> False
 
 known :: Set LabelText -> [Text]
 known texts = [t | LabelText t <- toList texts]

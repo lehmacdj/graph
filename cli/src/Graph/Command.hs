@@ -8,6 +8,7 @@ import DAL.FileSystemOperations.Metadata
 import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction)
 import DAL.Log.Blobs (blobsDirectory, storeBlob)
 import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, inTransaction)
+import DAL.Log.Wants (wantIfFree)
 import DAL.RawGraph
 import DAL.SQLite.Database (catchingDatabaseErrors)
 import DAL.Serialization (doesNodeExist)
@@ -1834,6 +1835,8 @@ data Listing = Listing
     -- | the labels that are listed by their ids because their texts are not on
     -- this device
     withoutText :: Set NID,
+    -- | the hashes of those texts
+    wantedTexts :: Set ByteString,
     -- | the labels with a name in conflict, as they are listed, each with the
     -- node of the name and its contents
     nameConflicts :: [(Text, NID, [DataContent])]
@@ -1876,10 +1879,22 @@ listingOf nid p = do
       { nonexistent = mp.nonexistentNodes,
         targets,
         withoutText = setFromList [l.nid | l <- labels, lacksText l],
+        wantedTexts = setFromList (concatMap missingTexts labels),
         nameConflicts
       }
   where
     routeOrder route = [(listingOrder h.label, h.target) | h <- route.hops]
+
+-- | Have the sync engine fetch the texts of labels with these hashes, which
+-- nothing waits for. Whether one runs; nothing if they can't be fetched.
+wantingTexts ::
+  (Members [RawGraph, IOE, Error UserError] effs) =>
+  Set ByteString ->
+  Eff effs (Maybe Bool)
+wantingTexts hashes =
+  getGraphStore >>= \case
+    NodeFiles -> pure Nothing
+    SQLiteStore g -> catchingDatabaseErrors (wantIfFree g hashes)
 
 -- | How to write a line of a listing for the terminal, given the time zone and
 -- the time
@@ -2608,11 +2623,17 @@ runCommand' open = \case
               <> "led to nonexistent node "
               <> PP.pretty (tshow lnid)
       (ts, _, Just n) -> say . listing $ \tz now -> docNodeListing tz now ts n
-    unless (null withoutText) . warnText $
-      "the text of "
-        <> tshow (length withoutText)
-        <> (if length withoutText == 1 then " label" else " labels")
-        <> " is not on this device (label-text-missing)"
+    unless (null withoutText) do
+      engineRuns <- wantingTexts wantedTexts
+      warnText $
+        "the text of "
+          <> tshow (length withoutText)
+          <> (if length withoutText == 1 then " label" else " labels")
+          <> " is not on this device (label-text-missing)"
+          <> case engineRuns of
+            Just True -> "; it is being fetched"
+            Just False -> "; no sync service is running"
+            Nothing -> ""
     unless (null nameConflicts) do
       zone <- currentTimeZone
       now <- currentTime

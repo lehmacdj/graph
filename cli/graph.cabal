@@ -58,6 +58,7 @@ library
       DAL.Log.Unreached
       DAL.Log.VectorsSpec
       DAL.Log.Versions
+      DAL.Log.Wants
       DAL.RawGraph
       DAL.Serialization
       DAL.SQLite.CBOR
