@@ -458,3 +458,36 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** Each program removes exactly the edges that it showed for what the user named.
 - **To change it later:** Change either program. Both write ordinary removals.
 - **Details:** [Plain labels](labels-and-system-nodes.md#plain-labels)
+
+## own-status-after-check
+
+- **Chosen:** An engine writes its own status only over a state of it that the own-remote check has passed, also if the status is missing or shows the same head. Then it writes once, and announces everything that the check confirmed.
+- **Instead of:** (a) Creating a missing status at once, which can announce changes that the bucket has lost. In a small case, a new reader then got 1 of 4 edits. (b) Announcing in two writes, between which a retirement can keep the lower head.
+- **Why:** One rule covers a missing status, an equal head and the head after a repair. For an equal or lower head it is the owner's D10.
+- **Checked:** A second agent compared it with three variants in the protocol engines. No run with a restore at the end failed under any of them. The small cases separate them.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [When the remote lacks own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations), [the checked cases](../storage-sync-verification.md#recreating-a-missing-status)
+
+## compare-waiting-changes
+
+- **Chosen:** While changes wait under an earlier id, the device compares them with the bucket before every application of changes of that id.
+- **Instead of:** Comparing only before the first discovery. The original can announce a different change later, and the device could then hide its own edit.
+- **Why:** An agent found two such cases in 8,000 runs with clones in use, and both disappeared with this rule. No second agent has repeated the runs.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [Changes that wait under an earlier id](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id)
+
+## compaction-at-two-histories
+
+- **Chosen:** A compactor that sees two different operations at one seq deletes nothing under that device id.
+- **Instead of:** Leaving only that block alone. A segment of the history to keep could then be deleted because one of the other history holds its operations too, and the cleanup would leave a gap.
+- **Why:** The cleanup by hand needs both histories whole. Without the rule, 26 of 1,616 conflicts ended with a missing edit, and 1 with it.
+- **To change it later:** Change the compactor. Nothing in the format changes.
+- **Details:** [Two histories in the bucket](copies-and-device-identity.md#two-histories-in-the-bucket)
+
+## move-reads-old-remote
+
+- **Chosen:** Before a move to another bucket, the engine reads every status in the old one, and downloads every change and blob that it lacks. It names what is missing, and the user can go on.
+- **Instead of:** Refusing the move if something is missing, or only warning.
+- **Why:** The owner wants a warning, then "at your own risk", and ideally all files downloaded first (2026-12-23). How the engine does it, and that missing changes are treated like missing files, is the agent's.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote)

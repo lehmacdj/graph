@@ -27,7 +27,7 @@
 ## Choices agents may make
 
 - Agents may decide the items that can change at any time (the last groups of the specification's Open questions), following the conditions stated in its Choices made by agents. The owner's permission is recorded in the decision log, Part 1, Agent choices.
-- Agents also settle questions of internal correctness, after a second agent has checked the rule. That excludes a rule that can lose edits or files, that changes what a user sees or does in a way they would care about, that is permanent, or that replaces a decision of the owner's. Record such a rule in the decision log as settled by agents.
+- Agents also settle questions of internal correctness, after a second agent has checked the rule. That excludes a rule that can lose edits or files, that changes what a user sees or does in a way they would care about, that is permanent, or that replaces a decision of the owner's. Such a rule is an agent choice like any other: it gets the marker and an entry (owner, 2026-12-23).
 - Everything else goes to the owner.
 - Mark each choice in the chapter where it applies, and list it in `choices-made-by-agents.md` with its alternatives, the reason and a link to the full analysis. Never present it as the owner's decision.
 

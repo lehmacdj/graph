@@ -41,7 +41,7 @@ The new id has no status yet. Its directory entry and status come before its fir
 
 An edit keeps its one name wherever a copy of the database goes. If the original and a copy both send it, they send the same operation, so [a removal reaches it everywhere](../storage-sync-verification.md#pending-changes-that-keep-their-id).
 
-**First the engine compares.** Before the first discovery and upload under the new id, it compares the waiting changes with every segment of their id in the bucket. If the bucket holds a different operation at one of their seqs, the waiting changes from that seq on move to the current id (see When the bucket holds a different change). As long as changes wait under the id, it compares again before it applies anything of that id, since the original may have announced a different change meanwhile. Otherwise the device could hide its own edit.
+**First the engine compares.** Before the first discovery and upload under the new id, it compares the waiting changes with every segment of their id in the bucket. If the bucket holds a different operation at one of their seqs, the waiting changes from that seq on move to the current id (see When the bucket holds a different change). As long as changes wait under the id, it compares again before it applies anything of that id, since the original may have announced a different change meanwhile. [AGENT CHOICE: compare-waiting-changes] Otherwise the device could hide its own edit.
 
 **Then it sends them, under the old id,** as an upload of history and before new changes of its own:
 
@@ -130,12 +130,12 @@ These tests concern whether the operations exist. If a segment crosses the head 
 
 A remote of another graph never gets this far, because its directory and segments fail the checks of the graph id and key.
 
-The engine writes its own status only over a state of it that this check has passed, also if it [finds the status absent](object-storage.md#conditional-writes). Once it detects a loss, it checks whether it still holds every missing own operation before writing a status.
+The engine writes its own status only over a state of it that this check has passed, also if it [finds the status absent](object-storage.md#conditional-writes). [AGENT CHOICE: own-status-after-check] Once it detects a loss, it checks whether it still holds every missing own operation before writing a status.
 
 **If it holds them all**, it repairs the remote:
 
 1. It uploads them again as uploads of history. First it uploads the blobs that they refer to, that it holds and that the remote lacks.
-2. It adds its directory entry if it is missing. Then it writes its status once. The head starts at `uploaded_seq`, or at the head its status shows if that is higher, and goes on through every following operation that the check confirmed in the bucket. It doesn't wait for further uploads, and records `uploaded_seq` after the write succeeds. A second write would leave time for [a retirement](../storage-sync-verification.md#recreating-a-missing-status) that keeps the lower head. If the status is missing, the device [recreates it](devices-and-the-directory.md#who-writes-a-status), even though it may have missed a retirement.
+2. It adds its directory entry if it is missing. Then it writes its status once. The head starts at `uploaded_seq`, or at the head its status shows if that is higher, and goes on through every following operation that the check confirmed in the bucket. It doesn't wait for further uploads, and records `uploaded_seq` after the write succeeds. [AGENT CHOICE: own-status-after-check] A second write would leave time for [a retirement](../storage-sync-verification.md#recreating-a-missing-status) that keeps the lower head. If the status is missing, the device [recreates it](devices-and-the-directory.md#who-writes-a-status), even though it may have missed a retirement.
 3. It adds a `remote repaired` notice: "the remote had lost 312 of this device's changes (seqs 1,201 to 1,512); they were uploaded again from this device".
 
 A complete full log holds every own operation, so a device with one can always repair its own prefix.
