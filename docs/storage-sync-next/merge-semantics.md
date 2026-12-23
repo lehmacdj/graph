@@ -4,7 +4,7 @@
 
 The state of a graph is a function of its set of operations, whatever order they were applied in. Each action's effect is independent of that order, including relative to operations that causally follow it. The order of one device's operations only decides when each can be applied, not the result.
 
-Whether each action must also be idempotent is not settled. The reason for that requirement was applying operations again after an upgrade, which never happens. [OPEN: idempotence-requirement]
+An action needn't have the same effect when it is applied twice. Every device applies an operation once: the version vector advances in the same transaction, and a rebuild empties the tables first. [AGENT CHOICE: idempotence-requirement]
 
 **Unions.** The operations of two graphs may be put together. The union of two logs is a log, and its state is what the two histories give as concurrent edits:
 

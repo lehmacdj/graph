@@ -59,7 +59,7 @@ A rejoin keeps the local graph. When the remote still has the announced history,
 
 ## Ids a device used to hold
 
-A database that takes a new identity leaves its old id's status alone, since another copy may be using that id. There is one exception. A device raises the old id's head over changes that wait there (see Copies and device identity: Changes that wait under an earlier id). So an old id that nothing uses stays live until the user retires it by hand. Until then it holds back trimming and later blob collection, and every discovery reads its status. A device keeps no list of the ids it used to hold, apart from those with waiting changes. The device list shows such an id like any other silent device, with its name, short id and "last synced" date. [AGENT CHOICE: former-device-ids]
+A database that takes a new identity leaves its old id's status alone, since another copy may be using that id. There is one exception. A device raises the old id's head over changes that wait there (see Copies and device identity: Changes that wait under an earlier id). So an old id that nothing uses stays live until the user retires it by hand. Until then it holds back trimming and later blob collection, and every discovery reads its status. Apart from ids with waiting changes, a device remembers only those under which it had announced changes, for the [cleanup of two histories](copies-and-device-identity.md#two-histories-in-the-bucket). [AGENT CHOICE: former-device-ids] The device list doesn't mark them. It shows such an id like any other silent device, with its name, short id and "last synced" date. [AGENT CHOICE: former-device-ids]
 
 ## Pausing
 

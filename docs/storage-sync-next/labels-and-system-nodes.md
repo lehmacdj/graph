@@ -170,8 +170,8 @@ A typed text is converted to NFC and hashed. Through the `data_hash` index (see 
 - A label that is not plain is written bare only when the text it is shown by is one of its keys and no other label in the listing is shown by that text. Otherwise it is written `text@L`. A semantic label that is not indexed is therefore always written `text@L`.
 - A plain label is written bare. The exception is when a label in the same listing is indexed under its text. Then the plain label is written `text@P`, since the bare text would mean the indexed label in a construction. `P` is the label node that the edge really uses, so edges that differ only in which twin labels them have a line each. Typed back, `text@P` selects only the label node `P`, never its twins.
 - A label with no text to show is written `*@N`.
-- Labels are sorted by the text they are shown by, in code point order, and then by label id and target id. Labels with no text come last. The app uses the same order, after any time it sorts by first. [OPEN: label-listing-details]
-- If a label's name is in conflict, `ge` writes the label with its id and adds one note that gives the versions and how to keep one on the name node. [OPEN: label-listing-details]
+- Labels are sorted by the text they are shown by, in code point order, and then by label id and target id. Labels with no text come last. The app uses the same order, after any time it sorts by first. [AGENT CHOICE: label-listing-details]
+- If a label's name is in conflict, `ge` writes the label with its id and adds one note that gives the versions and how to keep one on the name node. [AGENT CHOICE: label-listing-details]
 
 When `mk` or `tag` creates a plain label, it prints `created 1 plain label` instead of the lines for the membership edge and index entry. `--verbose` shows those lines. `ls @S` shows a label's keys as its incoming edges from `labels`.
 
@@ -181,7 +181,7 @@ Every device stores the text of every label, apart from texts that are long enou
 
 **Nothing waits for a label text by default.** Long texts are fetched when they are shown, and nothing pins them automatically. Pinning everything makes them available offline. A program that shows a label whose text is a missing blob wants the blob as a client does, shows the label by its id, and goes on. If no engine runs, the want stays for the next one. During maintenance, the program only notes that the text is missing.
 
-Regex steps skip labels whose texts are missing and say how many they skipped. A query can ask to download the missing texts and wait for them, so that its regex steps test every label. This also covers display: a listing with it shows every text. The spelling of this option is not specified. [OPEN: label-text-wait-spelling]
+Regex steps skip labels whose texts are missing and say how many they skipped. A query can ask to download the missing texts and wait for them, so that its regex steps test every label. This also covers display: a listing with it shows every text. It is written `%override({label-texts = wait}, p)`, around the path or a part of it. The default is `label-texts = skip`. [AGENT CHOICE: label-text-wait-spelling]
 
 **A label whose text or creation has not arrived.** Because operations of different devices arrive in any order, an edge can arrive before the operation that creates its label. A name node or its data can also arrive late. Until then:
 

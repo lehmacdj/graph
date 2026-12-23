@@ -77,6 +77,7 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 | `rejoin <dir>` | lets this retired device take a new identity, only on request (see Retiring, pausing and rejoining) |
 | `pause <dir>`, `resume <dir>` | stop and resume syncing, keeping the device's id and membership (see Retiring, pausing and rejoining) |
 | `snapshot <dir>` | builds a snapshot (see Compaction and snapshots) |
+| `all-files <dir> on\|off` | keeps every file on this device, or stops doing so (see Settings in the app) [AGENT CHOICE: pinning-commands] |
 | `help` | lists the commands |
 
 Local database and Rebuilding and recovery give the commands for the full-log setting and for checking a backup. Blobs gives `ge sync repair-blobs`. `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
@@ -121,6 +122,7 @@ For each graph, it shows:
 
 - its graph id, whether its engine runs, and its last error;
 - `paused since <date>` for a paused graph, and the retirement and `ge sync rejoin` for a retired one, or the export steps if its own merge is unfinished (see Rebuilding and recovery: Resuming uploads of history);
+- the last seq that this device has announced, and the last one under each earlier id under which it had announced any; [AGENT CHOICE: keep-the-announced-history]
 - own operations not yet uploaded, changes that wait under earlier ids, deferred operations by reason, invalid operations, and whether a long write is running;
 - the number of changes of each device that wait for an update, and once after the upgrade, which devices' changes have then been applied;
 - missing operations at a gap (see Discovery and upload);
@@ -191,9 +193,10 @@ The app has one screen with the sync settings of a graph, on iOS and on the Mac.
 - **Status and notices:** what `ge sync status` shows for the graph. Notices can be dismissed.
 - **Devices:** the devices, with their actions to retire, rejoin, pause and resume. On iOS there is also a field for this device's name (see Devices and the directory, and Retiring, pausing and rejoining).
 - **The full-log setting** (see Local database).
+- **Keep all files on this device** (below).
 - **Keys:** showing the graph's key code after device authentication (see Encryption).
 - **Recovery** (synced graphs): rebuilding, restoring and merging. Each asks for confirmation and says what it does (see Rebuilding and recovery).
 
 The app's large-merge question and the question before a merge switches a device to the full log have the same text as in `ge`.
 
-**Pinning.** The engine's pins can be set only through calls in GraphKit (`pin`, `unpin` and `setPinAll`). Commands for pinning in `ge` and controls for it in the app have not been designed. [OPEN: pinning-commands]
+**Keeping all files.** `ge sync all-files <dir> on|off`, or the switch "Keep all files on this device", sets `meta.pin_all` (see Blobs: Wants and pins). It is off by default. Turning it on first shows how much will be downloaded. Turning it off deletes nothing. Version 1 has no command for pinning single nodes. [AGENT CHOICE: pinning-commands]

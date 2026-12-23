@@ -221,137 +221,7 @@ The migration writes the answer into history.
 
 ## Can change at any time, but not chosen
 
-These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. These have no recommendation or design yet, came up while this document was written, or need the owner because they would replace an earlier decision.
-
-
-### evict-checks-bucket
-
-- **New:** The verification work found it. Version 1 evicts nothing, so this can wait until eviction is designed.
-- **Question:** Before a device evicts a blob, does it ask the bucket whether it still has it?
-- **The text assumes:** No. It calls eviction safe at any time, except for the blobs of own operations that have yet to be uploaded.
-- **Example:** The bucket lost a photo that only your iPhone still holds. The iPhone needs space and evicts it. Nobody has it any more.
-- **Recommendation:** Yes, with one `HEAD` request per blob. If the bucket lacks the blob and a version still names it, the device keeps it and [uploads it](blobs.md#blobs-the-remote-lacks).
-- **What it gives up:** A device can't evict while it is offline. The check doesn't help if the bucket loses the blob later, or holds a damaged object under its name.
-- **Decisive premise:** The bucket can [lose objects](rebuilding-and-recovery.md#restoring-a-remote), and [the text](blobs.md#collection-and-eviction) has no check. In 24,000 [runs with losses](../storage-sync-verification.md#blobs-with-whole-engines), 2,098 ended with a blob that nobody holds, and none with the check. The bucket lost only blobs that some device still held.
-- **Details:** [Collection and eviction](blobs.md#collection-and-eviction).
-
-### own-check-while-running
-
-- **New:** The verification work found it.
-- **Question:** Does an engine that runs for weeks look again whether the bucket still has its own changes?
-- **The text assumes:** No. It looks when it starts, and after its status was changed or a write of it was refused.
-- **Example:** The bucket loses some of the Mac's changes. The iPhone reports a gap, and the Mac still holds what is missing. But the Mac's sync service has been running since last month, so it repairs them only after its next start.
-- **Recommendation:** Yes, with the [occasional format check](discovery-and-upload.md#the-occasional-format-check). A device with the full log lists its own prefix, as at a start.
-- **What it gives up:** One request per 1,000 segment names each time.
-- **Alternative:** Leave it to a restart, and have the notice about a gap name the device whose changes are missing.
-- **Decisive premise:** [The own-remote check](copies-and-device-identity.md#the-own-remote-check) lists when it runs. In 24,000 [runs with losses](../storage-sync-verification.md#before-anyone-restores), some device showed something wrong in 2,729 if engines kept running, and in 1,605 if they restarted, which runs the same check.
-- **Details:** [When the remote lacks own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations).
-
-### idempotence-requirement
-
-- **Question:** Must applying an action twice have the same effect as applying it once? The reason was that operations were applied again after an upgrade, which no longer happens. That actions don't depend on their order stays in any case.
-- **The text assumes:** nothing, and only order independence is required. It affects the text, not the format, so it isn't needed before the freeze.
-- **Recommendation (an agent's, not yet chosen):** Don't require it. Version 1 never applies an operation twice: the version vector advances in the transaction that applies it, and a rebuild empties the tables first. Version-1 actions are idempotent only while every tombstone is kept. Once covered tombstones are pruned (see Writing and applying changes: Tombstones), applying an add again brings back a fact that a removal killed. So a requirement would forbid pruning, or need a second rule saying when it applies. Changing this later costs nothing stored.
-- **Checked:** [merge model](../storage-sync-drafts/merge-model/model.py), function `idempotence`. Over 300 random histories of 3 to 4 devices, applying 20 operations a second time changed nothing with tombstones kept, and changed the live facts in all 300 after covered tombstones were pruned. Its [output](../storage-sync-drafts/merge-model/output.txt).
-- **Details:** [decision log, 6.5 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
-
-### new-identity-notice
-
-- **New:** Suggest 4
-- **Question:** When a copy takes a new identity, does the user get a notice, and what kind is it? A review question assumes one exists. The design renamed `copy detected` to `copy diverged`, but that name covers another case, where two operations have one `(device, seq)`. The new-identity case was left without a kind.
-- **The text assumes:** `copy diverged` only for different operations under one seq. No notice for a new identity because of a copy.
-- **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments) and [review question 16](../storage-sync-drafts/review-findings-questions.md#16-ids-a-device-used-to-hold)
-
-### clock-counter-carry
-
-- **New:** Suggest 4. The policy can change without altering stored timestamps, but qualifying decision 4.1 needs the owner's answer.
-- **Question:** When a counter overflows at the drift limit, should the device wait until the resulting clock also fits?
-- **The text assumes:** The device tests only the incoming wall time. A receiver's clock is within the limit. A change exactly 60 seconds ahead with counter 2^32 − 1 passes, then that clock is 60.001 seconds ahead. With counter 2^32 − 2, the next local edit can cause the same carry. The stated clock bound in decision 4.1 therefore needs clarification. Keeping the steps as written preserves causal order and can delay that edit on a peer. A strict bound would also require guarding local writes, with a potentially longer wait if the physical clock moved back. Clamping the clock can break causal order.
-- **Details:** [Proof and prototype cases](../storage-sync-verification.md#clock-order-and-drift), [clock rule](identifiers-and-clocks.md#the-hybrid-logical-clock), [decision 4.1](../storage-sync-decisions.md#clocks-and-times-batch-4-and-the-date-tree-redesign).
-
-### invalid-count-after-replay
-
-- **New:** Suggest 4
-- **Question:** Does a rebuild that applies invalid operations again add them to `invalid_ops` and to the notices again?
-- **The text assumes:** nothing
-- **Details:** [operation log, rebuilding](../storage-sync-drafts/oplog-v2.md#19-rebuilding-new-devices-and-backfill-replaces-rebuilding)
-
-### label-text-wait-spelling
-
-- **New:** Suggest 4
-- **Question:** How does a user ask a query to download missing label texts and wait for them? The option is decided, but its spelling isn't, and no source recommends one.
-- **The text assumes:** nothing
-- **Details:** [Typing and matching labels](../storage-sync-decisions.md#typing-and-matching-labels)
-
-### label-listing-details
-
-- **New:** Suggest 4
-- **Question:** In what order are labels listed, and does `ge` mark a label whose name is in conflict? The app shows a badge for it.
-- **The text assumes:** Labels are sorted by shown text, then by label id and target id, with labels that have no text last. `ge` writes a label whose name is in conflict with its id, and adds a note.
-- **Details:** [labels (Fable) v2, section 4.4](../storage-sync-drafts/labels-fable-v2.md#44-output), [labels (Fable) v3, section 1.2](../storage-sync-drafts/labels-fable-v3.md#12-one-behaviour-while-the-text-is-unknown), [labels (Opus) v2, section 8](../storage-sync-drafts/labels-opus-v2.md#8-app), and [conflicts (Opus), section 6](../storage-sync-drafts/conflicts-opus.md#6-labels)
-
-### naming-a-stub
-
-- **New:** Suggest 4
-- **Question:** How does a user name a stub itself, when its typed id means its survivor? `mg` must accept it to finish a merge. A user must also be able to reach a stub's data, for example to resolve a conflict, and a typed id in a path that walks to it also means the survivor.
-- **The text assumes:** In `mg`, a stub's id means the stub if another argument is its survivor or a candidate. Nothing for other commands.
-- **Details:** [Commands that rearrange facts](../storage-sync-decisions.md#commands-that-rearrange-facts-and-mg-batch-3)
-
-### node-file-url-imports
-
-- **New:** Suggest 4
-- **Question:** On node-file graphs, a URL import is a change of its own and stays if its command fails. Does that change too, until the migration? The owner's answers don't say.
-- **The text assumes:** nothing
-- **Details:** [URL imports: U2](../storage-sync-decisions.md#url-imports-and-file-hashes-from-34)
-
-### sd-output
-
-- **New:** Suggest 4
-- **Question:** When `sd` resolves a conflict, does it print each content that it replaced? It replaces every current version, including one that arrived after the user last listed them.
-- **The text assumes:** yes, as both conflict drafts recommended for the command that `sd` replaced. The exact output is not specified.
-- **Details:** [conflicts (Opus), section 4.3](../storage-sync-drafts/conflicts-opus.md#43-choose) and [conflicts (Fable), section 4.5](../storage-sync-drafts/conflicts-fable.md#45-keep-pv)
-
-### url-reuse-opt-in
-
-- **Note:** No recommendation
-- **Question:** How does a user ask `ge` to reuse the node of an earlier URL import without downloading it again? Only the spelling is open.
-- **The text assumes:** nothing
-- **Details:** [URL imports: U3](../storage-sync-decisions.md#url-imports-and-file-hashes-from-34)
-
-### pinning-commands
-
-- **Note:** No design
-- **Question:** What commands does `ge` have for pinning blobs, and what controls does the app have? They still have to be designed. Only calls in GraphKit exist.
-- **The text assumes:** nothing
-- **Details:** [decision log, 6.10 under Blobs and evolution](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
-
-### build-order
-
-- **New:** Suggest 4
-- **Question:** In what order is the work built? The sources give constraints, such as building the format changes together, but no order for all the work.
-- **The text assumes:** Only the constraints that the sources give.
-- **Details:** [implementation plan rows of the spec audit](../storage-sync-drafts/spec-audit.md#implementation-plan)
-
-### snapshot-builders
-
-- **New:** 4, but it needs the owner, since it would replace an earlier decision
-- **Question:** Which devices build snapshots? The owner decided that iOS builds them in a background task, before full logs existed, and the decision log now marks that as contested.
-- **The text assumes:** Only a device whose full log is complete builds snapshots, iOS included. This is not the recommendation, which also lets other devices build when no device that is neither retired nor paused keeps the full log. A status says neither whether a device keeps the full log nor whether it is paused. Under the text, a graph where no device has a complete log gets no new snapshots. Under the recommendation, a builder with an incomplete log starts from what it built last, otherwise from the newest usable snapshot that passes its checks, or else empty. It takes the operations above that from listed segments, and measures by their listed sizes.
-- **Details:** [compaction question 5](../storage-sync-drafts/compaction-v2.md#5-who-builds-snapshots-and-from-what-old-question-7-reshaped)
-
-### damaged-snapshot-part
-
-- **New:** Suggest 4
-- **Question:** A snapshot can open correctly but hold bad rows, for example from a faulty builder. Every load skips it, but building and pruning read only its first chunks, so they count it as usable. No builder replaces it, and pruning may keep it and delete an older one that loads. Should an engine that finds bad rows delete the snapshot too, or remember that it is unusable?
-- **The text assumes:** It is skipped and stays. An object that fails to open is deleted.
-- **Details:** [Checking a snapshot](compaction-and-snapshots.md#checking-a-snapshot). Astra review, round 1, finding 24.
-
-### segment-cap
-
-- **New:** Suggest 4. Readers accept any segment up to 4 GiB, which is permanent, so this binds only writers and compactors and needs no format change. It needs the owner: writers aim for 4 MiB by the owner's decision, and the decision log lists the cap among the proposed permanent points.
-- **Question:** How large may a merged segment be, 4 MiB or 16 MiB?
-- **The text assumes:** 4 MiB for the whole plaintext of any segment with more than one operation.
-- **Details:** [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3), the cap only
+These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. These have no recommendation or design yet.
 
 ### giving-up-on-lost-changes
 
@@ -363,7 +233,7 @@ These can change at any time, without a format change or a migration, so agents 
 
 ## Reserved for the owner
 
-These could change at any time too, but the owner has said they want to think about them.
+These could change at any time too, but the owner has said they want to think about them, or the answer would change a decision of theirs.
 
 ### star-for-member
 
@@ -382,3 +252,15 @@ These could change at any time too, but the owner has said they want to think ab
 - **Question:** Which token does `ge` use for the root of the hierarchy of system nodes? It must not read as the start of an id, a label or the current node.
 - **The text assumes:** nothing; system nodes are written by their ids until it is chosen
 - **Details:** [review question 20](../storage-sync-drafts/review-findings-questions.md#20-how-ge-names-a-system-node)
+
+### snapshot-builders
+
+- **The problem:** A snapshot lets a new device start without reading the whole history. By default, a Mac keeps the full history and a phone doesn't. If only devices with the full history build snapshots, none are built while no such device syncs.
+- **Example:** Your Mac is off for six months, and you edit on the iPhone. A new iPad then loads the Mac's last snapshot and reads six months of changes after it. If you only ever use a graph on phones, there is no snapshot at all, and a new phone reads the whole history. For a graph like yours that is about 24 MB, or 6 to 12 seconds of work at the speed measured on a Mac, and longer on a phone.
+- **Question:** Should only devices that keep the full history build snapshots? Changing this later changes nothing that is stored.
+- **The text assumes:** Yes. A phone builds them only if its full history is turned on.
+- **Recommendation:** Yes. There is then one way to build, from the device's own log, and no download.
+- **What it gives up:** The two cases in the example. No edit is ever missing, only the start is slower. It also narrows an earlier decision, that iOS builds snapshots in a background task, which was made before devices could keep the full history.
+- **Alternatives:** (a) A phone builds when no other device can. It loads the last snapshot, downloads the changes since and works from those, which is a second way to build. It also can't know when it applies, since you decided that devices don't publish whether they keep the full history. It would have to guess from the age of the newest snapshot. (b) Every device builds, phones included. This needs the same second way, and phones then download and upload in the background what a Mac has at hand.
+- **Decisive premise:** Reading the whole history is fast enough. The [24 MB](../storage-sync-decisions.md#compaction-and-snapshots) are a draft's estimate for your graph after its import, and [2 to 4 MiB a second](../storage-sync-decisions.md#atomic-groups) was measured on a Mac. The speed on an iPhone isn't measured, and nothing of this is built.
+- **Details:** [Building a snapshot](compaction-and-snapshots.md#building-a-snapshot), [compaction question 5](../storage-sync-drafts/compaction-v2.md#5-who-builds-snapshots-and-from-what-old-question-7-reshaped)

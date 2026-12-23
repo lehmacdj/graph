@@ -32,13 +32,13 @@ A device applies each other device's changes in seq order, each whole and in one
 
 Each received operation of that device is handled as follows. A fetched segment reaches the database only once it has opened whole and passed its checks (see Object storage: Segments).
 
-- **If the bucket holds two different operations at its seq,** in valid segments through the head and above `v`, the reader applies neither, and nothing later from that device. It adds a `copy diverged` notice that names the device, the seq and both objects. Changes of other devices go on. This ends only when one of the two histories is deleted from the bucket (see Copies and device identity: Two histories in the bucket). A reader that saw only one of them applies it, and compares no more after that (see Copies and device identity).
+- **If the bucket holds two different operations at its seq,** in valid segments through the head and above `v`, the reader applies neither, and nothing later from that device. What it already holds of them stays in `deferred`, since it may be the only copy. It adds a `copy diverged` notice that names the device, the seq and both objects. Changes of other devices go on. This ends only when one of the two histories is deleted from the bucket (see Copies and device identity: Two histories in the bucket). A reader that saw only one of them applies it, and compares no more after that (see Copies and device identity).
 - **At or below `v`,** it is a duplicate. It is skipped, and removed from `deferred` if it is there.
 - **Of an unknown format version,** it waits in `deferred` with reason `unknown format version N`, and so does everything after it. Deferral reads only the version, device and seq, since other keys may mean something else. [Comparing two encodings](operations.md#comparing-operations) compares their bytes.
 - **With an action kind or a map key that the reader doesn't know,** in the operation or in an action, it waits in `deferred` with reason `unknown kind or key`, and so does everything after it. An operation is never applied in part. An operation that also breaks a rule for a known field waits too.
 - **Above `v + 1`,** it waits in `deferred` with reason `gap`.
 
-These, together with `clock drift` below, are all the values of `deferred.reason`. An operation that is already in `deferred` need not be fetched again, so a segment whose operations are all there isn't fetched again.
+These, together with `clock drift` below, are all the values of `deferred.reason`. An operation that is already in `deferred` need not be fetched again, so a segment whose operations are all there isn't fetched again, apart from the exceptions under Discovery and upload (Discovery).
 
 Only operations at or below `h` apply. The device's own changes, and those that wait under its earlier ids, which a rebuild applies again, and every change in a local graph are exempt, since no head limits them. A reader that has the operation at `v + 1` above `h` holds it, applies nothing and waits for the head to move, as at a gap.
 

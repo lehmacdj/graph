@@ -30,8 +30,9 @@ It takes one in a single transaction with `maintenance = 'new-identity'`:
 1. **Generate** a fresh device id, and record the current copy marker.
 2. **Keep the pending changes.** The own operations in `op` above `uploaded_seq` keep their old id and seqs. If there are any, record the old id and its last seq in `sync_state.waiting_ids`. [AGENT CHOICE: waiting-ids-key] The old id's version vector entry stays as it is, so the engine downloads what another copy announced after them.
 3. **Start** the new id with no version vector entry and `next_seq` 1.
-4. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, and delete `uploaded_key` and `uploaded_etag`, since they belong to the old id.
-5. **Clear** `maintenance`, or set it back to `rebuilding` if it interrupted a rebuild.
+4. **Keep the announced seq.** If `uploaded_seq` is above 0, add the old id with that seq to `sync_state.former_ids`. The [cleanup of two histories](#two-histories-in-the-bucket) needs it, also years later, so nothing deletes it. [AGENT CHOICE: keep-the-announced-history]
+5. **Reset** `sync_state.uploaded_seq` and `cut_seq` to 0 where they are recorded, and delete `uploaded_key` and `uploaded_etag`, since they belong to the old id.
+6. **Clear** `maintenance`, or set it back to `rebuilding` if it interrupted a rebuild.
 
 A database that takes a second new identity keeps the ids that it had already recorded.
 
@@ -96,10 +97,11 @@ The engine fetches its own status and lists its own segments ending at or above 
 
 **The status.** If the own status is retired, the device is retired (see Retiring, pausing and rejoining). If its head is above `uploaded_seq`, the engine handles it as it handles a refused status write. It never writes a head below the one its status shows. If that head is above the last seq this database has written (`next_seq` − 1), another database wrote it, and this one is a copy. If valid segments confirm the local operations only part of the way to the head, the device can't tell its own announcement whose segment was lost from a copy's, whose operation at that seq other devices may have applied. What it does then is not settled. [OPEN: divergence-over-lost-range]
 
-**When it runs again.** Apart from the start, the engine runs the check in two cases: [OPEN: own-check-while-running]
+**When it runs again.** Apart from the start, the engine runs the check in three cases:
 
 - **A refused status write (412).** If the status there isn't retired and its head is above `uploaded_seq`, either this engine wrote it and the response was lost, or a copy wrote it. The check tells which, and takes a new identity only for a copy. If the head is at or below `uploaded_seq`, the engine first checks for lost own operations, as described in the next section. Then it writes its status again. All the cases are in Discovery and upload (see Discovery and upload: When a status write is refused).
 - **An own status that changed, found in discovery.** If it isn't retired, the engine handles it as it handles a refused status write. If that runs the check, a copy takes its new identity before that discovery applies anything. If a segment fails as junk on its first fetch, the discovery fails before it applies anything. Discovery never lists or applies segments of the device's own id outside a rebuild.
+- **Once a day while it runs,** together with the [occasional format check](discovery-and-upload.md#the-occasional-format-check). It runs between two rounds of discovery and upload, and does what it does at a start. If it can't finish, for example without a network, discovery and upload go on, and it is tried again later. The engine keeps the time in memory, since a restart runs the check anyway. [AGENT CHOICE: own-check-while-running]
 
 ## Two histories in the bucket
 
@@ -109,7 +111,7 @@ A power loss can lead there too, if a file copy has caught an edit whose flush h
 
 **What each database does.** Readers that see both edits stop there (see Writing and applying changes: Receiving). A database whose own operation differs at or below `uploaded_seq` has announced it. It keeps its id, renumbers nothing, goes on uploading and adds the `copy diverged` notice. Its new edits reach other devices after the cleanup. A database whose operation differs above `uploaded_seq` is a copy.
 
-**The cleanup is done by hand.** Each database's sync status says through which seq it has announced changes under its id. A database that leaves an id keeps that seq with the old id in a notice, since step 3 needs it. [AGENT CHOICE: keep-the-announced-history] The `copy diverged` notice links to these steps:
+**The cleanup is done by hand.** Each database's sync status says through which seq it has announced changes under its id, and under each id that it had before. [AGENT CHOICE: keep-the-announced-history] The `copy diverged` notice links to these steps:
 
 1. Let the copy with the new id sync, so that its edits are in the bucket. If it is gone, note its edit, and make it again afterwards.
 2. Pause every device, and copy the bucket.
@@ -125,6 +127,8 @@ The remote has lost own operations in either of these cases:
 
 - `uploaded_seq` is above 0 and no valid segment of this device contains that seq. A [later segment alone](../storage-sync-verification.md#recreating-a-missing-status) doesn't count. With 2 recorded, segments holding just 1 and just 3 leave 2 missing.
 - The device's listing of its own prefix finds earlier seqs that no valid segment holds.
+
+**The engine lists again before it acts on a loss,** and only what both listings lack counts as lost. A listing of several pages can miss a segment that is merged meanwhile. [AGENT CHOICE: own-check-while-running]
 
 These tests concern whether the operations exist. If a segment crosses the head the engine is about to write, [readers that skip that segment](../storage-sync-verification.md#a-restored-head-inside-a-block) wait as at a gap (see Devices and the directory: Statuses that restores and unions write).
 

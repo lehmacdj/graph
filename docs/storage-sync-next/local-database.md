@@ -184,7 +184,7 @@ Engine caches are not part of the schema. Examples are the retry schedules, how 
 
 - deleting `notices`, when the user dismisses them;
 - setting `rejoin_requested`;
-- the resets that taking a new identity makes, when a client takes one.
+- what taking a new identity records and resets, when a client takes one.
 
 A recovery's local step also writes `sync_state`, but it runs as the engine does.
 
@@ -195,6 +195,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `uploaded_key` | TEXT: the object name of the segment that the engine uploaded and that ends at `uploaded_seq`, recorded together with it. It names the device id of its time, so after a new identity it matches no name of the new id |
 | `uploaded_etag` | TEXT: the ETag of that segment as the upload's response gave it, recorded together with it [AGENT CHOICE: uploaded-segment-etag] |
 | `waiting_ids` | TEXT: JSON, earlier ids of this device in hex, each with the last seq of its changes that wait to be announced (see Copies and device identity) [AGENT CHOICE: waiting-ids-key] |
+| `former_ids` | TEXT: JSON, each earlier id of this device under which it had announced changes, in hex, with the last seq that it had announced. Nothing deletes an entry (see Copies and device identity: Two histories in the bucket) [AGENT CHOICE: keep-the-announced-history] |
 | `last_error` | TEXT: readable, with the raw code |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `invalid_ops` | INTEGER: a count of invalid operations |
@@ -212,8 +213,8 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 
 **Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
 
-- The kinds are `data lost before upload`, `upgrade needed`, `invalid operation`, `invalid segment`, `invalid device status`, `upload blocked`, `copy diverged`, `remote repaired`, `retired` and `key needed`. Other chapters describe further notices without naming their kinds.
-- Whether a database that takes a new identity because it is a copy tells the user, and with which kind, is not settled. [OPEN: new-identity-notice]
+- The kinds are `data lost before upload`, `upgrade needed`, `invalid operation`, `invalid segment`, `invalid device status`, `upload blocked`, `copy diverged`, `remote repaired`, `retired`, `retirement lost` and `key needed`. Other chapters describe further notices without naming their kinds.
+- A database that takes a new identity because it is a copy adds no notice. Nothing is lost, and the user has nothing to do. The sync status shows its earlier ids. [AGENT CHOICE: new-identity-notice]
 - The engine adds each notice once and keeps the latest 50.
 - It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.
 

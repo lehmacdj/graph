@@ -26,7 +26,7 @@ A compactor may write the merged segment of a level-`k` block of device `D` only
 2. **Covered by small enough segments.** The listed segments of `D` that overlap the block together hold every seq of the block, and each has a span of at most `16^k`. A segment with the block's own range is an earlier merged segment of it, and is an input like the others. A larger segment that overlaps the block stops the merge, so no block is built underneath a larger one.
 3. **Opened.** In this pass, it has fetched and opened each of them, and each passed the checks that a reader makes before it applies a segment (see Object storage: Segments).
 4. **The same operations.** Wherever two of them hold the same seq, their bytes for it are equal (see Operations: Comparing operations). If they differ, the compactor writes nothing for the block, deletes none of those segments, and adds a `copy diverged` notice that names the device and the seq. It then deletes nothing under that device id, since a segment of one history can look replaced by one of the other. [AGENT CHOICE: compaction-at-two-histories]
-5. **Small enough.** The merged segment's plaintext, framing included, is at most 4 MiB. [OPEN: segment-cap] A block that would be larger is never merged, and neither is any block that contains it. A compactor may skip a block before fetching only when the plaintext sizes implied by the listed envelope sizes already exceed the limit.
+5. **Small enough.** The merged segment's plaintext, framing included, is at most 4 MiB. [AGENT CHOICE: segment-cap] A block that would be larger is never merged, and neither is any block that contains it. A compactor may skip a block before fetching only when the plaintext sizes implied by the listed envelope sizes already exceed the limit.
 6. **Something new.** The merged segment holds more operations than each input.
 
 A compactor may build a block of any level straight from smaller segments, without building the levels between.
@@ -170,7 +170,7 @@ A reader makes these checks before it loads anything from a snapshot:
 - The device table is ascending and names exactly the devices that the rows refer to.
 - For every device, `V`'s entry is at or below the head the reader has read. If an entry is above, the reader reads that device's status again before it decides.
 
-If a snapshot fails a check, the reader records the error and tries the next one. An object that twice fails to open, under a key that opens the directory, is damaged, and the reader deletes it, so that a builder can write it again. This loses no data, since a snapshot is only a cache. One that opens but fails another check is skipped, not deleted. Bad rows in such an object still count for building and pruning. [OPEN: damaged-snapshot-part] A reader also doesn't use a snapshot whose largest timestamp is more than `maxDrift` ahead of its clock and above its stored clock.
+If a snapshot fails a check, the reader records the error and tries the next one. An object that twice fails to open, under a key that opens the directory, is damaged, and the reader deletes it, so that a builder can write it again. It also deletes one that opens but was built wrongly, because its encoding, its rows or the total in its name fail a check. [AGENT CHOICE: damaged-snapshot-part] This loses no data, since a snapshot is only a cache. A snapshot of an unknown format version or of another graph id, and one whose `V` is above a head, is only skipped. [AGENT CHOICE: damaged-snapshot-part] A reader also doesn't use a snapshot whose largest timestamp is more than `maxDrift` ahead of its clock and above its stored clock.
 
 ### Building a snapshot
 
@@ -259,6 +259,6 @@ These can change without a new format version, but every engine follows them, so
 
 The following are policy, so each device can change them without a migration:
 
-- snapshot formats; fan-in, levels and block-aligned cuts; the 4 MiB merge cap, which can be lowered freely but raised only as far as the segment limit allows; [OPEN: segment-cap]
+- snapshot formats; fan-in, levels and block-aligned cuts; the 4 MiB merge cap, which can be lowered freely but raised only as far as the segment limit allows; [AGENT CHOICE: segment-cap]
 - when passes run, their budgets, and which engines compact; when snapshots are built, by whom, and how many are kept; the scratch database; the 30 seconds of listing again; the storage class;
 - the intervals of discovery, cutting and status writes; names, labels and notices; the Keychain item's layout, although changing it needs a migration on every device.

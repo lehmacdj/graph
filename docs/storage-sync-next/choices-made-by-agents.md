@@ -113,7 +113,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## compaction-fan-in
 
-- **Chosen:** A fan-in of 16: blocks of 16, 256, 4,096 seqs and so on. Uploads are cut at the block boundaries. (The 4 MiB cap is a separate, open question.)
+- **Chosen:** A fan-in of 16: blocks of 16, 256, 4,096 seqs and so on. Uploads are cut at the block boundaries. (The 4 MiB cap is a separate choice, `segment-cap`.)
 - **Instead of:** A fan-in of 64. In the draft's comparison (64 with a 16 MiB cap), it needs about a quarter as many merge uploads (1,573 against 6,785 a year). But it leaves more objects (322 against 145 after a year), and catching up after a week takes about twice as many requests (104 against 54). 64 with a 4 MiB cap was not measured.
 - **Why:** The rules are the same for either number. Compaction exists to make catching up cheap, and 16 does that better. Both fit in the free tier.
 - **To change it later:** Change the number. Compactors with different fan-ins work side by side, because deleting depends on spans, not on levels. Log exports may use the same block boundaries, but readers accept any segment files, and later files can use other boundaries. No format change or migration.
@@ -171,12 +171,12 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## former-device-ids
 
-- **Chosen:** A database keeps no list of the device ids it used to hold, apart from those with changes that still wait to be announced. The device list shows an old id like any other silent device, and the user retires it by hand. (The drafts recommend the first alternative.)
+- **Chosen:** A database remembers only two kinds of the device ids it used to hold: those with changes that still wait to be announced, and those under which it had announced changes, for the cleanup of two histories. The device list shows an old id like any other silent device, and the user retires it by hand. (The drafts recommend the first alternative.)
 - **Instead of:**
-  - Keep a local list of former ids, mark them "formerly this device" in the device list, and offer to retire the old id when a new identity is taken. It helps when there is no other copy. But when there is one, the mark and the offer point at the original device's live id, on the copy. Only the user knows which case it is.
+  - Mark the former ids as "formerly this device" in the device list, and offer to retire the old id when a new identity is taken. It helps when there is no other copy. But when there is one, the mark and the offer point at the original device's live id, on the copy. Only the user knows which case it is.
   - Retire the old id automatically. That would retire the original device whenever a copy takes a new identity, and the original would have to rejoin under yet another id.
-- **Why:** It needs no stored list and no display rule, and it never points the user at a live device's id as though it were this device's old one. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery. It also holds back trimming, which version 1 doesn't have, and blob collection, which isn't built yet.
-- **To change it later:** Add a local list that records ids from then on, and the mark. Ids from before are still recognizable by name and date. This would be a local schema change; stored objects and other devices don't change.
+- **Why:** It needs no rule for the device list, and it never points the user at a live device's id as though it were this device's old one. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery. It also holds back trimming, which version 1 doesn't have, and blob collection, which isn't built yet.
+- **To change it later:** Add the mark, for the ids that are remembered. Only the display changes.
 - **Details:** [review question 16](../storage-sync-drafts/review-findings-questions.md#16-ids-a-device-used-to-hold)
 
 ## typing-system-labels
@@ -639,9 +639,157 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## keep-the-announced-history
 
-- **Chosen:** In the cleanup by hand, the user keeps the history of the database that announced the head, also if it has left the id. Each database shows through which seq it has announced changes, and keeps that number when it leaves an id.
-- **Instead of:** Keeping the history of the database that still uses the id. Every database can have left it. In 559 of 2,667 conflicts the one that announced the head had.
+- **Chosen:** In the cleanup by hand, the user keeps the history of the database that announced the head, also if it has left the id. Each database shows through which seq it has announced changes, and keeps that number in `sync_state.former_ids` when it leaves an id.
+- **Instead of:** (a) Keeping the history of the database that still uses the id. Every database can have left it. In 559 of 2,667 conflicts the one that announced the head had. (b) Keeping the number in a notice, which the user can dismiss, and of which only the latest 50 stay. (c) A column of `device`, whose rows of other ids a merge deletes.
 - **Why:** The databases that didn't announce have sent their changes again under new ids, so nothing is lost with their segments.
-- **Checked:** One agent. An earlier choice, of any history that reaches the head, lost an edit in 2 of 2,667 conflicts, and this one in none. In 334, no such database was left. That the user can read the number is only reasoned.
-- **To change it later:** Change the instructions and the notice. Nothing in the format changes.
+- **Checked:** One agent ran the conflicts, and a second read the rule and chose the place for the number, which nobody else has checked. An earlier choice, of any history that reaches the head, lost an edit in 2 of 2,667 conflicts, and this one in none. In 334, no such database was left. That the user can read the number is only reasoned.
+- **To change it later:** Change the instructions and the local key. Nothing in the format changes.
 - **Details:** [Two histories in the bucket](copies-and-device-identity.md#two-histories-in-the-bucket)
+
+## evict-checks-bucket
+
+- **Chosen:** Version 1 evicts nothing. A later version must spare blobs of changes that aren't announced, and ask the bucket about every other blob before it drops it.
+- **Instead of:** (a) Calling eviction safe at any time. The bucket may have lost the blob. (b) Leaving the condition to the later design, which would have to find the danger again.
+- **Why:** The condition only makes a later version stricter, and nothing has to be built now.
+- **Checked:** Two agents read the text and the recorded runs. Without asking, 2,098 of 24,000 ended with a blob that nobody held, and with it none. The runs weren't repeated. That an existing object is intact isn't checked.
+- **To change it later:** Change the text. The design of eviction goes to the owner, since it can lose files.
+- **Details:** [Collection and eviction](blobs.md#collection-and-eviction), [blobs with whole engines](../storage-sync-verification.md#blobs-with-whole-engines)
+
+## own-check-while-running
+
+- **Chosen:** A running engine repeats the own-remote check once a day, together with the format check, between two rounds. Whenever the check finds a loss, it lists again before it acts.
+- **Instead of:** (a) Leaving it to a restart, which needs no rule, but a service runs for weeks, and the user would have to restart it. (b) Checking at every discovery, which costs a listing each time. (c) A message from the device that sees the gap, which needs something new between devices. (d) Acting on one listing. A false loss would only repeat uploads on a device with the full log, but add a wrong notice.
+- **Why:** The device that holds the lost changes then repairs them by itself within a day, with a check that it has anyway. It costs one request per 1,000 segment names.
+- **Checked:** Two agents. In 6,000 runs with losses, some device showed something wrong before a restore in 496 if engines restarted, in 788 if they went on, and in 513 if they went on and checked again. Repeated checks broke none of 12,000 runs with other faults. The second agent ran a quarter of each again, with the same picture. It also listed a prefix twice beside compactors, page by page, in 480,000 runs. One listing saw a false loss in 13, all with segments that overlap across the blocks of compaction, and two listings in none. These scripts aren't in the repository. That a phone's check fits in one page, and so can't miss a segment this way, was only reasoned.
+- **To change it later:** Change the engine. Nothing is stored.
+- **Details:** [The own-remote check](copies-and-device-identity.md#the-own-remote-check), [before anyone restores](../storage-sync-verification.md#before-anyone-restores)
+
+## idempotence-requirement
+
+- **Chosen:** Actions needn't be idempotent. Only independence of their order is required.
+- **Instead of:** Requiring it, which would hold only while every tombstone is kept. It would forbid pruning them, or need an exception.
+- **Why:** Version 1 never applies an operation twice. The vector advances in the same transaction, and a rebuild empties the tables first.
+- **Checked:** The merge model was run again. Applying 20 operations a second time changed none of 300 histories with tombstones kept, and all 300 after covered ones were pruned. That no path applies an operation twice was only reasoned from the text.
+- **To change it later:** Change the text. Nothing stored changes.
+- **Details:** [State is a function of the operations](merge-semantics.md#state-is-a-function-of-the-operations), [decision log, 6.5](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
+
+## new-identity-notice
+
+- **Chosen:** A copy that takes a new identity adds no notice. The sync status shows the earlier ids under which it had announced changes.
+- **Instead of:** (a) A `copy diverged` notice, which means two different edits under one number and needs a cleanup. (b) A notice of its own kind, which asks for nothing and which the user can only dismiss.
+- **Why:** Nothing is lost and nothing has to be done. A new identity because of a loss has its own notice.
+- **Gives up:** The user sees a second row with the same name in the device list, and finds the reason only in the sync status.
+- **Checked:** One agent, only the text. Another had proposed a notice, to keep the number that the cleanup needs. `ge` takes a new id without a word now.
+- **To change it later:** Add a kind of notice, which is local.
+- **Details:** [Sync state](local-database.md#sync-state), [`keep-the-announced-history`](#keep-the-announced-history)
+
+## clock-counter-carry
+
+- **Chosen:** The clock steps stay as they are. A clock can be 1 ms beyond `maxDrift` if a counter is full at the limit.
+- **Instead of:** (a) Waiting until the resulting clock fits, which also has to guard local writes, and can hold them back for long after the clock was set back. (b) Capping the clock, which can give an edit a smaller timestamp than a change it had seen.
+- **Why:** The effect is that others take one edit 1 ms later. A correct device would need 4 billion changes within one millisecond of its clock to cause it. It keeps decision 4.1, the clock and the waiting, and only states its bound exactly.
+- **Checked:** A recorded Lean proof of the bound for one step, and a recorded test in the prototype. Neither was run again. That a clock can't gain more was only reasoned.
+- **To change it later:** Change the engine. Stored timestamps stay valid.
+- **Details:** [Drift](identifiers-and-clocks.md#drift), [the proof](../storage-sync-verification.md#clock-order-and-drift)
+
+## invalid-count-after-replay
+
+- **Chosen:** The step that empties the tables sets the count of invalid changes to 0. Applying them again counts them, and adds their notices as usual.
+- **Instead of:** (a) Keeping the count and not counting again, as the code does for a rebuild from the log. With the bucket as the source, a device can't always tell which changes it had counted. (b) Counting without a notice, which needs a rule for rebuilds alone.
+- **Why:** One rule for every source. After a rebuild from the log or the remote the count is right. After a start from a snapshot it covers only the changes above it, as on a new device. A notice that the user had dismissed can come back.
+- **Checked:** Two agents read the Swift code, which has to change: `goBack` leaves the count alone, and `replay` doesn't count. Not run.
+- **To change it later:** Change the engine. Both values are local.
+- **Details:** [Rebuilding](rebuilding-and-recovery.md#rebuilding)
+
+## label-text-wait-spelling
+
+- **Chosen:** `%override({label-texts = wait}, p)` downloads the missing label texts for `p` and waits for them. The default is `skip`.
+- **Instead of:** (a) An option of each command, which is shorter, but needed by every command that takes a path. (b) A directive of its own, which adds a word to the language for what a setting does.
+- **Why:** The language already has this form for settings of a part of a path. It will be used rarely: no label of the owner's graph is over 1 KiB, so all of their texts would arrive with the changes.
+- **Checked:** Two agents read the parser and the recorded measurement of the owner's labels. `ge` reads a setting name with a hyphen, and refuses this one as unknown. Not built.
+- **To change it later:** Change `ge`. Nothing is stored.
+- **Details:** [Label texts on a device](labels-and-system-nodes.md#label-texts-on-a-device)
+
+## label-listing-details
+
+- **Chosen:** Labels are listed by their text, then by label id and target id, and those without a text last. If a label's name is in conflict, `ge` writes it with its id and adds one note with the versions.
+- **Instead of:** (a) Sorting by id, in which nobody finds a label. (b) No note, which would hide the conflict in `ge`, while the app shows a badge. (c) A mark on each line, which repeats for every edge with that label.
+- **Why:** The order is the one a reader expects, and is the same on every device. One note is enough, since the conflict is on the label and not on its edges.
+- **Checked:** The order is built and tested in `ge`. The note isn't built, and the app's order wasn't looked at.
+- **To change it later:** Change the output.
+- **Details:** [conflicts (Opus), section 6](../storage-sync-drafts/conflicts-opus.md#6-labels)
+
+## naming-a-stub
+
+- **Chosen:** A user reaches a stub by walking to it from its survivor. `mg` gives this path when a stub's data is in conflict. A stub's own id has no meaning of its own outside `mg`, `rmnf` and label positions.
+- **Instead of:** (a) Letting an id after a step mean the stub itself. That changes the owner's rule that it means the survivor, and in `mk` the same place must keep that meaning. (b) An option such as `cd --stub`, which can be added later.
+- **Why:** The walk works already. The known need is to settle data in conflict on a stub, before `mg` can finish the merge.
+- **Gives up:** If several nodes were merged into one, `cd` can't open one of them alone. `at` stops at the first that lacks the named version, so keeping one version may not work there. `sd ^deleted` works at all of them, but removes the data of each.
+- **Checked:** Two agents tried it with `ge` on one survivor with two stubs. The second wrote data in conflict into one of them. `mg` refused without giving the path, and after `sd ^deleted` it finished the merge. The app wasn't tried.
+- **To change it later:** Add an option to `ge`. Nothing is stored.
+- **Details:** [Stubs](commands-that-rearrange-facts.md#stubs)
+
+## node-file-url-imports
+
+- **Chosen:** On graphs of node files, a URL import stays if its command fails, as today.
+- **Instead of:** Undoing it there too, which needs a way to undo changes to several files, in code that SQLite graphs replace.
+- **Why:** Nothing is lost, only an extra node stays, and it needs no work.
+- **Checked:** The documentation of `ge`.
+- **To change it later:** Change `ge`.
+- **Details:** [URL imports: U2](../storage-sync-decisions.md#url-imports-and-file-hashes-from-34)
+
+## sd-output
+
+- **Chosen:** When `sd` settles a conflict, it prints one line for each content that it replaced, in the form of the list of versions.
+- **Instead of:** (a) Printing nothing, which hides a version that arrived after the user last looked. (b) Refusing then, but `ge` can't know what the user saw.
+- **Why:** The replaced content stays in the history, and the line gives the start of its hash to find it by.
+- **Checked:** Built and tested in `ge`. A second agent saw the line in a run.
+- **To change it later:** Change the output.
+- **Details:** [`sd` and `swd`](commands-that-rearrange-facts.md#sd-and-swd)
+
+## url-reuse-opt-in
+
+- **Chosen:** The node of an earlier import is named by its ordinary path from `@import-urls`. There is no spelling of its own.
+- **Instead of:** (a) A directive around the URL, which can be pasted as it is, but adds a word to the language. (b) An option of each command that takes a path.
+- **Why:** The path needs nothing new.
+- **Gives up:** The user splits the URL into its scheme, domain and rest by hand.
+- **Checked:** `ge` accepts such a path. No import into this hierarchy is built yet, and how a URL is split is [open](open-questions.md#url-splitting).
+- **To change it later:** Add a directive. Nothing is stored.
+- **Details:** [Where imported URLs are stored](imports-types-and-migration.md#where-imported-urls-are-stored)
+
+## pinning-commands
+
+- **Chosen:** One setting per device, `ge sync all-files <dir> on|off` or a switch on the sync page, off by default. Turning it on shows the download size. Single nodes can't be pinned.
+- **Instead of:** (a) Also pinning single nodes, which needs a rule for how far to follow edges. Version 1 evicts nothing, so a file that was opened stays anyway. (b) No command, so that no device could be made to hold every file.
+- **Why:** It works like the setting for the full log. It covers working offline, and a full copy of the files on one Mac.
+- **Checked:** Two agents searched the code. Both programs create the setting as off, and nothing turns it on. The download size can be added up from the sizes in `data`. Not built.
+- **To change it later:** Change the command or the switch. The setting is local.
+- **Details:** [Wants and pins](blobs.md#wants-and-pins)
+
+## build-order
+
+- **Chosen:** The specification gives constraints and gates, and no order for all the work.
+- **Instead of:** A complete order, which would soon be out of date.
+- **Why:** The gates cover what could cost data or the format. The rest is up to whoever builds it.
+- **Checked:** Two agents, only the text.
+- **To change it later:** Change the text.
+- **Details:** [Gates](implementation-plan.md#gates)
+
+## damaged-snapshot-part
+
+- **Chosen:** A reader also deletes a snapshot that opens but whose encoding, rows or total fail a check. One of an unknown version or another graph id, or above a head, is skipped and stays.
+- **Instead of:** (a) Remembering locally that it is bad, so that every device downloads it once, and the list needs a rule for when it ends. (b) Leaving it, so that new devices start slowly until newer ones are built.
+- **Why:** A snapshot is only a cache, so deleting one loses nothing. It is the rule for one that doesn't open.
+- **Gives up:** A reader with a bug can delete good snapshots. Only a device that loads one does this, so it doesn't repeat by itself. Until a builder finds the next one due, new devices start from an older one or from the whole log.
+- **Checked:** Two agents, only the text. An object that opens holds the bytes its builder wrote, so downloading it again can't help. Not modelled.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [Checking a snapshot](compaction-and-snapshots.md#checking-a-snapshot)
+
+## segment-cap
+
+- **Chosen:** A merged segment is at most 4 MiB, like an uploaded one.
+- **Instead of:** 16 MiB for merged segments. After ten years, a device that reads the whole history would need about 200 requests fewer, or 17 seconds. But it adds a second limit, and such segments would have to be streamed.
+- **Why:** The owner decided that writers keep a segment of several operations within 4 MiB. One limit for all writers is the simplest.
+- **Checked:** Only arithmetic from the draft's workload. That the owner's rule for writers (9.2) covers merged segments is an agent's reading.
+- **To change it later:** Change the engine. Readers accept segments of up to 4 GiB.
+- **Details:** [Segments](object-storage.md#segments), [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3)

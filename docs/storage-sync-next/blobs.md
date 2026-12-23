@@ -87,7 +87,7 @@ A reader that displays label texts doesn't wait for missing ones (see Labels and
 - When the blob is stored, the engine deletes a row that has neither bit 1 nor bit 2. On a pinned row it sets `present_at` and clears bit 4.
 - If a want fails, the engine records the error. It retries with backoff, doubling from 30 seconds to an hour. It keeps this schedule in memory, so after a restart it tries once at once.
 
-**Pins.** `meta.pin_all` is a setting of the device that clients write. While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive, also when they arrive in a loaded snapshot. Blobs near chosen nodes can also be pinned. Turning a rule off or unpinning a blob clears only that reason. The row is deleted only when no bit is left, so a blob stays pinned while another reason remains, and a client's want survives an unpin. Commands and app controls for pinning are in Commands and configuration.
+**Pins.** `meta.pin_all` is a setting of the device that clients write. While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive, also when they arrive in a loaded snapshot. When it is turned on, the engine does the same for the current versions that are already there. [AGENT CHOICE: pinning-commands] Pinning chosen nodes is left for later. [AGENT CHOICE: pinning-commands] Turning a rule off or unpinning a blob clears only that reason. The row is deleted only when no bit is left, so a blob stays pinned while another reason remains, and a client's want survives an unpin. The command and the switch are in Commands and configuration.
 
 ## Fetching
 
@@ -106,6 +106,6 @@ Version 1 keeps all data and all blobs, so compaction never touches `blobs/`. A 
 
 It deletes the object by its blob tag under the graph's name key. After that, the history still has the content's hash and size, and any inline content is still in its operation. Reading a version whose blob was deleted gives "the content of this version is no longer kept (blob-not-kept)". The command doesn't need snapshots. A snapshot holds only current versions, whose blobs are never collected.
 
-Devices will later be able to evict downloaded blobs that aren't pinned, which iOS will need. That is safe at any time, except for a blob that an own operation, or one waiting under an earlier id, refers to and that has yet to be announced. [OPEN: evict-checks-bucket] A blob that is evicted and needed again is wanted again.
+Version 1 evicts nothing. A later version may let a device drop downloaded blobs that aren't pinned, which iOS will need. It must keep every blob that an own operation, or one waiting under an earlier id, refers to and that has yet to be announced. Before it drops any other blob, it must ask the bucket whether it has it. If the bucket lacks it, the device keeps it and [uploads it](#blobs-the-remote-lacks). [AGENT CHOICE: evict-checks-bucket] A blob that is evicted and needed again is wanted again.
 
 Parity data for repairing damaged files is also left for later. It can be an ordinary node whose data is the parity information, marked by a system node, and that needs no format change.
