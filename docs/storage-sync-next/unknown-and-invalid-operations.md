@@ -29,7 +29,7 @@ So one bad writer can't stop every device forever. Uploaded bytes can never be c
 
 **Checks before uploading.** The engine decodes and validates every own operation before uploading it, whichever program wrote it.
 
-An invalid own operation is not uploaded. The engine records the error, and its uploads stop until it is fixed. No other device has synced the operation. How it is repaired is not specified: an export or a file copy of the database may already hold it, and later own operations may refer to its tags. [OPEN: invalid-own-operation-repair] Writing and applying changes says whether writers also check each change when they write it.
+An invalid own operation is not uploaded, and neither is anything after it. An `upload blocked` notice names the change, says that this device's edits aren't syncing, and asks for an update. It stays until the uploads go on. Everything stays in the log. If the check was wrong, the updated program uploads the operation as it is. Version 1 has no repair for one that really is invalid. A later version can add one without a format change. Writing and applying changes says whether writers also check each change when they write it.
 
 ## Unknown operations wait
 

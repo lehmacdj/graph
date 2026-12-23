@@ -26,7 +26,9 @@
 
 ## Choices agents may make
 
-- Agents may decide the items that can change at any time (the last groups of the specification's Open questions), following the conditions stated in its Choices made by agents. The owner's permission is recorded in the decision log, Part 1, Agent choices. Everything else goes to the owner.
+- Agents may decide the items that can change at any time (the last groups of the specification's Open questions), following the conditions stated in its Choices made by agents. The owner's permission is recorded in the decision log, Part 1, Agent choices.
+- Agents also settle questions of internal correctness, after a second agent has checked the rule. That excludes a rule that can lose edits or files, that changes what a user sees or does in a way they would care about, that is permanent, or that replaces a decision of the owner's. Record such a rule in the decision log as settled by agents.
+- Everything else goes to the owner.
 - Mark each choice in the chapter where it applies, and list it in `choices-made-by-agents.md` with its alternatives, the reason and a link to the full analysis. Never present it as the owner's decision.
 
 ## Asking a question
@@ -37,6 +39,7 @@
 - Ask one conversation at a time, in the order listed at the top of the first group of Open questions that has entries left. When a group has no list yet, write one first: put three to five related questions in each conversation, those whose answer settles others first, and check the suggested place of each New one. Look for one simpler rule that would answer several entries at once.
 - Before the owner arrives, have the next conversation ready: premises checked, a recommendation for each question, and a page under the gitignored `tmp/` that the owner can answer from and then discard. Remove a conversation from the list when its answers are recorded.
 - Ask one decision per question, short enough that the owner can answer it in one read:
+  0. The problem as a concrete example: what goes wrong for the user, and how it comes about. Check first whether version 1 needs a rule for it at all.
   1. A plain title, and what changing the answer later would cost (a format version, a migration, or nothing).
   2. The question in a sentence or two that makes sense on its own. Say what a rule does instead of citing its code; a code may follow in parentheses.
   3. The recommendation and its main tradeoff.

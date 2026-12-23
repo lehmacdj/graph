@@ -783,7 +783,7 @@ The runs don't show how long this takes in hours, and nobody writes edits while 
 | The same | Pending changes keep their id | 362 |
 | Copies with their blobs, and exports that hold pending changes | The same | 160 |
 | The last two together | A device also checks the blobs of its own changes when it finds them in the bucket already | 0 |
-| Losses of blobs, segments and statuses | Only the device that restores [repairs blobs](storage-sync-next/open-questions.md#missing-blob-uploads) | 2,437 |
+| Losses of blobs, segments and statuses | Only the device that restores [repairs blobs](storage-sync-next/blobs.md#blobs-the-remote-lacks) | 2,437 |
 | The same | Every device does so after a restore, for the blobs of current versions | 81 |
 | The same | The same, for each blob that its log or its current versions name | 26 |
 | The same | The same, for each blob that it holds | 0 |
@@ -800,7 +800,7 @@ The runs don't show how long this takes in hours, and nobody writes edits while 
 
 These runs of [test_protocol.py](../verification/test_protocol.py) have copies, retirement and rebuilds, and pending changes [keep their id](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id). Each row covers 24,000 runs.
 
-**An own operation that is invalid.** A program with a bug wrote it, about once per run. Its effect shows only on that device. The [question](storage-sync-next/open-questions.md#invalid-own-operation-repair) is what the engine does when it finds it before uploading.
+**An own operation that is invalid.** A program with a bug wrote it, about once per run. Its effect shows only on that device. The [question](storage-sync-next/unknown-and-invalid-operations.md#invalid-operations) is what the engine does when it finds it before uploading.
 
 | Repair | Runs that failed |
 |---|---|
@@ -820,7 +820,7 @@ An older program can't tell which blobs such a change names. [test_blobs.py](../
 | It waits, but counts a change that it finds in the bucket | 39 |
 | It first uploads every blob that it holds and the bucket lacks, then the change | 0 |
 
-The third row also holds with copies, retirement and rebuilds, and with losses if every device [repairs blobs now and then](storage-sync-next/open-questions.md#missing-blob-uploads).
+The third row also holds with copies, retirement and rebuilds, and with losses if every device [repairs blobs now and then](storage-sync-next/blobs.md#blobs-the-remote-lacks).
 
 ### Moving a graph to another bucket
 

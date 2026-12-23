@@ -1,6 +1,6 @@
 # Choices made by agents
 
-**The owner decided none of these** and can come back to any of them. Agents may choose only what can change at any time (the owner's permission is in the [decision log](../storage-sync-decisions.md#agent-choices)). An agent's choice is never recorded as the owner's, and it doesn't become the owner's because time has passed. Anything the owner has said they want to think about, or that has no recommendation, stays open.
+**The owner decided none of these** and can come back to any of them. Agents may choose what can change at any time, and settle rules of internal correctness (the owner's permission is in the [decision log](../storage-sync-decisions.md#agent-choices)). An agent's choice is never recorded as the owner's, and it doesn't become the owner's because time has passed. Anything the owner has said they want to think about, or that has no recommendation, stays open.
 
 An ordinary edge or data version that a command writes does not by itself rule out a choice. A choice is ruled out, and the item goes to the owner, usually in an earlier group, if changing it later would mean rewriting stored data or reading it differently, if devices must agree on it, if it could lose data, if it would be written by the migration, or if it would replace a decision of the owner's. These six choices depend on reading the condition that way: `mg-discarded-types`, `types-after-data-changes`, `split-without-conflict`, `split-and-deletions`, `version-order` and `type-detection-on-two-platforms`.
 
@@ -156,7 +156,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** After an ambiguous status or directory write, back off and reread before retrying. Process a changed version as after a 412. Keep the usual checks on whether a write is still allowed.
 - **Instead of:** Retry the original proposal with its original condition, if still permitted. This can save a read if the first attempt never reached the store. If it committed or another writer intervened, it can cost an extra failed PUT before the read. Refreshing the condition alone can undo a retirement, lower a head or lose a directory entry.
 - **Why:** Rereading uses the same handling for changed versions as a 412, and can confirm an addition or retirement without another PUT. An unchanged version avoids a needless search for missing operations. The relative frequency of the two outcomes hasn't been measured.
-- **To change it later:** Change when the engine reads again. Both policies keep the condition with the proposal it protects, and both passed the checks. They require no new stored state or agreement on a retry schedule. What to do about a missing status remains [open](open-questions.md#missing-own-status).
+- **To change it later:** Change when the engine reads again. Both policies keep the condition with the proposal it protects, and both passed the checks. They require no new stored state or agreement on a retry schedule. A missing own status is [checked before it is created again](object-storage.md#conditional-writes).
 - **Details:** [Checked races and limits](../storage-sync-verification.md#retrying-a-conditional-write), [conditional writes](object-storage.md#conditional-writes), [refused status writes](discovery-and-upload.md#when-a-status-write-is-refused).
 
 ## retire-force-needs-bucket

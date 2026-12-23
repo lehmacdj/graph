@@ -40,11 +40,11 @@ For each segment, the engine checks with HEAD which referenced blobs are missing
 
 ### Blobs the remote lacks
 
-Every engine can repair missing blobs. A restore, a `remote repaired` repair and the command `ge sync repair-blobs` set `sync_state.blob_repair` on the device where they run. The engine then lists `blobs/v1/` once, without checking each blob with HEAD, and uploads every blob that the graph refers to, that it holds, and that the remote lacks. This also repairs blobs that were lost while their segments survived. [OPEN: missing-blob-uploads]
+**A device looks for them only when it is asked to,** or when it repairs the bucket anyway. A restore, a `remote repaired` repair, the command `ge sync repair-blobs <dir>` and "Upload missing files" on the app's sync page set `sync_state.blob_repair` on the device where they run. The engine then lists `blobs/v1/` once, without checking each blob with HEAD, and uploads every blob that the graph refers to, that it holds, and that the remote lacks. This also repairs blobs that were lost while their segments survived.
 
-The engine does this beside its other work, so discovery, uploads, flushing and stopping never wait for it. Its failures have their own backoff, on the same schedule as uploads, and don't delay uploads of operations. After all the blobs have been uploaded, it clears `blob_repair`. [OPEN: missing-blob-uploads]
+The engine does this beside its other work, so discovery, uploads, flushing and stopping never wait for it. Its failures have their own backoff, on the same schedule as uploads, and don't delay uploads of operations. After all the blobs have been uploaded, it clears `blob_repair`.
 
-A restore on one device doesn't set this on the others, although only they may hold some of the blobs. What starts the repair there, in particular on iOS, is not settled. [OPEN: missing-blob-uploads]
+A restore on one device doesn't set this on the others, although only they may hold some of the blobs. So a restore ends by saying how many blobs of current versions the bucket still lacks, and that a device that holds them can upload them in this way. Beyond that warning, it's up to the user.
 
 ## Large blobs
 

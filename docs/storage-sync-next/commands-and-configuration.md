@@ -79,7 +79,7 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 | `snapshot <dir>` | builds a snapshot (see Compaction and snapshots) |
 | `help` | lists the commands |
 
-Local database and Rebuilding and recovery give the commands for the full-log setting and for checking a backup. Blobs gives `ge sync repair-blobs`. [OPEN: missing-blob-uploads] `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
+Local database and Rebuilding and recovery give the commands for the full-log setting and for checking a backup. Blobs gives `ge sync repair-blobs`. `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
 
 Two commands are `ge` commands, not `ge sync` commands. `ge log export <dir> <export directory>` needs no engine (see Rebuilding and recovery). `ge blob gc` deletes unused blobs (see Blobs). Version-1 writers already follow the rule that it needs.
 

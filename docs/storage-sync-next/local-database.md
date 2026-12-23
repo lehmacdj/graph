@@ -205,7 +205,7 @@ A recovery's local step also writes `sync_state`, but it runs as the engine does
 | `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) [AGENT CHOICE: merge-configuration-crash] |
 | `key_id` | TEXT: the 16-byte key id of the graph's key, in lowercase hex, used to look up the graph's Keychain item (see Encryption) [AGENT CHOICE: local-key-lookup] |
 | `first_sync_pending` | INTEGER 1: set by `ge sync add` until the engine creates `devices/v1/directory` or confirms it already created it; forces the engine through the [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) after a crash [AGENT CHOICE: first-sync-pending] |
-| `blob_repair` | Set while the engine must upload the blobs that it holds and the remote lacks (see Blobs: Blobs the remote lacks). [OPEN: missing-blob-uploads] |
+| `blob_repair` | Set while the engine must upload the blobs that it holds and the remote lacks (see Blobs: Blobs the remote lacks). |
 
 **Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
 

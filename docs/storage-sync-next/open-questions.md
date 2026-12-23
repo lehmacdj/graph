@@ -12,22 +12,15 @@ No question is left in this group.
 
 No format change, but devices could disagree, or data could be lost. Some of these need only a yes before such operations enter real history.
 
-**Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions.
+**Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions. Agents settle the entries that concern only internal correctness (see [Choices made by agents](choices-made-by-agents.md)), and the rest goes to the owner.
 
-1. **Conflicts, bad edits and missing files.** [resolving-two-histories](#resolving-two-histories), [own-announced-change-differs](#own-announced-change-differs), [check-change-when-written](#check-change-when-written), [invalid-own-operation-repair](#invalid-own-operation-repair), [missing-blob-uploads](#missing-blob-uploads).
-2. **When a device's own part of the bucket is lost.** [missing-own-status](#missing-own-status), [lost-operations-trigger](#lost-operations-trigger), [recreated-head](#recreated-head).
-3. **Two histories under one id, and compaction.** [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity), [rollout](#rollout).
-4. **Restoring the bucket.** [restore-waiting-changes](#restore-waiting-changes), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields).
-5. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-into-new-directory](#export-into-new-directory).
-6. **Adding, merging and moving graphs.** [add-existing-graph](#add-existing-graph), [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [move-from-synced-device](#move-from-synced-device), [switch-after-restore](#switch-after-restore), [remote-change-bookkeeping](#remote-change-bookkeeping).
-7. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
-8. **Upgrades and safety margins.** [full-log-off-deletes](#full-log-off-deletes), [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
-
-### check-change-when-written
-
-- **Question:** Does a writer decode and validate each change before committing it, or is a change checked only before it is uploaded? What does the engine do if its own check still fails? It is asked before real data syncs because otherwise a local graph can build months of changes on an invalid operation, and then be unable to sync.
-- **The text assumes:** Writers validate at commit and roll back on failure. The engine also checks before uploading, and stops uploads if that fails.
-- **Details:** [groups question 10](../storage-sync-drafts/groups-v2.md#10-validating-own-changes-when-they-are-written-new-refined-2026-11-14-was-part-8-item-9)
+1. **Copies and the full history.** [claim-before-upload](#claim-before-upload), [add-existing-graph](#add-existing-graph), [full-log-off-deletes](#full-log-off-deletes).
+2. **Two histories under one id, and compaction.** [divergence-over-lost-range](#divergence-over-lost-range), [restored-head-inside-segment](#restored-head-inside-segment), [compaction-design-base](#compaction-design-base), [fixed-removal-before-renumbering](#fixed-removal-before-renumbering), [captured-tags-after-new-identity](#captured-tags-after-new-identity), [rollout](#rollout).
+3. **Restoring the bucket.** [restore-waiting-changes](#restore-waiting-changes), [writes-during-restore](#writes-during-restore), [recovery-pause-flag](#recovery-pause-flag), [restored-status-fields](#restored-status-fields).
+4. **Exports.** [partial-exports](#partial-exports), [export-device-records](#export-device-records), [export-into-new-directory](#export-into-new-directory).
+5. **Adding, merging and moving graphs.** [merge-leaves-old-remote](#merge-leaves-old-remote), [merge-retired-source](#merge-retired-source), [move-from-synced-device](#move-from-synced-device), [switch-after-restore](#switch-after-restore), [remote-change-bookkeeping](#remote-change-bookkeeping).
+6. **Unfinished uploads of history.** [history-upload-downloads](#history-upload-downloads), [resuming-history-upload](#resuming-history-upload), [unreadable-blob-in-history](#unreadable-blob-in-history).
+7. **Upgrades and safety margins.** [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
 
 ### restore-waiting-changes
 
@@ -53,17 +46,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Question:** Do a recovery and the user's pause share one flag, cleared by `ge sync resume`?
 - **The text assumes:** There is one `paused` flag, and `resume` clears it, also when a recovery that didn't finish left it set. A recovery refuses on a paused graph.
 - **Details:** [operation log question 3](../storage-sync-drafts/oplog-v2.md#3-what-a-restore-needs-and-how-it-runs), part C
-
-### missing-blob-uploads
-
-- **Question:** The bucket lacks a file that one of your devices still has. What makes that device upload it?
-- **How it arises:** Ordinary syncing doesn't cause it, since a file is uploaded before the edit that names it. It happens if the bucket loses objects, and in a restore into an empty bucket or a move to another one. The Mac then uploads every edit, but only the files that it holds, and it doesn't download photos that were never opened there. The iPhone finds its edits already there and doesn't look at their files.
-- **The text assumes:** Only the device that runs a restore or `ge sync repair-blobs`, or repairs its own edits, looks for missing files. It keeps a flag in `sync_state` until it has finished.
-- **Recommendation:** One rule in place of these: when an engine starts, it lists the bucket's blobs and uploads every blob that it holds and the bucket lacks. The flag, the command and the separate triggers go.
-- **What it gives up:** One request per 1,000 blobs at each start, about 24 for the owner's graph. A service that runs for months doesn't check meanwhile. Damaged objects stay unnoticed. Files left over from failed commands are uploaded too. If [collection of old blobs](blobs.md#collection-and-eviction) is added later, it needs a rule for this, or collected files come back.
-- **Alternatives:** Keep the text's rules. After a move, you then notice a missing photo when it doesn't open, and an iPhone has no command to upload it. Or no repair at all, not even after a restore. A rule can be added later without a format change, as long as some device still has the file.
-- **Decisive premise:** After a move, another device can hold the only copy, and [version 1 never evicts files](blobs.md#collection-and-eviction), so it still has it. In 24,000 [runs that lose blobs](../storage-sync-verification.md#blobs-with-whole-engines), the bucket still lacked the file of a current version in 2,437 if only the restoring device repairs, and in none if every device checks now and then. Nobody ran the check only at each start. An agent that started from the problem alone proposed this rule.
-- **Details:** [operation log question 4](../storage-sync-drafts/oplog-v2.md#4-uploading-blobs-the-remote-lacks-during-restores-only-or-as-a-standing-duty)
 
 ### partial-exports
 
@@ -124,42 +106,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Checked:** A second agent produced the case with the engines. The recommended rule was run only for changes that [remove themselves](../storage-sync-verification.md#when-only-a-conflict-renumbers) after a loss, not for a difference in the bucket.
 - **Details:** [Proof and Swift reproduction](../storage-sync-verification.md#renumbering-a-pending-add).
 
-### resolving-two-histories
-
-- **New:** From the owner's question of 2026-12-23: "can these devices be recovered by rebuilding from this bucket when in this state?"
-- **Question:** The bucket holds two different changes of one device under one seq, so readers [stop there](writing-and-applying-changes.md#receiving). How does the user get the graph out of this state?
-- **The text assumes:** Nothing. A rebuild from the bucket meets both changes again and stops there too. A device without the full log that wrote one of them then stays read-only.
-- **How it arises:** Two databases have to be in use at once under one id. The [copy marker](copies-and-device-identity.md) catches ordinary copies. What is left is mainly a cloned virtual machine where both sides are used, and a power failure milliseconds after an edit that a copy caught.
-- **Recommendation:** Documented steps, and no command in version 1. Let the copy that lost the race sync, so that its edits are in the bucket under its new id. Pause every device, and copy the bucket. Delete the segments of one history from the first difference on, as named by the notice. Resume each device and rebuild it with `--from-remote`. Then delete the snapshots.
-- **What it gives up:** You delete objects by hand, and deleting the wrong ones loses edits: 428 of 1,616 conflicts then left devices that differ. Every device has to be rebuilt, since one that applied only the losing change gets no notice. An edit that you deleted can come back, and you delete it again.
-- **Alternative:** A command that finds the two histories, asks which to keep, deletes the other and tells you which devices to rebuild. It can be added later without a format change.
-- **Decisive premise:** `--from-remote` [replaces differing rows](rebuilding-and-recovery.md#rebuilding) of other devices, so all devices agree once one history is gone. A second agent ran 12,000 runs with clones in use, of which 1,616 ended in a conflict. After these steps no devices differed, one edit was missing, and a deleted edit was back in 169. With a rebuild alone, devices differed in 729.
-- **Not checked:** Three of those runs stopped with an error in the engines, and the missing edit wasn't traced. With retirement and random rebuilds added, 1 of 556 conflicts still left devices that differ. The runs knew which segments to delete, while a user depends on the notice. Nobody tested whether a cloned virtual machine keeps the marker. The runs aren't in the repository.
-- **Details:** [a conflict split across pages](../storage-sync-verification.md#a-conflict-split-across-pages).
-
-### own-announced-change-differs
-
-- **Question:** A device finds a different change in the bucket under a seq that it has already announced itself. Does it keep its id, or take a new one as [a copy](copies-and-device-identity.md#when-the-bucket-holds-a-different-change) does?
-- **The text assumes:** Nothing. Only a difference above `uploaded_seq` has a rule: the database is a copy and takes a new id.
-- **Example:** Two clones of a Mac each wrote an edit 41. This one has announced its own. Then it finds the other's in the bucket.
-- **Recommendation:** Keep the id, renumber nothing, go on uploading, and add the `copy diverged` notice. This database's history is then the one to keep when you [clean up](#resolving-two-histories).
-- **What it gives up:** Other devices don't see its new edits until you clean up, since they stopped at 41.
-- **Alternative:** Take a new id and send everything from 41 on again. New edits then arrive at once, but often both clones resend, so more edits exist twice, and one that you deleted can come back.
-- **Decisive premise:** In 1,616 conflicts from 12,000 runs, a deleted edit came back in 169 after the cleanup if the database keeps its id, and in 356 if it takes a new one. One agent ran this. The runs aren't in the repository.
-- **Details:** this specification and the runs.
-
-
-### invalid-own-operation-repair
-
-- **Question:** A device saved an edit, and its engine finds before the upload that the edit is malformed. What happens to it, and to the edits after it?
-- **How it arises:** Only through a bug in a check. A writer [checks each change before it saves it](#check-change-when-written), so a bad one normally fails at once with an error. What is left is that `ge` accepts something that the sync engine rejects, since they are two implementations, or that an update changes the check while edits are waiting.
-- **The text assumes:** Uploads stop and the error is recorded. There is no repair.
-- **Recommendation:** Stop the uploads, keep everything, and show a lasting `upload blocked` notice that names the edit and asks for an update. If the check was wrong, the update sends the edit as it is. If the edit is bad, a later version can add a repair for it.
-- **What it gives up:** Until the update, that device's new edits exist only there.
-- **Alternatives:** Send the malformed edit. Edits are numbered without gaps, so it would only fill its place, and readers [apply it as nothing](unknown-and-invalid-operations.md#invalid-operations). Later edits go out at once, but the edit is lost for good, also if only the check was wrong. Or leave it out and renumber the later ones, with which a deleted edit came back in 33 of 24,000 [runs](../storage-sync-verification.md#operations-that-a-program-cant-use), since a copy or an export may hold them under their old numbers. Both can be added later without a format change.
-- **Decisive premise:** Both writers check before they commit (`cli/src/DAL/Log/Database.hs`, `LogTransaction.swift`), and a stopped upload loses nothing. An agent that hadn't seen the reasons for the earlier recommendation read the code and the text. The runs give a writer about one bad edit per run, so they say nothing about how often it happens.
-- **Details:** this specification and the runs.
-
 ### resuming-history-upload
 
 - **New:** Suggest 2. Shared edits can remain invisible, or the engine can upload another device's history without a request.
@@ -194,15 +140,25 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### move-from-synced-device
 
-- **New:** Suggest 2. Edits can go missing in an ordinary move.
-- **Question:** Before a graph moves to another bucket, must the device that restores into the new one hold the complete log, and have applied everything from the old one?
-- **The text assumes:** nothing. The [steps for moving](rebuilding-and-recovery.md#restoring-a-remote) say to pause the other devices, change the settings on one device and restore from it.
-- **Example:** The iPhone sends 5 edits to the old bucket and is then paused. The Mac hasn't downloaded them, and moves the graph. The iPhone keeps only recent changes, so it no longer has the 5 edits. They are in the old bucket only. The iPhone still shows them, and the Mac never does.
-- **Recommendation:** Yes, and let the program check it. When you change the settings on that device, it reads the old bucket once more, after the other devices have stopped. It reads every status, also those of retired devices, downloads and applies what it lacks, blobs included, and refuses to go on if it can't. It first [restores](rebuilding-and-recovery.md#restoring-a-remote) the old bucket, since changes under a lost status don't show otherwise. A change that waits for the clock or an upgrade stops it too, unless [a restore uploads waiting changes](#restore-waiting-changes). As for any restore, the log has to be complete.
-- **What it gives up:** With this check, you can't move away from a bucket that you can no longer reach, or that has lost changes or blobs for good. An option to go on anyway covers that, and says what may be missing.
-- **Alternative:** Copy the objects to the new bucket with a tool, as when putting a copy back, and then change every device's settings. That needs no complete log and brings the blobs along, but it needs a tool outside the program.
-- **Decisive premise:** A device that doesn't keep the full log [deletes changes once they are announced](local-database.md). In [runs of moves](../storage-sync-verification.md#moving-a-graph-to-another-bucket), 8,773 of 24,000 lose sight of edits if the first device may lack some. None fail with this rule, whether or not the others [wait for the first restore](#switch-after-restore). A second agent confirmed the case in the text. It added the blobs, since a restore [uploads only those that the device holds](rebuilding-and-recovery.md#restoring-a-remote). The runs leave them out. A further check found that changes that wait on the first device are missing too, in 5,700 of 24,000 runs. If the old bucket lost a device's status, 173 of 24,000 runs [lose sight of edits](../storage-sync-verification.md#moving-a-graph-to-another-bucket) although the first device looks up to date, and none if it restores the old bucket first.
+- **Question:** Before a graph moves to another bucket, does the device that restores into the new one first [restore](rebuilding-and-recovery.md#restoring-a-remote) the old one?
+- **The text assumes:** Nothing. The device [reads the old remote once more](rebuilding-and-recovery.md#restoring-a-remote), downloads what it lacks, and warns about what is missing.
+- **Recommendation:** Yes. If the old bucket lost a device's status, that device's changes don't show otherwise, and the first device looks up to date.
+- **What it gives up:** The device needs write access to the old bucket. If it has none, the move goes on with a warning.
+- **Decisive premise:** In [runs of moves](../storage-sync-verification.md#moving-a-graph-to-another-bucket) whose old bucket had lost a status, 173 of 24,000 lost sight of edits, and none if the old bucket was restored first. No second agent has checked this.
 - **Details:** [the runs](../storage-sync-verification.md#moving-a-graph-to-another-bucket).
+
+### claim-before-upload
+
+- **New:** From the owner's question of 2026-12-23: "how exactly do two different edits with the same id end up in the bucket? why can't ETAGs prevent it?"
+- **Question:** Does a device claim the numbers of its edits in its status before it uploads them?
+- **The text assumes:** No. It uploads a segment first and then writes its status. [Two databases with one id](copies-and-device-identity.md#two-histories-in-the-bucket) can so leave two different edits under one seq.
+- **How it would work:** The status gets a list of (seq, hash of the operation) above the head, written under the usual condition before the upload. Nobody uploads an operation above the head unless the list holds exactly that one, and nobody replaces a claim. A device that finds a different claim is a copy, before it has uploaded anything.
+- **Recommendation:** No, not in version 1. The case is rare, and readers must still be able to stop, since a bucket that loses a status loses the claims too. So claims would come on top of the present rules, and replace none.
+- **What it gives up:** If two clones are used at once, you may have to clean up by hand.
+- **Alternative:** Build it now. Every upload then needs a second status write and another round trip, 57% more status writes in the runs. Restores, merges and waiting changes have to follow the rule too.
+- **Changing it later:** No new format version, since readers ignore a trailing element that they don't know. But every program that writes under the id has to follow the rule, so the version of the local database has to rise.
+- **Decisive premise:** In 12,000 runs with clones in use, 1,325 ended in an announced conflict, and none with claims. In 3,000 runs in which a power failure followed a file copy, it was 66 and none. One agent ran this. The runs aren't in the repository.
+- **Details:** this specification and the runs.
 
 ### remote-change-bookkeeping
 
@@ -212,36 +168,12 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Checked:** Both keeping and clearing the rows pass the [runs that merge graphs](../storage-sync-verification.md#merging-graphs-with-whole-engines) and the [runs that move one](../storage-sync-verification.md#moving-a-graph-to-another-bucket).
 - **Details:** [operation log, moving a graph](../storage-sync-drafts/oplog-v2.md#110-restoring-a-remote-replaces-re-seeding-a-lost-remote-the-join-of-a-re-seeded-remote-and-its-five-steps) and [merging](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration) and [devices, local database](../storage-sync-drafts/devices.md#7-local-database-amendments-to-schema)
 
-### lost-operations-trigger
-
-- **New:** Suggest 2; needs only a yes
-- **Question:** If a status write is refused and the head there equals `uploaded_seq`, does the engine first check for lost own operations? Decision D10 (owner, 2026-11-29) says it does when the head is at or below `uploaded_seq`. The decision on a device that no longer holds its lost operations leaves the exact trigger open and links here. If D10's wording is the answer, this entry closes.
-- **The text assumes:** It also checks when they are equal, before writing its status, as D10 says. This only adds a check.
-- **Details:** [decision log, the operation log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) and [who writes statuses](../storage-sync-decisions.md#devices-and-discovery-batch-5)
-
 ### unreadable-blob-in-history
 
 - **New:** Suggest 2
 - **Question:** In an upload of history, if a local blob file can't be read and the operation that needs it belongs to another device, does the segment wait, or go without the blob? The decision covers only the device's own data.
 - **The text assumes:** Own operations wait with `upload blocked`. Nothing for other devices' operations.
 - **Details:** [decision log, unreadable blobs](../storage-sync-decisions.md#blobs-and-evolution-batch-6) and [operation log, blobs](../storage-sync-drafts/oplog-v2.md#113-blobs-amendments)
-
-### missing-own-status
-
-- **New:** Suggest 2. Needs only a yes. Publishing a head across missing history can block later edits.
-- **Question:** When discovery or a reread confirms that a device's own status is absent, including after a 404, does that trigger the check for lost own operations before it [recreates the status](devices-and-the-directory.md#who-writes-a-status)?
-- **The text assumes:** Yes. The engine already checks at start. [D10](../storage-sync-decisions.md#devices-and-discovery-batch-5) covers a refused write with a readable head at or below `uploaded_seq`. Here there is no head to compare. A conditional create protects against a racing restore while its status stays present.
-- **Example:** With 120 recorded but segments 101 to 120 gone, recreating at 120 first announces a gap. A device that still holds them repairs the remote. One that pruned them [changes id](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) if it detects the loss. It can miss a loss in the middle. Even a complete local log through 100 cannot reveal that a different copy announced 120 if all evidence above 100 vanished.
-- **Details:** [Checked cases](../storage-sync-verification.md#recreating-a-missing-status) `own-rush`, `own-full`, `own-transit`, `own-middle` and the last example in Absent.lean. [Lost own operations](copies-and-device-identity.md#when-the-remote-lacks-own-operations), [the equal-head case](#lost-operations-trigger).
-
-### recreated-head
-
-- **New:** Suggest 2. A retirement can preserve a lower head. A restore or union may raise it later.
-- **Question:** How far should the first live status after a loss announce when the writer has a cut beyond `uploaded_seq`?
-- **The text assumes:** The [own-remote check](copies-and-device-identity.md#the-own-remote-check) announces confirmed operations, but the order matters. With 2 recorded, a lost reply for head 3 and segments 1 and 3 remaining, the [repair step](copies-and-device-identity.md#when-the-remote-lacks-own-operations) suggests recreating at 2 after replacing segment 2. A retirement between that write and announcing 3 can keep the retired head at 2.
-- **Recommendation:** Change repair step 2 to recreate at the last contiguous matching operation confirmed after the repair, without waiting for further uploads. Announcing through 3 at once removes the window without a second status write.
-- **Alternative:** Upload through the active cut before recreating. If segment 3 is missing too, this avoids exposing 2 temporarily, assuming this device holds every previously announced operation through the cut. It delays making 1 and 2 visible if a later upload stalls. No choice based on this writer's log alone recovers operations that only a different copy held.
-- **Details:** [Checked interleavings and limits](../storage-sync-verification.md#recreating-a-missing-status), especially `own-retire-window`, `own-repair-confirm` and `own-stage`.
 
 ### compaction-design-base
 
@@ -255,7 +187,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 - **New:** Suggest 2: new devices can be held back without end
 - **Question:** A restore can write a head that falls inside a merged segment. For example, the bucket lost a status but kept its segments, and the restorer holds less than the bucket. Readers don't fetch a segment that ends above the head, and the restore uploads nothing because the operations are already there. New devices then stop before that segment. Copying an old status back has the same effect. Should a restore upload the operations up to the head again as their own segment, or should readers fetch a segment that spans the head and apply only the operations through it? What about copied-back statuses?
-- **The text assumes:** readers never fetch a segment that ends above the head, so these devices wait until the head is raised past the segment's end. There is no other rule. [A stale compactor can delete a restored prefix](../storage-sync-verification.md#a-restored-head-inside-a-block) even if the restorer ensured a segment ended at the new head. Opening a crossing segment would permit catch-up when all overlapping operations agree. It would also make an interrupted upload a possible source for the prefix, and one that conflicts would stop readers although nobody announced it. In return, [a reader that compares everything it finds](../storage-sync-verification.md#scanning-complete-end-groups) no longer depends on heads that never fall. [Agreement among all operations seen in one scan](../storage-sync-verification.md#a-conflict-split-across-pages) can miss [a conflicting upload](#resolving-two-histories).
+- **The text assumes:** readers never fetch a segment that ends above the head, so these devices wait until the head is raised past the segment's end. There is no other rule. [A stale compactor can delete a restored prefix](../storage-sync-verification.md#a-restored-head-inside-a-block) even if the restorer ensured a segment ended at the new head. Opening a crossing segment would permit catch-up when all overlapping operations agree. It would also make an interrupted upload a possible source for the prefix, and one that conflicts would stop readers although nobody announced it. In return, [a reader that compares everything it finds](../storage-sync-verification.md#scanning-complete-end-groups) no longer depends on heads that never fall. [Agreement among all operations seen in one scan](../storage-sync-verification.md#a-conflict-split-across-pages) can miss [a conflicting upload](copies-and-device-identity.md#two-histories-in-the-bucket).
 - **Checked:** It also happens in [runs of whole engines](../storage-sync-verification.md#whole-engines-against-one-bucket) when a change waits for the clock on the restoring device and an earlier one in the same segment doesn't. Uploading the operations again as a segment that ends at the head lets readers go on. In one of two runs that was enough. In the other, a device had already applied a later change that the restored head no longer covered.
 - **Details:** [compaction, History is complete](../storage-sync-drafts/compaction-v2.md#object-storage-compaction-and-snapshots-replaces-compaction-not-in-version-1-of-the-implementation) and [Discovery after compaction](../storage-sync-drafts/compaction-v2.md#discovery-after-compaction-amendment-to-discovery)
 
@@ -400,7 +332,7 @@ These can change at any time, without a format change or a migration, so agents 
 
 ### union-history-boundary
 
-- **New:** Suggest 4 for scheduling alone. This assumes all own operations are valid, have passed a durable cut and keep their blob checks and notices under either schedule. It also assumes later edits can actually upload. An [invalid later edit](#invalid-own-operation-repair) or an unreadable file can otherwise block the first status and delay shared history indefinitely. The [order of the first status and the first segment](../storage-sync-decisions.md#devices-and-discovery-batch-5) is policy.
+- **New:** Suggest 4 for scheduling alone. This assumes all own operations are valid, have passed a durable cut and keep their blob checks and notices under either schedule. It also assumes later edits can actually upload. An [invalid later edit](unknown-and-invalid-operations.md#invalid-operations) or an unreadable file can otherwise block the first status and delay shared history indefinitely. The [order of the first status and the first segment](../storage-sync-decisions.md#devices-and-discovery-batch-5) is policy.
 - **Question:** Should a resumed union still send as history exactly the own operations through the last seq at its local step?
 - **The text assumes:** Yes. A Mac merges with one own operation, then writes another. After a crash, the log and latest cut can look just as if both were there at the local step. `history_upload = 'union'` doesn't distinguish these histories.
 - **Recommendation:** Save the last own seq in the local transaction, tied to the source device id. A later cut can then advance independently. After a change of identity, those operations [wait under the old id](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id).
@@ -413,7 +345,7 @@ These can change at any time, without a format change or a migration, so agents 
 - **Question:** Before a device evicts a blob, does it ask the bucket whether it still has it?
 - **The text assumes:** No. It calls eviction safe at any time, except for the blobs of own operations that have yet to be uploaded.
 - **Example:** The bucket lost a photo that only your iPhone still holds. The iPhone needs space and evicts it. Nobody has it any more.
-- **Recommendation:** Yes, with one `HEAD` request per blob. If the bucket lacks the blob and a version still names it, the device keeps it and [uploads it](#missing-blob-uploads).
+- **Recommendation:** Yes, with one `HEAD` request per blob. If the bucket lacks the blob and a version still names it, the device keeps it and [uploads it](blobs.md#blobs-the-remote-lacks).
 - **What it gives up:** A device can't evict while it is offline. The check doesn't help if the bucket loses the blob later, or holds a damaged object under its name.
 - **Decisive premise:** The bucket can [lose objects](rebuilding-and-recovery.md#restoring-a-remote), and [the text](blobs.md#collection-and-eviction) has no check. In 24,000 [runs with losses](../storage-sync-verification.md#blobs-with-whole-engines), 2,098 ended with a blob that nobody holds, and none with the check. The bucket lost only blobs that some device still held.
 - **Details:** [Collection and eviction](blobs.md#collection-and-eviction).

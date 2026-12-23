@@ -10,7 +10,7 @@ In both modes, one write transaction does all of the following:
 2. It advances the clock once, as one local event. The change's operation carries the timestamp.
 3. It applies the change's actions to the tables in order, by the same rules as for received changes, and updates the node times.
 4. It encodes the change as one operation, tagging each action `(device, seq, index)` as it makes it. It buffers the encoded actions in rows of the transaction, each at most the item cap (see Local database: Schema). At commit it writes the operation's header, whose action count is known only then, and the import flag after the actions, each as a row of its own, so that no action row is cut again.
-5. It decodes and validates what it encoded, with the same code that validates received operations. If anything fails, it rolls the change back and gives a readable error that keeps the code. This keeps a writer's bug out of the log, where later changes would build on it. [OPEN: check-change-when-written] It can't catch a bug in that validation code itself: the writer's check, the engine's check before uploading and every reader of the same implementation pass it alike, while the other implementation may not. [OPEN: check-change-when-written]
+5. It decodes and validates what it encoded, with the same code that validates received operations. If anything fails, it rolls the change back and gives a readable error that keeps the code. This keeps a writer's bug out of the log, where later changes would build on it. It is an assertion: a correct writer never fails it. It can't catch a bug in that validation code itself: the writer's check, the engine's check before uploading and every reader of the same implementation pass it alike, while the other implementation may not.
 6. It appends the change's operation to `op` and moves `next_seq` past its seq.
 7. It sets the own device's `version_vector` entry to the change's seq, but only if the entry was the seq just before it (no entry counts as 0). This always holds outside maintenance. The check keeps a write from hiding own operations that a rebuild has yet to download.
 
@@ -18,7 +18,7 @@ A transaction that changes nothing writes no operation. A change whose operation
 
 After a commit, in both modes, the writer posts the Darwin notification `io.github.lehmacdj.graph.changed`, so that the engine and other programs that have the graph open learn of the change without polling. The engine also scans when it starts.
 
-**Before uploading**, the engine also decodes and validates every own operation, including those that `ge` wrote. A change that fails was written by a buggy program. The engine doesn't upload it, records the error and uploads nothing more until it is fixed. No other device has synced it. How it is repaired is not specified. [OPEN: invalid-own-operation-repair]
+**Before uploading**, the engine also decodes and validates every own operation, including those that `ge` wrote. A change that fails was written by a buggy program. The engine uploads neither it nor anything after it, and keeps everything (see Unknown and invalid operations: Checks before uploading).
 
 `op` holds no own operation that the program can't read, since a program refuses a database that a newer one has written such an operation to (see Local database).
 
@@ -32,7 +32,7 @@ A device applies each other device's changes in seq order, each whole and in one
 
 Each received operation of that device is handled as follows. A fetched segment reaches the database only once it has opened whole and passed its checks (see Object storage: Segments).
 
-- **If the bucket holds two different operations at its seq,** in valid segments through the head and above `v`, the reader applies neither, and nothing later from that device. It adds a `copy diverged` notice that names the device, the seq and both objects. Changes of other devices go on. This ends only when one of the two histories is deleted from the bucket. [OPEN: resolving-two-histories] A reader that saw only one of them applies it, and compares no more after that (see Copies and device identity).
+- **If the bucket holds two different operations at its seq,** in valid segments through the head and above `v`, the reader applies neither, and nothing later from that device. It adds a `copy diverged` notice that names the device, the seq and both objects. Changes of other devices go on. This ends only when one of the two histories is deleted from the bucket (see Copies and device identity: Two histories in the bucket). A reader that saw only one of them applies it, and compares no more after that (see Copies and device identity).
 - **At or below `v`,** it is a duplicate. It is skipped, and removed from `deferred` if it is there.
 - **Of an unknown format version,** it waits in `deferred` with reason `unknown format version N`, and so does everything after it. Deferral reads only the version, device and seq, since other keys may mean something else. [Comparing two encodings](operations.md#comparing-operations) compares their bytes.
 - **With an action kind or a map key that the reader doesn't know,** in the operation or in an action, it waits in `deferred` with reason `unknown kind or key`, and so does everything after it. An operation is never applied in part. An operation that also breaks a rule for a known field waits too.

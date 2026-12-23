@@ -39,7 +39,7 @@ The engine doesn't answer requests. It makes the database and the remote match t
 - Every wanted blob is in `blobs/`.
 - The remote has every own operation that this device holds (see Copies and device identity: When the remote lacks own operations).
 - `op` matches `meta.full_log`, by backfilling or deleting rows.
-- Unfinished work goes on: maintenance, `history_upload`, and requests to retire a device or to rejoin. This includes `blob_repair`. [OPEN: missing-blob-uploads]
+- Unfinished work goes on: maintenance, `history_upload`, and requests to retire a device or to rejoin. This includes `blob_repair`.
 
 Own operations wait while the device is paused, retired or lacks the graph's key. The chapters on those states say what the engine may still do. It doesn't start work that they forbid.
 

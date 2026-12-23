@@ -41,7 +41,7 @@ The new id has no status yet. Its directory entry and status come before its fir
 
 An edit keeps its one name wherever a copy of the database goes. If the original and a copy both send it, they send the same operation, so [a removal reaches it everywhere](../storage-sync-verification.md#pending-changes-that-keep-their-id).
 
-**First the engine compares.** Before the first discovery and upload under the new id, it compares the waiting changes with every segment of their id in the bucket. If the bucket holds a different operation at one of their seqs, the waiting changes from that seq on move to the current id (see When the bucket holds a different change).
+**First the engine compares.** Before the first discovery and upload under the new id, it compares the waiting changes with every segment of their id in the bucket. If the bucket holds a different operation at one of their seqs, the waiting changes from that seq on move to the current id (see When the bucket holds a different change). As long as changes wait under the id, it compares again before it applies anything of that id, since the original may have announced a different change meanwhile. Otherwise the device could hide its own edit.
 
 **Then it sends them, under the old id,** as an upload of history and before new changes of its own:
 
@@ -98,8 +98,26 @@ The engine fetches its own status and lists its own segments ending at or above 
 
 **When it runs again.** Apart from the start, the engine runs the check in two cases: [OPEN: own-check-while-running]
 
-- **A refused status write (412).** If the status there isn't retired and its head is above `uploaded_seq`, either this engine wrote it and the response was lost, or a copy wrote it. The check tells which, and takes a new identity only for a copy. If the head is at or below `uploaded_seq`, the engine first checks for lost own operations, as described in the next section. [OPEN: lost-operations-trigger] Then it writes its status again. All the cases are in Discovery and upload (see Discovery and upload: When a status write is refused).
+- **A refused status write (412).** If the status there isn't retired and its head is above `uploaded_seq`, either this engine wrote it and the response was lost, or a copy wrote it. The check tells which, and takes a new identity only for a copy. If the head is at or below `uploaded_seq`, the engine first checks for lost own operations, as described in the next section. Then it writes its status again. All the cases are in Discovery and upload (see Discovery and upload: When a status write is refused).
 - **An own status that changed, found in discovery.** If it isn't retired, the engine handles it as it handles a refused status write. If that runs the check, a copy takes its new identity before that discovery applies anything. If a segment fails as junk on its first fetch, the discovery fails before it applies anything. Discovery never lists or applies segments of the device's own id outside a rebuild.
+
+## Two histories in the bucket
+
+**How it happens.** Two databases that both think they are device A each write a different edit 41, for example a virtual Mac and its clone that are both offline. Each uploads its segment before it touches the status. A segment's name contains a hash of its content, so the two have different names, and both uploads succeed. Then each writes A's status with head 41, under the condition that the status hasn't changed. That lets only the first through. The second finds that it is a copy, takes a new id and sends its edit under that. But its first segment stays in the bucket, and the head only says "through 41", not which 41. A conditional write protects one object, so it can't make an upload depend on the status. Whether a device claims its seqs in the status before it uploads, which would prevent this, is open. [OPEN: claim-before-upload]
+
+A power loss can lead there too, if a file copy has caught an edit whose flush hadn't ended (see Copies of a local graph).
+
+**What each database does.** Readers that see both edits stop there (see Writing and applying changes: Receiving). A database whose own operation differs at or below `uploaded_seq` has announced it. It keeps its id, renumbers nothing, goes on uploading and adds the `copy diverged` notice. Its new edits reach other devices after the cleanup. A database whose operation differs above `uploaded_seq` is a copy.
+
+**The cleanup is done by hand.** The notice links to these steps:
+
+1. Let the copy with the new id sync, so that its edits are in the bucket. If it is gone, note its edit, and make it again afterwards.
+2. Pause every device, and copy the bucket.
+3. Choose the history of the database that still uses the id. Delete the segments of the other one, from the first difference on, as named in the notice.
+4. Resume each device, one after the other, and run `ge sync rebuild <dir> --from-remote` or its button in the app. Every device needs it, since one that applied only the deleted history shows no notice.
+5. Delete everything under `snapshots/`.
+
+A deleted edit can come back in this, and is then deleted again. A command for step 3 can be added later without a format change.
 
 ## When the remote lacks own operations
 
@@ -112,12 +130,12 @@ These tests concern whether the operations exist. If a segment crosses the head 
 
 A remote of another graph never gets this far, because its directory and segments fail the checks of the graph id and key.
 
-Once it detects a loss, the engine checks whether it still holds every missing own operation before writing a status. Whether [finding the status absent](object-storage.md#conditional-writes) by itself triggers the search for lost operations is open. [OPEN: missing-own-status]
+The engine writes its own status only over a state of it that this check has passed, also if it [finds the status absent](object-storage.md#conditional-writes). Once it detects a loss, it checks whether it still holds every missing own operation before writing a status.
 
 **If it holds them all**, it repairs the remote:
 
 1. It uploads them again as uploads of history. First it uploads the blobs that they refer to, that it holds and that the remote lacks.
-2. It adds its directory entry if it is missing. Then it writes its status with the head at `uploaded_seq`, or at the head its status shows if that is higher. If the status is missing, the device [recreates it](devices-and-the-directory.md#who-writes-a-status), even though it may have missed a retirement. When recreating it, whether to include confirmed operations above `uploaded_seq` in that first write matters if [a retirement follows immediately](../storage-sync-verification.md#recreating-a-missing-status). [OPEN: recreated-head]
+2. It adds its directory entry if it is missing. Then it writes its status once. The head starts at `uploaded_seq`, or at the head its status shows if that is higher, and goes on through every following operation that the check confirmed in the bucket. It doesn't wait for further uploads, and records `uploaded_seq` after the write succeeds. A second write would leave time for [a retirement](../storage-sync-verification.md#recreating-a-missing-status) that keeps the lower head. If the status is missing, the device [recreates it](devices-and-the-directory.md#who-writes-a-status), even though it may have missed a retirement.
 3. It adds a `remote repaired` notice: "the remote had lost 312 of this device's changes (seqs 1,201 to 1,512); they were uploaded again from this device".
 
 A complete full log holds every own operation, so a device with one can always repair its own prefix.
