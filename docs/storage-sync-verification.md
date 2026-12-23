@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
-| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [rules for restores and merges](#rules-for-restores-merges-and-renumbering), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
+| Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [rules for restores and merges](#rules-for-restores-merges-and-renumbering), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
@@ -35,7 +35,7 @@ These test the recommendations, including alternatives to open rules. Use the co
 |---|---|
 | One reference interpreter and the two local stores | Compare live facts, tags, replacements, tombstones and times after every step and a fresh replay. Include [old adds arriving after removals](#which-operations-should-keep-their-old-tags). With proven origins, keep a removed add dead and an independent unseen add live. When the evidence is identical, test stopping before the ambiguous change. |
 | Restartable SQLite maintenance | Preflight the intended applied prefix before clearing anything. Persist the source and target vector with maintenance. [Interrupt recovery](#which-prefix-can-an-offline-reader-rebuild) and rebuild twice. Keep the only surviving deferred operation [including its chunks](#moving-chunked-rows), respect clock waits and expose gaps or upgrade requirements. |
-| A fault-injecting object store | Delay a conditional write, lose the reply, add another member, roll a head back to 8 inside 1–16 and replace objects between pages. Require evidence before admitting the creator or advancing a prefix. For [matching operations](#a-restored-head-inside-a-block), try verifying the whole segment and applying only through 8. This relaxes the current fetch rule and exposes an unannounced suffix. Hold off on deleting inputs until the scan is safe under concurrent replacement. For the proposed [grouped-end scan](#scanning-complete-end-groups), test dropping the trailing end group, listing again after `(end - 1).`, stalling on a single-end truncated page, rejecting an earlier-end deletion witness, and reading the status again until the reader has checked through the head it reads, including a merged segment that the first page listed above the old head. |
+| A fault-injecting object store | Delay a conditional write, lose the reply, add another member, roll a head back to 8 inside 1–16 and replace objects between pages. Require evidence before admitting the creator or advancing a prefix. For [matching operations](#a-restored-head-inside-a-block), try verifying the whole segment and applying only through 8. This relaxes the current fetch rule and exposes an unannounced suffix. Hold off on deleting inputs until the scan is safe under concurrent replacement. If the [grouped-end scan](#scanning-complete-end-groups) is ever adopted, test dropping the trailing end group, listing again after `(end - 1).`, stalling on a single-end truncated page, rejecting an earlier-end deletion witness, and reading the status again until the reader has checked through the head it reads, including a merged segment that the first page listed above the old head. |
 | The upload engine | Keep the [active upload end](#a-later-cut-during-an-upload) separate from a newer cut. Persist [the requested history upload](#resuming-a-history-upload) until the corresponding entries and statuses are confirmed. Crash at every local commit and remote reply. For a fixed source and target with matching rows and eventual success, require all requested rows to become visible and no unrequested repair of another device's history. |
 
 Keep a failing history, a passing control and the same tests in both implementations for each adopted rule. A proof about matching operations cannot discharge the separate requirement that the two writers actually agree. A passing model run can also mean a known counterexample reproduced exactly.
@@ -88,7 +88,7 @@ The text puts the check before the first discovery and upload, and says that a c
 
 **For a device with an incomplete full log.** Resuming at step 5 alone doesn't save a [covered waiting operation](#snapshot-recovery) (`phase-durable-received`). Keeping such rows but restarting at step 1 can finish on an older snapshot with a lower vector than the first load committed (`phase-retain-lower`). Letting catch-up [use the retained row](storage-sync-next/rebuilding-and-recovery.md#rebuilding) closes that gap (`phase-retain-fallback`). A restart onto the newer (4, 0) lowers R's entry until catch-up (`phase-retain-rollback`), which by itself loses nothing.
 
-**Limits.** At most one restart and atomic steps. The model tracks one own operation and one of A's. Once the third snapshot appears, A's later operations count as available and applicable. The remote can lose either tracked segment at any time. Losing R:1 before it was ever confirmed is [unsettled](storage-sync-next/open-questions.md#divergence-over-lost-range), and the model lets the device keep its row and go on. A rule that waits there instead can stop the last candidate too. With a durable resume point, the check that no restart lowers the vector holds by construction. The model leaves out the new identity itself, blobs, chunks and a snapshot that fails while loading.
+**Limits.** At most one restart and atomic steps. The model tracks one own operation and one of A's. Once the third snapshot appears, A's later operations count as available and applicable. The remote can lose either tracked segment at any time. For losing R:1 before it was ever confirmed, see [the rule](storage-sync-next/choices-made-by-agents.md#divergence-over-lost-range), and the model lets the device keep its row and go on. A rule that waits there instead can stop the last candidate too. With a durable resume point, the check that no restart lowers the vector holds by construction. The model leaves out the new identity itself, blobs, chunks and a snapshot that fails while loading.
 
 ## Rebuilding twice
 
@@ -301,7 +301,7 @@ The model fixes the first segment in name order as the reader's choice, while a 
 
 The first content is gone from the live versions and its tombstone is covered. All other snapshot fields coincide. The second write names a tag and carries no evidence of the replaced content. A restorer with only the evidence shown must make the same decision in both cases. Authorizing red whenever it reconstructs the snapshot would silently change history in the second case, even though the current graph stays green.
 
-The proof assumes the surviving evidence contains no independent record of the first content and that a reused seq is possible. It does not apply to a source independently known to hold the original history. This is distinct from [a different current state after restoration](storage-sync-next/open-questions.md#divergence-over-lost-range).
+The proof assumes the surviving evidence contains no independent record of the first content and that a reused seq is possible. It does not apply to a source independently known to hold the original history. This is distinct from [a different current state after restoration](storage-sync-next/choices-made-by-agents.md#divergence-over-lost-range).
 
 ## Committing to an announced prefix
 
@@ -390,7 +390,7 @@ Two real prototype engines reach 16 with no error and different nodes at 3. The 
 
 ## Scanning complete end groups
 
-**Candidate only.** Requiring a replacement to sort later by name (`scan-forward`) often keeps the rightmost input of a merged block. The larger block has the same end and sorts earlier. Grouping names by their end could let the compactor delete that input.
+**Not adopted** (see [plain-paged-listings](storage-sync-next/choices-made-by-agents.md#plain-paged-listings)). Requiring a replacement to sort later by name (`scan-forward`) often keeps the rightmost input of a merged block. The larger block has the same end and sorts earlier. Grouping names by their end could let the compactor delete that input.
 
 The proposed reader keeps its observations and compares all relevant operations before applying one. It advances only across complete groups sharing a padded segment end. On a truncated page carrying ends 4 and 16, it checks only group 4, drops group 16, and lists again after `00000000000000000015.`. `.` sorts after `-` and before digits, so listing starts at end 16. If an entire truncated page has one end, the reader surfaces a stall instead of continuing by last name.
 
@@ -683,7 +683,7 @@ No rule that was tried works in every case. That supports stopping and letting t
 | Nothing carries the blobs across | Blobs that only the old directory holds are lost with it (`export-blobs`). If it is kept until the target has everything, the route never ends (`export-stuck`). |
 | The whole own log and the blobs are carried across, and the old directory is removed only once the target has everything | Passes, also if edits arrive late, by exporting again (`export-fix`). |
 
-The last row needs a way to [bring the blobs across](storage-sync-next/open-questions.md#export-into-new-directory) and a check that the target has everything, including what was written since the export. The model has one device id, matching operations and no other faults.
+The last row needs a way to [bring the blobs across](storage-sync-next/rebuilding-and-recovery.md#log-exports) and a check that the target has everything, including what was written since the export. The model has one device id, matching operations and no other faults.
 
 ## Whole engines against one bucket
 
@@ -1038,7 +1038,7 @@ A user can look at an edge, and remove it only after the database has taken a ne
 
 Of 312 failures looked at more closely, 74 had a device that took a new id during its merge. That is [renumbering what the old remote announced](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id) or one of the ordinary cases of [renumbering after a copy](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id). The runs don't tell them apart.
 
-The merge has to [forget the changes that were waiting](storage-sync-next/rebuilding-and-recovery.md#merging-graphs), as the text says. If it kept them, 288 of 24,000 runs would apply changes that the target never got. If it forgets them, none fail.
+**Changes that wait at the merge** must be either uploaded or forgotten. If the merge kept them without uploading them, 288 of 24,000 runs would apply changes that the target never got (`test_waiting`). [The rule](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) uploads them, which [other runs](#leaving-a-bucket-exports-and-lost-changes) cover. The runs in this section forget them, and don't count them as expected.
 
 Keeping the rows about the old remote's statuses did no harm in 12,000 runs ([what the specification keeps](storage-sync-next/choices-made-by-agents.md#old-remote-bookkeeping)). Nothing was lost in those runs, and a stale head matters mostly when a restore uses it. With losses and [the three rules](#when-only-a-conflict-renumbers), another 24,000 runs passed.
 
@@ -1066,7 +1066,37 @@ Without removals of tags read earlier, none of 16,000 runs with restored disks f
 
 **A restore from an export on the device that wrote it.** A phone without the full log has announced 1 to 5, and the bucket loses 2. If the restore leaves the phone's own id to the own-remote check, it ends without a word, 2 is still missing, and a new device stops at 1. So [a restore covers its own id](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) through `uploaded_seq`. That rule itself wasn't run.
 
-**What these runs leave out:** exports of waiting changes, the names and vectors of statuses, the report of a gap, files that can't be read, stored ETags, deleting `device` rows after a merge, switches to synced, and changes that wait on a graph when it merges. A merge also ends in them if an own change is held back.
+**What these runs leave out:** exports of waiting changes, the names and vectors of statuses, the report of a gap, files that can't be read, stored ETags, deleting `device` rows after a merge, and switches to synced. A merge also ends in them if an own change is held back.
+
+### Leaving a bucket, exports and lost changes
+
+Two agents ran these rules with the engines above. The counts are the second agent's, with other seeds. The scripts aren't in the repository, and none of them model files, keys or real listings.
+
+| Runs | Without the rule | With it |
+|---|---|---|
+| Merges that [upload waiting changes](storage-sync-next/choices-made-by-agents.md#waiting-changes-as-log), with and without a loss in the old bucket: target graphs that lack edits | 139 of 6,000 | 0 of 6,000 |
+| A [last look at the old bucket](storage-sync-next/choices-made-by-agents.md#look-before-leaving): merges of synced graphs with unsent changes, and with announced ones never read | 206 and 99 of 566 | 0 and 0 |
+| A new graph [from an export](storage-sync-next/choices-made-by-agents.md#export-into-new-directory) with waiting changes: graphs that lack edits if those aren't uploaded | 202 of 492 | 0 of 492 |
+| Compaction that [lists again before each deletion](storage-sync-next/open-questions.md#compaction-design-base), with a merged segment and its parts deleted during a pass and then restored: history missing | 7 of 868 | 0 of 810 |
+
+**A gap that nobody can fill.** A Mac has applied a foreign device's 1 to 5, 6 is lost, and 7 to 10 wait. After its merge, the target's head for that device stands at 5. The Mac, a device of the target and one that joins later show the same, also after rebuilds. When a second Mac that holds 6 merges too, the head rises to 10 and all of them show everything.
+
+**Changes made in the old graph after the merge.** A new device joined the old graph and was merged as well. None of 1,519 such runs failed.
+
+**An export while a phone is left.** Without other faults, the phone's later edits waited behind a gap in 331 of 404 runs, since it had announced more than the export held.
+
+**An [announcement confirmed only in part](storage-sync-next/choices-made-by-agents.md#divergence-over-lost-range).** Uploading again and taking a new id gave the same result with losses alone and with restored disks alone, 0 of 1,200 each. With both faults, 13 and 12 of 4,000 failed. In the run that differs, uploading again loses an announced edit.
+
+**Going on without a lost change.** One announced segment was deleted from the bucket and from every log, in 587 runs without other faults. Then the user [gave up on it](storage-sync-next/open-questions.md#giving-up-on-lost-changes), either by renumbering what waits or by filling the lost seqs with empty changes.
+
+| Afterwards | Nothing | Renumber | Fill |
+|---|---|---|---|
+| Devices differ | 569 | 510 | 346 |
+| If all then rebuild from the bucket, a fact that some device showed is gone | 550 | 485 | 258 |
+| If all then rebuild, a device stays read-only | 587 | 175 | 0 |
+| Changes in the bucket that some device can't apply | 575 | 575 | 0 |
+
+The rebuilds make these worst cases, not rates. Filling was run from a device with the full log.
 
 ## Commands on two devices at once
 
@@ -1094,7 +1124,7 @@ With `--keep`, the data of the other nodes is discarded on purpose, so the rando
 
 ## Collecting blobs later
 
-[BlobFence.tla](../verification/tla/BlobFence.tla) asks whether [the version-1 writer rule](storage-sync-next/open-questions.md#blob-collection-fence) leaves room for `ge blob gc`. P replaces the only version that uses a blob and later deletes the blob. Q copies it to another node by its hash.
+[BlobFence.tla](../verification/tla/BlobFence.tla) asks whether [the version-1 writer rule](storage-sync-next/choices-made-by-agents.md#blob-collection-fence) leaves room for `ge blob gc`. P replaces the only version that uses a blob and later deletes the blob. Q copies it to another node by its hash.
 
 | What P waits for | Result |
 |---|---|
@@ -1141,7 +1171,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 |---|---|---|
 | 1 | Rebuild and replay give the same graph | Once the [order of the own-remote check](storage-sync-next/choices-made-by-agents.md#own-check-during-rebuild) is chosen, run it with the [SQLite restart tests](#restarting-a-snapshot-load) and a new identity taken during maintenance. |
 | 2 | Readers agree on the operation at each announced ID | Add copies of a database file to the [engine runs](#whole-engines-against-one-bucket), with readers that [stop at a conflict](storage-sync-next/writing-and-applying-changes.md#receiving). |
-| 3 | Compaction preserves readable history | Verify [grouped end scans](#scanning-complete-end-groups) against real provider pagination under concurrent writes. Define recovery from a stall caused by junk names, and check restored heads inside merged blocks. |
+| 3 | Compaction preserves readable history | Run the real passes with outside losses between [listing again](#leaving-a-bucket-exports-and-lost-changes) and deleting, and check restored heads inside merged blocks. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 

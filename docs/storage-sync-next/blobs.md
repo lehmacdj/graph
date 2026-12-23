@@ -23,7 +23,7 @@ A set-data may carry its content inline, of any size that the item cap allows (s
 
 - A set-data of a current version that has a hash and no inline content promises that the version's blob is in the bucket. A writer must upload the blob first if it writes such a set-data. This holds whatever the size of the content.
 - Writers include inline content by default when the content is at most 1 KiB. This is a writer's convention, not part of the protocol. It covers copies by hash too: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline`, so they don't read a blob. If they didn't, a device that started from a snapshot would have only the copy's hash, and no blob would hold its content.
-- Writers refer to a hash only if they hold its blob or if the hash is current. Version-1 writers already follow this rule, so that blob collection can be added later without first replacing every old writer. [OPEN: blob-collection-fence]
+- Writers refer to a hash only if they hold its blob or if the hash is current. Blob collection needs this rule and more (see Collection and eviction).
 
 ## Uploading
 
@@ -104,7 +104,9 @@ Version 1 keeps all data and all blobs, so compaction never touches `blobs/`. A 
 - every device that is not retired, paused devices included, has acknowledged the change that stopped using it;
 - writers refer to a hash only if they hold its blob or if the hash is current.
 
-It deletes the object by its blob tag under the graph's name key. After that, the history still has the content's hash and size, and any inline content is still in its operation. Reading a version whose blob was deleted gives "the content of this version is no longer kept (blob-not-kept)". The command doesn't need snapshots. A snapshot holds only current versions, whose blobs are never collected.
+These conditions are necessary, but not enough. A device can copy a current hash and announce the copy only after the blob is deleted. [Stricter conditions](../storage-sync-verification.md#collecting-blobs-later) are left to the design of the command, and may need every device to be upgraded first. [AGENT CHOICE: blob-collection-fence]
+
+The command deletes the object by its blob tag under the graph's name key. After that, the history still has the content's hash and size, and any inline content is still in its operation. Reading a version whose blob was deleted gives "the content of this version is no longer kept (blob-not-kept)". The command doesn't need snapshots. A snapshot holds only current versions, whose blobs are never collected.
 
 Version 1 evicts nothing. A later version may let a device drop downloaded blobs that aren't pinned, which iOS will need. It must keep every blob that an own operation, or one waiting under an earlier id, refers to and that has yet to be announced. Before it drops any other blob, it must ask the bucket whether it has it. If the bucket lacks it, the device keeps it and [uploads it](#blobs-the-remote-lacks). [AGENT CHOICE: evict-checks-bucket] A blob that is evicted and needed again is wanted again.
 

@@ -197,7 +197,7 @@ Applying the downloaded operations of all devices in timestamp order would make 
 
 Data writes neither refuse such data nor normalize it. `vi` keeps the final newline as it was: it writes the data without the final newline that the editor added, unless the data ended in one before the edit. Otherwise the first edit in an editor such as vim, which adds a final newline, would leave a label that no typed text finds. This holds for all data on SQLite graphs, not only for labels, since `ge` can't tell whether the user or the editor added the newline. To end new data with a newline, the user leaves an empty last line.
 
-Two implementations may normalize code points differently if one of their Unicode tables does not assign them yet. This is accepted. [OPEN: nfc-unassigned-code-points]
+Two programs may normalize a text differently if one of them doesn't know some of its characters yet. This is accepted: until that program is upgraded, it can show the label by its id, or make a second one, and nothing is lost. [AGENT CHOICE: nfc-unassigned-code-points] For characters that both know, they must agree, which the [shared vectors](../storage-sync-vectors/README.md#label-text-vectors) check.
 
 ## Deleting a label node
 

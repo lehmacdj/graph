@@ -1,6 +1,6 @@
 # Compaction and snapshots
 
-Compaction merges small segments, so that devices list and fetch fewer objects. A snapshot lets a device start from a state instead of replaying the whole log. Neither adds facts to the graph. The bucket holds the complete log, and a snapshot is only a cached state at a version vector, so deleting one loses nothing. The order in which reading, merging and building snapshots are built is under Implementation plan. [OPEN: rollout]
+Compaction merges small segments, so that devices list and fetch fewer objects. A snapshot lets a device start from a state instead of replaying the whole log. Neither adds facts to the graph. The bucket holds the complete log, and a snapshot is only a cached state at a version vector, so deleting one loses nothing. The order in which reading, merging and building snapshots are built is under Implementation plan.
 
 ## History is complete
 
@@ -10,8 +10,6 @@ For readers that skip segments ending above `h`, every seq through `h` needs a s
 
 ## Merging segments
 
-The rules for building blocks and deleting segments are the main choices of the compaction design. They are open as a whole. [OPEN: compaction-design-base]
-
 **Blocks.** For each level `k ≥ 1`, a device's seqs are divided into blocks of `16^k` seqs: 16, 256, 4,096 and so on. Block `j` of level `k` (`j ≥ 0`) holds seqs `j·16^k + 1` through `(j + 1)·16^k`. [AGENT CHOICE: compaction-fan-in]
 
 - The **merged segment** of a block is the segment of that device whose range is the block's. It holds the block's operations in seq order. It is sealed with the graph's key, and named as every segment is.
@@ -20,7 +18,7 @@ The rules for building blocks and deleting segments are the main choices of the 
 
 ### Building a block
 
-A compactor may write the merged segment of a level-`k` block of device `D` only when all of these hold: [OPEN: compaction-design-base]
+A compactor may write the merged segment of a level-`k` block of device `D` only when all of these hold: [AGENT CHOICE: compaction-passes]
 
 1. **Announced.** The block's last seq is at or below `D`'s head, as the compactor last read it. No writer lowers a head, so a head read earlier is normally not above the true one.
 2. **Covered by small enough segments.** The listed segments of `D` that overlap the block together hold every seq of the block, and each has a span of at most `16^k`. A segment with the block's own range is an earlier merged segment of it, and is an input like the others. A larger segment that overlaps the block stops the merge, so no block is built underneath a larger one.
@@ -33,7 +31,7 @@ A compactor may build a block of any level straight from smaller segments, witho
 
 Operations are copied byte for byte. Building from the local log would save no fetches, because deleting an input requires it to have been opened.
 
-**Keys.** A compactor needs the graph's key (see Encryption). [OPEN: compaction-design-base] Two compactors with the same block and inputs write the same name and plaintext. The bytes may differ because each write draws a fresh salt, and nothing needs cleaning up.
+**Keys.** A compactor needs the graph's key (see Encryption). Two compactors with the same block and inputs write the same name and plaintext. The bytes may differ because each write draws a fresh salt, and nothing needs cleaning up.
 
 **Unknown and invalid operations** are merged like any others, including those of an unknown format version. Merging reads only an operation's identity and compares bytes. A snapshot never covers an operation that its builder can't decode fully.
 
@@ -50,15 +48,17 @@ A compactor may delete a segment `X` of device `D` only when, for every operatio
 
 A compactor never deletes a segment that it cannot open. It also never deletes one just because an object exists under a name it expects: it must have written or opened the `Y`. Under `ops/`, compaction deletes only the segments it has justified this way, and writes only merged segments.
 
-**When a stale witness is safe.** Fix one operation. A span depends only on the name, and every allowed witness outranks its target in a single strict order on object names. Therefore every segment that held the operation either survives or has a higher surviving replacement. A deletion preserves this property even if its witness has since been deleted. The witness then has a higher replacement, which also outranks the target and cannot be the target itself. The [proof](../storage-sync-verification.md#compaction-with-delayed-writes) assumes the head does not fall and no outside deletion removes a witness. Under these conditions the passes need no coordination and a crash simply ends a pass after some of its atomic writes or deletions. [OPEN: compaction-design-base]
+**When a stale witness is safe.** Fix one operation. A span depends only on the name, and every allowed witness outranks its target in a single strict order on object names. Therefore every segment that held the operation either survives or has a higher surviving replacement. A deletion preserves this property even if its witness has since been deleted. The witness then has a higher replacement, which also outranks the target and cannot be the target itself. The [proof](../storage-sync-verification.md#compaction-with-delayed-writes) assumes the head does not fall and no outside deletion removes a witness. Under these conditions the passes need no coordination and a crash simply ends a pass after some of its atomic writes or deletions.
 
-**A reader listing between deletions.** Rank and listing order differ. A merged block with the same end as its last input starts earlier, so it sorts before that input. A [paged listing can miss both](../storage-sync-verification.md#a-conflict-split-across-pages) without a failed fetch. A reader never chooses among conflicting uploads that it sees, but it can miss one there. A [candidate reader](../storage-sync-verification.md#scanning-complete-end-groups) checks complete groups of names with the same end and requires every deletion witness to end at or after the deleted segment's end. [OPEN: compaction-design-base]
+**After an outside loss,** a witness that the pass opened may be gone, and a restore may just have uploaded the smaller segments again. So before each delete request, the compactor lists the device's prefix again, and deletes only what segments that it opened in this pass and that are still listed justify. [OPEN: compaction-design-base] A loss between that listing and the deletion can still leave a gap in the bucket.
+
+**A reader listing between deletions.** Rank and listing order differ. A merged block with the same end as its last input starts earlier, so it sorts before that input. A [paged listing can miss both](../storage-sync-verification.md#a-conflict-split-across-pages) without a failed fetch. If that hides changes, the reader sees a gap, and its next discovery finds them. If it hides one side of a conflict, the reader goes on (see Discovery and upload: Discovery).
 
 **Example.** Seqs 1 to 16 are in segments 1 to 5, 6 to 12 and 13 to 16. A pass fetches the three, writes the merged segment for seqs 1 to 16, and deletes them, since the new segment holds every operation and has a larger span. A second compactor, which had fetched the three a moment earlier, writes the same name and plaintext. It finds the three already gone, which counts as success.
 
 ### When compaction runs
 
-Only engines compact. Any engine may compact any device's segments: its own, and those of other devices, retired and paused ones included. The rules in this section are policy, except that a prefix without a status is never compacted. [OPEN: compaction-design-base]
+Only engines compact. Any engine may compact any device's segments: its own, and those of other devices, retired and paused ones included. The rules in this section are policy, except that a prefix without a status is never compacted. [AGENT CHOICE: compaction-passes]
 
 A **pass** reads the directory and the statuses, as discovery does. Then it goes through the devices whose head has moved since this engine last finished their prefix, meaning that nothing was left there that it could merge or delete. (It keeps that head locally, as a cache.) For each device, it:
 
@@ -174,7 +174,7 @@ If a snapshot fails a check, the reader records the error and tries the next one
 
 ### Building a snapshot
 
-A builder never copies the tables of the database that it syncs. Any damage there would spread to every new device. Instead, it replays its log into a **scratch database**, which has the same schema and is outside every graph directory, in the engine's caches. No client opens it, and nothing syncs it. The builder may keep it between builds, and discards it when its program changes, so that a fixed bug in the materialization doesn't live on in it. It also discards it when a rebuild from the remote replaces a row that it has already applied, since it reads only the rows above its vector. [OPEN: compaction-design-base]
+A builder never copies the tables of the database that it syncs. Any damage there would spread to every new device. Instead, it replays its log into a **scratch database**, which has the same schema and is outside every graph directory, in the engine's caches. No client opens it, and nothing syncs it. The builder may keep it between builds, and discards it when its program changes, so that a fixed bug in the materialization doesn't live on in it. It also discards it when a rebuild from the remote replaces a row that it has already applied, since it reads only the rows above its vector. [AGENT CHOICE: compaction-passes]
 
 Only a device whose log is complete builds snapshots (see Backfill). It needs no download and no earlier snapshot. [OPEN: snapshot-builders]
 

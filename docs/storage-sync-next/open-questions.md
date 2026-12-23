@@ -15,14 +15,7 @@ No format change, but devices could disagree, or data could be lost. Some of the
 **Conversations.** These are the sittings to ask this group in, in order. An agent proposed the grouping. Later ones may change as answers settle their questions. Agents settle the entries that concern only internal correctness (see [Choices made by agents](choices-made-by-agents.md)), and the rest goes to the owner.
 
 1. **Copies and the full history.** [claim-before-upload](#claim-before-upload), [add-existing-graph](#add-existing-graph), [full-log-off-deletes](#full-log-off-deletes).
-2. **Two histories under one id, and compaction.** [divergence-over-lost-range](#divergence-over-lost-range), [compaction-design-base](#compaction-design-base), [rollout](#rollout).
-3. **Merging graphs and exports.** [merge-with-waiting-changes](#merge-with-waiting-changes), [merge-leaves-old-remote](#merge-leaves-old-remote), [export-into-new-directory](#export-into-new-directory).
-4. **Upgrades and safety margins.** [blob-collection-fence](#blob-collection-fence), [nfc-unassigned-code-points](#nfc-unassigned-code-points).
-
-
-
-
-
+2. **Deleting merged segments, and lost changes.** [compaction-design-base](#compaction-design-base), and from a later group [giving-up-on-lost-changes](#giving-up-on-lost-changes).
 
 ### add-existing-graph
 
@@ -45,34 +38,6 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Decisive premise:** The log stays small ([the draft's numbers](../storage-sync-drafts/oplog-v2.md)). A device checks only its own changes in the bucket, so nobody notices the loss of a gone device's changes. An agent checked both against the text. The growth is simulated.
 - **Details:** [operation log question 1](../storage-sync-drafts/oplog-v2.md#1-the-full-log-setting-its-name-its-controls-and-turning-it-off).
 
-### export-into-new-directory
-
-- **New:** It is in group 4 as half of operation log question 7; suggest 2
-- **Question:** Does `ge sync restore <new dir> --from <export>` make a local graph? If so, how does it handle gaps, operations ahead of the clock or waiting for an upgrade, and devices that are alive and had announced more than the export holds? A local graph has no engine to retry deferred changes. Syncing it can leave out operations and publish heads that are too low, so this failed the conditions for an agent choice.
-- **The text assumes:** It makes a local graph with a new device id, replays the export, and can be synced with `ge sync add` (reusing a single existing valid Keychain item for that graph id if one is present, or refusing with `ambiguous-graph-key` if several exist). The rules for the cases above are missing. Ordinary exports hold such cases too, since they include changes that wait in `deferred`. An older program could also make such a graph from an export that holds edits it can't read, and [the refusal of newer databases](local-database.md) doesn't cover that. So is how blobs that only the old directory holds reach the new one, which matters when this [finishes a merge](rebuilding-and-recovery.md#resuming-uploads-of-history).
-- **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md#7-graphs-without-a-remote-rebuilding-and-restoring-a-local-graph)
-
-### merge-with-waiting-changes
-
-- **New:** Suggest 2. A merge can lose edits without a word. Changing the answer later costs nothing stored.
-- **Question:** What does a merge do if the source has downloaded changes that it can't apply yet?
-- **The text assumes:** It empties `deferred`, and says nothing. The merged graph never gets these changes.
-- **Example:** Your iPhone runs a newer version and sends 3 changes that the Mac can't read yet. The Mac keeps them for its next upgrade. Then you merge the Mac's graph into another one. The 3 changes are gone from the merged graph, and nothing told you.
-- **Recommendation:** The merge refuses while changes wait, and names them and why they wait: for an upgrade, for the clock, or behind a missing change. Usually you upgrade or wait, and merge again. You can also go on without them at your own risk. The local step checks this again.
-- **What it gives up:** One more question in a rare case. Changes that the source never downloaded aren't covered.
-- **Alternatives:** A plain refusal is simpler, and can be relaxed later. But if nobody holds the missing change any more, that graph can never be merged. Or a warning while the merge goes on, which can't be undone when you read it. Uploading the waiting changes too can leave a gap in the target that nobody can fill.
-- **Decisive premise:** Waiting changes are in `deferred`, not in `op` ([the log](local-database.md#the-log)), and a merge uploads `op` and [empties `deferred`](rebuilding-and-recovery.md#merging-graphs). Two agents read the text this way. The [runs that merge graphs](../storage-sync-verification.md#merging-graphs-with-whole-engines) don't count these changes as expected, so they don't show the loss.
-- **Details:** [the runs](../storage-sync-verification.md#rules-for-restores-merges-and-renumbering).
-
-### merge-leaves-old-remote
-
-- **New:** Operation log question 9, listed in group 4; suggest 2
-- **Question:** Before a synced source merges, does it upload its pending changes to its old remote, retire there, or do neither? The recommendation retires its id there and keeps using the id in the target. That breaks the decided rule that a device that has read its own status as retired never writes a live status under that id again. Doing nothing leaves its unannounced changes out of the old graph, so this failed the conditions for an agent choice. When merging into a new graph after total key loss, the source lacks the old graph's key and cannot upload to or retire in its old remote at all.
-- **The text assumes:** nothing
-- **Details:** [operation log question 9](../storage-sync-drafts/oplog-v2.md#9-what-a-merge-does-to-the-remote-the-graph-leaves)
-
-
-
 ### claim-before-upload
 
 - **New:** From the owner's question of 2026-12-23: "how exactly do two different edits with the same id end up in the bucket? why can't ETAGs prevent it?"
@@ -86,49 +51,19 @@ No format change, but devices could disagree, or data could be lost. Some of the
 - **Decisive premise:** In 12,000 runs with clones in use, 1,325 ended in an announced conflict, and none with claims. In 3,000 runs in which a power failure followed a file copy, it was 66 and none. One agent ran this. The runs aren't in the repository.
 - **Details:** this specification and the runs.
 
-
-
 ### compaction-design-base
 
-- **New:** Suggest 2, before any engine merges or deletes segments; it needs only a yes
-- **Question:** Are the main choices of the compaction design right? They are: build blocks only from segments opened in the same pass; delete a segment only when segments of a larger span hold all its operations; build snapshots from a log in a scratch database. The decision log says they are carried into the draft "but not decided", and they are not a numbered question. A wrong deletion rule could lose history.
-- **The text assumes:** all of them. (The fan-in, and how and by whom snapshots are built, are separate choices. The 4 MiB cap has its own question.)
-- **Checked:** the [compaction model](../storage-sync-drafts/compaction-model/model.py) ([output](../storage-sync-drafts/compaction-model/output.txt)) found two ways the draft's deletion rule lost history, both raised first by an Astra review. Three segments of one range, trimmed at different operations, each outranked the others when "strictly more reduced at some operation" was enough, so one pass deleted all three; and a segment above the head, from an interrupted upload of history, justified deleting the only segment readers fetch. The text requires every witness to have a larger span and equal bytes, which rules out the first, and to end at or below the head. The model ran an earlier rule that also allowed trimmed forms and same-range witnesses. The text allows only some of the deletions that rule allowed. [Random runs of whole passes under the text's rules](../storage-sync-verification.md#compaction-with-delayed-writes) lost nothing either. Each rule that was dropped in a control made something go wrong, though not always a loss. A compactor that lists by name can still miss a differing upload between two pages, so it would need the grouped scan too. With both fixes, the model found no loss in exhaustive checks of one range and in random runs with trimmers, stale passes, crashes and mixed fan-ins. It doesn't model keys, diverged copies or the trimming conditions. A candidate [grouped-end scan](../storage-sync-verification.md#scanning-complete-end-groups) also requires each deletion witness to have the same or a later segment end so rank alone cannot move a surviving copy behind the scan cursor, with real provider pagination during writes unverified. A head below the end of a surviving merged segment, which a restore that writes a lost status or a copied-back old status can leave, makes readers wait until the head is raised.
-- **Details:** [compaction, Part 1](../storage-sync-drafts/compaction-v2.md#part-1-specification-text) and [Part 4](../storage-sync-drafts/compaction-v2.md#part-4-failure-and-concurrency-for-what-is-new)
-
-
-
-### divergence-over-lost-range
-
-- **New:** Suggest 2, since devices end up with different data for good
-- **Question:** What happens when a restore, a merge or a device's own repair brings a different history of a device id over a range that the remote has lost, but that other devices applied before it was lost? For example, the remote lost a device's operations from seq 96 on while its head says 100, and a power-loss rollback left a copy with other operations at 96 to 100. The restore or merge compares only seqs that both sides hold, finds no difference and uploads its own 96 onward. Devices that applied the old 96 to 100 skip the new ones as duplicates and apply 101 onward on top of the old history, while a device that joins later gets the new ones.
-- **The text assumes:** nothing detects or prevents it. The refusal at two histories of one device id covers only seqs that both sides hold. The same holds between two restores that run at once from logs that differ over the lost range: each compares only with the remote, both may upload their own operation at 96, and a reader takes whichever segment it lists first, even if no device had applied the old 96. A snapshot built before the loss also keeps the old state: a new device that loads it and backfills the restored 96 holds a log that replays to a different state from its tables. Even a [matching snapshot](../storage-sync-verification.md#a-missing-operation-behind-a-surviving-snapshot) can hide a change to an earlier, replaced version. The own-remote check meets the same case when its status's head is above the operations that valid segments confirm: the device can't tell its own announcement whose segment was lost, which it should upload again, from a copy's, which other devices may have applied. Even without a lost range, [competing local-copy merges](../storage-sync-verification.md#same-id-conflicts-with-a-working-marker) can pass preflight while the prefix is still empty and leave differing segments under one id.
-- **Details:** [Rebuilding and recovery: Restoring a remote](rebuilding-and-recovery.md#restoring-a-remote) (step 2) and [Merging graphs](rebuilding-and-recovery.md#merging-graphs) (step 1), [Copies of a local graph](copies-and-device-identity.md#copies-of-a-local-graph), [Receiving](writing-and-applying-changes.md#receiving), [decision log, Groups question 8](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy), [analysis of 2026-12, C](../storage-sync-drafts/groups-questions-2026-12.md#c-what-detecting-two-histories-downloads)
-
-### rollout
-
-- **Question:** What must the first version that syncs real data be able to do with a compacted remote, and in what order are snapshot building and merging added? It is a question of order, not of design.
-- **The text assumes:** The first version can read a compacted remote. Building snapshots comes next, and then merging and deleting segments.
-- **Details:** [compaction question 11](../storage-sync-drafts/compaction-v2.md#11-rollout-old-question-13)
-
-### nfc-unassigned-code-points
-
-- **New:** Suggest 2
-- **Question:** Is it acceptable that two implementations may normalize a text differently, if one doesn't know some of its code points yet? They would store different labels for one typed text. It is part of review question 10, taken out of group 4 because it affects stored data and devices could differ.
-- **The text assumes:** It is accepted.
-- **Details:** [review question 10](../storage-sync-drafts/review-findings-questions.md#10-what-bytes-count-as-a-labels-text-when-it-is-edited-by-hand)
-
-
-### blob-collection-fence
-
-- **New:** Suggest 2, since the writer rule is meant to let collection be added later
-- **Question:** Is the version-1 writer rule (refer to a hash only when holding the blob or when it is current) enough for `ge blob gc` later? A device can copy a current hash by reference, then see the original version removed and publish a status that covers the removal before it announces its copy; a collector could then delete the only bytes. Does version 1 need a stronger rule now, or can collection add its own fence later?
-- **The text assumes:** the writer rule as stated, with collection designed later.
-- **Recommendation:** Keep the rule, and don't promise that collection will need nothing more. A way to collect exists in the simple case. A stricter writer rule could still be required of every device before collection is turned on, as an upgrade.
-- **What it gives up:** Collection may have to wait until every device runs a newer program. A stricter rule now, that a device keeps the bytes of every blob it refers to until it has announced the reference, would remove most of these cases. It would stop you from copying a node's data while you are offline and haven't downloaded its blob.
-- **Checked:** [A model of one blob and two devices](../storage-sync-verification.md#collecting-blobs-later). The conditions in the text can lose the only bytes. A collector is safe if it also waits until it has applied all that each status counts as that device's own, keeps the bytes, writes one more change, and drops them only when every status covers that change too. If a use turned up meanwhile, it uploads the blob again, so the blob can be missing for a while. This uses only what version-1 statuses already hold. It doesn't protect a retired device's edits if it rejoins later, or a device that joins later with a slow clock and still shows the old version.
-- **With whole engines:** [Random runs](../storage-sync-verification.md#collecting-blobs-later) agree. The conditions in the text lost the only bytes in 58 of 24,000. The safe collector failed in 2, because it didn't know of a device that had no status yet. It failed in none if it refuses while the directory lists an id without a status. A device that joined and never wrote one then blocks collection until something can remove it. The runs confirm both cases that the collector doesn't protect.
-- **Details:** Astra review, round 1, finding 10; Neon review, round 1, finding 6. Its premise was confirmed by a second review (Astra, round 3) against the specification, the decision log and the drafts, not against code or a model.
+- **Problem:** Your iPhone sends its changes 1 to 16 in three small objects. The Mac merges them into one and deletes the three. If the bucket loses the merged object at the wrong moment, 1 to 16 are gone from it. They then survive only on a device or in an export with the full log. Without deleting, three devices leave about 73,000 small objects after a year, and 145 with it.
+- **Question:** May a device delete the small objects from the bucket once a merged one holds the same changes?
+- **The text assumes:** Yes, under the rules in [Deleting segments](compaction-and-snapshots.md#deleting-segments). The deleting device has opened the merged object in the same pass, its changes are the same byte for byte, all of them are announced, and it is still listed just before each deletion.
+- **Recommendation:** Yes, under these rules.
+- **What it gives up:** The second copy in the bucket. If a merged object is lost, or is lost between the last listing and the deletion, only a restore from a full log or an export brings its changes back.
+- **Alternatives:**
+  - *Delete nothing in version 1.* This is the simplest and safest, and deleting can be added later without a format change. Listings grow for good.
+  - *Each device deletes only its own objects.* Fewer devices act at once, but the objects of devices that are gone never shrink.
+  - *Keep deleted objects for a while.* It needs a second place in the bucket and a second cleanup. A Mac with the full log already is such a copy.
+- **Decisive premise:** If nothing else deletes objects and no head falls, no change loses its last copy. That is [proved, and held in 1,500 random runs of each variant](../storage-sync-verification.md#compaction-with-delayed-writes). With outside losses, [listing again](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes) closes most of the gap: a forced loss cost history in 7 of 868 runs without it and in 0 of 810 with it. In other runs, 4 of 24,000 still lost some. Real providers weren't tested. The object counts are from a [simulated year](../storage-sync-drafts/compaction-v2.md#part-5-numbers).
+- **Details:** [compaction, Part 4](../storage-sync-drafts/compaction-v2.md#part-4-failure-and-concurrency-for-what-is-new). How segments are built and passes run is the agent choice [compaction-passes](choices-made-by-agents.md#compaction-passes).
 
 ## Before the owner's graph is migrated
 
@@ -221,15 +156,22 @@ The migration writes the answer into history.
 
 ## Can change at any time, but not chosen
 
-These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. These have no recommendation or design yet.
+These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. This one goes to the owner, since its recommendation changes an earlier answer of theirs.
 
 ### giving-up-on-lost-changes
 
-- **Question:** A device's unsent changes [wait behind a change that the bucket lost](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), and no device or export holds that one any more. How does the user have them sent after all?
-- **The text assumes:** There is a command for it, which sends them under the current id. Nothing else about it is specified. Until it exists, the changes stay on that device. If the device needs [a rebuild](rebuilding-and-recovery.md#rebuilding), its graph stays read-only, since the rebuild waits for the lost change too.
-- **What it has to solve:** A later restore must not bring an edit back twice, so each change also removes what it created under the old id. An edit that was deleted here must stay deleted on the other devices. The command must work during a rebuild that waits, also when the lost change is one of the current id. It has to say what happens to a waiting change that is invalid.
-- **Checked:** A second agent added such a command to the [protocol engines](../storage-sync-verification.md#when-only-a-conflict-renumbers), where 9 of 16,807 runs brought a deleted edit back, and none of 6,198 without it. It traced three causes: a removal that names a tag read before the command ran, two copies that both run it, and a device that deleted the edit under its old tag meanwhile. In [separate runs](../storage-sync-verification.md#when-only-a-conflict-renumbers) with only losses, none of the 255 in which the command sent something failed. With retirement, rebuilds, exports, power failures and waiting changes too, 2 of 77 did, and with every fault 5 of 50. The old id must also stop waiting once its changes are sent, or the device's next rebuild waits for good.
-- **Details:** this specification and the runs.
+- **Problem:** The bucket loses your iPhone's change 96, and no Mac or export has it. The iPhone's unsent edits 97 to 99 [wait behind it](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), and only the iPhone shows them. If it ever needs [a rebuild](rebuilding-and-recovery.md#rebuilding), its graph stays read-only. If the iPhone is gone and 97 to 99 are in the bucket, devices that join later never show them.
+- **Question:** Can version 1 ship without a command that goes on without the lost change?
+- **The text assumes:** Yes. A notice names the missing changes, and the edits stay on the device.
+- **Recommendation:** Yes. It takes a loss that nobody can repair, nothing disappears without a notice, and the command can be added later without a format change.
+- **What it gives up:** Until then, the only way on for such an iPhone is to note the waiting edits, join again in an empty directory and make them again by hand. You accepted that such changes wait on the condition that there is a notice and a command, so this changes that answer.
+- **Alternatives:** Build one of two commands now.
+  - *Send the waiting edits under new numbers.* It works on a phone alone. It doesn't help with later changes of a device that is gone, and a deleted edit can come back.
+  - *Declare change 96 empty.* Everything behind it then goes on under its own number, on every device. It needs a device with the full log, or an export. If 96 turns up after all, the bucket holds two histories.
+- **With either command:** A device that still shows change 96 can differ from the others, and loses it at its next rebuild.
+- **Decisive premise:** No device, export or copy of the bucket holds the lost change. Otherwise a restore brings everything back. A Mac keeps the full log by default, so this mostly concerns graphs with only iPhones and iPads.
+- **Checked:** [Runs of both commands](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes), and [what renumbering has to solve](../storage-sync-verification.md#when-only-a-conflict-renumbers).
+- **Details:** [Copies and device identity](copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), [Missing operations](discovery-and-upload.md#missing-operations).
 
 ## Reserved for the owner
 

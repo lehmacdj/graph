@@ -40,6 +40,8 @@ Each received operation of that device is handled as follows. A fetched segment 
 
 These, together with `clock drift` below, are all the values of `deferred.reason`. An operation that is already in `deferred` need not be fetched again, so a segment whose operations are all there isn't fetched again, apart from the exceptions under Discovery and upload (Discovery).
 
+**Before waiting changes of another device apply,** the engine compares them with the valid segments that hold their seqs, through the head. It does so in every discovery, or again whenever the listed segments change. From the first seq at which a segment holds a different operation, nothing of that device applies, and a `copy diverged` notice names `ge sync rebuild <dir> --from-remote`. If no segment holds the seq, the waiting change applies. A rebuild from the own log stops at the same places. While the device's status is absent, junk or of a newer version, its waiting changes go on waiting. [AGENT CHOICE: hold-differing-waiting-changes]
+
 Only operations at or below `h` apply. The device's own changes, and those that wait under its earlier ids, which a rebuild applies again, and every change in a local graph are exempt, since no head limits them. A reader that has the operation at `v + 1` above `h` holds it, applies nothing and waits for the head to move, as at a gap.
 
 ### The steps
