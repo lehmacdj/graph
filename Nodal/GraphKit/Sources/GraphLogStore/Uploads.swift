@@ -133,7 +133,7 @@ extension LogStore {
 
     /// The blobs that an operation refers to, and why it may not be uploaded, if
     /// it is malformed.
-    private static func checkOwn(
+    static func checkOwn(
         _ bytes: ByteSource, _ id: OperationID
     ) throws -> (blobs: [ContentHash], reason: String?) {
         var named: [ContentHash] = []

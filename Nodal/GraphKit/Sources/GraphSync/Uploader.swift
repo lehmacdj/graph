@@ -134,7 +134,11 @@ public actor Uploader {
             let last = try await upload(range, of: history.device, isHistory: true)
             if let last, last.seqs.upperBound == head { segment = last }
         }
-        if !lost.isEmpty { try await remote.addToDirectory([history.device]) }
+        if !lost.isEmpty {
+            // Blobs may be gone as well.
+            try await store.setNeedsBlobRepair(true)
+            try await remote.addToDirectory([history.device])
+        }
         guard try await announce(head, of: history.device, segment) else { return nil }
         if !lost.isEmpty {
             try await store.addNotice(
@@ -297,7 +301,7 @@ public actor Uploader {
             name = .segment(device: segment.device, seqs: segment.seqs, tag: tagger.tagPrefix)
             let envelope = try remote.keys.seal(content, as: name)
             size = envelope.count
-            etag = try await put(.data(envelope), as: name)
+            etag = try await remote.put(.data(envelope), as: name)
         case .file(let file):
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
@@ -305,77 +309,32 @@ public actor Uploader {
                 tagger.update(piece)
             }
             name = .segment(device: segment.device, seqs: segment.seqs, tag: tagger.tagPrefix)
-            (etag, size) = try await putSealed(file, as: name)
+            (etag, size) = try await remote.putSealed(file, as: name, cache: options.cache)
         }
         return RemoteSegment(
             device: segment.device, seqs: segment.seqs, tag: tagger.tagPrefix, size: Int64(size),
             etag: etag)
     }
 
-    /// Uploads those of the blobs that the bucket lacks.
+    /// Uploads those of the blobs that the bucket lacks. One that is lost doesn't
+    /// hold up the changes that name it.
     func upload(_ blobs: Set<ContentHash>) async throws {
-        for blob in blobs.sorted() { try await upload(blob) }
-    }
-
-    /// Uploads a blob if the bucket lacks it. One that is lost doesn't hold up
-    /// the changes that name it.
-    private func upload(_ hash: ContentHash) async throws {
-        let name = ObjectName.blob(remote.keys.blobTag(hash))
-        if try await remote.store.head(remote.key(name)) != nil { return }
-        let file = store.blobs.url(for: hash)
-        do {
-            if store.blobs.contains(hash), try store.blobs.isIntact(hash) {
-                _ = try await putSealed(file, as: name)
-                return
-            }
-        } catch GraphStoreError.fileSystem(let path, let code) {
-            throw UploadBlocked(
-                reason: "the file \(path) can't be read: \(String(cString: strerror(code))) "
-                    + "(errno \(code)). If you delete it, they sync without it (unreadable-blob)")
-        }
-        try await store.addNotice(
-            .dataLost,
-            "the data \(hash.hex) of one of this device's changes is neither on this device nor in "
-                + "the remote; the change syncs without it")
-    }
-
-    /// Seals a file into another, and uploads that.
-    private func putSealed(_ file: URL, as name: ObjectName) async throws -> (ETag, Int) {
-        let sealed = options.cache.appending(path: "sealed-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: sealed) }
-        let size = try seal(file, to: sealed, as: name)
-        return (try await put(.file(sealed), as: name), size)
-    }
-
-    private func seal(_ file: URL, to sealed: URL, as name: ObjectName) throws -> Int {
-        let input = try FileHandle(forReadingFrom: file)
-        defer { try? input.close() }
-        let length = try input.seekToEnd()
-        try input.seek(toOffset: 0)
-        guard FileManager.default.createFile(atPath: sealed.path, contents: nil) else {
-            throw GraphStoreError.fileSystem(path: sealed.path, errno: errno)
-        }
-        let output = try FileHandle(forWritingTo: sealed)
-        defer { try? output.close() }
-        var sealer = try EnvelopeSealer(
-            name: name, contentLength: Int(length), keys: remote.keys
-        ) { try input.read(upToCount: $0) ?? Data() }
-        while let piece = try sealer.next() { try output.write(contentsOf: piece) }
-        return sealer.length
-    }
-
-    /// Writes an object whose name holds one plaintext, so it may be sent again
-    /// when it isn't clear whether it arrived.
-    private func put(_ content: ObjectContent, as name: ObjectName) async throws -> ETag {
-        var attempt = 0
-        while true {
+        for blob in blobs.sorted() {
+            if try await remote.has(blob) { continue }
             do {
-                return try await remote.store.put(remote.key(name), content)
-            } catch let error as ObjectStoreError where error.mayHaveWritten {
-                attempt += 1
-                guard attempt < remote.retries.attempts else { throw error }
-                try await remote.retries.pause(attempt)
+                if try await remote.upload(blob, from: store.blobs, cache: options.cache) {
+                    continue
+                }
+            } catch GraphStoreError.fileSystem(let path, let code) {
+                throw UploadBlocked(
+                    reason: "the file \(path) can't be read: \(String(cString: strerror(code))) "
+                        + "(errno \(code)). If you delete it, they sync without it "
+                        + "(unreadable-blob)")
             }
+            try await store.addNotice(
+                .dataLost,
+                "the data \(blob.hex) of one of this device's changes is neither on this device "
+                    + "nor in the remote; the change syncs without it")
         }
     }
 }

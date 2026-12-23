@@ -192,7 +192,6 @@ extension RemoteGraph {
     private func fetchParts(
         _ name: ObjectName, size: Int64, etag: ETag, cache: URL, partSize: Int64
     ) async throws -> PartsReading {
-        var opener = try EnvelopeOpener(name: name, length: Int(size), keys: keys)
         let path = cache.appending(path: "segment-\(UUID().uuidString)").path
         let fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw GraphStoreError.fileSystem(path: path, errno: errno) }
@@ -201,23 +200,40 @@ extension RemoteGraph {
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
         var isKept = false
         defer { if !isKept { close(fd) } }
-        var start: Int64 = 0
         var count = 0
+        switch try await readParts(name, size: size, etag: etag, partSize: partSize, write: {
+            try file.write(contentsOf: $0)
+            count += $0.count
+        }) {
+        case .absent: return .absent
+        case .changed: return .changed
+        case .complete: break
+        }
+        isKept = true
+        return .bytes(SegmentContent(fd: fd, path: path, count: count))
+    }
+
+    enum PartsResult { case complete, changed, absent }
+
+    /// Downloads one version of an object in parts, and hands on its content
+    /// piece by piece. That is valid only once this returns `complete`.
+    func readParts(
+        _ name: ObjectName, size: Int64, etag: ETag, partSize: Int64,
+        write: (Data) throws -> Void
+    ) async throws -> PartsResult {
+        var opener = try EnvelopeOpener(name: name, length: Int(size), keys: keys)
+        var start: Int64 = 0
         while start < size {
             let range = start..<min(start + partSize, size)
             switch try await part(name, range, etag) {
             case .changed: return .changed
             case .absent: return .absent
-            case .bytes(let bytes):
-                let content = try opener.open(bytes)
-                try file.write(contentsOf: content)
-                count += content.count
+            case .bytes(let bytes): try write(try opener.open(bytes))
             }
             start = range.upperBound
         }
         try opener.finish()
-        isKept = true
-        return .bytes(SegmentContent(fd: fd, path: path, count: count))
+        return .complete
     }
 
     /// One part, asked for again if the connection fails, so that an

@@ -62,7 +62,7 @@ final class CrashingObjectStore: ObjectStore {
 }
 
 extension LogStore {
-    fileprivate func run(_ sql: String) throws { try db.execute(sql) }
+    func run(_ sql: String) throws { try db.execute(sql) }
 
     fileprivate func count(_ from: String) throws -> Int64 {
         try db.row("SELECT count(*) FROM \(from)")!.int(0)

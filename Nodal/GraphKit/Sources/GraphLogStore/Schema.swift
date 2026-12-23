@@ -99,6 +99,8 @@ enum SyncStateKey {
     /// 1 if an unfinished rebuild has emptied the tables and only has to apply
     /// changes.
     static let rebuildReady = "rebuild_ready"
+    /// 1 while the engine looks for blobs that the bucket lacks.
+    static let blobRepair = "blob_repair"
     static let lastError = "last_error"
     static let invalidOperations = "invalid_ops"
     /// One-off diagnostics, kept until a user dismisses them (see

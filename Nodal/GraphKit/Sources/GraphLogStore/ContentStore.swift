@@ -72,44 +72,69 @@ public struct ContentStore: Sendable {
         return Data(hasher.finalize()) == hash.bytes
     }
 
-    /// Writes the pieces, up to an empty one, to a temporary file, and then
-    /// gives it its name.
     private func store(_ nextPiece: () throws -> Data) throws -> DataContent {
-        try Self.makeDirectory(root)
-        let temporary = root.appending(path: ".tmp-\(UUID().uuidString)")
-        let fd = try Self.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL)
-        var isStored = false
-        defer { if !isStored { unlink(temporary.path) } }
-        var hasher = SHA256()
-        var size: UInt64 = 0
-        do {
-            defer { close(fd) }
-            while case let piece = try nextPiece(), !piece.isEmpty {
-                size += UInt64(piece.count)
-                guard size <= Self.maximumSize else {
-                    throw LogStoreError.blobTooLarge(bytes: size)
-                }
-                hasher.update(data: piece)
-                try Self.write(piece, to: fd, temporary.path)
+        let writer = try writer()
+        while case let piece = try nextPiece(), !piece.isEmpty {
+            guard writer.size + UInt64(piece.count) <= Self.maximumSize else {
+                throw LogStoreError.blobTooLarge(bytes: writer.size + UInt64(piece.count))
             }
-            try Self.flush(fd, temporary.path)
+            try writer.write(piece)
         }
-        let hash = ContentHash(uncheckedBytes: Data(hasher.finalize()))
-        let content = DataContent.content(hash: hash, size: size, inline: nil)
-        if try isIntact(hash) { return content }
-        let destination = url(for: hash)
-        let directory = destination.deletingLastPathComponent()
-        let isNew = try Self.makeDirectory(directory)
-        guard rename(temporary.path, destination.path) == 0 else {
-            throw GraphStoreError.fileSystem(path: destination.path, errno: errno)
+        return try writer.finish()
+    }
+
+    /// Takes content that arrives in pieces.
+    public func writer() throws -> Writer { try Writer(self) }
+
+    /// Writes content to a temporary file, which gets its name at the end and
+    /// is deleted if that doesn't come.
+    public final class Writer {
+        private let store: ContentStore
+        private let temporary: URL
+        private let fd: Int32
+        private var isStored = false
+        private var hasher = SHA256()
+        public private(set) var size: UInt64 = 0
+
+        fileprivate init(_ store: ContentStore) throws {
+            self.store = store
+            try ContentStore.makeDirectory(store.root)
+            temporary = store.root.appending(path: ".tmp-\(UUID().uuidString)")
+            fd = try ContentStore.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL)
         }
-        isStored = true
-        for directory in isNew ? [directory, root] : [directory] {
-            let fd = try Self.open(directory.path, O_RDONLY)
-            defer { close(fd) }
-            try Self.flush(fd, directory.path)
+
+        deinit {
+            close(fd)
+            if !isStored { unlink(temporary.path) }
         }
-        return content
+
+        public func write(_ piece: Data) throws {
+            size += UInt64(piece.count)
+            hasher.update(data: piece)
+            try ContentStore.write(piece, to: fd, temporary.path)
+        }
+
+        /// Gives the file the name of its content, unless there is an intact one
+        /// already. When this returns, it is on stable storage. Call it once.
+        public func finish() throws -> DataContent {
+            try ContentStore.flush(fd, temporary.path)
+            let hash = ContentHash(uncheckedBytes: Data(hasher.finalize()))
+            let content = DataContent.content(hash: hash, size: size, inline: nil)
+            if try store.isIntact(hash) { return content }
+            let destination = store.url(for: hash)
+            let directory = destination.deletingLastPathComponent()
+            let isNew = try ContentStore.makeDirectory(directory)
+            guard rename(temporary.path, destination.path) == 0 else {
+                throw GraphStoreError.fileSystem(path: destination.path, errno: errno)
+            }
+            isStored = true
+            for directory in isNew ? [directory, store.root] : [directory] {
+                let fd = try ContentStore.open(directory.path, O_RDONLY)
+                defer { close(fd) }
+                try ContentStore.flush(fd, directory.path)
+            }
+            return content
+        }
     }
 
     // MARK: Files
