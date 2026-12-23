@@ -195,6 +195,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change only how programs read types. A mark can be added later as ordinary edges. It needs no format change or migration, since a node without a mark uses this rule.
 - **Details:** [types and extensions question 8](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
+## import-edge-cases
+
+- **Chosen:** The import of node files stops if a file's type or data can't be read. It warns about data files without a node file, and leaves them out. For Markdown, any label of an edge into a file counts as its name.
+- **Instead of:** (a) Leaving out a type or data that can't be read, which nobody would notice later. (b) Making nodes for data files that have none. They would be reached by nothing, and show up only in `gc`.
+- **Why:** The old graph stays as it is, so stopping costs only another run, and nothing that is left out is gone.
+- **Not checked:** Whether the owner's graph has data files without a node file. The import's warnings show it before the old graph is given up.
+- **To change it later:** Before the owner's graph is migrated, change the import. Afterwards, add what is missing by hand.
+- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
+
 ## markdown-detection
 
 - **Chosen:** A text is `text/markdown` if its name ends in `.md` or `.markdown`, or if it has at least two different signs of Markdown.
@@ -442,7 +451,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** Labels are listed by their text, then by label id and target id, and those without a text last. If a label's name is in conflict, `ge` writes it with its id and adds one note with the versions.
 - **Instead of:** (a) Sorting by id, in which nobody finds a label. (b) No note, which would hide the conflict in `ge`, while the app shows a badge. (c) A mark on each line, which repeats for every edge with that label.
 - **Why:** The order is the one a reader expects, and is the same on every device. One note is enough, since the conflict is on the label and not on its edges.
-- **Checked:** The order is built and tested in `ge`. The note isn't built, and the app's order wasn't looked at.
+- **Checked:** The order and the note are built and tested in `ge`. The app's order wasn't looked at.
 - **To change it later:** Change the output.
 - **Details:** [conflicts (Opus), section 6](../storage-sync-drafts/conflicts-opus.md#6-labels)
 
@@ -544,7 +553,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) Keeping such a day as an ordinary node. It then no longer says which day it was, and links to `import-dates` and `file-hashes` need another rule. (b) Keeping it under `import-dates`, which the owner removes completely. (c) Dropping the links with a printed list, which is easy to miss.
 - **Why:** Refusing loses nothing and needs one check. The work is small: in the owner's graph, 30 links at 6 nodes. 25 of them are at 4 day or month nodes, and 5 only lead to `import-dates` or `file-hashes`. Every one of the owner's 22,266 URL links is a URL that can be split.
 - **Gives up:** The user has to tidy up before the import. Links from `sequence-ids` to these nodes (564) are dropped without asking, since they only hold the old number of a node that is gone.
-- **Checked:** Two agents. The [counts](../storage-sync-decisions.md#migration-and-node-file-graphs) are of 2026-12-23. `ge` never makes such links itself: the only one that it adds to these two nodes comes from `system-nodes`. The import isn't built.
+- **Checked:** Two agents. The [counts](../storage-sync-decisions.md#migration-and-node-file-graphs) are of 2026-12-23. `ge` never makes such links itself: the only one that it adds to these two nodes comes from `system-nodes`. The import is built in `ge`.
 - **To change it later:** Change the import. Nothing is stored.
 - **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
 
@@ -597,7 +606,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** Programs write the text of a hierarchy label only if it has none, and never give an id another text. A writer that needs a label for such a text treats the hierarchy's label like any other plain label, and uses the smallest id. If the user has renamed an indexed system label, it is shown by its first key and not by the program's own text.
 - **Instead of:** Always using the hierarchy's own label for its text, which is an exception to the rule for twins. Or always showing the program's text, so that a renamed label is listed as `description@…` although typing `note` finds it.
 - **Why:** The hierarchy is written first, so there is no other label with these texts at that point. One can arise later, if a user edits another label's text or a new version adds a text that is in use. Twins are read as one, also as keys of the index, so nothing goes wrong then.
-- **Checked:** Two agents, by reasoning over the rules for twins, the index and repair. One agent, by reading, for a renamed label. Both programs still have the exception (`plainLabelFor` in `cli/src/DAL/Log/Labels.hs`, `plainLabel` in `GraphEditor.swift`). It has to go before the texts can be edited: after `description` was renamed to `note`, a new label `description` would become the one that says `note`.
+- **Checked:** Two agents, by reasoning over the rules for twins, the index and repair. One agent, by reading, for a renamed label. The implementation session reports that both programs no longer have the exception.
 - **To change it later:** Change the programs. Nothing stored changes.
 - **Details:** [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy)
 

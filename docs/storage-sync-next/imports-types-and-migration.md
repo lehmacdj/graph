@@ -120,9 +120,9 @@ Types may be wrong after the data changes (see Commands that rearrange facts: `s
 
 **Before it writes:** `<dir>` must not exist, or must be empty (`target-exists`). Its parent must exist (`no-parent-directory`), and so must the source (`no-graph-directory`). A damaged source is refused (`damaged-graph`), with a message that names `fsck` and `fix`. It also refuses what it can't carry over (next paragraph). The import does not go with `--dry-run`. The graph is built beside `<dir>`, where no other process opens it, and is moved there when it is complete. A failed import leaves nothing behind. Blobs are stored before the transaction. Afterwards, `ge` says how many nodes, edges and data values it imported, and goes on as `ge <dir>` does.
 
-**What has no place in the new graph.** `import-dates`, `file-hashes`, and the year, month and day nodes of the date tree are not imported. If one of them is used for anything else, the import refuses (`nodes-left-out-in-use`). That is the case if it has data, or an edge that belongs neither to a valid time (see Times, below) nor to the hash index, and that doesn't come from `system-nodes` or `sequence-ids`. The import also refuses if a label under `import-urls` is not an http or https URL that can be split. It lists every case at once, with the ids, the labels, and the date of a day node. The user then moves the edges to an ordinary node or removes them, in the node-file graph, and runs the import again. [AGENT CHOICE: left-out-nodes-in-use]
+**What has no place in the new graph.** `import-dates`, `file-hashes`, and the year, month and day nodes of the date tree are not imported. If one of them is used for anything else, the import refuses (`nodes-left-out-in-use`). That is the case if it has data, or an edge that belongs neither to a valid time (see Times, below) nor to the hash index, and that doesn't come from `system-nodes` or `sequence-ids`. Year, month and day nodes that lead to no node any more are left out as well, and `ge` says how many. The import also refuses if a label under `import-urls` is not an http or https URL that can be split, such as one with a user name, or if a label in the hash index isn't a SHA-512 hash in 128 hex digits. It lists every case at once, with the ids, the labels, and the date of a day node. The user then moves the edges to an ordinary node or removes them, in the node-file graph, and runs the import again. [AGENT CHOICE: left-out-nodes-in-use]
 
-**The import is one change,** the first in the new graph's log. It is one operation with the import flag (see Changes). An import whose operation would be larger than 512 MiB is refused (see Operations: Limits). It is the only writer of that flag. No other write adds a whole graph's facts again.
+**The import is one change,** the first in the new graph's log. It is one operation with the import flag (see Operations: The import flag). An import whose operation would be larger than 512 MiB is refused (see Operations: Limits). It is the only writer of that flag. No other write adds a whole graph's facts again.
 
 | In the node files | In the SQLite graph |
 |---|---|
@@ -147,7 +147,9 @@ The import uses no dates of the graph's files, neither of the node files nor of 
 
 The import converts the date tree before it creates plain labels, so its time texts become neither labels nor nodes. `import-dates` is removed completely, so nothing can stay under it.
 
-**Types.** The import writes a type for every data file (see Who writes types), as a member edge like the user's own. Since it has the import flag, no file shows as modified for it. Edges that are already under `mime-types` or `file-extensions` are imported like any others.
+**Types.** The import writes a type for every data file (see Who writes types), as a member edge like the user's own. Since it has the import flag, no file shows as modified for it. Any label of an edge into a file counts as its name for Markdown, since node files don't say which edges came from an import. If the type of a file can't be found (`no-file-type`) or its data can't be read (`data-not-imported`), the import stops. A data file whose node has no node file isn't imported, since no command reached it in the old graph. A warning names it (`data-without-node`), and it stays in the old graph's directory. [AGENT CHOICE: import-edge-cases]
+
+Edges that are already under `mime-types` or `file-extensions` are imported like any others.
 
 ## Node-file graphs until the migration
 
