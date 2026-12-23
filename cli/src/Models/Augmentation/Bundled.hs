@@ -9,9 +9,6 @@ module Models.Augmentation.Bundled
     updateA,
     insertA,
     bundled,
-    bundling,
-    (##),
-    (#|),
     Bundled (..),
     spec_bundledFieldAccess,
     spec_bundledShowable,
@@ -87,9 +84,6 @@ bundled :: forall a. a -> Bundled '[a]
 bundled a = Bundled $ TMap.cons @a a TMap.empty
 {-# INLINE bundled #-}
 
-bundling :: (nid -> Eff r a) -> nid -> Eff r (Bundled '[a])
-bundling f = fmap bundled . f
-
 injDefaultA ::
   forall t ts.
   ( KnownNat (TMap.Index t (Indicies ts)),
@@ -98,34 +92,6 @@ injDefaultA ::
   TMap.Lookup t (Indicies ts) ->
   Bundled ts
 injDefaultA t = replaceA @t t defaultAugmentation
-
-(#|) ::
-  forall a b m nid.
-  (Monad m) =>
-  (nid -> m a) ->
-  (nid -> m b) ->
-  (nid -> m (Bundled '[a, b]))
-f #| g = \nid -> do
-  a <- f nid
-  b <- g nid
-  pure $ a `insertA` bundled b
-
-infixr 5 #|
-
--- | Together with #| this allows combining two functions that produce
--- augmentations, e.g. `fetchSomething ## fetchTags #| fetchTimestamp`
-(##) ::
-  forall a ts m nid.
-  (Monad m) =>
-  (nid -> m a) ->
-  (nid -> m (Bundled ts)) ->
-  (nid -> m (Bundled (a ': ts)))
-f ## g = \nid -> do
-  a <- f nid
-  Bundled as <- g nid
-  pure $ Bundled $ TMap.cons @a a as
-
-infixr 5 ##
 
 -- * ShowableAugmentation
 

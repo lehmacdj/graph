@@ -1,16 +1,17 @@
 module Graph.Augmentation where
 
 import Graph.GraphMetadataEditing
+import Models.Augmentation.Fetcher
 import Models.NID
 import Models.Node
 import MyPrelude
 
 getNodeWith ::
   (Members '[GraphMetadataReading] r) =>
-  (NID -> Eff r a) ->
+  Fetcher (Eff r) a ->
   NID ->
   Eff r (Maybe (Node Text a))
-getNodeWith fetchAugmentation nid = do
+getNodeWith augmentation nid = do
   n <- getNodeMetadata nid
-  a <- fetchAugmentation nid
+  a <- fetchOne augmentation nid
   pure $ fmap ($> a) n

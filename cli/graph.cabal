@@ -109,6 +109,7 @@ library
       Graph.Time
       Graph.Utils
       Models.Augmentation.Bundled
+      Models.Augmentation.Fetcher
       Models.Augmentation.FetchSpec
       Models.Augmentation.FileType
       Models.Augmentation.IsThin
@@ -128,6 +129,7 @@ library
       Models.GraphSpec
       Models.History
       Models.HistorySpec
+      Models.Label
       Models.LegacyPartialPath
       Models.MimeType
       Models.MiscSpec

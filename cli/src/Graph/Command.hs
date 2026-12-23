@@ -56,7 +56,7 @@ import Graph.PathPattern.Resolve
 import Graph.SystemNodes (systemNodeNIDs)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
 import Graph.Utils
-import Models.Augmentation.Bundled
+import Models.Augmentation.Fetcher
 import Models.Augmentation.Preview
 import Models.Augmentation.Tags
 import Models.Augmentation.Timestamps
@@ -1632,7 +1632,7 @@ listingOf nid p = do
     for (ordNub (concatMap selectedRoutes mp.resolutions)) \route -> do
       let listedNid = maybe route.root (.target) (lastMay route.hops)
           transitions = map (.label) route.hops
-      node <- getNodeWith (fetchTags #| fetchTimestamps) listedNid
+      node <- getNodeWith (perNode fetchTags #| perNode fetchTimestamps) listedNid
       pure (transitions, listedNid, node)
   pure (mp.nonexistentNodes, targets)
 
