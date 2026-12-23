@@ -2,6 +2,7 @@ import Foundation
 import GraphEncryption
 import GraphLog
 import GraphStore
+import Synchronization
 import Testing
 @testable import GraphLogStore
 
@@ -312,6 +313,31 @@ import Testing
         #expect(try await store.count("deferred") == 0)
     }
 
+    /// So that a long backlog holds up other writers only for a moment at a time.
+    @Test func aBacklogIsAppliedInSeveralTransactions() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let content = Data(count: 100_000)
+        let operations = try (1...30).map {
+            try operation($0, [.setData(node(Int($0)), .inline(content), replaces: [])])
+        }
+        try await store.receive(operations, from: otherDevice, at: 1, head: 0)
+        #expect(try await store.count("deferred") == 30)
+        try await store.setHead(30, of: otherDevice)
+        // What was applied in the transactions before one that fails stays.
+        try await store.run(
+            """
+            CREATE TRIGGER fail BEFORE INSERT ON version_vector WHEN NEW.seq = 25
+            BEGIN SELECT RAISE(ABORT, 'interrupted'); END
+            """)
+        await #expect(throws: (any Error).self) { try await store.applyWaitingChanges() }
+        let applied = try #require(try await store.versionVector()[otherDevice])
+        #expect((10..<25).contains(applied))
+        try await store.run("DROP TRIGGER fail")
+        try await store.applyWaitingChanges()
+        #expect(try await store.versionVector() == [otherDevice: 30])
+        #expect(try await store.count("deferred") == 0)
+    }
+
     @Test func clockDrift() async throws {
         let store = try scratch.store("g")
         let now: Int64 = 1_760_000_000_000
@@ -436,18 +462,41 @@ import Testing
             try await store.write { try $0.addNode(node(1)) }
         } throws: { "\($0)".contains("database is locked") }
 
-        let (waits, continuation) = AsyncStream.makeStream(of: Void.self)
+        let (waits, continuation) = AsyncStream.makeStream(of: LogStore.Notice.self)
         var options = scratch.options
-        options.onLongWait = { continuation.yield() }
+        options.onNotice = { continuation.yield($0) }
         let writer = try LogStore(at: store.directory, options: options)
         var lock: LongWriteLock? = try LongWriteLock(directory: store.directory)
         async let written: Void = writer.write { try $0.addNode(node(1)) }
-        for await _ in waits { break }
+        var notices = waits.makeAsyncIterator()
+        #expect(await notices.next() == .waitsForLargeChange)
+        // The user can interrupt the wait.
+        let interrupted = Task { try await writer.write { try $0.addNode(node(2)) } }
+        #expect(await notices.next() == .waitsForLargeChange)
+        interrupted.cancel()
+        await #expect(throws: CancellationError.self) { try await interrupted.value }
+        #expect(await notices.next() == .waitEnded)
         try holder.execute("ROLLBACK")
         #expect(lock != nil)
         lock = nil
         try await written
+        #expect(await notices.next() == .waitEnded)
         #expect(try await store.nodeExists(node(1)))
+        #expect(try await !store.nodeExists(node(2)))
+    }
+
+    @Test func warnsOnceOfALargeChange() async throws {
+        let notices = Mutex<[LogStore.Notice]>([])
+        var options = scratch.options
+        options.warningSize = 1_000
+        options.onNotice = { notice in notices.withLock { $0.append(notice) } }
+        let store = try LogStore.create(
+            at: scratch.root.appending(path: "g"), options: options)
+        try await store.write { try $0.addNode(node(1)) }
+        #expect(notices.withLock { $0 } == [])
+        try await store.write { change in for n in 2...200 { try change.addNode(node(n)) } }
+        #expect(notices.withLock { $0 } == [.changeIsLarge])
+        #expect(try await store.nodeExists(node(200)))
     }
 
     // MARK: Copies

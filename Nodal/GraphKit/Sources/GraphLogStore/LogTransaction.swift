@@ -21,18 +21,23 @@ public final class LogTransaction {
     /// Encoded actions that aren't in a row yet, and the rows written.
     private var buffer = Data()
     private var rows: Int64 = 0
-    /// The size of the encoded actions so far. Past
-    /// `LogOperation.warningSize`, tell the user that the change is large.
-    public private(set) var encodedSize = 0
+    /// Called once if the change grows beyond `warningSize`.
+    private let warnOfSize: () -> Void
+    private let warningSize: Int
+    /// The size of the encoded actions so far.
+    private var encodedSize = 0
 
     init(
-        tables: LogTables, now: Int64, isImport: Bool, becameLarge: @escaping () throws -> Void
+        tables: LogTables, now: Int64, isImport: Bool, becameLarge: @escaping () throws -> Void,
+        warningSize: Int, warnOfSize: @escaping () -> Void
     ) throws {
         self.tables = tables
         id = OperationID(device: try tables.deviceID(), seq: try tables.nextSeq())
         timestamp = try tables.clock().localEvent(now: now)
         self.isImport = isImport
         self.becameLarge = becameLarge
+        self.warningSize = warningSize
+        self.warnOfSize = warnOfSize
     }
 
     // MARK: Writing the operation
@@ -40,7 +45,9 @@ public final class LogTransaction {
     private func record(_ action: LogAction) throws {
         for action in action.divided() {
             let encoded = try action.encoded()
+            let wasLarge = encodedSize > warningSize
             encodedSize += encoded.count
+            if !wasLarge, encodedSize > warningSize { warnOfSize() }
             guard encodedSize <= LogOperation.maximumWrittenSize else {
                 throw OperationLimitError.changeTooLarge(size: encodedSize)
             }

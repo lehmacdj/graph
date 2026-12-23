@@ -24,7 +24,8 @@ final class GraphSessions {
         }
         let opening = Task { () -> any GraphRepository in
             do {
-                return try await LogGraphRepository.open(key)
+                return try await LogGraphRepository.open(
+                    key, options: LogStore.Options(onNotice: WriteNotices.shared.receive))
             } catch LogStoreError.prototypeDatabase {
                 return await SQLiteGraphRepository(store: try await GraphStore.open(at: key))
             }

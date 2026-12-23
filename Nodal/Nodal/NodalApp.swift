@@ -28,6 +28,7 @@ struct FilePresenterBackgroundingScene: Scene {
     var body: some Scene {
         WindowGroup {
             FileSelectorScreen()
+                .safeAreaInset(edge: .bottom) { WriteNoticesView(notices: .shared) }
         }
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {

@@ -68,9 +68,11 @@ func perform(
     reportingTo problem: Binding<WriteProblem?>,
     as title: String
 ) {
-    Task {
+    WriteNotices.shared.run {
         do {
             try await write()
+        } catch is CancellationError {
+            // the user stopped waiting
         } catch {
             problem.wrappedValue = WriteProblem(title: title, message: describe(error))
         }

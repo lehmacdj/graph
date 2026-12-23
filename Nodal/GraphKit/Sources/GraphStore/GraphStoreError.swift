@@ -58,7 +58,7 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
             return "File system error at \(path): \(String(cString: strerror(code))) "
                 + "(errno \(code))"
         case .inMaintenance(.rebuilding):
-            return "The graph is being rebuilt from the remote; try again shortly "
+            return "The graph is being rebuilt; try again shortly "
                 + "(graph-in-maintenance: rebuilding)"
         case .inMaintenance(let what):
             return "The graph is being changed by the sync service (\(what.rawValue)); "

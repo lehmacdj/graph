@@ -16,6 +16,16 @@ public actor LogStore {
         case local, synced
     }
 
+    public enum Notice: Sendable {
+        /// Another program is writing a large change, which can take minutes.
+        /// Cancelling the task of the write interrupts the wait.
+        case waitsForLargeChange
+        /// Follows each `waitsForLargeChange`, also after an interruption.
+        case waitEnded
+        /// The change has grown beyond 64 MiB, which it takes to sync too.
+        case changeIsLarge
+    }
+
     public struct Options: Sendable {
         /// The physical clock, in milliseconds since the Unix epoch.
         public var now: @Sendable () -> Int64
@@ -23,22 +33,22 @@ public actor LogStore {
         public var maxDrift: Int64
         /// The identifier of this machine for the copy marker.
         public var machineID: @Sendable () throws -> Data
-        /// Called when a write has to wait for another program's large
-        /// change, which can take minutes.
-        public var onLongWait: @Sendable () -> Void
+        /// Called with what the user is to be told of a write that goes on.
+        public var onNotice: @Sendable (Notice) -> Void
         /// Tests make operations large with less.
         var itemCap = ItemReader.itemCap
+        var warningSize = LogOperation.warningSize
 
         public init(
             now: @escaping @Sendable () -> Int64 = GraphStore.Options.systemNow,
             maxDrift: Int64 = HLC.maxDrift,
             machineID: @escaping @Sendable () throws -> Data = MachineIdentity.current,
-            onLongWait: @escaping @Sendable () -> Void = {}
+            onNotice: @escaping @Sendable (Notice) -> Void = { _ in }
         ) {
             self.now = now
             self.maxDrift = maxDrift
             self.machineID = machineID
-            self.onLongWait = onLongWait
+            self.onNotice = onNotice
         }
     }
 
@@ -182,7 +192,8 @@ public actor LogStore {
                 guard try LongWriteLock.isHeld(in: directory) else {
                     throw GraphStoreError.sqlite(code: code, message: message, context: context)
                 }
-                options.onLongWait()
+                options.onNotice(.waitsForLargeChange)
+                defer { options.onNotice(.waitEnded) }
                 try await LongWriteLock.waitUntilFree(in: directory)
             }
         }
@@ -219,7 +230,9 @@ public actor LogStore {
         let (result, changed) = try await transaction(isOwnChange: true) {
             let change = try LogTransaction(
                 tables: tables, now: options.now(), isImport: isImport,
-                becameLarge: announceLongWrite)
+                becameLarge: announceLongWrite,
+                warningSize: options.warningSize,
+                warnOfSize: { [options] in options.onNotice(.changeIsLarge) })
             let result = try body(change)
             return (result, try change.finish())
         }

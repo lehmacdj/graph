@@ -176,6 +176,30 @@ private typealias NID = Nodal.NID
         #expect(try await store.label(label).shownText == "two")
     }
 
+    @MainActor @Test func notices() async throws {
+        let notices = WriteNotices()
+        func settle(until condition: () -> Bool) async {
+            for _ in 0..<1_000 where !condition() { await Task.yield() }
+        }
+        notices.receive(.waitsForLargeChange)
+        await settle { notices.isWaiting }
+        #expect(notices.isWaiting)
+        var wasInterrupted = false
+        notices.run {
+            try? await Task.sleep(for: .seconds(60))
+            wasInterrupted = Task.isCancelled
+        }
+        notices.stopWaiting()
+        await settle { wasInterrupted }
+        #expect(wasInterrupted)
+        notices.receive(.waitEnded)
+        notices.receive(.changeIsLarge)
+        await settle { notices.hasLargeChange && !notices.isWaiting }
+        #expect(notices.hasLargeChange && !notices.isWaiting)
+        notices.dismissLargeChange()
+        #expect(!notices.hasLargeChange)
+    }
+
     @Test func timesOfVersions() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
