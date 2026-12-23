@@ -4,7 +4,7 @@ This draft consolidates [oplog-opus.md](oplog-opus.md) and [oplog-fable.md](oplo
 
 It builds on [compaction-v2.md](compaction-v2.md), [groups-v2.md](groups-v2.md), [encryption-v2.md](encryption-v2.md) and [devices.md](devices.md), all reconciled on 2026-11-04, and refers to them instead of repeating them. It covers the rows of [spec-audit.md](spec-audit.md) that said "no up-to-date draft" (items 3 and 4 of its "Decisions with no home", and rows SC2, SC14, CP3, CP4, MO1 to MO4, A6 to A9, SY2, SY5 and SY7).
 
-Part 1 is specification text for [storage-sync.md](../storage-sync.md), normative. Each subsection names the spec section it belongs to. Where a text depends on an open question, it states the recommended option and names the question. Parts 2 to 5 are not spec text: what was taken from which draft, the answers mapped to sections, the open questions, and the problems found.
+Part 1 is specification text for [storage-sync.md](../archive/storage-sync.md), normative. Each subsection names the spec section it belongs to. Where a text depends on an open question, it states the recommended option and names the question. Parts 2 to 5 are not spec text: what was taken from which draft, the answers mapped to sections, the open questions, and the problems found.
 
 ## Summary (not spec text)
 

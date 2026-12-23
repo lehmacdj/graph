@@ -2,7 +2,7 @@
 
 **This is a snapshot and is no longer updated.** Its last full pass was on 2026-11-16; later notes cover only some answers, and none covers those of 2026-11-29. Rows DI1, CP6, K5 and CL2 and item 2 of "Decisions with no home" are known to be out of date, and others may be. Where a row and Part 1 of the decision log disagree, the decision log is right. The open points of rows E20 and M10 are now in Part 2 of the decision log. Use this file only as a checklist of places in the spec that need rewriting.
 
-Audit of [storage-sync.md](../storage-sync.md) (last edited 2026-11-04, mostly written 2026-10-21 to 10-29) against [storage-sync-decisions.md](../storage-sync-decisions.md) as of 2026-11-04 and the drafts in this directory. It is the worklist for the rewrite once the format is frozen.
+Audit of [storage-sync.md](../archive/storage-sync.md) (last edited 2026-11-04, mostly written 2026-10-21 to 10-29) against [storage-sync-decisions.md](../storage-sync-decisions.md) as of 2026-11-04 and the drafts in this directory. It is the worklist for the rewrite once the format is frozen.
 
 How to read it. Each section of the spec gets a table, in spec order. "Spec text" quotes a few words or names the place. "Now" says what the current decision is, with a pointer: `DL` is the decision log (entry and date); a draft is named by file and section. Status:
 

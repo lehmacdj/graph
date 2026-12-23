@@ -1,6 +1,6 @@
 # The operation log as the definitive copy of a graph
 
-Draft for the owner, 2026-11-02. It works out what [storage-sync.md](../../docs/storage-sync.md) and the decisions in [storage-sync-decisions.md](../../docs/storage-sync-decisions.md) become under the decision of 2026-11-02 ("the operation log is the definitive copy of a graph") and the owner's nine answers. Part 1 is the summary. Part 2 goes through the spec section by section. Part 3 lays out the choices the answers leave open. Part 4 covers purging (requirement 7). Part 5 has the numbers. Part 6 lists what the current code makes easier or harder. Part 7 is the numbered questions, and Part 8 the things the answers did not anticipate.
+Draft for the owner, 2026-11-02. It works out what [storage-sync.md](../../docs/archive/storage-sync.md) and the decisions in [storage-sync-decisions.md](../../docs/storage-sync-decisions.md) become under the decision of 2026-11-02 ("the operation log is the definitive copy of a graph") and the owner's nine answers. Part 1 is the summary. Part 2 goes through the spec section by section. Part 3 lays out the choices the answers leave open. Part 4 covers purging (requirement 7). Part 5 has the numbers. Part 6 lists what the current code makes easier or harder. Part 7 is the numbered questions, and Part 8 the things the answers did not anticipate.
 
 ## Part 1: summary
 

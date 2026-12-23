@@ -4,7 +4,7 @@ This is the specification for the second storage backend of a graph: metadata in
 
 Both implementations follow this document: the Haskell CLI (`cli/`) and the Swift package shared by the iOS app and the macOS sync service (`Nodal/GraphKit/`). Anything here marked **permanent** is embedded in every operation or object and can only change by adding a new format version, which old readers keep but do not apply until they are upgraded.
 
-**This describes the prototype.** It is what the prototype in both implementations does today, and it is not updated with new decisions. No real data syncs through the prototype. The design to build is specified in [storage-sync-next.md](storage-sync-next.md), which will replace this document once it is built.
+**This describes a prototype that was removed.** It is kept for its reasons, and isn't updated. Commit 809106c0 is the last one with the prototype's sync engine, its operation format and their tests. What is left in the code is a local store without syncing (`DAL.SQLite` in `cli/`, and `GraphStore` in `Nodal/GraphKit/`), which stays only until the store of the new design replaces it. No real data was ever synced through the prototype. The design to build is specified in [storage-sync-next.md](../storage-sync-next.md).
 
 ## Scope
 
