@@ -5,7 +5,7 @@
 //  Created by Devin Lehmacher on 10/10/21.
 //
 
-import GraphStore
+import GraphLogStore
 import SwiftUI
 
 struct RootScreen: View {
@@ -66,7 +66,7 @@ struct RootScreen: View {
     private func openRepository() async throws -> GraphRepository {
         switch location {
         case .folder(let url):
-            guard GraphStore.isGraph(url) else {
+            guard LogStore.isGraph(url) else {
                 return try await FilesystemGraphRepository(basePath: url, filePresenterManager: filePresenterManager)
             }
             #if targetEnvironment(macCatalyst)

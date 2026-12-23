@@ -116,12 +116,6 @@ struct NodeFacts: Equatable, Sendable {
     let isReappearedStub: Bool
 }
 
-/// Orders text by code points (docs/storage-sync.md at 809106c0, Text is compared exactly), unlike `String`'s
-/// `<`, which applies canonical equivalence.
-func precedesInCodePointOrder(_ lhs: String, _ rhs: String) -> Bool {
-    EdgeLabel(lhs) < EdgeLabel(rhs)
-}
-
 @dynamicMemberLookup
 struct Node<Augmentation: Sendable>: Identifiable, Sendable {
     let id: NID

@@ -50,75 +50,6 @@ public struct GraphID: FixedBytesIdentifier {
     public init(uncheckedBytes: Data) { bytes = uncheckedBytes }
 }
 
-/// The BLAKE3 hash of a blob's content, which is its name.
-public struct BlobHash: FixedBytesIdentifier {
-    public static let byteCount = 32
-    public let bytes: Data
-    public init(uncheckedBytes: Data) { bytes = uncheckedBytes }
-
-    public init(of content: some DataProtocol) {
-        self.init(uncheckedBytes: Data(BLAKE3.hash(content)))
-    }
-}
-
-/// A blob reference as stored in a set-data action.
-public struct BlobRef: Hashable, Sendable {
-    public var hash: BlobHash
-    public var size: UInt64
-
-    public init(hash: BlobHash, size: UInt64) {
-        self.hash = hash
-        self.size = size
-    }
-}
-
-/// A labeled edge `(source, label, sink)`.
-///
-/// Equality, hashing and order compare the exact code points (UTF-8 bytes)
-/// of the three texts, never canonical equivalence: `café` with a combining
-/// accent and precomposed `café` are different labels.
-public struct GraphEdge: Hashable, Sendable, Comparable, CustomStringConvertible {
-    public var source: String
-    public var label: String
-    public var sink: String
-
-    public init(source: String, label: String, sink: String) {
-        self.source = source
-        self.label = label
-        self.sink = sink
-    }
-
-    public static func == (lhs: GraphEdge, rhs: GraphEdge) -> Bool {
-        lhs.source.utf8.elementsEqual(rhs.source.utf8)
-            && lhs.label.utf8.elementsEqual(rhs.label.utf8)
-            && lhs.sink.utf8.elementsEqual(rhs.sink.utf8)
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        for text in [source, label, sink] {
-            hasher.combine(text.utf8.count)
-            for byte in text.utf8 { hasher.combine(byte) }
-        }
-    }
-
-    /// Code point order of source, then label, then sink (UTF-8 byte order
-    /// is code point order).
-    public static func < (lhs: GraphEdge, rhs: GraphEdge) -> Bool {
-        for (l, r) in [(lhs.source, rhs.source), (lhs.label, rhs.label), (lhs.sink, rhs.sink)]
-        where !l.utf8.elementsEqual(r.utf8) {
-            return l.utf8.lexicographicallyPrecedes(r.utf8)
-        }
-        return false
-    }
-
-    /// Labels are any Unicode text except U+0000.
-    public static func isValidLabel(_ label: String) -> Bool {
-        !label.utf8.contains(0)
-    }
-
-    public var description: String { "\(source) -[\(label)]-> \(sink)" }
-}
-
 /// Identifies one add action: `[device, seq, index]`, the index being the
 /// action's position in its operation's action array.
 public struct ActionTag: Hashable, Sendable, Comparable, CustomStringConvertible {
@@ -137,6 +68,34 @@ public struct ActionTag: Hashable, Sendable, Comparable, CustomStringConvertible
     }
 
     public var description: String { "\(device.hex)/\(seq)/\(index)" }
+}
+
+extension ActionTag {
+    public var cbor: CBOR {
+        .array([.bytes(device.bytes), .unsigned(seq), .unsigned(index)])
+    }
+}
+
+public struct OperationID: Hashable, Sendable, Comparable, CustomStringConvertible {
+    public var device: DeviceID
+    public var seq: UInt64
+
+    public init(device: DeviceID, seq: UInt64) {
+        self.device = device
+        self.seq = seq
+    }
+
+    public static func < (lhs: OperationID, rhs: OperationID) -> Bool {
+        (lhs.device, lhs.seq) < (rhs.device, rhs.seq)
+    }
+
+    public var description: String { "\(device.hex)#\(seq)" }
+}
+
+extension OperationID {
+    /// Every unsigned integer of an operation is below 2^63, so that it fits
+    /// SQLite's signed 64-bit integers.
+    public static let integerLimit: UInt64 = 1 << 63
 }
 
 /// Node identifiers (NIDs): 12 base62 characters.

@@ -11,7 +11,7 @@ import GraphLog
 import GraphLogStore
 import GraphStore
 
-/// A ``GraphRepository`` on a SQLite graph whose labels are nodes: a `LogStore` over a directory
+/// A ``GraphRepository`` on a SQLite graph: a `LogStore` over a directory
 /// containing `graph.sqlite3` and `blobs/` (docs/storage-sync-next/local-database.md).
 ///
 /// Every watched node is read again when the graph has changed, through this store or another program

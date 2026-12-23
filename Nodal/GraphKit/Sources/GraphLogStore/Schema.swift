@@ -81,3 +81,25 @@ enum LogSchema {
         CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
         """
 }
+
+/// Keys of `sync_state`.
+enum SyncStateKey {
+    static let uploadedSeq = "uploaded_seq"
+    /// What an unfinished rebuild is made from: `log`, `snapshot` or `remote`.
+    static let rebuildSource = "rebuild_source"
+    /// 1 if an unfinished rebuild has emptied the tables and only has to apply
+    /// changes.
+    static let rebuildReady = "rebuild_ready"
+    static let lastError = "last_error"
+    static let invalidOperations = "invalid_ops"
+    /// One-off diagnostics, kept until a user dismisses them (see
+    /// `NoticeKind`).
+    static let notices = "notices"
+}
+
+/// The kinds of `sync_state.notices`: one-off diagnostics that `last_error`
+/// would lose. Each notice is one line, `<kind>: <text>`.
+enum NoticeKind: String, Sendable {
+    case upgradeNeeded = "upgrade needed"
+    case invalidOperation = "invalid operation"
+}

@@ -46,18 +46,3 @@ public struct HLC: Hashable, Comparable, Sendable, CustomStringConvertible {
 
     public var description: String { "\(wall).\(counter)" }
 }
-
-/// The total order on operations: HLC, then device bytes.
-public struct Timestamp: Hashable, Comparable, Sendable {
-    public var hlc: HLC
-    public var device: DeviceID
-
-    public init(hlc: HLC, device: DeviceID) {
-        self.hlc = hlc
-        self.device = device
-    }
-
-    public static func < (lhs: Timestamp, rhs: Timestamp) -> Bool {
-        (lhs.hlc, lhs.device) < (rhs.hlc, rhs.device)
-    }
-}

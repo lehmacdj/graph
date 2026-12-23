@@ -28,7 +28,6 @@ extension Int64: SQLBindable { package var sqlValue: SQLValue { .integer(self) }
 extension Int: SQLBindable { package var sqlValue: SQLValue { .integer(Int64(self)) } }
 extension UInt64: SQLBindable { package var sqlValue: SQLValue { .uint(self) } }
 extension DeviceID: SQLBindable { package var sqlValue: SQLValue { .blob(bytes) } }
-extension BlobHash: SQLBindable { package var sqlValue: SQLValue { .blob(bytes) } }
 extension GraphID: SQLBindable { package var sqlValue: SQLValue { .blob(bytes) } }
 
 /// One row of a result.
@@ -201,16 +200,6 @@ package final class SQLiteConnection {
             try? execute("ROLLBACK")
             throw error
         }
-    }
-
-    /// Like `immediateTransaction`, but the commit is durable before this
-    /// returns, even across a power loss: `synchronous = FULL` and
-    /// `fullfsync = 1` (on Apple platforms plain `fsync` does not reach
-    /// stable storage). Committing it makes every earlier commit durable too.
-    package func durableTransaction<T>(_ body: () throws -> T) throws -> T {
-        try execute("PRAGMA synchronous = FULL; PRAGMA fullfsync = 1")
-        defer { try? execute("PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0") }
-        return try immediateTransaction(body)
     }
 
     /// A read transaction, for a consistent snapshot across several queries.

@@ -6,7 +6,7 @@
 //
 
 import Foundation
-import GraphStore
+import GraphLogStore
 
 /// Where a graph that the app opens lives.
 enum GraphLocation: Hashable {
@@ -35,7 +35,7 @@ enum AppGraphs {
             options: [.skipsHiddenFiles]
         )) ?? []
         return contents
-            .filter { GraphStore.isGraph($0) }
+            .filter { LogStore.isGraph($0) }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
@@ -56,17 +56,7 @@ enum AppGraphs {
     /// Creates a new local graph.
     static func create(named name: String) async throws -> URL {
         let url = try validated(name)
-        if createsLogGraphs {
-            _ = try await LogGraphRepository.createGraph(at: url)
-        } else {
-            _ = try await SQLiteGraphRepository.createGraph(at: url)
-        }
+        _ = try await LogGraphRepository.createGraph(at: url)
         return url
-    }
-
-    /// Whether new graphs have labels that are nodes, as those of the CLI do. The launch arguments
-    /// `-createsLogGraphs YES` turn it on. The app opens graphs of both kinds.
-    private static var createsLogGraphs: Bool {
-        UserDefaults.standard.bool(forKey: "createsLogGraphs")
     }
 }

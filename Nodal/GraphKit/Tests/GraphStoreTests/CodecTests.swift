@@ -2,46 +2,6 @@ import Foundation
 import GraphStore
 import Testing
 
-@Suite struct BLAKE3Tests {
-    struct OfficialVectors: Decodable {
-        struct Case: Decodable {
-            let input_len: Int
-            let hash: String
-        }
-        let cases: [Case]
-    }
-
-    static func input(length: Int) -> [UInt8] {
-        (0..<length).map { UInt8($0 % 251) }
-    }
-
-    @Test func officialTestVectors() throws {
-        let url = try #require(Bundle.module.url(
-            forResource: "blake3_test_vectors", withExtension: "json",
-            subdirectory: "Resources"))
-        let vectors = try JSONDecoder().decode(OfficialVectors.self, from: Data(contentsOf: url))
-        #expect(vectors.cases.count > 30)
-        for c in vectors.cases {
-            let input = Self.input(length: c.input_len)
-            let expected = try #require(Data(hex: c.hash))
-            // Extended output, and the default length is its prefix.
-            #expect(Data(BLAKE3.hash(input, length: expected.count)) == expected,
-                    "input length \(c.input_len)")
-            #expect(Data(BLAKE3.hash(input)) == expected.prefix(32))
-            // Incremental updates in uneven pieces give the same hash.
-            var hasher = BLAKE3()
-            var rest = input[...]
-            var piece = 1
-            while !rest.isEmpty {
-                hasher.update(Data(rest.prefix(piece)))
-                rest = rest.dropFirst(piece)
-                piece = piece * 3 + 1
-            }
-            #expect(Data(hasher.finalize()) == expected.prefix(32))
-        }
-    }
-}
-
 @Suite struct CBORTests {
     @Test func encodesShortestForms() throws {
         let cases: [(CBOR, String)] = [

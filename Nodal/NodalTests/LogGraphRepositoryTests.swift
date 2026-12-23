@@ -11,6 +11,7 @@ import GraphLog
 import GraphLogStore
 import GraphStore
 @testable import Nodal
+import SQLite3
 import Testing
 
 /// GraphStore has a `NID` of its own (text helpers); these tests mean the app's.
@@ -251,16 +252,151 @@ private typealias NID = Nodal.NID
         }
     }
 
-    /// `GraphSessions` opens a graph of the other kind when it gets this error.
-    @Test func tellsGraphsOfTheOtherKindApart() async throws {
-        let opened = try await LogGraphRepository.open(store.directory, options: options)
-        #expect(try await !opened.store.nodes().isEmpty)
-        let old = FileManager.default.temporaryDirectory.appending(path: "old-\(UUID().uuidString)")
-        _ = try await SQLiteGraphRepository.createGraph(
-            at: old, options: GraphStore.Options(machineID: options.machineID))
-        await #expect(throws: LogStoreError.prototypeDatabase) {
-            _ = try await LogGraphRepository.open(old, options: options)
+    private func toggle(_ link: AnyTransitionVM, in list: ChildList) async throws {
+        switch list {
+        case .favorites: try await link.toggleFavorite()
+        case .worse: try await link.toggleWorse()
         }
+    }
+
+    /// Taking a child out keeps the list node, which is used the next time.
+    @MainActor @Test(arguments: ChildList.allCases)
+    func aListNodeIsUsedAgain(_ list: ChildList) async throws {
+        try await repository.insertEdge(from: a, to: b, via: "child")
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        func link(inList: Bool) -> AnyTransitionVM? {
+            guard let state = vm.state.loaded else { return nil }
+            let section = switch list {
+            case .favorites: state.favoriteLinks ?? []
+            case .worse: state.worseLinks ?? []
+            }
+            return (inList ? section : state.links).first { $0.destinationNid == b }
+        }
+        for _ in 1...2 {
+            try await eventually("the child outside the list") { link(inList: false) != nil }
+            try await toggle(#require(link(inList: false)), in: list)
+            try await eventually("the child in the list") { link(inList: true) != nil }
+            try await toggle(#require(link(inList: true)), in: list)
+        }
+        try await eventually("the child outside the list") { link(inList: false) != nil }
+        // the child, and one list node
+        #expect(try await store.view(of: node(a)).outgoing.count == 2)
+    }
+
+    /// Two devices may each create a list node of the same list.
+    @MainActor @Test func aListIsTheUnionOfItsListNodes() async throws {
+        let (first, second) = (NID.random(), NID.random())
+        let (a, b) = (node(a), node(b))
+        try await store.edit { [first = node(first), second = node(second)] graph in
+            for (listNode, child) in [(first, a), (second, a), (second, b)] {
+                try graph.insertEdge(from: .origin, .text("child"), to: child)
+                try graph.insertEdge(from: .origin, .node(GraphLogStore.SystemNodes.favorites), to: listNode)
+                try graph.insertEdge(from: listNode, .node(GraphLogStore.SystemNodes.member), to: child)
+            }
+        }
+        let vm = GraphRepositoryNodeVM(nid: .origin, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        func favorites() -> Set<NID> { Set((vm.state.loaded?.favoriteLinks ?? []).map(\.destinationNid)) }
+        try await eventually("both children") { favorites() == [self.a, self.b] }
+        try await repository.set(self.a, of: .origin, in: .favorites, included: false)
+        try await eventually("one child") { favorites() == [self.b] }
+    }
+
+    // MARK: Data that isn't here
+
+    private func setBlob(_ data: Data) async throws -> URL {
+        let (content, node) = (try store.content(data), node(a))
+        try await store.edit { try $0.setData(content, of: node) }
+        return store.blobs.url(for: try #require(content.hash))
+    }
+
+    private func availability() async -> Recorder<UntypedDataValue> {
+        await Recorder(repository) { [a] in
+            try $0.fetch(nid: a, untypedDataNeed: .needsAvailabilityOnly).data
+        }
+    }
+
+    @Test func damagedDataIsNotAvailableLocally() async throws {
+        let url = try await setBlob(Data(repeating: 1, count: 2_000))
+        try Data("damaged".utf8).write(to: url)
+        _ = try await availability().value("the data remotely") {
+            if case .availabilityOnly(.availableRemotely(url)) = $0 { true } else { false }
+        }
+    }
+
+    /// The file is hashed only once, so reading it can still fail.
+    @Test func unreadableDataCountsAsRemote() async throws {
+        let url = try await setBlob(Data(repeating: 1, count: 2_000))
+        _ = try await availability().value("the data locally") {
+            if case .availabilityOnly(.availableLocally(url)) = $0 { true } else { false }
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
+        let local = await Recorder(repository) { [a] in
+            try $0.fetch(nid: a, untypedDataNeed: .wantDataIfLocal).data
+        }
+        _ = try await local.value("the data remotely") {
+            if case .dataIfLocal(.remoteDataExists(url)) = $0 { true } else { false }
+        }
+    }
+
+    @Test func newDataIsNotShownWithTheOldContent() async throws {
+        let old = Data(repeating: 1, count: 2_000)
+        _ = try await setBlob(old)
+        let recorder = await Recorder(repository) { [a] in
+            try $0.fetch(nid: a, dataNeed: .needDataEvenIfRemote).data
+        }
+        _ = try await recorder.value("the old data") { $0.loaded?.data == old }
+        let new = try store.content(Data(repeating: 2, count: 2_000))
+        try FileManager.default.removeItem(at: store.blobs.url(for: #require(new.hash)))
+        try await store.edit { [node = node(a)] in try $0.setData(new, of: node) }
+        let url = store.blobs.url(for: try #require(new.hash))
+        let shown = try await recorder.value("the new data") { $0.url == url }
+        #expect(shown.loaded == nil)
+    }
+
+    /// The node's edges show, and the data once its file is back and the user retries.
+    @MainActor @Test func theNodeShowsWithoutItsData() async throws {
+        let data = Data(repeating: 1, count: 2_000)
+        try FileManager.default.removeItem(at: try await setBlob(data))
+        try await repository.insertEdge(from: a, to: b, via: "child")
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the node without its data") {
+            guard let state = vm.state.loaded, case .unavailable = state.data else { return false }
+            return state.links.count == 1
+        }
+        _ = try store.content(data)
+        await repository.retryData(of: a)
+        try await eventually("the data") { vm.state.loaded?.data.loaded != nil }
+    }
+
+    // MARK: Refusals
+
+    @MainActor @Test func aRefusedDeletionIsReported() async throws {
+        let created = try await repository.createNewNode()
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        let path = store.directory.appending(path: LogStore.databaseFileName).path
+        try #require(sqlite3_open(path, &db) == SQLITE_OK)
+        let sql = "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
+        try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        let vm = GraphRepositoryNodeVM(nid: created, graphRepository: repository)
+        await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) { try await vm.forceRemove() }
+        #expect(try await store.nodes().contains(node(created)))
+    }
+
+    /// `String`'s `<` finds these equal.
+    @Test func textSortsByCodePoints() {
+        let (precomposed, combining): (EdgeLabel, EdgeLabel) = ("\u{e9}", "e\u{301}")
+        let (newer, older) = (Date(timeIntervalSince1970: 2), Date(timeIntervalSince1970: 1))
+        let order = NodeSortOrder.transitionThenTimestamp(timestampOrder: .newerFirst).comparisonFunction
+        #expect(order(older, newer, combining, precomposed))
+        #expect(!order(newer, older, precomposed, combining))
     }
 
     @Test func labelsWithoutTextComeLast() {

@@ -56,14 +56,21 @@ import Testing
         _ = try LogStore.create(at: directory, options: scratch.options)
     }
 
+    /// Its databases have the same name.
     @Test func prototypeDatabases() async throws {
-        let new = try scratch.store("new")
-        await #expect(throws: GraphStoreError.newerSchema(found: 2, supported: 1)) {
-            _ = try await GraphStore.open(at: new.directory)
-        }
-        let old = scratch.root.appending(path: "old")
-        _ = try await GraphStore.create(at: old)
-        #expect(throws: LogStoreError.prototypeDatabase) { try LogStore(at: old) }
+        let store = try scratch.store("g")
+        try await store.run("PRAGMA user_version = 1")
+        #expect(throws: LogStoreError.prototypeDatabase) { try LogStore(at: store.directory) }
+    }
+
+    @Test func copyMarkerHoldsMachineAndInode() async throws {
+        let store = try scratch.store("g")
+        let path = store.directory.appending(path: LogStore.databaseFileName).path
+        let inode = try #require(
+            try FileManager.default.attributesOfItem(atPath: path)[.systemFileNumber] as? UInt64)
+        let marker = try await store.column("SELECT value FROM meta WHERE key = 'copy_marker'")
+        let bytes = withUnsafeBytes(of: inode.bigEndian) { Data($0) }
+        #expect(marker == [.blob(Data(repeating: 7, count: 16) + bytes)])
     }
 
     @Test func refusesNewerSchemaAndMaintenance() async throws {

@@ -2,15 +2,6 @@
 
 import PackageDescription
 
-/// x86 SIMD back ends of BLAKE3 are not vendored; only the portable and NEON
-/// implementations are.
-let blake3Defines: [CSetting] = [
-    .define("BLAKE3_NO_SSE2"),
-    .define("BLAKE3_NO_SSE41"),
-    .define("BLAKE3_NO_AVX2"),
-    .define("BLAKE3_NO_AVX512"),
-]
-
 let package = Package(
     name: "GraphKit",
     platforms: [.iOS(.v26), .macOS(.v26)],
@@ -22,20 +13,7 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "CBLAKE3",
-            exclude: [
-                // Compiled through blake3_neon_aarch64.c, only on AArch64.
-                "blake3_neon.c",
-                "LICENSE_A2",
-                "LICENSE_A2LLVM",
-                "LICENSE_CC0",
-                "VENDORED.md",
-            ],
-            cSettings: blake3Defines
-        ),
-        .target(
-            name: "GraphStore",
-            dependencies: ["CBLAKE3"]
+            name: "GraphStore"
         ),
         .target(
             name: "GraphEncryption",
@@ -61,8 +39,7 @@ let package = Package(
         ),
         .testTarget(
             name: "GraphStoreTests",
-            dependencies: ["GraphStore"],
-            resources: [.copy("Resources")]
+            dependencies: ["GraphStore"]
         ),
         .testTarget(
             name: "GraphEncryptionTests",

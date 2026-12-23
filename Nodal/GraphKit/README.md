@@ -2,18 +2,14 @@
 
 The Swift implementation of SQLite graphs, shared by the Nodal app (iOS 26, Mac Catalyst) and the macOS sync service `graph-syncd`. Swift 6 language mode; no third-party dependencies.
 
-Nothing syncs now. The modules for [the design to build](../../docs/storage-sync-next.md) are `GraphEncryption`, `GraphLog` and `GraphLogStore`. Nodal opens graphs of `GraphLogStore`'s format, which `ge --new --sqlite` creates too, but creates them only with the launch arguments `-createsLogGraphs YES`. The prototype of syncing (designed in `docs/storage-sync.md`, now only in the history) was removed; commit 809106c0 is the last one with its engine, its operation format, its recovery commands and their tests. What stays of it is the local store that Nodal still creates graphs with, until `GraphLogStore` takes its place, and code that the new engine can build on.
+Nothing syncs now. The modules for [the design to build](../../docs/storage-sync-next.md) are `GraphEncryption`, `GraphLog` and `GraphLogStore`. Every SQLite graph that Nodal creates or opens has `GraphLogStore`'s format, which `ge --new --sqlite` creates too. The prototype that the design replaces was removed; commit 809106c0 is the last one with its sync engine, its recovery commands and their tests.
 
 ## Modules
 
-- **`CBLAKE3`**: the official BLAKE3 C implementation, vendored unmodified (portable and NEON back ends; see `Sources/CBLAKE3/VENDORED.md`).
-- **`GraphStore`**: everything local to a device.
-  - `BLAKE3`, `CBOR` (any well-formed item in the deterministic encoding), `HLC`, the identifiers, `ActionTag` and `OperationID`. The new modules use these too, except for `BLAKE3`.
-  - `GraphStore`, an actor over one local graph directory (`graph.sqlite3` + `blobs/`) with schema version 1. It is temporary, until Nodal uses `GraphLogStore`. Reads (`node(_:)`, `edges()`, `dataState(of:)`, `maintenance()`, …) and write transactions (`write { tx in … }` and conveniences such as `insertEdge`, `removeEdge`, `createNode`, `deleteNode`, `setData`; `insertEdge` and `addNode` always add with a fresh tag, `ensureEdge` and `ensureNode` only when the fact is missing). Every write transaction checks the schema version and `meta.maintenance` after `BEGIN IMMEDIATE`, and reads the device id again. A graph that the prototype synced is refused (`prototype-synced-graph`).
-  - Copies: opening compares `meta.copy_marker` (`MachineIdentity` plus the database's inode), and a copy takes a new device id. While `maintenance` is set the check waits, and the first write after it is clear checks. `GraphStore.open(at:readOnly: true)` never writes at all. The machine identifier is injectable through `GraphStore.Options.machineID`.
-  - Text is compared exactly: `GraphEdge` equality, hashing and order use code points, `CBOR` equality uses encodings, and text is bound to SQLite with its byte length.
-  - `changes()`: an `AsyncStream<GraphChange>` of commits in this process (with the nodes they touched) and of commits by other processes (`.external`), from the Darwin notification `io.github.lehmacdj.graph.changed` and `PRAGMA data_version`.
-  - `BlobStore` (content-addressed files, `F_FULLFSYNC` before the rename; damaged files count as absent), `EngineLock` (the `flock` on `sync.lock` that elects the one sync engine; unused until there is one), `DarwinNotification`.
+- **`GraphStore`**: what the other modules share.
+  - `CBOR` (any well-formed item in the deterministic encoding), `HLC`, the identifiers, `ActionTag` and `OperationID`.
+  - `SQLiteConnection`, `DurableFile` (`F_FULLFSYNC` before the rename), `MachineIdentity` (for the marker that tells a copied database apart), `Maintenance` and `DarwinNotification` (`io.github.lehmacdj.graph.changed`, by which programs tell each other of commits).
+  - `EngineLock`, the `flock` on `sync.lock` that elects the one sync engine; unused until there is one.
 - **`GraphEncryption`**: the encryption layer of the design to build ([`docs/storage-sync-next/encryption.md`](../../docs/storage-sync-next/encryption.md)), with CryptoKit. Nothing uses it yet.
   - `GraphKey` and its key code, `GraphKeys` (a graph's key with the keys and key id derived from it), `ObjectName` (names under `<prefix>/<graph id hex>/`), `ContentTagger` and `blobTag`.
   - `EnvelopeSealer` and `EnvelopeOpener`, which seal and open an object chunk by chunk, and `GraphKeys.seal` and `open` for small ones. An object that a reader must refuse throws `JunkObject`.
@@ -21,7 +17,7 @@ Nothing syncs now. The modules for [the design to build](../../docs/storage-sync
 - **`GraphLog`**: the operations and segments of the design to build ([`docs/storage-sync-next/operations.md`](../../docs/storage-sync-next/operations.md)). Nothing uses it yet.
   - `LogOperation` and `LogAction` with their encoding, which refuses what a writer must not write, and `LogAction.divided()`, which divides a removal of too many tags.
   - `LogOperation.read`, which says whether an operation is valid, waits for an upgrade, is invalid or has no identity, and `LogSegment.read`. Both read a `ByteSource` (a file, say) one item at a time, holding at most the item cap of 4 MiB − 64 KiB. Actions and operations are handed out before the verdict on the whole is known, so apply them in a second pass.
-- **`GraphLogStore`**: the local store of the design to build ([`docs/storage-sync-next/local-database.md`](../../docs/storage-sync-next/local-database.md)). Its schema is version 2 and the prototype's is 1, so each store refuses the other's databases. `rebuildFromLog` makes a local graph's tables again from its log; no program calls it yet.
+- **`GraphLogStore`**: the local store of the design to build ([`docs/storage-sync-next/local-database.md`](../../docs/storage-sync-next/local-database.md)). Its schema is version 2; databases of the prototype, version 1, are refused (`prototype-database`). `rebuildFromLog` makes a local graph's tables again from its log; no program calls it yet.
   - `LogStore`, an actor over one graph directory: `write { change in … }` writes one change as one operation in the log (a large one in rows of at most the item cap, announced through `long-write.lock`), and `receive`, `setHead` and `applyWaitingChanges` store and apply other devices' changes. `LogTables` applies both alike.
   - `edit { graph in … }` makes a change as a user does: `GraphEditor` finds or creates the label for a text, keeps the rules of system nodes and of the label index, and writes tags and lists. `ensureSystemNodes` adds the nodes of [`shared/system-nodes.json`](../../shared/README.md) that a graph lacks (the file is compiled into the program, through a symbolic link).
   - `view(of:)` reads a node with its edges, data and times as of one moment. A `GraphLabel` has the kind and texts of a label, the text to show, its place in a listing, and an `identity` that twins share.
@@ -41,7 +37,7 @@ swift test
 
 Inside the Claude Code sandbox, SwiftPM's build fails with "Operation not permitted" (it writes through a system temporary-items directory); run it outside the sandbox. The package also builds for iOS: `xcodebuild -scheme GraphKit-Package -destination 'generic/platform=iOS' build`.
 
-The tests include the shared cross-language vectors in `docs/storage-sync-vectors/` (loaded from the repository by path), the official BLAKE3 vectors, the AWS SigV4 test suite, and randomized convergence tests of `GraphLogStore`.
+The tests include the shared cross-language vectors in `docs/storage-sync-vectors/` (loaded from the repository by path), the AWS SigV4 test suite, and randomized convergence tests of `GraphLogStore`.
 
 `CompareWithGeTests` makes the same random edits with `ge` and with `GraphEditor` and compares the graphs, on databases that both programs write. It runs only if `GE` names a `ge`, and outside the sandbox: `GE=$(cd ../../cli && stack exec which ge) swift test --filter CompareWithGe` (`GE_SEEDS=100` for more than the usual 4 sequences).
 

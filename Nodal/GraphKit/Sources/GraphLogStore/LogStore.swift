@@ -40,7 +40,7 @@ public actor LogStore {
         var warningSize = LogOperation.warningSize
 
         public init(
-            now: @escaping @Sendable () -> Int64 = GraphStore.Options.systemNow,
+            now: @escaping @Sendable () -> Int64 = Options.systemNow,
             maxDrift: Int64 = HLC.maxDrift,
             machineID: @escaping @Sendable () throws -> Data = MachineIdentity.current,
             onNotice: @escaping @Sendable (Notice) -> Void = { _ in }
@@ -50,9 +50,13 @@ public actor LogStore {
             self.machineID = machineID
             self.onNotice = onNotice
         }
+
+        public static let systemNow: @Sendable () -> Int64 = {
+            Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
+        }
     }
 
-    public static let databaseFileName = GraphStore.databaseFileName
+    public static let databaseFileName = "graph.sqlite3"
 
     public nonisolated let directory: URL
     public nonisolated let blobs: ContentStore
@@ -72,6 +76,11 @@ public actor LogStore {
 
     // MARK: Creating and opening
 
+    public static func isGraph(_ directory: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: directory.appending(path: databaseFileName).path)
+    }
+
     /// Creates a graph in a directory that has none.
     /// - Parameter keepsFullLog: whether a synced graph keeps every operation
     ///   on this device. By default it does on a Mac.
@@ -79,7 +88,7 @@ public actor LogStore {
         at directory: URL, mode: Mode = .local, graph: GraphID = .random(),
         keepsFullLog: Bool = keepsFullLogByDefault, options: Options = Options()
     ) throws -> LogStore {
-        guard !GraphStore.isGraph(directory) else {
+        guard !isGraph(directory) else {
             throw GraphStoreError.alreadyExists(directory)
         }
         do {
@@ -133,7 +142,7 @@ public actor LogStore {
     /// Opens an existing graph. This writes nothing, and with `readOnly`
     /// nothing else does either.
     public init(at directory: URL, options: Options = Options(), readOnly: Bool = false) throws {
-        guard GraphStore.isGraph(directory) else { throw GraphStoreError.notAGraph(directory) }
+        guard Self.isGraph(directory) else { throw GraphStoreError.notAGraph(directory) }
         self.directory = directory
         self.options = options
         isReadOnly = readOnly

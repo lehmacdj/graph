@@ -7,28 +7,23 @@
 
 import Foundation
 import GraphLogStore
-import GraphStore
 
 /// The open SQLite graphs, shared by every window.
 @MainActor
 final class GraphSessions {
     static let shared = GraphSessions()
 
-    private var repositories: [URL: Task<any GraphRepository, any Error>] = [:]
+    private var repositories: [URL: Task<LogGraphRepository, any Error>] = [:]
 
     /// The repository of the graph in `directory`, opening it the first time.
-    func repository(for directory: URL) async throws -> any GraphRepository {
+    func repository(for directory: URL) async throws -> LogGraphRepository {
         let key = directory.standardizedFileURL
         if let opening = repositories[key] {
             return try await opening.value
         }
-        let opening = Task { () -> any GraphRepository in
-            do {
-                return try await LogGraphRepository.open(
-                    key, options: LogStore.Options(onNotice: WriteNotices.shared.receive))
-            } catch LogStoreError.prototypeDatabase {
-                return await SQLiteGraphRepository(store: try await GraphStore.open(at: key))
-            }
+        let opening = Task {
+            try await LogGraphRepository.open(
+                key, options: LogStore.Options(onNotice: WriteNotices.shared.receive))
         }
         repositories[key] = opening
         do {
