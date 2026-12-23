@@ -13,8 +13,9 @@ actions, and key 7 holds 8 random bytes. Then
 
 So a program hashes each action as it writes it, and the small rest at the
 end. Bytes that aren't such a map have no id. A segment holds each change as a
-byte string, so a reader skips only the ones without an id. Two different changes never hash the same bytes: key 5 of a change is
-never a byte string, items end by themselves, and content is always replaced.
+byte string, so a reader skips only the ones without an id. Two different
+changes never hash the same bytes: key 5 of a change is never a byte string,
+items end by themselves, and content is always replaced.
 """
 import hashlib
 import json
@@ -63,6 +64,7 @@ def vector(name, change):
 
 
 DEVICE, BEFORE = bytes(range(16)), bytes(range(16, 32))
+ANOTHER = bytes(range(8, 24))
 RANDOM = bytes(range(32, 40))
 EDGE = {0: 1, 1: "aaaaaaaaaaaa", 2: "bbbbbbbbbbbb", 3: "cccccccccccc"}
 
@@ -92,8 +94,10 @@ def main():
         vector("the-same-edit-with-other-random-bytes",
                change(EDGE, k7=bytes(8))),
         vector("an-import", change(EDGE, k6=True)),
-        vector("removal-of-a-tag", change(
-            {**EDGE, 0: 2, 4: [[BEFORE, 0], [DEVICE, 300]]})),
+        vector("removal-of-tags", change(
+            {**EDGE, 0: 2, 4: [[ANOTHER, 300], [BEFORE, 0], [BEFORE, 24]]})),
+        vector("removal-of-a-tag-of-the-same-change", change(
+            EDGE, {**EDGE, 0: 2, 4: [0, [BEFORE, 0]]})),
         vector("inline-content", change(data(b"text"))),
         vector("empty-inline-content", change(data(b""))),
         vector("the-same-content-in-a-blob", change(without)),
