@@ -137,8 +137,8 @@ routePath current midWalk route =
       | otherwise = Just (Absolute route.root)
     hop h =
       [ case h.direction of
-          Out -> Literal (labelAsTyped h.label)
-          In -> Backwards (Literal (labelAsTyped h.label)),
+          Out -> Literal (typedLabel h.label)
+          In -> Backwards (Literal (typedLabel h.label)),
         Absolute h.target
       ]
 

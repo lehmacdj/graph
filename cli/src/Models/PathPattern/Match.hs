@@ -45,6 +45,7 @@ import Models.Graph (Graph' (..))
 import Models.Label
 import Models.NID
 import Models.Node
+import Models.Path (TypedLabel)
 import Models.PathPattern
 import MyPrelude
 
@@ -95,13 +96,13 @@ data ConcreteRoute = ConcreteRoute {root :: NID, hops :: [ConcreteHop]}
 data Lookup = Lookup
   { node :: NID -> Maybe (Node KnownLabel ()),
     -- | the labels that a literal label finds
-    named :: Text -> Set KnownLabel
+    named :: TypedLabel -> Set KnownLabel
   }
 
 -- | A graph whose labels are texts
 lookupIn :: forall a. Graph' NID Text a -> Lookup
 lookupIn g =
-  Lookup {node = (`lookup` nodes), named = singletonSet . textLabel}
+  Lookup {node = (`lookup` nodes), named = setFromList . toList . map textLabel . textOfTyped}
   where
     nodes = map (mapLabels textLabel . void) (g.nodeMap :: Map NID (Node Text a))
 
@@ -235,7 +236,7 @@ data GraphReader m = GraphReader
           m (Maybe (Node KnownLabel ()))
         ),
     -- | the labels that a literal label finds
-    readNamed :: Text -> m (Set KnownLabel)
+    readNamed :: TypedLabel -> m (Set KnownLabel)
   }
 
 -- | Read what a lookup has
@@ -296,7 +297,7 @@ loadPattern reader cur p = do
       Var _ -> Nothing
     specs = patternEdges p
     ordered = [s | e <- edgeOrder p, Just s <- [lookup e specs]]
-    literals = setFromList [t | s <- ordered, MLiteral t <- [s.matcher]] :: Set Text
+    literals = setFromList [t | s <- ordered, MLiteral t <- [s.matcher]] :: Set TypedLabel
     -- the node with all of its edges ('Nothing'), or with those in a
     -- direction (with one of the labels)
     load want loaded n

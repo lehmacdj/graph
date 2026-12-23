@@ -12,6 +12,7 @@ module Graph.SystemNodes
     sequenceIDsNID,
     fileExtensionsNID,
     mimeTypesNID,
+    memberLabelNID,
     systemNodeNIDs,
 
     -- * Full info for special nodes
@@ -61,6 +62,11 @@ fileExtensionsNID = unsafeNID "zsBuPkn5mh8F"
 
 mimeTypesNID :: NID
 mimeTypesNID = unsafeNID "927u9Xyky2pC"
+
+-- | The system label that says that a node is in something, which only
+-- graphs whose labels are nodes have
+memberLabelNID :: NID
+memberLabelNID = unsafeNID "mdW7mzTB3E8C"
 
 -- | Every special node, including the origin.
 systemNodeNIDs :: Set NID

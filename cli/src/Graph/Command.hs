@@ -55,6 +55,7 @@ import Graph.PathPattern.Resolve
     resolveQuery,
   )
 import Graph.SystemNodes (systemNodeNIDs)
+import Graph.SystemNodes.Shared (descriptionLabelNID)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
 import Graph.Utils
 import Models.Augmentation.Fetcher
@@ -1612,25 +1613,32 @@ spec_targetsWithoutFile = do
     damageRefusedBy (OtherError "another failure") `shouldBe` mempty
 
 -- | What @ls@ lists of a path at a node: the nodes that the path met that
--- aren't there, and the target of each route (each once) with the labels
--- of the route and the node with its tags and timestamps, if it is there.
+-- aren't there, and the target of each route with the labels of the route, as
+-- they are typed back (each once: routes that differ only in which of the
+-- plain labels with a text their edges have are one), and the node with its tags and timestamps, if it is there.
 -- Of the nodes that tag and date a target it reads only the few edges
 -- that lead there, not their others, which can be many.
 listingOf ::
   (LabelledReading r) =>
   NID ->
   Path ->
-  Eff r (Set NID, [([KnownLabel], NID, Maybe (Node LabelRef PreviewAugmentation))])
+  Eff r (Set NID, [([TypedLabel], NID, Maybe (Node LabelRef PreviewAugmentation))])
 listingOf nid p = do
   -- preview joins its outputs like every other query
   mp <- resolvePath nid (p Simple.:/ One)
+  let routes = concatMap (sortOn routeOrder . selectedRoutes) mp.resolutions
+      typed = typedIn [h.label | route <- routes, h <- route.hops]
+      listed route = (route.root, [(typed h.label, h.target) | h <- route.hops])
   targets <-
-    for (ordNub (concatMap selectedRoutes mp.resolutions)) \route -> do
-      let listedNid = maybe route.root (.target) (lastMay route.hops)
-          transitions = map (.label) route.hops
+    for (ordNub (map listed routes)) \(root, hops) -> do
+      let listedNid = maybe root snd (lastMay hops)
+          transitions = map fst hops
       node <- getNodeWith (perNode fetchTags #| perNode fetchTimestamps) listedNid
       pure (transitions, listedNid, node)
   pure (mp.nonexistentNodes, targets)
+  where
+    -- those of one alternative of the path
+    routeOrder route = [(listingOrder h.label, h.target) | h <- route.hops]
 
 -- | Run @fsck@ or @fix@ (named first) on a graph of node files. A SQLite
 -- graph has no node files, and none of the damage between them that they
@@ -1820,12 +1828,12 @@ runCommand' open = \case
     nid <- currentLocation
     -- text always adds a fresh data node, even if the label already exists
     editing do
-      label <- Paths.labelFromText t
+      label <- Paths.labelFromTyped t
       vNid <-
         (subsumeUserError @Missing . taggingFreshNodesWithTime)
           (transitionsFreshVia nid label)
       writeRawData vNid (encodeUtf8 s)
-  Describe d -> runCommand' open (Text "description" d)
+  Describe d -> runCommand' open (Text (ById Nothing descriptionLabelNID) d)
   At p0 c -> do
     p <- expandDirectives p0
     nid <- currentLocation
@@ -1890,14 +1898,14 @@ runCommand' open = \case
   Dedup t -> do
     nid <- currentLocation
     editing do
-      edges <- Paths.edgesToRemove nid (Literal t)
+      edges <- Paths.edgesToRemove nid (Literal (ByText t))
       let ambiguities = setFromList (map (.sink) edges) :: Set NID
       -- with one target there is nothing to tell apart, and nothing
       -- changes: an edge that stays is never removed and added again
       when (length ambiguities >= 2) do
         renamed <-
           for (zip (toList ambiguities) [1 :: Int ..]) \(a, i) ->
-            Paths.labelFromText (t <> tshow i) <&> \label -> Edge nid label a
+            Paths.labelFromTyped (ByText (t <> tshow i)) <&> \label -> Edge nid label a
         for_ edges (deleteEdge . fmap withoutInfo)
         for_ renamed \e -> unlessM (edgeExists e) (insertEdge e)
   ShowImage -> do
@@ -2109,8 +2117,8 @@ runCommand' open = \case
       (ts, lnid, Nothing) ->
         say $
           renderNodeListing w $
-            docTransitions (map labelAsTyped ts)
+            docTransitions ts
               <> PP.softline
               <> "led to nonexistent node "
               <> PP.pretty (tshow lnid)
-      (ts, _, Just n) -> say $ renderNodeListing w $ docNodeListing tz now (map labelAsTyped ts) n
+      (ts, _, Just n) -> say $ renderNodeListing w $ docNodeListing tz now ts n

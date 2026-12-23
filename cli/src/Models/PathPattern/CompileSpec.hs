@@ -383,7 +383,7 @@ spec_compileManyJoinedSides = describe "a union of many joined sides" do
       walks n =
         foldl1Ex'
           (P.:||)
-          [P.Literal ("x" <> tshow i) P.:/ P.One | i <- [0 .. n - 1 :: Int]]
+          [P.Literal (P.ByText ("x" <> tshow i)) P.:/ P.One | i <- [0 .. n - 1 :: Int]]
       -- the allowance is that of 'spec_compileContradictions': a search
       -- that does not end fails instead of hanging; it measures nothing
       counts name p n = it name do
@@ -407,7 +407,7 @@ spec_compileManyJoinedSides = describe "a union of many joined sides" do
 -- in milliseconds (docs/path-route-ir.md, Unions).
 spec_compileIndependentUnions :: Spec
 spec_compileIndependentUnions = describe "unions whose order cannot matter" do
-  let union' i = P.Literal ("a" <> tshow i) P.:|| P.Literal ("b" <> tshow i)
+  let union' i = P.Literal (P.ByText ("a" <> tshow i)) P.:|| P.Literal (P.ByText ("b" <> tshow i))
       conjoined n f = foldl1Ex' (P.:&) [f (union' i) | i <- [1 .. n :: Int]]
       chained n = foldl1Ex' (P.:/) [union' i | i <- [1 .. n :: Int]]
       -- the allowance is that of 'spec_compileContradictions': a search
@@ -1108,7 +1108,7 @@ spec_compileContradictions = describe "choices that contradict each other are no
       unions n =
         foldl1Ex'
           (P.:&)
-          [ P.Literal ("a" <> tshow i) P.:|| P.Literal ("b" <> tshow i)
+          [ P.Literal (P.ByText ("a" <> tshow i)) P.:|| P.Literal (P.ByText ("b" <> tshow i))
           | i <- [0 .. n - 1 :: Int]
           ]
   it "one alternative of many choices that contradict a join" do
@@ -1145,7 +1145,7 @@ spec_compileContradictions = describe "choices that contradict each other are no
       `shouldReturn` 46
   it "joins that contradict each other where written leave no chain" do
     -- no chain is made for them, whatever is before
-    let labels' = foldl1Ex' (P.:++) [P.Literal (tshow i) | i <- [1 .. 31 :: Int]]
+    let labels' = foldl1Ex' (P.:++) [P.Literal (P.ByText (tshow i)) | i <- [1 .. 31 :: Int]]
         none =
           labels'
             P.:/ labels'
@@ -2922,7 +2922,7 @@ spec_compileCopies = describe "the copies of a union choose on their own" do
     let labelled q =
           setFromList
             [ setFromList
-                [ [t | h <- r.hops, MLiteral t <- [h.matcher]]
+                [ [t | h <- r.hops, MLiteral (P.ByText t) <- [h.matcher]]
                 | r <- toList a.routes
                 ]
             | a <- toList q.alternatives
@@ -3084,7 +3084,7 @@ spec_compileGridOracle = describe "a union finds what its choices written out fi
   where
     nodes = [0, 1, 2 :: Int]
     labels' = ["a", "b", "c"] :: [Text]
-    step = P.Literal <$> elements labels'
+    step = P.Literal . P.ByText <$> elements labels'
     chain' = do
       n <- choose (1, 2 :: Int)
       foldl1Ex' (P.:/) <$> vectorOf n step
@@ -3839,7 +3839,7 @@ genScoped tests size = S.evalStateT (chain' (2 :: Int) (max 2 (size `div` 2))) (
     step = do
       i <- S.state \n -> (n, n + 1)
       back <- lift (frequency [(5, pure id), (1, pure P.Backwards)])
-      pure (back (P.Literal ("s" <> tshow i)))
+      pure (back (P.Literal (P.ByText ("s" <> tshow i))))
     joinOf =
       lift . frequency $
         [(6, pure P.One), (1, pure (P.ExcludingNIDs (singletonSet (smallNID 1))))]
@@ -3881,7 +3881,7 @@ genScoped tests size = S.evalStateT (chain' (2 :: Int) (max 2 (size `div` 2))) (
 genPlanted :: Gen P.Path
 genPlanted = S.evalStateT go (0 :: Int)
   where
-    step = S.state \n -> (P.Literal ("s" <> tshow n), n + 1)
+    step = S.state \n -> (P.Literal (P.ByText ("s" <> tshow n)), n + 1)
     fork = (P.:&) <$> step <*> step
     fixed = P.Absolute (smallNID 1)
     open = lift (elements [P.One, P.One, P.ExcludingNIDs (singletonSet (smallNID 2))])

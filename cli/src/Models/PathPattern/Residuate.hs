@@ -66,6 +66,7 @@ import Data.Bits (complement, setBit, (.&.))
 import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Graph.SystemNodes.Shared (labelsNID)
 import Models.Edge
 import Models.Label
 import Models.NID
@@ -647,18 +648,19 @@ walkedWithin limit reader chooser cur q = case refusals cur q of
   [] -> go (Walked [] [] mempty) (toList q.alternatives)
   where
     go done [] = pure (Right done)
-    go done (p : rest) =
-      absentOf p >>= \case
+    go done (p : rest) = do
+      named <-
+        sequenceA . Map.fromSet reader.readNamed $
+          setFromList [t | MLiteral t <- map (.matcher) (toList (patternEdges p))]
+      absent <- absentOf p
+      case absent <> [n | (P.ById _ n, found) <- mapToList named, null found] of
         -- NO NODE WITH A WRITTEN ID IS CREATED: an alternative that needs
         -- one that does not exist has no walk.
         n : ns -> go (done {leftOut = done.leftOut <> [LeftOut p (n :| ns)]}) rest
         [] -> do
           -- the label of the edge each step creates if it has to
-          named <-
-            sequenceA . Map.fromSet reader.readNamed $
-              setFromList [t | MLiteral t <- map (.matcher) (toList (patternEdges p))]
           own <- for (patternEdges p) \spec -> case spec.matcher of
-            MLiteral t -> pure (labelToCreate t (named Map.! t))
+            MLiteral t -> pure (labelToCreate (isIndexKey cur spec) t (named Map.! t))
             m ->
               chooser m <&> \case
                 Just l | acceptsLabel m (Known (OfGraph l)) -> Known (OfGraph l)
@@ -724,15 +726,31 @@ data Walk = Walk
     fresh :: Int
   }
 
--- | The label of an edge that a step with a text creates, given the labels
--- that the text finds: the one that is not plain if there is one, and
--- otherwise the plain label. Several that are not plain are ambiguous.
-labelToCreate :: Text -> Set KnownLabel -> PatchLabel
-labelToCreate t found = case partition isPlain (toList found) of
-  (_, [l]) -> Known (OfGraph l)
-  (_, l : ls) -> AmbiguousText t (l :| ls)
-  (l : _, []) -> Known (OfGraph l)
-  ([], []) -> Known (NewPlain t)
+-- | The label of an edge that a step with a literal label creates, given the
+-- labels that it finds: the one that is not plain if there is one, and
+-- otherwise the plain label. Several that are not plain are ambiguous. The
+-- key of an index entry (the first argument) is always the plain label.
+labelToCreate :: Bool -> P.TypedLabel -> Set KnownLabel -> PatchLabel
+labelToCreate isKey typed found = case (typed, partition isPlain (toList found)) of
+  (P.ByText _, (l : _, _)) | isKey -> Known (OfGraph l)
+  (P.ByText t, ([], _)) | isKey -> Known (NewPlain t)
+  (_, (_, [l])) -> Known (OfGraph l)
+  (P.ByText t, (_, l : ls)) -> AmbiguousText t (l :| ls)
+  (_, (l : _, _)) -> Known (OfGraph l)
+  (P.ByText t, ([], [])) -> Known (NewPlain t)
+  (P.ById _ n, _) -> error ("not one label has the id " <> show n)
+
+-- | Whether the edge of a step is an entry of the label index, out of the
+-- system node of labels
+isIndexKey :: NID -> EdgeSpec -> Bool
+isIndexKey cur spec = case (spec.direction, spec.source, spec.target) of
+  (Out, source, _) -> isLabels source
+  (In, _, target) -> isLabels target
+  where
+    isLabels = \case
+      Current -> cur == labelsNID
+      Fixed n -> n == labelsNID
+      Var _ -> False
 
 -- | Whether a step with `*` or a regex can go along a created edge
 acceptsLabel :: Matcher -> PatchLabel -> Bool
@@ -784,7 +802,7 @@ walksOf ::
   Maybe Int ->
   (NID -> m (Maybe (Node KnownLabel ()))) ->
   -- | the labels that a literal label finds
-  (Text -> Set KnownLabel) ->
+  (P.TypedLabel -> Set KnownLabel) ->
   NID ->
   PatternPath ->
   Map EdgeId PatchLabel ->

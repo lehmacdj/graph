@@ -38,6 +38,7 @@ import Models.Path.Parse
     percentNames,
     quoteLabel,
     renderLabel,
+    renderTypedLabelWith,
   )
 import Models.Path.Simple
 import Models.PathPattern.Compile (checkCopies)
@@ -79,7 +80,7 @@ data CompletionLookups m = CompletionLookups
     nodesWithPrefix :: Text -> m [NID],
     -- | The labels that continue this path from the current node to at
     -- least one match. The path is one that commands run ('checkCopies').
-    labelsAfter :: Path -> m [Text],
+    labelsAfter :: Path -> m [TypedLabel],
     -- | The paths of the files and directories that begin with this
     -- path, written as it is: in the directory that it names, those whose
     -- name begins with its last component, a directory's with a @/@ after
@@ -167,12 +168,18 @@ completeCommandLine names lookups before
         let (prefix, replaced) = case typed of
               Unquoted partial -> (partial, length partial)
               InQuote l written -> (l, written)
-            matching = filter (prefix `isPrefixOf`) labels
-            render = case typed of
+            textOf = \case
+              ByText t -> Just t
+              ById t _ -> t
+            -- a label without a text is offered where nothing is typed yet
+            matching = case typed of
+              Unquoted "" -> labels
+              _ -> filter (maybe False (prefix `isPrefixOf`) . textOf) labels
+            render = renderTypedLabelWith case typed of
               -- all quoted when one is, so that they share the prefix
               -- typed (haskeline puts what they share in place of it)
               Unquoted partial
-                | not (null partial) && not (all isPlainLabel matching) ->
+                | not (null partial) && not (all isPlainLabel (mapMaybe textOf matching)) ->
                     quoteLabel
                 | otherwise -> renderLabel
               InQuote {} -> quoteLabel
@@ -484,7 +491,7 @@ spec_complete = do
     describe "completes a label in a quote, closing it" do
       -- the candidates replace the opening quote too
       quotes "ls \"he" 3 ["\"hello world\"", "\"help\""]
-      quotes "ls \"" 1 (map quoteLabel origin)
+      quotes "ls \"" 1 (map (renderTypedLabelWith quoteLabel) origin)
       quotes "ls \"pl" 3 ["\"plain\""]
       quotes "ls \"a!" 3 ["\"a!b\""]
       quotes "ls \"say \\\"" 7 ["\"say \\\"hi\\\"\""]
@@ -530,7 +537,7 @@ spec_complete = do
           ]
         literals :: Path' p -> [Text]
         literals = \case
-          Literal t -> [t]
+          Literal (ByText t) -> [t]
           Backwards' p -> literals p
           l ::/ r -> literals l <> literals r
           l ::& r -> literals l <> literals r
@@ -550,20 +557,30 @@ spec_complete = do
     it "offers only candidates that parse in place, as the label" $
       for_ paths \p -> for_ (takenIn p) \(taken, candidate) ->
         case (parsePath taken, candidate) of
-          (Right parsed, Right (Literal l)) ->
+          (Right parsed, Right (Literal (ByText l))) ->
             (taken, l `elem` literals parsed) `shouldBe` (taken, True)
           (Left e, _) ->
             expectationFailure (unpack taken <> ": " <> errorBundlePretty e)
           (_, c) -> expectationFailure (unpack taken <> ": " <> show c)
+    it "offers a label by its id, and one without a text before a text is typed" do
+      let labels =
+            withoutGraph
+              { labelsAfter = \_ ->
+                  Identity [ById (Just "a b") (smallNID 1), ById Nothing (smallNID 2), memberLabel]
+              }
+          offered = map (.text) . (.candidates) . runIdentity . complete labels
+          at i = tshow (smallNID i)
+      offered "ls " `shouldBe` ["\"a b\"" <> at 1, "*" <> at 2, "."]
+      offered "ls a" `shouldBe` ["\"a b\"" <> at 1]
     it "offers a label that parses back, quoted or not" $
       property \(pack -> l) ->
-        let single = withoutGraph {labelsAfter = \_ -> Identity [l]}
+        let single = withoutGraph {labelsAfter = \_ -> Identity [ByText l]}
             parsed before =
               [ either (const Nothing) Just (parsePath x.text)
               | x <- (runIdentity (complete single before)).candidates
               ]
          in (parsed "ls ", parsed "ls \"")
-              === ([Just (Literal l)], [Just (Literal l)])
+              === ([Just (Literal (ByText l))], [Just (Literal (ByText l))])
   describe "without a graph" do
     it "offers / after a term that is not a label" do
       completeWithoutGraph "ls (a & b)"

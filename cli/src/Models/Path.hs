@@ -10,6 +10,9 @@ module Models.Path
     Directive (..),
     NIDVal,
     IncompleteNID (..),
+    TypedLabel,
+    TypedLabel' (..),
+    memberLabel,
     HoleVal,
     DirectiveVal,
     DefaultUnionVal,
@@ -24,6 +27,7 @@ module Models.Path
   )
 where
 
+import Graph.SystemNodes (memberLabelNID)
 import Language.Haskell.TH (Exp, Q)
 import Models.NID
 import MyPrelude
@@ -64,7 +68,8 @@ data Path' (p :: PathPhase)
     Wild
   | -- | match a regex
     RegexMatch CheckedRegex
-  | Literal Text
+  | -- | Matches the labels that something typed finds
+    Literal (TypedLabel' (NIDVal p))
   | -- | marks a specific NID. Acts like an anchor if after a :/, and as a root
     -- if at the start of a path. Creates Pointlike paths when :&-ed with
     -- other paths
@@ -100,6 +105,34 @@ data Path' (p :: PathPhase)
 infixl 7 ::/
 
 infixl 6 ::&
+
+-- | A label as it is typed, which finds the labels that it means in a graph
+-- (docs/storage-sync-next/labels-and-system-nodes.md, "Typing labels")
+data TypedLabel' nid
+  = -- | @author@: every label that the text finds
+    ByText Text
+  | -- | @author\@N@, the label node with this id, which must have the text;
+    -- or @*\@N@, whatever its text
+    ById (Maybe Text) nid
+  deriving stock (Eq, Ord, Generic, Functor, Foldable, Traversable, Lift)
+  deriving anyclass (NFData)
+
+type TypedLabel = TypedLabel' NID
+
+instance IsString (TypedLabel' nid) where
+  fromString = ByText . pack
+
+-- | A label's text in quotes. The member label is written @.@, which is its
+-- name and no text.
+instance (Show nid) => Show (TypedLabel' nid) where
+  show = \case
+    ByText t -> show t
+    ById Nothing n | show n == show memberLabelNID -> "."
+    ById t n -> maybe "*" show t <> show n
+
+-- | @.@: a node is in a tag, a list or something else
+memberLabel :: TypedLabel
+memberLabel = ById Nothing memberLabelNID
 
 -- | How a union chooses when distribution copies it.
 data UnionKind
@@ -365,7 +398,7 @@ parsedFromPartial = (.either) . go
       Zero -> pure Zero
       Wild -> pure Wild
       RegexMatch r -> pure (RegexMatch r)
-      Literal x -> pure (Literal x)
+      Literal l -> Literal <$> traverse goNID l
       Absolute nid -> Absolute <$> goNID nid
       ExcludingNIDs nids -> ExcludingNIDs <$> traverseSetInOrder goNID nids
       Backwards' p -> Backwards' <$> go p

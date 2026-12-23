@@ -156,7 +156,7 @@ modelOf which p = do
           | which == i + 2 && accepts v 1 -> 1
           | otherwise -> 10 + i
       labelOf (EdgeId e) = \case
-        MLiteral t -> t
+        MLiteral (P.ByText t) -> t
         m ->
           fromMaybe "a" . headMay $
             [ l
@@ -1064,7 +1064,7 @@ spec_lawEmptySide = describe "4.3: the empty side" do
 -- the labels of the graphs here.
 labelled :: P.UnionKind -> P.Path -> P.Path
 labelled kind = \case
-  P.Wild -> foldl1Ex' (P.Union kind) (map P.Literal worldLabels)
+  P.Wild -> foldl1Ex' (P.Union kind) (map (P.Literal . P.ByText) worldLabels)
   l P.:/ r -> labelled kind l P.:/ labelled kind r
   l P.:& r -> labelled kind l P.:& labelled kind r
   P.Union k l r -> P.Union k (labelled kind l) (labelled kind r)

@@ -341,8 +341,8 @@ genDistinctCase = do
       | size <= 1 = case labels of
           l : rest ->
             frequency
-              [ (12, pure (P.Literal l, rest)),
-                (2, pure (P.Backwards (P.Literal l), rest)),
+              [ (12, pure (P.Literal (P.ByText l), rest)),
+                (2, pure (P.Backwards (P.Literal (P.ByText l)), rest)),
                 (1, pure (P.One, labels)),
                 (2, (,labels) . P.Absolute . smallNID <$> choose (1, 6)),
                 ( 1,
@@ -517,7 +517,7 @@ genKnotCase = do
     )
   where
     genLabel = elements ["a", "b", "c"]
-    step = P.Literal <$> genLabel
+    step = P.Literal . P.ByText <$> genLabel
     written = P.Absolute . smallNID <$> choose (2, 5)
     -- out and back along the same label, to stand on the current node again
     there = step <&> \s -> s P.:/ P.Backwards s
@@ -568,13 +568,14 @@ plain k =
     graphWithNodes [1] []
   )
   where
-    seq3 a b c = P.Literal a P.:/ P.Literal b P.:/ P.Literal c
+    seq3 a b c = step a P.:/ step b P.:/ step c
+    step = P.Literal . P.ByText
 follow k =
   ( conj
       [ r
       | i <- [1 .. k],
-        let x = P.Literal ("x" <> tshow i)
-            a = P.Literal ("a" <> tshow i),
+        let x = P.Literal (P.ByText ("x" <> tshow i))
+            a = P.Literal (P.ByText ("a" <> tshow i)),
         r <- [x P.:/ P.Backwards x P.:/ a, a P.:/ familyNode i]
       ],
     graphWithNodes (1 : [2000 + i | i <- [1 .. k]]) []
@@ -584,7 +585,7 @@ waiting k =
       [ r
       | i <- [1 .. k],
         let a = "a" <> tshow i,
-        r <- [P.RegexMatch (either (error . unpack) id (compileRegex (encodeUtf8 ("^" <> a <> "$")))), P.Literal a]
+        r <- [P.RegexMatch (either (error . unpack) id (compileRegex (encodeUtf8 ("^" <> a <> "$")))), P.Literal (P.ByText a)]
       ],
     graphWithNodes [1] []
   )
@@ -592,7 +593,7 @@ ring k =
   ( conj
       [ r
       | i <- [1 .. k],
-        let l c = P.Literal (c <> tshow i),
+        let l c = P.Literal (P.ByText (c <> tshow i)),
         r <- [(l "b" P.:& l "c") P.:/ P.One, (l "b" P.:& l "a") P.:/ P.One]
       ],
     graphWithNodes [1] $
@@ -600,8 +601,8 @@ ring k =
   )
 relay k =
   ( conj $
-      [P.Literal (p i) P.:/ P.Literal (p (i - 1)) P.:/ home | i <- [1 .. k - 1]]
-        <> [P.Literal "d" P.:/ P.Backwards (P.Literal "d") P.:/ P.Literal (p (k - 1)) P.:/ home],
+      [P.Literal (P.ByText (p i)) P.:/ P.Literal (P.ByText (p (i - 1))) P.:/ home | i <- [1 .. k - 1]]
+        <> [P.Literal "d" P.:/ P.Backwards (P.Literal "d") P.:/ P.Literal (P.ByText (p (k - 1))) P.:/ home],
     graphWithNodes [1] []
   )
   where
@@ -611,12 +612,12 @@ relayAtPace k =
   ( conj $
       [ foldl1Ex' (P.:/) (replicate (k - i + 1) (P.Literal "z") :: [P.Path])
           P.:/ home
-          P.:/ P.Literal (p i)
-          P.:/ P.Literal (p (i - 1))
+          P.:/ P.Literal (P.ByText (p i))
+          P.:/ P.Literal (P.ByText (p (i - 1)))
           P.:/ home
       | i <- [1 .. k - 1]
       ]
-        <> [P.Literal "d" P.:/ P.Backwards (P.Literal "d") P.:/ P.Literal (p (k - 1)) P.:/ home],
+        <> [P.Literal "d" P.:/ P.Backwards (P.Literal "d") P.:/ P.Literal (P.ByText (p (k - 1))) P.:/ home],
     graphWithNodes [1] [edge' 1 "z" 1]
   )
   where
@@ -626,7 +627,7 @@ relayAtPace k =
 -- | A family beside this many steps that have two edges to follow each.
 beside :: Int -> (P.Path, Graph Text ()) -> (P.Path, Graph Text ())
 beside m (p, g) =
-  ( conj (p : [P.Literal ("e" <> tshow j) P.:/ P.Literal ("f" <> tshow j) | j <- [1 .. m]]),
+  ( conj (p : [P.Literal (P.ByText ("e" <> tshow j)) P.:/ P.Literal (P.ByText ("f" <> tshow j)) | j <- [1 .. m]]),
     insertEdges [edge' 1 ("e" <> tshow j) (3000 + 2 * j + d) | j <- [1 .. m], d <- [0, 1]] g
   )
 
@@ -660,7 +661,7 @@ genCircleCase = do
   pure (conj routes, graphWithNodes [1 .. 4] edges)
   where
     genLabel = elements ["a", "b", "c"]
-    step = P.Literal <$> genLabel
+    step = P.Literal . P.ByText <$> genLabel
     written = P.Absolute . smallNID <$> choose (2, 4)
     excluding = P.ExcludingNIDs . setFromList . map smallNID <$> (sublistOf [2 .. 4] `suchThat` (not . null))
     -- x/!{@N} could follow the join's x edge, if the join goes along y to
@@ -670,10 +671,10 @@ genCircleCase = do
       (n, m) <- ((,) <$> choose (2, 4) <*> choose (2, 4)) `suchThat` uncurry (/=)
       let at = P.Absolute . smallNID
       pure
-        [ P.Literal x P.:/ P.ExcludingNIDs (setFromList [smallNID n]),
-          (P.Literal y P.:& P.Literal x) P.:/ P.One,
-          P.Literal y P.:/ at m,
-          P.Literal x P.:/ at n
+        [ P.Literal (P.ByText x) P.:/ P.ExcludingNIDs (setFromList [smallNID n]),
+          (P.Literal (P.ByText y) P.:& P.Literal (P.ByText x)) P.:/ P.One,
+          P.Literal (P.ByText y) P.:/ at m,
+          P.Literal (P.ByText x) P.:/ at n
         ]
     genRoute = do
       first' <-

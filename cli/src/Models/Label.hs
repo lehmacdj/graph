@@ -19,20 +19,27 @@ module Models.Label
     shownText,
     renderKnownLabel,
     labelAsTyped,
+    typedLabel,
+    typedIn,
+    listingOrder,
 
     -- * Labels that are texts
     textLabel,
+    textOfTyped,
     textLabelRef,
     spec_label,
   )
 where
 
+import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Graph.SystemNodes (memberLabelNID)
 import Graph.SystemNodes.Shared
 import Models.Augmentation.Fetcher
 import Models.Connect
 import Models.NID
 import Models.Node
+import Models.Path (TypedLabel, TypedLabel' (..), memberLabel)
 import MyPrelude
 import Utils.Testing
 
@@ -134,7 +141,7 @@ shownText l = case l.augmentation of
 known :: Set LabelText -> [Text]
 known texts = [t | LabelText t <- toList texts]
 
-systemName :: KnownLabel -> Maybe Text
+systemName :: Label a -> Maybe Text
 systemName l =
   (.name) <$> find (\s -> s.isLabel && s.nid == l.nid) systemNodes
 
@@ -146,6 +153,48 @@ renderKnownLabel l = maybe (tshow l) tshow (shownText l)
 -- (A path can't name a label by its id yet.)
 labelAsTyped :: KnownLabel -> Text
 labelAsTyped l = fromMaybe (tshow l) (shownText l)
+
+-- | How a path writes exactly this label. (A label of a store whose labels are
+-- texts is its text.)
+typedLabel :: KnownLabel -> TypedLabel
+typedLabel l
+  | Just t <- textOfNID l.nid = ByText t
+  | l.nid == memberLabelNID = memberLabel
+  | otherwise = ById (shownText l) l.nid
+
+-- | How a listing of these labels writes one of them, so that a path which has
+-- it typed back means that label also where it creates an edge
+typedIn :: [KnownLabel] -> KnownLabel -> TypedLabel
+typedIn listed = \l -> case (shownText l, l.augmentation) of
+  (Just t, PlainLabel _) | t `notMember` indexTexts -> ByText t
+  (Just t, OtherLabel _ keys)
+    | l.nid /= memberLabelNID,
+      LabelText t `member` keys,
+      findWithDefault 0 t shownBy == 1 ->
+        ByText t
+  _ -> typedLabel l
+  where
+    labels = toList (asSet (setFromList listed))
+    indexTexts =
+      setFromList [t | l <- labels, OtherLabel _ keys <- [l.augmentation], t <- known keys] :: Set Text
+    -- how many of the labels each text shows
+    shownBy = Map.fromListWith (+) [(t, 1 :: Int) | l <- labels, Just t <- [shownText l]]
+
+-- | Listings are sorted by the texts that labels are shown by, with those that
+-- have none last, and then by the ids of the labels
+listingOrder :: KnownLabel -> (Bool, Maybe Text, NID)
+listingOrder l = (isNothing text, text, l.nid)
+  where
+    text = shownText l
+
+-- | The text that a typed label means in a store whose labels are texts. It has
+-- no node that is a label, but the texts that it has always used for the
+-- system labels are their names, and for the member label the empty text.
+textOfTyped :: TypedLabel -> Maybe Text
+textOfTyped = \case
+  ByText t -> Just t
+  l | l == memberLabel -> Just ""
+  ById _ n -> systemName (labelRef n)
 
 -- | The label with this text, of a store whose labels are texts and not nodes
 -- ("Graph.TextLabels")
@@ -179,3 +228,28 @@ spec_label = do
     readIORef asked `shouldReturn` [setFromList [smallNID 1, smallNID 2]]
     map (.transition.augmentation) (toList known.outgoing) `shouldBe` ["", "two"]
     map (.transition.augmentation) (toList known.incoming) `shouldBe` ["two"]
+
+  it "is written in a listing as typing it back needs" do
+    let text = singletonSet . LabelText
+        plain i t = Label (smallNID i) (PlainLabel (text t))
+        other i name keys = Label (smallNID i) (OtherLabel name keys)
+        as `areWritten` bs = map (tshow . typedIn as) as `shouldBe` bs
+        at i = tshow (smallNID i)
+    [plain 1 "a", other 2 (text "b") (text "b"), Label memberLabelNID (OtherLabel mempty mempty)]
+      `areWritten` ["\"a\"", "\"b\"", "."]
+    -- the plain label's text would mean the indexed label
+    [plain 1 "a", other 2 (text "a") (text "a")]
+      `areWritten` ["\"a\"" <> at 1, "\"a\"" <> at 2]
+    [plain 1 "a", other 2 (text "b") (text "a")]
+      `areWritten` ["\"a\"" <> at 1, "\"b\"" <> at 2]
+    -- a name doesn't find a label
+    [plain 1 "a", other 2 (text "a") mempty]
+      `areWritten` ["\"a\"", "\"a\"" <> at 2]
+    -- twins are written alike
+    [plain 1 "a", plain 2 "a", plain 3 "."] `areWritten` ["\"a\"", "\"a\"", "\".\""]
+    [other 1 mempty mempty, Label (smallNID 2) (PlainLabel (singletonSet NotText))]
+      `areWritten` ["*" <> at 1, "*" <> at 2]
+  it "is sorted by the text it is shown by, and last without one" do
+    let l i t = Label (smallNID i) (PlainLabel (maybe mempty (singletonSet . LabelText) t))
+    map (.nid) (sortOn listingOrder [l 1 Nothing, l 2 (Just "b"), l 4 (Just "a"), l 3 (Just "b")])
+      `shouldBe` map smallNID [4, 2, 3, 1]

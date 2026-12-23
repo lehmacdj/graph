@@ -32,7 +32,7 @@ data Command
     Merge (NonEmpty MergeArgument)
   | -- | t, tag [--max-repairs N]
     Tag MaxRepairs ParsedPath ParsedPath
-  | Text Text Text
+  | Text TypedLabel Text
   | -- | desc
     Describe Text
   | -- | rm [--dry-run]

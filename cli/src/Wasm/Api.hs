@@ -31,6 +31,7 @@ import Data.Char (ord)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf16LE, encodeUtf16LE)
 import Models.Completion
+import Models.Path (TypedLabel' (..))
 import Models.Path.Parse (parsePath)
 import MyPrelude
 import Utils.Parsing.Problems
@@ -160,7 +161,7 @@ spec_completions = do
     let lookups =
           withoutGraph
             { labelsAfter = \_ ->
-                Identity [emoji <> " smile", letter <> " x", letter]
+                Identity (map ByText [emoji <> " smile", letter <> " x", letter])
             }
         completing = runIdentity . completionsWith lookups
         -- the text before the cursor after taking each candidate, cut

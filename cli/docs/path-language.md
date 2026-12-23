@@ -42,9 +42,10 @@ listed from the one that binds tightest to the loosest.
 | form | meaning | example |
 |---|---|---|
 | `label` | a step along an edge with this label, out of the node (1.1) | `a`, `"a b"` |
+| `label@N`, `*@N`, `.` | a step along an edge whose label is this node (1.2) | `"a b"@000000000002`, `.` |
 | `*` | a step along any edge | `*/b` |
 | `regex:"…"`, `regex:'…'` | a step along an edge whose label matches the regex | `regex:"^a"` |
-| `#t` | the node of the tag `t`: short for `@<tags>/t`, where `<tags>` is the node that holds the tags. The nodes tagged `t` are one step further, `#t/""` (2.6) | `#todo`, `#"to do"` |
+| `#t` | the node of the tag `t`: short for `@<tags>/t`, where `<tags>` is the node that holds the tags. The nodes tagged `t` are one step further, `#t/.` (2.6) | `#todo`, `#"to do"` |
 | `@` | stay: the node the walk is at; where several walks arrive, one node for all | `x/@/(c & d)` |
 | `@N` | the node with NID `N`: a root at the start of a walk, a test of the node reached elsewhere | `@000000000002/a`, `a/@000000000002` |
 | `!{@N, @M}` | any node but these (a trailing comma is allowed, an empty list is not) | `a/!{@000000000001}/b` |
@@ -86,10 +87,11 @@ the history at that moment:
 A label is written as a *plain word*: letters, digits and the
 characters `-`, `.`, `_` and `'`, with nothing else. So `a.b`, `12` and
 `it's` are labels, and `'a'` is the label with the apostrophes in it.
+Only a `.` alone is something else (1.2): the label `.` is written `"."`.
 Any other label is written between double quotes, where the escapes of
 a Haskell character literal are interpreted (`"a\tb"` has a tab,
 `"\233"` is `é`); a string's `\&` and gaps are not, and are refused.
-`""` is the empty label, which `tag` uses. A regex is written
+`""` is the empty label. A regex is written
 `regex:"…"` or `regex:'…'`: either quote may delimit it, backslashes
 inside are kept as written for the regex, and the regex cannot contain
 its own delimiter. It is a Perl-compatible regex (PCRE) and it is searched for
@@ -131,8 +133,7 @@ $ ls regex:"["
 1 | ls regex:"["
   |         ^
 unexpected ':'
-expecting "++", '&', '+', '/', ';', '|', alphanumeric character, end of
-    input, or end of line
+expecting "++", '&', '+', '/', ';', '@', '|', end of input, or end of line
 $ ls @abcdefghijklm
 <interactive>:1:5:
   |
@@ -152,6 +153,37 @@ ab @2
 $ ls regex:"(*UTF8)^.$"
 a @3
 é @1
+```
+
+### 1.2 Labels that are nodes
+
+In a graph kept in a log (`DAL.Log`), the label of an edge is a node,
+and a text finds the labels indexed under it, or else the plain label
+with that text. Three forms name the node itself:
+
+- `text@N` is the label `N`, which must have this text (as its text, as
+  a name or as an index key); otherwise the path is refused.
+- `*@N` is the label `N`, whatever its texts are.
+- `.` is the label of membership, which links what is tagged to its tag:
+  `tag p q` creates a `.` edge, and the nodes tagged `t` are `#t/.`.
+
+Nothing may stand between the text or `*` and the `@`: `a/@N` and `a @N`
+are not the label `N`.
+
+`ls` writes each label as typing it back needs: a text alone where it
+finds that label and no other label of the listing is shown by the same
+text, and `text@N` or `*@N` otherwise.
+
+In a graph of node files a label is a text, and `.` is the empty label,
+which is how those graphs store membership; `ls` shows it as `""`. A label
+written by the id of any other node is refused there:
+
+```ge
+graph: 0 -a-> 1, 1 -""-> 2
+$ ls a/.
+a/"" @2
+$ ls a/""
+a/"" @2
 ```
 
 ## 2. Meaning
@@ -479,11 +511,11 @@ respect for the rule of 3.1: copies of it are all the same node.
 from it. `tag #t p` links that node to the target of `p`, which must
 be one node, with an edge whose label is empty
 ([commands.md](commands.md#46-tag)), so the nodes tagged `t` are
-`#t/""`:
+`#t/.`:
 
 ```ge
 graph: 0 -a-> 1
-$ tag #todo a; ls #todo; ls #todo/""
+$ tag #todo a; ls #todo; ls #todo/.
 todo @O8OhMSVtjevt
 todo/"" @1 #todo
 + O8OhMSVtjevt -""-> 1
@@ -1010,14 +1042,14 @@ and changes nothing.
 
 In a query a `%all(…)` is a fork like any other, so all its routes have
 to end at one node (2.10). `ls g/m/%all(*)` finds nothing where `x` and
-`y` end apart, and `ls g/m/%all(*)/""` finds what every one of them is
+`y` end apart, and `ls g/m/%all(*)/.` finds what every one of them is
 tagged with:
 
 ```ge
 graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -t-> 9
 $ ls g/m/%all(*)
 no targets
-$ tag g/m/%all(*) t ; ls g/m/%all(*)/""
+$ tag g/m/%all(*) t ; ls g/m/%all(*)/.
 + 3 -""-> 9
 + 4 -""-> 9
 g/m/x/"" @9

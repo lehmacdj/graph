@@ -45,10 +45,13 @@ ident :: Parser Text
 ident = L.lexeme s $ pack <$> some identChar
 
 stringLiteral :: Parser Text
-stringLiteral =
+stringLiteral = lexeme unlexedStringLiteral
+
+-- | 'stringLiteral', without the space after it
+unlexedStringLiteral :: Parser Text
+unlexedStringLiteral =
   label "<string literal>" $
-    L.lexeme s $
-      pack <$> (char '"' >> manyTill L.charLiteral (char '"'))
+    pack <$> (char '"' >> manyTill L.charLiteral (char '"'))
 
 -- | What a string literal says whose closing quote is not typed yet: the
 -- characters after its opening quote, read as 'stringLiteral' reads

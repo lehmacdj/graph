@@ -152,7 +152,7 @@ pTag :: Parser Command
 pTag = Tag <$> pMaxRepairs "tag" <*> path <*> path
 
 pText :: Parser Command
-pText = Text <$> pTransition <*> restOfLine
+pText = Text <$> pCompleteTypedLabel <*> restOfLine
 
 pDescribe :: Parser Command
 pDescribe = Describe <$> restOfLine

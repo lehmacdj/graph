@@ -61,6 +61,7 @@ import Models.Edge
 import Models.Graph (Graph', emptyGraph, insertEdge, insertNode, mapGraph)
 import Models.NID
 import Models.Node
+import Models.Path (TypedLabel, TypedLabel' (..))
 import MyPrelude
 
 newtype VarId = VarId Int
@@ -98,7 +99,7 @@ data NodeTest = Exactly NID | Except (Set NID)
   deriving stock (Eq, Ord, Generic)
   deriving anyclass (NFData)
 
-data Matcher = MLiteral Text | MWild | MRegex CheckedRegex
+data Matcher = MLiteral TypedLabel | MWild | MRegex CheckedRegex
   deriving stock (Eq, Ord, Generic)
 
 instance NFData Matcher where
@@ -158,9 +159,12 @@ testAccepts :: NodeTest -> NID -> Bool
 testAccepts (Exactly a) n = a == n
 testAccepts (Except s) n = n `notMember` s
 
+-- | Whether the matcher accepts a label with this text. (A label typed by its
+-- id is accepted by its text here: 'Models.PathPattern.Match' knows the ids.)
 matcherAccepts :: Matcher -> Text -> Bool
 matcherAccepts = \case
-  MLiteral t -> (== t)
+  MLiteral (ByText t) -> (== t)
+  MLiteral (ById t _) -> (== t) . Just
   MWild -> const True
   MRegex r -> has (textRegexing r)
 
@@ -284,7 +288,7 @@ outM, inM :: Int -> Matcher -> PVertex -> Hop
 outM e = Hop (EdgeId e) Out
 inM e = Hop (EdgeId e) In
 
-out, inc :: Int -> Text -> PVertex -> Hop
+out, inc :: Int -> TypedLabel -> PVertex -> Hop
 out e = outM e . MLiteral
 inc e = inM e . MLiteral
 

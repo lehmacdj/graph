@@ -14,15 +14,17 @@ module Graph.TextLabels
 where
 
 import Data.Map.Strict qualified as Map
-import Effectful.State.Dynamic (State, execStateLocal)
+import Effectful.State.Dynamic (State, evalStateLocal, execStateLocal)
 import Error.UserError
 import Graph.GraphMetadataEditing
 import Graph.Labels
+import Graph.SystemNodes.Shared (descriptionLabelNID)
 import Models.Edge
 import Models.Graph (Graph, emptyGraph)
 import Models.Label
 import Models.NID
 import Models.Node
+import Models.Path (TypedLabel' (..), memberLabel)
 import MyPrelude
 import Utils.Testing
 
@@ -37,7 +39,10 @@ textLabels = labels . metadata
     labels = interpret \_ -> \case
       GetLabelInfos ns ->
         pure (Map.mapMaybe id (Map.fromSet (fmap info . textOfNID) ns))
-      LabelsForText t -> pure (singletonSet (textNID t))
+      FindLabels typed -> case (textOfTyped typed, typed) of
+        (Just t, _) -> pure (singletonSet (textNID t))
+        (_, ById _ n) -> refuseNode n
+        (_, ByText _) -> error "a typed text has a text"
       PlainLabelFor t -> pure (textLabelRef t)
     info t = (textLabel t).augmentation
     metadata :: Eff (GraphMetadataEditing : Labels : r) a -> Eff (Labels : r) a
@@ -68,15 +73,15 @@ textLabelsEx =
 -- | The text of a label of such a store. Any other label is a node, which it
 -- can't have on an edge.
 textOfLabel :: (Error UserError :> r) => LabelRef -> Eff r Text
-textOfLabel l =
-  textOfNID l.nid
-    `onNothing` throwError
-      ( OtherError $
-          "this graph's labels are texts, so the node "
-            <> tshow l.nid
-            <> " can't be the label of an edge in it"
-            <> " (no-semantic-labels-in-node-files)"
-      )
+textOfLabel l = textOfNID l.nid `onNothing` refuseNode l.nid
+
+refuseNode :: (Error UserError :> r) => NID -> Eff r a
+refuseNode n =
+  throwError . OtherError $
+    "this graph's labels are texts, so the node "
+      <> tshow n
+      <> " can't be the label of an edge in it"
+      <> " (no-semantic-labels-in-node-files)"
 
 spec_textLabels :: Spec
 spec_textLabels = do
@@ -98,6 +103,19 @@ spec_textLabels = do
       `shouldSatisfy` \case
         Left e -> "no-semantic-labels-in-node-files" `isInfixOf` e
         Right _ -> False
+  it "has a text for . and the other system labels" do
+    let found typed =
+          first show
+            . runPureEff
+            . runErrorNoCallStack @UserError
+            . evalStateLocal (emptyGraph :: Graph Text ())
+            . runInMemoryGraphMetadataEditing @Text
+            . textLabels
+            $ findLabels typed
+    found memberLabel `shouldBe` Right (singletonSet (textNID ""))
+    found (ById Nothing descriptionLabelNID)
+      `shouldBe` Right (singletonSet (textNID "description"))
+    found (ById (Just "a") (n 3)) `shouldSatisfy` isLeft
   it "orders labels as their texts" $
     sort (map textNID ["b", "", "a b", "a", "\233"])
       `shouldBe` map textNID ["", "a", "a b", "b", "\233"]

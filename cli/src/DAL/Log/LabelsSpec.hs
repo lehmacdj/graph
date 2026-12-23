@@ -5,6 +5,7 @@ import DAL.Log.Labels
 import DAL.Log.Operation
 import DAL.Log.Store
 import DAL.SQLite.Database (SQLData (..), query)
+import Graph.SystemNodes (memberLabelNID)
 import Graph.SystemNodes.Shared
 import Models.Edge
 import Models.Label

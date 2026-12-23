@@ -939,7 +939,7 @@ genRepairCase = do
     genNode = P.Absolute . smallNID <$> choose (1, 5)
     genStep =
       frequency
-        [ (8, P.Literal <$> genLabel),
+        [ (8, P.Literal . P.ByText <$> genLabel),
           (1, pure P.Wild),
           (1, pure (P.RegexMatch [re|^[ab]$|]))
         ]
@@ -1120,7 +1120,7 @@ spec_repairsLimit = describe "the limit on walks" do
       anyChild k =
         foldl1Ex'
           (P.:&)
-          [ P.Literal "a" P.:/ P.Literal ("x" <> tshow i)
+          [ P.Literal "a" P.:/ P.Literal (P.ByText ("x" <> tshow i))
           | i <- [1 .. k :: Int]
           ]
       finishing micros = timeout micros . evaluate
@@ -1147,7 +1147,7 @@ spec_repairsLimit = describe "the limit on walks" do
       -- ten existing conjuncts and a new one
       let p =
             foldl1Ex' (P.:&) $
-              [P.Literal (singleton l) | l <- take 10 ['b' ..]]
+              [P.Literal (P.ByText (singleton l)) | l <- take 10 ['b' ..]]
                 <> [P.Literal "new"]
       repairCount (residuateUpTo (P.AtMostRepairs 1) (children 0) p)
         `shouldBe` Right 1
@@ -1202,7 +1202,7 @@ spec_repairsLimit = describe "the limit on walks" do
               | l <- take k ['a' ..],
                 t <- [2, 3]
               ]
-          p = foldl1Ex' (P.:&) [P.Literal (singleton l) | l <- take k ['a' ..]]
+          p = foldl1Ex' (P.:&) [P.Literal (P.ByText (singleton l)) | l <- take k ['a' ..]]
       result <- finishing 5000000 (residuateIn g p)
       result `shouldBe` Just (Right AlreadyResolves)
     it "with a limit of one" $

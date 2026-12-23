@@ -10,7 +10,6 @@ module Graph.SystemNodes.Shared
     systemNodeNamed,
     labelsNID,
     plainLabelsNID,
-    memberLabelNID,
     nameLabelNID,
     descriptionLabelNID,
     spec_sharedSystemNodes,
@@ -18,6 +17,7 @@ module Graph.SystemNodes.Shared
 where
 
 import Data.Aeson
+import Graph.SystemNodes (memberLabelNID)
 import Language.Haskell.TH.Syntax (addDependentFile, runIO)
 import Language.Haskell.TH.Syntax qualified as TH
 import Models.NID
@@ -100,13 +100,14 @@ labelsNID = systemNodeNamed "labels"
 plainLabelsNID :: NID
 plainLabelsNID = systemNodeNamed "plain-labels"
 
-memberLabelNID, nameLabelNID, descriptionLabelNID :: NID
-memberLabelNID = systemNodeNamed "."
+nameLabelNID, descriptionLabelNID :: NID
 nameLabelNID = systemNodeNamed "name"
 descriptionLabelNID = systemNodeNamed "description"
 
 spec_sharedSystemNodes :: Spec
 spec_sharedSystemNodes = do
+  it "has the member label that paths write as ." $
+    systemNodeNamed "." `shouldBe` memberLabelNID
   it "has a plain label for every name in the hierarchy" $
     keysSet hierarchyLabels
       `shouldBe` setFromList [n.name | n <- systemNodes, isJust n.parent]

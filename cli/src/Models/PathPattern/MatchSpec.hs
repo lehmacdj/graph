@@ -12,6 +12,7 @@ import Models.Graph (Graph, edgeSet, nidSet)
 import Models.Label
 import Models.NID
 import Models.Node
+import Models.Path (TypedLabel, TypedLabel' (..))
 import Models.Path.TH (path)
 import Models.PathPattern
 import Models.PathPattern.Compile (compilePath)
@@ -351,14 +352,14 @@ spec_stepEdges = describe "stepEdges" do
       EdgeSpec current
         <$> elements [Out, In]
         <*> oneof
-          [ MLiteral <$> elements ("c" : "a\0" : names),
+          [ MLiteral . ByText <$> elements ("c" : "a\0" : names),
             pure MWild,
             elements [MRegex [re|a|], MRegex [re|^b$|]]
           ]
         <*> pure (var 0)
 
 graphOfNode :: Node KnownLabel () -> Lookup
-graphOfNode n = Lookup {node = const (Just n), named = singletonSet . textLabel}
+graphOfNode n = Lookup {node = const (Just n), named = setFromList . toList . map textLabel . textOfTyped}
 
 -- | Bytes this thread allocates while running an action. Unlike time, this
 -- does not depend on the load of the machine.
@@ -426,7 +427,7 @@ spec_matchingIsNotQuadratic = describe "allocation grows about linearly" do
             stepEdges
               (graphOfNode (fromJustEx (lookup n wide)))
               cur
-              (EdgeSpec current Out (MLiteral (tshow i)) (var 0))
+              (EdgeSpec current Out (MLiteral (ByText (tshow i))) (var 0))
       map step [1 .. 100 :: Int]
         `shouldBe` [[(textLabel (tshow i), cur)] | i <- [1 .. 100 :: Int]]
   where

@@ -19,7 +19,7 @@ module Graph.PathPattern.Execution
     edgesToRemove,
     completionTransitions,
     renderChoiceError,
-    labelFromText,
+    labelFromTyped,
   )
 where
 
@@ -780,17 +780,24 @@ applyResidual r = do
     insertEdge (Edge (concrete e.source) label (concrete e.sink))
   pure names
 
--- | The label that a text means for an edge to create
-labelOfText :: (Labels :> r, Error UserError :> r) => Text -> Eff r EdgeLabel
-labelOfText t =
-  labelToCreate t <$> labelsNamed t >>= \case
+-- | The label that a typed one means for an edge to create
+labelOfTyped :: (Labels :> r, Error UserError :> r) => P.TypedLabel -> Eff r EdgeLabel
+labelOfTyped typed = do
+  found <- labelsNamed typed
+  case typed of
+    P.ById _ n
+      | null found ->
+          throwError . OtherError $
+            "there is no node " <> tshow n <> " to use as a label; nothing was changed (NoSuchLabel)"
+    _ -> pure ()
+  case labelToCreate False typed found of
     Known l -> pure l
-    AmbiguousText _ labels -> throwError (OtherError (renderAmbiguousLabel t labels))
+    AmbiguousText t labels -> throwError (OtherError (renderAmbiguousLabel t labels))
     Missing _ -> error "a text is never without a label"
 
--- | 'labelOfText' for an edge that is about to be written
-labelFromText :: (Labels :> r, Error UserError :> r) => Text -> Eff r LabelRef
-labelFromText = labelOfText >=> labelToWrite
+-- | 'labelOfTyped' for an edge that is about to be written
+labelFromTyped :: (Labels :> r, Error UserError :> r) => P.TypedLabel -> Eff r LabelRef
+labelFromTyped = labelOfTyped >=> labelToWrite
 
 -- | The label of an edge that is about to be written, created if it is new
 labelToWrite :: (Labels :> r) => EdgeLabel -> Eff r LabelRef
@@ -860,11 +867,11 @@ constructTag maxRepairs prompt cur asTyped p target =
             let t = renderSurfacePath q
              in (if ' ' `elem` t then "(" <> t <> ")" else t) <> " " <> tshow target
         }
-    build q = q P.:/ P.Literal "" P.:/ P.Absolute target
+    build q = q P.:/ P.Literal P.memberLabel P.:/ P.Absolute target
     -- the path before the edges into the target: a path whose routes are
     -- written out ('compileAlternatives') has them in each conjunct
     unlinked = \case
-      q P.:/ P.Literal "" -> Just q
+      q P.:/ P.Literal l | l == P.memberLabel -> Just q
       l P.:& r -> (P.:&) <$> unlinked l <*> unlinked r
       _ -> Nothing
 
@@ -1009,7 +1016,7 @@ prospectiveEdges command cur destination endpoint = do
                 <> "(NoDestinationLabel)"
           )
     label <- case lastHop.matcher of
-      MLiteral t -> labelOfText t
+      MLiteral t -> labelOfTyped t
       _ ->
         throwError . OtherError $
           "The destination of "
@@ -1121,14 +1128,15 @@ removeSelectedEdges cur p = do
   pure edges
 
 -- | Labels that continue a query prefix to at least one match.
-completionTransitions :: (PathReading r) => NID -> P.Path -> Eff r (Set Text)
+completionTransitions ::
+  (PathReading r) => NID -> P.Path -> Eff r [P.TypedLabel]
 completionTransitions cur prefix = do
   rs <- resolveQueryWith wholeNodes cur (compilePath prefix)
   nodes <- catMaybes <$> traverse graphReader.readNode (toList (foldMap targets rs))
-  let candidates =
-        foldMap (foldMap (singletonSet . labelAsTyped . (.transition)) . (.outgoing)) nodes ::
-          Set Text
-  setFromList
-    <$> filterM
-      (\l -> not . null <$> queryTargets cur (prefix P.:/ P.Literal l))
-      (toList candidates)
+  let labels =
+        sortOn listingOrder . ordNub $
+          concatMap (map (.transition) . toList . (.outgoing)) nodes
+  filterM
+    (\l -> not . null <$> queryTargets cur (prefix P.:/ P.Literal l))
+    -- twins are written alike
+    (ordNub (map (typedIn labels) labels))

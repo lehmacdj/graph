@@ -47,13 +47,21 @@ pLegacyPartialPath = do
   case prepath' of
     Right prepath -> pure $ LegacyPartialPath prepath ""
     Left prepath -> case unsnoc prepath of
-      Just (path, Literal end) -> pure $ LegacyPartialPath path (unpack end)
+      Just (path, Literal (partialText -> Just end)) ->
+        pure $ LegacyPartialPath path (unpack end)
       -- this is the case when parsing a tag-like path like "#foobar"
-      Just ([], tn@(Absolute _) :/ Literal end) -> pure $ LegacyPartialPath [tn] (unpack end)
+      Just ([], tn@(Absolute _) :/ Literal (partialText -> Just end)) ->
+        pure $ LegacyPartialPath [tn] (unpack end)
       -- if the last thing in the path isn't a literal, we can't complete it
       -- and the only thing that could come next is a slash
       Just _ -> pure $ MissingSlash prepath
       Nothing -> pure $ LegacyPartialPath [] ""
+  where
+    -- a . can also be the start of a text
+    partialText = \case
+      ByText t -> Just t
+      l | l == memberLabel -> Just "."
+      ById _ _ -> Nothing
 
 pLastLegacyPartialPath :: Parser LegacyPartialPath
 pLastLegacyPartialPath =

@@ -5,7 +5,8 @@ import Models.Augmentation.Tags
 import Models.Augmentation.Timestamps
 import Models.NID
 import Models.Node
-import Models.Path.Parse (renderLabel)
+import Models.Path (TypedLabel, TypedLabel' (..))
+import Models.Path.Parse (renderTypedLabel)
 import MyPrelude hiding (group)
 import Utils.Prettyprinter
 
@@ -37,12 +38,12 @@ data Style
   | -- | nid
     NIDStyle
 
-docTransitionsToNid :: [Text] -> NID -> Doc Style
+docTransitionsToNid :: [TypedLabel] -> NID -> Doc Style
 docTransitionsToNid [] nid = docNid nid
 docTransitionsToNid transitions nid =
   docTransitions transitions <> " " <> docNid nid
 
-docTransitions :: [Text] -> Doc Style
+docTransitions :: [TypedLabel] -> Doc Style
 docTransitions = annotate Transition . go
   where
     go [] = mempty
@@ -50,8 +51,8 @@ docTransitions = annotate Transition . go
     go (x : xs) =
       docTransition x <> "/" <> go xs
 
-docTransition :: Text -> Doc a
-docTransition = pretty . renderLabel
+docTransition :: TypedLabel -> Doc a
+docTransition = pretty . renderTypedLabel
 
 docNid :: NID -> Doc Style
 docNid nid = annotate NIDStyle $ "@" <> pretty (nidRepresentation nid)
@@ -60,7 +61,7 @@ docNodeListing ::
   TimeZone ->
   UTCTime ->
   -- | transitions leading up to this node (route 0, see 'selectedRoutes')
-  [Text] ->
+  [TypedLabel] ->
   -- | Node metadata + augmentations to doc
   Node l PreviewAugmentation ->
   Doc Style
@@ -92,7 +93,7 @@ docTimestamp timeZone currentTime timestamps =
       | otherwise = mempty
 
 docTag :: Text -> Doc Style
-docTag t = annotate TagEmphasized ("#" <> docTransition t)
+docTag t = annotate TagEmphasized ("#" <> docTransition (ByText t))
 
 docTags :: Set Text -> Doc Style
 docTags tags =

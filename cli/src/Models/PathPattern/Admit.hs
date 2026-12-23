@@ -365,10 +365,28 @@ planOf cur p = Plan {operations, distances, batches, circles}
     accepts :: PVertex -> NID -> Bool
     accepts v n = maybe True (== n) (written v) && testAccepts (vertexTest p v) n
     -- the steps with each literal label, and all of them
-    literalSteps :: [(Text, EdgeId)]
+    literalSteps :: [(P.TypedLabel, EdgeId)]
     literalSteps = [(l, e) | e <- order, Just l <- [literal e]]
-    byLabel :: Map Text [EdgeId]
-    byLabel = Map.fromListWith (flip (<>)) [(l, [e]) | (l, e) <- literalSteps]
+    byText :: Map Text [(P.TypedLabel, EdgeId)]
+    byText =
+      Map.fromListWith (flip (<>)) [(t, [(l, e)]) | (l, e) <- literalSteps, Just t <- [textOf l]]
+    byNode :: Map NID [(P.TypedLabel, EdgeId)]
+    byNode =
+      Map.fromListWith (flip (<>)) [(n, [(l, e)]) | (l@(P.ById _ n), e) <- literalSteps]
+    textOf = \case
+      P.ByText t -> Just t
+      P.ById t _ -> t
+    -- The steps with a literal label whose edge a step might follow. A text
+    -- and an id typed with it can be one label; which labels two texts find
+    -- is not known here, so they count as different ones.
+    creating :: Matcher -> [EdgeId]
+    creating = \case
+      MLiteral (P.ByText t) -> map snd (findWithDefault [] t byText)
+      MLiteral (P.ById t n) ->
+        ordNub . map snd $
+          findWithDefault [] n byNode
+            <> [s | s@(P.ByText _, _) <- maybe [] (\t' -> findWithDefault [] t' byText) t]
+      m -> [e | (l, e) <- literalSteps, maybe True (matcherAccepts m) (textOf l)]
     -- The operations that a step of this one might follow an edge of:
     -- only steps with a label that its own step accepts are looked at,
     -- so a path that writes no label twice takes time in its length.
@@ -377,9 +395,7 @@ planOf cur p = Plan {operations, distances, batches, circles}
       setFromList
         [ ownerOf ce
         | r <- map specOf receiver.steps,
-          ce <- case r.matcher of
-            MLiteral l -> findWithDefault [] l byLabel
-            m -> [e | (l, e) <- literalSteps, matcherAccepts m l],
+          ce <- creating r.matcher,
           distanceOf ce <= receiver.distance,
           let c = specOf ce,
           let (near, far) =
@@ -403,7 +419,7 @@ planOf cur p = Plan {operations, distances, batches, circles}
     arcsOf i = findWithDefault mempty i arcs
 
     -- the same ordinary request
-    sameRequest :: Operation -> Maybe (Direction, Text, NodeTest, Int)
+    sameRequest :: Operation -> Maybe (Direction, P.TypedLabel, NodeTest, Int)
     sameRequest op = case op.steps of
       [e]
         | not op.connects,

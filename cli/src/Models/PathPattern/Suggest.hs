@@ -35,7 +35,7 @@ import Data.Map.Strict qualified as Map
 import Graph.SystemNodes (tagsNID)
 import Models.Graph (Graph)
 import Models.NID
-import Models.Path.Parse (parsePath, renderLabel)
+import Models.Path.Parse (parsePath, renderTypedLabel)
 import Models.Path.Simple
 import Models.Path.TH (path)
 import Models.PathPattern
@@ -142,7 +142,7 @@ lineFor r base = do
 -- the step and matcher each literal stands for. The hops of what it
 -- compiles to say which step they are copies of. Compilation does not
 -- look at matchers, so the pattern is the same otherwise.
-tagSteps :: Path -> (Path, Map Text (Int, Matcher))
+tagSteps :: Path -> (Path, Map TypedLabel (Int, Matcher))
 tagSteps p =
   ( flip mapStepsIndexed p \i -> \case
       Backwards _ -> Backwards (Literal (tag i))
@@ -153,7 +153,7 @@ tagSteps p =
       ]
   )
   where
-    tag i = "\0step " <> tshow (i :: Int)
+    tag i = ByText ("\0step " <> tshow (i :: Int))
 
 -- | Compile a path without @+@ and line its routes up with a pattern's,
 -- hop by hop: for every hop of the pattern, the written step the hop is a
@@ -205,7 +205,7 @@ data Written = Written
 writtenSteps :: Path -> PatternPath -> Maybe Written
 writtenSteps surface alternative = do
   let (tagged, originals) = tagTyped surface
-      origin :: Map Text (Int, Path)
+      origin :: Map TypedLabel (Int, Path)
       origin = mapFromList [(stepTag i, (i, s)) | (i, (s, _)) <- zip [0 ..] originals]
       untagHop h = case h.matcher of
         MLiteral l | Just (_, s) <- lookup l origin -> Just (Hop h.edge h.direction (stepMatcher s) h.target)
@@ -292,8 +292,8 @@ tagTyped p0 = second reverse (S.runState (go False p0) [])
       _ :/ r -> endsWithTags r
       _ -> False
 
-stepTag :: Int -> Text
-stepTag i = "\0typed step " <> tshow i
+stepTag :: Int -> TypedLabel
+stepTag i = ByText ("\0typed step " <> tshow i)
 
 -- | The path with a join (@/\@@) after its i-th step, so that what
 -- follows the step continues from one edge of it: @*/(a & b)@ becomes
@@ -357,12 +357,12 @@ renderSurfacePath = go 0
       One -> "@"
       Zero -> "%never"
       Wild -> "*"
-      Literal t -> renderLabel t
+      Literal t -> renderTypedLabel t
       RegexMatch r -> renderRegex r
       Absolute n -> tshow n
       ExcludingNIDs ns -> "!{" <> intercalate ", " (map tshow (toList ns)) <> "}"
       Backwards p -> parens (d > 8) ("~" <> go 9 p)
-      Absolute n :/ Literal t | n == tagsNID -> "#" <> renderLabel t
+      Absolute n :/ Literal t | n == tagsNID -> "#" <> renderTypedLabel t
       l :/ r -> parens (d > 7) (go 7 l <> "/" <> go 8 r)
       l :& r -> parens (d > 6) (go 6 l <> " & " <> go 7 r)
       Union k l r ->
@@ -569,7 +569,7 @@ test_renderSurfacePath =
     genPath :: Int -> Gen Path
     genPath 0 =
       oneof
-        [ Literal <$> genLabel,
+        [ Literal . ByText <$> genLabel,
           pure Wild,
           pure One,
           pure Zero,

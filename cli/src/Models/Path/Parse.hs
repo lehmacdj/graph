@@ -5,7 +5,7 @@ module Models.Path.Parse where
 import Control.Monad.Combinators.Expr
 import Data.Char (isDigit, isPrint, ord)
 import Data.Functor
-import Graph.SystemNodes (tagsNID)
+import Graph.SystemNodes (memberLabelNID, tagsNID)
 import Models.NID
 import Models.Path.ParsedPath (ParsedPath)
 import Models.Path.PartialPath
@@ -16,13 +16,55 @@ import Utils.Base62 (isBase62Char)
 import Utils.Parsing
 import Utils.Testing
 
+-- | The text of a label
 pTransition :: Parser Text
-pTransition = ident <|> stringLiteral <?> "<transition>"
+pTransition = lexeme pLabelText <?> "<transition>"
+
+pLabelText :: Parser Text
+pLabelText = try pWord <|> unlexedStringLiteral
+  where
+    pWord = do
+      word <- takeWhile1P Nothing isIdentChar
+      when (word == ".") $
+        fail "a label with the text . is written \".\""
+      pure word
+
+-- | A label as a path writes it ('TypedLabel'''). No space separates its text
+-- from its id, since @a \@N@ can be two arguments of a command.
+pTypedLabel :: Parser nid -> (NID -> nid) -> Parser (TypedLabel' nid)
+pTypedLabel pNID known =
+  lexeme member <|> withText <?> "<transition>"
+  where
+    member =
+      ById Nothing (known memberLabelNID)
+        <$ try (char '.' *> notFollowedBy (satisfy isIdentChar))
+    withText = do
+      text <- pLabelText
+      (ById (Just text) <$> (lookAhead (char '@') *> pNID))
+        <|> (ByText text <$ whitespace)
+
+-- | 'pTypedLabel' for an argument that is a label and not a path
+pCompleteTypedLabel :: Parser TypedLabel
+pCompleteTypedLabel =
+  pTypedLabel pFullNID Right >>= traverse \case
+    Right n -> pure n
+    Left IncompleteNID {..} ->
+      parseError (FancyError offset (singletonSet (ErrorCustom IncompleteFullNID {..})))
 
 -- | Whether a label is written as a plain word, without quotes: one that
--- 'ident' reads whole.
+-- 'pTransition' reads whole. The word @.@ is the member label.
 isPlainLabel :: Text -> Bool
-isPlainLabel t = not (null t) && all isIdentChar t
+isPlainLabel t = not (null t) && all isIdentChar t && t /= "."
+
+renderTypedLabel :: TypedLabel -> Text
+renderTypedLabel = renderTypedLabelWith renderLabel
+
+-- | 'renderTypedLabel', given how a text is written
+renderTypedLabelWith :: (Text -> Text) -> TypedLabel -> Text
+renderTypedLabelWith written = \case
+  ByText t -> written t
+  l | l == memberLabel -> "."
+  ById t n -> maybe "*" written t <> tshow n
 
 -- | A label as a path writes it, which 'pTransition' reads back: as a
 -- plain word when it is one ('isPlainLabel'), otherwise quoted
@@ -32,7 +74,7 @@ renderLabel t
   | isPlainLabel t = t
   | otherwise = quoteLabel t
 
--- | A label between double quotes, which 'stringLiteral' reads back.
+-- | A label between double quotes, which 'unlexedStringLiteral reads back.
 -- Printable characters are written as they are, others as escapes: the
 -- quote and the backslash as @\\\"@ and @\\\\@, a newline, tab or
 -- carriage return as @\\n@, @\\t@ and @\\r@, anything else by its decimal
@@ -62,6 +104,8 @@ test_renderLabel =
       "it's-a_b.c" `rendersAs` "it's-a_b.c",
       "\233t\233" `rendersAs` "\233t\233",
       "" `rendersAs` "\"\"",
+      "." `rendersAs` "\".\"",
+      ".." `rendersAs` "..",
       "a b" `rendersAs` "\"a b\"",
       "a!b" `rendersAs` "\"a!b\"",
       "a/b" `rendersAs` "\"a/b\"",
@@ -79,7 +123,7 @@ test_renderLabel =
           ("\"" `isPrefixOf` renderLabel l) === not (isPlainLabel l),
       testProperty "reads back as a path of one label" \(pack -> l) ->
         either (const Nothing) Just (parsePath (renderLabel l))
-          === Just (Literal l)
+          === Just (Literal (ByText l))
     ]
   where
     rendersAs l e = testCase (show l) $ renderLabel l @?= e
@@ -109,6 +153,7 @@ partialPathTerm' pNID =
   try (Absolute <$> pNID)
     <|> try pTag
     <|> (symbol "@" $> One)
+    <|> (Literal . ById Nothing <$> (try (char '*' *> lookAhead (char '@')) *> pNID))
     <|> (symbol "*" $> Wild)
     <|> (symbol ("%" <> neverName) $> Zero)
     <|> between
@@ -117,11 +162,12 @@ partialPathTerm' pNID =
       (ExcludingNIDs . setFromList <$> pNID `sepEndBy1` symbol ",")
     <|> (RegexMatch <$> try pRegex)
     <|> (uncurry Directive <$> withSourceRange pDirective)
-    <|> (Literal <$> pTransition)
+    <|> (Literal <$> pLabel)
     <|> parens (pPartialPath' pNID)
   where
     pTag :: Parser PartialPath
-    pTag = (Absolute (Right tagsNID) :/) . Literal <$> (char '#' *> pTransition)
+    pTag = (Absolute (Right tagsNID) :/) . Literal <$> (char '#' *> pLabel)
+    pLabel = pTypedLabel pNID Right
 
 pDirective :: Parser (Directive 'Partial)
 pDirective =
@@ -310,6 +356,22 @@ test_pPath =
           ),
       "foo/@000000000002" `parsesTo` (Literal "foo" :/ mkAbsolute (smallNID 2)),
       "foo/bar" `parsesTo` (Literal "foo" :/ Literal "bar"),
+      "foo@000000000002/bar"
+        `parsesTo` (Literal (ById (Just "foo") (Right (smallNID 2))) :/ Literal "bar"),
+      "\"a b\"@000000000002"
+        `parsesTo` Literal (ById (Just "a b") (Right (smallNID 2))),
+      "~*@000000000002"
+        `parsesTo` Backwards (Literal (ById Nothing (Right (smallNID 2)))),
+      "*/@000000000002" `parsesTo` (Wild :/ mkAbsolute (smallNID 2)),
+      "foo@asdf"
+        `parsesTo` Literal (ById (Just "foo") (Left (IncompleteNID testOffset testRange "asdf"))),
+      "x/." `parsesTo` (Literal "x" :/ Literal (Right <$> memberLabel)),
+      ". & y" `parsesTo` (Literal (Right <$> memberLabel) :& Literal "y"),
+      "x/\".\"" `parsesTo` (Literal "x" :/ Literal "."),
+      "..a" `parsesTo` Literal "..a",
+      parseFails "foo @000000000002",
+      parseFails "* @000000000002",
+      parseFails "foo@",
       "regex:\"^foo.*bar$\"" `parsesTo` RegexMatch [re|^foo.*bar$|],
       "~foo/bar" `parsesTo` (Backwards (Literal "foo") :/ Literal "bar"),
       "~foo/~bar" `parsesTo` (Backwards (Literal "foo") :/ Backwards (Literal "bar")),

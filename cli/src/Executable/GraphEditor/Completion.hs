@@ -27,6 +27,7 @@ import Models.Completion qualified as Core
 import Models.Connect
 import Models.NID
 import Models.Node
+import Models.Path (TypedLabel)
 import MyPrelude
 import System.Console.Haskeline
 import System.Directory
@@ -121,7 +122,7 @@ spec_completeWith = do
 -- command line warns of it ('warningOfDamageReadPast'), which is what the
 -- user runs next. A warning here would be written into the line that the
 -- user is editing.
-graphLookups :: ErrorHandlingBehavior [Text] -> Env -> CompletionLookups IO
+graphLookups :: ErrorHandlingBehavior [TypedLabel] -> Env -> CompletionLookups IO
 graphLookups handling env =
   CompletionLookups
     { nodesWithPrefix = \prefix -> case env.store of
@@ -144,7 +145,7 @@ graphLookups handling env =
             -- here bounds how long a large prefix takes to compile
             -- (docs/path-cost-limits.md): 'completionFunction' gives up
             -- on one that isn't done in time ('completingWithin').
-            toList <$> provideListWith_ @GraphEditing Reading (completionTransitions nid p),
+            provideListWith_ @GraphEditing Reading (completionTransitions nid p),
       filePathsWithPrefix = filePathsWithPrefix getHomeDirectory
     }
 
@@ -253,7 +254,7 @@ spec_graphLookups = do
       said <- newIORef []
       let note :: (IOE :> r) => UserError -> Eff r ()
           note e = liftIO (modifyIORef said (show e :))
-          recording :: ErrorHandlingBehavior [Text]
+          recording :: ErrorHandlingBehavior [TypedLabel]
           recording =
             interpret (\_ (Warn e) -> note e)
               >>> (`handleError` \e -> note e $> [])
