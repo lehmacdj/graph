@@ -6,10 +6,9 @@ import DAL.FileSystemOperations.Metadata
     onlyDescribesWrites,
   )
 import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction)
-import DAL.Log.Blobs (storeBlob)
+import DAL.Log.Blobs (blobsDirectory, storeBlob)
 import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, inTransaction)
 import DAL.RawGraph
-import DAL.SQLite.Blobs (blobsDirectory)
 import DAL.SQLite.Database (catchingDatabaseErrors)
 import DAL.Serialization (doesNodeExist)
 import Data.Foldable qualified as Foldable

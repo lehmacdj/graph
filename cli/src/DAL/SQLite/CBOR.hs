@@ -1,5 +1,5 @@
 -- | CBOR (RFC 8949) in its deterministic encoding (section 4.2.1), as
--- operations are encoded (docs/storage-sync.md at 809106c0, "Encoding").
+-- operations are encoded (docs/storage-sync-next/operations.md).
 --
 -- 'decodeCBOR' is the first phase of decoding an operation: it accepts
 -- exactly the bytes that are one deterministically encoded item, of any

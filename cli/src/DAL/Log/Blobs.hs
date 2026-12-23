@@ -1,12 +1,22 @@
--- | The blob files of a graph of the design to build
--- (docs/storage-sync-next/blobs.md, "The local store"):
--- @blobs/<aa>/<hash>@, each named by the SHA-256 hash of its content. (The
--- prototype's, "DAL.SQLite.Blobs", are named by BLAKE3.)
+{-# LANGUAGE CPP #-}
+
+-- | The blob files of a graph (docs/storage-sync-next/blobs.md, "The local
+-- store"): @blobs/<aa>/<hash>@, each named by the SHA-256 hash of its content.
 module DAL.Log.Blobs
   ( contentOf,
     storeBlob,
     readBlob,
     maximumBlobSize,
+    hashHex,
+    blobsDirectory,
+    blobPath,
+
+    -- * Blobs that aren't there
+    BlobNotDownloaded (..),
+    blobNotOnDevice,
+    blobDamaged,
+
+    -- * Tests
     spec_logBlobs,
   )
 where
@@ -14,16 +24,13 @@ where
 import Crypto.Hash (SHA256, hashFinalize, hashInit, hashUpdate, hashlazy)
 import Crypto.Hash qualified as Hash
 import DAL.Log.Operation
-import DAL.SQLite.Blobs
-  ( blobPath,
-    blobsDirectory,
-    hashHex,
-    syncDirectory,
-    syncToStableStorage,
-  )
 import Data.ByteArray qualified as ByteArray
+import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
 import Error.UserError
+import Foreign.C.Error (throwErrnoIfMinus1_)
+import Foreign.C.Types (CInt (..))
+import Models.NID
 import MyPrelude
 import System.Directory
   ( createDirectoryIfMissing,
@@ -35,8 +42,31 @@ import System.Directory
 import System.FilePath (takeDirectory)
 import System.IO (openBinaryTempFile)
 import System.Posix.Files (setFdMode)
-import System.Posix.IO (closeFd, handleToFd)
+import System.Posix.IO
+  ( OpenFileFlags (..),
+    OpenMode (ReadOnly),
+    closeFd,
+    defaultFileFlags,
+    handleToFd,
+    openFd,
+  )
+import System.Posix.Types (Fd (..))
 import Utils.Testing.External
+
+-- | The 64 lowercase hex digits of a hash
+hashHex :: ByteString -> Text
+hashHex = decodeUtf8 . toStrict . toLazyByteString . byteStringHex
+
+-- | Where the blobs of the graph in this directory are
+blobsDirectory :: FilePath -> FilePath
+blobsDirectory graphDir = graphDir </> "blobs"
+
+-- | Where the blob with this hash is, in the graph in this directory
+blobPath :: FilePath -> ByteString -> FilePath
+blobPath graphDir digest =
+  blobsDirectory graphDir </> unpack (take 2 hex) </> unpack hex
+  where
+    hex = hashHex digest
 
 -- | The largest content that a writer takes: 4 GiB
 maximumBlobSize :: Int64
@@ -107,6 +137,64 @@ ifPresent :: a -> FilePath -> (Handle -> IO a) -> IO a
 ifPresent absent path action =
   withBinaryFile path ReadMode action `catch` \e ->
     if isDoesNotExistError e then pure absent else throwIO e
+
+-- | The data of the node is a blob that is not on this device
+data BlobNotDownloaded = BlobNotDownloaded NID ByteString
+  deriving stock (Eq, Show, Generic)
+
+instance Exception BlobNotDownloaded where
+  displayException = show . blobNotOnDevice
+
+blobNotOnDevice :: BlobNotDownloaded -> UserError
+blobNotOnDevice (BlobNotDownloaded nid digest) =
+  OtherError $
+    "the data of "
+      <> tshow nid
+      <> " is not on this device (blob-not-downloaded "
+      <> hashHex digest
+      <> ")"
+
+-- | What 'BlobNotDownloaded' is when the graph in this directory has a file
+-- for the blob that doesn't hold it: damage, which this can't repair
+blobDamaged :: FilePath -> BlobNotDownloaded -> UserError
+blobDamaged graphDir (BlobNotDownloaded nid digest) =
+  OtherError $
+    "the data of "
+      <> tshow nid
+      <> " is damaged on this device: "
+      <> pack (blobPath graphDir digest)
+      <> " doesn't hold what its name says (blob-damaged "
+      <> hashHex digest
+      <> ")"
+
+-- | Flush a directory's entries to stable storage: a rename into it is
+-- durable once this returns
+syncDirectory :: FilePath -> IO ()
+syncDirectory directory =
+  bracket
+    (openFd directory ReadOnly defaultFileFlags {cloexec = True})
+    closeFd
+    syncToStableStorage
+
+-- | Flush what was written to the file to stable storage: on Apple
+-- platforms @fsync@ doesn't, and @F_FULLFSYNC@ does (where the file system
+-- doesn't support it, @fsync@ is what there is)
+syncToStableStorage :: Fd -> IO ()
+syncToStableStorage (Fd fd) = do
+#if defined(darwin_HOST_OS)
+  result <- c_fcntl fd c_F_FULLFSYNC 0
+  when (result == -1) $ throwErrnoIfMinus1_ "fsync" (c_fsync fd)
+#else
+  throwErrnoIfMinus1_ "fsync" (c_fsync fd)
+#endif
+
+foreign import capi unsafe "unistd.h fsync" c_fsync :: CInt -> IO CInt
+
+#if defined(darwin_HOST_OS)
+foreign import capi unsafe "fcntl.h fcntl" c_fcntl :: CInt -> CInt -> CInt -> IO CInt
+
+foreign import capi "fcntl.h value F_FULLFSYNC" c_F_FULLFSYNC :: CInt
+#endif
 
 spec_logBlobs :: Spec
 spec_logBlobs = do

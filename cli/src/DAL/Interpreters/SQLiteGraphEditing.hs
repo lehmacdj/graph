@@ -13,16 +13,14 @@ module DAL.Interpreters.SQLiteGraphEditing
 where
 
 import Control.Exception (fromException)
-import DAL.Log.Blobs (storeBlob)
+import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels hiding (plainLabelFor)
 import DAL.Log.Labels qualified as Labels
 import DAL.Log.Operation (Content (..))
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph
-import DAL.SQLite.Blobs (blobPath, blobsDirectory, hashHex)
-import DAL.SQLite.Database (BlobsNotStored (..), Hlc (..), catchingDatabaseErrors, databaseFailure)
-import DAL.SQLite.Store (BlobNotDownloaded (..), blobDamaged, blobNotOnDevice)
+import DAL.SQLite.Database (Hlc (..), catchingDatabaseErrors, databaseFailure)
 import Data.Text.Normalize qualified as Normalize
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Effect.IOWrapper.Echo

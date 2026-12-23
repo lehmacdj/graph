@@ -33,6 +33,7 @@ module DAL.Log.Database
     blobIsStored,
     pendingBlob,
     keepPendingBlob,
+    BlobsNotStored (..),
 
     -- * Tests
     longWriteLockFile,
@@ -41,22 +42,11 @@ where
 
 import Control.Concurrent (ThreadId, myThreadId)
 import Crypto.Random (getRandomBytes)
-import DAL.Log.Blobs (readBlob)
+import DAL.Log.Blobs (blobPath, blobsDirectory, readBlob)
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
-import DAL.SQLite.Blobs (blobPath, blobsDirectory)
 import DAL.SQLite.ChangeNotification (postChange)
-import DAL.SQLite.Database hiding
-  ( Access (..),
-    Action (..),
-    Transaction (..),
-    checkCanWrite,
-    inTransaction,
-    keepPendingBlob,
-    pendingBlob,
-    schemaVersion,
-    withTransaction,
-  )
+import DAL.SQLite.Database
 import DAL.SQLite.Operation (nextHlc)
 import Data.ByteString.Lazy qualified as L
 import Data.Time.Clock.POSIX (getPOSIXTime)
@@ -641,6 +631,22 @@ keepPendingBlob tx digest content = do
   isStored <- blobIsStored tx.graph digest
   unless isStored $
     modifyIORef' tx.pending \p -> p {blobs = insertMap digest content p.blobs}
+
+-- | An outermost transaction set data whose blobs are not stored, and was
+-- rolled back: it is to run again once they are stored. A blob is written
+-- and flushed to stable storage before the transaction that refers to it
+-- commits, and so that no transaction
+-- holds the database while that is done, it is done between two runs of
+-- the transaction ("DAL.Interpreters.SQLiteGraphEditing").
+newtype BlobsNotStored = BlobsNotStored (Map ByteString ByteString)
+  deriving stock (Show)
+
+instance Exception BlobsNotStored where
+  displayException (BlobsNotStored blobs) =
+    "a transaction set data that is not stored, which must be stored"
+      <> " before it runs again (blobs-not-stored: "
+      <> show (length blobs)
+      <> " blobs)"
 
 -- * Copies
 

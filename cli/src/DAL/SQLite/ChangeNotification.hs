@@ -1,7 +1,7 @@
 {-# LANGUAGE CPP #-}
 
 -- | The Darwin notification @io.github.lehmacdj.graph.changed@
--- (docs/storage-sync.md at 809106c0, "Processes on one device"), which every process
+-- (docs/storage-sync-next/local-database.md), which every process
 -- that uses a SQLite graph posts after it committed something that another
 -- one may care about. It carries no data and only means "the database
 -- changed, look again"; nothing is lost when one is missed, since what it

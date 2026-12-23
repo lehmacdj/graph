@@ -1,16 +1,10 @@
--- | What the local store ("DAL.SQLite.Database") and the operations of the
--- synced one ("DAL.Log.Operation") share: tags, the hybrid logical clock, and
--- reading the fields of operations. And 'Action', which only the local store
--- uses.
+-- | Tags, the hybrid logical clock, and reading the fields of operations
 module DAL.SQLite.Operation
   ( -- * Tags and clocks
     Tag (..),
     Hlc (..),
     nextHlc,
     maxCounter,
-
-    -- * Changes
-    Action (..),
 
     -- * Fields of operations
     uint,
@@ -26,7 +20,6 @@ where
 
 import DAL.SQLite.CBOR
 import Data.List (scanl)
-import Models.Edge
 import Models.NID
 import MyPrelude
 import Utils.Base62 (isBase62Char)
@@ -54,18 +47,6 @@ nextHlc now (Hlc wall counter)
 
 maxCounter :: Int64
 maxCounter = 0xffffffff
-
--- | A change, as an action of an operation
-data Action
-  = AddEdge (Edge Text)
-  | -- | with the tags of the edge that it removes
-    RemoveEdge (Edge Text) [Tag]
-  | AddNode NID
-  | -- | with the node's tags that it removes
-    RemoveNode NID [Tag]
-  | -- | the hash and the size of the node's new data, or none
-    SetData NID (Maybe (ByteString, Int64))
-  deriving stock (Eq, Show, Generic)
 
 uint :: CBOR -> Either Text Word64
 uint = \case

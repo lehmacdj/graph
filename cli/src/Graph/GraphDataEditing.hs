@@ -17,7 +17,7 @@ data GraphDataEditing :: Effect where
   GetRawData :: NID -> GraphDataEditing m (Maybe ByteString)
   WriteRawData :: NID -> ByteString -> GraphDataEditing m ()
   -- | 'WriteRawData', given the hash that a SQLite graph names the data's
-  -- blob by (its BLAKE3 hash, "DAL.SQLite.Blobs"), computed before the
+  -- blob by (its SHA-256 hash, "DAL.Log.Blobs"), computed before the
   -- transaction that this is part of, where hashing would hold up other
   -- writers: for data that is read before it (what @:import@ and a URL
   -- import). A store that names no blobs leaves the hash alone.

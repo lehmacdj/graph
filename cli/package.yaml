@@ -27,7 +27,6 @@ dependencies:
 - base-orphans
 - base64
 - base64-bytestring
-- blake3
 - bytestring
 - classy-prelude
 - comonad

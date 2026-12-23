@@ -45,7 +45,7 @@ module DAL.Log.Store
   )
 where
 
-import DAL.Log.Blobs (readBlob)
+import DAL.Log.Blobs (BlobNotDownloaded (..), readBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.SQLite.CBOR (CBOR (CText))
@@ -61,7 +61,6 @@ import DAL.SQLite.Database
     tagValues,
   )
 import DAL.SQLite.Operation (nid)
-import DAL.SQLite.Store (BlobNotDownloaded (..))
 import Error.UserError
 import Models.Connect
 import Models.Edge

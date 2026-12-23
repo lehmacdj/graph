@@ -8,7 +8,7 @@ import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Operation
 import DAL.Log.Store qualified as Store
-import DAL.SQLite.Blobs (blobPath, blobsDirectory, hashHex)
+import DAL.Log.Blobs
 import DAL.SQLite.Database
   ( Connection,
     SQLData (..),

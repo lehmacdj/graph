@@ -18,19 +18,6 @@ packages:
       size: 475
   original:
     hackage: ixset-typed-0.5.1.1
-- completed:
-    name: blake3
-    pantry-tree:
-      sha256: d5200c6f006a3a790a25d63b9823ce125c8a64c15300259ce467643f364683a2
-      size: 1649
-    sha256: 9a6a7f52cedf81d58f3797f70432577cd1946cdf697d56f103bc6349da3a158a
-    size: 98167
-    url: https://hackage.haskell.org/package/blake3-0.3/blake3-0.3.tar.gz
-    version: '0.3'
-  original:
-    sha256: 9a6a7f52cedf81d58f3797f70432577cd1946cdf697d56f103bc6349da3a158a
-    size: 98167
-    url: https://hackage.haskell.org/package/blake3-0.3/blake3-0.3.tar.gz
 snapshots:
 - completed:
     sha256: f139fd3b951e8b16a316f4a5415e1cdbf1eba392409d1f253e7d5a0069a4b3fa

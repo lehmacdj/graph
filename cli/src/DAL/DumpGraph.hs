@@ -9,10 +9,10 @@ module DAL.DumpGraph
   )
 where
 
+import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Store qualified as Store
-import DAL.SQLite.Blobs (blobsDirectory)
 import DAL.Serialization
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set

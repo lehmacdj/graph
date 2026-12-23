@@ -1,21 +1,17 @@
 module DAL.Log.StoreSpec where
 
-import DAL.Log.Blobs (readBlob, storeBlob)
+import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
 import DAL.Log.Store
-import DAL.SQLite.Blobs (blobsDirectory)
 import DAL.SQLite.Database
-  ( BlobsNotStored (..),
-    Hlc (..),
+  ( Hlc (..),
     SQLData (..),
     Tag (..),
-    createSQLiteGraph,
     databaseFileName,
     execute,
     executeScript,
-    openSQLiteGraph,
     ownDevice,
     query,
   )
@@ -248,14 +244,12 @@ spec_logStore = do
       withChange copy False \c -> addNode c n2 Nothing
       rows copy "SELECT value FROM sync_state" `shouldReturn` [[SQLInteger 0]]
 
-  it "doesn't take the prototype's databases for its own, nor the reverse" $
-    inGraph \g -> do
-      openSQLiteGraph False g.directory
-        `shouldThrow` \(e :: SomeException) -> "newer-database" `isInfixOf` show e
-      let dir = g.directory </> "prototype"
-      createSQLiteGraph dir
-      openLogGraph (pure ()) dir
-        `shouldThrow` \(e :: SomeException) -> "prototype-database" `isInfixOf` show e
+  it "refuses databases of the prototype and of newer programs" $
+    for_ [(1 :: Int, "prototype-database"), (3, "newer-database")] \(version, code) ->
+      inGraph \g -> do
+        executeScript g.database ("PRAGMA user_version = " <> tshow version)
+        openLogGraph (pure ()) g.directory
+          `shouldThrow` \(e :: SomeException) -> code `isInfixOf` show e
   where
     n1 = smallNID 1
     n2 = smallNID 2

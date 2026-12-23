@@ -53,12 +53,10 @@ library
       DAL.Log.VectorsSpec
       DAL.RawGraph
       DAL.Serialization
-      DAL.SQLite.Blobs
       DAL.SQLite.CBOR
       DAL.SQLite.ChangeNotification
       DAL.SQLite.Database
       DAL.SQLite.Operation
-      DAL.SQLite.Store
       Effect.Input
       Effect.IOWrapper.DisplayImage
       Effect.IOWrapper.Echo
@@ -268,7 +266,6 @@ library
     , base-orphans
     , base64
     , base64-bytestring
-    , blake3
     , bytestring
     , classy-prelude
     , comonad
@@ -430,7 +427,6 @@ executable ge
     , base-orphans
     , base64
     , base64-bytestring
-    , blake3
     , bytestring
     , classy-prelude
     , comonad
@@ -587,7 +583,6 @@ test-suite graph-test
     , base-orphans
     , base64
     , base64-bytestring
-    , blake3
     , bytestring
     , classy-prelude
     , comonad
