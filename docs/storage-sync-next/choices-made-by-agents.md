@@ -669,7 +669,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A database remembers the bucket that it syncs with. If the configuration names another one, the engine stops and asks for `ge sync repair`, which moves the graph there.
 - **Instead of:** (a) Moving as soon as the configuration changes. A mistyped setting would then send the graph to another place, unasked. (b) Not noticing. The database would keep the old bucket's records, take changes for sent that the new bucket lacks, and make other devices report losses. (c) A command of its own for moving, which is one more to learn.
 - **Why:** The configuration file can be edited by hand and in the app, so only the database can tell. The owner wants the repair to run only when asked.
-- **Checked:** One agent, by reading. That a move must mark every change as not sent was run: without it, 722 of 6,000 runs reported losses that weren't any, and with it none.
+- **Checked:** One agent, by reading. Then a model of every state of one device with its configuration, with programs that stop at any step (`verification/test_moving_a_graph.py`). It found that the request must name its bucket. That the engine must wait until the repair has marked what the bucket lacks was run too: without it, 722 of 6,000 runs reported losses that weren't any, and with it none.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Moving a graph](rebuilding-and-recovery.md#moving-a-graph), [Sync state](local-database.md#sync-state)
 

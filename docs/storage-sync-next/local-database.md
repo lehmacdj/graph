@@ -187,12 +187,13 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 
 ### Sync state
 
-`sync_state` belongs to the engine. Clients only read it, apart from deleting `notices` and writing `missing_dismissed`, when the user dismisses them, setting `rejoin_requested`, and setting `repair`.
+`sync_state` belongs to the engine. Clients only read it, apart from deleting `notices` and writing `missing_dismissed`, when the user dismisses them, setting `rejoin_requested`, and setting `repair` with `repair_remote`.
 
 | Key | Value |
 |---|---|
 | `listed_ms` | INTEGER: when the engine last finished a complete listing and had read every segment in it. Absent until the first one |
 | `repair` | INTEGER. 1: the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own. A client sets it, and so does everything that uses the repair (see Rebuilding and recovery). 2: the engine has marked what the bucket lacks. The engine deletes the key when the repair is done |
+| `repair_remote` | TEXT: the bucket that the user's request for a repair is for, in the form of `remote`. The client that sets `repair` writes it in the same transaction, from the configuration entry. The engine deletes it with `repair` [AGENT CHOICE: remote-changed] |
 | `remote` | TEXT: the endpoint, bucket and prefix that this database syncs with, as JSON. The step that joins, merges, switches to synced or moves writes it [AGENT CHOICE: remote-changed] |
 | `repair_unread` | INTEGER 1: a repair met changes that wait for an update, so the user is asked for another one after it |
 | `missing_changes` | TEXT: the changes that the last complete listing showed as missing, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent. Absent if there are none. `ge sync status` takes its numbers from it: this device holds those that aren't in state 0 |
