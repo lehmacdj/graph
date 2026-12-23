@@ -62,8 +62,9 @@ public actor Discovery {
     /// Segments that are invalid or of an unknown format version. A name holds
     /// one plaintext, so they aren't fetched again.
     private var unusable: [ObjectName: Unusable] = [:]
-    /// Overlapping segments that were compared, and the seq of the first
-    /// operation that differs, if one does.
+    /// Overlapping segments, or one alone, that were compared with each other
+    /// and with what waits here, and the seq of the first operation of which
+    /// they hold two, if there is one.
     private var compared: [Set<ObjectName>: UInt64?] = [:]
 
     private enum StatusState {
@@ -253,9 +254,10 @@ public actor Discovery {
                 report.diverged[device] = seq
                 return .done
             }
-            // Overlapping segments are fetched once even if their operations
-            // wait here already, since they may differ from those.
-            if usable.count < 2 || compared[names] != nil {
+            // They are fetched once even if all their operations wait here
+            // already, since those may differ.
+            if usable.isEmpty { continue }
+            if compared[names] != nil {
                 var holdsAll = true
                 for segment in usable where holdsAll {
                     holdsAll = try await store.holds(segment.seqs, of: device)

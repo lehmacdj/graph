@@ -162,6 +162,42 @@ import Testing
         #expect(try await store.holds(2...3, of: testDevice(1)))
     }
 
+    /// One of two histories is deleted from the bucket, and it is the one that
+    /// waits here.
+    @Test(arguments: [false, true])
+    func bucketReplacesWaitingChanges(hasRestarted: Bool) async throws {
+        let first = try await remote.putSegment(1, from: 2, operations(1, 2...4))
+        try await announce(1, 4)
+        #expect(try await run().missing == [testDevice(1): 1...1])
+        try await bucket.delete(remote.key(first))
+        // The first is the same in both.
+        try await remote.putSegment(
+            1, from: 2, operations(1, 2...2) + operations(1, 3...4, node: 2))
+        try await remote.putSegment(1, from: 1, operations(1, 1...1))
+        let engine = hasRestarted
+            ? Discovery(
+                remote: remote, store: store,
+                options: .init(cache: FileManager.default.temporaryDirectory))
+            : discovery
+        #expect(try await engine.run(ownStatus: nil) { _ in } == .init())
+        #expect(try await applied(1) == 4)
+        #expect(try await store.nodeExists(#require(NodeID("nnnnnnnnnnn2"))))
+        let notice = try #require(await notices(.copyDiverged).first)
+        #expect(notice.contains("2 waiting changes"))
+        #expect(notice.contains("from 3 to 4"))
+    }
+
+    @Test func appliesWaitingChangesThatTheBucketLost() async throws {
+        let lost = try await remote.putSegment(1, from: 2, operations(1, 2...3))
+        try await announce(1, 3)
+        _ = try await run()
+        try await bucket.delete(remote.key(lost))
+        try await remote.putSegment(1, from: 1, operations(1, 1...1))
+        #expect(try await run() == .init())
+        #expect(try await applied(1) == 3)
+        #expect(try await notices(.copyDiverged) == [])
+    }
+
     @Test func fetchesJunkTwice() async throws {
         let name = try await remote.putSegment(1, from: 1, operations(1, 1...1))
         try await announce(1, 1)
