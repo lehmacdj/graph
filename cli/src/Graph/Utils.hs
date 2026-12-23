@@ -78,7 +78,7 @@ transitionsVia ::
   Eff effs NID
 transitionsVia nid t = do
   -- only its edges with the label: a node may have many others
-  n <- getNodeEdges nid Out (Just t) `onNothingM` throwMissing nid
+  n <- getNodeEdges nid Out (Just (singletonSet t)) `onNothingM` throwMissing nid
   case matchConnect t n.outgoing of
     [] -> nid `transitionsFreshVia` t
     -- generalize the choice of node here to an parameter?
@@ -96,7 +96,7 @@ transitionsFreshVia ::
 transitionsFreshVia nid t = do
   -- only whether it is there, which its edges with the label (none, or
   -- few) tell, of a node that may have many others
-  _ <- getNodeEdges @t nid Out (Just t) `onNothingM` throwMissing nid
+  _ <- getNodeEdges @t nid Out (Just (singletonSet t)) `onNothingM` throwMissing nid
   nid' <- freshNID
   touchNode @t nid'
   insertEdge (Edge nid t nid')

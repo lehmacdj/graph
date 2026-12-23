@@ -165,14 +165,15 @@ data Direction = Out | In
   deriving anyclass (NFData)
 
 -- | The node with only its edges in the direction, and of those only the
--- ones with the label if one is given
+-- ones with one of the labels if labels are given
 edgesOfNode ::
-  (Ord t, Ord n) => Direction -> Maybe t -> Node' n t t a -> Node' n t t a
-edgesOfNode direction label n = case direction of
+  (Ord t, Ord n) =>
+  Direction -> Maybe (Set t) -> Node' n t t a -> Node' n t t a
+edgesOfNode direction labels n = case direction of
   Out -> n {incoming = mempty, outgoing = labelled n.outgoing}
   In -> n {incoming = labelled n.incoming, outgoing = mempty}
   where
-    labelled = maybe id (\l -> Set.filter ((== l) . (.transition))) label
+    labelled = maybe id (\ls -> Set.filter ((`Set.member` ls) . (.transition))) labels
 
 inStubNode ::
   (Ord t, Ord n, DefaultAugmentation a) => Edge' n t -> Node' n t t a

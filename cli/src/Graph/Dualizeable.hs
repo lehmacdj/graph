@@ -56,13 +56,13 @@ dualizingGraphMetadataEditing = interpose @(GraphMetadataEditing' t) \_ -> \case
   GetNodeMetadata nid -> do
     dual <- get @IsDual
     map (ifDualized dual dualizeNode) <$> getNodeMetadata @t nid
-  GetNodeEdges nid direction label -> do
+  GetNodeEdges nid direction labels -> do
     dual <- get @IsDual
     let flipped = case direction of
           Out -> In
           In -> Out
     map (ifDualized dual dualizeNode)
-      <$> getNodeEdges @t nid (ifDualized dual (const flipped) direction) label
+      <$> getNodeEdges @t nid (ifDualized dual (const flipped) direction) labels
   TouchNode nid -> touchNode @t nid
   DeleteNode nid -> deleteNode @t nid
   InsertEdge e -> do

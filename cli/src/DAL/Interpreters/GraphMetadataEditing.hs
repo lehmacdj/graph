@@ -32,8 +32,8 @@ runGraphMetadataEditing ::
   Eff r a
 runGraphMetadataEditing = interpret \_ -> \case
   GetNodeMetadata nid -> readNodeMetadata nid
-  GetNodeEdges nid direction label ->
-    edgesOfNodeRead readNodeMetadata nid direction label
+  GetNodeEdges nid direction labels ->
+    edgesOfNodeRead readNodeMetadata nid direction labels
   TouchNode nid -> withEarlyReturn do
     n <- readNodeMetadata nid
     whenJust n $ returnEarly ()
@@ -170,8 +170,8 @@ cachingGraphMetadataEditingStoringIn (NodeSlot slot) = interpret \_ -> \case
     when (isNothing n') $ modify' @(Set NID) (insertSet nid)
     pure $! void <$> n'
   -- a node file holds all of a node's edges
-  GetNodeEdges nid direction label ->
-    edgesOfNodeRead (again . getNodeMetadata @Text) nid direction label
+  GetNodeEdges nid direction labels ->
+    edgesOfNodeRead (again . getNodeMetadata @Text) nid direction labels
   TouchNode nid -> do
     modify' @(Set NID) $ deleteSet nid
     modify' @GraphWithEdits $

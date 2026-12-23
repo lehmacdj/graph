@@ -33,7 +33,7 @@ deletingDataWithNodes ::
   Eff r a
 deletingDataWithNodes = interpose @GraphMetadataEditing \_ -> \case
   GetNodeMetadata nid -> getNodeMetadata nid
-  GetNodeEdges nid direction label -> getNodeEdges nid direction label
+  GetNodeEdges nid direction labels -> getNodeEdges nid direction labels
   TouchNode nid -> touchNode @Text nid
   DeleteNode nid -> deleteNode @Text nid >> deleteRawData nid
   InsertEdge e -> insertEdge e

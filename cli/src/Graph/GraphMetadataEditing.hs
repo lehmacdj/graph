@@ -29,12 +29,16 @@ type GraphMetadataReading = GraphMetadataReading' Text
 data GraphMetadataEditing' t :: Effect where
   GetNodeMetadata :: NID -> GraphMetadataEditing' t m (Maybe (Node t ()))
   -- | The node with only some of its edges ('edgesOfNode'): those in the
-  -- direction, and of those only the ones with the label if one is given.
+  -- direction, and of those only the ones with one of the labels if labels
+  -- are given (a typed text can find several labels).
   -- What looks up a few edges of a node with many takes this: a store that
   -- finds edges by their ends and labels (a SQLite graph) reads no other
   -- edge of the node.
   GetNodeEdges ::
-    NID -> Direction -> Maybe t -> GraphMetadataEditing' t m (Maybe (Node t ()))
+    NID ->
+    Direction ->
+    Maybe (Set t) ->
+    GraphMetadataEditing' t m (Maybe (Node t ()))
   -- This barely needs to exist because InsertEdge can also be used to create
   -- a node if it doesn't exist. The only reason you would want to use this
   -- is if you need to create a disconnected node for some reason, or if we
@@ -76,7 +80,7 @@ edgeExists ::
   Eff effs Bool
 edgeExists e =
   maybe False (member (outConnect e) . (.outgoing))
-    <$> getNodeEdges @t e.source Out (Just e.transition)
+    <$> getNodeEdges @t e.source Out (Just (singletonSet e.transition))
 
 -- | 'GetNodeEdges' of a store that reads a node with all of its edges
 edgesOfNodeRead ::
@@ -84,10 +88,10 @@ edgesOfNodeRead ::
   (NID -> f (Maybe (Node t ()))) ->
   NID ->
   Direction ->
-  Maybe t ->
+  Maybe (Set t) ->
   f (Maybe (Node t ()))
-edgesOfNodeRead readNode nid direction label =
-  fmap (edgesOfNode direction label) <$> readNode nid
+edgesOfNodeRead readNode nid direction labels =
+  fmap (edgesOfNode direction labels) <$> readNode nid
 
 -- | Makes it so all reads to a node will return the same result within the
 -- action by caching fetched nodes in memory
@@ -137,13 +141,13 @@ cachingReadingInState = interpret \_ -> \case
     pure $ Just n
   -- of a node that was read, what was read; and a node that isn't there is
   -- remembered so, as when it is read
-  GetNodeEdges nid direction label -> withEarlyReturn do
+  GetNodeEdges nid direction labels -> withEarlyReturn do
     whenM (gets @(Set NID) (member nid)) (returnEarly @(Maybe (Node t ())) Nothing)
     cached <-
       gets @(Graph t IsThin) $
         preview (ix nid . asideMetadata (only Fetched))
-    withJust cached (returnEarly . Just . edgesOfNode direction label)
-    n <- getNodeEdges nid direction label
+    withJust cached (returnEarly . Just . edgesOfNode direction labels)
+    n <- getNodeEdges nid direction labels
     when (isNothing n) $ modify @(Set NID) (insertSet nid)
     pure n
   TouchNode _ -> error "TouchNode is unsafe while caching reading"
@@ -159,8 +163,8 @@ runInMemoryGraphMetadataEditing ::
   Eff r a
 runInMemoryGraphMetadataEditing = interpret \_ -> \case
   GetNodeMetadata nid -> gets @(Graph t ()) $ view (at nid)
-  GetNodeEdges nid direction label ->
-    edgesOfNodeRead (\n -> gets @(Graph t ()) $ view (at n)) nid direction label
+  GetNodeEdges nid direction labels ->
+    edgesOfNodeRead (\n -> gets @(Graph t ()) $ view (at n)) nid direction labels
   TouchNode nid ->
     modify @(Graph t ()) $
       -- it is important that we only write emptyNode if the node does not exist

@@ -220,7 +220,7 @@ data NodeReader m
     -- of which a match takes few is read without the others.
     NodeEdges
       (NID -> m (Maybe (Node Text ())))
-      (NID -> Direction -> Maybe Text -> m (Maybe (Node Text ())))
+      (NID -> Direction -> Maybe (Set Text) -> m (Maybe (Node Text ())))
 
 -- | What 'loadPattern' has read of a node
 data NodeRead = Whole | Parts (Set (Direction, Maybe Text))
@@ -270,7 +270,8 @@ loadPattern reader cur p = do
       | covered = pure loaded
       | otherwise = case (reader, want) of
           (NodeEdges _ readEdges, Just (direction, label)) ->
-            readEdges n direction label <&> keep (Parts (singletonSet (direction, label)))
+            readEdges n direction (singletonSet <$> label)
+              <&> keep (Parts (singletonSet (direction, label)))
           (NodeEdges readNode _, Nothing) -> readNode n <&> keep Whole
           (WholeNodes readNode, _) -> readNode n <&> keep Whole
       where

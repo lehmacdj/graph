@@ -106,8 +106,8 @@ data Step
   | -- | between two nodes, which need not be there
     Swap Int Int
   | Read Int
-  | -- | of a node's edges in a direction, with a label if one is given
-    ReadEdges Int Direction (Maybe Text)
+  | -- | of a node's edges in a direction, with one of the labels if labels are given
+    ReadEdges Int Direction (Maybe [Text])
   | ReadSize Int
   deriving stock (Eq, Show)
 
@@ -127,7 +127,7 @@ genStep =
       (2, Copy <$> nodeNumber <*> nodeNumber),
       (2, Swap <$> nodeNumber <*> nodeNumber),
       (2, Read <$> nodeNumber),
-      (3, ReadEdges <$> nodeNumber <*> elements [Out, In] <*> maybeOf label),
+      (3, ReadEdges <$> nodeNumber <*> elements [Out, In] <*> maybeOf (sublistOf ["a", "b", "a b"])),
       (1, ReadSize <$> nodeNumber)
     ]
   where
@@ -147,8 +147,8 @@ runStep = \case
   Copy a b -> copyRawData (smallNID a) (smallNID b) $> []
   Swap a b -> swapRawData (smallNID a) (smallNID b) $> []
   Read n -> pure . SeenNode <$> getNodeMetadata @Text (smallNID n)
-  ReadEdges n direction label ->
-    pure . SeenNode <$> getNodeEdges @Text (smallNID n) direction label
+  ReadEdges n direction labels ->
+    pure . SeenNode <$> getNodeEdges @Text (smallNID n) direction (setFromList <$> labels)
   ReadSize n -> pure . SeenSize <$> getRawDataSize (smallNID n)
   where
     ifThere n = whenM (isJust <$> getNodeMetadata @Text (smallNID n))
@@ -221,27 +221,29 @@ spec_readEdgesAgainstInMemory =
         [ Insert 1 "a" 2,
           Insert 1 "b" 2,
           Insert 3 "a" 1,
-          ReadEdges 1 Out (Just "a"),
+          ReadEdges 1 Out (Just ["a"]),
+          ReadEdges 1 Out (Just ["a", "b", "c"]),
+          ReadEdges 1 Out (Just []),
           ReadEdges 1 Out Nothing,
-          ReadEdges 1 In (Just "a"),
-          ReadEdges 1 In (Just "b"),
+          ReadEdges 1 In (Just ["a"]),
+          ReadEdges 1 In (Just ["b"]),
           ReadEdges 1 In Nothing
         ]
     it "are none of a node that has edges only in the other direction" $
       same
         [ Insert 1 "a" 2,
           ReadEdges 2 Out Nothing,
-          ReadEdges 2 Out (Just "a"),
+          ReadEdges 2 Out (Just ["a"]),
           ReadEdges 1 In Nothing,
-          ReadEdges 1 In (Just "a")
+          ReadEdges 1 In (Just ["a"])
         ]
     it "are nothing of a node that isn't there" $
-      same [ReadEdges 4 Out Nothing, ReadEdges 4 In (Just "a")]
+      same [ReadEdges 4 Out Nothing, ReadEdges 4 In (Just ["a"])]
     it "are what is there after a change" $
       same
         [ Insert 1 "a" 2,
           Delete 2,
-          ReadEdges 1 Out (Just "a"),
+          ReadEdges 1 Out (Just ["a"]),
           ReadEdges 2 In Nothing,
           Touch 2,
           ReadEdges 2 In Nothing
@@ -256,23 +258,23 @@ spec_dualizedOnSQLite =
         insertEdge @Text (Edge n3 "b" n1)
         insertEdge @Text (Edge n1 "b" n3)
       let reads =
-            [ (n, direction, label)
+            [ (n, direction, setFromList <$> (labels :: Maybe [Text]))
             | n <- [n1, n2, n3, smallNID 4],
               direction <- [Out, In],
-              label <- [Nothing, Just "a", Just "b"]
+              labels <- [Nothing, Just [], Just ["a"], Just ["b"], Just ["a", "b"]]
             ]
           dualized :: Eff (State IsDual : OnSQLite) a -> IO a
           dualized =
             runOnSQLite g
               . evalStateLocal (IsDual True)
               . dualizingGraphMetadataEditing @Text
-      seen <- dualized $ for reads \(n, direction, label) ->
+      seen <- dualized $ for reads \(n, direction, labels) ->
         (,)
-          <$> getNodeEdges @Text n direction label
-          <*> (fmap (edgesOfNode direction label) <$> getNodeMetadata @Text n)
+          <$> getNodeEdges @Text n direction labels
+          <*> (fmap (edgesOfNode direction labels) <$> getNodeMetadata @Text n)
       -- the same as the node read whole, dualized, has
       filter (uncurry (/=)) seen `shouldBe` []
-      dualized (getNodeEdges @Text n2 Out (Just "a"))
+      dualized (getNodeEdges @Text n2 Out (Just (singletonSet "a")))
         `shouldReturn` Just (Node n2 mempty (singletonSet (Connect "a" n1)) ())
       dualized (getNodeEdges @Text n1 Out Nothing)
         `shouldReturn` Just (Node n1 mempty (singletonSet (Connect "b" n3)) ())
@@ -284,7 +286,7 @@ countingEdgesRead ::
   (Members [GraphMetadataEditing, IOE] es) => IORef Int -> Eff es a -> Eff es a
 countingEdgesRead count = interpose @GraphMetadataEditing \_ -> \case
   GetNodeMetadata nid -> getNodeMetadata nid >>= counted
-  GetNodeEdges nid direction label -> getNodeEdges nid direction label >>= counted
+  GetNodeEdges nid direction labels -> getNodeEdges nid direction labels >>= counted
   TouchNode nid -> touchNode @Text nid
   DeleteNode nid -> deleteNode @Text nid
   InsertEdge e -> insertEdge e
