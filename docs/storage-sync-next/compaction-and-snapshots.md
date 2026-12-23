@@ -101,7 +101,7 @@ A snapshot holds only state, never operations, so a device can use one whether o
 
 - the live node tags and edge tags;
 - the live data versions of every node. Each has its tag, its hash and size, its inline content if the version came with it, and the timestamp of its operation;
-- the node times that the local tables cache (creation and modification time), for every node that a covered operation touched, whether or not the node still exists; [OPEN: deleted-node-times]
+- the node times that the local tables cache (creation and modification time), for every node that a covered operation touched, whether or not the node still exists;
 - only the **uncovered tombstones**: those of tags whose operation `V` does not cover. This includes the tags of data versions that were replaced before they arrived.
 
 If `V` covers a tag and the tag is not live, the tag was removed or never added. A device that starts from the snapshot never applies that tag's operation again, so the snapshot doesn't need the tombstone.
