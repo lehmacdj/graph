@@ -22,11 +22,9 @@ module DAL.Log.Store
     edgeExists,
     dataVersions,
     nodeData,
-    nodeContent,
-    contentsInConflict,
+    contentDigest,
     nodeTimes,
     contentBytes,
-    nodeBytes,
 
     -- * Rows
     toNID,
@@ -44,11 +42,12 @@ module DAL.Log.Store
     restateData,
     setDataReplacing,
     setBytes,
+    setBytesReplacing,
     setHashedBytes,
   )
 where
 
-import DAL.Log.Blobs (BlobNotDownloaded (..), readBlob)
+import DAL.Log.Blobs (readBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.SQLite.CBOR (CBOR (CText))
@@ -296,43 +295,6 @@ contentBytes tx = \case
       Just bytes -> pure (Just bytes)
       Nothing -> readBlob (graphDirectory tx) digest
 
--- | The node's data, if it has data. This fails with 'BlobNotDownloaded' if
--- that is not on this device, and if the data is in conflict.
-nodeBytes :: Transaction -> NID -> IO (Maybe ByteString)
-nodeBytes tx n =
-  nodeContent (connection tx) n >>= \case
-    Deleted -> pure Nothing
-    content -> do
-      bytes <- contentBytes tx content
-      Just <$> maybe (throwIO (notHere content)) pure bytes
-  where
-    notHere content = BlobNotDownloaded n (fromMaybe "" (contentDigest content))
-
--- | What the node's data is, which may not be on this device. This fails if
--- the data is in conflict.
-nodeContent :: Connection -> NID -> IO Content
-nodeContent conn n =
-  nodeData conn n >>= \case
-    NoData -> pure Deleted
-    HasData content -> pure content
-    Conflict versions ->
-      throwIO . OtherError $
-        "the data of "
-          <> tshow n
-          <> " has "
-          <> tshow (length versions)
-          <> " versions that were written at the same time; choose one of them"
-          <> " (data-conflict)"
-
--- | How many different contents the node's data is in conflict between, 0 if it
--- is not in conflict
-contentsInConflict :: Connection -> NID -> IO Int
-contentsInConflict conn n =
-  nodeData conn n <&> \case
-    Conflict versions ->
-      length . asSet . setFromList $ map (contentDigest . (.content)) versions
-    _ -> 0
-
 -- * Changing
 
 -- | Add an action to the change and apply it to the tables, as every device
@@ -504,8 +466,18 @@ setBytes tx n bytes = setHashedBytes tx n (contentHash bytes) bytes
 
 -- | 'setBytes', given the hash of the bytes too
 setHashedBytes :: Transaction -> NID -> ByteString -> ByteString -> IO ()
-setHashedBytes tx n digest bytes
-  | length bytes <= 1024 = setData tx n (inlineContent bytes)
+setHashedBytes tx n digest bytes = contentOfBytes tx digest bytes >>= setData tx n
+
+-- | 'setBytes', but replacing only these versions, as 'setDataReplacing' does
+setBytesReplacing :: Transaction -> NID -> [Tag] -> ByteString -> IO ()
+setBytesReplacing tx n seen bytes =
+  contentOfBytes tx (contentHash bytes) bytes >>= setDataReplacing tx n seen
+
+-- | Content for the transaction to set, of which it keeps the bytes if they are
+-- a blob
+contentOfBytes :: Transaction -> ByteString -> ByteString -> IO Content
+contentOfBytes tx digest bytes
+  | length bytes <= 1024 = pure (inlineContent bytes)
   | otherwise = do
       keepPendingBlob tx digest bytes
-      setData tx n (Content digest (fromIntegral (length bytes)) Nothing)
+      pure (Content digest (fromIntegral (length bytes)) Nothing)

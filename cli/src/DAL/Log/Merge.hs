@@ -13,6 +13,7 @@ import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Operation
 import DAL.Log.Store
+import DAL.Log.Versions
 import DAL.SQLite.Database (Connection)
 import Error.UserError
 import Graph.Labels (MergePlan (..), Merging (..))
@@ -54,8 +55,8 @@ copied nodes merged edges =
     not (e.transition `member` merged && e == membership e.transition)
   ]
 
-planMerge :: Connection -> Merging -> IO MergePlan
-planMerge conn m = do
+planMerge :: Transaction -> Merging -> IO MergePlan
+planMerge tx m = do
   survivor <- case filter (`member` fixedNodes) (toList m.nodes) of
     [] -> pure (minimumEx m.nodes)
     [n]
@@ -85,7 +86,7 @@ planMerge conn m = do
               <> into
               <> " to this merge, or finish that merge first (already-merged)"
   -- fails for data in conflict
-  contents <- for (toList m.nodes) \n -> (n,) <$> nodeContent conn n
+  contents <- for (toList m.nodes) \n -> (n,) <$> nodeContent tx n
   -- empty data counts as none
   let withData = [n | (n, Content _ size _) <- contents, size > 0]
       hashes = asSet (setFromList [digest | (_, Content digest _ _) <- contents])
@@ -148,6 +149,7 @@ planMerge conn m = do
         copies = length (copied m.nodes merged edges)
       }
   where
+    conn = connection tx
     refuse :: Text -> IO a
     refuse = throwIO . OtherError
     named = intercalate ", " . map m.describe
@@ -167,7 +169,7 @@ mergeNodes tx plan = do
       stubs = [redirect n plan.survivor | n <- toList plan.merged]
       removed =
         toList edges <> map (redirect plan.survivor) givenUp
-  content <- traverse (nodeContent conn) plan.dataFrom
+  content <- traverse (nodeContent tx) plan.dataFrom
   created <- for (toList plan.merged) \n -> (>>= (.created)) <$> nodeTimes conn n
   traverse_ (insertEdge tx) (asSet (setFromList copies))
   -- a redirect that is there already is written again

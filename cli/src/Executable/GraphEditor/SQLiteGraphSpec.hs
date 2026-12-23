@@ -906,6 +906,105 @@ spec_mergingInCommands = do
     out `shouldSatisfy` isInfixOf "copies 10,003 edges (about 1 MB to sync)"
     printed <$> ge dir "mg --yes a b" `shouldReturn` (0, "", "")
 
+-- | Data that is in conflict, in a SQLite graph
+-- (docs/storage-sync-next/data-conflicts-in-use.md)
+spec_versionsInCommands :: Spec
+spec_versionsInCommands = do
+  let n1 = smallNID 1
+      ge = geWith []
+      editor script = [("EDITOR", "sh -c '" <> script <> "'"), ("VISUAL", "")]
+      changing dir action = withLogGraph (pure ()) dir \g -> withTransaction g Writing id action
+      -- 0 -a-> 1 -x-> 2, with these versions of the data of 1
+      withVersions versions action = withSystemTempDirectory "ge-versions" \scratch -> do
+        let dir = scratch </> "g"
+        createLogGraph dir
+        changing dir \tx -> do
+          ensureSystemNodes tx
+          link tx nilNID "a" n1
+          link tx n1 "x" (smallNID 2)
+        for_ versions \content -> changing dir \tx -> Store.setDataReplacing tx n1 [] content
+        action dir
+      one = inlineContent "one"
+      two = inlineContent "two"
+      -- of the hashes of one and two
+      (v1, v2) = ("^7692c3", "^3fc4cc")
+      versionsIn dir = withLogGraph (pure ()) dir \g ->
+        withTransaction g Reading id \tx -> map (.content) <$> Store.dataVersions (connection tx) n1
+      refusedWithCode code (exit, out, err) =
+        exit == (1 :: Int) && null (out :: ByteString) && ("(" <> code <> ")") `isInfixOf` (decodeUtf8 err :: Text)
+      printed (code, out, err) = (code :: Int, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
+      withoutTimes = [Regex.regex|, \w+ \d+ [\d:]+\)|] . Regex.match .~ ")"
+  it "prints data unchanged" $ withVersions [inlineContent "a\nb"] \dir -> do
+    ge dir ["-e", "at a cat"] `shouldReturn` (0, "a\nb", "")
+    ge dir ["-e", "at a {cat ^deleted}"] >>= (`shouldSatisfy` refusedWithCode "no-such-version")
+    ge dir ["-e", "cat"] `shouldReturn` (0, "", "")
+  it "refuses to choose between versions, and lists them" $ withVersions [one, two] \dir -> do
+    for_ ["cat", "vi", "sd @", "swd x", "mg @ x"] \command -> do
+      result <- geWith (editor "echo edited > $0") dir ["-e", "at a {" <> command <> "}"]
+      (command, result) `shouldSatisfy` \(_, r) -> refusedWithCode "data-conflict" r || "(data-conflict)" `isInfixOf` (decodeUtf8 (r ^. _3) :: Text)
+    (_, _, err) <- printed <$> ge dir ["-e", "at a cat"]
+    for_ [v1, v2, "3 bytes", "this device", "\"one\"", "`split`"] \part ->
+      err `shouldSatisfy` isInfixOf part
+    length <$> versionsIn dir `shouldReturn` 2
+    -- what needs no data goes on, and says so
+    (_, out, _) <- printed <$> ge dir ["-e", "ls"]
+    out `shouldSatisfy` isInfixOf "(data in conflict)"
+    (_, _, note) <- printed <$> ge dir ["-e", "cd a"]
+    note `shouldBe` "the data of " <> tshow n1 <> " is in conflict between 2 versions; vi lists them\n"
+  it "shows and keeps a version" $ withVersions [one, two] \dir -> do
+    ge dir ["-e", "at a {cat " <> unpack v1 <> "}"] `shouldReturn` (0, "one", "")
+    (code, out, err) <- printed <$> ge dir ["-e", "at a {sd " <> unpack v1 <> "}"]
+    (code, withoutTimes out, err) `shouldBe` (0, "replaced " <> v2 <> " (this device)\n", "")
+    versionsIn dir `shouldReturn` [one]
+  it "removes the data in conflict" $ withVersions [one, two] \dir -> do
+    (code, out, _) <- printed <$> ge dir ["-e", "at a {sd ^deleted}"]
+    (code, length (lines out)) `shouldBe` (0, 2)
+    versionsIn dir `shouldReturn` [Deleted]
+  it "settles the conflict when the editor saves a version, also unchanged" $ withVersions [one, two] \dir -> do
+    let vi script = geWith (editor script) dir ["-e", "at a {vi " <> unpack v1 <> "}"]
+    vi "true" `shouldReturn` (0, "", "")
+    length <$> versionsIn dir `shouldReturn` 2
+    vi "printf one > $0" `shouldReturn` (0, "", "")
+    versionsIn dir `shouldReturn` [one]
+  it "keeps what is written while the editor runs" $ withVersions [one] \dir -> do
+    changing dir \tx -> Store.setData tx (smallNID 2) two
+    -- another ge, in the place of another device
+    let script = "ge " <> dir <> " -e \"at a {sd x}\"; printf mine > $0"
+    (code, _, err) <- printed <$> geWith (editor script) dir ["-e", "at a vi"]
+    (code, err)
+      `shouldBe` ( 0,
+                   "the data of "
+                     <> tshow n1
+                     <> " changed on this device while you edited it; it is now"
+                     <> " in conflict between 2 versions\n"
+                 )
+    versionsIn dir `shouldReturn` [two, inlineContent "mine"]
+  it "gives each content its own node with split" $ withVersions [one, two] \dir -> do
+    (code, out, err) <- printed <$> ge dir ["-e", "at a split"]
+    (code, err) `shouldBe` (0, "")
+    withoutTimes out
+      `shouldSatisfy` \t ->
+        (tshow n1 <> " keeps " <> v1 <> " (this device)\n") `isInfixOf` t
+          && (" has " <> v2 <> " (this device)\n") `isSuffixOf` t
+    versionsIn dir `shouldReturn` [one]
+    (_, listed, _) <- printed <$> ge dir ["-e", "ls a/x"]
+    length (lines listed) `shouldBe` 2
+    sort . map snd . filter ((/= "a") . snd) <$> dataIn dir
+      >>= (`shouldContain` ["one", "two"])
+  it "splits no deletion off, nor a plain label" $ withVersions [one, Deleted] \dir -> do
+    ge dir ["-e", "at a split"] >>= (`shouldSatisfy` refusedWithCode "nothing-to-split")
+    ge dir ["-e", "at a {split ^deleted}"] >>= (`shouldSatisfy` refusedWithCode "deleted-version")
+    ge dir ["-e", "at a {sd " <> unpack v1 <> "; split}; ls a/x"]
+      >>= (`shouldSatisfy` \(code, out, _) -> code == 0 && " is a copy of " `isInfixOf` (decodeUtf8 out :: Text))
+    (label, _) <- changing dir \tx -> plainLabelFor tx (getStdRandom uniform) "a"
+    ge dir ["-e", "at " <> show label <> " split"] >>= (`shouldSatisfy` refusedWithCode "split-plain-label")
+  it "says that node files have no versions" $ withSystemTempDirectory "ge-files" \scratch -> do
+    let dir = scratch </> "g"
+    _ <- ge dir ["--new", "-e", "text a b"]
+    ge dir ["-e", "at a cat"] `shouldReturn` (0, "b", "")
+    for_ ["cat ^3", "vi ^3", "sd ^3", "split"] \command ->
+      ge dir ["-e", "at a {" <> command <> "}"] >>= (`shouldSatisfy` refusedWithCode "no-versions-on-node-files")
+
 -- | The golden tests, run on a graph of node files and on a SQLite graph with
 -- the same contents: what @ge@ prints and what the graph then holds are the
 -- same, but for what 'comparable' leaves out. Not those on damaged graphs, whose
@@ -926,7 +1025,8 @@ differingGoldens =
     [ ("mg", "the first node by id survives, and the other is a stub"),
       ("mg-complex", "the first node by id survives, and the others are stubs"),
       ("mg-targets", "the first node by id survives, and the others are stubs"),
-      ("import-twice", "an import reuses only the node that the same edge leads to")
+      ("import-twice", "an import reuses only the node that the same edge leads to"),
+      ("set-data-version", "node files have no versions of data")
     ]
 
 mkSQLiteGoldenTest :: FilePath -> TestTree

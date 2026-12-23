@@ -53,6 +53,7 @@ library
       DAL.Log.Store
       DAL.Log.StoreSpec
       DAL.Log.VectorsSpec
+      DAL.Log.Versions
       DAL.RawGraph
       DAL.Serialization
       DAL.SQLite.CBOR
@@ -110,6 +111,7 @@ library
       Graph.TextLabels
       Graph.Time
       Graph.Utils
+      Graph.Versions
       Models.Augmentation.Bundled
       Models.Augmentation.Fetcher
       Models.Augmentation.FetchSpec

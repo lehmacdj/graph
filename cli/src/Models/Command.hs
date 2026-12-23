@@ -48,8 +48,10 @@ data Command
     NodeId
   | -- | :d
     Debug
-  | -- | si
-    ShowImage
+  | -- | cat [^v]: print the current node's data
+    Cat (Maybe VersionName)
+  | -- | si [^v]
+    ShowImage (Maybe VersionName)
   | -- | :i
     Import FilePath
   | -- | fsck
@@ -66,8 +68,11 @@ data Command
   | -- | cl, clone, alias [--all-parents]: relabel without deleting the
     -- selected edge
     Alias DestinationParents ParsedPath ParsedPath
-  | -- | vi
-    Edit
+  | -- | vi [^v]
+    Edit (Maybe VersionName)
+  | -- | split [^v]: give each other version of the current node's data a node of
+    -- its own, or copy the node
+    Split (Maybe VersionName)
   | -- | sd, set-data: set the current node's data
     SetData DataSource
   | -- | swd, swap-data: exchange the current node's data with that of the
@@ -96,13 +101,21 @@ data DataSource
   = -- | @set-data p@: the data of the single node that the path reaches,
     -- which must have data
     DataOfNode ParsedPath
-  | -- | @set-data ^deleted@: none
-    NoData
+  | -- | @set-data ^3fa2c1@ or @set-data ^deleted@: that version of it
+    VersionOfData VersionName
   deriving (Eq, Show, Ord, Generic)
 
 -- | Whether @mg@ asks before it merges nodes with very many edges, or was told
 -- not to (@--yes@). Only a SQLite graph asks.
 data LargeMerge = AskIfLarge | DontAsk
+  deriving (Eq, Show, Ord, Generic)
+
+-- | A version of the current node's data, as the user names it
+data VersionName
+  = -- | @^deleted@: no data
+    DeletedVersion
+  | -- | @^3fa2c1@: the data whose hash begins with these hex digits
+    VersionPrefix Text
   deriving (Eq, Show, Ord, Generic)
 
 -- | An argument of @mg@: a path that must reach at least one node; every

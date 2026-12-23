@@ -20,8 +20,9 @@ import DAL.Log.Labels qualified as Labels
 import DAL.Log.Merge qualified as Merge
 import DAL.Log.Operation (Content (..))
 import DAL.Log.Store qualified as Store
+import DAL.Log.Versions qualified as Versions
 import DAL.RawGraph
-import DAL.SQLite.Database (Hlc (..), catchingDatabaseErrors, databaseFailure)
+import DAL.SQLite.Database (Hlc (..), Tag (..), catchingDatabaseErrors, databaseFailure)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text.Normalize qualified as Normalize
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
@@ -95,32 +96,47 @@ runGraphEditingSQLite g access action = do
                 db $ setFromList . map (fmap labelRef) <$> Store.edgesOf conn Store.AsLabel n
               GetRedirects n -> db (redirectsOf conn n)
               GetStanding n ->
-                db $ Standing <$> Store.contentsInConflict conn n <*> Merge.isReappeared conn n
-              PlanMerge merging -> db (Merge.planMerge conn merging)
+                db $ Standing <$> Versions.contentsInConflict conn n <*> Merge.isReappeared conn n
+              GetDataContents n -> db (Versions.dataContents tx n)
+              GetDataTags n ->
+                db $ map ((\(Tag device i j) -> (device, i, j)) . (.tag)) <$> Store.dataVersions conn n
+              ReadContent n digest ->
+                db (Versions.versionContent tx n digest >>= Versions.bytesOf tx n)
+              CopyContent n digest target -> db do
+                checkData target
+                Versions.versionContent tx n digest >>= Store.setData tx target
+              WriteDataOver n seen bytes -> db do
+                checkData n
+                let tags = [Tag device i j | (device, i, j) <- seen]
+                maybe
+                  (Store.setDataReplacing tx n tags Deleted)
+                  (Store.setBytesReplacing tx n tags)
+                  bytes
+              PlanMerge merging -> db (Merge.planMerge tx merging)
               MergeAsPlanned plan -> db (Merge.mergeNodes tx plan)
           )
         & interpret
           ( \_ -> \case
-              GetRawData n -> db (Store.nodeBytes tx n)
+              GetRawData n -> db (Versions.nodeBytes tx n)
               WriteRawData n d -> db (checkData n >> Store.setBytes tx n d)
               WriteHashedData n digest d ->
                 db (checkData n >> Store.setHashedBytes tx n digest d)
               DeleteRawData n -> db (checkData n >> Store.setData tx n Deleted)
               GetRawDataSize n ->
                 db $
-                  Store.nodeContent conn n <&> \case
+                  Versions.nodeContent tx n <&> \case
                     Deleted -> Nothing
                     Content _ size _ -> Just (fromIntegral size)
               -- only to a node that is there, as in every store
               CopyRawData source target -> db do
                 checkData target
                 whenM (Store.nodeExists conn target) $
-                  Store.nodeContent conn source >>= Store.setData tx target
+                  Versions.nodeContent tx source >>= Store.setData tx target
               SwapRawData a b -> db do
                 checkData a >> checkData b
                 whenM ((&&) <$> Store.nodeExists conn a <*> Store.nodeExists conn b) do
-                  ofA <- Store.nodeContent conn a
-                  ofB <- Store.nodeContent conn b
+                  ofA <- Versions.nodeContent tx a
+                  ofB <- Versions.nodeContent tx b
                   Store.setData tx a ofB
                   Store.setData tx b ofA
               -- vi edits a copy of the data, which it then sets

@@ -13,6 +13,7 @@ import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Store qualified as Store
+import DAL.Log.Versions (nodeBytes)
 import DAL.Serialization
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -112,7 +113,7 @@ sqliteContents graphDir =
     edges <- Store.allEdges conn
     named <- for (toList edges) . traverse $ \l ->
       textOf . Label l <$> labelInfo tx l
-    datas <- for (toList ids) \n -> fmap (n,) <$> Store.nodeBytes tx n
+    datas <- for (toList ids) \n -> fmap (n,) <$> nodeBytes tx n
     let descriptions =
           setFromList
             [ e.sink

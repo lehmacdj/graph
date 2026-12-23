@@ -120,8 +120,8 @@ spec_merge = do
     writing g = withTransaction g Writing id
     reading g action = withTransaction g Reading id (action . connection)
     planning g change nodes =
-      reading g \conn ->
-        planMerge conn . change $
+      withTransaction g Reading id \tx ->
+        planMerge tx . change $
           Merging {nodes = setFromList nodes, kept = Nothing, describe = tshow, keeping = tshow}
     planned g = planning g id
     merge g nodes = planned g nodes >>= \plan -> writing g (`mergeNodes` plan)

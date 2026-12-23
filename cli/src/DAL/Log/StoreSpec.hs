@@ -5,6 +5,7 @@ import DAL.Log.Database
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
 import DAL.Log.Store
+import DAL.Log.Versions
 import DAL.SQLite.Database
   ( Hlc (..),
     SQLData (..),

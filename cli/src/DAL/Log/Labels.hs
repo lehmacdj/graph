@@ -223,11 +223,20 @@ describeAction tx = \case
   RemoveEdge e _ -> ("would remove the edge " <>) <$> describeEdge e
   AddNode n _ -> pure $ "would add the node " <> tshow n
   RemoveNode n _ -> pure $ "would remove the node " <> tshow n
-  SetData n (Content _ size _) _ ->
+  SetData n (Content _ size _) replaced ->
     pure $
-      "would set the data of " <> tshow n <> " (" <> tshow size <> " bytes)"
-  SetData n Deleted _ -> pure $ "would delete the data of " <> tshow n
+      "would set the data of "
+        <> tshow n
+        <> " ("
+        <> tshow size
+        <> " bytes)"
+        <> replacing replaced
+  SetData n Deleted replaced ->
+    pure $ "would delete the data of " <> tshow n <> replacing replaced
   where
+    replacing versions
+      | length versions > 1 = ", replacing " <> tshow (length versions) <> " versions"
+      | otherwise = ""
     describeEdge e = do
       label <- Label e.transition <$> labelInfo tx e.transition
       pure $

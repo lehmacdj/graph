@@ -52,8 +52,14 @@ textLabels = labels . metadata
       GetLabelUses _ -> pure mempty
       GetRedirects _ -> pure []
       GetStanding _ -> pure (Standing 0 False)
+      GetDataContents _ -> pure []
+      GetDataTags _ -> pure []
+      ReadContent _ _ -> noVersions
+      CopyContent {} -> noVersions
+      WriteDataOver {} -> noVersions
       PlanMerge _ -> noStubs
       MergeAsPlanned _ -> noStubs
+    noVersions = error "node files have no versions of data"
     noStubs = error "only nodes of a graph whose labels are nodes become stubs"
     info t = (textLabel t).augmentation
     metadata :: Eff (GraphMetadataEditing : Labels : r) a -> Eff (Labels : r) a

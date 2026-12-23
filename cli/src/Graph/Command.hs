@@ -14,6 +14,7 @@ import DAL.Serialization (doesNodeExist)
 import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence qualified as Seq
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
 import Effect.IOWrapper.Editor
@@ -50,9 +51,10 @@ import Graph.PathPattern.Resolve
   )
 import Graph.Stubs
 import Graph.SystemNodes (systemNodeNIDs)
-import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes, labelsNID)
+import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes, labelsNID, mergedIntoNID)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
 import Graph.Utils
+import Graph.Versions
 import Models.Augmentation.Fetcher
 import Models.Augmentation.Preview
 import Models.Augmentation.Standing
@@ -90,7 +92,7 @@ import Models.PathPattern.Match
 import Models.PathPattern.Suggest (renderSurfacePath)
 import MyPrelude
 import System.Console.Terminal.Size qualified as Terminal
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, getModificationTime, setModificationTime)
 import System.Environment.XDG.BaseDir (getUserDataDir)
 import System.IO (openBinaryTempFile)
 import Utils.Parsing.Common (showSpan)
@@ -1871,31 +1873,58 @@ editingCopyOfData ::
   ) =>
   LogGraph ->
   NID ->
+  Maybe VersionName ->
   Eff effs ()
-editingCopyOfData g n = do
+editingCopyOfData g n version = do
   -- no transaction may wait for the editor: it would keep every other
   -- writer from the database
   whenM (liftIO (inTransaction g)) $
     throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
-  original <- readingGraph (getRawData n)
+  (original, seen, contents) <- readingGraph do
+    original <- case version of
+      Nothing -> getRawData n
+      Just v -> contentOf n v >>= readContent n
+    (original,,) <$> getDataTags n <*> getDataContents n
   withSystemTempDirectory "ge-vi" \dir -> do
     let name = unpack (nidRepresentation n) <> ".data"
         file = dir </> name
     for_ original (writeFile file)
+    -- as old as no file that an editor saves, to see whether it did
+    let unsaved' = posixSecondsToUTCTime 1000000000
+    when (isJust original) . liftIO $ setModificationTime file unsaved'
     let saveEdit = do
           saved <-
             liftIO $
               (Just <$> readFile file) `catch` \e ->
                 if isDoesNotExistError e then pure Nothing else throwIO e
+          isUntouched <- case saved of
+            Nothing -> pure (isNothing original)
+            Just _ -> liftIO $ (== unsaved') <$> getModificationTime file
           let edited = withoutAddedNewline original <$> saved
-          when (edited /= original) do
+              -- saving one of several versions chooses it, also unchanged
+              isChoice = length contents > 1 && not isUntouched
+          when (edited /= original || isChoice) do
             -- what fails other than with a user error (an interrupt) is
             -- passed on, with the note printed before it
             result <-
-              tryError @UserError (editing (setRawData n edited))
+              tryError @UserError (editing (replaceSeen edited))
                 `withException` \(_ :: SomeException) ->
                   keepEdit edited >>= warn
             either (\(_, e) -> keepEdit edited >>= throwError . (e <>)) pure result
+        -- what another device wrote since then stays, in conflict with it
+        replaceSeen edited = do
+          now <- getDataContents n
+          writeDataOver n seen edited
+          standing <- getStanding n
+          let new = filter ((`notElem` map (.hash) contents) . (.hash)) now
+          when (standing.contents > 1 && not (null new)) . warnText $
+            "the data of "
+              <> tshow n
+              <> " changed on "
+              <> intercalate " and " (ordNub (map (.device) new))
+              <> " while you edited it; it is now in conflict between "
+              <> tshow standing.contents
+              <> " versions"
         keepEdit = \case
           Nothing ->
             pure . OtherError $
@@ -1914,6 +1943,123 @@ editingCopyOfData g n = do
                 <> pack kept
                 <> " (vi-edit-kept)"
     invokeEditor [file] `finally` saveEdit
+
+-- | The current node's data, or a version of it, to show it. A deletion can't
+-- be shown.
+dataToShow ::
+  (CommandEffects effs) => Maybe VersionName -> Eff effs (Maybe ByteString)
+dataToShow version = do
+  n <- currentLocation
+  readingGraph do
+    _ <- subsumeUserError @Missing (getNodeSem @LabelRef n)
+    case version of
+      Nothing -> getRawData n
+      Just v ->
+        contentOf n v >>= \case
+          Nothing ->
+            throwText $
+              "^deleted is the version of "
+                <> tshow n
+                <> " that has no data, so there is nothing to show"
+                <> " (deleted-version)"
+          content -> readContent n content
+
+-- | The hash of the version of the node's data that the user named, or none if
+-- that is the deletion
+contentOf ::
+  (Members [Labels, GraphDataEditing, Error UserError, GetTime] effs) =>
+  NID ->
+  VersionName ->
+  Eff effs (Maybe ByteString)
+contentOf n version =
+  labelsAreNodes >>= \case
+    True -> do
+      contents <- getDataContents n
+      zone <- currentTimeZone
+      now <- currentTime
+      either throwError (pure . (.hash)) $ contentNamed zone now n contents version
+    False -> do
+      size <- getRawDataSize n
+      if version == DeletedVersion && isNothing size
+        then pure Nothing
+        else throwText noVersions
+
+noVersions :: Text
+noVersions =
+  "a graph of node files keeps no versions of a node's data"
+    <> " (no-versions-on-node-files)"
+
+-- | Run what sets the node's data, and if that was in conflict, say which
+-- contents it replaced: one may have arrived since the user last looked
+tellingReplaced ::
+  (Members [Labels, Echo, GetTime] effs) => NID -> Eff effs a -> Eff effs a
+tellingReplaced n action = do
+  before <- getDataContents n
+  result <- action
+  after <- getDataContents n
+  zone <- currentTimeZone
+  now <- currentTime
+  when (length before > 1) $
+    for_ (filter ((`notElem` map (.hash) after) . (.hash)) before) \c ->
+      echo . unpack $ "replaced " <> describeContent zone now before c
+  pure result
+
+-- | Give each content of the node's data but one a node of its own, with copies
+-- of the node's edges. The node keeps the one that is named, or else the oldest
+-- that is no deletion. Data that is not in conflict is copied to one new node.
+splitNode ::
+  (Members [GraphMetadataEditing, Labels, GraphDataEditing, FreshNID, Echo, GetTime, Error UserError] effs) =>
+  NID ->
+  Maybe VersionName ->
+  Eff effs ()
+splitNode n version = do
+  unlessM labelsAreNodes $ throwText noVersions
+  whenM (maybe False (isPlain . Label n) . lookup n <$> getLabelInfos (singletonSet n)) . throwText $
+    tshow n
+      <> " is a plain label, which its text makes one, so it can't be split;"
+      <> " choose one text with sd, and give edges another one with rn"
+      <> " (split-plain-label)"
+  contents <- getDataContents n
+  named <- traverse (contentOf n) version
+  zone <- currentTimeZone
+  now <- currentTime
+  let written = [c | c <- contents, isJust c.hash]
+      described = describeContent zone now contents
+      kept = fromMaybe (listToMaybe written >>= (.hash)) named
+  when (named == Just Nothing) . throwText $
+    "a node can't keep the version that has no data; to delete the data, write"
+      <> " sd ^deleted (deleted-version)"
+  if length contents > 1
+    then do
+      when (length written == 1) . throwText $
+        "only one of the versions has data, so there is nothing to split"
+          <> " (nothing-to-split); keep it with `sd "
+          <> foldMap (versionName contents) (take 1 written)
+          <> "`, or delete it with `sd ^deleted`"
+      others <- for (filter ((/= kept) . (.hash)) written) \c -> do
+        new <- copyOfNode
+        copyContent n c.hash new
+        pure (tshow new <> " has " <> described c)
+      copyContent n kept n
+      for_ (filter ((== kept) . (.hash)) written) \c ->
+        echo . unpack $ tshow n <> " keeps " <> described c
+      traverse_ (echo . unpack) others
+    else do
+      new <- copyOfNode
+      for_ written \c -> copyContent n c.hash new
+      echo . unpack $ tshow new <> " is a copy of " <> tshow n
+  where
+    copyOfNode = do
+      new <- freshNID
+      touchNode @LabelRef new
+      edges <- maybe mempty nodeEdges <$> getNodeMetadata @LabelRef n
+      let moved x = if x == n then new else x
+      -- a copied redirect would lead an id to two nodes, and a copied entry of
+      -- the index would make its key ambiguous
+      for_ edges \e ->
+        unless (e.transition.nid == mergedIntoNID || e.source == labelsNID) $
+          insertEdge (Edge (moved e.source) e.transition (moved e.sink))
+      pure new
 
 -- | What an editor saved, without the newline that it put at the end: data
 -- ends in a newline only if it did before (given first) or if the user left an
@@ -2145,9 +2291,13 @@ runCommand' open = \case
         for_ edges (deleteEdge . fmap withoutInfo)
         -- also those that are there, as for any edge that a command moves
         traverse_ insertEdge renamed
-  ShowImage -> do
-    n <- readingGraph $ subsumeUserError @Missing (currentNode @LabelRef)
-    forM_ n.rawData $ subsumeUserError @Missing . displayImage . fromStrict
+  Cat version -> do
+    bytes <- dataToShow version
+    -- unchanged, so not as a line; once the transaction has ended
+    for_ bytes \b -> liftIO (hPut stdout b >> hFlush stdout)
+  ShowImage version -> do
+    bytes <- dataToShow version
+    forM_ bytes $ subsumeUserError @Missing . displayImage . fromStrict
   -- it probably would make sense to factor these commands out into separate
   -- layers of commands that can be handled at different levels
   Import fp -> do
@@ -2213,7 +2363,7 @@ runCommand' open = \case
     q <- expandDirectives q0
     nid <- currentLocation
     editing (Paths.relabelPath False parents nid p q)
-  Edit -> do
+  Edit version -> do
     n <- subsumeUserError @Missing currentLocation
     -- The editor writes the data file itself, but this is a change of the
     -- node's data like any other: it is refused, before the editor starts,
@@ -2223,6 +2373,7 @@ runCommand' open = \case
     editing do
       _ <- subsumeUserError @Missing (getNodeSem @LabelRef n)
       editingDataOutside n
+      traverse_ (contentOf n) version
     getGraphStore >>= \case
       NodeFiles -> do
         path <- getGraphFilePath
@@ -2231,16 +2382,20 @@ runCommand' open = \case
         -- an interrupted line then says, as for any other change
         let file = legacyNodeDataFile path n
         changingGraphFileOutside writes file (invokeEditor [file])
-      SQLiteStore g -> editingCopyOfData g n
+      SQLiteStore g -> editingCopyOfData g n version
   SetData source -> do
     nid <- currentLocation
     case source of
-      NoData -> editing do
+      VersionOfData version -> editing . tellingReplaced nid $ do
         _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
-        deleteRawData nid
+        case version of
+          DeletedVersion -> deleteRawData nid
+          VersionPrefix _ -> do
+            content <- contentOf nid version
+            copyContent nid content nid
       DataOfNode p0 -> do
         p <- expandDirectives p0
-        editing do
+        editing . tellingReplaced nid $ do
           _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
           other <-
             the' (singleErr "set-data") =<< Paths.queryTargets nid p
@@ -2261,6 +2416,11 @@ runCommand' open = \case
       _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
       other <- the' (singleErr "swap-data") =<< Paths.queryTargets nid p
       when (other /= nid) (swapRawData nid other)
+  Split version -> do
+    nid <- currentLocation
+    editing do
+      _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
+      splitNode nid version
   Back n -> do
     history <- get @History
     let (_, history') = backInTime n history

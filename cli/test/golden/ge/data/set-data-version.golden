@@ -6,17 +6,8 @@
 cd a; sd ^3fa2c1
 ==========stdout==========
 ==========stderr==========
-option -e: <interactive>:1:10:
-  |
-1 | cd a; sd ^3fa2c1
-  |          ^
-set-data takes ^deleted, which removes the data; naming a version of the data with ^ isn't supported yet
-
-
-Usage: ge <graph directory> [-e|--expression <command>] [--new] [--sqlite] 
-          [--dry-run]
-
-  Manipulate information graphs.
+a graph of node files keeps no versions of a node's data (no-versions-on-node-files)
+Note: the command before this one in the line had already run; what it did stays.
 ==========exit-code==========
 1
 ==========graph-dump==========

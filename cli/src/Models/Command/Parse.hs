@@ -9,7 +9,7 @@ module Models.Command.Parse
   )
 where
 
-import Data.Char (isDigit)
+import Data.Char (isDigit, isHexDigit)
 import Data.Functor
 import Graph.SystemNodes (tagsNID)
 import Models.Command
@@ -71,13 +71,15 @@ commandPaths = \case
   Dedup _ -> []
   NodeId -> []
   Debug -> []
-  ShowImage -> []
+  Cat _ -> []
+  ShowImage _ -> []
   Import _ -> []
   Check -> []
   Fix _ _ -> []
-  Edit -> []
+  Edit _ -> []
+  Split _ -> []
   SetData (DataOfNode p) -> [p]
-  SetData NoData -> []
+  SetData (VersionOfData _) -> []
   SwapData p -> [p]
   Back _ -> []
 
@@ -188,7 +190,7 @@ pDedup :: Parser Command
 pDedup = Dedup <$> pTransition
 
 pShowImage :: Parser Command
-pShowImage = pure ShowImage
+pShowImage = ShowImage <$> optional pVersion
 
 pImport :: Parser Command
 pImport = Import . unpack <$> restOfLine
@@ -239,24 +241,31 @@ pAlias :: Parser Command
 pAlias = Alias <$> pDestinationParents <*> path <*> path
 
 pEdit :: Parser Command
-pEdit = pure Edit
+pEdit = Edit <$> optional pVersion
 
--- | @set-data p@ or @set-data ^deleted@. A @^@ names a version of the data
--- rather than a node (no path contains one); @^deleted@ is the only one so
--- far.
+-- | @set-data p@, or a version of the data
 pSetData :: Parser Command
-pSetData = SetData <$> (version <|> DataOfNode <$> path)
-  where
-    version = do
-      offset <- getOffset
-      _ <- char '^'
-      optional ident >>= \case
-        Just "deleted" -> pure NoData
-        _ ->
-          (parseError . FancyError offset . singletonSet . ErrorFail)
-            ( "set-data takes ^deleted, which removes the data; naming a"
-                <> " version of the data with ^ isn't supported yet"
-            )
+pSetData = SetData <$> (VersionOfData <$> pVersion <|> DataOfNode <$> path)
+
+-- | A version of the current node's data: @^@ with the first digits of its
+-- hash, or @^deleted@. No path has a @^@.
+pVersion :: Parser VersionName
+pVersion = do
+  offset <- getOffset
+  _ <- char '^'
+  optional ident >>= \case
+    Just "deleted" -> pure DeletedVersion
+    Just digits | all isHexDigit digits -> pure (VersionPrefix digits)
+    _ ->
+      parseError . FancyError offset . singletonSet . ErrorFail $
+        "after ^ come the first digits of a version of the data, as in"
+          <> " ^3fa2c1, or the word deleted"
+
+pCat :: Parser Command
+pCat = Cat <$> optional pVersion
+
+pSplit :: Parser Command
+pSplit = Split <$> optional pVersion
 
 pSwapData :: Parser Command
 pSwapData = SwapData <$> path
@@ -306,6 +315,7 @@ commandSyntaxes =
     (["dedup", "dd"], pDedup),
     (["nid"], pNodeId),
     ([":debug", ":d"], pDebug),
+    (["cat"], pCat),
     (["show-image", "si"], pShowImage),
     (importNames, pImport),
     (["fsck"], pCheck),
@@ -315,6 +325,7 @@ commandSyntaxes =
     (["cp"], pCopy),
     (["alias", "clone", "cl"], pAlias),
     (["vi"], pEdit),
+    (["split"], pSplit),
     (["set-data", "sd"], pSetData),
     (["swap-data", "swd"], pSwapData),
     (["back"], pBack)
@@ -444,14 +455,14 @@ test_parseCommand =
               []
           ),
       "at * {nid; si}"
-        `parsesTo` At Wild (Seq (twoElemList NodeId ShowImage [])),
+        `parsesTo` At Wild (Seq (twoElemList NodeId (ShowImage Nothing) [])),
       "{at * nid; si}"
-        `parsesTo` Seq (twoElemList (At Wild NodeId) ShowImage []),
+        `parsesTo` Seq (twoElemList (At Wild NodeId) (ShowImage Nothing) []),
       -- these tests would be nice to be able to support eventually but don't
       -- because I hacked ; into the parser haphazardly requiring mandatory
       -- braces surrounding it
       "at * nid; si"
-        `parsesTo` Seq (twoElemList (At Wild NodeId) ShowImage []),
+        `parsesTo` Seq (twoElemList (At Wild NodeId) (ShowImage Nothing) []),
       "{nid}" `parsesTo` NodeId,
       "fsck" `parsesTo` Check,
       "fix" `parsesTo` Fix ApplyRepairs AllDamage,
@@ -483,10 +494,13 @@ test_parseCommand =
       "mk a" `parsesTo` Make Nothing (Literal "a"),
       "sd a/b" `parsesTo` SetData (DataOfNode (Literal "a" :/ Literal "b")),
       "set-data @" `parsesTo` SetData (DataOfNode One),
-      "sd ^deleted" `parsesTo` SetData NoData,
-      "sd ^deleted; vi" `parsesTo` Seq (twoElemList (SetData NoData) Edit []),
-      "sd ^3fa2c1" `failsWith` "naming a version of the data",
-      "sd ^deletedx" `failsWith` "naming a version of the data",
+      "sd ^deleted" `parsesTo` SetData (VersionOfData DeletedVersion),
+      "sd ^deleted; vi" `parsesTo` Seq (twoElemList (SetData (VersionOfData DeletedVersion)) (Edit Nothing) []),
+      "sd ^3fA2c1" `parsesTo` SetData (VersionOfData (VersionPrefix "3fA2c1")),
+      "cat ^3; split; vi ^deleted"
+        `parsesTo` Seq (twoElemList (Cat (Just (VersionPrefix "3"))) (Split Nothing) [Edit (Just DeletedVersion)]),
+      "sd ^deletedx" `failsWith` "after ^ come the first digits",
+      "si ^" `failsWith` "after ^ come the first digits",
       "swd a" `parsesTo` SwapData (Literal "a"),
       "swap-data a" `parsesTo` SwapData (Literal "a"),
       parseFails "swd ^deleted",
@@ -542,7 +556,7 @@ test_parseCommand =
       -- the flag goes before the paths
       parseFails "rn a c/z --all-parents",
       parseFails "rn --all-parents a",
-      "{nid; si}" `parsesTo` Seq (twoElemList NodeId ShowImage []),
+      "{nid; si}" `parsesTo` Seq (twoElemList NodeId (ShowImage Nothing) []),
       "at #foo nid" `parsesTo` At (Absolute tagsNID :/ Literal "foo") NodeId,
       "t #something https://example.com/resource"
         `parsesTo` Tag
@@ -671,18 +685,18 @@ test_parseCommand =
       -- and one after a whole line is still an error there
       "nid; rm a b" `failsWith` "<interactive>:1:11:",
       -- a line break separates commands like ;
-      "nid\nsi" `parsesTo` Seq (twoElemList NodeId ShowImage []),
-      "nid\r\nsi" `parsesTo` Seq (twoElemList NodeId ShowImage []),
+      "nid\nsi" `parsesTo` Seq (twoElemList NodeId (ShowImage Nothing) []),
+      "nid\r\nsi" `parsesTo` Seq (twoElemList NodeId (ShowImage Nothing) []),
       "mk a\nsi"
-        `parsesTo` Seq (twoElemList (Make Nothing (Literal "a")) ShowImage []),
+        `parsesTo` Seq (twoElemList (Make Nothing (Literal "a")) (ShowImage Nothing) []),
       -- blank lines, indentation and line breaks around a whole input or
       -- inside braces are ignored
       "\n  nid\n\n  si  \n\n"
-        `parsesTo` Seq (twoElemList NodeId ShowImage []),
+        `parsesTo` Seq (twoElemList NodeId (ShowImage Nothing) []),
       "at * {\n  nid\n  si\n}"
-        `parsesTo` At Wild (Seq (twoElemList NodeId ShowImage [])),
-      "{nid}\nsi" `parsesTo` Seq (twoElemList NodeId ShowImage []),
-      "nid;\n\nsi" `parsesTo` Seq (twoElemList NodeId ShowImage []),
+        `parsesTo` At Wild (Seq (twoElemList NodeId (ShowImage Nothing) [])),
+      "{nid}\nsi" `parsesTo` Seq (twoElemList NodeId (ShowImage Nothing) []),
+      "nid;\n\nsi" `parsesTo` Seq (twoElemList NodeId (ShowImage Nothing) []),
       -- a ; still needs a command after it
       parseFails "nid;\n",
       parseFails "{nid;\n}",
@@ -692,7 +706,7 @@ test_parseCommand =
       parseFails "ls (a &\nb)",
       -- the rest of the line is the text, not the rest of the input
       "desc hello; nid\nsi"
-        `parsesTo` Seq (twoElemList (Describe "hello; nid") ShowImage []),
+        `parsesTo` Seq (twoElemList (Describe "hello; nid") (ShowImage Nothing) []),
       "text t a}\nnid"
         `parsesTo` Seq (twoElemList (Text "t" "a}") NodeId []),
       "nid\nmk a\nls (" `failsWith` "<interactive>:3:5:"

@@ -1,0 +1,181 @@
+-- | The contents of a node's data as the user sees them: one, or several that
+-- different devices wrote at the same time, which are in conflict
+-- (docs/storage-sync-next/data-conflicts-in-use.md)
+module Graph.Versions
+  ( DataContent (..),
+    DataTag,
+    versionName,
+    contentNamed,
+    listContents,
+    describeContent,
+    conflictError,
+    renderSize,
+    spec_versions,
+  )
+where
+
+import Data.ByteString.Builder (byteStringHex, toLazyByteString)
+import Data.Text qualified as T
+import Error.UserError
+import Models.Command (VersionName (..))
+import Models.NID
+import MyPrelude
+import Text.Printf (printf)
+import Utils.Testing
+
+-- | One of the contents, with who wrote it first and when
+data DataContent = DataContent
+  { -- | its SHA-256 hash, or none for a deletion
+    hash :: Maybe ByteString,
+    size :: Int,
+    -- | the start of its first line, if it is text on this device
+    start :: Maybe Text,
+    device :: Text,
+    writtenAt :: UTCTime
+  }
+  deriving stock (Eq, Show, Generic)
+
+-- | What names one write of a node's data: a device, and where in its log
+type DataTag = (ByteString, Int64, Int64)
+
+hex :: DataContent -> Maybe Text
+hex c = decodeUtf8 . toStrict . toLazyByteString . byteStringHex <$> c.hash
+
+-- | How the user names one of the contents: by the first digits of its hash, at
+-- least 6 and as many as tell it from the others
+versionName :: [DataContent] -> DataContent -> Text
+versionName contents c = case hex c of
+  Nothing -> "^deleted"
+  Just digits ->
+    let others = [d | Just d <- map hex contents, d /= digits]
+        tellsApart k = not (any (take k digits `isPrefixOf`) others)
+        enough = fromMaybe (length digits) (find tellsApart [6 .. length digits])
+     in "^" <> take enough digits
+
+-- | The content that the user named
+contentNamed :: TimeZone -> UTCTime -> NID -> [DataContent] -> VersionName -> Either UserError DataContent
+contentNamed zone now n contents name = case filter isNamed contents of
+  [c] -> Right c
+  [] -> refuse "none" "no-such-version"
+  _ -> refuse "more than one" "ambiguous-version"
+  where
+    isNamed c = case (name, hex c) of
+      (DeletedVersion, digits) -> isNothing digits
+      (VersionPrefix prefix, digits) -> maybe False (toLower prefix `isPrefixOf`) digits
+    typed = case name of
+      DeletedVersion -> "^deleted"
+      VersionPrefix prefix -> "^" <> prefix
+    refuse howMany code =
+      Left . OtherError . intercalate "\n" $
+        ( howMany
+            <> " of the versions of the data of "
+            <> tshow n
+            <> " is "
+            <> typed
+            <> " ("
+            <> code
+            <> ")"
+            <> if null contents then "; it has no data" else ":"
+        )
+          : listContents zone now contents
+
+-- | A line for each of the contents
+listContents :: TimeZone -> UTCTime -> [DataContent] -> [Text]
+listContents zone now contents =
+  [ T.stripEnd ("  " <> intercalate "  " (zipWith (`T.justifyLeft` ' ') widths row))
+  | row <- rows
+  ]
+  where
+    rows =
+      [ [ versionName contents c,
+          if isNothing c.hash then "no data" else renderSize c.size,
+          c.device,
+          timeOf zone now contents c,
+          maybe "" quoted c.start
+        ]
+      | c <- contents
+      ]
+    widths = [maximumOr0 [length (cell i row) | row <- rows] | i <- [0 .. 4]]
+    maximumOr0 = foldr max 0
+    cell i row = fromMaybe "" (index row i)
+    quoted t = "\"" <> t <> "\""
+
+-- | One of the contents in a sentence: @^3fa2c1 (iPhone, Oct 28 14:05)@
+describeContent :: TimeZone -> UTCTime -> [DataContent] -> DataContent -> Text
+describeContent zone now contents c =
+  versionName contents c <> " (" <> c.device <> ", " <> timeOf zone now contents c <> ")"
+
+-- | When it was written, in local time: with seconds if another of the
+-- contents was written in the same minute, and with the year if that is not
+-- the current one
+timeOf :: TimeZone -> UTCTime -> [DataContent] -> DataContent -> Text
+timeOf zone now contents c = pack (format (day <> " %H:%M" <> seconds) c.writtenAt)
+  where
+    format f = formatTime defaultTimeLocale f . utcToLocalTime zone
+    day = if format "%Y" now == format "%Y" c.writtenAt then "%b %-d" else "%b %-d %Y"
+    minute = format "%Y-%m-%d %H:%M" . (.writtenAt)
+    isAmbiguous = length (filter ((== minute c) . minute) contents) > 1
+    seconds = if isAmbiguous then ":%S" else ""
+
+renderSize :: Int -> Text
+renderSize bytes
+  | bytes < 1000 = tshow bytes <> if bytes == 1 then " byte" else " bytes"
+  | otherwise = go (fromIntegral bytes / 1000) ["KB", "MB", "GB"]
+  where
+    go :: Double -> [Text] -> Text
+    go x units = case units of
+      _ : rest@(_ : _) | x >= 999.95 -> go (x / 1000) rest
+      unit : _ -> pack (printf "%.1f" x) <> " " <> unit
+      [] -> tshow bytes <> " bytes"
+
+-- | Why a command that needs the data of the node did nothing
+conflictError :: TimeZone -> UTCTime -> NID -> [DataContent] -> UserError
+conflictError zone now n contents =
+  OtherError . intercalate "\n" $
+    [ "the data of "
+        <> tshow n
+        <> " is in conflict between "
+        <> tshow (length contents)
+        <> " versions (data-conflict):"
+    ]
+      <> listContents zone now contents
+      <> [ "open one with `vi "
+             <> example
+             <> "`, keep one with `sd "
+             <> example
+             <> "`, or give each its own node with `split`"
+         ]
+  where
+    example = maybe "^deleted" (versionName contents) (find (isJust . (.hash)) contents)
+
+spec_versions :: Spec
+spec_versions = do
+  let time = parseTimeOrError True defaultTimeLocale "%Y-%m-%d %H:%M:%S" :: String -> UTCTime
+      now = time "2026-12-01 00:00:00"
+      content h at = DataContent (Just h) 1234 (Just "text") "iPhone" (time at)
+      a = content "\x3f\xa2\xc1\x11" "2026-10-28 14:03:01"
+      b = content "\x9b\x07\xe2\x11" "2026-10-28 14:05:00"
+      almostA = content "\x3f\xa2\xc1\x12" "2025-10-28 14:03:01"
+      deleted = DataContent Nothing 0 Nothing "Mac (this device)" (time "2026-10-28 14:03:59")
+      named contents = first show . fmap (versionName contents) . contentNamed utc now (smallNID 1) contents
+  it "names a content by as many digits as it needs" do
+    map (versionName [a, b, deleted]) [a, b, deleted]
+      `shouldBe` ["^3fa2c1", "^9b07e2", "^deleted"]
+    versionName [a, almostA] a `shouldBe` "^3fa2c111"
+  it "finds a content by any digits that only it begins with" do
+    named [a, b] (VersionPrefix "3") `shouldBe` Right "^3fa2c1"
+    named [a, b] (VersionPrefix "9B07") `shouldBe` Right "^9b07e2"
+    named [a, almostA] (VersionPrefix "3f") `shouldSatisfy` either (isInfixOf "(ambiguous-version)") (const False)
+    named [a, b] DeletedVersion `shouldSatisfy` either (isInfixOf "(no-such-version)") (const False)
+  it "lists the contents in columns" $
+    lines (tshow (conflictError utc now (smallNID 1) [a, deleted, b, almostA {hash = Just "x"}]))
+      `shouldBe` [ "the data of @000000000001 is in conflict between 4 versions (data-conflict):",
+                   "  ^3fa2c1   1.2 KB   iPhone             Oct 28 14:03:01    \"text\"",
+                   "  ^deleted  no data  Mac (this device)  Oct 28 14:03:59",
+                   "  ^9b07e2   1.2 KB   iPhone             Oct 28 14:05       \"text\"",
+                   "  ^78       1.2 KB   iPhone             Oct 28 2025 14:03  \"text\"",
+                   "open one with `vi ^3fa2c1`, keep one with `sd ^3fa2c1`, or give each its own node with `split`"
+                 ]
+  it "writes sizes with a unit" $
+    map renderSize [0, 1, 999, 1000, 999950, 5000000]
+      `shouldBe` ["0 bytes", "1 byte", "999 bytes", "1.0 KB", "1.0 MB", "5.0 MB"]
