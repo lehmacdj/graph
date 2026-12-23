@@ -941,6 +941,8 @@ def catch_up(w, d):
                             not w.options["limited"]:
                         d.receive(dev, s, op)
         for dev, status in w.shuffled(d.table.items()):
+            if dev == d.id and not w.options["limited"]:
+                continue  # A copy may have raised its head.
             yield from fetch(w, d, dev, status)
     yield
     d.retry()
@@ -2014,6 +2016,17 @@ class Protocol(unittest.TestCase):
             self.assertEqual(w.bucket.status[phone.id].head,
                              1 if limited else 2)
             self.assertEqual(shown(phone), {1} if limited else {1, 2})
+
+    def test_rebuild_beside_a_copy(self):
+        """A copy announces a change while the original rebuilds. The
+        rebuild applies its own changes only through uploaded_seq. Reading
+        through the head gave it the copy's change at its next seq."""
+        for seed in 1282, 1474, 5793:
+            run = Run(seed, ("copy", "unnoticed"), rejoin="keep",
+                      patient=True, flush="edits", known="all", live=True,
+                      rebuild="catch up")
+            for _ in range(run.rng.randint(50, 900)):
+                run.random_step()
 
     def test_rare_restores(self):
         """A head inside a segment, and a late write of a lost status"""
