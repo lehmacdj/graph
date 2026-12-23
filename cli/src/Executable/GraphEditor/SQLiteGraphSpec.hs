@@ -1,0 +1,897 @@
+-- | What only SQLite graphs do, run through @ge@, and the golden tests on them
+module Executable.GraphEditor.SQLiteGraphSpec where
+
+import Control.Concurrent (threadDelay)
+import Control.Lens.Regex.Text qualified as Regex
+import DAL.DumpGraph
+import DAL.Log.Database
+import DAL.Log.Labels
+import DAL.Log.Operation
+import DAL.Log.Store qualified as Store
+import DAL.SQLite.Blobs (blobPath, blobsDirectory, hashHex)
+import DAL.SQLite.Database
+  ( Connection,
+    SQLData (..),
+    execute,
+    executeScript,
+    ownDevice,
+    query,
+  )
+import Data.ByteString qualified as B
+import Data.ByteString.Lazy qualified as BL
+import Data.List qualified as List
+import Data.Text qualified as T
+import Executable.GraphEditor.GoldenSpec
+import Graph.SystemNodes (importUrlsNID)
+import Graph.SystemNodes.Shared (labelsNID, nameLabelNID, plainLabelsNID)
+import Models.Edge
+import Models.Label
+import Models.NID
+import MyPrelude hiding (link)
+import Network.Socket qualified as Socket
+import Network.Socket.ByteString qualified as Socket
+import System.Directory
+import System.Environment (getEnvironment)
+import System.FilePath (takeBaseName)
+import System.Posix.Files (setFileMode)
+import System.Process.Typed
+import System.Random (getStdRandom, mkStdGen, uniform)
+import Utils.Testing
+
+-- | @ge@ on this graph with these arguments, in an environment with these
+-- variables: its exit code, stdout and stderr
+geWith ::
+  [(String, String)] -> FilePath -> [String] -> IO (Int, ByteString, ByteString)
+geWith variables dir arguments =
+  withSystemTempDirectory "ge-data" \dataHome -> do
+    environment <- geEnvironment dataHome <$> getEnvironment
+    (code, out, err) <-
+      readGeProcess $
+        proc "ge" (dir : arguments)
+          & setStdin (byteStringInput "")
+          & setEnv (variables <> filter ((`notElem` map fst variables) . fst) environment)
+    pure
+      ( case code of ExitSuccess -> 0; ExitFailure c -> c,
+        toStrict out,
+        toStrict err
+      )
+
+-- | Data that is too long to be anywhere but in a blob
+big :: ByteString -> ByteString
+big text = text <> replicate 1100 46
+
+fetched :: ByteString
+fetched = big "fetched"
+
+-- | Add an edge, creating the plain label for the text if there is none
+link :: Transaction -> NID -> Text -> NID -> IO ()
+link tx source label sink = do
+  (l, _) <- plainLabelFor tx (getStdRandom uniform) label
+  Store.insertEdge tx (Edge source l sink)
+
+-- | The data of the nodes that aren't labels or system nodes
+dataIn :: FilePath -> IO [(NID, ByteString)]
+dataIn dir = mapToList . (.nodeData) <$> sqliteContents dir
+
+-- | What a command did, with the texts of labels
+data Did
+  = Added (Edge Text)
+  | Removed (Edge Text)
+  | AddedNode NID
+  | RemovedNode NID
+  | DataSet NID (Maybe (ByteString, Int64))
+  deriving stock (Eq, Show)
+
+-- | What only a SQLite graph does (docs/storage-sync-next.md), run through @ge@
+spec_sqliteGraph :: Spec
+spec_sqliteGraph = do
+  let inScratch :: (FilePath -> IO a) -> IO a
+      inScratch = withSystemTempDirectory "ge-sqlite"
+      ge = geWith []
+      geNew arguments =
+        withSystemTempDirectory "ge-data" \dataHome -> do
+          environment <- geEnvironment dataHome <$> getEnvironment
+          (code, out, err) <-
+            readGeProcess $
+              proc "ge" arguments
+                & setStdin (byteStringInput "")
+                & setEnv environment
+          pure
+            ( case code of ExitSuccess -> 0; ExitFailure c -> c,
+              toStrict out,
+              toStrict err
+            )
+  it "creates a SQLite graph with --new --sqlite, and opens it as one" $
+    inScratch \scratch -> do
+      let dir = scratch </> "new"
+      (code, _, err) <- geNew ["--new", "--sqlite", dir, "-e", "mk a/b"]
+      (code, err) `shouldBe` (0, "")
+      doesPathExist (dir </> "graph.sqlite3") `shouldReturn` True
+      -- no node files: the graph is in the database
+      filter (".json" `isSuffixOf`) <$> listDirectory dir `shouldReturn` []
+      (_, out, _) <- ge dir ["-e", "ls a/b"]
+      decodeUtf8 out `shouldSatisfy` (("b" :: Text) `isInfixOf`)
+      (_, missing, _) <- ge dir ["-e", "ls a/c"]
+      missing `shouldBe` "no targets\n"
+  it "refuses a graph of the prototype, and leaves it alone" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      createLogGraph dir
+      withLogGraph (pure ()) dir \g -> executeScript g.database "PRAGMA user_version = 1"
+      before <- readFile (dir </> "graph.sqlite3") :: IO ByteString
+      (code, _, err) <- ge dir ["-e", "mk a"]
+      code `shouldBe` 1
+      decodeUtf8 err `shouldSatisfy` (("(prototype-database)" :: Text) `isInfixOf`)
+      readFile (dir </> "graph.sqlite3") `shouldReturn` before
+  it "refuses ge sync, which has no sync service" $ inScratch \scratch -> do
+    (code, _, err) <- geNew ["sync", "status", scratch]
+    code `shouldBe` 1
+    decodeUtf8 err `shouldSatisfy` (("(sync-not-available)" :: Text) `isInfixOf`)
+  it "refuses --new --sqlite where something is" $ inScratch \scratch -> do
+    writeFile (scratch </> "file") ("x" :: ByteString)
+    (code, _, err) <- geNew ["--new", "--sqlite", scratch, "-e", "nid"]
+    code `shouldBe` 1
+    decodeUtf8 err `shouldSatisfy` (("(target-exists)" :: Text) `isInfixOf`)
+  it "says that fsck and fix have nothing to do" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+    ge dir ["-e", "fsck; fix"]
+      `shouldReturn` ( 0,
+                       "no damage to check for: the graph is stored in SQLite,"
+                         <> " where the damage between node files that fsck"
+                         <> " looks for can't occur\n"
+                         <> "nothing to repair: the graph is stored in SQLite,"
+                         <> " where the damage between node files that fix"
+                         <> " looks for can't occur\n",
+                       ""
+                     )
+  it "says what a dry run would change, and changes nothing" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      (code, out, _) <- ge dir ["--dry-run", "-e", "mk a"]
+      code `shouldBe` 0
+      decodeUtf8 out
+        `shouldSatisfy` ( ("would add the edge @000000000000 -\"a\"-> @" :: Text)
+                            `isInfixOf`
+                        )
+      ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", "")
+  let -- whether another program can begin to write the graph's database
+      -- within a second
+      canWrite dir = withLogGraph (pure ()) dir \g -> do
+        executeScript g.database "PRAGMA busy_timeout = 1000"
+        ( executeScript g.database "BEGIN IMMEDIATE"
+            >> executeScript g.database "ROLLBACK"
+            >> pure True
+          )
+          `catchAny` \_ -> pure False
+      geProcess dataHome dir arguments = do
+        environment <- geEnvironment dataHome <$> getEnvironment
+        pure $ proc "ge" (dir : arguments) & setEnv environment & setStdin nullStream
+  it "prints what a command prints after its transaction, holding up no writer" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      -- what rm --dry-run lists, about 200 KB, fills a pipe that isn't read
+      createLogGraph dir
+      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+        for_ [1 .. 2000 :: Int] \i ->
+          link tx nilNID (tshow i <> replicate 100 'l') nilNID
+      _ <- ge dir ["-e", "nid"]
+      config <- geProcess scratch dir ["-e", "rm --dry-run *"]
+      withProcessWait (config & setStdout createPipe & setStderr nullStream) \p -> do
+        -- it has begun to print, and waits for the pipe to be read
+        _ <- B.hGetSome (getStdout p) 1
+        canWrite dir `shouldReturn` True
+        listed <- BL.hGetContents (getStdout p)
+        BL.length listed `shouldSatisfy` (> 100000)
+        waitExitCode p `shouldReturn` ExitSuccess
+  it "lists a path with a URL after its transaction, holding up no writer" $
+    inScratch \scratch -> servingHttp fetched \port -> do
+      let dir = scratch </> "g"
+      -- what ls lists, about 300 KB, fills a pipe that isn't read
+      createLogGraph dir
+      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+        for_ [1 .. 2000 :: Int] \i ->
+          link tx nilNID (tshow i <> replicate 100 'l') (smallNID i)
+      _ <- ge dir ["-e", "nid"]
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      config <- geProcess scratch dir ["-e", "ls " <> url <> " + *"]
+      withProcessWait (config & setStdout createPipe & setStderr nullStream) \p -> do
+        -- it has begun to print, and waits for the pipe to be read
+        _ <- B.hGetSome (getStdout p) 1
+        canWrite dir `shouldReturn` True
+        listed <- BL.hGetContents (getStdout p)
+        BL.length listed `shouldSatisfy` (> 200000)
+        waitExitCode p `shouldReturn` ExitSuccess
+      -- and imported the URL
+      (map snd <$> dataIn dir) `shouldReturn` [fetched]
+  it "asks about a dualized graph before a URL's transaction, holding up no writer" $
+    inScratch \scratch -> servingHttp fetched \port -> do
+      let dir = scratch </> "g"
+          url = "http://127.0.0.1:" <> show port <> "/data"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      config <- geProcess scratch dir ["-e", "d; mk x/" <> url]
+      withProcessWait
+        (config & setStdin createPipe & setStdout createPipe & setStderr nullStream)
+        \p -> do
+          let untilAsked seen
+                | "proceed (y/n): " `B.isInfixOf` seen = pure ()
+                | otherwise =
+                    B.hGetSome (getStdout p) 4096 >>= \case
+                      "" -> expectationFailure ("not asked: " <> show seen)
+                      more -> untilAsked (seen <> more)
+          untilAsked ""
+          canWrite dir `shouldReturn` True
+          B.hPut (getStdin p) "y\n" >> hClose (getStdin p)
+          waitExitCode p `shouldReturn` ExitSuccess
+      (map snd <$> dataIn dir) `shouldReturn` [fetched]
+  it "stores no blob in a dry run, of an import or a URL" $
+    inScratch \scratch -> servingHttp fetched \port -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectory files
+      writeFile (files </> "f") ("file" :: ByteString)
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      for_ [":import " <> files, "mk x/" <> url, "ls " <> url] \command -> do
+        (code, out, _) <- ge dir ["--dry-run", "-e", command]
+        (command, code, decodeUtf8 out)
+          `shouldSatisfy` \(_, c, o) -> c == 0 && ("would set the data" :: Text) `isInfixOf` o
+      listDirectory (dir </> "blobs") `shouldReturn` []
+  it "fetches a URL before the transaction that imports it" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      requested <- newEmptyMVar
+      respond <- newEmptyMVar
+      bracket
+        (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultProtocol)
+        Socket.close
+        \server -> do
+          Socket.bind server (Socket.SockAddrInet 0 (Socket.tupleToHostAddress (127, 0, 0, 1)))
+          Socket.listen server 1
+          port <- Socket.socketPort server
+          let serving = do
+                (connection, _) <- Socket.accept server
+                flip finally (Socket.close connection) do
+                  _ <- Socket.recv connection 4096
+                  putMVar requested ()
+                  takeMVar respond
+                  Socket.sendAll connection $
+                    "HTTP/1.1 200 OK\r\nContent-Length: "
+                      <> encodeUtf8 (tshow (length fetched))
+                      <> "\r\n"
+                      <> "Connection: close\r\n\r\n"
+                      <> fetched
+          withAsync serving \_ -> do
+            config <-
+              geProcess scratch dir ["-e", "mk x/http://127.0.0.1:" <> show port <> "/data"]
+            withProcessWait (config & setStdout nullStream & setStderr nullStream) \p -> do
+              -- the server has the request and holds back the answer
+              timeout 20000000 (readMVar requested) `shouldReturn` Just ()
+              canWrite dir `shouldReturn` True
+              putMVar respond ()
+              waitExitCode p `shouldReturn` ExitSuccess
+      (map snd <$> dataIn dir) `shouldReturn` [fetched]
+  let -- the sync service begins to rebuild the graph from the remote
+      maintaining :: Connection -> IO ()
+      maintaining connection =
+        execute
+          connection
+          "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
+          []
+      inMaintenance :: ByteString -> Bool
+      inMaintenance =
+        (("(graph-in-maintenance: rebuilding)" :: Text) `isInfixOf`) . decodeUtf8
+      hexes :: [ByteString] -> [FilePath]
+      hexes = sort . map (unpack . hashHex . contentHash)
+  it "imports files, each content as one blob, and imports them again" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectoryIfMissing True (files </> "sub")
+      for_ [("a.txt", big "one"), ("sub" </> "b.txt", big "two"), ("sub" </> "dup.txt", big "one")] \(file, content) ->
+        writeFile (files </> file) (content :: ByteString)
+      ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
+      blobFiles dir `shouldReturn` hexes [big "one", big "two"]
+      sort . map snd <$> dataIn dir `shouldReturn` [big "one", big "one", big "two"]
+      graph <- sqliteContents dir
+      -- again: the same graph, and no other blob
+      ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
+      sqliteContents dir `shouldReturn` graph
+      blobFiles dir `shouldReturn` hexes [big "one", big "two"]
+      (_, listed, _) <- ge dir ["-e", "ls files/sub/*"]
+      decodeUtf8 listed
+        `shouldSatisfy` \l -> all (`isInfixOf` l) ["b.txt" :: Text, "dup.txt"]
+  it "refuses :import while the graph can't be written, before it reads a file" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectory files
+      writeFile (files </> "f") ("file" :: ByteString)
+      -- which it would warn of if it read the directory
+      writeFile (files </> "secret") ("secret" :: ByteString)
+      setFileMode (files </> "secret") 0o000
+      withLogGraph (pure ()) dir (maintaining . (.database))
+      (code, _, err) <- ge dir ["-e", ":import " <> files]
+      (code, inMaintenance err) `shouldBe` (1, True)
+      decodeUtf8 err `shouldNotSatisfy` (("(unreadable-files)" :: Text) `isInfixOf`)
+      blobFiles dir `shouldReturn` []
+  it "leaves the blobs that an :import refused in its transaction stored" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectory files
+      writeFile (files </> "new") (big "new")
+      config <- geProcess scratch dir ["-e", ":import " <> files]
+      withLogGraph (pure ()) dir \g -> do
+        executeScript g.database "BEGIN IMMEDIATE"
+        withProcessWait (config & setStdout nullStream & setStderr byteStringOutput) \p -> do
+          -- it has stored the blobs and waits for the database, which the
+          -- sync service then begins to rebuild
+          stored <- eventually (doesFileExist (blobPath dir (contentHash (big "new"))))
+          maintaining g.database
+          executeScript g.database "COMMIT"
+          stored `shouldBe` True
+          waitExitCode p `shouldReturn` ExitFailure 1
+          atomically (getStderr p) >>= (`shouldSatisfy` inMaintenance) . toStrict
+      -- another program may have found the blob stored, and refer to it
+      -- without looking again; unreferenced, it only takes space
+      blobFiles dir `shouldReturn` hexes [big "new"]
+      dataIn dir `shouldReturn` []
+  it "stores what at imports from a URL before the transaction that imports it" $
+    inScratch \scratch -> servingHttp fetched \port -> do
+      let dir = scratch </> "g"
+          url = "http://127.0.0.1:" <> show port <> "/data"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      config <- geProcess scratch dir ["-e", "at " <> url <> " nid"]
+      withLogGraph (pure ()) dir \g -> do
+        executeScript g.database "BEGIN IMMEDIATE"
+        withProcessWait (config & setStdout nullStream & setStderr nullStream) \p -> do
+          -- while another program writes the graph
+          stored <- eventually (doesFileExist (blobPath dir (contentHash fetched)))
+          executeScript g.database "ROLLBACK"
+          stored `shouldBe` True
+          waitExitCode p `shouldReturn` ExitSuccess
+      (map snd <$> dataIn dir) `shouldReturn` [fetched]
+  it "refuses ls and cd of a path with a URL while the graph is maintained, before it fetches" $
+    inScratch \scratch -> do
+      requests <- newIORef (0 :: Int)
+      let answering _ = atomicModifyIORef' requests (\n -> (n + 1, ())) $> fetched
+      servingHttpWith answering \port -> do
+        let dir = scratch </> "g"
+            url = "http://127.0.0.1:" <> show port <> "/data"
+        _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+        withLogGraph (pure ()) dir (maintaining . (.database))
+        for_ ["ls " <> url, "cd " <> url] \command -> do
+          (code, _, err) <- ge dir ["-e", command]
+          (command, code, inMaintenance err) `shouldBe` (command, 1, True)
+        readIORef requests `shouldReturn` 0
+        dataIn dir `shouldReturn` []
+        blobFiles dir `shouldReturn` []
+  it "warns of a path once when the transaction of a command with URLs runs again" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      createLogGraph dir
+      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+        for_
+          [(0, "x", 1), (0, "x", 2), (1, "c", 9), (2, "d", 9), (0, "b", 3), (3, "c", 9), (3, "d", 9)]
+          \(a, l, b) -> link tx (smallNID a) l (smallNID b)
+      _ <- ge dir ["-e", "nid"]
+      -- when the second URL is fetched, the blob of the first, stored
+      -- already, is gone: the transaction runs again, to store it
+      removed <- newIORef False
+      let first = blobPath dir (contentHash (big "first"))
+          answering request
+            | "GET /second " `B.isPrefixOf` request = do
+                there <- doesFileExist first
+                when there (removeFile first)
+                writeIORef removed there
+                pure (big "second")
+            | otherwise = pure (big "first")
+      servingHttpWith answering \port -> do
+        let url name = "http://127.0.0.1:" <> show port <> "/" <> name
+        (code, _, err) <-
+          ge dir ["-e", "ls (x/@ & b)/(c & d) ++ " <> url "first" <> " ++ " <> url "second"]
+        code `shouldBe` 0
+        length (T.breakOnAll "(JoinDoesNothing)" (decodeUtf8 err)) `shouldBe` 1
+      readIORef removed `shouldReturn` True
+      sort . map snd <$> dataIn dir `shouldReturn` [big "first", big "second"]
+  it "reads a graph that the sync service maintains, saying it may be incomplete" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      -- with none of the system nodes, which opening it doesn't add then
+      createLogGraph dir
+      withLogGraph (pure ()) dir \g ->
+        execute g.database "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'" []
+      let incomplete =
+            "warning: the sync service is rebuilding the graph from the remote,"
+              <> " so what is read of it may be incomplete, and changes are"
+              <> " refused until it is done (graph-in-maintenance: rebuilding)\n"
+      ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", incomplete)
+      -- once in a run
+      ge dir ["-e", "ls; ls"] `shouldReturn` (0, "no targets\nno targets\n", incomplete)
+      ge dir ["--dry-run", "-e", "ls"] `shouldReturn` (0, "no targets\n", incomplete)
+      (code, _, err) <- ge dir ["-e", "mk a"]
+      code `shouldBe` 1
+      decodeUtf8 err
+        `shouldSatisfy` ( ( "the graph is being rebuilt from the remote; try again shortly"
+                              <> " (graph-in-maintenance: rebuilding)" ::
+                              Text
+                          )
+                            `isInfixOf`
+                        )
+      decodeUtf8 err `shouldNotSatisfy` (("only fsck and fix" :: Text) `isInfixOf`)
+      withLogGraph (pure ()) dir \g ->
+        query g.database "SELECT count(*) FROM node" [] `shouldReturn` [[SQLInteger 0]]
+  it "reads while another program writes, and says to try again a write that waited" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+      withLogGraph (pure ()) dir \g -> do
+        executeScript g.database "BEGIN IMMEDIATE"
+        flip finally (executeScript g.database "ROLLBACK") do
+          (code, out, _) <- ge dir ["-e", "ls"]
+          (code, decodeUtf8 out) `shouldSatisfy` \(c, o) -> c == 0 && ("a" :: Text) `isInfixOf` o
+          (code', _, err) <- ge dir ["-e", "mk b"]
+          code' `shouldBe` 1
+          decodeUtf8 err
+            `shouldSatisfy` ( ( "the graph's database was in use by another program for"
+                                  <> " more than 5 seconds; try again" ::
+                                  Text
+                              )
+                                `isInfixOf`
+                            )
+          decodeUtf8 err `shouldNotSatisfy` (("only fsck and fix" :: Text) `isInfixOf`)
+  it "edits a node's data with vi, through a copy" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    let editing editor =
+          geWith [("EDITOR", editor)] dir ["-e", "at a vi"]
+        dataOfA = do
+          (_, out, _) <- ge dir ["-e", ":d"]
+          [(_, d)] <-
+            dataIn dir
+          pure (out, d)
+    editing "sh -c 'echo hi > $0'" `shouldReturn` (0, "", "")
+    snd <$> dataOfA `shouldReturn` "hi"
+    -- what it saved before it failed stays
+    (code, _, _) <- editing "sh -c 'echo again > $0; exit 1'"
+    code `shouldBe` 1
+    snd <$> dataOfA `shouldReturn` "again"
+  it "keeps what the editor saved when vi can't set it, and says where" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          dataHome = scratch </> "data"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+      _ <- ge dir ["-e", "at a vi"]
+      -- the sync service begins to rebuild the graph while the editor runs
+      let editor = scratch </> "editor"
+      writeFile editor . encodeUtf8 . unlines $
+        [ "#!/bin/sh" :: Text,
+          "echo edited > \"$1\"",
+          "sqlite3 '" <> pack (dir </> "graph.sqlite3") <> "' \\",
+          "  \"UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'\""
+        ]
+      setFileMode editor 0o755
+      (code, out, err) <-
+        geWith
+          [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)]
+          dir
+          ["-e", "at a vi"]
+      (code, out) `shouldBe` (1, "")
+      kept <- listDirectory (dataHome </> "ge" </> "unsaved")
+      [file] <- pure kept
+      readFile (dataHome </> "ge" </> "unsaved" </> file)
+        `shouldReturn` ("edited" :: ByteString)
+      decodeUtf8 err
+        `shouldSatisfy` ( ( "(graph-in-maintenance: rebuilding)\nNote: what the"
+                              <> " editor saved was not made the data of @" ::
+                              Text
+                          )
+                            `isInfixOf`
+                        )
+      decodeUtf8 err
+        `shouldSatisfy` ( ( "; it is kept in "
+                              <> pack (dataHome </> "ge" </> "unsaved" </> file)
+                              <> " (vi-edit-kept)"
+                          )
+                            `isInfixOf`
+                        )
+      -- and doesn't start the editor while the graph can't be written
+      (code', _, err') <-
+        geWith [("EDITOR", "sh -c 'echo ran > " <> (scratch </> "ran") <> "'")] dir ["-e", "at a vi"]
+      code' `shouldBe` 1
+      decodeUtf8 err'
+        `shouldSatisfy` (("(graph-in-maintenance: rebuilding)" :: Text) `isInfixOf`)
+      doesPathExist (scratch </> "ran") `shouldReturn` False
+
+-- | The names of the blob files of the SQLite graph in this directory, in
+-- order
+blobFiles :: FilePath -> IO [FilePath]
+blobFiles dir = do
+  let blobs = blobsDirectory dir
+  parts <- listDirectory blobs
+  fmap (sort . concat) . for parts $ \part ->
+    doesDirectoryExist (blobs </> part) >>= \case
+      True -> listDirectory (blobs </> part)
+      -- a temporary file
+      False -> pure []
+
+-- | Whether the condition comes to hold within 4 seconds (less than a
+-- writer of a SQLite graph waits for another one), looking every 10
+-- milliseconds
+eventually :: IO Bool -> IO Bool
+eventually condition = go (400 :: Int)
+  where
+    go tries =
+      condition >>= \case
+        True -> pure True
+        False
+          | tries <= 0 -> pure False
+          | otherwise -> threadDelay 10000 >> go (tries - 1)
+
+-- | Run an action with a web server on 127.0.0.1 that answers every
+-- request with the body, given its port
+servingHttp :: ByteString -> (Socket.PortNumber -> IO a) -> IO a
+servingHttp body = servingHttpWith (const (pure body))
+
+-- | 'servingHttp' with a body for each request, given what was received of
+-- it
+servingHttpWith ::
+  (ByteString -> IO ByteString) -> (Socket.PortNumber -> IO a) -> IO a
+servingHttpWith answer action =
+  bracket
+    (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultProtocol)
+    Socket.close
+    \server -> do
+      Socket.bind server (Socket.SockAddrInet 0 (Socket.tupleToHostAddress (127, 0, 0, 1)))
+      Socket.listen server 5
+      port <- Socket.socketPort server
+      let serving = forever do
+            (connection, _) <- Socket.accept server
+            flip finally (Socket.close connection) do
+              body <- Socket.recv connection 4096 >>= answer
+              Socket.sendAll connection $
+                "HTTP/1.1 200 OK\r\nContent-Length: "
+                  <> encodeUtf8 (tshow (length body))
+                  <> "\r\nConnection: close\r\n\r\n"
+                  <> body
+      withAsync serving \_ -> action port
+
+-- | What commands change in a SQLite graph, which each does in one operation:
+-- as the actions of that operation, run through @ge@
+spec_changesOfCommands :: Spec
+spec_changesOfCommands = do
+  let inScratch :: (FilePath -> IO a) -> IO a
+      inScratch = withSystemTempDirectory "ge-changes"
+      ge = geWith []
+      contains :: Text -> ByteString -> Bool
+      contains part = (part `isInfixOf`) . decodeUtf8
+      -- a SQLite graph in which ge ran the command line, with these variables of
+      -- the environment
+      graphWith scratch variables commands = do
+        let dir = scratch </> "g"
+        createLogGraph dir
+        (code, _, err) <- geWith variables dir ["-e", commands]
+        (code, err) `shouldSatisfy` ((== 0) . fst)
+        pure dir
+      -- how many operations the graph has had
+      operationCount dir =
+        withLogGraph (pure ()) dir (operationCount' . (.database))
+      operationCount' conn =
+        query conn "SELECT value - 1 FROM meta WHERE key = 'next_seq'" []
+      -- run ge, which must succeed, giving the actions that it took, but for
+      -- those that create plain labels
+      actionsOf dir command = do
+        [[SQLInteger before]] <- operationCount dir
+        (code, _, err) <- ge dir ["-e", command]
+        (command, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
+        withLogGraph (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+          let conn = connection tx
+          device <- ownDevice conn
+          [[SQLInteger after]] <- operationCount' conn
+          taken <-
+            concat <$> for [before + 1 .. after] \n ->
+              maybe [] operationActions <$> storedOperation conn device n
+          let named = traverse \l -> labelAsTyped . Label l <$> labelInfo tx l
+          fmap concat . for taken $ \case
+            AddEdge e
+              | e.source == plainLabelsNID -> pure []
+              | otherwise -> (\e' -> [Added e']) <$> named e
+            RemoveEdge e _ -> (\e' -> [Removed e']) <$> named e
+            AddNode n _ -> unlessLabel conn n [AddedNode n]
+            RemoveNode n _ -> pure [RemovedNode n]
+            SetData n Deleted _ -> pure [DataSet n Nothing]
+            SetData n (Content digest size _) _ ->
+              unlessLabel conn n [DataSet n (Just (digest, size))]
+      unlessLabel conn n did =
+        isPlainLabel conn n <&> \isLabel -> if isLabel then [] else did
+      edgesIn dir = toList . (.edges) <$> sqliteContents dir
+      -- the node that the edge with the label from the node leads to
+      childOf dir parent label =
+        edgesIn dir <&> \edges ->
+          headEx [e.sink | e <- edges, e.source == parent, e.transition == label]
+      incident n = filter \e -> e.source == n || e.sink == n
+      oneMore = map (map \case SQLInteger n -> SQLInteger (n + 1); other -> other)
+      set :: (Ord a) => [a] -> Set a
+      set = setFromList
+  it "writes only what mg changes: the survivor's edges and data stay" $
+    inScratch \scratch -> do
+      dir <-
+        graphWith
+          scratch
+          [("EDITOR", "sh -c 'echo kept > $0'")]
+          "mk a; mk b; mk a/x; mk b/y; mk a/s; cp a/s b; at a vi"
+      a <- childOf dir nilNID "a"
+      b <- childOf dir nilNID "b"
+      before <- edgesIn dir
+      actions <- actionsOf dir "mg a b"
+      let renamed n = if n == b then a else n
+          moved e = Edge (renamed e.source) e.transition (renamed e.sink)
+          gained =
+            set (map moved (incident b before))
+              `difference` set (incident a before)
+      set [e | Added e <- actions] `shouldBe` gained
+      set [e | Removed e <- actions]
+        `shouldBe` set (incident b before)
+      [n | RemovedNode n <- actions] `shouldBe` [b]
+      -- and nothing else: no data set, no node added
+      length actions `shouldBe` length gained + length (incident b before) + 1
+  it "merges nodes whose data isn't on this device, moving it by its hash" $
+    inScratch \scratch -> do
+      let remote = big "remote data"
+      dir <- graphWith scratch [] ("mk a; mk b; text c " <> unpack (decodeUtf8 remote :: Text))
+      c <- childOf dir nilNID "c"
+      let digest = contentHash remote
+      a <- childOf dir nilNID "a"
+      -- c's blob is elsewhere, as when another device wrote it
+      renameFile (blobPath dir digest) (scratch </> "elsewhere")
+      _ <- actionsOf dir "mg a b"
+      actions <- actionsOf dir "mg a c"
+      -- a takes c's data, which goes with c
+      [(n, d) | DataSet n d <- actions]
+        `shouldBe` [ (a, Just (digest, fromIntegral (length remote))),
+                     (c, Nothing)
+                   ]
+      [n | RemovedNode n <- actions] `shouldBe` [c]
+  it "imports a URL in the operation of the command that has it" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      dir <- graphWith scratch [] "mk a; mk b/c"
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      before <- operationCount dir
+      actions <- actionsOf dir ("mk a/" <> url)
+      count <- operationCount dir
+      count `shouldBe` oneMore before
+      -- the import: the node with the data, which the URL leads to from
+      -- the system node of imported URLs
+      [imported] <- pure [n | DataSet n (Just _) <- actions]
+      [e.sink | Added e <- actions, e.transition == pack url]
+        `shouldBe` [imported]
+      -- a command that fails undoes the import with the rest of it
+      (code', _, err') <- ge dir ["-e", "mv b/" <> url <> " nowhere"]
+      (code', err') `shouldSatisfy` ((== 1) . fst)
+      operationCount dir `shouldReturn` count
+      -- and a dry run sees what it would import
+      (code'', out, _) <- ge dir ["--dry-run", "-e", "mk b/" <> url]
+      code'' `shouldBe` 0
+      out `shouldSatisfy` contains "would add the edge"
+      operationCount dir `shouldReturn` count
+  it "writes nothing to look at a URL that was imported" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      dir <- graphWith scratch [] "mk a"
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      (code, _, err) <- ge dir ["-e", "mk a/" <> url]
+      (code, err) `shouldSatisfy` ((== 0) . fst)
+      before <- operationCount dir
+      -- and so neither does a rerun of the command that imported it
+      for_ ["ls " <> url, "cd " <> url, "mk a/" <> url] \command -> do
+        (code', _, err') <- ge dir ["-e", command]
+        (command, code', err') `shouldSatisfy` \(_, c, _) -> c == 0
+        operationCount dir `shouldReturn` before
+  it "runs tag, mg and a command with a URL in two paths, each as one operation" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      dir <- graphWith scratch [] "mk a; mk b"
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      for_ ["tag t " <> url, "tag u/" <> url <> " " <> url, "mg " <> url <> " b"] \command -> do
+        before <- operationCount dir
+        (code, _, err) <- ge dir ["-e", command]
+        (command, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
+        operationCount dir `shouldReturn` oneMore before
+      -- imported once, and merged with b
+      edges <- edgesIn dir
+      [imported] <-
+        pure [e.sink | e <- edges, e.source == importUrlsNID, e.transition == pack url]
+      [e.sink | e <- edges, e.source == nilNID, e.transition == "b"]
+        `shouldBe` [imported]
+  it "writes only what dedup changes: nothing for a label with one target" $
+    inScratch \scratch -> do
+      dir <- graphWith scratch [] "mk d; mk f; cl f d; mk e"
+      before <- operationCount dir
+      ge dir ["-e", "dedup e"] `shouldReturn` (0, "", "")
+      operationCount dir `shouldReturn` before
+      targets <-
+        edgesIn dir <&> \edges ->
+          set [e.sink | e <- edges, e.source == nilNID, e.transition == "d"]
+      actions <- actionsOf dir "dedup d"
+      length actions `shouldBe` 4
+      set [e | Removed e <- actions]
+        `shouldBe` mapSet (Edge nilNID "d") (targets :: Set NID)
+      set [(e.source, e.transition) | Added e <- actions]
+        `shouldBe` set [(nilNID, "d1"), (nilNID, "d2")]
+      set [e.sink | Added e <- actions] `shouldBe` targets
+  it "writes only what rn and mv change" $ inScratch \scratch -> do
+    dir <- graphWith scratch [] "mk r; mk t; cl t u; mk m/n; mk o"
+    t <- childOf dir nilNID "t"
+    m <- childOf dir nilNID "m"
+    n <- childOf dir m "n"
+    o <- childOf dir nilNID "o"
+    before <- operationCount dir
+    -- a rename or a move to where the edge is changes nothing
+    ge dir ["-e", "rn r r; mv m/n m"] `shouldReturn` (0, "", "")
+    operationCount dir `shouldReturn` before
+    -- a rename to an edge that is there only removes the original
+    renamed <- actionsOf dir "rn t u"
+    [e | Removed e <- renamed] `shouldBe` [Edge nilNID "t" t]
+    length renamed `shouldBe` 1
+    moved <- actionsOf dir "mv m/n o"
+    [e | Removed e <- moved] `shouldBe` [Edge m "n" n]
+    [e | Added e <- moved] `shouldBe` [Edge o "n" n]
+    length moved `shouldBe` 2
+
+-- | How commands treat labels, which are nodes in a SQLite graph
+-- (docs/storage-sync-next/labels-and-system-nodes.md)
+spec_labelsInCommands :: Spec
+spec_labelsInCommands = do
+  let ge dir line = geWith [] dir ["-e", line]
+      -- what a listing writes for each line, without colors
+      listed dir line = do
+        (_, out, _) <- ge dir line
+        pure . map (T.takeWhile (/= ' ')) . lines . withoutColors $ decodeUtf8 out
+      withoutColors = [Regex.regex|\x1b\[[0-9;]*m|] . Regex.match .~ ""
+      -- a graph in which the origin has an edge labelled by the plain label
+      -- "author" to @1, and one by a node with that name to @2
+      withAuthors action = withSystemTempDirectory "ge-labels" \scratch -> do
+        let dir = scratch </> "g"
+        createLogGraph dir
+        plain <- withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+          ensureSystemNodes tx
+          link tx semantic "unused" nilNID
+          (name, _) <- plainLabelFor tx (getStdRandom uniform) "a name"
+          Store.insertEdge tx (Edge semantic nameLabelNID name)
+          Store.insertEdge tx (Edge nilNID semantic (smallNID 2))
+          link tx nilNID "author" (smallNID 1)
+          fst <$> plainLabelFor tx (getStdRandom uniform) "author"
+        action dir plain
+      semantic = smallNID 50
+      index dir = ge dir ("mk " <> show labelsNID <> "/author/" <> show semantic)
+  it "says how many plain labels a command created" $ withAuthors \dir _ -> do
+    ge dir "mk x/y & x/author"
+      `shouldReturn` (0, "created 3 new nodes and 3 new edges\ncreated 2 plain labels\n", "")
+    ge dir "mk author/x"
+      `shouldReturn` (0, "created 1 new node and 1 new edge\n", "")
+  it "writes a label that a text doesn't find with its id, and takes it back" $
+    withAuthors \dir _ -> do
+      let typed = "\"a name\"" <> tshow semantic
+      ge dir ("ls " <> unpack typed) >>= \(code, out, _) -> do
+        code `shouldBe` 0
+        out `shouldSatisfy` (encodeUtf8 (tshow (smallNID 2)) `isInfixOf`)
+      (_, out, _) <- ge dir "ls *"
+      withoutColors (decodeUtf8 out) `shouldSatisfy` (typed `isInfixOf`)
+      listed dir "ls 'a name'" `shouldReturn` []
+  it "finds both the plain label and what the index has under a text" $
+    withAuthors \dir plain -> do
+      listed dir "ls author" `shouldReturn` ["author"]
+      (code, _, err) <- index dir
+      (code, err) `shouldBe` (0, "")
+      sort
+        <$> listed dir "ls author"
+          `shouldReturn` sort ["\"a", "author" <> tshow plain]
+      -- a new edge gets the label that the index has
+      _ <- ge dir "mk new/author"
+      edges <- withLogGraph (pure ()) dir \g ->
+        withTransaction g Reading id (Store.allEdges . connection)
+      length [() | e <- toList edges, e.transition == semantic] `shouldBe` 2
+  it "refuses a text with the id of a label that doesn't have it" $
+    withAuthors \dir plain -> do
+      (code, _, err) <- ge dir ("ls editor" <> show plain)
+      code `shouldBe` 1
+      decodeUtf8 err `shouldSatisfy` (("(label-has-other-text)" :: Text) `isInfixOf`)
+  it "writes membership as ." $ withAuthors \dir _ -> do
+    _ <- ge dir "mk folder/."
+    listed dir "ls folder/*" `shouldReturn` ["folder/."]
+
+-- | The golden tests, run on a graph of node files and on a SQLite graph with
+-- the same contents: what @ge@ prints and what the graph then holds are the
+-- same, but for what 'comparable' leaves out. Not those on damaged graphs, whose
+-- node files a SQLite graph can't have, and not those in 'differingGoldens'.
+test_goldensOnSQLite :: IO TestTree
+test_goldensOnSQLite =
+  testGroup "goldens on SQLite"
+    . map mkSQLiteGoldenTest
+    . filter ((`notMember` differingGoldens) . pack . takeBaseName)
+    . filter (not . ("/damaged/" `isInfixOf`))
+    <$> inputFiles
+
+-- | The golden tests that differ on purpose, each with why
+differingGoldens :: Map Text Text
+differingGoldens =
+  mapFromList
+    [ ("mg", "lists the edges from the tree of dates, which SQLite graphs don't have"),
+      ("all-ambiguous", allOrder),
+      ("all-tag", allOrder),
+      ("import-twice", "an import reuses only the node that the same edge leads to"),
+      ("origin-survives", "the origin's data can't be changed")
+    ]
+  where
+    allOrder = "%all orders its matches by the ids of labels, which are random"
+
+mkSQLiteGoldenTest :: FilePath -> TestTree
+mkSQLiteGoldenTest path = testCase (takeBaseName path) do
+  golden <-
+    either (assertFailure . ((path <> ": ") <>)) pure . parseGoldenTest
+      =<< B.readFile path
+  expected <- runGraphEditorOn pure golden \dir ran ->
+    comparable ran <$> nodeFilesContents dir
+  withSystemTempDirectory "sqlite-golden" \scratch -> do
+    let graph = scratch </> "graph"
+        toSQLite nodeFiles = sqliteGraphFromNodeFiles nodeFiles graph $> graph
+        -- membership is typed "" for node files
+        typed = golden {input = encodeUtf8 (T.replace "\"\"" "." (decodeUtf8 golden.input))}
+    actual <- runGraphEditorOn toSQLite typed \dir ran ->
+      comparable ran <$> sqliteContents dir
+    unless (actual == expected) do
+      writeFileUtf8 (scratch </> "expected") expected
+      writeFileUtf8 (scratch </> "actual") actual
+      (_, diff, _) <-
+        readProcess (proc "diff" ["-U1", scratch </> "expected", scratch </> "actual"])
+      assertFailure (path <> " on a SQLite graph:\n" <> unpack (decodeUtf8 (toStrict diff) :: Text))
+
+-- | What a run printed and the graph that it left, as text in which these
+-- differences between the stores don't show:
+--
+-- * New nodes are named by the order in which their ids were drawn, since the
+--   tree of dates and plain labels take ids too. (Lines are sorted, as nodes
+--   are listed by their ids.)
+-- * Membership is written \"\" in node files, and . otherwise.
+-- * Times, which SQLite graphs also have for nodes that were only changed.
+-- * How many plain labels were created, and the ids written with labels in the
+--   routes of @%all(…)@.
+comparable :: GoldenTest -> Contents -> Text
+comparable ran contents =
+  unlines
+    [ "exit code " <> tshow ran.exitCode,
+      sorted (withoutTimes (withoutLabels (decodeUtf8 ran.stdOut))),
+      "stderr",
+      sorted (withoutLabels (decodeUtf8 ran.stdErr)),
+      "graph",
+      sorted . unlines $
+        map tshow (toList contents.nodes)
+          <> map tshow (toList contents.edges)
+          <> map tshow (mapToList contents.nodeData)
+    ]
+    & T.replace "\"\"" "."
+    & T.replace "\".\"" "."
+    & renamed
+  where
+    sorted = unlines . sort . map renamed . lines
+    everything =
+      decodeUtf8 (ran.stdOut <> ran.stdErr)
+        <> unwords (map tshow (toList contents.nodes))
+    new = [n | n <- drawnIds, n `isInfixOf` everything]
+    names = [(n, "new" <> tshow i) | (i, n) <- zip [1 :: Int ..] new]
+    renamed text = foldl' (\t (n, name) -> T.replace n name t) text names
+    withoutLabels :: Text -> Text
+    withoutLabels =
+      ([Regex.regex|(?<=[\w"])(?<!\x1b\[0;34m)@[0-9A-Za-z_-]{12}|] . Regex.match .~ "")
+        . ([Regex.regex|(would create|created) \d+ plain labels?\n|] . Regex.match .~ "")
+    -- the last column of a listing
+    withoutTimes = unlines . map (fst . T.breakOn "\ESC[0;33m") . lines
+
+-- | The first ids that a run of @ge@ in a golden test draws
+drawnIds :: [Text]
+drawnIds =
+  map nidRepresentation . take 400 . List.unfoldr (Just . uniform) $ mkStdGen 0

@@ -10,6 +10,7 @@ module DAL.Log.Labels
     labelsWithText,
 
     -- * What is known of a label
+    isPlainLabel,
     labelInfo,
 
     -- * Writing
@@ -33,7 +34,6 @@ import Models.Edge
 import Models.Label
 import Models.NID
 import MyPrelude
-import System.Random (getStdRandom, uniform)
 
 -- | What typing a text finds
 data LabelsFound = LabelsFound
@@ -108,27 +108,27 @@ labelInfo tx n =
       _ -> NotText
 
 -- | The plain label for a text, for a new edge: the first one by id, and a new
--- one if there is none. To be called only when the edge is certain to be
--- written.
-plainLabelFor :: Transaction -> Text -> IO NID
-plainLabelFor tx typed = do
+-- one if there is none, whose id the action gives, and
+-- whether it is new. To be called only when the edge is certain to be written.
+plainLabelFor :: Transaction -> IO NID -> Text -> IO (NID, Bool)
+plainLabelFor tx freshId typed = do
   when ('\0' `elem` text) . throwIO . OtherError $
     "a label can't have the character U+0000 in it (label-with-nul): "
       <> tshow text
   case lookup text hierarchyLabels of
-    Just n -> ensurePlainLabel tx n text $> n
+    Just n -> ensurePlainLabel tx n text $> (n, False)
     Nothing ->
       labelsWithText (connection tx) text >>= \found -> case found.plain of
-        n : _ -> pure n
+        n : _ -> pure (n, False)
         [] -> do
           n <- newNode
           insertEdge tx (membership n)
           setBytes tx n (encodeUtf8 text)
-          pure n
+          pure (n, True)
   where
     text = toNFC typed
     newNode = do
-      n <- getStdRandom uniform
+      n <- freshId
       taken <- nodeExists (connection tx) n
       if taken then newNode else pure n
 

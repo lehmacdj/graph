@@ -11,6 +11,7 @@ import Models.Edge
 import Models.Label
 import Models.NID
 import MyPrelude
+import System.Random (getStdRandom, uniform)
 import Utils.Testing
 
 spec_logLabels :: Spec
@@ -37,17 +38,17 @@ spec_logLabels = do
     reading g (`nodeData` tags) `shouldReturn` HasData (inlineContent "edited")
 
   it "creates a plain label once for a text, compared in NFC" $ inSystemGraph \g -> do
-    n <- writing g (`plainLabelFor` "caf\233")
-    writing g (`plainLabelFor` "cafe\769") `shouldReturn` n
+    n <- writing g (`labelFor` "caf\233")
+    writing g (`labelFor` "cafe\769") `shouldReturn` n
     reading g (`labelsWithText` "cafe\769") `shouldReturn` LabelsFound [n] []
     info g n `shouldReturn` PlainLabel (setFromList [text "caf\233"])
     -- the creation of the system nodes, and one of the label
     operations g `shouldReturn` 2
-    writing g (`plainLabelFor` "a\0b")
+    writing g (`labelFor` "a\0b")
       `shouldThrow` \(e :: SomeException) -> "label-with-nul" `isInfixOf` show e
 
   it "uses the plain labels of the hierarchy for their texts" $ inSystemGraph \g ->
-    Just <$> writing g (`plainLabelFor` "tags") `shouldReturn` lookup "tags" hierarchyLabels
+    Just <$> writing g (`labelFor` "tags") `shouldReturn` lookup "tags" hierarchyLabels
 
   it "uses the first of the plain labels with one text" $ inSystemGraph \g -> do
     writing g \tx -> for_ [n2, n1] \n -> do
@@ -58,16 +59,16 @@ spec_logLabels = do
       setData tx n3 (inlineContent "twin")
       insertEdge tx (Edge plainLabelsNID n3 n1)
     reading g (`labelsWithText` "twin") `shouldReturn` LabelsFound [n1, n2] []
-    writing g (`plainLabelFor` "twin") `shouldReturn` n1
+    writing g (`labelFor` "twin") `shouldReturn` n1
 
   it "finds a label by its keys, and not by its names" $ inSystemGraph \g -> do
     key <- writing g \tx -> do
       insertEdge tx (Edge n1 nameLabelNID n2)
       setData tx n2 (inlineContent "Author")
-      key <- plainLabelFor tx "author"
+      key <- labelFor tx "author"
       insertEdge tx (Edge labelsNID key n1)
       -- an entry for a plain label doesn't count
-      other <- plainLabelFor tx "other"
+      other <- labelFor tx "other"
       insertEdge tx (Edge labelsNID key other)
       pure key
     reading g (`labelsWithText` "author") `shouldReturn` LabelsFound [key] [n1]
@@ -100,7 +101,7 @@ spec_logLabels = do
     reading g (`labelsWithText` "missing") `shouldReturn` LabelsFound [n1] []
 
   it "says what a dry run would do, with the labels' texts" $ inSystemGraph \g -> do
-    label <- writing g (`plainLabelFor` "a label")
+    label <- writing g (`labelFor` "a label")
     withTransaction g Reading id (`describeAction` AddEdge (Edge n1 label n2))
       `shouldReturn` ("would add the edge " <> tshow n1 <> " -\"a label\"-> " <> tshow n2)
   where
@@ -119,3 +120,7 @@ spec_logLabels = do
       query conn "SELECT count(*) FROM op" [] >>= \case
         [[SQLInteger count]] -> pure count
         other -> fail (show other)
+
+-- | 'plainLabelFor', with a random id if it is new
+labelFor :: Transaction -> Text -> IO NID
+labelFor tx = fmap fst . plainLabelFor tx (getStdRandom uniform)

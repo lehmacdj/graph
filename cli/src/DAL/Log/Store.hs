@@ -12,12 +12,17 @@ module DAL.Log.Store
     DataVersion (..),
     NodeTimes (..),
     nodeExists,
+    nodeWithEdges,
+    nodeConnects,
+    nodesWithPrefix,
+    nodesWithContent,
     allNodes,
     allEdges,
     edgesOf,
     edgeExists,
     dataVersions,
     nodeData,
+    nodeContent,
     nodeTimes,
     contentBytes,
     nodeBytes,
@@ -36,6 +41,7 @@ module DAL.Log.Store
     setData,
     setDataReplacing,
     setBytes,
+    setHashedBytes,
   )
 where
 
@@ -57,9 +63,13 @@ import DAL.SQLite.Database
 import DAL.SQLite.Operation (nid)
 import DAL.SQLite.Store (BlobNotDownloaded (..))
 import Error.UserError
+import Models.Connect
 import Models.Edge
+import Models.Label (Label (..), LabelRef, labelRef)
 import Models.NID
+import Models.Node
 import MyPrelude
+import Utils.Base62 (isBase62Char)
 
 -- | The place of a node in an edge
 data Place = AsSource | AsLabel | AsSink
@@ -122,6 +132,67 @@ nodeExists conn n
           \ OR EXISTS (SELECT 1 FROM edge WHERE l = ?1)\
           \ OR EXISTS (SELECT 1 FROM data WHERE n = ?1 AND hash IS NOT NULL)"
           [nidValue n]
+
+-- | The node with all of its edges, if it is there
+nodeWithEdges :: Connection -> NID -> IO (Maybe (Node LabelRef ()))
+nodeWithEdges conn n = do
+  incoming <- connects conn n In Nothing
+  outgoing <- connects conn n Out Nothing
+  exists <-
+    if null incoming && null outgoing then nodeExists conn n else pure True
+  pure $ justIfTrue exists (Node n incoming outgoing ())
+
+-- | The node with only its edges in the direction, and of those only the ones
+-- with one of the labels if labels are given, if it is there. No other edge of
+-- the node is read.
+nodeConnects ::
+  Connection -> NID -> Direction -> Maybe (Set LabelRef) -> IO (Maybe (Node LabelRef ()))
+nodeConnects conn n direction labels = do
+  found <- connects conn n direction labels
+  exists <- if null found then nodeExists conn n else pure True
+  pure . justIfTrue exists $ case direction of
+    Out -> Node n mempty found ()
+    In -> Node n found mempty ()
+
+connects ::
+  Connection -> NID -> Direction -> Maybe (Set LabelRef) -> IO (Set (Connect LabelRef))
+connects conn n direction = \case
+  Nothing -> rows "" []
+  Just labels -> concat <$> for (toList labels) \l -> rows " AND l = ?" [nidValue l.nid]
+  where
+    (near, far) = case direction of Out -> ("s", "o"); In -> ("o", "s")
+    rows restriction values =
+      query
+        conn
+        ("SELECT DISTINCT l, " <> far <> " FROM edge WHERE " <> near <> " = ?" <> restriction)
+        (nidValue n : values)
+        >>= fmap setFromList . traverse \case
+          [l, other] -> Connect <$> (labelRef <$> toNID l) <*> toNID other
+          other -> unexpected other
+
+-- | The nodes whose id starts with these base 62 digits
+nodesWithPrefix :: Connection -> Text -> IO [NID]
+nodesWithPrefix conn prefix
+  | not (all isBase62Char prefix) = pure []
+  | otherwise = do
+      found <-
+        query
+          conn
+          "SELECT n FROM node WHERE n GLOB ?1\
+          \ UNION SELECT s FROM edge WHERE s GLOB ?1\
+          \ UNION SELECT o FROM edge WHERE o GLOB ?1\
+          \ UNION SELECT l FROM edge WHERE l GLOB ?1\
+          \ UNION SELECT n FROM data WHERE n GLOB ?1 AND hash IS NOT NULL"
+          [SQLText (prefix <> "*")]
+          >>= traverse toNID . concat
+      pure . toList . asSet . setFromList $
+        [nilNID | prefix `isPrefixOf` nidRepresentation nilNID] <> found
+
+-- | The nodes whose data has a current version with this hash
+nodesWithContent :: Connection -> ByteString -> IO (Set NID)
+nodesWithContent conn digest =
+  query conn "SELECT DISTINCT n FROM data WHERE hash = ?" [SQLBlob digest]
+    >>= fmap setFromList . traverse toNID . concat
 
 allNodes :: Connection -> IO (Set NID)
 allNodes conn =
@@ -227,11 +298,21 @@ contentBytes tx = \case
 -- that is not on this device, and if the data is in conflict.
 nodeBytes :: Transaction -> NID -> IO (Maybe ByteString)
 nodeBytes tx n =
-  nodeData (connection tx) n >>= \case
-    NoData -> pure Nothing
-    HasData content -> do
+  nodeContent (connection tx) n >>= \case
+    Deleted -> pure Nothing
+    content -> do
       bytes <- contentBytes tx content
       Just <$> maybe (throwIO (notHere content)) pure bytes
+  where
+    notHere content = BlobNotDownloaded n (fromMaybe "" (contentDigest content))
+
+-- | What the node's data is, which may not be on this device. This fails if
+-- the data is in conflict.
+nodeContent :: Connection -> NID -> IO Content
+nodeContent conn n =
+  nodeData conn n >>= \case
+    NoData -> pure Deleted
+    HasData content -> pure content
     Conflict versions ->
       throwIO . OtherError $
         "the data of "
@@ -240,8 +321,6 @@ nodeBytes tx n =
           <> tshow (length versions)
           <> " versions that were written at the same time; choose one of them"
           <> " (data-conflict)"
-  where
-    notHere content = BlobNotDownloaded n (fromMaybe "" (contentDigest content))
 
 -- * Changing
 
@@ -397,9 +476,12 @@ setDataReplacing tx n seen content = do
 -- the transaction fails with 'BlobsNotStored' at its end, to run again once
 -- it is.
 setBytes :: Transaction -> NID -> ByteString -> IO ()
-setBytes tx n bytes
+setBytes tx n bytes = setHashedBytes tx n (contentHash bytes) bytes
+
+-- | 'setBytes', given the hash of the bytes too
+setHashedBytes :: Transaction -> NID -> ByteString -> ByteString -> IO ()
+setHashedBytes tx n digest bytes
   | length bytes <= 1024 = setData tx n (inlineContent bytes)
   | otherwise = do
-      let digest = contentHash bytes
       keepPendingBlob tx digest bytes
       setData tx n (Content digest (fromIntegral (length bytes)) Nothing)

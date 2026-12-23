@@ -26,10 +26,13 @@ fetchTags ::
   NID ->
   Eff r Tags
 fetchTags nid = do
-  mp <-
-    resolvePath
-      nid
-      [path| ~*/%{excludedLargeSystemNodes}/~*/%{Absolute tagsNID} |]
+  -- edges with other labels out of a tag say something about the tag; in
+  -- node files, whose labels are texts, every edge counts
+  onlyMembers <- labelsAreNodes
+  let tagged
+        | onlyMembers = [path| ~./%{excludedLargeSystemNodes}/~*/%{Absolute tagsNID} |]
+        | otherwise = [path| ~*/%{excludedLargeSystemNodes}/~*/%{Absolute tagsNID} |]
+  mp <- resolvePath nid tagged
   let tags =
         setFromList
           [ labelAsTyped e.transition

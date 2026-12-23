@@ -6,9 +6,9 @@ import Control.Concurrent (forkIO, forkIOWithUnmask, killThread, threadDelay)
 import Control.Exception qualified as E
 import Control.Lens
 import DAL.Interpreters.SQLiteGraphEditing (readingSQLiteGraph)
+import DAL.Log.Database (Access (..), connection)
+import DAL.Log.Store qualified as Store
 import DAL.RawGraph (GraphStore (..))
-import DAL.SQLite.Database (Access (..))
-import DAL.SQLite.Store qualified as Store
 import DAL.Serialization (nodesWithPrefix, serializeNodeEx)
 import Data.Text qualified as T
 import Effect.IOWrapper.FileSystem (expandHome)
@@ -130,7 +130,7 @@ graphLookups handling env =
           base <- readIORef $ env ^. #filePath
           nodesWithPrefix base (unpack prefix)
         SQLiteStore g ->
-          readingSQLiteGraph g (`Store.nodesWithPrefix` prefix)
+          readingSQLiteGraph g ((`Store.nodesWithPrefix` prefix) . connection)
             `catch` \(_ :: SomeException) -> pure [],
       labelsAfter = \p ->
         runAppEffects

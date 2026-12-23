@@ -1,6 +1,9 @@
 -- | The interpreters of 'GraphEditing' that keep the graph in a SQLite
--- graph's database (docs/storage-sync.md at 809106c0), and what runs the transactions
--- of commands.
+-- graph's log and tables (docs/storage-sync-next/local-database.md), and what
+-- runs the transactions of commands.
+--
+-- What commands may not write by path into the system nodes is refused here,
+-- which they all go through; what the store writes there itself does not.
 module DAL.Interpreters.SQLiteGraphEditing
   ( runGraphEditingSQLite,
     inOneTransaction,
@@ -10,18 +13,34 @@ module DAL.Interpreters.SQLiteGraphEditing
 where
 
 import Control.Exception (fromException)
+import DAL.Log.Blobs (storeBlob)
+import DAL.Log.Database
+import DAL.Log.Labels hiding (plainLabelFor)
+import DAL.Log.Labels qualified as Labels
+import DAL.Log.Operation (Content (..))
+import DAL.Log.Store qualified as Store
 import DAL.RawGraph
 import DAL.SQLite.Blobs (blobPath, blobsDirectory, hashHex)
-import DAL.SQLite.Database
+import DAL.SQLite.Database (BlobsNotStored (..), Hlc (..), catchingDatabaseErrors, databaseFailure)
 import DAL.SQLite.Store (BlobNotDownloaded (..), blobDamaged, blobNotOnDevice)
-import DAL.SQLite.Store qualified as Store
+import Data.Text.Normalize qualified as Normalize
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Effect.IOWrapper.Echo
+import Effectful.State.Dynamic (State, state)
 import Error.UserError
 import Error.Warn
 import Graph.GraphDataEditing
+import Graph.GraphEditing (GraphEditing)
 import Graph.GraphMetadataEditing
+import Graph.Labels
+import Graph.SystemNodes.Shared (fixedNodes, labelsNID, plainLabelsNID)
+import Models.Edge
+import Models.Label
+import Models.NID
+import Models.Path (TypedLabel, TypedLabel' (..))
 import MyPrelude
 import System.Directory (doesFileExist)
+import System.Random (StdGen, uniform)
 
 -- | Run the action as one transaction of the database, which only reads or
 -- may write: what it changes is committed when it returns, and nothing if
@@ -30,64 +49,145 @@ import System.Directory (doesFileExist)
 -- data whose blob is not on this device fails with 'BlobNotDownloaded',
 -- for 'retryingForBlobs'.
 runGraphEditingSQLite ::
-  (Members [RawGraph, IOE, Error UserError] r) =>
-  SQLiteGraph ->
+  (Members [RawGraph, State StdGen, IOE, Error UserError] r) =>
+  LogGraph ->
   Access ->
-  Eff (GraphMetadataEditing' Text : GraphDataEditing : r) a ->
+  Eff (Concat GraphEditing r) a ->
   Eff r a
 runGraphEditingSQLite g access action = do
   writes <- getGraphWrites
+  created <- newIORef (0 :: Int)
   -- what the transaction itself fails with (checking the database's
   -- identity, finishing the operation) is the command's error, as what
   -- its steps fail with is
   (`catch` (throwError . databaseFailure))
     . (`catch` \(e :: UserError) -> throwError e)
-    $ withTransaction g access (changingGraphFile writes) \tx ->
+    $ withTransaction g access (changingGraphFile writes) \tx -> do
+      let conn = connection tx
       action
         & interpret
           ( \_ -> \case
-              GetNodeMetadata nid -> db (Store.nodeMetadata tx nid)
-              GetNodeEdges nid direction labels ->
-                db (Store.nodeWithEdges tx nid direction labels)
-              TouchNode nid -> db (Store.touchNode tx nid)
-              DeleteNode nid -> db (Store.deleteNode tx nid)
-              InsertEdge e -> db (Store.insertEdge tx e)
-              DeleteEdge e -> db (Store.deleteEdge tx e)
-              ListNodes -> db (Store.allNodes tx)
+              GetNodeMetadata n -> db (Store.nodeWithEdges conn n)
+              GetNodeEdges n direction labels ->
+                db (Store.nodeConnects conn n direction labels)
+              TouchNode n -> db (Store.ensureNode tx n)
+              DeleteNode n -> db (Store.deleteNode tx n)
+              InsertEdge e -> db (checkWritten tx e >> Store.insertEdge tx (ofIds e))
+              DeleteEdge e -> db (checkNotMembership e >> Store.removeEdge tx (ofIds e))
+              ListNodes -> db (Store.allNodes conn)
           )
         & interpret
           ( \_ -> \case
-              GetRawData nid -> db (Store.nodeData tx nid)
-              WriteRawData nid d -> db (Store.setNodeData tx nid (Just d))
-              WriteHashedData nid digest d ->
-                db (Store.setHashedData tx nid digest d)
-              DeleteRawData nid -> db (Store.setNodeData tx nid Nothing)
-              GetRawDataSize nid ->
-                db (fmap (fromIntegral . snd) <$> Store.storedData tx nid)
+              GetLabelInfos ns ->
+                db $ mapFromList <$> for (toList ns) \n -> (n,) <$> labelInfo tx n
+              FindLabels typed -> db (labelsTyped tx typed)
+              PlainLabelFor t -> do
+                (n, isNew) <- withRunInIO \run ->
+                  run . db . Labels.plainLabelFor tx (run (state @StdGen uniform)) $ t
+                when isNew $ modifyIORef' created (+ 1)
+                pure (labelRef n)
+              CreatedPlainLabels -> readIORef created
+              LabelsAreNodes -> pure True
+              GetNodeTimes n -> db $ maybe (NodeTimes Nothing Nothing) toTimes <$> Store.nodeTimes conn n
+              NodesWithContent digest -> db (Store.nodesWithContent conn digest)
+          )
+        & interpret
+          ( \_ -> \case
+              GetRawData n -> db (Store.nodeBytes tx n)
+              WriteRawData n d -> db (checkData n >> Store.setBytes tx n d)
+              WriteHashedData n digest d ->
+                db (checkData n >> Store.setHashedBytes tx n digest d)
+              DeleteRawData n -> db (checkData n >> Store.setData tx n Deleted)
+              GetRawDataSize n ->
+                db $
+                  Store.nodeContent conn n <&> \case
+                    Deleted -> Nothing
+                    Content _ size _ -> Just (fromIntegral size)
               -- only to a node that is there, as in every store
-              CopyRawData source target ->
-                db . whenM (Store.nodeExists tx target) $
-                  Store.storedData tx source >>= Store.setStoredData tx target
-              SwapRawData a b ->
-                db . whenM ((&&) <$> Store.nodeExists tx a <*> Store.nodeExists tx b) $ do
-                  da <- Store.storedData tx a
-                  db' <- Store.storedData tx b
-                  Store.setStoredData tx a db'
-                  Store.setStoredData tx b da
+              CopyRawData source target -> db do
+                checkData target
+                whenM (Store.nodeExists conn target) $
+                  Store.nodeContent conn source >>= Store.setData tx target
+              SwapRawData a b -> db do
+                checkData a >> checkData b
+                whenM ((&&) <$> Store.nodeExists conn a <*> Store.nodeExists conn b) do
+                  ofA <- Store.nodeContent conn a
+                  ofB <- Store.nodeContent conn b
+                  Store.setData tx a ofB
+                  Store.setData tx b ofA
               -- vi edits a copy of the data, which it then sets
               -- through this effect
-              EditingDataOutside _ -> pure ()
-              PendingDataChanges ->
-                db $
-                  pendingActions tx
-                    <&> \actions -> setFromList [n | SetData n _ <- actions]
+              EditingDataOutside n -> db (checkData n)
+              PendingDataChanges -> db (nodesWithNewData tx)
           )
   where
     db :: (Members [IOE, Error UserError] es) => IO a -> Eff es a
     db = catchingDatabaseErrors
+    ofIds = fmap (.nid) :: Edge LabelRef -> Edge NID
+    toTimes times = NodeTimes (toTime <$> times.created) (toTime <$> times.modified)
+    toTime (Hlc wall _) = posixSecondsToUTCTime (fromIntegral wall / 1000)
+
+-- | The labels that something typed finds ('FindLabels')
+labelsTyped :: Transaction -> TypedLabel -> IO (Set NID)
+labelsTyped tx = \case
+  ByText t -> do
+    found <- labelsWithText conn t
+    pure (setFromList (found.plain <> found.indexed))
+  ById text n ->
+    Store.nodeExists conn n >>= \case
+      False -> pure mempty
+      True -> do
+        for_ text \t -> do
+          label <- Label n <$> labelInfo tx n
+          unless (Normalize.normalize Normalize.NFC t `elem` labelTexts label)
+            . throwIO
+            . OtherError
+            $ "the label "
+              <> tshow n
+              <> " doesn't have the text "
+              <> tshow t
+              <> maybe "" (("; its text is " <>) . tshow) (shownText label)
+              <> " (label-has-other-text)"
+        pure (singletonSet n)
+  where
+    conn = connection tx
+
+-- | Refuse what may not be written by path under the system nodes of labels: an
+-- index entry that readers would not count, and the membership edges of plain
+-- labels
+checkWritten :: Transaction -> Edge LabelRef -> IO ()
+checkWritten tx e = do
+  checkNotMembership e
+  when (e.source == labelsNID) do
+    unlessM (isPlainLabel conn e.transition.nid) . throwIO . OtherError $
+      "an entry of the label index must have a plain label as its key, and "
+        <> tshow e.transition.nid
+        <> " isn't one (index-key-not-plain)"
+    whenM (isPlainLabel conn e.sink) . throwIO . OtherError $
+      tshow e.sink
+        <> " is a plain label, which its text finds already; the label index"
+        <> " is for other labels (index-plain-sink)"
+  where
+    conn = connection tx
+
+checkNotMembership :: Edge LabelRef -> IO ()
+checkNotMembership e =
+  when (e.source == plainLabelsNID) . throwIO . OtherError $
+    "the edges out of plain-labels ("
+      <> tshow plainLabelsNID
+      <> ") say which nodes are plain labels, and only creating or deleting"
+      <> " a label changes them (plain-labels-by-path)"
+
+-- | Refuse to change the data of a system node, the origin included
+checkData :: NID -> IO ()
+checkData n =
+  when (n `member` fixedNodes) . throwIO . OtherError $
+    tshow n
+      <> " is a system node, and its data can't be changed"
+      <> " (system-node-data)"
 
 -- | Run an action that is an outermost transaction of the graph the way a
--- command's transaction runs (docs/storage-sync.md at 809106c0, "Local database"):
+-- command's transaction runs (docs/storage-sync-next/local-database.md):
 -- what it prints ('Echo', 'Warn') is written once the transaction has
 -- ended, since a slow reader of the output would otherwise hold up every
 -- writer of the database; and it is run again for a blob that it is to
@@ -95,7 +195,7 @@ runGraphEditingSQLite g access action = do
 -- that ends prints.
 inOneTransaction ::
   (Members [Echo, Warn UserError, IOE, Error UserError] r) =>
-  SQLiteGraph ->
+  LogGraph ->
   Eff r a ->
   Eff r a
 inOneTransaction g = retryingForBlobs g . holdingOutput
@@ -109,7 +209,7 @@ inOneTransaction g = retryingForBlobs g . holdingOutput
 -- this device ('BlobNotDownloaded') fails.
 retryingForBlobs ::
   (Members [IOE, Error UserError] r) =>
-  SQLiteGraph ->
+  LogGraph ->
   Eff r a ->
   Eff r a
 retryingForBlobs g action = attempt mempty
@@ -133,12 +233,12 @@ retryingForBlobs g action = attempt mempty
                 <> " is gone again; try again (blob-gone "
                 <> hashHex digest
                 <> ")"
-          for_ (mapToList blobs) (uncurry storeBlob)
+          for_ (toList blobs) store
           -- only their hashes are kept: the run again has the blobs anew
           attempt $! keysSet blobs <> stored
     runsAgain e = (Left <$> fromException e) <|> (Right <$> fromException e)
-    storeBlob digest content =
-      liftIO (Store.storeBlob g digest content) `catch` \(e :: IOException) ->
+    store content =
+      void (liftIO (storeBlob g.directory (fromStrict content))) `catch` \(e :: IOException) ->
         throwError . OtherError $
           "the data can't be stored in "
             <> pack (blobsDirectory g.directory)
@@ -178,5 +278,5 @@ holdingOutput action = do
 
 -- | Read the graph in one transaction, outside of the effects: for what
 -- reads it in bulk (completion, the dump of the tests).
-readingSQLiteGraph :: SQLiteGraph -> (Transaction -> IO a) -> IO a
+readingSQLiteGraph :: LogGraph -> (Transaction -> IO a) -> IO a
 readingSQLiteGraph g = withTransaction g Reading id

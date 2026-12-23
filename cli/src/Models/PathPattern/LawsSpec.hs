@@ -63,7 +63,6 @@ import MyPrelude
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
 import Utils.Testing
-import Utils.Testing.TextLabels
 
 -- * Graphs, and what @ls@ finds on them
 

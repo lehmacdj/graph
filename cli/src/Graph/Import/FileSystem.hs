@@ -14,12 +14,10 @@ import Error.UserError
 import Error.Warn
 import Graph.FreshNID
 import Graph.GraphEditing (HasGraph)
-import Graph.GraphMetadataEditing
 import Graph.Import.ByteString
 import Graph.Labels
 import Graph.Time (taggingFreshNodesWithTime)
 import Graph.Utils
-import Models.Edge
 import Models.Label
 import Models.NID
 import MyPrelude
@@ -64,11 +62,8 @@ addDirectories ::
   Eff effs ()
 addDirectories dt' root = do
   let go dt nid = case dt of
-        File fn cs -> do
-          nid' <- importData cs
-          -- TODO: possibly add handling of filename extensions, to categorize
-          label <- plainLabelFor (pack fn)
-          insertEdge (Edge nid label nid')
+        -- TODO: possibly add handling of filename extensions, to categorize
+        File fn cs -> void (importUnder nid (pack fn) cs)
         Dir fn [] -> do
           label <- plainLabelFor (pack fn)
           void . taggingFreshNodesWithTime $ nid `transitionsVia` label

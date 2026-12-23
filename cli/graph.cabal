@@ -57,8 +57,6 @@ library
       DAL.SQLite.CBOR
       DAL.SQLite.ChangeNotification
       DAL.SQLite.Database
-      DAL.SQLite.DatabaseSpec
-      DAL.SQLite.Import
       DAL.SQLite.Operation
       DAL.SQLite.Store
       Effect.Input
@@ -79,6 +77,7 @@ library
       Executable.GraphEditor.Completion
       Executable.GraphEditor.GoldenSpec
       Executable.GraphEditor.Options
+      Executable.GraphEditor.SQLiteGraphSpec
       Graph.AppInterpreters
       Graph.Augmentation
       Graph.Command

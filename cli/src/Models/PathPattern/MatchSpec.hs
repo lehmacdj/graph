@@ -12,7 +12,7 @@ import Models.Graph (Graph, edgeSet, nidSet)
 import Models.Label
 import Models.NID
 import Models.Node
-import Models.Path (TypedLabel, TypedLabel' (..))
+import Models.Path (TypedLabel' (..))
 import Models.Path.TH (path)
 import Models.PathPattern
 import Models.PathPattern.Compile (compilePath)

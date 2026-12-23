@@ -8,6 +8,7 @@ module Graph.SystemNodes.Shared
     systemNodes,
     hierarchyLabels,
     systemNodeNamed,
+    fixedNodes,
     labelsNID,
     plainLabelsNID,
     nameLabelNID,
@@ -85,6 +86,12 @@ systemNodes = filter (not . (.isForNodeFilesOnly)) definitions.nodes
 -- | The plain labels with fixed ids, which spell the names of the hierarchy
 hierarchyLabels :: Map Text NID
 hierarchyLabels = mapFromList [(l.text, l.nid) | l <- definitions.plainLabels]
+
+-- | Every node of a SQLite graph that has a fixed id
+fixedNodes :: Set NID
+fixedNodes =
+  setFromList (map (.nid) systemNodes <> [n | Just (n, _) <- map (.description) systemNodes])
+    <> setFromList (toList hierarchyLabels)
 
 -- | The system node with this name, which the shared file must define
 systemNodeNamed :: Text -> NID

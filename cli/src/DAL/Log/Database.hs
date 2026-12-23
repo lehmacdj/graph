@@ -18,6 +18,8 @@ module DAL.Log.Database
     Access (..),
     Transaction,
     withTransaction,
+    inTransaction,
+    checkCanWrite,
     connection,
     graphDirectory,
     isDryRun,
@@ -48,6 +50,8 @@ import DAL.SQLite.Database hiding
   ( Access (..),
     Action (..),
     Transaction (..),
+    checkCanWrite,
+    inTransaction,
     keepPendingBlob,
     pendingBlob,
     schemaVersion,
@@ -224,11 +228,13 @@ openLogGraph onLongWait directory = do
     Direct.open (pack (directory </> databaseFileName))
       `catch` (throwIO . databaseFailure)
   flip onException (Direct.close database) . handle (throwIO . databaseFailure) $ do
-    -- checkpoints reach stable storage whichever program runs them, and the
-    -- WAL shrinks again after a long transaction
+    -- every commit is on stable storage before the command returns (only
+    -- plain fsync would not get it there on Apple platforms), and so are
+    -- checkpoints; the WAL shrinks again after a long transaction
     executeScript database $
       "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;"
-        <> " PRAGMA synchronous = NORMAL; PRAGMA checkpoint_fullfsync = 1;"
+        <> " PRAGMA synchronous = FULL; PRAGMA fullfsync = 1;"
+        <> " PRAGMA checkpoint_fullfsync = 1;"
         <> " PRAGMA journal_size_limit = 67108864"
     version <- query database "PRAGMA user_version" []
     when (version == [[SQLInteger 1]]) . throwIO . OtherError $
@@ -381,6 +387,18 @@ withTransaction g access committing action = withRunInIO \run -> do
       when changed postChange
       pure result
     nothingYet = Pending Nothing 0 [] 0 0 mempty [] mempty
+
+-- | Whether this thread has a transaction of the graph in progress
+inTransaction :: LogGraph -> IO Bool
+inTransaction g = do
+  me <- myThreadId
+  maybe False ((== me) . fst) <$> readIORef g.current
+
+-- | Refuse, as a transaction that may write would, while the graph can't be
+-- written: for what comes before that transaction
+checkCanWrite :: LogGraph -> IO ()
+checkCanWrite g =
+  withTransaction g Reading id \_ -> checkWritable schemaVersion g.database
 
 -- | Run an action in a write transaction that is no operation
 writing :: LogGraph -> IO a -> IO a

@@ -4,7 +4,7 @@ module DAL.RawGraph where
 
 import Control.Concurrent (forkIO, myThreadId, threadDelay)
 import Control.Exception qualified as E
-import DAL.SQLite.Database (SQLiteGraph)
+import DAL.Log.Database (LogGraph)
 import Effectful.Dispatch.Static (unsafeEff_)
 import MyPrelude
 import System.Posix.Files (fileID, fileSize, getFileStatus, modificationTimeHiRes)
@@ -19,9 +19,9 @@ data RawGraph :: Effect where
   GetGraphStore :: RawGraph m GraphStore
   GetGraphWrites :: RawGraph m GraphWrites
 
--- | What stores a graph (docs/storage-sync.md at 809106c0): a directory of node files,
--- or a SQLite database (and its blobs), which is open.
-data GraphStore = NodeFiles | SQLiteStore SQLiteGraph
+-- | What stores a graph: a directory of node files, or a SQLite database (and
+-- its blobs), which is open.
+data GraphStore = NodeFiles | SQLiteStore LogGraph
 
 -- | What is kept of the changes that a program makes to the files of a
 -- graph, where it makes them:

@@ -14,7 +14,7 @@ set-data takes ^deleted, which removes the data; naming a version of the data wi
 
 
 Usage: ge <graph directory> [-e|--expression <command>] [--new] [--sqlite] 
-          [--import-node-files <source>] [--dry-run]
+          [--dry-run]
 
   Manipulate information graphs.
 ==========exit-code==========

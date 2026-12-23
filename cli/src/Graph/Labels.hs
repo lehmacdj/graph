@@ -1,8 +1,10 @@
 {-# LANGUAGE TemplateHaskell #-}
 
 -- | The effect of finding out about the labels of a graph, which are nodes
--- (docs/storage-sync-next/labels-and-system-nodes.md). What stores the graph
--- interprets it, with the effects of editing the graph.
+-- (docs/storage-sync-next/labels-and-system-nodes.md), and about what only a
+-- graph whose labels are nodes keeps: the times of its nodes, and which nodes
+-- have some content. What stores the graph interprets it, with the effects of
+-- editing the graph.
 module Graph.Labels where
 
 import Graph.GraphMetadataEditing
@@ -23,6 +25,20 @@ data Labels :: Effect where
   -- | The plain label for a new edge, which is created if there is none: to
   -- be asked for only when the edge is certain to be written
   PlainLabelFor :: Text -> Labels m LabelRef
+  -- | How many plain labels the transaction has created
+  CreatedPlainLabels :: Labels m Int
+  -- | Whether the graph's labels are nodes, and not texts ("Graph.TextLabels").
+  -- Such a graph has no tree of dates and no index of file hashes: it keeps
+  -- the times and the hashes itself, for 'GetNodeTimes' and
+  -- 'NodesWithContent', which know nothing in other graphs.
+  LabelsAreNodes :: Labels m Bool
+  GetNodeTimes :: NID -> Labels m NodeTimes
+  -- | The nodes that have the data with this SHA-256 hash
+  NodesWithContent :: ByteString -> Labels m (Set NID)
+
+-- | When a node was created and last changed, as far as that is known
+data NodeTimes = NodeTimes {created :: Maybe UTCTime, modified :: Maybe UTCTime}
+  deriving stock (Eq, Show, Generic)
 
 makeEffect ''Labels
 

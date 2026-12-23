@@ -44,6 +44,10 @@ textLabels = labels . metadata
         (_, ById _ n) -> refuseNode n
         (_, ByText _) -> error "a typed text has a text"
       PlainLabelFor t -> pure (textLabelRef t)
+      CreatedPlainLabels -> pure 0
+      LabelsAreNodes -> pure False
+      GetNodeTimes _ -> pure (NodeTimes Nothing Nothing)
+      NodesWithContent _ -> pure mempty
     info t = (textLabel t).augmentation
     metadata :: Eff (GraphMetadataEditing : Labels : r) a -> Eff (Labels : r) a
     metadata = interpret \_ -> \case

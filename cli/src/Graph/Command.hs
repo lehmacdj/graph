@@ -6,16 +6,11 @@ import DAL.FileSystemOperations.Metadata
     onlyDescribesWrites,
   )
 import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction)
+import DAL.Log.Blobs (storeBlob)
+import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, inTransaction)
 import DAL.RawGraph
 import DAL.SQLite.Blobs (blobsDirectory)
-import DAL.SQLite.Database
-  ( Access (..),
-    SQLiteGraph (..),
-    catchingDatabaseErrors,
-    checkCanWrite,
-    inTransaction,
-  )
-import DAL.SQLite.Store qualified as Store
+import DAL.SQLite.Database (catchingDatabaseErrors)
 import DAL.Serialization (doesNodeExist)
 import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
@@ -55,7 +50,7 @@ import Graph.PathPattern.Resolve
     resolveQuery,
   )
 import Graph.SystemNodes (systemNodeNIDs)
-import Graph.SystemNodes.Shared (descriptionLabelNID)
+import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
 import Graph.Utils
 import Models.Augmentation.Fetcher
@@ -433,7 +428,7 @@ fetching uri = getHttp uri <&> imported >>= \i -> i.sha `seq` pure i
 -- otherwise do while it holds the database): not in a dry run, which
 -- stores nothing, and not in a transaction, which stores what it lacks
 -- itself, between two runs. If the transaction then fails, the blobs stay,
--- unreferenced: they only take space (docs/storage-sync.md at 809106c0, "Blobs"). The
+-- unreferenced: they only take space (docs/storage-sync-next/blobs.md). The
 -- first argument says what the data is, for an error.
 storingBlobsFirst ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
@@ -443,11 +438,13 @@ storingBlobsFirst ::
 storingBlobsFirst what contents =
   getGraphStore >>= \case
     SQLiteStore g -> do
-      for_ contents \content -> liftIO (evaluate content.blob)
+      for_ contents \content -> liftIO (evaluate content.digest)
       transacting <- liftIO (inTransaction g)
-      unless (g.dryRun || transacting) . for_ contents $ \content ->
-        liftIO (Store.storeBlob g content.blob content.content)
-          `catch` \(e :: IOException) -> cantStore g e
+      unless (isJust g.dryRun || transacting) . for_ contents $ \content ->
+        -- what is shorter travels in the change
+        when (length content.content > 1024) $
+          void (liftIO (storeBlob g.directory (fromStrict content.content)))
+            `catch` \(e :: IOException) -> cantStore g e
     NodeFiles -> pure ()
   where
     cantStore g e =
@@ -471,8 +468,8 @@ checkingWritable =
     NodeFiles -> pure ()
 
 -- | Run a command on a SQLite graph as one transaction, which is one
--- operation of a synced graph (docs/storage-sync.md at 809106c0, "Each command is one
--- transaction"), also when its paths have URLs: they are fetched (and the
+-- operation of a synced graph (docs/storage-sync-next/commands-and-configuration.md,
+-- "How `ge` behaves"), also when its paths have URLs: they are fetched (and the
 -- user asked) before it ('prefetchUrl'), and imported in it, where the
 -- path is expanded. Without URLs a command's transactions are one already,
 -- since all but one of them only read. (@at@ is not: what it runs at each
@@ -1447,7 +1444,7 @@ mergeTargets targets = do
 -- command takes one out of it: @mg@ never merges one away and @rmnf@ doesn't
 -- delete one.
 systemNodesAmong :: [NID] -> [NID]
-systemNodesAmong = filter (`member` systemNodeNIDs)
+systemNodesAmong = filter (`member` (systemNodeNIDs <> fixedNodes))
 
 -- | The error of a command that would take a system node out of the graph:
 -- what it can't do, what the system nodes must do instead, and which nodes
@@ -1512,12 +1509,20 @@ reportConstructed made = do
   dry <- onlyDescribesWrites
   echo . unpack $
     (if dry then "would create " else "created ")
-      ++ counted (length made.nodes) "node"
+      ++ counted (length made.nodes) "new node"
       ++ " and "
-      ++ counted made.edges "edge"
-  where
-    counted :: Int -> Text -> Text
-    counted k what = tshow k ++ " new " ++ what ++ (if k == 1 then "" else "s")
+      ++ counted made.edges "new edge"
+
+-- | Say how many plain labels a command created for its edges, if it did
+reportPlainLabels ::
+  (Members [Echo, GraphMetadataFilesystemOperations] effs) => Int -> Eff effs ()
+reportPlainLabels labels = unless (labels == 0) do
+  dry <- onlyDescribesWrites
+  echo . unpack $
+    (if dry then "would create " else "created ") ++ counted labels "plain label"
+
+counted :: Int -> Text -> Text
+counted k what = tshow k ++ " " ++ what ++ (if k == 1 then "" else "s")
 
 -- | The targets of the path from the node (the first two arguments), among
 -- the given ones, that have no node file, if any do, each with the edges
@@ -1626,7 +1631,7 @@ listingOf ::
 listingOf nid p = do
   -- preview joins its outputs like every other query
   mp <- resolvePath nid (p Simple.:/ One)
-  let routes = concatMap (sortOn routeOrder . selectedRoutes) mp.resolutions
+  let routes = sortOn routeOrder (concatMap selectedRoutes mp.resolutions)
       typed = typedIn [h.label | route <- routes, h <- route.hops]
       listed route = (route.root, [(typed h.label, h.target) | h <- route.hops])
   targets <-
@@ -1637,7 +1642,6 @@ listingOf nid p = do
       pure (transitions, listedNid, node)
   pure (mp.nonexistentNodes, targets)
   where
-    -- those of one alternative of the path
     routeOrder route = [(listingOrder h.label, h.target) | h <- route.hops]
 
 -- | Run @fsck@ or @fix@ (named first) on a graph of node files. A SQLite
@@ -1672,7 +1676,7 @@ editingCopyOfData ::
       [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, FreshNID, GetTime, IOE, Error UserError]
       effs
   ) =>
-  SQLiteGraph ->
+  LogGraph ->
   NID ->
   Eff effs ()
 editingCopyOfData g n = do
@@ -1686,10 +1690,11 @@ editingCopyOfData g n = do
         file = dir </> name
     for_ original (writeFile file)
     let saveEdit = do
-          edited <-
+          saved <-
             liftIO $
               (Just <$> readFile file) `catch` \e ->
                 if isDoesNotExistError e then pure Nothing else throwIO e
+          let edited = withoutAddedNewline original <$> saved
           when (edited /= original) do
             -- what fails other than with a user error (an interrupt) is
             -- passed on, with the note printed before it
@@ -1716,6 +1721,24 @@ editingCopyOfData g n = do
                 <> pack kept
                 <> " (vi-edit-kept)"
     invokeEditor [file] `finally` saveEdit
+
+-- | What an editor saved, without the newline that it put at the end: data
+-- ends in a newline only if it did before (given first) or if the user left an
+-- empty last line. A label's text that got one would be another text.
+withoutAddedNewline :: Maybe ByteString -> ByteString -> ByteString
+withoutAddedNewline original saved
+  | maybe False ("\n" `isSuffixOf`) original = saved
+  | otherwise = fromMaybe saved (stripSuffix "\n" saved)
+
+spec_withoutAddedNewline :: Spec
+spec_withoutAddedNewline = do
+  it "drops the newline that the editor added" do
+    withoutAddedNewline Nothing "a\n" `shouldBe` "a"
+    withoutAddedNewline (Just "a") "ab\n" `shouldBe` "ab"
+  it "keeps a newline that was there, and an empty last line" do
+    withoutAddedNewline (Just "a\n") "ab\n" `shouldBe` "ab\n"
+    withoutAddedNewline Nothing "a\n\n" `shouldBe` "a\n"
+    withoutAddedNewline (Just "a\n") "a" `shouldBe` "a"
 
 -- | Whether an error is how @fsck@ or @fix@ says that it found or left
 -- damage. They fail for the exit code, having done all they do.
@@ -1751,10 +1774,12 @@ runCommand' open = \case
     (typed, p) <- expandTyped Shared p0
     nid <- currentLocation
     prompt <- gets @History (view #now)
-    made <- editing do
+    (made, labels) <- editing do
       made <- Paths.constructPath maxRepairs prompt nid (asTyped typed) p
-      made <$ subsumeUserError @Missing (tagNodesWithTime made.nodes)
+      subsumeUserError @Missing (tagNodesWithTime made.nodes)
+      (made,) <$> createdPlainLabels
     reportConstructed made
+    reportPlainLabels labels
   Merge args -> do
     nid <- currentLocation
     targets <- forM (zip [1 :: Int ..] (toList args)) $ \(i, arg) -> do
@@ -1818,12 +1843,14 @@ runCommand' open = \case
     missing <- withoutNodeFile nid q [target]
     for_ (NonEmpty.nonEmpty (foldMap (concatMap snd) missing)) $
       throwError . DamagedGraph
-    editing do
+    labels <- editing do
       made <- Paths.constructTag maxRepairs prompt nid (asTyped typed) p target
       -- the target and the created nodes share one timestamp, if anything
       -- was created
       when (made.edges > 0) . subsumeUserError @Missing $
         tagNodesWithTime (insertSet target made.nodes)
+      createdPlainLabels
+    reportPlainLabels labels
   Text t s -> do
     nid <- currentLocation
     -- text always adds a fresh data node, even if the label already exists

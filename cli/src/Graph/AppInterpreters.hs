@@ -11,8 +11,8 @@ import DAL.FileSystemOperations.Metadata
 import DAL.FileSystemOperations.MetadataWriteDiff
 import DAL.Interpreters.GraphEditing
 import DAL.Interpreters.SQLiteGraphEditing
+import DAL.Log.Database (Access (..))
 import DAL.RawGraph
-import DAL.SQLite.Database (Access (..))
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
 import Effect.IOWrapper.Editor
@@ -109,6 +109,7 @@ runScopedGraphEditing ::
         State DamageReadPast,
         Error UserError,
         Dualizeable,
+        State StdGen,
         RawGraph,
         IOE
       ]
@@ -123,9 +124,10 @@ runScopedGraphEditing =
         runGraphEditingTransactionally
           (labelsOfTexts (inject action))
       SQLiteStore g ->
-        runGraphEditingSQLite g access (labelsOfTexts (inject action))
+        runGraphEditingSQLite g access $
+          dualizingGraphMetadataEditing @LabelRef (inject action)
   where
-    -- both stores have texts as labels, and commands have nodes
+    -- node files have texts as labels, and commands have nodes
     labelsOfTexts ::
       forall es b.
       (Members [GraphMetadataEditing' Text, Error UserError, Dualizeable] es) =>

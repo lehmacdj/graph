@@ -29,13 +29,13 @@ tagNodesWithTime nodes = do
   time <- currentTime
   tagWith time nodes
 
--- | Link the nodes to the instant in the tree of dates
+-- | Link the nodes to the instant in the tree of dates, if the graph has one
 tagWith ::
   (Members [FreshNID, Error Missing, Labels] effs, HasGraph LabelRef effs) =>
   UTCTime ->
   Set NID ->
   Eff effs ()
-tagWith time nodes = unless (null nodes) do
+tagWith time nodes = unlessM ((null nodes ||) <$> labelsAreNodes) do
   labels <- traverse plainLabelFor (toNullable (timeToDateStrings time))
   traverse_ (transitionsViaManyTo importDatesNID (impureNonNull labels)) nodes
 

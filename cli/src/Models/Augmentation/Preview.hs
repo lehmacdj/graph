@@ -73,11 +73,11 @@ docNodeListing timeZone currentTime transitions node =
       ]
   where
     transitionsToNid = docTransitionsToNid transitions node.nid
-    timestamp = docTimestamp timeZone currentTime node.augmentation.timestamps
+    timestamp = docTimestamp timeZone currentTime (lookupA @Timestamps node.augmentation)
     tags = docTags node.augmentation.tags
 
-docTimestamp :: TimeZone -> UTCTime -> Set UTCTime -> Doc Style
-docTimestamp timeZone currentTime timestamps =
+docTimestamp :: TimeZone -> UTCTime -> Timestamps -> Doc Style
+docTimestamp timeZone currentTime (Timestamps timestamps areAll) =
   case maximum <$> fromNullable timestamps of
     Nothing -> mempty
     Just t ->
@@ -88,6 +88,7 @@ docTimestamp timeZone currentTime timestamps =
     -- Show edit count badge only for recent entries; older entries
     -- are already implicitly assumed to have been modified before.
     badge t
+      | not areAll = if length timestamps > 1 then "\8226" else mempty
       | length timestamps > 1 && diffUTCTime currentTime t < 3600 =
           " [+" <> pretty (length timestamps - 1) <> "]"
       | otherwise = mempty

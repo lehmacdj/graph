@@ -13,18 +13,10 @@ import DAL.FileSystemOperations.MetadataWriteDiff
   ( GraphMetadataFilesystemOperationsWriteDiff (..),
     writeGraphDiff,
   )
+import DAL.Log.Database
+import DAL.Log.Labels (describeAction, ensureSystemNodes, lacksSystemNodes)
 import DAL.RawGraph
-import DAL.SQLite.Database
-  ( Access (..),
-    SQLiteGraph (..),
-    catchingDatabaseErrors,
-    closeSQLiteGraph,
-    createSQLiteGraph,
-    graphMaintenance,
-    isSQLiteGraph,
-    openSQLiteGraph,
-  )
-import DAL.SQLite.Import (describeImported, importNodeFiles)
+import DAL.SQLite.Database (catchingDatabaseErrors, graphMaintenance, isSQLiteGraph)
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
 import Data.Time (getCurrentTime, getCurrentTimeZone)
 import Effect.IOWrapper.DisplayImage
@@ -58,7 +50,7 @@ import Graph.Dualizeable
 import Graph.FreshNID
 import Graph.GraphEditing
 import Graph.NodeLocated
-import Graph.SystemNodes.Init (SystemParts (..), createSystemNodes, lacksSystemParts)
+import Graph.SystemNodes.Init (SystemParts (..), createSystemNodes)
 import Models.Command.Parse
 import Models.Connect
 import Models.Damage (Damage (MissingOriginFile), describeDamage, describeEdge)
@@ -216,11 +208,23 @@ openGraph =
     -- and fix could repair: a failure here is no reason to open it only for
     -- them
     SQLiteStore g ->
-      catchingDatabaseErrors (graphMaintenance g.connection) >>= \case
+      catchingDatabaseErrors (graphMaintenance g.database) >>= \case
         Just what -> pure (Maintained what)
         -- looked for first in a transaction that only reads, which waits
         -- for no other writer
-        Nothing -> whenM (readingGraph lacksSystemParts) addSystemNodes $> Ready
+        Nothing -> do
+          lacking <-
+            catchingDatabaseErrors $
+              withTransaction g Reading id (lacksSystemNodes . connection)
+          when lacking do
+            writes <- getGraphWrites
+            catchingDatabaseErrors $
+              withTransaction g Writing (changingGraphFile writes) ensureSystemNodes
+            warnText $
+              if isJust g.dryRun
+                then "warning: would add the system nodes that the graph lacks"
+                else "warning: added system nodes that the graph lacked"
+          pure Ready
     NodeFiles ->
       ( do
           graphDir <- getGraphFilePath
@@ -235,31 +239,26 @@ openGraph =
       added <- editing createSystemNodes
       -- in a dry run nothing was written: say what would be
       dry <- onlyDescribesWrites
-      sqlite <- getGraphStore <&> \case SQLiteStore _ -> True; NodeFiles -> False
       -- not silently, whatever the command is that made the graph open: a
       -- file may have been lost (had another node recorded an edge with it,
       -- creating it would have been refused), the graph may have been made
       -- (or imported) by a version of ge that lacked some of them, and a
       -- command that only reads has written to the graph
       unless (null added.nodes) . warnText $
-        ( case (dry, sqlite) of
-            (True, False) -> "warning: would create the system nodes that have no file: "
-            (False, False) -> "warning: created the system nodes that had no file: "
-            (True, True) -> "warning: would add the system nodes that the graph lacks: "
-            (False, True) -> "warning: added the system nodes that the graph lacked: "
+        ( if dry
+            then "warning: would create the system nodes that have no file: "
+            else "warning: created the system nodes that had no file: "
         )
           <> intercalate ", " (map tshow added.nodes)
       unless (null added.edges) . warnText $
-        ( case (dry, sqlite) of
-            (True, False) -> "warning: would add the system edges that no node records: "
-            (False, False) -> "warning: added the system edges that no node recorded: "
-            (True, True) -> "warning: would add the system edges that the graph lacks: "
-            (False, True) -> "warning: added the system edges that the graph lacked: "
+        ( if dry
+            then "warning: would add the system edges that no node records: "
+            else "warning: added the system edges that no node recorded: "
         )
           <> intercalate ", " (map (pack . describeEdge) added.edges)
 
 -- | What a command that reads a SQLite graph is told while the sync service
--- maintains it (docs/storage-sync.md at 809106c0, "Rebuilding")
+-- maintains it (docs/storage-sync-next/rebuilding-and-recovery.md)
 incompleteWhileMaintained :: Text -> UserError
 incompleteWhileMaintained what =
   OtherError $
@@ -371,8 +370,7 @@ repl opened = withInterrupt . mask $ \restore ->
 
 -- | Ensures that the graph directory exists, emitting an error if it doesn't
 -- or creates it if the --new option is passed in (a SQLite graph with
--- --sqlite, where nothing is), or imports a graph of node files into it with
--- --import-node-files
+-- --sqlite, where nothing is)
 graphDirInitialization :: FilePath -> Options -> IO ()
 graphDirInitialization graphDir options = do
   let failWith message = eputStr message >> exitWith (ExitFailure 1)
@@ -382,13 +380,6 @@ graphDirInitialization graphDir options = do
     failWith
       "a graph directory called sync is written ./sync, since ge sync\
       \ <command> is reserved for syncing (graph-named-sync)"
-  for_ options.importNodeFiles \source -> do
-    when options.dryRun $
-      failWith "--dry-run doesn't go with --import-node-files, which writes"
-    imported <-
-      importNodeFiles source graphDir `catch` \(e :: UserError) ->
-        failWith (show e)
-    say (describeImported source graphDir imported)
   graphDirExists <- doesDirectoryExist graphDir
   isSQLite <- isSQLiteGraph graphDir
   if
@@ -400,9 +391,11 @@ graphDirInitialization graphDir options = do
           "there is something at "
             <> graphDir
             <> " already (target-exists): --new --sqlite creates a SQLite"
-            <> " graph only where nothing is; --import-node-files makes one"
-            <> " from a graph of node files"
-        createSQLiteGraph graphDir
+            <> " graph only where nothing is"
+        createLogGraph graphDir
+        -- (a dry run creates the graph too)
+        withLogGraph (pure ()) graphDir \g ->
+          withTransaction g Writing id ensureSystemNodes
     | options.createNew ->
         if graphDirExists
           then
@@ -561,14 +554,18 @@ geWith options = do
   isSQLite <- isSQLiteGraph graphDir
   let openStore
         | isSQLite = do
-            SQLiteStore <$> openSQLiteGraph options.dryRun graphDir
+            (withDryRun <$> openLogGraph sayWaiting graphDir)
               `catch` \(e :: UserError) -> do
                 eputStr (show e)
                 exitWith (ExitFailure 1)
         | otherwise = pure NodeFiles
       closeStore = \case
-        SQLiteStore g -> closeSQLiteGraph g
+        SQLiteStore g -> closeLogGraph g
         NodeFiles -> pure ()
+      withDryRun g =
+        SQLiteStore g {dryRun = guard options.dryRun $> describeAction}
+      sayWaiting =
+        eputStr "another program is writing a large change to the graph; waiting for it"
   exitWith =<< bracket openStore closeStore (geWithStore options)
 
 -- | @ge@ with its options, on the graph that the store has open: the exit

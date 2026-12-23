@@ -13,11 +13,16 @@ import Models.Path.TH
 import Models.PathPattern.Match (ConcreteHop (..), ConcreteRoute (..), selectedRoutes)
 import MyPrelude
 
-newtype Timestamps = Timestamps {timestamps :: Set UTCTime}
+data Timestamps = Timestamps
+  { timestamps :: Set UTCTime,
+    -- | whether they are all of the node's times, or only when it was created
+    -- and when it was last changed
+    areAll :: Bool
+  }
   deriving (Eq, Show, Ord, Generic)
 
 instance ShowableAugmentation Timestamps where
-  augmentationProperties (Timestamps ts) = case fromNullable ts of
+  augmentationProperties (Timestamps ts _) = case fromNullable ts of
     Nothing -> []
     Just ts' ->
       [ ( Just "timestamp",
@@ -29,7 +34,16 @@ fetchTimestamps ::
   (LabelledReading r) =>
   NID ->
   Eff r Timestamps
-fetchTimestamps nid = do
+fetchTimestamps nid =
+  labelsAreNodes >>= \case
+    True -> do
+      times <- getNodeTimes nid
+      pure $ Timestamps (setFromList (catMaybes [times.created, times.modified])) False
+    False -> timestampsInTree nid
+
+-- | The times at which the node is in the tree of dates
+timestampsInTree :: (LabelledReading r) => NID -> Eff r Timestamps
+timestampsInTree nid = do
   mp <-
     resolvePath
       nid
@@ -50,7 +64,7 @@ fetchTimestamps nid = do
           . (.hops)
       )
     & setFromList
-    & Timestamps
+    & (`Timestamps` True)
     & pure
 
 writeTimestamps ::
