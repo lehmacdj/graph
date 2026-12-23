@@ -1212,7 +1212,7 @@ In the third row a merged segment lists the names of all segments that it holds,
 | Failed requests, crashes at a request, other devices acting between two requests, copies, restored directories | 800 | 0 | – |
 | The bucket loses segments and statuses | 300 | 0 | – |
 | A database goes back or is cloned, and the engine can't notice | 300 | 163 | 0 |
-| All but the last row's, and devices disappear | 300 | 7 | 2 |
+| The first two rows' faults together, and devices disappear | 300 | 7 | 2 |
 
 - **Clones and databases that go back:** each failing run has a device that stopped because its waiting changes differ from the bucket's. The engine can't renumber them, since that was never written.
 - **Losses with devices that disappear:** nobody uploads another device's changes again. In one of the two runs without a report, the bucket had lost a segment and also the status that names it. The other one didn't fail when it was repeated. Its cause isn't known.
