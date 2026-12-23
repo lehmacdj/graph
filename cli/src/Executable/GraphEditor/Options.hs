@@ -13,7 +13,7 @@ data Options = Options
   { graphLocation :: FilePath,
     executeExpression :: Maybe Command,
     createNew :: Bool,
-    -- | with 'createNew', create a SQLite graph (docs/archive/storage-sync.md)
+    -- | with 'createNew', create a SQLite graph (docs/storage-sync.md at 809106c0)
     sqlite :: Bool,
     -- | a graph of node files to import into a new SQLite graph at
     -- 'graphLocation'

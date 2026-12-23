@@ -1,4 +1,4 @@
-/// Schema version 1 (docs/archive/storage-sync.md). `ge` creates the same
+/// Schema version 1 (docs/storage-sync.md at 809106c0). `ge` creates the same
 /// tables. Those that only syncing used (`op`, `version_vector`, `deferred`,
 /// `sync_state`, `blob_want`) stay empty.
 enum Schema {

@@ -2,7 +2,7 @@
 
 The Swift implementation of SQLite graphs, shared by the Nodal app (iOS 26, Mac Catalyst) and the macOS sync service `graph-syncd`. Swift 6 language mode; no third-party dependencies.
 
-Nothing syncs now. The modules for [the design to build](../../docs/storage-sync-next.md) (`GraphEncryption`, `GraphLog`, `GraphLogStore`) are not used by any program yet. The prototype of syncing ([archived design](../../docs/archive/storage-sync.md)) was removed; commit 809106c0 is the last one with its engine, its operation format, its recovery commands and their tests. What stays of it is the local store that Nodal uses until `GraphLogStore` takes its place, and code that the new engine can build on.
+Nothing syncs now. The modules for [the design to build](../../docs/storage-sync-next.md) (`GraphEncryption`, `GraphLog`, `GraphLogStore`) are not used by any program yet. The prototype of syncing (designed in `docs/storage-sync.md`, now only in the history) was removed; commit 809106c0 is the last one with its engine, its operation format, its recovery commands and their tests. What stays of it is the local store that Nodal uses until `GraphLogStore` takes its place, and code that the new engine can build on.
 
 ## Modules
 

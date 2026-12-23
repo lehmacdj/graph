@@ -144,7 +144,7 @@ private extension UntypedDataValue {
     _ = try await recorder.value("the removal by the other connection") { $0.isEmpty }
 }
 
-/// Labels are compared exactly (docs/archive/storage-sync.md, Text is compared exactly): `café` written
+/// Labels are compared exactly (docs/storage-sync.md at 809106c0, Text is compared exactly): `café` written
 /// precomposed and with a combining accent are two edges, each of which can be deleted.
 @Test func canonicallyEquivalentLabelsStayApart() async throws {
     let repository = try await makeRepository()
@@ -376,7 +376,7 @@ private func eventually(
     #expect(try await repository.store.nodeExists(node.representation))
 }
 
-/// Transitions and tags sort by code points (docs/archive/storage-sync.md, Text is compared exactly):
+/// Transitions and tags sort by code points (docs/storage-sync.md at 809106c0, Text is compared exactly):
 /// `é` precomposed (U+00E9) after `e` with a combining accent (U+0065 U+0301), which Swift's
 /// `String` `<` finds equal.
 @Test func textSortsByCodePoints() {
@@ -542,7 +542,7 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     #expect(try await sinks(of: parent, "favorites", store) == Set(listNodes))
 }
 
-/// Putting a child in a list is an explicit add (docs/archive/storage-sync.md, Explicit adds always add):
+/// Putting a child in a list is an explicit add (docs/storage-sync.md at 809106c0, Explicit adds always add):
 /// it adds the link with a fresh tag even when the child is in the list already, so that the link
 /// survives a concurrent removal that did not see it. The list node's edge is left alone.
 @Test func puttingAChildInAListAlwaysAdds() async throws {
@@ -622,7 +622,7 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     #expect(labels == ["todo"])
 }
 
-/// A node's tags are told apart exactly (docs/archive/storage-sync.md, Text is compared exactly): a tag
+/// A node's tags are told apart exactly (docs/storage-sync.md at 809106c0, Text is compared exactly): a tag
 /// named precomposed and one named decomposed (written by another client) are two tags, on the
 /// node screen and on its links, in code point order.
 @MainActor @Test func canonicallyEquivalentTagsStayApart() async throws {

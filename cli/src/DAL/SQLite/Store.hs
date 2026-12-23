@@ -1,4 +1,4 @@
--- | The graph as a SQLite graph's tables hold it (docs/archive/storage-sync.md),
+-- | The graph as a SQLite graph's tables hold it (docs/storage-sync.md at 809106c0),
 -- read and changed in a transaction.
 --
 -- Edges and nodes are live tags: an edge is there while it has one, and a
@@ -10,7 +10,7 @@
 -- ('recordAction'). Inserting an edge is an add that the user asked for, so
 -- it always adds a tag of its own, also of an edge that is there: the edge
 -- then survives a concurrent removal that did not see this add
--- (docs/archive/storage-sync.md, "Explicit adds always add"). What only makes sure
+-- (docs/storage-sync.md at 809106c0, "Explicit adds always add"). What only makes sure
 -- that something is there changes nothing that is: adding a node that is
 -- there ('touchNode', which is also how an edge's endpoints and a node whose
 -- data is set are added), setting the data that a node has, and removing

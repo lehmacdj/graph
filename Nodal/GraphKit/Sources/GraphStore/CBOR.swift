@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Decoding accepts any well-formed item in the deterministic encoding of
 /// RFC 8949 section 4.2.1 (phase 1 of decoding an operation in
-/// docs/archive/storage-sync.md): definite lengths, shortest-form arguments and
+/// docs/storage-sync.md at 809106c0): definite lengths, shortest-form arguments and
 /// floats, map keys unique and in the bytewise order of their encodings,
 /// valid UTF-8, nesting at most `maximumDepth` arrays, maps and tags deep.
 /// Encoding produces that encoding, so for every decoded item
@@ -211,7 +211,7 @@ extension CBOR {
 // MARK: Decoding
 
 extension CBOR {
-    /// How deep arrays, maps and tags may nest (docs/archive/storage-sync.md,
+    /// How deep arrays, maps and tags may nest (docs/storage-sync.md at 809106c0,
     /// Encoding): an array inside an array is two levels; scalars add none.
     /// Operations nest five levels deep.
     public static let maximumDepth = 16

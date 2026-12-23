@@ -19,7 +19,7 @@ data RawGraph :: Effect where
   GetGraphStore :: RawGraph m GraphStore
   GetGraphWrites :: RawGraph m GraphWrites
 
--- | What stores a graph (docs/archive/storage-sync.md): a directory of node files,
+-- | What stores a graph (docs/storage-sync.md at 809106c0): a directory of node files,
 -- or a SQLite database (and its blobs), which is open.
 data GraphStore = NodeFiles | SQLiteStore SQLiteGraph
 

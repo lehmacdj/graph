@@ -2,7 +2,7 @@ import Foundation
 import GraphStore
 import GraphSync
 
-/// Where one graph syncs (docs/archive/storage-sync.md, Sync configuration).
+/// Where one graph syncs (docs/storage-sync.md at 809106c0, Sync configuration).
 public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// The graph directory, absolute.
     public var directory: String
@@ -13,7 +13,7 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// `auto` for R2.
     public var region: String
     public var prefix: String
-    /// Set by a recovery while it runs (docs/archive/storage-sync.md, Running a
+    /// Set by a recovery while it runs (docs/storage-sync.md at 809106c0, Running a
     /// recovery): the service doesn't sync a paused graph. Absent in the
     /// file when false, and older files read as not paused.
     public var paused: Bool

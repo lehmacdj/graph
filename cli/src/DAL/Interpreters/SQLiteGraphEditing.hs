@@ -1,5 +1,5 @@
 -- | The interpreters of 'GraphEditing' that keep the graph in a SQLite
--- graph's database (docs/archive/storage-sync.md), and what runs the transactions
+-- graph's database (docs/storage-sync.md at 809106c0), and what runs the transactions
 -- of commands.
 module DAL.Interpreters.SQLiteGraphEditing
   ( runGraphEditingSQLite,
@@ -87,7 +87,7 @@ runGraphEditingSQLite g access action = do
     db = catchingDatabaseErrors
 
 -- | Run an action that is an outermost transaction of the graph the way a
--- command's transaction runs (docs/archive/storage-sync.md, "Local database"):
+-- command's transaction runs (docs/storage-sync.md at 809106c0, "Local database"):
 -- what it prints ('Echo', 'Warn') is written once the transaction has
 -- ended, since a slow reader of the output would otherwise hold up every
 -- writer of the database; and it is run again for a blob that it is to

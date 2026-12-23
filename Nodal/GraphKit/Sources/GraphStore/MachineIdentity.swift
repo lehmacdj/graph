@@ -5,7 +5,7 @@ import Security
 #endif
 
 /// The identifier of this machine that the copy marker holds
-/// (docs/archive/storage-sync.md, Copies of a database): 16 bytes that a backup, a
+/// (docs/storage-sync.md at 809106c0, Copies of a database): 16 bytes that a backup, a
 /// restore or a migration to another device does not carry.
 public enum MachineIdentity {
     /// macOS (and the Mac Catalyst build, which shares graph directories with

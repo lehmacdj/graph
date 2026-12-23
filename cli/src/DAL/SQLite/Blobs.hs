@@ -1,6 +1,6 @@
 {-# LANGUAGE CPP #-}
 
--- | The content-addressed blobs of a SQLite graph (docs/archive/storage-sync.md):
+-- | The content-addressed blobs of a SQLite graph (docs/storage-sync.md at 809106c0):
 -- the data of a node is a blob named by the BLAKE3 hash of its content, at
 -- @blobs/<aa>/<hash>@ in the graph's directory.
 module DAL.SQLite.Blobs

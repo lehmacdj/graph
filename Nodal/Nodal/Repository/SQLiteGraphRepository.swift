@@ -60,7 +60,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     ].map { GraphEdge(source: $0.0, label: $0.1, sink: $0.2) }
 
     /// Creates a new local graph at `directory` with the system nodes, in one transaction. The system
-    /// edges are only made sure of (docs/archive/storage-sync.md, Merge semantics); the user's edges always add.
+    /// edges are only made sure of (docs/storage-sync.md at 809106c0, Merge semantics); the user's edges always add.
     static func createGraph(
         at directory: URL,
         options: GraphStore.Options = GraphStore.Options()
@@ -103,7 +103,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.removeEdge(GraphEdge(source: from.representation, label: transition, sink: to.representation))
     }
 
-    /// Putting a child in is an explicit add (docs/archive/storage-sync.md, Explicit adds always add): it
+    /// Putting a child in is an explicit add (docs/storage-sync.md at 809106c0, Explicit adds always add): it
     /// links the child from the parent's first list node of the list with a fresh tag, even when
     /// the link is live, creating the list node (with a new id) when the parent has none. Taking a
     /// child out removes every link to it from every list node of the list, as reading counts them

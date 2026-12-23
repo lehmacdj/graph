@@ -138,7 +138,7 @@ isSQLiteGraph dir = doesFileExist (dir </> databaseFileName)
 schemaVersion :: Int64
 schemaVersion = 1
 
--- | Version 1 of the schema, as docs/archive/storage-sync.md has it
+-- | Version 1 of the schema, as docs/storage-sync.md at 809106c0 has it
 schema :: Text
 schema =
   [rq|CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
@@ -305,7 +305,7 @@ checkVersion known conn =
               <> "); use a newer ge (newer-database)"
     _ -> throwIO (invalidDatabase "it has no schema of a graph")
 
--- | Whether the graph is synced (docs/archive/storage-sync.md, "Modes"): whether
+-- | Whether the graph is synced (docs/storage-sync.md at 809106c0, "Modes"): whether
 -- every operation is kept for the sync engine to upload
 data Mode = Local | Synced
   deriving stock (Eq, Show, Generic)
@@ -334,7 +334,7 @@ checkNoMaintenance conn =
   graphMaintenance conn >>= traverse_ (throwIO . inMaintenance)
 
 -- | What every transaction that may write checks first, after @BEGIN
--- IMMEDIATE@ (docs/archive/storage-sync.md, "Every write transaction checks the
+-- IMMEDIATE@ (docs/storage-sync.md at 809106c0, "Every write transaction checks the
 -- database first"): that the schema is not newer, that the mode is one this
 -- program knows, and that the sync engine doesn't maintain the database,
 -- since another process may have changed any of them since it was opened
@@ -455,7 +455,7 @@ describeAction = \case
   SetData n Nothing -> "would delete the data of " <> tshow n
 
 -- | What a transaction does: whether it only reads, or may write
--- (docs/archive/storage-sync.md, "Local database")
+-- (docs/storage-sync.md at 809106c0, "Local database")
 data Access
   = -- | starts with a deferred @BEGIN@, which waits for no writer; it may
     -- change nothing
@@ -704,7 +704,7 @@ keepPendingBlob tx digest content =
 -- | An outermost transaction set data whose blobs are not stored, and was
 -- rolled back: it is to run again once they are stored. A blob is written
 -- and flushed to stable storage before the transaction that refers to it
--- commits (docs/archive/storage-sync.md, "Blobs"), and so that no transaction
+-- commits (docs/storage-sync.md at 809106c0, "Blobs"), and so that no transaction
 -- holds the database while that is done, it is done between two runs of
 -- the transaction ("DAL.Interpreters.SQLiteGraphEditing").
 newtype BlobsNotStored = BlobsNotStored (Map BlobHash ByteString)

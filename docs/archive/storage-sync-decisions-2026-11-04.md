@@ -1,6 +1,6 @@
 # Storage and sync: format decisions
 
-This is the working list of decisions to settle before the operation format in [storage-sync.md](../storage-sync.md) is frozen. Until then every operation written is test data and the format may change freely. Decisions are grouped into batches; later batches build on earlier ones. Each entry records the current behaviour, the options, a recommendation, and the owner's decision once made.
+This is the working list of decisions to settle before the operation format in `docs/storage-sync.md` is frozen. Until then every operation written is test data and the format may change freely. Decisions are grouped into batches; later batches build on earlier ones. Each entry records the current behaviour, the options, a recommendation, and the owner's decision once made.
 
 Status: **decided**, **open**, or **deferred** (can be added later without breaking the format, typically as a new action kind). Items marked "made without the owner" were decided during the review rounds while the owner was away; each can be reversed.
 

@@ -187,7 +187,7 @@ extension GraphStore {
     }
 }
 
-/// Copies of a database (docs/archive/storage-sync.md): a database whose copy marker
+/// Copies of a database (docs/storage-sync.md at 809106c0): a database whose copy marker
 /// differs takes a new identity before it writes.
 @Suite struct CopyTests {
     static let machineA = Data(repeating: 0xa, count: 16)

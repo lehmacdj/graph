@@ -17,7 +17,7 @@ public protocol CredentialStore: Sendable {
 }
 
 /// Credentials as one generic password in the data protection keychain
-/// (docs/archive/storage-sync.md, Credentials): the service
+/// (docs/storage-sync.md at 809106c0, Credentials): the service
 /// `io.github.lehmacdj.graph-syncd`, the access key id as the account and
 /// the secret as the data, accessible after the first unlock on this device
 /// only, in the access group that Nodal (iOS and Mac Catalyst) and

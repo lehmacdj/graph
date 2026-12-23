@@ -228,7 +228,7 @@ data GoldenStore
   = -- | node files, as the base graph or the template is written
     InNodeFiles
   | -- | a SQLite graph imported from those node files
-    -- (docs/archive/storage-sync.md), which must give the same output and graph
+    -- (docs/storage-sync.md at 809106c0), which must give the same output and graph
     InSQLite
   deriving stock (Eq, Show)
 
@@ -1410,7 +1410,7 @@ test_parseGoldenTest =
       testCase ("rejects " <> name) $
         isLeft (parseGoldenTest golden) @? "parseGoldenTest didn't fail"
 
--- | What only a SQLite graph does (docs/archive/storage-sync.md), run through @ge@
+-- | What only a SQLite graph does (docs/storage-sync.md at 809106c0), run through @ge@
 spec_sqliteGraph :: Spec
 spec_sqliteGraph = do
   let inScratch :: (FilePath -> IO a) -> IO a

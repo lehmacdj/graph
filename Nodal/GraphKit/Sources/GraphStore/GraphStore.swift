@@ -32,7 +32,7 @@ public struct NodeRecord: Sendable, Equatable {
 }
 
 /// One local SQLite graph (a directory with `graph.sqlite3` and `blobs/`),
-/// with the tables of the removed prototype (docs/archive/storage-sync.md).
+/// with the tables of the removed prototype (docs/storage-sync.md at 809106c0).
 /// Such a graph can't be synced. This store is temporary: `GraphLogStore`
 /// (docs/storage-sync-next/local-database.md) replaces it, and it stays only
 /// until Nodal's repository uses that one.
@@ -459,7 +459,7 @@ public actor GraphStore {
 /// the user asks for (`insertEdge`, `addNode`) always adds, with a fresh tag;
 /// writes that only make sure a fact exists (`ensureEdge`, `ensureNode`) and
 /// the other edits record nothing when they would change nothing
-/// (docs/archive/storage-sync.md, Merge semantics). Node fields must be NIDs and
+/// (docs/storage-sync.md at 809106c0, Merge semantics). Node fields must be NIDs and
 /// labels may not contain U+0000.
 ///
 /// A transaction is one operation: its actions get tags with one seq.
