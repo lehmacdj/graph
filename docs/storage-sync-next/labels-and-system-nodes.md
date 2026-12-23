@@ -38,7 +38,7 @@ A node `P` is a plain label exactly when the edge `(plain-labels, P, P)` is live
 
 The membership edge and the text are written only for a new node: they only make sure that the plain label exists. No id is derived from a text. A plain label is created only when the command is certain to write its edge, so a refused or ambiguous construction creates nothing.
 
-**Editing a text.** `rn`, `mv` and similar commands never change a plain label's text. They move the edge to another plain label. But a user may edit the data of a plain label node with `vi`, which changes the text of every edge that uses that node. It does not change its twins, which from then on are labels with another text, and no longer its twins. Every index entry keyed by the node follows its new text. Concurrent edits are an ordinary data conflict, and until it is resolved the label is found by either text.
+**Editing a text.** `rn`, `mv` and similar commands never change a plain label's text. They move the edge to another plain label. But a user may edit the data of a plain label node with `vi`, which changes the text of every edge that uses that node. It does not change its twins, which from then on are labels with another text, and no longer its twins. Every index entry keyed by the node follows its new text. Concurrent edits are an ordinary data conflict, and until it is resolved the label is found by either text. So in `ge`, `rm x/a` also removes an edge whose label is in conflict between `a` and `b`, as the path finds it. The app shows such a label in a row of its own, and removing an edge there removes only edges whose labels have the same set of texts. [AGENT CHOICE: removing-conflicted-labels]
 
 ## Semantic labels
 

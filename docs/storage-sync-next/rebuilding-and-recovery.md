@@ -42,7 +42,7 @@ Only these two sources need the network.
 
 **While `maintenance` is set:**
 
-- Clients refuse to write ("the graph is being rebuilt from the remote; try again shortly").
+- Clients refuse to write ("the graph is being rebuilt; try again shortly").
 - Readers go on and say that the graph is incomplete. `ge` doesn't create missing system nodes.
 - Clients can't want blobs, since that is a write.
 - The engine writes no status and doesn't compact.

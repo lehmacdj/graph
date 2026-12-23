@@ -35,7 +35,7 @@
 - **Times.** Lists show a node's modification time, with a dot if it differs from the creation time: `2025-03-14•`. They don't show both times by default. A node without a known time shows none. How times come about is in Merge semantics. The app can sort by creation time or by modification time, and reads both with the node. Nodes made in the app have times too.
 - **Finding nodes by date** with `%created(…)` and `%modified(…)`, with ranges, in local time and with `Z` for UTC, comes later, as does date parsing. So does the path language in the app, which has no date search.
 - **Node-file graphs** go on reading and writing the date tree while they can be edited.
-- **Labels, stubs, conflicts and types** are shown as the earlier chapters say. The app shows plain labels with the same text as one group.
+- **Labels, stubs, conflicts and types** are shown as the earlier chapters say. The app shows plain labels with the same text as one group, also while the text isn't on this device, since twins are matched by hash.
 - **Data that is not on the device** is shown in the app as available remotely until it arrives.
 
 ## `ge sync`

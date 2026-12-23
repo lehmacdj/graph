@@ -450,3 +450,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The origin can't have data (owner, 2026-12-23), and refusing loses nothing. The owner's graph has none (looked up on 2026-12-23: no data file beside the origin's metadata).
 - **To change it later:** Change the import. Nothing in the format changes.
 - **Details:** [Data of hard-coded system nodes](labels-and-system-nodes.md#system-nodes)
+
+## removing-conflicted-labels
+
+- **Chosen:** A removal takes away what the user named. In `ge`, a typed text finds a label in conflict by either of its texts, so `rm x/a` also removes an edge whose label is in conflict between `a` and `b`. In the app, the user removes a row, and a label in conflict has a row of its own. So removing the row `a` leaves that edge.
+- **Instead of:** (a) Letting the app remove it too, although the user still sees it in another row. (b) Letting `ge` skip it, so that `ls x/a` shows an edge that `rm x/a` leaves.
+- **Why:** Each program removes exactly the edges that it showed for what the user named.
+- **To change it later:** Change either program. Both write ordinary removals.
+- **Details:** [Plain labels](labels-and-system-nodes.md#plain-labels)

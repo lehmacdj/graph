@@ -18,7 +18,7 @@ An edge is only its three node ids, and edges have no times of their own. Two de
 ## `rn`, `cl`, `mv`, `cp` and `dd`
 
 - **`rn p q`** removes the selected edge and adds the destination edge, or one for each parent with `--all-parents`. A destination that equals the original is left as it is. `cl` writes only the adds.
-- **`mv p q`** removes the last edge of every match, and adds it again with `q`'s one node as its source, or as its sink for a reversed step. An edge whose moved form is itself is left as it is. `cp` writes only the adds. The edges keep their label nodes.
+- **`mv p q`** removes the last edge of every match, and adds it again with `q`'s one node as its source, or as its sink for a reversed step. An edge whose moved form is itself is left as it is. `cp` writes only the adds. The edges keep their label nodes. If an edge at the destination was itself selected, it isn't removed. It is still added again if another selected edge moves onto it, as any destination edge is.
 - **`dd l`** takes the targets of the `l` edges of the current node, in node id order. If there are at least two, it removes those edges and adds `l1`, `l2` and so on in their place. The new labels are the plain labels of those texts. With fewer targets, it writes nothing.
 
 **Destination edges.** The destination edges that `rn`, `cl`, `mv`, `cp` and `dd` add are explicit adds. Otherwise the connection can be lost. Suppose `x` has the edges `x -a-> o` and `x -b-> o`. One device renames `a` to `b`, while another removes `b`. If the rename does not add `b` again, no edge from `x` to `o` is left.
@@ -114,7 +114,7 @@ If it meets a cycle or a fork, it refuses and lists the candidates: `@a was merg
 
 There are three exceptions:
 
-- **As a label in a query,** `*@a` means the stub itself. Stray uses are listed this way, can be typed back, and can be removed with `rm x/*@a`. Creating an edge whose label is a stub is refused with `label-is-merged`, and the message names the survivor. This includes `mv` and `cp` of an edge that a stub labels, since they keep the label. `rn` gives it another label.
+- **As a label in a query,** `*@a` means the stub itself. Stray uses are listed this way, can be typed back, and can be removed with `rm x/*@a`. Creating an edge whose label is a stub is refused with `label-is-merged`, and the message names the survivor. This includes `mv` and `cp` of an edge that a stub labels, and `split` of a node with such an edge, since they keep the label. `rn` gives it another label.
 - **`rmnf` of a stub's id deletes the stub.** The redirect is gone and the survivor is not changed. Deleting the survivor instead removes the redirects into it, like all its edges. Its stubs then lead nowhere, and those that have nothing else no longer exist. It prints `removed stub @a (merged into @b); @b is unchanged`.
 - **`mg` with a stub and its survivor** finishes a merge (below). There a stub's id names the stub itself when another argument is its survivor, or one of the candidates at a cycle or a fork. [OPEN: naming-a-stub] How a user names a stub in any other command, for example to look at its data, is not specified, apart from walking to it. [OPEN: naming-a-stub]
 
