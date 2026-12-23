@@ -9,7 +9,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 | Area | Evidence |
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
-| Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
+| Identity | [The Swift engine with random faults](#the-swift-engine-with-random-faults), [Changes named by their hashes](#changes-named-by-their-hashes), [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [rules for restores and merges](#rules-for-restores-merges-and-renumbering), [a lost announced change](#an-announced-change-that-loses-against-another-history), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
 
@@ -1202,6 +1202,23 @@ It notices when a change or a status names a change that it can't find. Sometime
 In the third row a merged segment lists the names of all segments that it holds, about 3 MB for the year, so that a reader counts them as read. A block isn't merged again if one of its segments already holds the others. Otherwise each pass writes a new segment.
 
 **Limits.** At most 12 devices and backups, and about 170 steps before the end. Changes hold no real bytes. The [vectors for change ids](storage-sync-vectors/README.md#change-ids) check the hash and the encoding. The daily listing always runs at the end.
+
+## The Swift engine with random faults
+
+[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` against one bucket in memory. It uses only edits, passes of the engine and copies of the files, and compares the nodes and data that devices show, so it stays valid when changes get other names. At the end every engine starts again without faults, and a new device joins and fetches the data.
+
+| Faults | Runs | Runs that fail | Of those, without a stop or a report |
+|---|---|---|---|
+| Failed requests, crashes at a request, other devices acting between two requests, copies, restored directories | 800 | 0 | – |
+| The bucket loses segments and statuses | 300 | 0 | – |
+| A database goes back or is cloned, and the engine can't notice | 300 | 163 | 0 |
+| All but the last row's, and devices disappear | 300 | 7 | 2 |
+
+- **Clones and databases that go back:** each failing run has a device that stopped because its waiting changes differ from the bucket's. The engine can't renumber them, since that was never written.
+- **Losses with devices that disappear:** nobody uploads another device's changes again. In one of the two runs without a report, the bucket had lost a segment and also the status that names it. The other one didn't fail when it was repeated. Its cause isn't known.
+- With names from hashes and a repair on request, the last two rows should have no failures.
+
+**Limits.** Passes of two devices interleave at requests, one inside the other. Nothing here makes a power failure undo a transaction. Ids are random, so a seed repeats the steps but not always the outcome. There are no labels, retired devices or changes from a newer program.
 
 ## Commands on two devices at once
 
