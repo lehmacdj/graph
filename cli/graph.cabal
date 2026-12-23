@@ -43,6 +43,7 @@ library
       DAL.Interpreters.SQLiteGraphEditingSpec
       DAL.Log.Blobs
       DAL.Log.Database
+      DAL.Log.EncryptionSpec
       DAL.Log.Items
       DAL.Log.Labels
       DAL.Log.LabelsSpec
