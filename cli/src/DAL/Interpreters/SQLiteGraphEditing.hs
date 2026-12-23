@@ -20,6 +20,7 @@ import DAL.Log.Labels qualified as Labels
 import DAL.Log.Merge qualified as Merge
 import DAL.Log.Operation (Content (..))
 import DAL.Log.Store qualified as Store
+import DAL.Log.Unreached (unreachedNodes)
 import DAL.Log.Versions qualified as Versions
 import DAL.RawGraph
 import DAL.SQLite.Database (Hlc (..), Tag (..), catchingDatabaseErrors, databaseFailure)
@@ -95,6 +96,7 @@ runGraphEditingSQLite g access action = do
               GetLabelUses n ->
                 db $ setFromList . map (fmap labelRef) <$> Store.edgesOf conn Store.AsLabel n
               GetRedirects n -> db (redirectsOf conn n)
+              GetUnreached -> db (unreachedNodes tx)
               GetStanding n ->
                 db $ Standing <$> Versions.contentsInConflict conn n <*> Merge.isReappeared conn n
               GetDataContents n -> db (Versions.dataContents tx n)

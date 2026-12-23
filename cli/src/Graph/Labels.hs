@@ -43,6 +43,8 @@ data Labels :: Effect where
   -- | The nodes that this one was merged into ("Graph.Stubs"): none unless it
   -- is a stub
   GetRedirects :: NID -> Labels m [NID]
+  -- | The nodes that the origin doesn't lead to, by id
+  GetUnreached :: Labels m [Unreached]
   -- | What a listing says of the node. Nothing of one of another graph.
   GetStanding :: NID -> Labels m Standing
   -- | The different contents of the node's data, the earliest first: several if
@@ -62,6 +64,23 @@ data Labels :: Effect where
   -- whose labels are nodes, as is 'MergeAsPlanned'.
   PlanMerge :: Merging -> Labels m MergePlan
   MergeAsPlanned :: MergePlan -> Labels m ()
+
+-- | A node that the origin doesn't lead to
+data Unreached = Unreached
+  { node :: NID,
+    ledToBy :: LedToBy,
+    -- | whether it was deleted or merged, but is still in use
+    isDeleted :: Bool
+  }
+  deriving stock (Eq, Show, Generic)
+
+data LedToBy
+  = NoSystemNode
+  | -- | but not a tag
+    AnotherSystemNode
+  | -- | and maybe another system node
+    ATag
+  deriving stock (Eq, Ord, Show, Generic)
 
 -- | When a node was created and last changed, as far as that is known
 data NodeTimes = NodeTimes {created :: Maybe UTCTime, modified :: Maybe UTCTime}

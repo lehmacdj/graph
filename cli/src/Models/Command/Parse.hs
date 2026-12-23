@@ -74,6 +74,7 @@ commandPaths = \case
   Cat _ -> []
   ShowImage _ -> []
   Import _ -> []
+  ListUnreached _ -> []
   Check -> []
   Fix _ _ -> []
   Edit _ -> []
@@ -202,6 +203,12 @@ pCheck = pure Check
 -- fix is to rebuild has no file to look a shorter one up in. An id is taken
 -- in each form that @fsck@ shows one in: @\@<id>@, or the name of its file,
 -- @<id>.json@; and bare.
+pListUnreached :: Parser Command
+pListUnreached = ListUnreached . setFromList <$> MyPrelude.many group
+  where
+    group =
+      try (command "--indexed" $> LedToByTypes) <|> try (command "--tagged" $> LedToByTags)
+
 pFix :: Parser Command
 pFix =
   Fix
@@ -318,6 +325,7 @@ commandSyntaxes =
     (["cat"], pCat),
     (["show-image", "si"], pShowImage),
     (importNames, pImport),
+    (["gc"], pListUnreached),
     (["fsck"], pCheck),
     (["fix"], pFix),
     (["mv"], pMove),
@@ -465,6 +473,8 @@ test_parseCommand =
         `parsesTo` Seq (twoElemList (At Wild NodeId) (ShowImage Nothing) []),
       "{nid}" `parsesTo` NodeId,
       "fsck" `parsesTo` Check,
+      "gc" `parsesTo` ListUnreached mempty,
+      "gc --tagged --indexed" `parsesTo` ListUnreached (setFromList [LedToByTypes, LedToByTags]),
       "fix" `parsesTo` Fix ApplyRepairs AllDamage,
       "fix --dry-run" `parsesTo` Fix ListRepairs AllDamage,
       "fix @000000000001 @000000000002"

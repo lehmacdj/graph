@@ -54,6 +54,9 @@ data Command
     ShowImage (Maybe VersionName)
   | -- | :i
     Import FilePath
+  | -- | gc [--indexed] [--tagged]: list the nodes that the origin doesn't lead
+    -- to
+    ListUnreached (Set UnreachedGroup)
   | -- | fsck
     Check
   | -- | fix [--dry-run] [@nid…]: repair the damage that fsck lists, or only
@@ -108,6 +111,14 @@ data DataSource
 -- | Whether @mg@ asks before it merges nodes with very many edges, or was told
 -- not to (@--yes@). Only a SQLite graph asks.
 data LargeMerge = AskIfLarge | DontAsk
+  deriving (Eq, Show, Ord, Generic)
+
+-- | Nodes that @gc@ lists only when asked to
+data UnreachedGroup
+  = -- | @--indexed@: a type, an import URL or the like leads to them
+    LedToByTypes
+  | -- | @--tagged@: a tag leads to them
+    LedToByTags
   deriving (Eq, Show, Ord, Generic)
 
 -- | A version of the current node's data, as the user names it

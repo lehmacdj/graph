@@ -51,6 +51,7 @@ textLabels = labels . metadata
       NodesWithContent _ -> pure mempty
       GetLabelUses _ -> pure mempty
       GetRedirects _ -> pure []
+      GetUnreached -> error "gc is only for graphs whose labels are nodes"
       GetStanding _ -> pure (Standing 0 False)
       GetDataContents _ -> pure []
       GetDataTags _ -> pure []

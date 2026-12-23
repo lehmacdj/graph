@@ -22,8 +22,8 @@ import Data.ByteString.Lazy qualified as BL
 import Data.List qualified as List
 import Data.Text qualified as T
 import Executable.GraphEditor.GoldenSpec
-import Graph.SystemNodes (importUrlsNID)
-import Graph.SystemNodes.Shared (labelsNID, nameLabelNID, plainLabelsNID)
+import Graph.SystemNodes (importUrlsNID, memberLabelNID)
+import Graph.SystemNodes.Shared (labelsNID, nameLabelNID, plainLabelsNID, systemNodeNamed)
 import Models.Edge
 import Models.Label
 import Models.NID
@@ -1004,6 +1004,72 @@ spec_versionsInCommands = do
     ge dir ["-e", "at a cat"] `shouldReturn` (0, "b", "")
     for_ ["cat ^3", "vi ^3", "sd ^3", "split"] \command ->
       ge dir ["-e", "at a {" <> command <> "}"] >>= (`shouldSatisfy` refusedWithCode "no-versions-on-node-files")
+
+-- | @gc@ (docs/storage-sync-next/data-conflicts-in-use.md, "Garbage
+-- collection")
+spec_unreachedNodes :: Spec
+spec_unreachedNodes = do
+  let n = smallNID
+      system = systemNodeNamed
+      ge = geWith []
+      printed (code, out, err) = (code :: Int, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
+      -- the headings, and the ids under them
+      listed (code, out, err) = (code, [headingOrId l | l <- lines (decodeUtf8 out)], decodeUtf8 err :: Text) :: (Int, [Text], Text)
+      -- (ids are in color)
+      headingOrId l = if "  " `isPrefixOf` l then take 13 (T.dropWhile (/= '@') l) else l
+      inGraph action = withSystemTempDirectory "ge-gc" \scratch -> do
+        let dir = scratch </> "g"
+        createLogGraph dir
+        withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+          ensureSystemNodes tx
+          -- reached from the origin
+          link tx (n 0) "a" (n 1)
+          -- two nodes that lead to each other
+          link tx (n 2) "x" (n 3)
+          link tx (n 3) "y" (n 2)
+          -- tagged, and typed
+          link tx (system "tags") "t" (n 4)
+          Store.insertEdge tx (Edge (n 4) memberLabelNID (n 5))
+          link tx (system "mime-types") "image" (n 6)
+          link tx (n 6) "png" (n 7)
+          Store.insertEdge tx (Edge (n 7) memberLabelNID (n 8))
+          for_ [2 .. 8] (Store.ensureNode tx . n)
+          (label, _) <- plainLabelFor tx (getStdRandom uniform) "a"
+          Store.insertEdge tx (Edge (n 9) label (n 1))
+          -- the name of a label is no garbage
+          Store.insertEdge tx (Edge label nameLabelNID (n 10))
+          Store.setData tx (n 10) (inlineContent "a name")
+        -- deleted on another device, which did not see its edge
+        withLogGraph (pure ()) dir \g ->
+          withTransaction g Writing id (`Store.removeNodeTags` n 9)
+        action dir
+      cutOff =
+        [ "2 nodes that nothing leads to:",
+          tshow (n 2),
+          tshow (n 3),
+          "1 node that nothing leads to, deleted or merged but still in use:",
+          tshow (n 9)
+        ]
+      indexed = ["1 node that only types, import URLs and the like lead to:", tshow (n 8)]
+      tagged = ["1 node that only tags, or tags and the like, lead to:", tshow (n 5)]
+  it "lists the nodes that nothing leads to" $ inGraph \dir ->
+    listed <$> ge dir ["-e", "gc"] `shouldReturn` (0, cutOff, "")
+  it "lists those that system nodes lead to when asked" $ inGraph \dir -> do
+    listed <$> ge dir ["-e", "gc --indexed"] `shouldReturn` (0, cutOff <> indexed, "")
+    listed
+      <$> ge dir ["-e", "gc --tagged --indexed"]
+        `shouldReturn` (0, cutOff <> indexed <> tagged, "")
+  it "leaves out stubs" $ inGraph \dir -> do
+    (code, _, _) <- printed <$> ge dir ["-e", "mg @000000000002 @000000000003; rmnf @000000000009"]
+    code `shouldBe` 0
+    listed
+      <$> ge dir ["-e", "gc"]
+        `shouldReturn` (0, ["1 node that nothing leads to:", tshow (n 2)], "")
+    printed <$> ge dir ["-e", "rmnf @000000000002; gc"] `shouldReturn` (0, "no nodes to list\n", "")
+  it "refuses a graph of node files" $ withSystemTempDirectory "ge-files" \scratch -> do
+    (code, _, err) <- printed <$> ge (scratch </> "g") ["--new", "-e", "gc"]
+    code `shouldBe` 1
+    err `shouldSatisfy` isInfixOf "(gc-on-node-files)"
 
 -- | The golden tests, run on a graph of node files and on a SQLite graph with
 -- the same contents: what @ge@ prints and what the graph then holds are the

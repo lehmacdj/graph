@@ -52,6 +52,7 @@ library
       DAL.Log.Segment
       DAL.Log.Store
       DAL.Log.StoreSpec
+      DAL.Log.Unreached
       DAL.Log.VectorsSpec
       DAL.Log.Versions
       DAL.RawGraph

@@ -1839,6 +1839,17 @@ listingOf nid p = do
   where
     routeOrder route = [(listingOrder h.label, h.target) | h <- route.hops]
 
+-- | How to write a line of a listing for the terminal, given the time zone and
+-- the time
+listingLine ::
+  (Members [GetTime, IOE] effs) =>
+  Eff effs ((TimeZone -> UTCTime -> PP.Doc Style) -> Text)
+listingLine = do
+  tz <- currentTimeZone
+  now <- currentTime
+  width <- maybe 80 Terminal.width <$> liftIO Terminal.size
+  pure \line -> renderNodeListing width (line tz now)
+
 -- | Run @fsck@ or @fix@ (named first) on a graph of node files. A SQLite
 -- graph has no node files, and none of the damage between them that they
 -- look for: there it says so (after the second argument, what it means for
@@ -2326,6 +2337,31 @@ runCommand' open = \case
         . mapLabels labelAsTyped
     echo "history:"
     get @History >>= echo . show
+  ListUnreached groups -> do
+    listed <- readingGraph do
+      unlessM labelsAreNodes . throwText $
+        "gc can't list the unreached nodes of a graph of node files"
+          <> " (gc-on-node-files)"
+      unreached <- getUnreached
+      for
+        [ (heading, chosen)
+        | (ledToBy, heading) <-
+            [(NoSystemNode, "nothing leads to")]
+              <> [(AnotherSystemNode, "only types, import URLs and the like lead to") | LedToByTypes `member` groups]
+              <> [(ATag, "only tags, or tags and the like, lead to") | LedToByTags `member` groups],
+          (isDeleted, state) <- [(False, ""), (True, ", deleted or merged but still in use")],
+          let chosen = [u.node | u <- unreached, u.ledToBy == ledToBy, u.isDeleted == isDeleted],
+          heading <- [heading <> state],
+          not (null chosen)
+        ]
+        \(heading, chosen) ->
+          (heading,) . catMaybes
+            <$> traverse (getNodeWith (perNode fetchTags ## perNode fetchTimestamps #| perNode getStanding)) chosen
+    listing <- listingLine
+    when (null listed) $ say "no nodes to list"
+    for_ listed \(heading, chosen) -> do
+      say $ tshow (length chosen) <> (if length chosen == 1 then " node" else " nodes") <> " that " <> heading <> ":"
+      for_ chosen \n -> say . listing $ \tz now -> "  " <> docNodeListing tz now [] n
   Check -> onNodeFiles "fsck" "no damage to check for" fsck
   Fix mode scope -> onNodeFiles "fix" "nothing to repair" do
     result <- tryError @UserError (fix mode scope)
@@ -2502,20 +2538,15 @@ runCommand' open = \case
         )
     when (null targets) do
       say "no targets"
-    tz <- currentTimeZone
-    now <- currentTime
-    w <-
-      liftIO Terminal.size >>= \case
-        Just (Terminal.Window _ width) -> pure width
-        Nothing -> pure 80
+    listing <- listingLine
     for_ targets $ \case
       ([], lnid, Nothing) ->
         say ("current node " ++ tshow lnid ++ " did not exist")
       (ts, lnid, Nothing) ->
         say $
-          renderNodeListing w $
+          listing \_ _ ->
             docTransitions ts
               <> PP.softline
               <> "led to nonexistent node "
               <> PP.pretty (tshow lnid)
-      (ts, _, Just n) -> say $ renderNodeListing w $ docNodeListing tz now ts n
+      (ts, _, Just n) -> say . listing $ \tz now -> docNodeListing tz now ts n
