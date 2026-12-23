@@ -106,7 +106,7 @@ Before taking anything from a segment, a reader opens the envelope (see Encrypti
 
 The outcomes are:
 
-- **Invalid.** A reader takes nothing from a segment that fails a check, and the engine adds an `invalid segment` notice. It counts as a listed segment that holds nothing, so its changes count as missing (see Discovery and upload: What the bucket lacks). The notice names the object. Deleting it by hand is safe, and the repair then sends its changes again from a device that holds them.
+- **Invalid.** A reader takes nothing from a segment that fails a check, and the engine adds an `invalid segment` notice. It counts as a listed segment that holds nothing, so its changes count as missing (see Discovery and upload: What the bucket lacks). The notice names the object, and says to delete it in the bucket and then to run `ge sync repair` on every device. Only that brings its changes back, because a repair goes by the names in the listing, and a device that read the segment before it was damaged doesn't fetch it again.
 - **A change without an id** (see Operations: The id of a change) is skipped alone, and the segment's other changes apply. The engine adds an `invalid change` notice that names the object. A program that merges segments leaves such a segment alone.
 - **An unknown or invalid change** with an id is kept (see Unknown and invalid operations).
 - **Unknown format version.** From a segment that opens, but whose plaintext names an unknown format version, a reader takes nothing, and the engine reports that an upgrade is needed. An unknown envelope version is junk instead.

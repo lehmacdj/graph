@@ -6,12 +6,12 @@ Nothing re-adds facts from the tables. A change that no device, backup or copy o
 
 ## The repair
 
-**`ge sync repair <dir>`**, or "Repair the bucket" on the app's sync page, puts back into the bucket every change and every file that this device holds and the bucket lacks. It is the only repair, whatever was lost, and it runs only when the user asks. It can run again at any time without harm.
+**`ge sync repair <dir>`**, or "Repair the bucket" on the app's sync page, puts back into the bucket every change and every file that this device holds and the bucket lacks. It is the only repair, and it runs only when the user asks. It can run again at any time without harm.
 
 A client sets `sync_state.repair` and posts the change notification. The engine does the rest beside its other work:
 
 1. **Read everything.** It makes a complete listing and reads every segment that it hasn't read (see Discovery and upload: The complete listing). It lists again until two listings in a row are the same.
-2. **Mark.** It marks as not sent every change that it holds and that no listed segment holds: whoever wrote it, and also if it is invalid or waits for an update.
+2. **Mark.** In one transaction, it marks as not sent every change that it holds and that no listed segment holds: whoever wrote it, and also if it is invalid or waits for an update. It clears the mark of every change that a listed segment holds. If that segment was never announced, other devices find it in their next complete listing. It also sets `sync_state.repair` to 2. **Until then the engine uploads nothing, writes no status of its own, and adds no notice about missing changes.** After a merge or a move, it doesn't know yet which changes the bucket holds. A status could name some that aren't there, and other devices would report a loss that isn't one.
 3. **Files.** It lists `blobs/v1/` once, and uploads every blob that a change names, that this device holds and that the bucket lacks. It can't tell which files a change needs that waits for an update. If it holds such changes, it sets `repair_unread` and says "3 changes wait for an update; run the repair again after it".
 4. **Changes.** It uploads the marked changes as it uploads any others: into its own log, with the same bytes, so they keep their ids and their authors (see Discovery and upload: Upload).
 5. **Status.** It writes its status, even if nothing was missing, so that other devices can notice a later loss.
@@ -26,9 +26,11 @@ Run "ge sync repair" on every other device too, and on backups. Each can only
 put back what it holds.
 ```
 
-The last sentence always comes, also when nothing was missing. One repair on each device and each backup puts back everything that any of them holds, whatever was lost, since version 1 deletes nothing in the bucket. Several can run at once: they may upload the same changes twice, which is harmless.
+The last sentence always comes, also when nothing was missing. One repair on each device and each backup puts back every object that is gone and whose content any of them holds, since version 1 deletes nothing in the bucket. Several can run at once: they may upload the same changes twice, which is harmless.
 
-- After a crash, the engine finds `sync_state.repair` and starts again from step 1. What it had marked stays marked.
+- **Damaged objects.** The repair goes by the names in the listing. So it doesn't replace a segment or a file that is still there but can't be opened. A device that fetches such an object names it in a notice, or in the error of the file. The user deletes that object in the bucket and then runs the repair on every device, since a device that had read it before the damage still holds the content.
+- After a crash, the engine goes on by `sync_state.repair`: with 1 it starts again from step 1, and with 2 from step 3. If a client sets it to 1 again meanwhile, the engine starts again when it is done.
+- While a segment of a newer format is listed (see Discovery and upload: What the bucket lacks), the report says that the program needs an update to tell what is still missing.
 - If a blob file can't be read, only the changes that need it wait (see Blobs). The report names the file.
 - The repair refuses on a paused graph, and names `ge sync resume`. On a retired device it refuses, and names `ge sync rejoin`.
 - If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`).
@@ -41,7 +43,7 @@ The last sentence always comes, also when nothing was missing. One repair on eac
 
 The new database is an empty synced graph with the graph's id, a new device id and `maintenance = 'joining'`. Its first complete listing reads the whole log, several segments at once. [AGENT CHOICE: parallel-fetches] Then it clears `maintenance` and writes its directory entry and its status. An interrupted join goes on with the segments that it hasn't read.
 
-**Until then the graph is incomplete, and every program says so.** `ge` and the app show "Reading the history: 12,400 of 72,926 segments. The graph is incomplete until this is done." Reading works, and shows what has arrived. Writing is refused, since the user would edit without seeing what is there. [AGENT CHOICE: joining-is-read-only] How long this takes depends on how often the graph was edited (see the numbers in [Open questions](open-questions.md#merging-in-version-1)).
+**Until then the graph is incomplete, and every program says so.** `ge` and the app show "Reading the history: 12,400 of 72,926 segments. The graph is incomplete until this is done." Reading works, and shows what has arrived. Writing is refused, since the user would edit without seeing what is there. [OPEN: editing-while-joining] How long this takes depends on how often the graph was edited (see the numbers in [Open questions](open-questions.md#merging-in-version-1)).
 
 If something is missing afterwards, the device says so, as far as something names it (see Discovery and upload: What the bucket lacks).
 
@@ -49,8 +51,8 @@ If something is missing afterwards, the device says so, as far as something name
 
 **`ge sync join --merge <dir> <graph id>`**, or the Recovery section of the app, merges the graph at `<dir>` (the source) into the target graph. The source may be local, or synced with another bucket. The source database becomes a device of the target. Then it runs the repair there: the target's bucket lacks the source's changes, so they are sent, as they are. Nothing is re-added, and no facts are compared. Different data for one node is an ordinary conflict.
 
-1. **Check.** Any refusal comes before anything changes. The target and its key pass the same checks as for a new device. No maintenance may be in progress. A source that already syncs the target is refused, unless the first-sync check has stopped it (see Encryption). Then, while the source still syncs, its engine looks at the old bucket once more (see [Before a graph leaves a bucket](#moving-a-graph)).
-2. **Local step.** One short transaction records the target's graph id, the key id [AGENT CHOICE: local-key-lookup], `mode = 'synced'` and `repair = 1`, and clears `first_sync_pending`. It also gives the database a new device id. [AGENT CHOICE: new-id-when-added] The same transaction records the target's remote options in `sync_state.merge_remote`. [AGENT CHOICE: merge-configuration-crash] Only then does the step change the configuration entry (on iOS, the app's settings) to the target's remote, while the entry is still paused, and then delete `merge_remote`. [AGENT CHOICE: merge-configuration-crash] If the program stops between the two, `merge_remote` stays set, and no engine starts for the database. `ge sync resume`, and the iOS app before it starts its engine, finish the change of the configuration first. [AGENT CHOICE: merge-configuration-crash]
+1. **Check.** Any refusal comes before anything changes. The target and its key pass the same checks as for a new device. No maintenance may be in progress. A source that already syncs the target is refused, unless the first-sync check has stopped it (see Encryption). Then, while the source still syncs, its engine looks at the old bucket once more (see [Before a graph leaves a bucket](#moving-a-graph)). A device that is retired there can't. The command then says that what it hasn't read there stays behind, and the user can go on.
+2. **Local step.** One short transaction records the target's graph id, the key id [AGENT CHOICE: local-key-lookup], `mode = 'synced'` and `repair = 1`, and clears `first_sync_pending`. It also gives the database a new device id. [AGENT CHOICE: new-id-when-added] And it forgets the old bucket, as described under [Moving a graph](#moving-a-graph). The same transaction records the target's remote options in `sync_state.merge_remote`. [AGENT CHOICE: merge-configuration-crash] Only then does the step change the configuration entry (on iOS, the app's settings) to the target's remote, while the entry is still paused, and then delete `merge_remote`. [AGENT CHOICE: merge-configuration-crash] If the program stops between the two, `merge_remote` stays set, and no engine starts for the database. `ge sync resume`, and the iOS app before it starts its engine, finish the change of the configuration first. [AGENT CHOICE: merge-configuration-crash]
 3. **Repair.** The engine reads the target's log and sends what it lacks, as above. The user can go on editing meanwhile.
 
 - The merged graph has the facts and the history of both graphs. Changes keep their ids, clocks and import flags, so node times are kept too.
@@ -66,10 +68,21 @@ If something is missing afterwards, the device says so, as far as something name
 Moving a graph to another bucket or provider is a change of its configuration and a repair:
 
 1. The owner pauses every other device (`ge sync pause`), or leaves it unused.
-2. On one device, the engine looks at the old bucket once more, as below. The owner changes the object storage settings of the graph's configuration entry and runs `ge sync repair <dir>`. The graph id and the key stay the same.
+2. On one device, the engine looks at the old bucket once more, as below. The owner changes the object storage settings of the graph's configuration entry and runs `ge sync repair <dir>`. The graph id, the key and the device id stay the same.
 3. The owner changes each other device's entry in the same way, resumes it and runs the repair there too.
 
 The order doesn't matter for safety. A device that isn't paused goes on syncing the old bucket until its entry changes, and its repair then brings along what it holds.
+
+**The engine notices a new bucket.** The database records in `sync_state.remote` the bucket that it syncs with. If the configuration names another one, the engine makes no request. It records `remote-changed` in `last_error`, with a text that names both buckets and `ge sync repair`. So a mistyped setting doesn't send the graph elsewhere. [AGENT CHOICE: remote-changed] Once the user asks for the repair, the engine first forgets the old bucket.
+
+**Forgetting the old bucket** is one transaction, which is flushed. It is part of the local step of a merge and of a switch to synced too. It
+
+- marks every change that the database holds as not sent, since the new bucket may lack it;
+- deletes the rows of `segment`, `segment_change` and `device`. Of the row of the device's own id it keeps the retirement, if that id stays;
+- deletes `listed_ms`, `repair_unread` and the notices about the old bucket;
+- records the new bucket in `remote`, and sets `repair = 1`.
+
+The names of the other devices come back as each of them syncs with the new bucket. Until then their short ids are shown.
 
 **Before a graph leaves a bucket,** in a move or a merge, the engine runs the repair there, and downloads every blob that a change names and this device doesn't hold. [AGENT CHOICE: look-before-leaving] If something can't be sent, read or found, or the bucket can't be reached, it names what may be lost, and the user can go on at their own risk. [AGENT CHOICE: look-before-leaving] The message also names the graph's other devices, and says that what they write to the old bucket later doesn't come along. [AGENT CHOICE: look-before-leaving]
 
@@ -87,13 +100,14 @@ Version 1 has no log exports. The [implementation plan](implementation-plan.md#l
 
 A rebuild computes the tables again from the device's own log, after a bug has damaged them. It needs no network and no key, and works on local graphs too. The user starts it with `ge sync rebuild <dir>` or from the Recovery section of the app.
 
-1. In one transaction, set `maintenance = 'rebuilding'`, empty `edge`, `node`, `node_time`, `tombstone` and `data`, and set the state of every change that was applied to 1.
-2. Apply the changes in state 1 by the ordinary rules, in the order of their local numbers. A large change gets a transaction of its own. Others share transactions of about a second. After an interruption, this goes on where it stopped.
-3. Clear `maintenance` when no change is left that can apply now.
+1. **Check before anything is emptied.** Read every change that was applied or is to be applied. Refuse with `upgrade-needed` if this program can't read one, for example after a newer program applied it and the user went back to an older one. Its facts would vanish from the graph. Refuse with `damaged-change` if the bytes of one don't give its id, and with `not-enough-space` if the disk has too little space for the largest one. The graph then stays usable as it is. Changes that wait for an update anyway don't count.
+2. In one transaction, check in the same way what was written since, set `maintenance = 'rebuilding'`, empty `edge`, `node`, `node_time`, `tombstone` and `data`, and set the state of every change that was applied to 1.
+3. Apply the changes in state 1 by the ordinary rules, in the order of their local numbers. A large change gets a transaction of its own. Others share transactions of about a second. After an interruption, this goes on where it stopped.
+4. Clear `maintenance` when no change is left that can apply now.
 
 While `maintenance` is set, clients refuse to write ("the graph is being rebuilt; try again shortly"), and can't want blobs. Readers go on and say that the graph is incomplete. `ge` doesn't create missing system nodes. While another program migrates the database (`maintenance = 'migrating'`), the engine waits for the change notification.
 
-**If the database file itself is damaged,** a rebuild can't help. The user moves the directory away and joins again. If the old one can still be read, a repair run on it brings what it hadn't sent.
+**If the database file or a change in it is damaged,** a rebuild can't help. The user moves the directory away and joins again. If the old one can still be read, a repair run on it brings what it hadn't sent.
 
 On a local graph, `graph-syncd` runs the rebuild without leaving an engine behind, and an interrupted one is finished by running the command again. This needs the app's service to be installed, as every `ge sync` command does. [AGENT CHOICE: rebuild-local-graph]
 

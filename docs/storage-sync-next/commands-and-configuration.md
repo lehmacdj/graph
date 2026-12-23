@@ -96,7 +96,7 @@ ge sync: the bucket already holds graph 5e0c…, so another copy of it was added
 
 `add` looks with one listing of `<prefix>/<graph id hex>/`. If it can't look, because the bucket can't be reached or there are no credentials yet, it goes on, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: first-sync-pending] The same merge command then works.
 
-A graph that is synced already isn't refused, for example a backup, or the same directory added again after a crash. `add` then changes only the configuration.
+A graph that is synced already isn't refused, for example a backup, or the same directory added again after a crash. `add` then changes only the configuration. If that names another bucket than the one that the graph synced with, nothing is sent until the user runs `ge sync repair` (see Rebuilding and recovery: Moving a graph). [AGENT CHOICE: remote-changed]
 
 It refuses these:
 
@@ -136,7 +136,7 @@ For each graph, it shows:
 - `paused since <date>` for a paused graph, and the retirement and `ge sync rejoin` for a retired one;
 - how many changes aren't sent, how many wait for their time, how many are invalid, and whether a long write is running;
 - a repair or a join in progress, with how many segments are read;
-- the number of changes of each device that wait for an update, and once after the upgrade, which devices' changes have then been applied;
+- how many changes wait for an update, and once after the upgrade, which devices' changes have then been applied;
 - how many changes the bucket lacks, how many of them this device holds, when this was last checked, and `ge sync repair` (see Discovery and upload: What the bucket lacks);
 - the clock offset;
 - its notices;

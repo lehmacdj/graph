@@ -22,7 +22,7 @@ Whatever the outcome, only this change is affected. No other change waits for it
 
 A reader applies an invalid change as if it had no actions **(permanent)**. The change counts as applied, and it is stored, sent and merged like any other. Its timestamp is not checked against `maxDrift` and does not move the clock, and it gives no node any time. The engine adds an `invalid change` notice. So one bad writer can't stop anything.
 
-**Checks before uploading.** The engine decodes and validates every change of its own device before uploading it, whichever program wrote it. It keeps back only the one that fails, and sends the others. An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update. If the check was wrong, the updated program uploads the change as it is. Version 1 has no repair for one that really is invalid. Writing and applying changes says that writers also check each change when they write it.
+**Checks before uploading.** The engine decodes and validates every change of its own device before uploading it, whichever program wrote it. It keeps back only the one that fails, and sends the others, which can make other devices report it as missing or not sent yet. [AGENT CHOICE: held-back-changes] An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update. If the check was wrong, the updated program uploads the change as it is. Version 1 has no repair for one that really is invalid. Writing and applying changes says that writers also check each change when they write it.
 
 ## Unknown operations wait
 
@@ -34,7 +34,7 @@ Two consequences are accepted. A later edit can show before the one that waits. 
 
 **What the user sees:**
 
-- While changes wait, `ge sync status` and the app show "N changes from <device> wait for an update", and the engine records an `upgrade needed` notice.
+- While changes wait, `ge sync status` and the app show "N changes wait for an update", as one count, since the program can't read which device wrote them, and the engine records an `upgrade needed` notice.
 - After the upgrade, they show once which devices' changes then applied. There is no list of affected nodes.
 
 **What later readers may change.** Waiting is the conservative rule, and a later program may relax it without a format change:

@@ -297,7 +297,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** `ge sync add` sets `sync_state.first_sync_pending` in its local transaction. The engine clears it only when it has created the directory with `If-None-Match: *`, or finds one that is its own create. Otherwise it stops with `graph-already-exists`. If `add` can't look into the bucket, it goes on, and this check stops the graph later.
 - **Instead of:** A flag in memory, which disappears on restart. Creating the directory inside `ge sync add`, which needs the network and still leaves a crash window. Or refusing `add` without a network: the check is needed for races in any case, and the merge accepts a graph that it has stopped.
 - **Why:** The owner decided that a graph which is already there is refused, and that an interrupted first sync is confirmed only by a directory that lists no other device. The flag makes the engine keep to both after a crash.
-- **Checked:** The race for the create, in [a model](../storage-sync-verification.md#who-created-the-directory). The model doesn't have the new id that `add` draws.
+- **Checked:** The race for the create, in [a model](../storage-sync-verification.md#who-created-the-directory). A second model visits every state with the new id that `add` draws (`verification/test_first_sync.py`), without a failure.
 - **To change it later:** Change local startup. The bucket's format doesn't change.
 - **Details:** [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [decision log, Encryption](../storage-sync-decisions.md#encryption)
 
@@ -636,18 +636,23 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the number after measuring.
 - **Details:** [New devices](rebuilding-and-recovery.md#new-devices), [the requests](../storage-sync-verification.md#changes-named-by-their-hashes)
 
-## joining-is-read-only
+## held-back-changes
 
-- **Chosen:** A graph that is still joining can be read, but not edited, until its first complete listing is read.
-- **What the user sees:** The graph fills up while "Reading the history: 12,400 of 72,926 segments. The graph is incomplete until this is done." is shown. An edit is refused with a message that says why.
-- **For how long:** 7 minutes with 16 requests at once and 17 with 6, for the simulated year of edits on four devices, and three times as long after three years. The transfer isn't in that, and nothing was measured on a phone. With merged segments it would be seconds (see [merging-in-version-1](open-questions.md#merging-in-version-1)).
-- **Why:** Edits made meanwhile would be safe, since changes apply in any order. But the user would edit without seeing what is there. A new text for a node whose data hasn't arrived makes a conflict, and a new label makes a twin. Each has to be cleaned up by hand, and the wait comes once for each device.
-- **What the owner had decided:** That a new device loads a snapshot first, so that it is usable quickly (2026-11-04). The [decision log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) has no answer about editing while a device joins. Without snapshots, which is [open](open-questions.md#snapshots-in-version-1), this choice makes the owner wait minutes before the first edit.
-- **Instead of:** Allowing edits at once, with a warning that the graph is incomplete.
-- **Checked:** One agent, by reading.
-- **To change it later:** Allow writes. Nothing stored changes.
-- **Details:** [New devices](rebuilding-and-recovery.md#new-devices)
+- **Chosen:** A change that its device holds back alone, because its file can't be read or it fails validation, doesn't hold back the others. Other devices then report it as "missing or not sent yet". The device that holds it shows why.
+- **Instead of:** (a) Listing such changes in the status, so that other devices can tell them from a loss. That is a permanent field for a rare case. (b) Holding back every later change too, which stops the device's syncing because of one file.
+- **Why:** The words are true in both cases, and the user finds the reason on the device that has the change. The cost is a notice on every other device that no repair ends until the change is sent.
+- **Checked:** Two agents found the false notice, one of them in runs of a model. The wording wasn't tried on anyone.
+- **To change it later:** Add the ids to a status as a trailing element. Version-1 readers ignore elements that they don't know.
+- **Details:** [What the bucket lacks](discovery-and-upload.md#what-the-bucket-lacks), [The status object](devices-and-the-directory.md#the-status-object)
 
+## remote-changed
+
+- **Chosen:** A database remembers the bucket that it syncs with. If the configuration names another one, the engine stops and asks for `ge sync repair`, which moves the graph there.
+- **Instead of:** (a) Moving as soon as the configuration changes. A mistyped setting would then send the graph to another place, unasked. (b) Not noticing. The database would keep the old bucket's records, take changes for sent that the new bucket lacks, and make other devices report losses. (c) A command of its own for moving, which is one more to learn.
+- **Why:** The configuration file can be edited by hand and in the app, so only the database can tell. The owner wants the repair to run only when asked.
+- **Checked:** One agent, by reading. That a move must mark every change as not sent was run: without it, 722 of 6,000 runs reported losses that weren't any, and with it none.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [Moving a graph](rebuilding-and-recovery.md#moving-a-graph), [Sync state](local-database.md#sync-state)
 
 ## merge-writes-no-statuses
 

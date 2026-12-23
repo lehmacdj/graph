@@ -68,7 +68,9 @@ CREATE TABLE change (               -- the log (see The log), and every
                                     --   4 invalid, applied as nothing
   not_sent INTEGER NOT NULL,        -- 1 from the writing of a change, in local
                                     --   graphs too, until a status that
-                                    --   announces it was accepted; 0 for a
+                                    --   announces it was accepted or a repair
+                                    --   finds it in the bucket; also set by a
+                                    --   repair, a merge and a move; 0 for a
                                     --   received change and in state 0
   previous INTEGER,                 -- change.n of the change that it names
                                     --   as its previous one
@@ -189,7 +191,8 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | Key | Value |
 |---|---|
 | `listed_ms` | INTEGER: when the engine last finished a complete listing and had read every segment in it. Absent until the first one |
-| `repair` | INTEGER 1: the bucket is to be repaired. A client sets it, and so does everything that uses the repair (see Rebuilding and recovery). The engine clears it when the repair is done |
+| `repair` | INTEGER. 1: the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own. A client sets it, and so does everything that uses the repair (see Rebuilding and recovery). 2: the engine has marked what the bucket lacks. The engine deletes the key when the repair is done |
+| `remote` | TEXT: the endpoint, bucket and prefix that this database syncs with, as JSON. The step that joins, merges, switches to synced or moves writes it [AGENT CHOICE: remote-changed] |
 | `repair_unread` | INTEGER 1: a repair met changes that wait for an update, so the user is asked for another one after it |
 | `last_error` | TEXT: readable, with the raw code |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
@@ -217,7 +220,7 @@ Every graph keeps a log, and local graphs do too. The `change` table is this dev
 
 `meta.mode` says whether an engine syncs the graph (`synced`) or not (`local`). It belongs to the database, not to a command-line flag, so that every program agrees on it. Every write makes a change in both modes, and the writer posts the change notification in both, since another program may have the graph open. In synced mode, clients may also want blobs.
 
-**Switching a local graph to synced** (`ge sync add`) sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and sets `first_sync_pending = 1`. [AGENT CHOICE: first-sync-pending] It also gives the database a new device id [AGENT CHOICE: new-id-when-added], and sets `repair = 1`. It commits in one short transaction, and the upload is background work. `ge sync add` refuses before any of this if the bucket already holds the graph (see Commands and configuration). [OPEN: add-for-existing-graph]
+**Switching a local graph to synced** (`ge sync add`) sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id` [AGENT CHOICE: local-key-lookup], and sets `first_sync_pending = 1`. [AGENT CHOICE: first-sync-pending] It also gives the database a new device id [AGENT CHOICE: new-id-when-added], and forgets any earlier bucket, which sets `repair = 1` (see Rebuilding and recovery: Moving a graph). It commits in one short transaction, and the upload is background work. `ge sync add` refuses before any of this if the bucket already holds the graph (see Commands and configuration). [OPEN: add-for-existing-graph]
 
 1. While `first_sync_pending` is set, the engine makes the [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), for two copies that are added at the same time, and for an `add` that couldn't look into the bucket. [AGENT CHOICE: first-sync-pending] If the graph is there already and isn't this device's own create, the engine stops with `graph-already-exists`, and `ge sync join --merge` is the way on.
 2. The repair then sends whatever the bucket lacks, which is the whole log if the bucket is empty (see Rebuilding and recovery: The repair).

@@ -28,9 +28,15 @@ After a complete listing, the engine compares it with what it holds. Two things 
 - **a change that this device holds,** isn't marked as not sent, and is in no listed segment;
 - **a change that something names and that this device lacks:** as the previous one of a change it holds, or among the last ids of a status.
 
-It lists once more before it reports, so that an upload in progress doesn't count. Then it adds a `changes missing` notice that says how many changes of which devices are missing, how many of them this device holds, and what to do: "The bucket lacks 214 changes; this device holds 210 of them. Run `ge sync repair <dir>` on this device, then on every other device and on backups." A complete listing that lacks nothing drops the notice. A device never deletes anything of its own because the bucket lacks it, and never repairs the bucket unasked.
+It lists once more before it reports, so that an upload in progress doesn't count. Then it adds a `changes missing` notice that says how many changes of which devices are missing, how many of them this device holds, and what to do: "The bucket lacks 214 changes; this device holds 210 of them. Run `ge sync repair <dir>` on this device, then on every other device and on backups." For changes that this device lacks, it says that they are "missing or not sent yet", and that a device which holds one back shows why. A complete listing that lacks nothing drops the notice. A device never deletes anything of its own because the bucket lacks it, and never repairs the bucket unasked.
 
 The user can dismiss the notice. It then comes back only when another change is missing, and `ge sync status` goes on showing the number. [AGENT CHOICE: dismissing-loss-notices]
+
+**A change that its device holds back looks the same.** Its file can't be read, or it fails validation (see Upload), while later changes name it as their previous one. The notice then stays on the other devices, also after repairs, until that change is sent. The device that holds it shows an `upload blocked` notice with the reason. [AGENT CHOICE: held-back-changes]
+
+**A newer format.** While a listed segment has a format version that the engine doesn't know, or there is a newer format directory, any change may be in it. The engine then reports no change as missing, and the `upgrade needed` notice says that the program must be updated before it can tell whether something is missing.
+
+**During a repair,** nothing is reported until the repair has marked what the bucket lacks (see Rebuilding and recovery: The repair).
 
 **Not every loss is noticed by every device.** A joining device can miss one if no status names the change yet. The devices that hold it notice. Nobody can know about a change that no database holds and nothing names.
 
@@ -57,11 +63,11 @@ Changes are committed locally at once, and only uploads are batched. The engine 
 - the changes not yet sent exceed 4 MiB;
 - the app goes to the background, or the service is asked to stop.
 
-Uploads wait while the engine lacks the graph's key, while the first-sync check is pending [AGENT CHOICE: first-sync-pending], and while the database is migrated. These times are policy.
+Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair). They also wait while the engine lacks the graph's key, while the first-sync check is pending [AGENT CHOICE: first-sync-pending], and while the database is migrated. These times are policy.
 
 **The steps:**
 
-1. Take the changes that aren't sent, in the order of their local numbers, which is the order in which this device wrote them. Otherwise other devices could see a change before the one that it names, and report a loss that isn't one. Leave out each change of this device that fails validation (see Unknown and invalid operations: Checks before uploading), and each that waits for a blob file which can't be read (see Blobs).
+1. Take the changes that aren't sent, in the order of their local numbers. That is the order in which this device wrote its own, so other devices don't see one of them before the one that it names. Changes of other devices, which a repair sends, can have arrived in another order. A notice about a missing change then goes at the next complete listing. Leave out each change of this device that fails validation (see Unknown and invalid operations: Checks before uploading), and each that waits for a blob file which can't be read (see Blobs).
 2. Split them greedily into segments of at most 4 MiB of plaintext, framing included. A change that doesn't fit goes alone in its segment (see Object storage: Segments). The first segment starts after the count in the device's own status, and after every position of its own log that the device has seen in a listing. Each segment takes one position for each of its changes.
 3. For each segment: first upload every blob that its changes name, that this device holds and that the bucket lacks, checking the blob's name with `HEAD`. This covers every blob named, not just those that are still current. A set-data with inline content needs none. Then upload the segment.
 4. Write the status with the new count and the last ids (see Devices and the directory: The status object), on the condition that it hasn't changed since it was last read or written.
@@ -90,4 +96,4 @@ Besides announcing changes, a device writes its status:
 
 A salt is new at every write, so a write that changes nothing would still change the ETag and make every reader fetch the status again. The engine therefore compares plaintexts, and writes nothing when nothing would change, except at the end of a repair.
 
-The engine never writes its status while it lacks the graph's key, or after it has been retired. It keeps the ETag of its status, as last read or written, in memory.
+The engine never writes its status while it lacks the graph's key, after it has been retired, or while `sync_state.repair` is 1, since it doesn't know then which of its changes the bucket holds. It keeps the ETag of its status, as last read or written, in memory.
