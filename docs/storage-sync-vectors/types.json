@@ -1,0 +1,340 @@
+{
+ "cases": [
+  {
+   "note": "a kind that file names",
+   "hex": "2320610a0a2d20620a2d20630a",
+   "file": "text/csv",
+   "type": "text/csv"
+  },
+  {
+   "note": "a kind that file names, with the name of a Markdown file",
+   "hex": "7b2261223a20317d",
+   "file": "application/json",
+   "type": "application/json",
+   "name": "a.md"
+  },
+  {
+   "note": "empty",
+   "hex": "",
+   "file": "inode/x-empty",
+   "type": "text/plain"
+  },
+  {
+   "note": "text that file takes for data",
+   "hex": "6120c3a920f09f9880",
+   "file": "application/octet-stream",
+   "type": "text/plain"
+  },
+  {
+   "note": "U+0000 in text",
+   "hex": "610062",
+   "file": "application/octet-stream",
+   "type": "application/octet-stream"
+  },
+  {
+   "note": "no UTF-8",
+   "hex": "636166e9",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "no UTF-8, with the name of a Markdown file",
+   "hex": "636166e9",
+   "file": "text/plain",
+   "type": "text/plain",
+   "name": "a.md"
+  },
+  {
+   "note": "one URL",
+   "hex": "68747470733a2f2f6578616d706c652e636f6d2f61",
+   "file": "text/plain",
+   "type": "text/uri-list"
+  },
+  {
+   "note": "URLs, blank lines and both line ends",
+   "hex": "68747470733a2f2f612e636f6d2f780d0a0a20200a6674703a2f2f622e636f6d0a",
+   "file": "text/plain",
+   "type": "text/uri-list"
+  },
+  {
+   "note": "other schemes",
+   "hex": "6769742b7373683a2f2f686f73742f78",
+   "file": "text/plain",
+   "type": "text/uri-list"
+  },
+  {
+   "note": "a URL and text",
+   "hex": "68747470733a2f2f6578616d706c652e636f6d20697320612073697465",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "a URL and a line of text",
+   "hex": "68747470733a2f2f6578616d706c652e636f6d0a612073697465",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "a URL after white space",
+   "hex": "2068747470733a2f2f6578616d706c652e636f6d",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "no scheme",
+   "hex": "3a2f2f6578616d706c652e636f6d",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "no ://",
+   "hex": "6d61696c746f3a61406578616d706c652e636f6d",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "only blank lines",
+   "hex": "0a200a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "URLs with the name of a Markdown file",
+   "hex": "68747470733a2f2f6578616d706c652e636f6d",
+   "file": "text/plain",
+   "type": "text/uri-list",
+   "name": "a.md"
+  },
+  {
+   "note": "name",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/markdown",
+   "name": "notes.md"
+  },
+  {
+   "note": "name in capitals",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/markdown",
+   "name": "README.MD"
+  },
+  {
+   "note": "the long ending",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/markdown",
+   "name": "notes.markdown"
+  },
+  {
+   "note": "empty with the name of a Markdown file",
+   "hex": "",
+   "file": "inode/x-empty",
+   "type": "text/markdown",
+   "name": "notes.md"
+  },
+  {
+   "note": "path of a URL",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/markdown",
+   "name": "https://example.com/a/notes.md"
+  },
+  {
+   "note": "path of a URL before its query and fragment",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/markdown",
+   "name": "https://example.com/notes.md?raw=1#top"
+  },
+  {
+   "note": "only the query ends so",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/plain",
+   "name": "https://example.com/get?f=notes.md"
+  },
+  {
+   "note": "another ending",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/plain",
+   "name": "notes.md.txt"
+  },
+  {
+   "note": "no dot",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/plain",
+   "name": "md"
+  },
+  {
+   "note": "heading and list",
+   "hex": "23205469746c650a0a2d20610a2d20620a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "with CR LF",
+   "hex": "23205469746c650d0a0d0a2d20610d0a2d20620d0a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "heading and link",
+   "hex": "2323205469746c650a0a736565205b746869735d2868747470733a2f2f6578616d706c652e636f6d290a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "heading and image",
+   "hex": "232323232323205469746c650a215b5d28612e706e67290a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "bold and numbered list",
+   "hex": "2a2a4e6f74652a2a0a0a312e20610a322e20620a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "list items with lines that belong to them",
+   "hex": "2a2a6120622a2a0a2a20610a20206d6f72650a0a2a20620a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "tasks are a list too",
+   "hex": "2d205b205d20610a2d205b785d20620a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "fence and heading",
+   "hex": "23205573650a0a60606073680a6c730a6060600a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "table and bold",
+   "hex": "7c2061207c2062207c0a7c2d2d2d7c3a2d3a7c0a7c202a2a312a2a207c2032207c0a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "table without outer bars and a task",
+   "hex": "61207c20620a2d2d2d207c202d2d2d0a31207c20320a0a2d205b585d20630a",
+   "file": "text/plain",
+   "type": "text/markdown"
+  },
+  {
+   "note": "one heading",
+   "hex": "23205469746c650a0a536f6d6520746578742e0a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "several headings are one sign",
+   "hex": "2320610a232320620a23232320630a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "one task",
+   "hex": "2d205b205d20610a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "comments of a shell script",
+   "hex": "2320696e7374616c6c0a736574202d650a23207468656e2072756e0a2e2f72756e202d61202d620a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "a plain list",
+   "hex": "746f206275793a0a2d206d696c6b0a2d2062726561640a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "a diff",
+   "hex": "2d2d2d20612f780a2b2b2b20622f780a4040202d312c33202b312c332040400a2073616d650a2d206f6c64206f6e650a2d206f6c642074776f0a2b206e6577206f6e650a2b206e65772074776f0a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "a mail with quotes",
+   "hex": "4f6e204d6f6e6461792c20412077726f74653a0a3e2048656c6c6f0a3e2074686572650a0a48690a2d2d200a420a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "no space after #",
+   "hex": "237461670a236f746865720a0a2d20610a2d20620a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "seven #",
+   "hex": "2323232323232320610a0a2d20610a2d20620a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "a # inside a line",
+   "hex": "6973737565202320310a0a2d20610a2d20620a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "one item is no list",
+   "hex": "23205469746c650a2d20610a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "two items with text between them",
+   "hex": "23205469746c650a2d20610a746578740a2d20620a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "two kinds of item",
+   "hex": "23205469746c650a2d20610a312e20620a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "signs only inside a fence",
+   "hex": "6060600a2320610a2d20620a2d20630a6060600a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "a fence that is not closed is no sign",
+   "hex": "2320610a6060600a746578740a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "brackets without a target",
+   "hex": "2320610a6172725b315d202878290a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "stars with spaces",
+   "hex": "2320610a32202a2a2033202a2a20340a",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
+   "note": "a line of dashes",
+   "hex": "2320610a2d2d2d2d2d0a",
+   "file": "text/plain",
+   "type": "text/plain"
+  }
+ ]
+}
