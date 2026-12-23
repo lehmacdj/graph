@@ -8,6 +8,7 @@ import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Operation
+import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store qualified as Store
 import DAL.SQLite.Database
   ( Connection,
@@ -763,6 +764,7 @@ spec_labelsInCommands = do
           link tx nilNID "author" (smallNID 1)
           fst <$> plainLabelFor tx (getStdRandom uniform) "author"
         action dir plain
+        logGivesTables dir
       semantic = smallNID 50
       index dir = ge dir ("mk " <> show labelsNID <> "/author/" <> show semantic)
   it "says how many plain labels a command created" $ withAuthors \dir _ -> do
@@ -886,6 +888,7 @@ spec_mergingInCommands = do
           ensureSystemNodes tx
           for_ [(0, "a", 1), (0, "b", 2), (2, "x", 3)] \(s, l, o) -> link tx (n s) l (n o)
         action dir
+        logGivesTables dir
       merged = tshow (n 2) <> " was merged into " <> tshow (n 1)
       printed (code, out, err) = (code, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
       includes text (code, out, err) = code == (0 :: Int) && text `isInfixOf` (out <> err :: Text)
@@ -964,6 +967,7 @@ spec_versionsInCommands = do
           link tx n1 "x" (smallNID 2)
         for_ versions \content -> changing dir \tx -> Store.setDataReplacing tx n1 [] content
         action dir
+        logGivesTables dir
       one = inlineContent "one"
       two = inlineContent "two"
       -- of the hashes of one and two

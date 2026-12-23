@@ -284,7 +284,7 @@ import Testing
     // MARK: Receiving
 
     @Test func gapsAndHeads() async throws {
-        let store = try scratch.store("g")
+        let store = try scratch.store("g", mode: .synced)
         let operations = try (1...4).map { try operation($0, [.addNode(node(Int($0)), created: nil)]) }
         try await store.receive([operations[2]], from: otherDevice, at: 3, head: 3)
         #expect(try await store.column("SELECT reason FROM deferred") == [.text("gap")])
@@ -379,7 +379,7 @@ import Testing
     /// A change over the item cap is written in rows, and the same bytes come
     /// out of them on both sides.
     @Test func largeChanges() async throws {
-        let (a, b) = (try scratch.store("a"), try scratch.store("b"))
+        let (a, b) = (try scratch.store("a"), try scratch.store("b", mode: .synced))
         let half = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0) })
         try await a.write(isImport: true) { change in
             for n in 1...3 {
@@ -402,6 +402,7 @@ import Testing
         #expect(try await b.state() == a.state())
         #expect(try await b.operation(id) == bytes)
         #expect(try await b.count("deferred_chunk") == 0)
+        try await a.expectRebuilds()
     }
 
     @Test func tooLargeActions() async throws {
@@ -479,5 +480,104 @@ import Testing
         #expect(try await opened.deviceID() != old)
         #expect(try await opened.versionVector()[old] == 2)
         #expect(try await opened.column("SELECT value FROM sync_state") == [.integer(0)])
+    }
+
+    // MARK: Rebuilding
+
+    @Test func rebuildingRefusesAnIncompleteLog() async throws {
+        let store = try scratch.store("g")
+        for n in 1...3 { try await store.write { try $0.addNode(node(n)) } }
+        let device = try await store.deviceID()
+        let before = try await store.state()
+        func refuses(_ error: LogStoreError, _ damage: String) async throws {
+            try await store.run("CREATE TEMP TABLE saved AS SELECT * FROM op; \(damage)")
+            await #expect(throws: error) { try await store.rebuildFromLog() }
+            #expect(try await store.state() == before)
+            #expect(try await store.maintenance() == nil)
+            try await store.run(
+                "DELETE FROM op; INSERT INTO op SELECT * FROM saved; DROP TABLE saved")
+        }
+        try await refuses(
+            .incompleteLog(device: device, seq: 2), "DELETE FROM op WHERE seq = 2")
+        try await refuses(
+            .damagedOperation(device: device, seq: 2),
+            "UPDATE op SET bytes = substr(bytes, 2) WHERE seq = 2")
+        try await refuses(
+            .damagedOperation(device: device, seq: 3),
+            "UPDATE op SET bytes = (SELECT bytes FROM op WHERE seq = 2) WHERE seq = 3")
+        // format version 9
+        try await refuses(
+            .rebuildNeedsUpgrade(device: device, seq: 2),
+            "UPDATE op SET bytes = CAST(substr(bytes, 1, 2) || x'09' || substr(bytes, 4) AS BLOB) "
+                + "WHERE seq = 2")
+        try await store.expectRebuilds()
+
+        try await store.run("UPDATE meta SET value = 'synced' WHERE key = 'mode'")
+        await #expect(throws: LogStoreError.rebuildNeedsLocalGraph) {
+            try await store.rebuildFromLog()
+        }
+    }
+
+    /// An interrupted rebuild goes on, and nothing else is written before.
+    @Test func interruptedRebuild() async throws {
+        let store = try scratch.store("g")
+        for n in 1...3 { try await store.write { try $0.insertEdge(edge(n, 1, 2)) } }
+        let before = try await store.state()
+        // As it is after the first change of three.
+        try await store.run(
+            """
+            DELETE FROM edge WHERE seq > 1; DELETE FROM node WHERE seq > 1;
+            DELETE FROM node_time WHERE n = '\(node(3))'; UPDATE version_vector SET seq = 1;
+            UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance';
+            INSERT INTO sync_state VALUES ('rebuild_source', 'log'), ('rebuild_ready', 1)
+            """)
+        await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) {
+            try await store.write { try $0.addNode(node(9)) }
+        }
+        try await store.rebuildFromLog()
+        #expect(try await store.state() == before)
+        try await store.write { try $0.addNode(node(9)) }
+
+        // Not the rebuild of an engine.
+        try await store.run(
+            """
+            UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance';
+            INSERT INTO sync_state VALUES ('rebuild_source', 'remote'), ('rebuild_ready', 1)
+            """)
+        await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) {
+            try await store.rebuildFromLog()
+        }
+    }
+
+    /// Changes of other devices that applied, invalid ones included, and one
+    /// that waits.
+    @Test func rebuildingReceivedChanges() async throws {
+        let store = try scratch.store("g")
+        try await store.receive(
+            [
+                try operation(1, [.addNode(node(1), created: nil)]),
+                rawOperation(2, [4: .unsigned(1 << 40)]),
+                try operation(3, [.addNode(node(3), created: nil)]),
+                rawOperation(4, [99: .unsigned(1)]),
+            ], from: otherDevice, at: 1)
+        #expect(try await store.versionVector() == [otherDevice: 3])
+        let invalid = try await store.column("SELECT value FROM sync_state WHERE key = 'invalid_ops'")
+        #expect(invalid == [.integer(1)])
+        try await store.expectRebuilds()
+        #expect(
+            try await store.column("SELECT value FROM sync_state WHERE key = 'invalid_ops'")
+                == invalid)
+        #expect(try await store.count("deferred") == 1)
+    }
+
+    /// A change that this device's clock is already past doesn't wait.
+    @Test func clockDriftBelowTheOwnClock() async throws {
+        let store = try scratch.store("g")
+        try await store.run(
+            "UPDATE meta SET value = 1760001000000 WHERE key = 'hlc_wall'")
+        try await store.receive(
+            [try operation(1, wall: 1_760_000_900_000, [.addNode(node(1), created: nil)])],
+            from: otherDevice, at: 1)
+        #expect(try await store.nodeExists(node(1)))
     }
 }

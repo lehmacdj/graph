@@ -67,6 +67,24 @@ extension LogStore {
         try db.row("SELECT count(*) FROM \(from)")!.int(0)
     }
 
+    /// Checks that the log gives back the tables, which are damaged first.
+    func expectRebuilds(_ location: SourceLocation = #_sourceLocation) async throws {
+        let before = try state() + allTombstones()
+        try run(
+            """
+            UPDATE edge SET o = s; DELETE FROM node; DELETE FROM tombstone; DELETE FROM data;
+            UPDATE node_time SET modified_wall = 1
+            """)
+        try await rebuildFromLog()
+        #expect(try state() + allTombstones() == before, sourceLocation: location)
+        #expect(try maintenance() == nil, sourceLocation: location)
+        #expect(try count("sync_state WHERE key LIKE 'rebuild%'") == 0, sourceLocation: location)
+    }
+
+    private func allTombstones() throws -> [String] {
+        try db.rows("SELECT * FROM tombstone").map { "\($0.values)" }
+    }
+
     func run(_ sql: String) throws { try db.execute(sql) }
 
     func column(_ sql: String) throws -> [SQLValue] { try db.rows(sql).map { $0[0] } }

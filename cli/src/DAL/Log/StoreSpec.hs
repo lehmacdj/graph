@@ -4,6 +4,7 @@ import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
+import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store
 import DAL.Log.Versions
 import DAL.SQLite.Database
@@ -259,24 +260,13 @@ spec_logStore = do
       createLogGraph dir
       doesDirectoryExist (blobsDirectory dir) `shouldReturn` True
       withLogGraph (pure ()) dir test
+      logGivesTables dir
     withChange g isImport = withTransaction g (if isImport then Importing else Writing) id
     reading g action = withTransaction g Reading id (action . connection)
     rows g sql = query g.database sql []
     act' c action = do
-      (Tag d s i, _) <- record c action
-      case action of
-        SetData n (Content digest size _) _ ->
-          execute
-            (connection c)
-            "INSERT INTO data VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 0)"
-            [ SQLBlob d,
-              SQLInteger s,
-              SQLInteger i,
-              SQLText (nidRepresentation n),
-              SQLBlob digest,
-              SQLInteger size
-            ]
-        _ -> pure ()
+      (tag, hlc) <- record c action
+      applyAction (connection c) False tag hlc action
     lastOperation g s = reading g \conn -> do
       device <- ownDevice conn
       storedOperation conn device s >>= \case

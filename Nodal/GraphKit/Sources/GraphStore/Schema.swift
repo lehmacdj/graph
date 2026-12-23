@@ -72,6 +72,11 @@ public enum Maintenance: String, Sendable, Equatable {
 /// Keys of `sync_state`. Only `GraphLogStore` uses them.
 public enum SyncStateKey {
     public static let uploadedSeq = "uploaded_seq"
+    /// What an unfinished rebuild is made from: `log`, `snapshot` or `remote`.
+    public static let rebuildSource = "rebuild_source"
+    /// 1 if an unfinished rebuild has emptied the tables and only has to apply
+    /// changes.
+    public static let rebuildReady = "rebuild_ready"
     public static let lastError = "last_error"
     public static let invalidOperations = "invalid_ops"
     /// One-off diagnostics, kept until a user dismisses them (see

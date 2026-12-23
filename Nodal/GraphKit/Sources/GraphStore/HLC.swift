@@ -33,13 +33,13 @@ public struct HLC: Hashable, Comparable, Sendable, CustomStringConvertible {
     }
 
     /// The clock state after receiving `remote` at physical time `now`, or
-    /// nil if `remote` is more than `maxDrift` ahead of `now` and must be
-    /// deferred.
+    /// nil if `remote` is more than `maxDrift` ahead of `now`, and ahead of
+    /// this clock, and must be deferred.
     public func receiving(
         _ remote: HLC, now: UInt64, maxDrift: UInt64 = HLC.maxDrift
     ) -> HLC? {
         let (limit, overflow) = now.addingReportingOverflow(maxDrift)
-        if !overflow && remote.wall > limit { return nil }
+        if !overflow, remote.wall > limit, remote > self { return nil }
         return Swift.max(HLC(wall: now, counter: 0), successor, remote.successor)
     }
 

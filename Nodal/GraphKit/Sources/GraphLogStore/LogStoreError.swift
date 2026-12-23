@@ -18,6 +18,13 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case damagedOperation(device: DeviceID, seq: UInt64)
     /// Only a recovery applies operations of the database's own device id.
     case ownOperationReceived(seq: UInt64)
+    /// Only a graph that isn't synced is rebuilt from its log by itself.
+    case rebuildNeedsLocalGraph
+    /// The log lacks an operation that the tables were made from.
+    case incompleteLog(device: DeviceID, seq: UInt64)
+    /// A newer program wrote an operation that a rebuild has to apply.
+    case rebuildNeedsUpgrade(device: DeviceID, seq: UInt64)
+    case tooLittleSpace(change: Int64, needed: Int64, available: Int64)
     case blobTooLarge(bytes: UInt64)
     /// No file holds the blob.
     case blobMissing(ContentHash)
@@ -44,6 +51,18 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .ownOperationReceived(let seq):
             "Change \(seq) came from the remote under this database's own device id "
                 + "(own-operation-received)"
+        case .rebuildNeedsLocalGraph:
+            "This graph is synced, and only a graph that isn't can be rebuilt here "
+                + "(rebuild-needs-local-graph)"
+        case .incompleteLog(let device, let seq):
+            "The graph can't be rebuilt from its log, which lacks change \(seq) of device "
+                + "\(device.hex) (incomplete-log)"
+        case .rebuildNeedsUpgrade(let device, let seq):
+            "The graph can't be rebuilt by this version: a newer one wrote change \(seq) of "
+                + "device \(device.hex). Update the program (upgrade-needed)"
+        case .tooLittleSpace(let change, let needed, let available):
+            "Applying a change of \(Self.size(change)) needs about \(Self.size(needed)) of free "
+                + "space, and the disk has \(Self.size(available)) (too-little-space)"
         case .blobTooLarge(let bytes):
             "The data is \(bytes) bytes, and a graph can hold at most "
                 + "\(ContentStore.maximumSize) in one node (blob-too-large)"
@@ -52,6 +71,10 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .blobDamaged(let hash):
             "The file of the data \(hash.hex) is damaged (blob-damaged)"
         }
+    }
+
+    private static func size(_ bytes: Int64) -> String {
+        bytes.formatted(.byteCount(style: .file))
     }
 
     public var errorDescription: String? { description }

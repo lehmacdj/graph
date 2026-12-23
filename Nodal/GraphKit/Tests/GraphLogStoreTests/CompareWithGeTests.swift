@@ -19,8 +19,9 @@ struct CompareWithGeTests {
         let comparison = try await Comparison(seed: seed)
         for _ in 1...150 {
             try await comparison.step()
-            if comparison.hasFailed { break }
+            if comparison.hasFailed { return }
         }
+        try await comparison.rebuild()
         print("seed \(seed): \(comparison.counts.sorted { $0.key < $1.key })")
     }
 }
@@ -229,6 +230,23 @@ private final class Comparison {
     private func fail(_ message: String) {
         hasFailed = true
         Issue.record("\(message)\n\(log.suffix(12).joined(separator: "\n"))")
+    }
+
+    /// Lets `ge` make edits that `GraphEditor` hasn't, and then makes the
+    /// tables of both graphs again from their logs.
+    func rebuild() async throws {
+        let nodes = try await stores[0].nodes().subtracting(SystemNodes.fixedIDs)
+            .sorted { $0.text < $1.text }
+        func any() -> String { "@\(nodes.randomElement(using: &random)!)" }
+        for command in [
+            "mg --yes \(any()) \(any())", "at \(any()) rn a c", "at \(any()) dd a",
+            "at \(any()) cp * \(any())", "at \(any()) mv * \(any())",
+            "at \(any()) swd \(any())", "at \(any()) describe d", "mg --yes \(any()) \(any())",
+        ] {
+            let (output, _) = try ge(command, stores[0].directory)
+            log.append("ge in 0: \(command)\n  \(output)")
+        }
+        for store in stores { try await store.expectRebuilds() }
     }
 
     /// Puts data in conflict in both graphs, as another device would.

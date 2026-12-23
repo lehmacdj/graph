@@ -50,6 +50,7 @@ library
       DAL.Log.Merge
       DAL.Log.MergeSpec
       DAL.Log.Operation
+      DAL.Log.ReplaySpec
       DAL.Log.Segment
       DAL.Log.Store
       DAL.Log.StoreSpec

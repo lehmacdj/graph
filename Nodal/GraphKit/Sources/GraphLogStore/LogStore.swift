@@ -46,7 +46,7 @@ public actor LogStore {
 
     public nonisolated let directory: URL
     public nonisolated let blobs: ContentStore
-    private let options: Options
+    let options: Options
     private let isReadOnly: Bool
     let db: SQLiteConnection
     var tables: LogTables { LogTables(db: db, itemCap: options.itemCap) }
@@ -152,18 +152,20 @@ public actor LogStore {
     /// - Parameter isOwnChange: whether it writes an operation of this device,
     ///   which must be on stable storage when this returns. Everything else
     ///   can be received or made again.
-    private func transaction<T>(
-        isOwnChange: Bool = false, _ body: () throws -> T
+    /// - Parameter isRebuilding: whether it is part of a rebuild from the log,
+    ///   which may go on where another program was interrupted.
+    func transaction<T>(
+        isOwnChange: Bool = false, isRebuilding: Bool = false, _ body: () throws -> T
     ) async throws -> T {
         guard !isReadOnly else { throw LogStoreError.readOnly }
         while true {
             do {
-                try takeNewIdentityIfCopied()
+                try takeNewIdentityIfCopied(isRebuilding: isRebuilding)
                 try db.execute(
                     isOwnChange
                         ? "PRAGMA synchronous = FULL; PRAGMA fullfsync = 1"
                         : "PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0")
-                return try checkedTransaction(body)
+                return try checkedTransaction(isRebuilding: isRebuilding, body)
             } catch GraphStoreError.sqlite(let code, let message, let context)
                 where code & 0xff == 5 /* SQLITE_BUSY */ && context == "BEGIN IMMEDIATE"
             {
@@ -176,19 +178,23 @@ public actor LogStore {
         }
     }
 
-    private func checkedTransaction<T>(_ body: () throws -> T) throws -> T {
+    private func checkedTransaction<T>(
+        isRebuilding: Bool, _ body: () throws -> T
+    ) throws -> T {
         defer { longWriteLock = nil }
         return try db.immediateTransaction {
             // Another process may have changed these since the last write.
             try Self.checkVersion(db)
-            if let maintenance = try tables.maintenance() {
+            if let maintenance = try tables.maintenance(),
+                try !(isRebuilding && isUnfinishedReplay())
+            {
                 throw GraphStoreError.inMaintenance(maintenance)
             }
             return try body()
         }
     }
 
-    private func announceLongWrite() throws {
+    func announceLongWrite() throws {
         if longWriteLock == nil { longWriteLock = try LongWriteLock(directory: directory) }
     }
 
@@ -261,7 +267,7 @@ public actor LogStore {
         for follower in followers.values { follower.yield() }
     }
 
-    private func announceChange() {
+    func announceChange() {
         DarwinNotification.post()
         for follower in followers.values { follower.yield() }
     }
@@ -276,13 +282,13 @@ public actor LogStore {
     /// Gives a database that was copied, restored or moved to another volume
     /// a new device id before it writes: two databases must never write under
     /// one id (docs/storage-sync-next/copies-and-device-identity.md).
-    private func takeNewIdentityIfCopied() throws {
+    private func takeNewIdentityIfCopied(isRebuilding: Bool) throws {
         if isKnownNotToBeACopy { return }
         let marker = try MachineIdentity.copyMarker(
             machine: try options.machineID(),
             databasePath: directory.appending(path: Self.databaseFileName).path)
         if try tables.meta("copy_marker").blob != marker {
-            try checkedTransaction {
+            try checkedTransaction(isRebuilding: isRebuilding) {
                 if try tables.meta("copy_marker").blob != marker {
                     try takeNewIdentity(marker: marker)
                 }
@@ -328,7 +334,7 @@ public actor LogStore {
     }
 
     /// Small changes share a transaction up to this many bytes.
-    private static let batchSize = 1_024 * 1_024
+    static let batchSize = 1_024 * 1_024
 
     /// Stores the operations of an opened segment that this device doesn't
     /// have, and applies those that can apply. A segment that isn't valid
@@ -396,7 +402,7 @@ public actor LogStore {
                         let verdict = try LogOperation.read(bytes)
                         guard try receive(bytes, verdict) else {
                             if case .valid(let header) = verdict,
-                                try tables.head(device) >= id.seq
+                                try tables.isAnnounced(id)
                             {
                                 let time = header.timestamp.wall - options.maxDrift
                                 due = min(due ?? time, time)
@@ -423,7 +429,7 @@ public actor LogStore {
     /// Applies one received operation, or stores it in `deferred` with the
     /// reason why it waits. Returns whether it applied.
     @discardableResult
-    private func receive(_ bytes: ByteSource, _ verdict: OperationVerdict) throws -> Bool {
+    func receive(_ bytes: ByteSource, _ verdict: OperationVerdict) throws -> Bool {
         guard let id = verdict.id else { return false }
         let applied = try tables.appliedSeq(id.device)
         if id.seq <= applied {
@@ -457,20 +463,11 @@ public actor LogStore {
             }
             return try wait("unknown kind or key")
         }
-        guard id.seq == applied + 1, try tables.head(id.device) >= id.seq else {
+        guard id.seq == applied + 1, try tables.isAnnounced(id) else {
             return try wait("gap")
         }
         if case .valid(let header) = verdict {
-            guard let clock = try tables.clock().receiving(
-                header.timestamp, now: options.now(), maxDrift: options.maxDrift)
-            else { return try wait("clock drift") }
-            _ = try LogOperation.read(bytes) { index, action in
-                try tables.apply(
-                    action,
-                    tag: ActionTag(device: id.device, seq: id.seq, index: UInt64(index)),
-                    timestamp: header.timestamp, isImport: header.isImport)
-            }
-            try tables.setClock(clock)
+            guard try apply(bytes, header) else { return try wait("clock drift") }
         } else if case .invalid(_, let reason) = verdict {
             // It applies as nothing.
             let message =
@@ -487,6 +484,23 @@ public actor LogStore {
         }
         try tables.setAppliedSeq(id.device, id.seq)
         try tables.deleteOperation(id, in: .deferred)
+        return true
+    }
+
+    /// Applies the actions of a valid operation, unless its time is too far
+    /// ahead. Returns whether it did.
+    func apply(_ bytes: ByteSource, _ header: OperationHeader) throws -> Bool {
+        guard let clock = try tables.clock().receiving(
+            header.timestamp, now: options.now(), maxDrift: options.maxDrift)
+        else { return false }
+        _ = try LogOperation.read(bytes) { index, action in
+            try tables.apply(
+                action,
+                tag: ActionTag(
+                    device: header.id.device, seq: header.id.seq, index: UInt64(index)),
+                timestamp: header.timestamp, isImport: header.isImport)
+        }
+        try tables.setClock(clock)
         return true
     }
 

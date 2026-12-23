@@ -117,6 +117,12 @@ struct LogTables {
         try db.row("SELECT head FROM device WHERE device = ?", [device])?.uint(0) ?? 0
     }
 
+    /// Whether the head of the operation's device lets it apply. No head
+    /// limits the operations of a local graph.
+    func isAnnounced(_ id: OperationID) throws -> Bool {
+        try mode() == .local || head(id.device) >= id.seq
+    }
+
     // MARK: Stored operations
 
     /// The bytes of a stored operation. Reading them needs the transaction to

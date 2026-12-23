@@ -1,8 +1,7 @@
 -- | The database of a graph of the design to build
 -- (docs/storage-sync-next/local-database.md): creating and opening it, and
 -- its transactions. It holds the graph's log, in which every change is one
--- operation, and the tables that are made from the log. No command uses it
--- yet: SQLite graphs still have the prototype's ("DAL.SQLite.Database").
+-- operation, and the tables that are made from the log.
 --
 -- The CLI is a client: only the sync engine applies other devices' changes.
 module DAL.Log.Database

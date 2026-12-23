@@ -31,6 +31,7 @@ module DAL.Log.Store
     nidValue,
 
     -- * Changing
+    applyAction,
     insertEdge,
     ensureEdge,
     removeEdge,
@@ -297,13 +298,18 @@ contentBytes tx = \case
 
 -- * Changing
 
--- | Add an action to the change and apply it to the tables, as every device
--- applies it
+-- | Add an action to the change and apply it to the tables
 act :: Transaction -> Action -> IO ()
 act tx whole = for_ (divideAction whole) \action -> do
-  (tag, hlc@(Hlc wall counter)) <- record tx action
+  (tag, hlc) <- record tx action
+  applyAction (connection tx) (isImporting tx) tag hlc action
+
+-- | Apply an action with this tag, of an operation with this time (which may
+-- be an import), to the tables, as every device applies it
+applyAction :: Connection -> Bool -> Tag -> Hlc -> Action -> IO ()
+applyAction conn isImport tag hlc@(Hlc wall counter) action = do
   let insert table columns values =
-        unlessM (isKilled tag) $
+        unlessM isKilled $
           execute
             conn
             ( "INSERT INTO "
@@ -316,7 +322,7 @@ act tx whole = for_ (divideAction whole) \action -> do
             )
             (tagValues tag <> values)
       -- the time of a change that isn't an import counts for its nodes
-      time = justIfTrue (not (isImporting tx)) hlc
+      time = justIfTrue (not isImport) hlc
       -- not the label
       touchEnds e = for_ [e.source, e.sink] \n -> touch n Nothing time
   case action of
@@ -344,24 +350,23 @@ act tx whole = for_ (divideAction whole) \action -> do
           <> [SQLInteger wall, SQLInteger counter]
       touch n Nothing time
   where
-    conn = connection tx
-    isKilled tag =
+    isKilled =
       not . null
         <$> query
           conn
           "SELECT 1 FROM tombstone WHERE device = ? AND seq = ? AND idx = ?"
           (tagValues tag)
     -- wherever the tag is
-    kill tag = do
+    kill killed = do
       for_ ["edge", "node", "data"] \table ->
         execute
           conn
           ("DELETE FROM " <> table <> " WHERE device = ? AND seq = ? AND idx = ?")
-          (tagValues tag)
+          (tagValues killed)
       execute
         conn
         "INSERT OR IGNORE INTO tombstone (device, seq, idx) VALUES (?, ?, ?)"
-        (tagValues tag)
+        (tagValues killed)
     -- move the creation time back and the modification time on, as far as
     -- these say; the node gets a row also when they say nothing
     touch n created modified = do

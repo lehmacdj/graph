@@ -87,7 +87,7 @@ private struct SplitMix: RandomNumberGenerator {
         let scratch = try Scratch()
         // A small item cap makes most operations span rows.
         let stores = try ["a", "b", "c"].map {
-            try scratch.store($0, itemCap: seed.isMultiple(of: 2) ? nil : 200)
+            try scratch.store($0, mode: .synced, itemCap: seed.isMultiple(of: 2) ? nil : 200)
         }
         for _ in 0..<120 {
             scratch.advance(UInt64.random(in: 0...3, using: &random))
@@ -133,6 +133,9 @@ private struct SplitMix: RandomNumberGenerator {
             #expect(try await store.count("deferred") == 0)
             #expect(try await store.count("deferred_chunk") == 0)
             #expect(try await store.count("op") == log.count)
+            // A synced store's changes all have an announced head here.
+            try await store.run("UPDATE meta SET value = 'local' WHERE key = 'mode'")
+            try await store.expectRebuilds()
         }
         #expect(try await stores[0].facts() == model.facts)
         for (node, times) in model.times {

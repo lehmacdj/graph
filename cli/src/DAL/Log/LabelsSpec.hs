@@ -3,6 +3,7 @@ module DAL.Log.LabelsSpec where
 import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Operation
+import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store
 import DAL.SQLite.Database (SQLData (..), query)
 import Graph.SystemNodes (memberLabelNID)
@@ -111,7 +112,7 @@ spec_logLabels = do
     text = LabelText
     inGraph test = withSystemTempDirectory "log-labels" \dir -> do
       createLogGraph dir
-      withLogGraph (pure ()) dir test
+      withLogGraph (pure ()) dir test <* logGivesTables dir
     inSystemGraph test = inGraph \g -> writing g ensureSystemNodes >> test g
     writing g = withTransaction g Writing id
     reading g action = withTransaction g Reading id (action . connection)
