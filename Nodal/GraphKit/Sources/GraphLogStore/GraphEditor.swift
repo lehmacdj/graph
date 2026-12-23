@@ -92,13 +92,9 @@ public struct GraphEditor {
     }
 
     /// The plain label for a text: the first one by id, or a new one.
-    private func plainLabel(for typed: String) throws -> NodeID {
+    func plainLabel(for typed: String) throws -> NodeID {
         let text = LabelReader.normalized(typed)
         guard !text.utf8.contains(0) else { throw GraphEditError.labelWithNul(text) }
-        if let label = SystemNodes.hierarchyLabels[text] {
-            try ensurePlainLabel(label, text)
-            return label
-        }
         if let label = try reader.labels(withText: text).plain.first { return label }
         let label = try change.createNode()
         try change.insertEdge(LabelReader.membership(label))
@@ -119,17 +115,13 @@ public struct GraphEditor {
     /// so is data that was deleted.
     func ensureSystemNodes() throws {
         for (text, label) in SystemNodes.hierarchyLabels.sorted(by: { $0.key < $1.key }) {
-            try ensurePlainLabel(label, text)
+            try change.ensureEdge(LabelReader.membership(label))
+            try ensureText(text, of: label)
         }
         for edge in SystemNodes.edges { try change.ensureEdge(edge) }
         for node in SystemNodes.all {
             if let (id, text) = node.description { try ensureText(text, of: id) }
         }
-    }
-
-    private func ensurePlainLabel(_ label: NodeID, _ text: String) throws {
-        try change.ensureEdge(LabelReader.membership(label))
-        try ensureText(text, of: label)
     }
 
     private func ensureText(_ text: String, of node: NodeID) throws {
@@ -153,7 +145,9 @@ public struct GraphEditor {
     public func setData(
         _ content: DataContent, of node: NodeID, replacing seen: SeenVersions? = nil
     ) throws {
-        if SystemNodes.fixedIDs.contains(node) { throw GraphEditError.systemNodeData(node) }
+        if SystemNodes.idsWithFixedData.contains(node) {
+            throw GraphEditError.systemNodeData(node)
+        }
         try change.setData(content, of: node, replacing: seen)
     }
 
@@ -303,7 +297,7 @@ public struct NodeView: Hashable, Sendable {
 }
 
 extension LogStore {
-    private var labelReader: LabelReader { LabelReader(tables: tables, blobs: blobs) }
+    var labelReader: LabelReader { LabelReader(tables: tables, blobs: blobs) }
 
     /// Makes one change as a user does, as `write` does.
     @discardableResult

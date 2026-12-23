@@ -42,13 +42,21 @@ public struct GraphLabel: Hashable, Sendable {
 
     /// The text that the label is shown by, if one is known: of a system label
     /// the one in the program's table, of a plain label its text, and of any
-    /// other its first name, or else its first key.
+    /// other its first name, or else its first key. A system label that has
+    /// keys in the index, but not that text, goes by its first key: the user
+    /// has renamed it.
     public var shownText: String? {
         switch kind {
         case .plain(let texts): Self.first(texts)
         case .other(let names, let keys):
-            SystemNodes.labelNames[id] ?? Self.first(names) ?? Self.first(keys)
+            systemText(keys) ?? Self.first(names) ?? Self.first(keys)
         }
+    }
+
+    private func systemText(_ keys: Set<Text>) -> String? {
+        guard let name = SystemNodes.labelNames[id] else { return nil }
+        guard let key = Self.first(keys), !keys.contains(.known(name)) else { return name }
+        return key
     }
 
     /// The hash of a text that isn't on this device, if that is why none is

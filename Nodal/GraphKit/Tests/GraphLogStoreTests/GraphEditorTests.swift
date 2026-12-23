@@ -54,6 +54,24 @@ import Testing
         #expect(try await store.label(tags).shownText == "other")
     }
 
+    @Test func textsOfTheHierarchy() async throws {
+        let own = SystemNodes.hierarchyLabels["description"]!
+        try await store.edit { try $0.setData(.inline(Data("note".utf8)), of: own) }
+        try await store.ensureSystemNodes()
+        #expect(try await store.label(SystemNodes.descriptionLabel).shownText == "note")
+        #expect(try await plainLabels("note") == [own])
+        // the old text is one like any other
+        try await store.edit { graph in
+            try graph.insertEdge(from: node(1), .text("note"), to: node(2))
+            try graph.insertEdge(from: node(1), .text("description"), to: node(3))
+        }
+        let edges = try await store.edges(.source, node(1))
+        #expect(edges.first { $0.sink == node(2) }?.label == SystemNodes.descriptionLabel)
+        let new = try await plainLabels("description")
+        #expect(edges.first { $0.sink == node(3) }.map { [$0.label] } == new)
+        #expect(new != [own])
+    }
+
     @Test func refusesChangesOfSystemNodes() async throws {
         await #expect(throws: GraphEditError.systemNode(SystemNodes.tags)) {
             try await store.edit { try $0.deleteNode(SystemNodes.tags) }
@@ -66,6 +84,44 @@ import Testing
                 try $0.insertEdge(from: SystemNodes.plainLabels, .text("x"), to: node(1))
             }
         }
+    }
+
+    // MARK: Types
+
+    @Test func firstDataGetsItsType() async throws {
+        try await store.edit { graph in
+            try graph.write("hello", to: node(1))
+            try graph.write("https://example.com", to: node(2))
+            try graph.write("# T\n- a\n- b", to: node(3))
+        }
+        // a later change leaves the type as it is
+        try await store.edit { try $0.write("https://example.com", to: node(1)) }
+        let nodes = Set([1, 2, 3, 4].map { node($0) })
+        #expect(
+            try await store.types(of: nodes) == [
+                node(1): [MediaType("text", "plain")], node(2): [MediaType("text", "uri-list")],
+                node(3): [MediaType("text", "markdown")],
+            ])
+        // each type has one node
+        #expect(try await outgoing(SystemNodes.mimeTypes).count == 1)
+        #expect(try await plainLabels("plain").count == 1)
+    }
+
+    @Test func labelsAndTypedNodesGetNoType() async throws {
+        let own = SystemNodes.hierarchyLabels["tags"]!
+        try await store.edit { graph in
+            try graph.insertEdge(from: SystemNodes.mimeTypes, .text("text"), to: node(5))
+            try graph.insertEdge(from: node(5), .text("x-mine"), to: node(6))
+            try graph.insertEdge(from: node(6), .node(SystemNodes.member), to: node(1))
+            try graph.write("hello", to: node(1))
+            try graph.insertEdge(from: node(2), .node(SystemNodes.name), to: node(3))
+            try graph.write("a name", to: node(3))
+            try graph.setData(.deleted, of: own)
+            try graph.write("labels of tags", to: own)
+        }
+        #expect(
+            try await store.types(of: [node(1), node(3), own])
+                == [node(1): [MediaType("text", "x-mine")]])
     }
 
     // MARK: Labels

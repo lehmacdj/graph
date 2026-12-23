@@ -361,9 +361,7 @@ private final class Comparison {
             try change.labelReader(blobs).labels(withText: text)
         }
         let inSecond = labels.plain.map { inSecond[$0] ?? $0 }
-        let isSame = SystemNodes.hierarchyLabels[text] != nil
-            || inSecond == inSecond.sorted { $0.text < $1.text }
-        return isSame ? labels : nil
+        return inSecond == inSecond.sorted { $0.text < $1.text } ? labels : nil
     }
 
     /// An edit of the first graph, or none if the chosen one means something

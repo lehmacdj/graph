@@ -49,6 +49,10 @@ public enum SystemNodes {
     public static let fixedIDs = Set(
         all.map(\.id) + all.compactMap(\.description?.id) + hierarchyLabels.values)
 
+    /// Those whose data can't be changed: all but the plain labels of the
+    /// hierarchy, whose texts only decide what the user types and sees.
+    static let idsWithFixedData = fixedIDs.subtracting(hierarchyLabels.values)
+
     static let labelNames = Dictionary(
         uniqueKeysWithValues: all.filter(\.isLabel).map { ($0.id, $0.name) })
 
@@ -63,6 +67,7 @@ public enum SystemNodes {
     public static let member = named(".")
     static let name = named("name")
     static let descriptionLabel = named("description")
+    public static let mimeTypes = named("mime-types")
     public static let favorites = named("favorites")
     public static let worse = named("worse")
     static let mergedInto = named("merged-into")
