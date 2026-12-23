@@ -108,11 +108,9 @@
 		03F38390308900000000C001 /* graph-syncd.app in Embed graph-syncd */ = {isa = PBXBuildFile; fileRef = 03F3837230889A4900DBCBA9 /* graph-syncd.app */; platformFilter = maccatalyst; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		03F38390308900000000C002 /* io.github.lehmacdj.graph-syncd.plist in Embed launch agent */ = {isa = PBXBuildFile; fileRef = 03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */; platformFilter = maccatalyst; };
 		03F383913088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */; };
-		03F383943088A6F600DBCBA9 /* SyncSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383933088A6F600DBCBA9 /* SyncSettings.swift */; };
 		03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383953088A6F600DBCBA9 /* GraphSessions.swift */; };
 		03F383983088A71800DBCBA9 /* AppGraphs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383973088A71800DBCBA9 /* AppGraphs.swift */; };
 		03F3839A3088A72200DBCBA9 /* SyncServiceAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */; };
-		03F3839C3088A73F00DBCBA9 /* SyncSettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F3839B3088A73F00DBCBA9 /* SyncSettingsScreen.swift */; };
 		03F383A23088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -260,11 +258,9 @@
 		03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepository.swift; sourceTree = "<group>"; };
 		03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepositoryTests.swift; sourceTree = "<group>"; };
 		03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "io.github.lehmacdj.graph-syncd.plist"; sourceTree = "<group>"; };
-		03F383933088A6F600DBCBA9 /* SyncSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettings.swift; sourceTree = "<group>"; };
 		03F383953088A6F600DBCBA9 /* GraphSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSessions.swift; sourceTree = "<group>"; };
 		03F383973088A71800DBCBA9 /* AppGraphs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGraphs.swift; sourceTree = "<group>"; };
 		03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncServiceAgent.swift; sourceTree = "<group>"; };
-		03F3839B3088A73F00DBCBA9 /* SyncSettingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettingsScreen.swift; sourceTree = "<group>"; };
 		03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAgentPlistTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -558,7 +554,6 @@
 				03D1D8DD28FB559B00E76F27 /* NodeScreen.swift */,
 				0339C23D29010DA000345CB1 /* TransitionCell.swift */,
 				0321DB3B2EB6D460004429FA /* NodeMenuItems.swift */,
-				03F3839B3088A73F00DBCBA9 /* SyncSettingsScreen.swift */,
 			);
 			path = Screen;
 			sourceTree = "<group>";
@@ -589,7 +584,6 @@
 		03F383923088A6D000DBCBA9 /* Sync */ = {
 			isa = PBXGroup;
 			children = (
-				03F383933088A6F600DBCBA9 /* SyncSettings.swift */,
 				03F383953088A6F600DBCBA9 /* GraphSessions.swift */,
 				03F383973088A71800DBCBA9 /* AppGraphs.swift */,
 				03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */,
@@ -870,7 +864,6 @@
 				039438FD2D0FB3670078EE32 /* GraphRepositoryNodeVM.swift in Sources */,
 				03CCF6172D46CC6000A2D576 /* Optional+CompactDescription.swift in Sources */,
 				03136814271415FA00E69F83 /* Extensions.swift in Sources */,
-				03F383943088A6F600DBCBA9 /* SyncSettings.swift in Sources */,
 				03F383893088A51D00DBCBA9 /* DependencyTrackingUpdates.swift in Sources */,
 				03A32F962AAD929000C6A30B /* WeakDictionary.swift in Sources */,
 				03A3AAA62D4DC39100961792 /* Task+sleepForever.swift in Sources */,
@@ -897,7 +890,6 @@
 				03A3AA9D2D49EB3100961792 /* NodeMetadataPresenter.swift in Sources */,
 				03ABF78E2CD6D13C00738F76 /* NodeTransition.swift in Sources */,
 				0395BD002D2073DB000C5D44 /* MaxAccumulator.swift in Sources */,
-				03F3839C3088A73F00DBCBA9 /* SyncSettingsScreen.swift in Sources */,
 				038C93032A397ECF0059C8D6 /* Optional+Unwrapped.swift in Sources */,
 				031367E72713FCF200E69F83 /* RootScreen.swift in Sources */,
 				039439012D0FCDEF0078EE32 /* TransitionKey.swift in Sources */,

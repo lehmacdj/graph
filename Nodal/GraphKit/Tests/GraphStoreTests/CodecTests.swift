@@ -139,67 +139,21 @@ import Testing
     }
 }
 
+/// docs/storage-sync-vectors/cbor-and-clocks.json, which `ge` must agree
+/// with too.
 @Suite struct SharedVectorTests {
     static let vectors = try! SharedVectors.load()
 
-    @Test(arguments: vectors.operations)
-    func operationEncoding(vector: OperationVector) throws {
-        let expected = try #require(Data(hex: vector.cbor))
-        #expect(vector.operation.cbor.encoded().hexString == vector.cbor)
-        if vector.operation.extra == nil
-            && vector.operation.actions.allSatisfy({ $0.extra == nil })
-        {
-            // Operations without unknown keys encode through GraphOperation alone.
-            #expect(vector.operation.operation.encoded() == expected)
-        }
-        let decoded = try GraphOperation.decode(expected)
-        #expect(decoded == .v1(vector.operation.operation, fullyDecoded: vector.fullyDecoded))
-    }
-
-    @Test(arguments: vectors.unknownVersionOperations)
-    func unknownVersion(vector: UnknownVersionVector) throws {
-        let decoded = try GraphOperation.decode(Data(hex: vector.cbor)!)
-        #expect(decoded == .unknownVersion(
-            vector.version,
-            OperationID(device: DeviceID(hex: vector.device)!, seq: vector.seq)))
-    }
-
     @Test(arguments: vectors.wellFormedCBOR)
-    func wellFormedCBOR(vector: InvalidVector) throws {
+    func wellFormedCBOR(vector: CBORVector) throws {
         let bytes = try #require(Data(hex: vector.cbor))
         #expect(try CBOR.decode(bytes).encoded() == bytes)
-        let error = #expect(throws: OperationDecodingError.self) {
-            try GraphOperation.decode(bytes)
-        }
-        #expect(error?.id == nil)
     }
 
     @Test(arguments: vectors.invalidCBOR)
-    func invalidCBOR(vector: InvalidVector) throws {
-        #expect(throws: CBORDecodingError.self) {
-            try CBOR.decode(Data(hex: vector.cbor)!)
-        }
-        #expect(throws: OperationDecodingError.self) {
-            try GraphOperation.decode(Data(hex: vector.cbor)!)
-        }
-    }
-
-    @Test(arguments: vectors.invalidOperations)
-    func invalidOperation(vector: InvalidOperationVector) throws {
+    func invalidCBOR(vector: CBORVector) throws {
         let bytes = try #require(Data(hex: vector.cbor))
-        _ = try CBOR.decode(bytes)  // well-formed CBOR
-        let error = #expect(throws: OperationDecodingError.self) {
-            try GraphOperation.decode(bytes)
-        }
-        #expect(error?.id == vector.operationID)
-    }
-
-    @Test func blobs() throws {
-        for blob in Self.vectors.blobs {
-            let hash = BlobHash(of: Data(hex: blob.content)!)
-            #expect(hash.hex == blob.hash)
-            #expect(BlobStore.relativePath(for: hash) == blob.path)
-        }
+        #expect(throws: CBORDecodingError.self) { try CBOR.decode(bytes) }
     }
 
     @Test(arguments: vectors.hlc)

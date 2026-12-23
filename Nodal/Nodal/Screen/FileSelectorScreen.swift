@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SyncService
 
 struct FileSelectorScreen: View {
     @State var location: GraphLocation? = nil
@@ -17,11 +16,6 @@ struct FileSelectorScreen: View {
     @AppStorage(FileSelectorScreen.appGraphNameKey) var appGraphName: String?
 
     static let appGraphNameKey = "appGraphName"
-
-    /// The app graph last opened, for background refresh.
-    static var lastAppGraph: URL? {
-        UserDefaults.standard.string(forKey: appGraphNameKey).map { AppGraphs.url(named: $0) }
-    }
 
     // start out false so that we don't present the file importer and then immediately
     // hide it in the case that we have saved bookmark data
@@ -139,14 +133,13 @@ struct FileSelectorScreen: View {
 }
 
 /// Chooses a graph: a folder (node files, or on a Mac a SQLite graph), or on iOS one of the app's
-/// own SQLite graphs, a new one, or a new device of a synced graph.
+/// own SQLite graphs, or a new one.
 private struct GraphPickerView: View {
     let openFolder: () -> Void
     let openAppGraph: (URL) -> Void
 
     @State private var appGraphs = [URL]()
     @State private var creating = false
-    @State private var joining = false
 
     var body: some View {
         NavigationStack {
@@ -157,18 +150,17 @@ private struct GraphPickerView: View {
                         Button(url.lastPathComponent) { openAppGraph(url) }
                     }
                     Button("New graph…", systemImage: "plus") { creating = true }
-                    Button("Join a synced graph…", systemImage: "icloud.and.arrow.down") { joining = true }
                 } header: {
                     Text("Graphs on this device")
                 } footer: {
-                    Text("SQLite graphs that this app keeps and syncs.")
+                    Text("SQLite graphs that this app keeps.")
                 }
                 #endif
                 Section {
                     Button("Open a graph folder…", systemImage: "folder", action: openFolder)
                 } footer: {
                     #if targetEnvironment(macCatalyst)
-                    Text("A folder of node files, or a SQLite graph (a folder containing graph.sqlite3), which graph-syncd syncs.")
+                    Text("A folder of node files, or a SQLite graph (a folder containing graph.sqlite3).")
                     #else
                     Text("A folder of node files.")
                     #endif
@@ -177,9 +169,6 @@ private struct GraphPickerView: View {
             .navigationTitle("Graphs")
             .sheet(isPresented: $creating) {
                 NewGraphSheet(onCreated: openAppGraph)
-            }
-            .sheet(isPresented: $joining) {
-                JoinGraphSheet(onJoined: openAppGraph)
             }
         }
         .onAppear { appGraphs = AppGraphs.list() }
@@ -219,75 +208,6 @@ private struct NewGraphSheet: View {
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-private struct JoinGraphSheet: View {
-    let onJoined: (URL) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var graphID = ""
-    @State private var settings = SyncSettings()
-    @State private var accessKeyID = ""
-    @State private var secretAccessKey = ""
-    /// Read once, not at every keystroke.
-    @State private var savedAccessKeyID: String?
-    @State private var problem: String?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Name", text: $name)
-                    TextField("Graph id", text: $graphID, prompt: Text("32 hexadecimal digits"))
-                        .font(.body.monospaced())
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } footer: {
-                    Text("This device downloads the graph and syncs it from now on.")
-                }
-                ObjectStorageFields(
-                    settings: $settings,
-                    accessKeyID: $accessKeyID,
-                    secretAccessKey: $secretAccessKey,
-                    savedAccessKeyID: savedAccessKeyID
-                )
-                if let problem {
-                    Text(problem).foregroundStyle(.red)
-                }
-            }
-            .task {
-                savedAccessKeyID = try? KeychainCredentialStore.shared.accessKeyID()
-            }
-            .navigationTitle("Join a graph")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Join") {
-                        Task {
-                            do {
-                                let url = try await AppGraphs.join(
-                                    named: name,
-                                    graphID: graphID,
-                                    settings: settings,
-                                    accessKeyID: accessKeyID,
-                                    secretAccessKey: secretAccessKey
-                                )
-                                dismiss()
-                                onJoined(url)
-                            } catch {
-                                problem = describe(error)
-                            }
-                        }
-                    }
-                    .disabled(!settings.isComplete)
                 }
             }
         }

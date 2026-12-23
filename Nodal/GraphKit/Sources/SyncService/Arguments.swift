@@ -24,7 +24,7 @@ public struct RemoteOptions: Sendable, Equatable {
     }
 }
 
-/// A parsed `graph-syncd` command line (docs/storage-sync.md, Sync
+/// A parsed `graph-syncd` command line (docs/archive/storage-sync.md, Sync
 /// configuration). `ge sync <command>` runs the same parser.
 public struct Invocation: Sendable, Equatable {
     public enum Command: Sendable, Equatable {
@@ -85,7 +85,7 @@ public struct Invocation: Sendable, Equatable {
         usage: \(name) <command> [options]
 
         Sets up syncing SQLite graphs with object storage on this Mac
-        (docs/storage-sync.md). The sync service comes with the Nodal app.
+        (docs/archive/storage-sync.md). The sync service comes with the Nodal app.
 
         commands:
           set-credentials [--access-key-id <id>]

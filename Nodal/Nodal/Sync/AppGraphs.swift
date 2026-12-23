@@ -7,14 +7,12 @@
 
 import Foundation
 import GraphStore
-import SyncService
 
 /// Where a graph that the app opens lives.
 enum GraphLocation: Hashable {
-    /// A folder the user picked (security-scoped): node files, or on a Mac a SQLite graph that
-    /// `graph-syncd` syncs.
+    /// A folder the user picked (security-scoped): node files, or on a Mac a SQLite graph.
     case folder(URL)
-    /// A SQLite graph in the app's own Application Support (iOS), which the app syncs itself.
+    /// A SQLite graph in the app's own Application Support (iOS).
     case appGraph(URL)
 }
 
@@ -54,40 +52,10 @@ enum AppGraphs {
         return url(named: trimmed, in: directory)
     }
 
-    /// Creates a new local graph (sync can be enabled later in its settings).
+    /// Creates a new local graph.
     static func create(named name: String) async throws -> URL {
         let url = try validated(name)
         _ = try await SQLiteGraphRepository.createGraph(at: url)
-        return url
-    }
-
-    struct InvalidGraphID: Error, CustomStringConvertible {
-        let text: String
-        var description: String { "\"\(text)\" isn't a graph id: it has 32 hexadecimal digits" }
-    }
-
-    /// Creates the graph as a new device of an existing synced graph: an empty synced store with that
-    /// graph id, which the engine fills by downloading everything. The settings, and the credentials
-    /// if both fields are entered, are saved only once the graph is created, so a join that fails
-    /// (under the name of an existing graph, say) changes no settings or credentials. If saving the
-    /// credentials fails, the graph exists and the error is thrown: they can be entered in its sync
-    /// settings.
-    static func join(
-        named name: String,
-        graphID text: String,
-        settings: SyncSettings,
-        accessKeyID: String = "",
-        secretAccessKey: String = "",
-        in directory: URL = directory,
-        defaults: UserDefaults = .standard,
-        credentials: any CredentialStore = KeychainCredentialStore.shared
-    ) async throws -> URL {
-        let url = try validated(name, in: directory)
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard let graphID = GraphID(hex: trimmed) else { throw InvalidGraphID(text: text) }
-        _ = try await GraphStore.create(at: url, mode: .synced, graphID: graphID)
-        try settings.save(forGraph: url, defaults: defaults)
-        try credentials.saveIfEntered(accessKeyID: accessKeyID, secretAccessKey: secretAccessKey)
         return url
     }
 }

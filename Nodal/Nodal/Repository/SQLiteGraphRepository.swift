@@ -8,45 +8,28 @@
 import Foundation
 import GraphStore
 
-/// A ``GraphRepository`` on a SQLite graph (docs/storage-sync.md): a `GraphStore` over a directory
-/// containing `graph.sqlite3` and `blobs/`.
+/// A ``GraphRepository`` on a local SQLite graph: a `GraphStore` over a directory containing
+/// `graph.sqlite3` and `blobs/`. Such graphs don't sync. The store is temporary, until
+/// `GraphLogStore` replaces it here.
 ///
 /// Every watched node is reread when `GraphStore.changes()` reports a commit that touched it (in
-/// this process, including the embedded sync engine's) or a commit by another process (the CLI,
-/// `graph-syncd`), so nothing polls.
+/// this process) or a commit by another process (the CLI), so nothing polls.
 ///
 /// Data availability: data whose blob is in `blobs/`, intact (its content matches its name), is
-/// ``FileAvailability/availableLocally(_:)`` with the blob's file URL. Other data (only in object
-/// storage, or a damaged file) is ``FileAvailability/availableRemotely(_:)`` with the URL the
-/// blob's file will have once it is downloaded. Subscribing to the data of such a node (what
-/// `.needDataEvenIfRemote` does) asks the sync engine for the blob; the subscription says when the
-/// data can't arrive (``DataUpdate/unavailable(url:_:)``): no engine runs, the engine recorded a
-/// failure, the graph isn't synced, or the want was refused.
+/// ``FileAvailability/availableLocally(_:)`` with the blob's file URL. Other data (its file is
+/// missing or damaged) is ``FileAvailability/availableRemotely(_:)`` with the URL the blob's file
+/// should have. Subscribing to the data of such a node (what `.needDataEvenIfRemote` does) says that
+/// it can't arrive (``DataUpdate/unavailable(url:_:)``), since nothing can download it.
 actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     nonisolated let store: GraphStore
 
-    /// Why no engine downloads data, said when none runs.
-    nonisolated let noEngineProblem: String
-
     private var changesTask: Task<Void, Never>?
-    private var wantsTask: Task<Void, Never>?
 
     /// Watched nodes: those with at least one live stream.
     private var watches: [NID: NodeWatch] = [:]
 
-    /// For tests: runs before each want is recorded, so that a test can run other work of the
-    /// repository (``checkRequests()``) while a want is under way.
-    private var beforeWant: (@Sendable () async -> Void)?
-
-    func setBeforeWant(_ hook: (@Sendable () async -> Void)?) {
-        beforeWant = hook
-    }
-
-    static let noSyncService = "the sync service isn't running"
-
-    init(store: GraphStore, noEngineProblem: String = noSyncService) async {
+    init(store: GraphStore) async {
         self.store = store
-        self.noEngineProblem = noEngineProblem
         // subscribed before anything is read, so that no change is missed
         let changes = await store.changes()
         changesTask = Task { [weak self] in
@@ -54,20 +37,10 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
                 await self?.apply(change)
             }
         }
-        // The engine records a failed download, and takes or releases the engine lock, without a
-        // change that `changes()` reports (no node is touched, and in this process `data_version`
-        // doesn't move); every commit posts the notification.
-        let notifications = DarwinNotification.observe()
-        wantsTask = Task { [weak self] in
-            for await _ in notifications {
-                await self?.checkRequests()
-            }
-        }
     }
 
     deinit {
         changesTask?.cancel()
-        wantsTask?.cancel()
     }
 
     // MARK: Creating graphs
@@ -87,7 +60,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
     ].map { GraphEdge(source: $0.0, label: $0.1, sink: $0.2) }
 
     /// Creates a new local graph at `directory` with the system nodes, in one transaction. The system
-    /// edges are only made sure of (docs/storage-sync.md, Merge semantics); the user's edges always add.
+    /// edges are only made sure of (docs/archive/storage-sync.md, Merge semantics); the user's edges always add.
     static func createGraph(
         at directory: URL,
         options: GraphStore.Options = GraphStore.Options()
@@ -130,7 +103,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.removeEdge(GraphEdge(source: from.representation, label: transition, sink: to.representation))
     }
 
-    /// Putting a child in is an explicit add (docs/storage-sync.md, Explicit adds always add): it
+    /// Putting a child in is an explicit add (docs/archive/storage-sync.md, Explicit adds always add): it
     /// links the child from the parent's first list node of the list with a fresh tag, even when
     /// the link is live, creating the list node (with a new id) when the parent has none. Taking a
     /// child out removes every link to it from every list node of the list, as reading counts them
@@ -198,10 +171,9 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         return node
     }
 
-    /// Wants the data again (which clears an error the engine recorded) and reads it again.
+    /// Checks the blob's file again, and reads it if it is there now.
     func retryData(of nid: NID) async {
         guard let watch = watches[nid] else { return }
-        watch.requested = nil
         watch.checked = nil
         await refresh(nid)
     }
@@ -348,27 +320,22 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         return result
     }
 
-    /// Publishes the node's data to its data subscribers: reads the blob when it is local, and asks
-    /// the sync engine for it otherwise (a damaged file counts as absent: the engine downloads it
-    /// again and replaces the file).
-    ///
-    /// Asking is wanting the blob; the engine then downloads it (when it runs: on a Mac, when
-    /// `graph-syncd` starts) and the commit that stores it refreshes the node. A want that could not be
-    /// recorded (for example during maintenance) is asked again at the node's next refresh, which the
-    /// commit that ends the maintenance brings. A download that fails is the engine's to retry, or
-    /// the user's (``retryData(of:)``).
+    /// Publishes the node's data to its data subscribers: reads the blob when it is local, and says
+    /// that it is unavailable otherwise (a damaged file counts as absent).
     private func updateData(of nid: NID, watch: NodeWatch, state: StoredNodeState) {
         guard !watch.data.isEmpty else { return }
-        guard let blob = state.data else {
-            watch.requested = nil
-            return
-        }
+        guard let blob = state.data else { return }
         switch state.isLocal {
         case true?:
-            watch.requested = nil
             read(blob.hash, for: nid, watch: watch)
         case false?:
-            request(blob.hash, for: nid, watch: watch)
+            let problem = DataProblem(
+                "The data's file is missing from this device or damaged, and this version can't download it "
+                    + "(\(GraphStoreError.blobNotFound(blob.hash)))"
+            )
+            logWarn("the data of \(nid) is unavailable: \(problem)")
+            watch.reading = nil
+            watch.data.publish(.unavailable(url: store.blobs.url(for: blob.hash), problem))
         case nil:
             // not checked yet: the refresh that checks it follows
             break
@@ -392,7 +359,7 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
             case .failure(let error):
                 // The file changed, or can't be read (no permission, an I/O error), since it was
                 // checked: check it again. A file that can't be read counts as absent, as a damaged
-                // one does (the engine replaces it), so data wanted only if local isn't left waiting.
+                // one does, so data wanted only if local isn't left waiting.
                 logWarn("reading the data of \(nid) failed (\(error)); checking it again")
                 watch.checked = nil
                 await refresh(nid)
@@ -400,102 +367,9 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         }
     }
 
-    /// Wants the blob for a watched node, once per watch unless the want could not be recorded,
-    /// and publishes where getting it stands.
-    private func request(_ hash: BlobHash, for nid: NID, watch: NodeWatch) {
-        guard watch.requested != hash else { return }
-        watch.requested = hash
-        watch.requestGeneration += 1
-        let generation = watch.requestGeneration
-        Task {
-            let (update, wanted) = await requestState(hash, want: true)
-            guard watches[nid] === watch, watch.requested == hash else { return }
-            if !wanted {
-                // Asked again at the next refresh. A check that began meanwhile didn't know that
-                // the want was refused (it would say the data is on its way, or that no engine
-                // runs): it doesn't publish, and the refusal stands until then.
-                watch.requested = nil
-                watch.requestGeneration += 1
-            } else if watch.requestGeneration != generation {
-                // a check that began later read a later state
-                return
-            }
-            if case .unavailable(_, let problem) = update {
-                logWarn("the data of \(nid) is unavailable: \(problem)")
-            }
-            watch.data.publish(update)
-        }
-    }
-
-    /// After a commit by anyone (the notification): publishes again where each outstanding request
-    /// stands, which catches a failure the engine recorded and an engine starting or stopping. It
-    /// runs at every notification (of any graph), so it reads nothing unless a request is
-    /// outstanding, and tests the engine lock once for all of them.
-    func checkRequests() async {
-        let outstanding = watches.filter { _, watch in
-            guard let hash = watch.requested else { return false }
-            return !watch.data.isEmpty && watch.state?.data?.hash == hash
-        }
-        guard !outstanding.isEmpty else { return }
-        let engineRunning = Result { () throws(GraphStoreError) in
-            try EngineLock.isHeld(graph: store.directory)
-        }
-        for (nid, watch) in outstanding {
-            guard let hash = watch.requested else { continue }
-            // checks overlap (each notification starts one): only the latest begun publishes
-            watch.requestGeneration += 1
-            let generation = watch.requestGeneration
-            let (update, _) = await requestState(hash, want: false, engineRunning: engineRunning)
-            guard watches[nid] === watch, watch.requested == hash,
-                  watch.requestGeneration == generation
-            else { continue }
-            watch.data.publish(update)
-        }
-    }
-
-    /// Wants the blob when `want`, and says where getting it stands; `wanted` is false when the
-    /// want could not be recorded. `engineRunning` is the outcome of testing the engine lock, if
-    /// the caller tested it already.
-    private func requestState(
-        _ hash: BlobHash,
-        want: Bool,
-        engineRunning: Result<Bool, GraphStoreError>? = nil
-    ) async -> (update: DataUpdate, wanted: Bool) {
-        let url = store.blobs.url(for: hash)
-        do {
-            guard try await store.mode() == .synced else {
-                return (.unavailable(url: url, DataProblem(
-                    "The data's file is missing from this device, and the graph isn't synced, so it "
-                        + "can't be downloaded (\(GraphStoreError.blobNotFound(hash)))"
-                )), true)
-            }
-            if want {
-                await beforeWant?()
-                try await store.want(hash)
-            }
-        } catch {
-            return (.unavailable(url: url, DataProblem("Can't ask for the data: \(describe(error))")), false)
-        }
-        do {
-            if let error = try await store.blobWant(hash)?.error {
-                return (.unavailable(url: url, DataProblem(
-                    GraphStoreError.blobFetchFailed(hash, reason: error).description
-                )), true)
-            }
-            let running = try engineRunning?.get() ?? EngineLock.isHeld(graph: store.directory)
-            guard running else {
-                return (.unavailable(url: url, DataProblem(
-                    "Can't download the data: \(noEngineProblem) (sync-engine-not-running)"
-                )), true)
-            }
-            return (.pending(url: url), true)
-        } catch {
-            return (.unavailable(url: url, DataProblem("Can't check on the data: \(describe(error))")), true)
-        }
-    }
 }
 
-/// Identifies a file's content as of a check: a replaced file (a download renames a new file into
+/// Identifies a file's content as of a check: a replaced file (a new file renamed into
 /// place) or a file changed in place has another identity.
 private struct FileIdentity: Equatable {
     let inode: UInt64
@@ -546,10 +420,6 @@ private final class NodeWatch {
 
     /// The blob being read for the data subscribers.
     var reading: BlobHash?
-    /// The blob asked for, for the data subscribers.
-    var requested: BlobHash?
-    /// Incremented by each request and check, so that only the latest one's outcome is published.
-    var requestGeneration = 0
     /// The last check of whether the data's blob is intact.
     var checked: (hash: BlobHash, file: FileIdentity, intact: Bool)?
 

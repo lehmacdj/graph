@@ -1,8 +1,6 @@
 import Foundation
 
-/// SQL access to the materialized tables and metadata, used inside
-/// transactions by local writes, remote application and rebuilds alike, so
-/// that the tables have one meaning however they were written.
+/// SQL access to the tables and metadata, used inside transactions.
 struct GraphTables {
     let db: SQLiteConnection
 
@@ -40,17 +38,6 @@ struct GraphTables {
 
     func nextSeq() throws -> UInt64 {
         try requiredMeta("next_seq").uint64 ?? 1
-    }
-
-    // MARK: Version vector
-
-    func versionVector(_ device: DeviceID) throws -> UInt64 {
-        try db.row("SELECT seq FROM version_vector WHERE device = ?", [device])?.uint(0) ?? 0
-    }
-
-    func setVersionVector(_ device: DeviceID, _ seq: UInt64) throws {
-        try db.run(
-            "INSERT OR REPLACE INTO version_vector (device, seq) VALUES (?, ?)", [device, seq])
     }
 
     // MARK: Reads
@@ -93,10 +80,6 @@ struct GraphTables {
             let bytes = row[0].blob, let hash = BlobHash(bytes: bytes)
         else { return nil }
         return BlobRef(hash: hash, size: row.uint(1))
-    }
-
-    func nodes(withData hash: BlobHash) throws -> [String] {
-        try db.rows("SELECT n FROM data WHERE hash = ?", [hash]).map { $0.text(0) }
     }
 
     func tag(_ row: SQLRow) -> ActionTag {
@@ -151,9 +134,7 @@ struct GraphTables {
                         hlc: HLC(wall: row.uint(0), counter: UInt32(truncatingIfNeeded: row.uint(1))),
                         device: DeviceID(uncheckedBytes: row.blob(2))),
                     row.uint(3))
-                // Equal too, so that applying a kept operation again fills in
-                // what an older version ignored.
-                guard (timestamp, tag.index) >= current else { return }
+                guard (timestamp, tag.index) > current else { return }
             }
             try db.run(
                 """
@@ -166,14 +147,6 @@ struct GraphTables {
                     timestamp.hlc.wall, UInt64(timestamp.hlc.counter), timestamp.device,
                     tag.index,
                 ])
-        case .unknown:
-            return
-        }
-    }
-
-    func apply(_ op: GraphOperation) throws {
-        for (index, action) in op.actions.enumerated() {
-            try apply(action, tag: op.tag(forActionAt: index), timestamp: op.timestamp)
         }
     }
 
@@ -201,65 +174,5 @@ struct GraphTables {
         guard let graph = try requiredMeta("graph_id").blob.flatMap(GraphID.init(bytes:))
         else { throw GraphStoreError.missingMetadata(key: "graph_id") }
         return graph
-    }
-
-    func syncValue(_ key: String) throws -> SQLValue? {
-        try db.row("SELECT value FROM sync_state WHERE key = ?", [key])?[0]
-    }
-
-    func syncInteger(_ key: String) throws -> Int64? { try syncValue(key)?.int64 }
-
-    func setSyncValue(_ key: String, _ value: SQLValue?) throws {
-        if let value {
-            try db.run("INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)", [key, value])
-        } else {
-            try db.run("DELETE FROM sync_state WHERE key = ?", [key])
-        }
-    }
-
-    // MARK: Notices
-
-    static let maximumNotices = 50
-
-    func notices() throws -> [String] {
-        (try syncValue(SyncStateKey.notices)?.text ?? "")
-            .split(separator: "\n").map(String.init)
-    }
-
-    /// Adds a notice unless it is there already, keeping the latest
-    /// `maximumNotices`. Returns whether it was added.
-    @discardableResult
-    func addNotice(_ kind: NoticeKind, _ text: String) throws -> Bool {
-        let line = "\(kind.rawValue): "
-            + text.split(whereSeparator: \.isNewline).joined(separator: " ")
-        var lines = try notices()
-        guard !lines.contains(where: { $0.utf8.elementsEqual(line.utf8) }) else { return false }
-        lines.append(line)
-        try setNotices(lines.suffix(Self.maximumNotices))
-        return true
-    }
-
-    /// Removes the notices of a kind. Returns whether there were any.
-    @discardableResult
-    func removeNotices(_ kind: NoticeKind) throws -> Bool {
-        let lines = try notices()
-        let kept = lines.filter { !$0.hasPrefix(kind.rawValue + ": ") }
-        guard kept.count < lines.count else { return false }
-        try setNotices(kept)
-        return true
-    }
-
-    private func setNotices(_ lines: some Collection<String>) throws {
-        try setSyncValue(
-            SyncStateKey.notices, lines.isEmpty ? nil : .text(lines.joined(separator: "\n")))
-    }
-
-    func uploadedSeq() throws -> UInt64 {
-        UInt64(clamping: try syncInteger(SyncStateKey.uploadedSeq) ?? 0)
-    }
-
-    func clearMaterialized() throws {
-        try db.execute(
-            "DELETE FROM edge; DELETE FROM node; DELETE FROM tombstone; DELETE FROM data;")
     }
 }

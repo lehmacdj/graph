@@ -70,33 +70,4 @@ import Testing
         #expect(FileSystemObjectStore(
             endpoint: URL(string: "https://example.com")!, bucket: "b") == nil)
     }
-
-    @Test func enginesSyncThroughADirectory() async throws {
-        let remoteRoot = temporaryGraphDirectory("remote")
-        let graph = GraphID.random()
-        var engines: [SyncEngine] = []
-        for i in 0..<2 {
-            let store = try await GraphStore.create(
-                at: temporaryGraphDirectory("device\(i)"), mode: .synced, graphID: graph)
-            let remote = FileSystemObjectStore(endpoint: remoteRoot, bucket: "b", pageSize: 1)!
-            let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
-            engines.append(SyncEngine(
-                store: store, remote: remote, prefix: "graphs", lock: lock, clock: ManualClock()))
-        }
-        let (a, b) = (engines[0], engines[1])
-        try await a.store.insertEdge(edge("x", "l", "y"))
-        try await a.store.setData(Data("payload".utf8), for: nid("x"))
-        try await a.flush()
-        try await b.store.insertEdge(edge("y", "l", "z"))
-        try await b.flush()
-        for engine in [a, b] {
-            await engine.trigger()
-            await engine.runDueWork()
-        }
-        #expect(try await a.store.materializedSnapshot() == b.store.materializedSnapshot())
-        let hash = try #require(try await b.store.data(of: nid("x"))?.hash)
-        try await b.store.want(hash)
-        await b.runDueWorkAndBlobTransfers()
-        #expect(try b.store.blobs.read(hash, verify: true) == Data("payload".utf8))
-    }
 }

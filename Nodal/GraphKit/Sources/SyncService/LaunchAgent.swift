@@ -1,7 +1,7 @@
 import Foundation
 
 /// The service's launchd agent, which the Mac Catalyst build of Nodal embeds
-/// and registers (docs/storage-sync.md, Installing the service).
+/// and registers (docs/archive/storage-sync.md, Installing the service).
 public enum LaunchAgent {
     public static let label = "io.github.lehmacdj.graph-syncd"
     public static let plistName = "\(label).plist"
@@ -127,21 +127,5 @@ public enum ProgramLink {
         } catch {
             throw ServiceError.programLink(path: link.path, reason: describe(error))
         }
-    }
-
-    /// How the service is installed, from the link: for status.
-    static func installation(link: URL) -> String {
-        guard let target = target(link) else {
-            return "not installed (the Nodal app installs it when syncing is turned on in a "
-                + "graph's sync settings)"
-        }
-        guard FileManager.default.isExecutableFile(atPath: target) else {
-            return "not installed: \(link.path) points at \(target), which is gone "
-                + "(sync-service-not-found); open the Nodal app to repair it"
-        }
-        if let range = target.range(of: "/\(LaunchAgent.embeddedProgram)") {
-            return "installed by the Nodal app at \(target[..<range.lowerBound])"
-        }
-        return "installed at \(target)"
     }
 }

@@ -176,14 +176,14 @@ private struct OperationReader {
     var verdict: OperationVerdict {
         guard let version = fields[0]?.unsignedValue,
             let device = fields[1]?.bytesValue.flatMap(DeviceID.init(bytes:)),
-            let seq = fields[2]?.unsignedValue, seq >= 1, seq < GraphOperation.integerLimit
+            let seq = fields[2]?.unsignedValue, seq >= 1, seq < OperationID.integerLimit
         else {
             return .noIdentity(reason: "Its format version, device and seq can't be read")
         }
         let id = OperationID(device: device, seq: seq)
         if version != LogOperation.formatVersion { return .waits(id, .formatVersion(version)) }
         if let unknown { return .waits(id, unknown) }
-        guard let wall = fields[3]?.unsignedValue, wall < GraphOperation.integerLimit,
+        guard let wall = fields[3]?.unsignedValue, wall < OperationID.integerLimit,
             let counter = fields[4]?.unsignedValue.flatMap(UInt32.init(exactly:))
         else { return .invalid(id, reason: "Its clock is missing or malformed") }
         guard fields[6] == nil || fields[6] == .true else {
@@ -221,7 +221,7 @@ private struct FieldReader {
     /// Nil if the action is malformed or not fully known.
     mutating func action() -> LogAction? {
         if problem != nil { return nil }
-        guard let kind = field(0)?.unsignedValue, kind < GraphOperation.integerLimit else {
+        guard let kind = field(0)?.unsignedValue, kind < OperationID.integerLimit else {
             // No later version can give it a kind, but a later key still
             // makes the operation wait. Only keys that no action has count.
             findUnknownKey(known: [0, 1, 2, 3, 4, 5])
@@ -278,7 +278,7 @@ private struct FieldReader {
     }
 
     private func integer(_ value: CBOR) -> UInt64? {
-        value.unsignedValue.flatMap { $0 < GraphOperation.integerLimit ? $0 : nil }
+        value.unsignedValue.flatMap { $0 < OperationID.integerLimit ? $0 : nil }
     }
 
     private mutating func node(_ key: UInt64) -> NodeID? {

@@ -14,9 +14,6 @@ struct RootScreen: View {
 
     @Environment(\.filePresenterManager) var filePresenterManager
     @State private var graphRepository: Loading<GraphRepository> = .loading
-    /// The open SQLite graph, if that's what is shown.
-    @State private var session: GraphSession?
-    @State private var showingSyncSettings = false
     @State private var path: [NavToNode] = []
 
     var body: some View {
@@ -40,28 +37,13 @@ struct RootScreen: View {
                         Image(systemName: "folder")
                     }
                 }
-                if session != nil {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Button {
-                            showingSyncSettings = true
-                        } label: {
-                            Image(systemName: "arrow.triangle.2.circlepath.icloud")
-                        }
-                    }
-                }
             }
             .navigationDestination(for: NavToNode.self) { nav in
                 NodeScreen(of: nav.vm)
             }
         }
-        .sheet(isPresented: $showingSyncSettings) {
-            if let session {
-                SyncSettingsScreen(session: session)
-            }
-        }
         .task(id: location) {
             graphRepository = .loading
-            session = nil
             do {
                 graphRepository = .loaded(try await openRepository())
             } catch is CancellationError {
@@ -77,7 +59,7 @@ struct RootScreen: View {
     struct SQLiteGraphOutsideApp: Error, CustomStringConvertible {
         var description: String {
             "This folder holds a SQLite graph. On iPhone and iPad the app keeps SQLite graphs itself: "
-                + "create one, or join a synced graph, from the list of graphs."
+                + "create one from the list of graphs."
         }
     }
 
@@ -88,17 +70,12 @@ struct RootScreen: View {
                 return try await FilesystemGraphRepository(basePath: url, filePresenterManager: filePresenterManager)
             }
             #if targetEnvironment(macCatalyst)
-            // on a Mac the app is only a client: graph-syncd syncs the graph
-            let session = try await GraphSessions.shared.session(for: url, runsEngine: false)
-            self.session = session
-            return session.repository
+            return try await GraphSessions.shared.repository(for: url)
             #else
             throw SQLiteGraphOutsideApp()
             #endif
         case .appGraph(let url):
-            let session = try await GraphSessions.shared.session(for: url, runsEngine: true)
-            self.session = session
-            return session.repository
+            return try await GraphSessions.shared.repository(for: url)
         }
     }
 }

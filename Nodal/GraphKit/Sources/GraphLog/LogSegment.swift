@@ -53,7 +53,7 @@ public enum LogSegment {
         var items = ItemReader(source)
         do {
             guard let count = try items.countHead(4, bytesPerElement: 1), count >= 1,
-                let version = try items.head(0), version < GraphOperation.integerLimit
+                let version = try items.head(0), version < OperationID.integerLimit
             else { return .invalid(reason: "It has no format version") }
             guard version == formatVersion else { return .newerVersion(version) }
             guard count == 6 else { return .invalid(reason: "It isn't an array of six items") }
@@ -63,7 +63,7 @@ public enum LogSegment {
             guard try items.item(depth: 1).bytesValue == device.bytes,
                 try items.item(depth: 1).unsignedValue == seqs.lowerBound,
                 try items.item(depth: 1).unsignedValue == seqs.upperBound,
-                seqs.lowerBound >= 1, seqs.upperBound < GraphOperation.integerLimit
+                seqs.lowerBound >= 1, seqs.upperBound < OperationID.integerLimit
             else { return .invalid(reason: "Its name gives another device or range") }
             guard let operations = try items.countHead(4, bytesPerElement: 1), operations > 0,
                 UInt64(operations - 1) == seqs.upperBound - seqs.lowerBound

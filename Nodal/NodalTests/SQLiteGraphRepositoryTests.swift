@@ -8,10 +8,7 @@
 @testable import Nodal
 import Foundation
 import GraphStore
-import GraphSync
 import SQLite3
-import Synchronization
-import SyncService
 import Testing
 
 /// GraphStore has a `NID` of its own (text helpers); these tests mean the app's.
@@ -147,7 +144,7 @@ private extension UntypedDataValue {
     _ = try await recorder.value("the removal by the other connection") { $0.isEmpty }
 }
 
-/// Labels are compared exactly (docs/storage-sync.md, Text is compared exactly): `café` written
+/// Labels are compared exactly (docs/archive/storage-sync.md, Text is compared exactly): `café` written
 /// precomposed and with a combining accent are two edges, each of which can be deleted.
 @Test func canonicallyEquivalentLabelsStayApart() async throws {
     let repository = try await makeRepository()
@@ -243,80 +240,6 @@ private extension UntypedDataValue {
     }
 }
 
-/// Data whose blob was never downloaded is available remotely; needing it anyway wants the blob,
-/// and the engine (here a stand-in that holds the engine lock and serves wants) downloading it
-/// makes the data arrive.
-@Test func remoteDataIsFetchedThroughTheEngine() async throws {
-    let directory = temporaryGraphDirectory()
-    let store = try await SQLiteGraphRepository.createGraph(at: directory, options: testOptions)
-    try await store.enableSync()
-    let node = NID.random()
-    let content = Data("downloaded".utf8)
-    let hash = BlobHash(of: content)
-    try await store.setData(content, for: node.representation)
-    // as if the data had arrived from another device without its blob
-    try FileManager.default.removeItem(at: store.blobs.url(for: hash))
-    let repository = await SQLiteGraphRepository(store: store)
-
-    let local = await Recorder(repository, computeValue: data(of: node, .wantDataIfLocal))
-    let blobURL = store.blobs.url(for: hash)
-    _ = try await local.value("the data remotely") {
-        if case .dataIfLocal(.remoteDataExists(blobURL)) = $0 { true } else { false }
-    }
-    #expect(try await store.blobWant(hash) == nil, "only needing the data wants it")
-
-    let lock = try #require(try await EngineLock.tryAcquire(graph: directory))
-    let engine = Task {
-        // the stand-in engine: serve wants until cancelled
-        while !Task.isCancelled {
-            for want in (try? await store.missingWantedBlobs()) ?? [] where want.hash == hash {
-                try? await store.storeDownloadedBlob(content, hash: hash)
-            }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-    }
-    defer { engine.cancel() }
-
-    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    _ = try await needed.value("the downloaded content") {
-        if case .data(.loaded(let value)) = $0 { value.data == content && value.url == blobURL } else { false }
-    }
-    _ = try await local.value("the data locally once downloaded") {
-        if case .dataIfLocal(.localData(let value)) = $0 { value.data == content } else { false }
-    }
-    _ = lock
-}
-
-/// The same through real sync engines: a second device of a graph gets the data's operation without
-/// the blob, and needing the data downloads it.
-@Test func remoteDataIsFetchedFromObjectStorage() async throws {
-    let remote = InMemoryObjectStore()
-    let first = try await SQLiteGraphRepository.createGraph(at: temporaryGraphDirectory("first"), options: testOptions)
-    try await first.enableSync()
-    let node = NID.random()
-    let content = Data("synced".utf8)
-    try await first.setData(content, for: node.representation)
-    let firstEngine = try #require(try await SyncEngine.startIfLockAvailable(store: first, remote: remote, prefix: "test"))
-    try await firstEngine.flush()
-
-    let second = try await GraphStore.create(
-        at: temporaryGraphDirectory("second"), mode: .synced, graphID: first.graphID, options: testOptions)
-    let repository = await SQLiteGraphRepository(store: second)
-    let local = await Recorder(repository, computeValue: data(of: node, .wantDataIfLocal))
-    let secondEngine = try #require(try await SyncEngine.startIfLockAvailable(store: second, remote: remote, prefix: "test"))
-    _ = try await local.value("the data remotely after downloading the operations") {
-        if case .dataIfLocal(.remoteDataExists) = $0 { true } else { false }
-    }
-
-    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    _ = try await needed.value("the content from object storage") {
-        if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
-    }
-
-    await secondEngine.stop()
-    await firstEngine.stop()
-}
-
 /// Runs SQL on a graph's database through another connection, as another program would.
 private func runSQL(_ directory: URL, _ sql: String) throws {
     var db: OpaquePointer?
@@ -340,187 +263,6 @@ private func eventually(
     }
 }
 
-/// A stand-in engine (holding the engine lock) that serves wants for `content` until cancelled.
-private func serveWants(_ store: GraphStore, _ content: Data) async throws -> Task<Void, Never> {
-    let lock = try await EngineLock.tryAcquire(graph: store.directory)
-    let hash = BlobHash(of: content)
-    return Task {
-        withExtendedLifetime(lock) {}
-        while !Task.isCancelled {
-            for want in (try? await store.missingWantedBlobs()) ?? [] where want.hash == hash {
-                try? await store.storeDownloadedBlob(content, hash: hash)
-            }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        withExtendedLifetime(lock) {}
-    }
-}
-
-/// A synced graph with data on a node whose blob is not on this device.
-private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository, NID) {
-    let store = try await SQLiteGraphRepository.createGraph(at: temporaryGraphDirectory(), options: testOptions)
-    try await store.enableSync()
-    let node = NID.random()
-    try await store.setData(content, for: node.representation)
-    try FileManager.default.removeItem(at: store.blobs.url(for: BlobHash(of: content)))
-    return (await SQLiteGraphRepository(store: store), node)
-}
-
-/// On a Mac the service may not be running when the data is needed: the data is unavailable (not
-/// loading forever), the want stays recorded, and the data arrives once an engine runs.
-@Test func dataNeededWithoutAnEngineArrivesWhenOneRuns() async throws {
-    let content = Data("later".utf8)
-    let (repository, node) = try await remoteData(content)
-    let store = repository.store
-    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    _ = try await needed.value("unavailable without an engine") {
-        if case .data(.unavailable(_, let problem)) = $0 {
-            problem.description.contains("sync service isn't running (sync-engine-not-running)")
-        } else { false }
-    }
-    #expect(try await store.blobWant(BlobHash(of: content)) != nil)
-    let engine = try await serveWants(store, content)
-    defer { engine.cancel() }
-    _ = try await needed.value("the content") {
-        if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
-    }
-}
-
-/// A want refused during maintenance says so, and is asked again when the maintenance ends.
-@Test func dataNeededDuringMaintenanceIsAskedForAgain() async throws {
-    let content = Data("after maintenance".utf8)
-    let (repository, node) = try await remoteData(content)
-    let store = repository.store
-    let hash = BlobHash(of: content)
-    try runSQL(store.directory, "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
-    DarwinNotification.post()
-    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    // the want was attempted and refused
-    _ = try await needed.value("the refused want") {
-        if case .data(.unavailable(_, let problem)) = $0 {
-            problem.description.contains("graph-in-maintenance: rebuilding")
-        } else { false }
-    }
-    #expect(try await store.blobWant(hash) == nil)
-    try runSQL(store.directory, "UPDATE meta SET value = NULL WHERE key = 'maintenance'")
-    DarwinNotification.post()
-    try await eventually("the want after the maintenance") { try await store.blobWant(hash) != nil }
-    let engine = try await serveWants(store, content)
-    defer { engine.cancel() }
-    _ = try await needed.value("the content") {
-        if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
-    }
-}
-
-/// A check of the requests that begins while a want is being refused (any graph's change
-/// notification starts one) doesn't hide the refusal: it says what it read, and the refusal, which
-/// comes after, stands.
-@Test func aRefusedWantIsNotHiddenByACheckMeanwhile() async throws {
-    let content = Data("refused meanwhile".utf8)
-    let (repository, node) = try await remoteData(content)
-    let store = repository.store
-    try runSQL(store.directory, "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'")
-    let (entered, enter) = AsyncStream<Void>.makeStream()
-    let (released, release) = AsyncStream<Void>.makeStream()
-    defer { release.finish() }
-    await repository.setBeforeWant {
-        enter.yield()
-        for await _ in released {}
-    }
-    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    for await _ in entered { break }
-    // while the want is under way
-    await repository.checkRequests()
-    _ = try await needed.value("what the check read") {
-        if case .data(.unavailable(_, let problem)) = $0 {
-            problem.description.contains("(sync-engine-not-running)")
-        } else { false }
-    }
-    release.finish()
-    _ = try await needed.value("the refused want") {
-        if case .data(.unavailable(_, let problem)) = $0 {
-            problem.description.contains("graph-in-maintenance: rebuilding")
-        } else { false }
-    }
-}
-
-/// A blob file whose content doesn't match its name counts as absent: it is downloaded again.
-@Test func damagedDataIsDownloadedAgain() async throws {
-    let repository = try await makeRepository()
-    let store = repository.store
-    try await store.enableSync()
-    let node = NID.random()
-    let content = Data("intact".utf8)
-    try await store.setData(content, for: node.representation)
-    try Data("damaged".utf8).write(to: store.blobs.url(for: BlobHash(of: content)))
-    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    let engine = try await serveWants(store, content)
-    defer { engine.cancel() }
-    _ = try await needed.value("the intact content") {
-        if case .data(.loaded(let value)) = $0 { value.data == content } else { false }
-    }
-}
-
-/// Joining under the name of an existing graph fails without touching that graph's sync settings.
-@Test func joiningUnderAnExistingNameKeepsItsSettings() async throws {
-    let graphs = temporaryGraphDirectory("graphs")
-    let defaults = try #require(UserDefaults(suiteName: "SQLiteGraphRepositoryTests-\(UUID().uuidString)"))
-    let existing = AppGraphs.url(named: "mine", in: graphs)
-    _ = try await SQLiteGraphRepository.createGraph(at: existing, options: testOptions)
-    var original = SyncSettings()
-    original.endpoint = "https://original.example"
-    original.bucket = "original"
-    try original.save(forGraph: existing, defaults: defaults)
-    var other = original
-    other.endpoint = "https://other.example"
-    let credentials = InMemoryCredentialStore()
-    await #expect(throws: GraphStoreError.self) {
-        _ = try await AppGraphs.join(
-            named: "mine", graphID: GraphID.random().hex, settings: other,
-            accessKeyID: "new key", secretAccessKey: "new secret",
-            in: graphs, defaults: defaults, credentials: credentials)
-    }
-    #expect(SyncSettings.load(forGraph: existing, defaults: defaults) == original)
-    #expect(credentials.load() == nil, "credentials are saved only by a join that succeeds")
-    let joined = try await AppGraphs.join(
-        named: "new", graphID: GraphID.random().hex, settings: other,
-        accessKeyID: "new key", secretAccessKey: "new secret",
-        in: graphs, defaults: defaults, credentials: credentials)
-    #expect(SyncSettings.load(forGraph: joined, defaults: defaults) == other)
-    #expect(credentials.load()?.accessKeyID == "new key")
-}
-
-/// The engine recorded that a wanted blob can't be downloaded: the data is unavailable with that
-/// error (not loading forever), and retrying wants it again, which clears the error.
-@Test func lostDataIsUnavailableUntilRetried() async throws {
-    let content = Data("lost before upload".utf8)
-    let (repository, node) = try await remoteData(content)
-    let store = repository.store
-    let hash = BlobHash(of: content)
-    let url = store.blobs.url(for: hash)
-    // an engine that never downloads anything
-    let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
-    let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
-    _ = try await needed.value("pending") {
-        if case .data(.pending(url)) = $0 { true } else { false }
-    }
-    // the engine fails a recorded want
-    try await eventually("the want") { try await store.blobWant(hash) != nil }
-    let lost = "the data was lost before the device that set it uploaded it (Not found)"
-    try await store.recordBlobFailure(hash, error: lost)
-    _ = try await needed.value("unavailable with the engine's error") {
-        if case .data(.unavailable(url, let problem)) = $0 { problem.description.contains(lost) } else { false }
-    }
-    await repository.retryData(of: node)
-    _ = try await needed.value("pending again") {
-        if case .data(.pending(url)) = $0 { true } else { false }
-    }
-    let want = try #require(try await store.blobWant(hash))
-    #expect(want.error == nil)
-    #expect(want.attempts == 0)
-    withExtendedLifetime(lock) {}
-}
-
 /// A local graph whose blob file is missing can't download it: the data is unavailable.
 @Test func missingDataOfALocalGraphIsUnavailable() async throws {
     let repository = try await makeRepository()
@@ -532,7 +274,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     let needed = await Recorder(repository, computeValue: data(of: node, .needDataEvenIfRemote))
     _ = try await needed.value("unavailable") {
         if case .data(.unavailable(_, let problem)) = $0 {
-            problem.description.contains("the graph isn't synced")
+            problem.description.contains("blob-not-downloaded")
                 && problem.description.contains(BlobHash(of: content).hex)
         } else { false }
     }
@@ -541,7 +283,6 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
 /// Content read for the node's earlier data is never shown for its new data.
 @Test func newDataIsNotShownWithTheOldContent() async throws {
     let store = try await SQLiteGraphRepository.createGraph(at: temporaryGraphDirectory(), options: testOptions)
-    try await store.enableSync()
     let node = NID.random()
     let contentA = Data("old content".utf8)
     try await store.setData(contentA, for: node.representation)
@@ -550,7 +291,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     _ = try await needed.value("the old content") {
         if case .data(.loaded(let value)) = $0 { value.data == contentA } else { false }
     }
-    // data from another device, whose blob isn't here
+    // data whose blob isn't here
     let contentB = Data("new content from another device".utf8)
     let refB = BlobRef(hash: BlobHash(of: contentB), size: UInt64(contentB.count))
     let urlB = store.blobs.url(for: refB.hash)
@@ -598,22 +339,29 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     }
 }
 
-/// The node screen shows the node's edges while its data is still to come.
-@MainActor @Test func theNodeShowsWhileItsDataIsPending() async throws {
-    let content = Data("pending".utf8)
-    let (repository, node) = try await remoteData(content)
-    let url = repository.store.blobs.url(for: BlobHash(of: content))
+/// The node screen shows the node's edges although its data is unavailable, and shows the data once
+/// its file is back and the user retries.
+@MainActor @Test func theNodeShowsWithoutItsData() async throws {
+    let repository = try await makeRepository()
+    let store = repository.store
+    let node = NID.random()
+    let content = Data("missing".utf8)
+    try await store.setData(content, for: node.representation)
+    try FileManager.default.removeItem(at: store.blobs.url(for: BlobHash(of: content)))
     try await repository.insertEdge(from: node, to: NID.random(), via: "child")
-    // an engine that never downloads anything
-    let lock = try #require(try await EngineLock.tryAcquire(graph: repository.store.directory))
     let vm = GraphRepositoryNodeVM(nid: node, graphRepository: repository)
     let subscription = Task { await vm.subscribe() }
     defer { subscription.cancel() }
-    try await eventually("the node with its data pending") {
-        guard case .loaded(let state) = vm.state else { return false }
-        return state.links.count == 1 && state.data == .pending(url)
+    try await eventually("the node without its data") {
+        guard case .loaded(let state) = vm.state, case .unavailable = state.data else { return false }
+        return state.links.count == 1
     }
-    withExtendedLifetime(lock) {}
+    try store.blobs.write(content)
+    await repository.retryData(of: node)
+    try await eventually("the data") {
+        guard case .loaded(let state) = vm.state, case .loaded = state.data else { return false }
+        return true
+    }
 }
 
 /// A deletion that the graph refuses (during maintenance) is reported.
@@ -628,7 +376,7 @@ private func remoteData(_ content: Data) async throws -> (SQLiteGraphRepository,
     #expect(try await repository.store.nodeExists(node.representation))
 }
 
-/// Transitions and tags sort by code points (docs/storage-sync.md, Text is compared exactly):
+/// Transitions and tags sort by code points (docs/archive/storage-sync.md, Text is compared exactly):
 /// `é` precomposed (U+00E9) after `e` with a combining accent (U+0065 U+0301), which Swift's
 /// `String` `<` finds equal.
 @Test func textSortsByCodePoints() {
@@ -794,7 +542,7 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     #expect(try await sinks(of: parent, "favorites", store) == Set(listNodes))
 }
 
-/// Putting a child in a list is an explicit add (docs/storage-sync.md, Explicit adds always add):
+/// Putting a child in a list is an explicit add (docs/archive/storage-sync.md, Explicit adds always add):
 /// it adds the link with a fresh tag even when the child is in the list already, so that the link
 /// survives a concurrent removal that did not see it. The list node's edge is left alone.
 @Test func puttingAChildInAListAlwaysAdds() async throws {
@@ -874,7 +622,7 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     #expect(labels == ["todo"])
 }
 
-/// A node's tags are told apart exactly (docs/storage-sync.md, Text is compared exactly): a tag
+/// A node's tags are told apart exactly (docs/archive/storage-sync.md, Text is compared exactly): a tag
 /// named precomposed and one named decomposed (written by another client) are two tags, on the
 /// node screen and on its links, in code point order.
 @MainActor @Test func canonicallyEquivalentTagsStayApart() async throws {
@@ -905,161 +653,4 @@ func aChildIsPutInAListAndTakenOut(_ list: ChildList) async throws {
     try await eventually("both tags of the link") {
         link.tags.loaded == bothTags
     }
-}
-
-// MARK: Sessions
-
-/// An object store whose calls wait while it is closed.
-private final class GatedObjectStore: ObjectStore {
-    private let base = InMemoryObjectStore()
-    private let state = Mutex<(closed: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
-
-    /// Calls waiting for the store to open.
-    var waiting: Int { state.withLock { $0.waiting.count } }
-
-    func close() {
-        state.withLock { $0.closed = true }
-    }
-
-    func open() {
-        let waiting = state.withLock { state in
-            state.closed = false
-            defer { state.waiting = [] }
-            return state.waiting
-        }
-        for continuation in waiting {
-            continuation.resume()
-        }
-    }
-
-    private func pass() async {
-        await withCheckedContinuation { continuation in
-            let closed = state.withLock { state in
-                if state.closed {
-                    state.waiting.append(continuation)
-                }
-                return state.closed
-            }
-            if !closed {
-                continuation.resume()
-            }
-        }
-    }
-
-    func put(_ key: String, data: Data) async throws {
-        await pass()
-        try await base.put(key, data: data)
-    }
-
-    func get(_ key: String) async throws -> Data {
-        await pass()
-        return try await base.get(key)
-    }
-
-    func head(_ key: String) async throws -> ObjectInfo? {
-        await pass()
-        return try await base.head(key)
-    }
-
-    func delete(_ key: String) async throws {
-        await pass()
-        try await base.delete(key)
-    }
-
-    func list(
-        prefix: String, delimiter: String?, startAfter: String?,
-        continuationToken: String?, maxKeys: Int?
-    ) async throws -> ListPage {
-        await pass()
-        return try await base.list(
-            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
-            continuationToken: continuationToken, maxKeys: maxKeys)
-    }
-}
-
-/// A session on a new synced graph whose settings name `remote`.
-@MainActor
-private func syncedSession(remote: any ObjectStore) async throws -> GraphSession {
-    let directory = temporaryGraphDirectory()
-    let store = try await SQLiteGraphRepository.createGraph(at: directory, options: testOptions)
-    try await store.enableSync()
-    guard let defaults = UserDefaults(suiteName: "SQLiteGraphRepositoryTests-\(UUID().uuidString)") else {
-        throw TimedOut(description: "no user defaults")
-    }
-    var settings = SyncSettings()
-    settings.endpoint = "file:///unused"
-    settings.bucket = "test"
-    try settings.save(forGraph: directory, defaults: defaults)
-    return GraphSession(
-        directory: directory,
-        store: store,
-        repository: await SQLiteGraphRepository(store: store),
-        runsEngine: true,
-        defaults: defaults,
-        makeRemote: { _, _ in remote }
-    )
-}
-
-/// A stop asked for while the engine is starting (new settings saved while a graph opens, say) stops
-/// the engine that start starts; two starts at once start one engine.
-@MainActor @Test func startsAndStopsOfTheEngineTakeTurns() async throws {
-    let session = try await syncedSession(remote: InMemoryObjectStore())
-    // the main actor runs these in order: the stop begins while the start is suspended
-    let start = Task { await session.startEngine() }
-    let stop = Task { await session.stopEngine() }
-    await start.value
-    await stop.value
-    #expect(session.engine == nil)
-    #expect(try !EngineLock.isHeld(graph: session.directory))
-
-    let first = Task { await session.startEngine() }
-    let second = Task { await session.startEngine() }
-    await first.value
-    await second.value
-    #expect(session.engine != nil)
-    #expect(session.engineProblem == nil)
-    await session.stopEngine()
-}
-
-/// Background sync whose time runs out (its task is cancelled) returns at once, though the engine
-/// is waiting on object storage.
-@MainActor @Test func backgroundSyncReturnsWhenItsTimeRunsOut() async throws {
-    let remote = GatedObjectStore()
-    let session = try await syncedSession(remote: remote)
-    await session.startEngine()
-    let engine = try #require(session.engine)
-    try await engine.flush()
-    remote.close()
-    try await session.store.insertEdge(edge(NID.random(), "pending", NID.random()))
-    let returned = Mutex(false)
-    let sync = Task { @MainActor in
-        await session.syncOnce()
-        returned.withLock { $0 = true }
-    }
-    try await eventually("the engine waiting on object storage") { remote.waiting > 0 }
-    sync.cancel()
-    try await eventually("background sync returning") { returned.withLock { $0 } }
-    remote.open()
-    await session.stopEngine()
-}
-
-/// A recovery through the iOS app (docs/storage-sync.md, Running a recovery): the engine is stopped
-/// for the local step, and afterwards the session syncs under the graph's new id.
-@MainActor @Test func aRecoveryThroughTheAppSyncsUnderTheNewID() async throws {
-    let remote = InMemoryObjectStore()
-    let session = try await syncedSession(remote: remote)
-    try await session.store.addNode("a00000000000")
-    await session.startEngine()
-    let first = try #require(session.engine)
-    let old = session.store.graphID
-    let (outcome, finished) = try await session.recover(.reseed(nil)) { _ in }
-    #expect(finished)
-    #expect(outcome.graphID != old)
-    #expect(session.store.graphID == outcome.graphID)
-    let engine = try #require(session.engine)
-    #expect(engine !== first)
-    #expect(engine.layout == RemoteLayout(prefix: "", graph: outcome.graphID))
-    let keys = await remote.keys
-    #expect(keys.contains { $0.hasPrefix("\(outcome.graphID.hex)/ops/v1/") })
-    await session.stopEngine()
 }

@@ -6,7 +6,7 @@
 //
 
 /// An edge label (a transition), compared exactly: as a sequence of Unicode code points
-/// (docs/storage-sync.md, Text is compared exactly). Swift's `String` `==` and hashing apply
+/// (docs/archive/storage-sync.md, Text is compared exactly). Swift's `String` `==` and hashing apply
 /// canonical equivalence, which would make `café` written with a combining accent and `café`
 /// written precomposed one label, so that one of the two edges could not be shown or deleted.
 struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
@@ -39,7 +39,7 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
     var description: String { text }
 }
 
-/// Orders text by code points (docs/storage-sync.md, Text is compared exactly), unlike `String`'s
+/// Orders text by code points (docs/archive/storage-sync.md, Text is compared exactly), unlike `String`'s
 /// `<`, which applies canonical equivalence.
 func precedesInCodePointOrder(_ lhs: String, _ rhs: String) -> Bool {
     EdgeLabel(lhs) < EdgeLabel(rhs)

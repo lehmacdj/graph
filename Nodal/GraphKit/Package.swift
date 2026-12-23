@@ -63,8 +63,8 @@ let package = Package(
         ),
         .testTarget(
             name: "GraphEncryptionTests",
-            // GraphSync only for decoding the segments in the vectors.
-            dependencies: ["GraphEncryption", "GraphStore", "GraphSync"]
+            // GraphLog only for reading the segments in the vectors.
+            dependencies: ["GraphEncryption", "GraphLog", "GraphStore"]
         ),
         .testTarget(
             name: "GraphLogTests",

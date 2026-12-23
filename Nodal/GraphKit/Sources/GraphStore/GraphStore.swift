@@ -15,7 +15,7 @@ public enum GraphChange: Sendable, Equatable {
 public enum DataState: Sendable, Equatable {
     case none
     case local(BlobRef, URL)
-    /// Referenced by the graph but not downloaded to this device.
+    /// Referenced by the graph, but its file isn't on this device.
     case remote(BlobRef)
 }
 
@@ -31,22 +31,19 @@ public struct NodeRecord: Sendable, Equatable {
     public var data: BlobRef?
 }
 
-/// Which process role a write transaction belongs to: clients refuse to
-/// write while `meta.maintenance` is set; the sync engine continues the
-/// rebuild or the new identity it started, and stops only for a migration.
-/// The engine recording its last error stops only for a migration too,
-/// even under a maintenance value this version does not know, so that the
-/// other programs can show why it waits.
-enum Writer { case client, engine, engineError }
-
-/// One SQLite graph (a directory with `graph.sqlite3` and `blobs/`), as
-/// specified in docs/storage-sync.md.
+/// One local SQLite graph (a directory with `graph.sqlite3` and `blobs/`),
+/// with the tables of the removed prototype (docs/archive/storage-sync.md).
+/// Such a graph can't be synced. This store is temporary: `GraphLogStore`
+/// (docs/storage-sync-next/local-database.md) replaces it, and it stays only
+/// until Nodal's repository uses that one.
 ///
 /// All database access runs on the actor's own serial queue, so a write
 /// waiting on another process's lock (up to the 5 s busy timeout) blocks that
 /// queue rather than a thread of the cooperative pool.
 public actor GraphStore {
-    public enum Mode: String, Sendable {
+    /// `meta.mode`: the prototype's sync engine kept operations in a synced
+    /// graph, which this store refuses to open.
+    enum Mode: String {
         case local
         case synced
     }
@@ -54,11 +51,6 @@ public actor GraphStore {
     public struct Options: Sendable {
         /// The physical clock, in milliseconds since the Unix epoch.
         public var now: @Sendable () -> UInt64
-        /// Receiver policy for remote clocks running ahead.
-        public var maxDrift: UInt64
-        /// The action kinds this reader implements (tests simulate an older
-        /// reader by removing some).
-        public var knownActionKinds: Set<UInt64>
         /// The 16-byte identifier of this machine for the copy marker
         /// (`MachineIdentity.current` unless a test simulates another
         /// machine).
@@ -66,13 +58,9 @@ public actor GraphStore {
 
         public init(
             now: @escaping @Sendable () -> UInt64 = Options.systemNow,
-            maxDrift: UInt64 = HLC.maxDrift,
-            knownActionKinds: Set<UInt64> = GraphAction.allKinds,
             machineID: @escaping @Sendable () throws -> Data = MachineIdentity.current
         ) {
             self.now = now
-            self.maxDrift = maxDrift
-            self.knownActionKinds = knownActionKinds
             self.machineID = machineID
         }
 
@@ -114,12 +102,6 @@ public actor GraphStore {
     /// is set the check waits, and the first write after it is clear checks.
     private var copyMarkerChecked = false
 
-    /// Received operations decoded, rows written and write transactions
-    /// begun so far (counted work, for tests).
-    var receivedOperationsDecoded = 0
-    var rowsWritten: Int64 { db.totalChanges }
-    var writeTransactions = 0
-
     private var subscribers: [UUID: AsyncStream<GraphChange>.Continuation] = [:]
     private var externalObserver: Task<Void, Never>?
     private var lastDataVersion: Int64 = 0
@@ -131,11 +113,9 @@ public actor GraphStore {
             atPath: directory.appending(path: databaseFileName).path)
     }
 
-    /// Creates a new graph directory. A new graph is local; a device joining
-    /// an existing synced graph creates an empty synced store with that
-    /// graph's id and downloads everything.
+    /// Creates a new graph directory.
     public static func create(
-        at directory: URL, mode: Mode = .local, graphID: GraphID = .random(),
+        at directory: URL, graphID: GraphID = .random(),
         options: Options = Options()
     ) async throws -> GraphStore {
         let path = directory.appending(path: databaseFileName)
@@ -156,7 +136,7 @@ public actor GraphStore {
             let tables = GraphTables(db: db)
             try tables.setMeta("graph_id", graphID)
             try tables.setMeta("device_id", DeviceID.random())
-            try tables.setMeta("mode", mode.rawValue)
+            try tables.setMeta("mode", Mode.local.rawValue)
             try tables.setClock(.zero)
             try tables.setMeta("next_seq", UInt64(1))
             try tables.setMaintenance(nil)
@@ -185,6 +165,9 @@ public actor GraphStore {
         }
         try GraphStore.checkVersion(db)
         let tables = GraphTables(db: db)
+        guard try tables.mode() == .local else {
+            throw GraphStoreError.prototypeSyncedGraph(directory)
+        }
         identity = Mutex(Identity(graph: try tables.graphID(), device: try tables.deviceID()))
         lastDataVersion = try db.row("PRAGMA data_version")?.int(0) ?? 0
     }
@@ -199,151 +182,40 @@ public actor GraphStore {
         }
     }
 
-    /// Opens an existing graph. Refuses databases with a newer schema. A
-    /// database that was copied (its copy marker differs) takes a new
-    /// identity before anything else is written; opening writes nothing
-    /// else (re-applying kept operations and retrying deferred ones are the
-    /// sync engine's, `applyKeptAndDeferredOperations`). With `readOnly`,
-    /// the store never writes at all, so it does not check the copy marker
-    /// either: for status reports.
+    /// Opens an existing graph. Refuses databases with a newer schema, and
+    /// those that the prototype synced. A database that was copied (its copy
+    /// marker differs) takes a new identity before anything else is written;
+    /// opening writes nothing else. With `readOnly`, the store never writes
+    /// at all, so it does not check the copy marker either.
     public static func open(
         at directory: URL, options: Options = Options(), readOnly: Bool = false
     ) async throws -> GraphStore {
         let store = try GraphStore(opening: directory, options: options, readOnly: readOnly)
-        do {
-            if !readOnly { try await store.checkCopyMarker() }
-        } catch GraphStoreError.ownOperationUnreadable {
-            // Readable all the same; every write checks again, and refuses.
-        }
+        if !readOnly { try await store.checkCopyMarker() }
         return store
     }
 
     // MARK: Transactions
 
     /// Runs `body` in a write transaction (`BEGIN IMMEDIATE`) after checking
-    /// the database: a schema this version knows, and no maintenance that
-    /// `writer` must wait for. Checking at every write, not only on opening,
-    /// catches another process migrating or starting a rebuild. With
-    /// `durable`, the commit reaches stable storage before this returns.
-    func transaction<T>(
-        _ writer: Writer, durable: Bool = false, _ body: () throws -> T
-    ) throws -> T {
+    /// the database: a schema this version knows, and no maintenance.
+    /// Checking at every write, not only on opening, catches another process
+    /// that changed the database meanwhile.
+    private func transaction<T>(_ body: () throws -> T) throws -> T {
         try checkCopyMarker()
-        let checked = { () throws -> T in
-            try self.checkWritable(writer)
+        return try db.immediateTransaction {
+            try GraphStore.checkVersion(db)
+            if let maintenance = try tables.maintenance() {
+                throw GraphStoreError.inMaintenance(maintenance)
+            }
+            try refreshIdentity()
             return try body()
         }
-        writeTransactions += 1
-        return durable
-            ? try db.durableTransaction(checked)
-            : try db.immediateTransaction(checked)
     }
 
-    private func checkWritable(_ writer: Writer) throws {
-        try GraphStore.checkVersion(db)
-        let maintenance: Maintenance?
-        do {
-            maintenance = try tables.maintenance()
-        } catch GraphStoreError.unknownMaintenance(_) where writer == .engineError {
-            maintenance = nil
-        }
-        if let maintenance, writer == .client || maintenance == .migrating {
-            throw GraphStoreError.inMaintenance(maintenance)
-        }
-        try refreshIdentity()
-    }
-
-    /// Reads the graph and device ids again, for a program that keeps the
-    /// store open while another one (a recovery) gives the database a new
-    /// identity: `graphID` and `deviceID` then name the new one.
-    public func reloadIdentity() throws {
-        try refreshIdentity()
-    }
-
-    func refreshIdentity() throws {
+    private func refreshIdentity() throws {
         let current = Identity(graph: try tables.graphID(), device: try tables.deviceID())
         identity.withLock { $0 = current }
-    }
-
-    /// The sync engine's, when it starts (docs/storage-sync.md, Re-applying
-    /// kept operations after an upgrade): applies every kept partially
-    /// decoded operation again with this version's decoder, and retries the
-    /// deferred operations (this version may know their format), each in
-    /// transactions of bounded work: kept operations while a transaction's
-    /// budget of `applyBatchBytes` lasts (so at most one operation beyond
-    /// it), and the deferred ones as `retryDeferred` does. Writes only if
-    /// there is something to apply.
-    public func applyKeptAndDeferredOperations() throws {
-        let kept = try keptOperations()
-        var next = kept.startIndex
-        while next < kept.endIndex {
-            try transaction(.engine) {
-                var budget = Self.applyBatchBytes
-                while next < kept.endIndex, budget > 0 {
-                    budget -= kept[next].size
-                    try reapplyKeptOperation(kept[next].id)
-                    next += 1
-                }
-            }
-            DarwinNotification.post()
-        }
-        if !kept.isEmpty { emit(.external) }
-        if try db.row("SELECT 1 FROM deferred LIMIT 1") != nil {
-            try retryDeferred()
-        }
-    }
-
-    /// Applies every kept partially decoded operation again, in the current
-    /// transaction however long it takes (for rebuilding, which is one
-    /// transaction).
-    func reapplyKeptOperationsInTransaction() throws {
-        for op in try keptOperations() { try reapplyKeptOperation(op.id) }
-    }
-
-    /// The kept partially decoded operations, in (device, seq) order, with
-    /// their sizes.
-    private func keptOperations() throws -> [(id: OperationID, size: Int)] {
-        try db.rows(
-            """
-            SELECT device, seq, length(bytes) FROM op WHERE fully_decoded = 0
-            ORDER BY device, seq
-            """
-        ).map {
-            (OperationID(device: DeviceID(uncheckedBytes: $0.blob(0)), seq: $0.uint(1)),
-             Int($0.int(2)))
-        }
-    }
-
-    /// Applies a kept partially decoded operation again, without the seq
-    /// check and without changing the version vector (applying is
-    /// idempotent), and discards it if it now decodes fully (or is invalid:
-    /// it applies as nothing).
-    private func reapplyKeptOperation(_ id: OperationID) throws {
-        let arguments: [any SQLBindable] = [id.device, id.seq]
-        guard let row = try db.row(
-            "SELECT bytes FROM op WHERE device = ? AND seq = ? AND fully_decoded = 0", arguments)
-        else { return }
-        switch try? GraphOperation.decode(row.blob(0), knownKinds: options.knownActionKinds) {
-        case .v1(let op, let fullyDecoded):
-            try tables.apply(op)
-            try pinByRule(op.actions)
-            if fullyDecoded {
-                try db.run("DELETE FROM op WHERE device = ? AND seq = ?", arguments)
-            }
-        case .unknownVersion:
-            break
-        case nil:
-            try db.run("DELETE FROM op WHERE device = ? AND seq = ?", arguments)
-        }
-    }
-
-    func decode(_ bytes: Data) throws -> DecodedOperation {
-        receivedOperationsDecoded += 1
-        do {
-            return try GraphOperation.decode(bytes, knownKinds: options.knownActionKinds)
-        } catch {
-            throw GraphStoreError.malformedOperation(error.message)
-        }
     }
 
     // MARK: Copies of a database
@@ -356,10 +228,8 @@ public actor GraphStore {
 
     /// Compares the copy marker with this machine and file, once per store:
     /// a database that was copied, restored or moved takes a new identity
-    /// before it writes. While maintenance is set the check waits (a copy
-    /// taken during a rebuild or join must not get a version vector entry
-    /// that skips operations still to be downloaded), and the first write
-    /// after it is clear checks.
+    /// before it writes. While maintenance is set the check waits, and
+    /// the first write after it is clear checks.
     private func checkCopyMarker() throws {
         guard !copyMarkerChecked, !isReadOnly else { return }
         let current = try currentCopyMarker()
@@ -396,136 +266,17 @@ public actor GraphStore {
         if tookNewIdentity { emit(.external) }
     }
 
-    /// Takes a new identity (docs/storage-sync.md, Copies of a database):
-    /// the sync engine does this when the remote shows that this database is
-    /// a copy that its marker missed.
-    /// `device` is the id the engine found to be shared with a copy: if
-    /// another program gave the database a new identity since, that is not
-    /// done again, and this throws `identityChanged`.
-    public func takeNewIdentity(replacing device: DeviceID) throws {
-        let marker = try currentCopyMarker()
-        try transaction(.engine) {
-            try checkIdentity(device)
-            try takeNewIdentityInTransaction(marker: marker)
-        }
-        copyMarkerChecked = true
-        DarwinNotification.post()
-        emit(.external)
-    }
-
-    /// A fresh device id and copy marker. In synced mode, the own operations
-    /// above `uploaded_seq` in `op` (which no device has from this copy) are
-    /// renumbered by position, in seq order, as seq 1, 2, ... under the new
-    /// id (their old seqs need not be contiguous), and every reference to a
-    /// tag one of them created is rewritten, in their encodings and in the
-    /// live tables; no other tag is, since tags of the old id that these
-    /// operations did not create belong to operations other devices may
-    /// have. The old id's version vector entry drops to `uploaded_seq`, so
-    /// that what the other copy uploaded under it is downloaded.
-    func takeNewIdentityInTransaction(marker: Data) throws {
-        let maintenance = try tables.maintenance()
-        try tables.setMaintenance(.newIdentity)
-        let old = try tables.deviceID()
-        let new = DeviceID.random()
-        try tables.setMeta("device_id", new)
+    /// A fresh device id and copy marker. The tags stay: other tags never
+    /// name them.
+    private func takeNewIdentityInTransaction(marker: Data) throws {
+        try tables.setMeta("device_id", DeviceID.random())
         try tables.setMeta("copy_marker", marker)
-        if try tables.mode() == .synced {
-            let uploaded = try tables.uploadedSeq()
-            var ops: [(op: GraphOperation, bytes: Data, fullyDecoded: Bool)] = []
-            for row in try db.rows(
-                "SELECT seq, bytes, fully_decoded FROM op WHERE device = ? AND seq > ? ORDER BY seq",
-                [old, uploaded])
-            {
-                let decoded: DecodedOperation
-                do {
-                    decoded = try GraphOperation.decode(
-                        row.blob(1), knownKinds: options.knownActionKinds)
-                } catch {
-                    throw GraphStoreError.ownOperationUnreadable(
-                        seq: row.uint(0), reason: error.message)
-                }
-                switch decoded {
-                case .v1(let op, _):
-                    ops.append((op, row.blob(1), row.int(2) != 0))
-                case .unknownVersion(let version, _):
-                    throw GraphStoreError.ownOperationUnreadable(
-                        seq: row.uint(0), reason: "it uses format version \(version)")
-                }
-            }
-            let newSeq = Dictionary(
-                uniqueKeysWithValues: ops.enumerated().map { ($1.op.seq, UInt64($0 + 1)) })
-            func renumber(_ tag: ActionTag) -> ActionTag {
-                guard tag.device == old, let seq = newSeq[tag.seq] else { return tag }
-                return ActionTag(device: new, seq: seq, index: tag.index)
-            }
-            try db.run("DELETE FROM op WHERE device = ? AND seq > ?", [old, uploaded])
-            for (op, bytes, fullyDecoded) in ops {
-                let seq = newSeq[op.seq]!
-                let renumbered = GraphOperation(
-                    device: new, seq: seq, hlc: op.hlc, actions: op.actions)
-                try keepOp(
-                    renumbered,
-                    bytes: try Self.renumbered(bytes, op, device: new, seq: seq, tags: renumber),
-                    fullyDecoded: fullyDecoded)
-                for table in ["edge", "node", "tombstone"] {
-                    try db.run(
-                        "UPDATE \(table) SET device = ?, seq = ? WHERE device = ? AND seq = ?",
-                        [new, seq, old, op.seq])
-                }
-                // Own timestamps are unique, so the data this operation wrote
-                // is the data with its timestamp.
-                try db.run(
-                    "UPDATE data SET device = ? WHERE device = ? AND hlc_wall = ? AND hlc_counter = ?",
-                    [new, old, op.hlc.wall, UInt64(op.hlc.counter)])
-            }
-            if uploaded > 0 {
-                try tables.setVersionVector(old, uploaded)
-            } else {
-                try db.run("DELETE FROM version_vector WHERE device = ?", [old])
-            }
-            if !ops.isEmpty { try tables.setVersionVector(new, UInt64(ops.count)) }
-            try tables.setMeta("next_seq", UInt64(ops.count) + 1)
-            // 0 where they are recorded, as the CLI does.
-            try db.run(
-                "UPDATE sync_state SET value = 0 WHERE key IN (?, ?)",
-                [SyncStateKey.uploadedSeq, SyncStateKey.cutSeq])
-        }
-        try tables.setMaintenance(maintenance)
         try refreshIdentity()
-    }
-
-    /// The encoding of an own operation renumbered as `seq` of `device`,
-    /// with the tags its removals list renumbered by `tags` (and sorted
-    /// again); every other entry, including keys this version does not
-    /// know in the operation and its actions, stays as it was.
-    static func renumbered(
-        _ bytes: Data, _ op: GraphOperation, device: DeviceID, seq: UInt64,
-        tags: (ActionTag) -> ActionTag
-    ) throws -> Data {
-        guard case .array(var actions)? = try CBOR.decode(bytes).entry(5) else {
-            throw GraphStoreError.malformedOperation("an own operation has no actions")
-        }
-        for (index, action) in op.actions.enumerated() {
-            switch action {
-            case .removeEdge(_, let removed), .removeNode(_, let removed):
-                actions[index] = actions[index].setting(
-                    4, .array(removed.map(tags).sorted().map(\.cbor)))
-            default:
-                break
-            }
-        }
-        return try CBOR.decode(bytes)
-            .setting(1, .bytes(device.bytes)).setting(2, .unsigned(seq))
-            .setting(5, .array(actions)).encoded()
     }
 
     // MARK: Reading
 
-    public func mode() throws -> Mode { try tables.mode() }
-
-    /// The maintenance in progress, if any. While one is, clients cannot
-    /// write, and during a rebuild or while joining a re-seeded remote the
-    /// graph is incomplete.
+    /// The maintenance in progress, if any. While one is, nobody can write.
     public func maintenance() throws -> Maintenance? { try tables.maintenance() }
 
     public func nodeExists(_ n: String) throws -> Bool { try tables.nodeExists(n) }
@@ -571,10 +322,10 @@ public actor GraphStore {
 
     public func data(of n: String) throws -> BlobRef? { try tables.data(n) }
 
-    /// Whether the node's data is downloaded, by the blob file's existence
+    /// Whether the node's data is on this device, by the blob file's existence
     /// only (not verified, which would read the whole blob): for display.
-    /// Readers verify what they read (`BlobStore.read(_:verify:)`,
-    /// `fetchBlob`), where a damaged file counts as absent.
+    /// Readers verify what they read (`BlobStore.read(_:verify:)`),
+    /// where a damaged file counts as absent.
     public func dataState(of n: String) throws -> DataState {
         guard let ref = try tables.data(n) else { return .none }
         return blobs.contains(ref.hash) ? .local(ref, blobs.url(for: ref.hash)) : .remote(ref)
@@ -591,41 +342,22 @@ public actor GraphStore {
         return result
     }
 
-    public func versionVector() throws -> [DeviceID: UInt64] {
-        var result: [DeviceID: UInt64] = [:]
-        for row in try db.rows("SELECT device, seq FROM version_vector") {
-            result[DeviceID(uncheckedBytes: row.blob(0))] = row.uint(1)
-        }
-        return result
-    }
-
     public func clock() throws -> HLC { try tables.clock() }
 
     // MARK: Writing
 
     /// Runs `body` as one write transaction (`BEGIN IMMEDIATE`): one command
-    /// or app action. In synced mode a transaction that changed anything
-    /// writes one operation. After a commit that changed anything the change
+    /// or app action. After a commit that changed anything the change
     /// notification is posted. Refuses while maintenance is in progress.
     public func write<T: Sendable>(
         _ body: @Sendable (WriteTransaction) throws -> T
     ) throws -> T {
-        try write(.client, body)
-    }
-
-    /// With `seed`, the transaction writes seed operations: as many
-    /// consecutive operations as its actions need (docs/storage-sync.md,
-    /// Seed operations).
-    func write<T>(
-        _ writer: Writer, seed: Bool = false, _ body: (WriteTransaction) throws -> T
-    ) throws -> T {
-        let (result, actions) = try transaction(writer) {
-            let tx = try WriteTransaction(
-                tables: tables, device: deviceID, now: options.now(), seed: seed)
+        let (result, actions) = try transaction {
+            let tx = try WriteTransaction(tables: tables, device: deviceID, now: options.now())
             defer { tx.isOpen = false }
             let result = try body(tx)
             try tx.commit()
-            return (result, tx.allActions)
+            return (result, tx.actions)
         }
         if !actions.isEmpty {
             DarwinNotification.post()
@@ -666,56 +398,6 @@ public actor GraphStore {
     public func setData(_ content: Data?, for n: String) throws -> Bool {
         let ref = try content.map { try blobs.write($0) }
         return try write { try $0.setData(ref, for: n) }
-    }
-
-    /// Switches a local graph to synced, in one transaction: the local tags
-    /// are dropped and seed operations (seq 1 onwards) re-add every live node,
-    /// edge and data value under new tags, so every fact is backed by an
-    /// operation.
-    public func enableSync() throws {
-        let changed: Set<String> = try transaction(.client) {
-            guard try tables.mode() == .local else { throw GraphStoreError.alreadySynced }
-            try db.execute(Schema.blobWant)
-            try tables.setMeta("mode", Mode.synced.rawValue)
-            return try seedFromCurrentState()
-        }
-        DarwinNotification.post()
-        if !changed.isEmpty { emit(.nodes(changed)) }
-    }
-
-    /// Replaces the tags of every live fact with those of seed operations
-    /// (seq 1 onwards, under the current device id) that re-add them all.
-    /// Requires the version vector and op table to be empty, and synced mode.
-    func seedFromCurrentState() throws -> Set<String> {
-        let nodes = try db.rows("SELECT DISTINCT n FROM node ORDER BY n").map { $0.text(0) }
-        let edges = try db.rows("SELECT DISTINCT s, l, o FROM edge ORDER BY s, l, o")
-            .map(tables.edge)
-        let data = try db.rows(
-            "SELECT n, hash, size FROM data WHERE hash IS NOT NULL ORDER BY n"
-        ).map { row in
-            GraphAction.setData(
-                node: row.text(0),
-                blob: BlobRef(hash: BlobHash(uncheckedBytes: row.blob(1)), size: row.uint(2)))
-        }
-        try tables.clearMaterialized()
-        try tables.setMeta("next_seq", UInt64(1))
-        let actions = nodes.map(GraphAction.addNode) + edges.map(GraphAction.addEdge) + data
-        let tx = try WriteTransaction(
-            tables: tables, device: try tables.deviceID(), now: options.now(), seed: true)
-        defer { tx.isOpen = false }
-        for action in actions { try tx.record(action) }
-        try tx.commit()
-        return Set(actions.flatMap(\.affectedNodes))
-    }
-
-    func keepOp(_ op: GraphOperation, bytes: Data, fullyDecoded: Bool) throws {
-        try db.run(
-            """
-            INSERT OR REPLACE INTO op (device, seq, hlc_wall, hlc_counter, bytes, fully_decoded)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            [op.device, op.seq, op.hlc.wall, UInt64(op.hlc.counter), bytes,
-             fullyDecoded ? 1 : 0])
     }
 
     // MARK: Change notification
@@ -777,39 +459,24 @@ public actor GraphStore {
 /// the user asks for (`insertEdge`, `addNode`) always adds, with a fresh tag;
 /// writes that only make sure a fact exists (`ensureEdge`, `ensureNode`) and
 /// the other edits record nothing when they would change nothing
-/// (docs/storage-sync.md, Merge semantics). Node fields must be NIDs and
+/// (docs/archive/storage-sync.md, Merge semantics). Node fields must be NIDs and
 /// labels may not contain U+0000.
 ///
-/// A transaction is one operation, except one that writes seed operations
-/// (docs/storage-sync.md, Seed operations): it starts the next operation
-/// whenever the next action would take the current one past
-/// `GraphOperation.seedOperationSize`.
+/// A transaction is one operation: its actions get tags with one seq.
 public final class WriteTransaction {
     private let tables: GraphTables
     private let device: DeviceID
-    private let mode: GraphStore.Mode
     private let now: UInt64
-    private let seed: Bool
-    /// The current operation: its seq, timestamp (once it has an action),
-    /// actions, and the sizes of its encoding without actions and of its
-    /// actions' encodings.
-    private var seq: UInt64
+    private let seq: UInt64
+    /// The operation's time, once it has an action.
     private var hlc: HLC?
-    private var actions: [GraphAction] = []
-    private var emptySize = 0
-    private var actionBytes = 0
-    /// The actions of every operation of the transaction.
-    private(set) var allActions: [GraphAction] = []
+    private(set) var actions: [GraphAction] = []
     fileprivate var isOpen = true
 
-    fileprivate init(
-        tables: GraphTables, device: DeviceID, now: UInt64, seed: Bool = false
-    ) throws {
+    fileprivate init(tables: GraphTables, device: DeviceID, now: UInt64) throws {
         self.tables = tables
         self.device = device
         self.now = now
-        self.seed = seed
-        mode = try tables.mode()
         seq = try tables.nextSeq()
     }
 
@@ -817,64 +484,21 @@ public final class WriteTransaction {
         precondition(isOpen, "WriteTransaction used outside its write closure")
     }
 
-    /// Applies and records an action, unchecked: the edits check theirs, and
-    /// `seedFromCurrentState` re-adds facts that the tables had.
-    fileprivate func record(_ action: GraphAction) throws {
+    /// Applies and records an action, unchecked: the edits check theirs.
+    private func record(_ action: GraphAction) throws {
         checkOpen()
-        let size = seed ? action.cbor().encoded().count : 0
-        if seed, !actions.isEmpty,
-            GraphOperation.encodedSize(
-                withoutActions: emptySize, actionBytes: actionBytes + size,
-                actionCount: actions.count + 1) > GraphOperation.seedOperationSize
-        {
-            try finishOperation()
-        }
-        if hlc == nil {
-            hlc = try tables.clock().localEvent(now: now)
-            emptySize = GraphOperation(device: device, seq: seq, hlc: hlc!, actions: [])
-                .encoded().count
-            actionBytes = 0
-        }
+        let hlc = try self.hlc ?? tables.clock().localEvent(now: now)
+        self.hlc = hlc
         let tag = ActionTag(device: device, seq: seq, index: UInt64(actions.count))
-        try tables.apply(action, tag: tag, timestamp: Timestamp(hlc: hlc!, device: device))
+        try tables.apply(action, tag: tag, timestamp: Timestamp(hlc: hlc, device: device))
         actions.append(action)
-        allActions.append(action)
-        actionBytes += size
     }
 
+    /// Moves the clock and `next_seq` past the operation.
     fileprivate func commit() throws {
-        try finishOperation()
-    }
-
-    /// Writes the current operation (in synced mode) and moves the clock
-    /// and `next_seq` past it, so that the next action starts the next one.
-    private func finishOperation() throws {
-        defer {
-            hlc = nil
-            actions = []
-        }
-        guard let hlc, !actions.isEmpty else { return }
+        guard let hlc else { return }
         try tables.setClock(hlc)
         try tables.setMeta("next_seq", seq + 1)
-        defer { seq += 1 }
-        if mode == .synced {
-            let op = GraphOperation(device: device, seq: seq, hlc: hlc, actions: actions)
-            let bytes = op.encoded()
-            guard bytes.count <= GraphOperation.maximumEncodedSize else {
-                throw GraphStoreError.operationTooLarge(bytes: bytes.count)
-            }
-            try tables.db.run(
-                """
-                INSERT INTO op (device, seq, hlc_wall, hlc_counter, bytes, fully_decoded)
-                VALUES (?, ?, ?, ?, ?, 1)
-                """,
-                [device, seq, hlc.wall, UInt64(hlc.counter), bytes])
-            // Contiguous only, so that a write never hides own operations
-            // that a rebuild has yet to download.
-            if try tables.versionVector(device) == seq - 1 {
-                try tables.setVersionVector(device, seq)
-            }
-        }
     }
 
     private static func check(_ n: String) throws {

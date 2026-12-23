@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
+import GraphLog
 import GraphStore
-import GraphSync
 import Testing
 @testable import GraphEncryption
 
@@ -95,12 +95,14 @@ import Testing
             #expect(inPieces?.step == vector.step)
         case "invalid-segment":
             // The envelope is good, and the segment inside is another one.
-            let segment = try Segment.decode(keys.open(object, as: name))
             guard case .segment(let device, let seqs, _) = name else {
                 Issue.record("not a segment name")
                 return
             }
-            #expect(segment.device != device || segment.seqStart...segment.seqEnd != seqs)
+            let verdict = try LogSegment.read(
+                ByteSource(keys.open(object, as: name)), graph: keys.graph, device: device,
+                seqs: seqs)
+            #expect(verdict == .invalid(reason: "Its name gives another device or range"))
         default:
             Issue.record("unknown outcome \(vector.outcome)")
         }

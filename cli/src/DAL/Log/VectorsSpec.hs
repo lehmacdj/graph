@@ -6,7 +6,8 @@ module DAL.Log.VectorsSpec where
 import DAL.Log.Items
 import DAL.Log.Operation
 import DAL.Log.Segment
-import DAL.SQLite.Operation (Hlc (..), Tag (..))
+import DAL.SQLite.CBOR (decodeCBOR, encodeCBOR)
+import DAL.SQLite.Operation (Hlc (..), Tag (..), nextHlc)
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap (KeyMap)
@@ -36,6 +37,41 @@ test_logVectors = do
           [ pure (testCase "item cap" (toInteger itemCap @?= cap)),
             group vectors "operations" operationVector,
             group vectors "segments" (segmentVector graph)
+          ]
+
+-- | The deterministic CBOR and the clock,
+-- docs/storage-sync-vectors/cbor-and-clocks.json. The CLI receives no
+-- operations, so it has no rule for receiving a clock.
+test_cborAndClockVectors :: IO TestTree
+test_cborAndClockVectors = do
+  let vectorsFile = "../docs/storage-sync-vectors/cbor-and-clocks.json"
+      name o = either (const "?") unpack (at "name" o >>= text)
+      group vectors key toTest = do
+        found <- at key vectors >>= list >>= traverse object
+        pure $
+          testGroup
+            (unpack key)
+            [testCase (name o) (either assertFailure id t) | o <- found, Just t <- [toTest o]]
+      isLocal o = (at "event" o >>= text) == Right "local"
+  readFile vectorsFile
+    >>= either (fail . ((vectorsFile <> ": ") <>)) pure . \json -> do
+      vectors <- eitherDecodeStrict json >>= object
+      testGroup "CBOR and clock vectors"
+        <$> sequence
+          [ group vectors "wellFormedCBOR" \o -> Just do
+              bytes <- at "cbor" o >>= hex
+              pure $ (encodeCBOR <$> decodeCBOR bytes) @?= Right bytes,
+            group vectors "invalidCBOR" \o -> Just do
+              bytes <- at "cbor" o >>= hex
+              pure $ isLeft (decodeCBOR bytes) @? "decoded",
+            group vectors "hlc" \o ->
+              if isLocal o
+                then Just do
+                  state <- at "state" o >>= clock
+                  now <- at "now" o >>= integer
+                  expected <- at "result" o >>= clock
+                  pure $ nextHlc (fromInteger now) state @?= expected
+                else Nothing
           ]
 
 type JSONObject = KeyMap Value

@@ -3,7 +3,7 @@
 
 usage: generate-node-files.py <new directory> <edges> [--label-bytes N]
 
-For load tests of importing and syncing (scripts/sync-e2e.sh --large): a
+For load tests of importing and syncing: a
 spanning tree from the origin plus random edges, half as many nodes as
 edges, and data on every 100th node. Labels are padded to --label-bytes
 (default: short labels) to make operations larger without more edges.
