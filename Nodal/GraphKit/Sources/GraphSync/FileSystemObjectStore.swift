@@ -14,6 +14,10 @@ import GraphStore
 /// (including `a` beside `a/b`). A put writes a temporary file (whose name
 /// starts with `.`, which no encoded key does) and renames it over the
 /// object, so readers see either the old or the new content, never part.
+/// Puts and deletes hold an exclusive `flock` on the file `.lock`, so that a
+/// conditional put checks and writes in one step. An object's ETag is the
+/// inode, size and modification time of its file.
+///
 /// A listing reads the whole directory: this is for tests and small local
 /// buckets, not a replacement for a real service.
 public struct FileSystemObjectStore: ObjectStore {
@@ -61,46 +65,122 @@ public struct FileSystemObjectStore: ObjectStore {
         .fileSystem(path: url.path, errno: code)
     }
 
+    private func info(_ key: String, _ status: stat) -> ObjectInfo {
+        let modified = status.st_mtimespec
+        return ObjectInfo(
+            key: key, size: Int64(status.st_size),
+            etag: ETag(rawValue: "\"\(status.st_ino)-\(status.st_size)-"
+                + "\(modified.tv_sec).\(modified.tv_nsec)\""),
+            lastModified: Date(
+                timeIntervalSince1970: Double(modified.tv_sec)
+                    + Double(modified.tv_nsec) / 1e9))
+    }
+
+    private func info(_ key: String) throws -> ObjectInfo? {
+        let url = url(for: key)
+        var status = stat()
+        guard stat(url.path, &status) == 0 else {
+            if errno == ENOENT { return nil }
+            throw fileSystemError(url)
+        }
+        return info(key, status)
+    }
+
+    /// Runs `body` while no other process or task writes to the bucket.
+    private func locked<T>(_ body: () throws -> T) throws -> T {
+        let url = directory.appending(path: ".lock")
+        let fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+        guard fd >= 0 else { throw fileSystemError(url) }
+        defer { close(fd) }  // lets the lock go
+        while flock(fd, LOCK_EX) != 0 {
+            guard errno == EINTR else { throw fileSystemError(url) }
+        }
+        return try body()
+    }
+
+    /// Opens an object's file and gives what the file is, so that content and
+    /// ETag belong together whatever replaces the object meanwhile; nil if
+    /// there is none.
+    private func reading<T>(
+        _ key: String, _ body: (FileHandle, ObjectInfo) throws -> T
+    ) throws -> T? {
+        let url = url(for: key)
+        let fd = open(url.path, O_RDONLY | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ENOENT { return nil }
+            throw fileSystemError(url)
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(fd, &status) == 0 else { throw fileSystemError(url) }
+        return try body(handle, info(key, status))
+    }
+
     // MARK: ObjectStore
 
-    public func put(_ key: String, data: Data) async throws {
+    public func put(
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+    ) async throws -> WriteResult {
         do {
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true)
         } catch {
             throw fileSystemError(directory, posixCode(error))
         }
-        // On stable storage before the rename, like any object a put
-        // acknowledged.
-        try DurableFile.write(
-            data, via: directory.appending(path: ".put-\(UUID().uuidString)"),
-            to: url(for: key), flushing: [directory])
-    }
-
-    public func get(_ key: String) async throws -> Data {
-        let url = url(for: key)
-        do {
-            return try Data(contentsOf: url)
-        } catch {
-            let code = posixCode(error)
-            if code == ENOENT { throw ObjectStoreError.notFound(key: key) }
-            throw fileSystemError(url, code)
+        let data = switch content {
+        case .data(let data): data
+        case .file(let url): try Data(contentsOf: url, options: .mappedIfSafe)
+        }
+        return try locked {
+            switch condition {
+            case .none: break
+            case .unchanged(let etag): if try info(key)?.etag != etag { return .refused }
+            case .absent: if try info(key) != nil { return .refused }
+            }
+            // On stable storage before the rename, like any object a put
+            // acknowledged.
+            try DurableFile.write(
+                data, via: directory.appending(path: ".put-\(UUID().uuidString)"),
+                to: url(for: key), flushing: [directory])
+            guard let written = try info(key) else {
+                throw fileSystemError(url(for: key), ENOENT)
+            }
+            return .written(written.etag)
         }
     }
 
-    public func head(_ key: String) async throws -> ObjectInfo? {
-        let url = url(for: key)
-        var info = stat()
-        guard stat(url.path, &info) == 0 else {
-            if errno == ENOENT { return nil }
-            throw fileSystemError(url)
-        }
-        return ObjectInfo(key: key, size: Int64(info.st_size))
+    public func get(_ key: String, unless known: ETag?) async throws -> ReadResult {
+        try reading(key) { handle, info in
+            if info.etag == known { return .unchanged }
+            return .object(StoredObject(
+                data: try handle.readToEnd() ?? Data(), etag: info.etag,
+                lastModified: info.lastModified))
+        } ?? .absent
     }
+
+    public func get(
+        _ key: String, range: Range<Int64>, of etag: ETag
+    ) async throws -> RangeResult {
+        try reading(key) { handle, info in
+            guard info.etag == etag else { return .changed }
+            guard !range.isEmpty, range.lowerBound >= 0, range.upperBound <= info.size else {
+                throw ObjectStoreError.http(
+                    status: 416, code: "InvalidRange", message: nil, request: "GET \(key)")
+            }
+            try handle.seek(toOffset: UInt64(range.lowerBound))
+            return .bytes(try handle.read(upToCount: range.count) ?? Data())
+        } ?? .absent
+    }
+
+    public func head(_ key: String) async throws -> ObjectInfo? { try info(key) }
 
     public func delete(_ key: String) async throws {
-        let url = url(for: key)
-        guard unlink(url.path) == 0 || errno == ENOENT else { throw fileSystemError(url) }
+        // Without the bucket there is nothing to delete.
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        try locked {
+            let url = url(for: key)
+            guard unlink(url.path) == 0 || errno == ENOENT else { throw fileSystemError(url) }
+        }
     }
 
     public func list(
@@ -117,44 +197,10 @@ public struct FileSystemObjectStore: ObjectStore {
             }
             throw fileSystemError(directory, code)
         }
-        // S3 orders keys by their UTF-8 bytes. The continuation token is the
-        // last key or common prefix returned.
-        let after = continuationToken ?? startAfter ?? ""
-        let keys = names.compactMap(Self.key(forFileName:))
-            .filter { $0.utf8.starts(with: prefix.utf8) && Self.utf8Less(after, $0) }
-            .sorted(by: Self.utf8Less)
-        let limit = min(maxKeys ?? pageSize, pageSize)
-        var page = ListPage(objects: [], commonPrefixes: [], nextContinuationToken: nil)
-        var lastPrefix: String?
-        var lastReturned: String?
-        for key in keys {
-            let rest = key.dropFirst(prefix.count)
-            var common: String?
-            if let delimiter, !delimiter.isEmpty, let range = rest.range(of: delimiter) {
-                let p = prefix + rest[..<range.upperBound]
-                if p == lastPrefix || !Self.utf8Less(after, p) { continue }
-                common = p
-            }
-            if page.objects.count + page.commonPrefixes.count == limit {
-                page.nextContinuationToken = lastReturned
-                break
-            }
-            if let common {
-                lastPrefix = common
-                lastReturned = common
-                page.commonPrefixes.append(common)
-            } else {
-                // The object may have been deleted since the directory was read.
-                guard let info = try await head(key) else { continue }
-                lastReturned = key
-                page.objects.append(info)
-            }
-        }
-        return page
-    }
-
-    static func utf8Less(_ a: String, _ b: String) -> Bool {
-        a.utf8.lexicographicallyPrecedes(b.utf8)
+        return try ListPage.page(
+            of: names.compactMap(Self.key(forFileName:)), prefix: prefix, delimiter: delimiter,
+            startAfter: startAfter, continuationToken: continuationToken,
+            limit: min(maxKeys ?? pageSize, pageSize), info: { try info($0) })
     }
 
     private func posixCode(_ error: any Error) -> Int32 {

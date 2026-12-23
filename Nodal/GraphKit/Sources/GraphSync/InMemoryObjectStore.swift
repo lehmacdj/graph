@@ -1,7 +1,8 @@
 import Foundation
 
 /// An in-memory `ObjectStore` with S3 listing semantics, for tests. It can
-/// inject failures and counts requests.
+/// inject failures and counts requests. Like Azure's, its ETags change at
+/// every write, whatever the bytes, so that nothing comes to rely on more.
 public actor InMemoryObjectStore: ObjectStore {
     public enum Request: Hashable, Sendable { case put, get, head, delete, list }
 
@@ -27,7 +28,8 @@ public actor InMemoryObjectStore: ObjectStore {
         }
     }
 
-    private var objects: [String: Data] = [:]
+    private var objects: [String: StoredObject] = [:]
+    private var writes = 0
     private var faults: [Fault] = []
     public private(set) var requestCounts: [Request: Int] = [:]
     /// Keys in the order they were first written.
@@ -51,7 +53,7 @@ public actor InMemoryObjectStore: ObjectStore {
 
     public var keys: [String] { objects.keys.sorted() }
 
-    public func object(_ key: String) -> Data? { objects[key] }
+    public func object(_ key: String) -> Data? { objects[key]?.data }
 
     private func takeFault(_ request: Request, _ key: String) -> Fault? {
         guard let i = faults.firstIndex(where: {
@@ -71,24 +73,58 @@ public actor InMemoryObjectStore: ObjectStore {
         return result
     }
 
-    public func put(_ key: String, data: Data) throws {
+    public func put(
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+    ) throws -> WriteResult {
         try perform(.put, key) {
-            if objects[key] == nil { writeLog.append(key) }
-            objects[key] = data
+            let current = objects[key]
+            switch condition {
+            case .none: break
+            case .unchanged(let etag): if current?.etag != etag { return .refused }
+            case .absent: if current != nil { return .refused }
+            }
+            let data = switch content {
+            case .data(let data): data
+            case .file(let url): try Data(contentsOf: url)
+            }
+            if current == nil { writeLog.append(key) }
+            writes += 1
+            let etag = ETag(rawValue: "\"\(writes)\"")
+            objects[key] = StoredObject(data: data, etag: etag, lastModified: Date())
+            return .written(etag)
         }
     }
 
-    public func get(_ key: String) throws -> Data {
+    public func get(_ key: String, unless known: ETag?) throws -> ReadResult {
         try perform(.get, key) {
-            guard let data = objects[key] else { throw ObjectStoreError.notFound(key: key) }
-            return data
+            guard let object = objects[key] else { return .absent }
+            return object.etag == known ? .unchanged : .object(object)
+        }
+    }
+
+    public func get(_ key: String, range: Range<Int64>, of etag: ETag) throws -> RangeResult {
+        try perform(.get, key) {
+            guard let object = objects[key] else { return .absent }
+            guard object.etag == etag else { return .changed }
+            guard !range.isEmpty, range.lowerBound >= 0, range.upperBound <= object.data.count
+            else {
+                throw ObjectStoreError.http(
+                    status: 416, code: "InvalidRange", message: nil, request: "GET \(key)")
+            }
+            return .bytes(object.data.dropFirst(Int(range.lowerBound)).prefix(range.count))
+        }
+    }
+
+    private func info(_ key: String) -> ObjectInfo? {
+        objects[key].map {
+            ObjectInfo(
+                key: key, size: Int64($0.data.count), etag: $0.etag,
+                lastModified: $0.lastModified)
         }
     }
 
     public func head(_ key: String) throws -> ObjectInfo? {
-        try perform(.head, key) {
-            objects[key].map { ObjectInfo(key: key, size: Int64($0.count)) }
-        }
+        try perform(.head, key) { info(key) }
     }
 
     public func delete(_ key: String) throws {
@@ -100,34 +136,10 @@ public actor InMemoryObjectStore: ObjectStore {
         continuationToken: String?, maxKeys: Int?
     ) throws -> ListPage {
         try perform(.list, prefix) {
-            // The continuation token is the last key or prefix returned.
-            let after = continuationToken ?? startAfter ?? ""
-            let limit = min(maxKeys ?? pageSize, pageSize)
-            var page = ListPage(objects: [], commonPrefixes: [], nextContinuationToken: nil)
-            var lastPrefix: String?
-            var lastReturned: String?
-            for key in objects.keys.sorted() where key.hasPrefix(prefix) && key > after {
-                let rest = key.dropFirst(prefix.count)
-                var common: String?
-                if let delimiter, let range = rest.range(of: delimiter) {
-                    let p = prefix + rest[..<range.upperBound]
-                    if p == lastPrefix || p <= after { continue }
-                    common = p
-                }
-                if page.objects.count + page.commonPrefixes.count == limit {
-                    page.nextContinuationToken = lastReturned
-                    break
-                }
-                if let common {
-                    lastPrefix = common
-                    lastReturned = common
-                    page.commonPrefixes.append(common)
-                } else {
-                    lastReturned = key
-                    page.objects.append(ObjectInfo(key: key, size: Int64(objects[key]!.count)))
-                }
-            }
-            return page
+            ListPage.page(
+                of: objects.keys, prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+                continuationToken: continuationToken, limit: min(maxKeys ?? pageSize, pageSize),
+                info: info)
         }
     }
 }

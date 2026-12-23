@@ -1,13 +1,43 @@
 import Foundation
 
+/// The version of an object, as the store names it. A write with other bytes
+/// always changes it. Whether a write with equal bytes does depends on the
+/// store: it doesn't on S3, and does on Azure.
+public struct ETag: RawRepresentable, Hashable, Sendable, CustomStringConvertible {
+    /// Exactly as the store gave it, quotation marks included.
+    public var rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public var description: String { rawValue }
+}
+
 /// An object in a listing or a HEAD response.
 public struct ObjectInfo: Sendable, Equatable {
     public var key: String
     public var size: Int64
+    public var etag: ETag
+    /// When it was last written, by the store's clock.
+    public var lastModified: Date
 
-    public init(key: String, size: Int64) {
+    public init(key: String, size: Int64, etag: ETag, lastModified: Date) {
         self.key = key
         self.size = size
+        self.etag = etag
+        self.lastModified = lastModified
+    }
+}
+
+/// An object as it was read.
+public struct StoredObject: Sendable, Equatable {
+    public var data: Data
+    public var etag: ETag
+    public var lastModified: Date
+
+    public init(data: Data, etag: ETag, lastModified: Date) {
+        self.data = data
+        self.etag = etag
+        self.lastModified = lastModified
     }
 }
 
@@ -28,13 +58,62 @@ public struct ListPage: Sendable, Equatable {
     }
 }
 
+/// What a write uploads.
+public enum ObjectContent: Sendable {
+    case data(Data)
+    /// The content of a file, which must not change during the request.
+    case file(URL)
+}
+
+/// What must hold of the object at the moment it is written.
+public enum WriteCondition: Sendable, Equatable {
+    /// Nothing: for objects whose name holds one plaintext.
+    case none
+    /// It is still this version (`If-Match`).
+    case unchanged(ETag)
+    /// There is none (`If-None-Match: *`).
+    case absent
+}
+
+/// The answer to a write. A write whose outcome is unclear throws instead
+/// (see `ObjectStoreError.mayHaveWritten`).
+public enum WriteResult: Sendable, Equatable {
+    case written(ETag)
+    /// The condition did not hold, and nothing was written.
+    case refused
+}
+
+/// The answer to a read of a whole object.
+public enum ReadResult: Sendable, Equatable {
+    case object(StoredObject)
+    /// It is still the version that the reader has.
+    case unchanged
+    case absent
+}
+
+/// The answer to a read of part of an object.
+public enum RangeResult: Sendable, Equatable {
+    case bytes(Data)
+    /// The object is no longer the version asked for.
+    case changed
+    case absent
+}
+
 /// The operations the sync engine needs from S3-compatible object storage.
 public protocol ObjectStore: Sendable {
-    func put(_ key: String, data: Data) async throws
-    /// Throws `ObjectStoreError.notFound` if there is no such object.
-    func get(_ key: String) async throws -> Data
+    /// Writes an object if `condition` holds, checked atomically with the
+    /// write.
+    func put(
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+    ) async throws -> WriteResult
+    /// Reads an object, unless it is still the version `known`.
+    func get(_ key: String, unless known: ETag?) async throws -> ReadResult
+    /// Reads the bytes `range` (not empty, and within the object) of the
+    /// version `etag`.
+    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult
     /// nil if there is no such object.
     func head(_ key: String) async throws -> ObjectInfo?
+    /// Succeeds if there is no such object.
     func delete(_ key: String) async throws
     func list(
         prefix: String, delimiter: String?, startAfter: String?,
@@ -49,6 +128,28 @@ public protocol ObjectStore: Sendable {
 extension ObjectStore {
     /// No clock to compare with (a local directory, for example).
     public func clockOffset() async -> Int64? { nil }
+
+    /// Writes an object whatever is there, and gives its new version.
+    @discardableResult
+    public func put(_ key: String, _ content: ObjectContent) async throws -> ETag {
+        switch try await put(key, content, if: .none) {
+        case .written(let etag): return etag
+        case .refused:
+            throw ObjectStoreError.invalidResponse(
+                "the write of \(key) was refused for a condition that it did not have")
+        }
+    }
+
+    /// Reads an object; nil if there is none.
+    public func get(_ key: String) async throws -> StoredObject? {
+        switch try await get(key, unless: nil) {
+        case .object(let object): return object
+        case .absent: return nil
+        case .unchanged:
+            throw ObjectStoreError.invalidResponse(
+                "\(key) was reported as unchanged to a reader that has no version of it")
+        }
+    }
 
     /// Every page of a listing, concatenated.
     public func listAll(
@@ -69,8 +170,53 @@ extension ObjectStore {
     }
 }
 
+extension ListPage {
+    /// The page of a listing over `keys`, for the stores that list by
+    /// themselves. Keys are ordered by their UTF-8 bytes, as in S3, and the
+    /// continuation token is the last key or common prefix returned. `info`
+    /// gives nil for an object that has gone meanwhile.
+    static func page(
+        of keys: some Sequence<String>, prefix: String, delimiter: String?,
+        startAfter: String?, continuationToken: String?, limit: Int,
+        info: (String) throws -> ObjectInfo?
+    ) rethrows -> ListPage {
+        func less(_ a: String, _ b: String) -> Bool {
+            a.utf8.lexicographicallyPrecedes(b.utf8)
+        }
+        let after = continuationToken ?? startAfter ?? ""
+        let sorted = keys
+            .filter { $0.utf8.starts(with: prefix.utf8) && less(after, $0) }
+            .sorted(by: less)
+        var page = ListPage(objects: [], commonPrefixes: [], nextContinuationToken: nil)
+        var lastPrefix: String?
+        var lastReturned: String?
+        for key in sorted {
+            var common: String?
+            if let delimiter, !delimiter.isEmpty,
+                let range = key.dropFirst(prefix.count).range(of: delimiter)
+            {
+                let p = String(key[..<range.upperBound])
+                if p == lastPrefix || !less(after, p) { continue }
+                common = p
+            }
+            if page.objects.count + page.commonPrefixes.count == limit {
+                page.nextContinuationToken = lastReturned
+                break
+            }
+            if let common {
+                lastPrefix = common
+                lastReturned = common
+                page.commonPrefixes.append(common)
+            } else if let info = try info(key) {
+                lastReturned = key
+                page.objects.append(info)
+            }
+        }
+        return page
+    }
+}
+
 public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, LocalizedError {
-    case notFound(key: String)
     /// The service answered with an error status; `code` and `message` are
     /// from the S3 error document when there is one.
     case http(status: Int, code: String?, message: String?, request: String)
@@ -78,10 +224,22 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
     case transport(code: Int, description: String, request: String)
     case invalidResponse(String)
 
+    /// Whether a write that failed with this may have taken effect all the
+    /// same, or may still: the response was lost, or the service answered
+    /// 409, 429 or a server error, none of which says what became of the
+    /// object. Otherwise the service refused the request itself, for
+    /// example for its credentials.
+    public var mayHaveWritten: Bool {
+        switch self {
+        case .http(let status, _, _, _):
+            return status == 408 || status == 409 || status == 429 || status >= 500
+        case .transport, .invalidResponse:
+            return true
+        }
+    }
+
     public var description: String {
         switch self {
-        case .notFound(let key):
-            return "Not found in object storage: \(key)"
         case .http(let status, let code, let message, let request):
             let reason = message ?? HTTPURLResponse.localizedString(forStatusCode: status)
             let codePart = code.map { ", \($0)" } ?? ""

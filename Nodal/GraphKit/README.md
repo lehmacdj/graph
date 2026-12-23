@@ -24,7 +24,7 @@ Nothing syncs now. The modules for [the design to build](../../docs/storage-sync
   - `changes()` yields when this store or another program has changed the graph.
   - `NodeData` says whether a node has data or versions in conflict, and `ContentStore` keeps the blob files, named by SHA-256.
   - Not built: taking a new device id while changes are pending (such a copy refuses to write), rebuilding, and blob wants and pins.
-- **`GraphSync`**: talking to object storage, kept for the new engine. `ObjectStore` protocol, `InMemoryObjectStore` (tests), `FileSystemObjectStore` (a bucket in a local directory, shared between processes; `file:` endpoints), `S3ObjectStore` (S3/R2, path-style, SigV4 via CryptoKit, clock offset from the `Date` header), `SigV4Signer`. The protocol has only unconditional writes, and the new design needs conditional ones that tell "refused" from "outcome unknown".
+- **`GraphSync`**: talking to object storage, kept for the new engine. `ObjectStore` protocol, `InMemoryObjectStore` (tests), `FileSystemObjectStore` (a bucket in a local directory, shared between processes; `file:` endpoints), `S3ObjectStore` (S3/R2, path-style, SigV4 via CryptoKit, clock offset from the `Date` header), `SigV4Signer`. A conditional write answers "written" or "refused", and throws when its outcome is unclear (`ObjectStoreError.mayHaveWritten`). Reads can be conditional or of a part of one version, and content can come from a file.
 - **`SyncService`**: the macOS sync service `graph-syncd`, a stub that says `sync-not-available` (its executable target, a one-line `main.swift` in an app-like bundle `graph-syncd.app` that Nodal embeds at `Contents/Helpers`, is in `Nodal.xcodeproj`). The app doesn't register it with launchd, and unregisters one that an earlier build registered. Kept for the new engine: command-line parsing, the configuration file, credentials in the shared data-protection Keychain item (`KeychainCredentialStore.shared`), the launch agent's property list and the `program` link.
 
 SQLite is the system `SQLite3` library: it is on every Apple platform, needs no dependency, and a thin wrapper gives the exact control the spec asks for (`BEGIN IMMEDIATE`, pragmas, one connection per store on the store's own serial executor, so a write waiting on another process's lock never blocks the cooperative thread pool).
@@ -36,6 +36,8 @@ swift test
 ```
 
 Inside the Claude Code sandbox, SwiftPM's build fails with "Operation not permitted" (it writes through a system temporary-items directory); run it outside the sandbox. The package also builds for iOS: `xcodebuild -scheme GraphKit-Package -destination 'generic/platform=iOS' build`.
+
+With only the Command Line Tools installed (no Xcode), `swift test` doesn't find the macros of Swift Testing: add `-Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing`.
 
 The tests include the shared cross-language vectors in `docs/storage-sync-vectors/` (loaded from the repository by path), the AWS SigV4 test suite, and randomized convergence tests of `GraphLogStore`.
 
