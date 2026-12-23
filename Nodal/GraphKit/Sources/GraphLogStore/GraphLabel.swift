@@ -124,7 +124,11 @@ struct LabelReader {
     let tables: LogTables
     let blobs: ContentStore
 
-    static func normalized(_ text: String) -> String { text.precomposedStringWithCanonicalMapping }
+    /// The text in NFC. `precomposedStringWithCanonicalMapping` is wrong for
+    /// some Hangul and Kannada and many characters above U+FFFF.
+    static func normalized(_ text: String) -> String {
+        text.applyingTransform(StringTransform("Any-NFC"), reverse: false)!
+    }
 
     static func membership(_ node: NodeID) -> LogEdge {
         LogEdge(source: SystemNodes.plainLabels, label: node, sink: node)

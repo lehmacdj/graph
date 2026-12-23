@@ -4,6 +4,7 @@
 module DAL.Log.VectorsSpec where
 
 import DAL.Log.Items
+import DAL.Log.Labels (toNFC)
 import DAL.Log.Operation
 import DAL.Log.Segment
 import DAL.SQLite.CBOR (decodeCBOR, encodeCBOR)
@@ -14,9 +15,11 @@ import Data.Aeson.KeyMap (KeyMap)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString.Lazy qualified as L
+import Data.Char (chr, ord)
 import Models.Edge
 import Models.NID
 import MyPrelude hiding (at, bool)
+import Numeric (readHex, showHex)
 import Utils.Testing
 
 -- | Every vector, as a test
@@ -145,6 +148,28 @@ segmentVector graph o = do
       NewerSegment _ -> pure ()
       _ -> unexpected
     _ -> Left ("an unknown outcome: " <> unpack outcome)
+
+-- | The normalization of label texts, docs/storage-sync-vectors/label-texts.json
+test_labelTextVectors :: IO TestTree
+test_labelTextVectors = do
+  let vectorsFile = "../docs/storage-sync-vectors/label-texts.json"
+      points :: Text -> Text
+      points = unwords . map (\c -> pack (showHex (ord c) "")) . unpack
+      check o = do
+        name <- at "name" o >>= text
+        input <- at "text" o >>= text
+        nfc <- at "nfc" o >>= text
+        characters <- for (words input) \point -> case readHex (unpack point) of
+          [(n, "")] -> Right (chr n)
+          _ -> Left ("not a code point: " <> unpack point)
+        pure $ testCase (unpack name) do
+          let normalized = toNFC (pack characters)
+          points normalized @?= nfc
+          points (toNFC normalized) @?= nfc
+  readFile vectorsFile
+    >>= either (fail . ((vectorsFile <> ": ") <>)) (pure . testGroup "label text vectors")
+      . \json ->
+        eitherDecodeStrict json >>= object >>= at "normalization" >>= list >>= traverse (object >=> check)
 
 -- * Reading the vectors
 

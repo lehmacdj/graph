@@ -6,7 +6,9 @@
 -- read. An index entry to a stub (a node that was merged into another) counts
 -- for the node that survived.
 module DAL.Log.Labels
-  ( -- * Finding labels
+  ( toNFC,
+
+    -- * Finding labels
     LabelsFound (..),
     labelsWithText,
 
@@ -49,6 +51,7 @@ data LabelsFound = LabelsFound
   }
   deriving stock (Eq, Show, Generic)
 
+-- | Every text of a label is written in NFC
 toNFC :: Text -> Text
 toNFC = Normalize.normalize Normalize.NFC
 
