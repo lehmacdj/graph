@@ -21,6 +21,22 @@ public struct DataVersion: Hashable, Sendable {
     public var tag: ActionTag
     public var content: DataContent
     public var timestamp: HLC
+
+    /// The first version with each of the different contents, the earliest
+    /// first.
+    static func contents(of versions: [DataVersion]) -> [DataVersion] {
+        let versions = versions.sorted { ($0.timestamp, $0.tag) < ($1.timestamp, $1.tag) }
+        var seen: Set<ContentHash?> = []
+        return versions.filter { seen.insert($0.content.hash).inserted }.map { first in
+            // Only one of two versions with the same content may carry it.
+            let carrier = versions.first {
+                guard case .content(let hash, _, .some) = $0.content else { return false }
+                return hash == first.content.hash
+            }
+            return DataVersion(
+                tag: first.tag, content: (carrier ?? first).content, timestamp: first.timestamp)
+        }
+    }
 }
 
 /// What the current versions of a node's data amount to

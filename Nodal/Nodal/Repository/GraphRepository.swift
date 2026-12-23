@@ -82,28 +82,29 @@ protocol GraphRepository: Actor {
     // MARK: Data in conflict
 
     /// Keeps one version. One that isn't in `conflict`, which the user hasn't seen, stays.
-    func keep(_ version: DataConflict.Version, of nid: NID, in conflict: DataConflict) async throws
+    func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws
 
     /// Gives each version that isn't a deletion a node of its own, as the CLI's `split` does.
-    func keepAll(of nid: NID, in conflict: DataConflict) async throws
+    func keepAll(in conflict: DataConflict) async throws
 
     /// The version's data. Throws if it isn't on this device.
     func data(of version: DataConflict.Version) async throws -> Data
 }
 
 /// Only graphs whose labels are nodes keep versions, so nothing asks other graphs for them.
-struct NoVersions: Error, CustomStringConvertible {
+struct NoVersions: LocalizedError, CustomStringConvertible {
     var description: String { "This graph keeps no versions of a node's data (no-versions)" }
+    var errorDescription: String? { description }
 }
 
 extension GraphRepository {
     func retryData(of nid: NID) async {}
 
-    func keep(_ version: DataConflict.Version, of nid: NID, in conflict: DataConflict) async throws {
+    func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
         throw NoVersions()
     }
 
-    func keepAll(of nid: NID, in conflict: DataConflict) async throws { throw NoVersions() }
+    func keepAll(in conflict: DataConflict) async throws { throw NoVersions() }
 
     func data(of version: DataConflict.Version) async throws -> Data { throw NoVersions() }
 }

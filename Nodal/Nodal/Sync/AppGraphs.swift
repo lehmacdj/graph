@@ -39,9 +39,10 @@ enum AppGraphs {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
-    struct InvalidName: Error, CustomStringConvertible {
+    struct InvalidName: LocalizedError, CustomStringConvertible {
         let name: String
         var description: String { "\"\(name)\" can't be the name of a graph: use a non-empty name without \"/\"" }
+        var errorDescription: String? { description }
     }
 
     private static func validated(_ name: String, in directory: URL = directory) throws -> URL {

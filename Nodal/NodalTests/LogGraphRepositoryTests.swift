@@ -131,11 +131,11 @@ private typealias NID = Nodal.NID
         #expect(shown.versions.map(\.device) == ["this device", "this device"])
         #expect(try await repository.data(of: shown.versions[1]) == Data("two".utf8))
         try await write("three", a)
-        try await repository.keep(shown.versions[1], of: a, in: shown)
+        try await repository.keep(shown.versions[1], in: shown)
         let left = try await store.dataVersions(of: node(a)).map(\.content)
         #expect(Set(left) == [.inline(Data("two".utf8)), .inline(Data("three".utf8))])
         let next = try await conflict(recorder, 2)
-        try await repository.keep(next.versions[0], of: a, in: next)
+        try await repository.keep(next.versions[0], in: next)
         _ = try await recorder.value("no conflict") { $0.facts?.conflict == nil }
     }
 
@@ -143,7 +143,7 @@ private typealias NID = Nodal.NID
         try await repository.insertEdge(from: b, to: a, via: "child")
         for text in ["one", nil, "two"] { try await write(text, a) }
         let shown = try await conflict(await recorder(a), 3)
-        try await repository.keepAll(of: a, in: shown)
+        try await repository.keepAll(in: shown)
         let children = try await store.view(of: node(b)).outgoing
         #expect(children.map(\.label.shownText) == ["child", "child"])
         var texts: [NodeID: String] = [:]
@@ -155,6 +155,27 @@ private typealias NID = Nodal.NID
         #expect(texts.values.sorted() == ["one", "two"])
     }
 
+    /// A label is marked where it is on an edge, and its own screen shows the conflict.
+    @Test func namesInConflict() async throws {
+        let (label, name) = (node(b), node(a))
+        let nameLabel = GraphLogStore.SystemNodes.all.first { $0.name == "name" }!.id
+        try await store.edit { graph in
+            try graph.insertEdge(from: label, .node(nameLabel), to: name)
+            try graph.insertEdge(from: .origin, .node(label), to: name)
+        }
+        for text in ["one", "two"] { try await write(text, a) }
+        let origin = try await recorder(.origin).value("the label") {
+            $0.outgoing.keys.contains { $0.isInConflict }
+        }
+        #expect(origin.outgoing.keys.filter(\.isInConflict).map(\.text) == ["one"])
+        let shown = try await recorder(b).value("the names") { $0.facts?.nameConflicts.count == 1 }
+        let conflict = try #require(shown.facts?.nameConflicts.first)
+        #expect(conflict.node == a)
+        #expect(shown.facts?.conflict == nil)
+        try await repository.keep(conflict.versions[1], in: conflict)
+        #expect(try await store.label(label).shownText == "two")
+    }
+
     @Test func timesOfVersions() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
@@ -162,7 +183,7 @@ private typealias NID = Nodal.NID
             DataConflict.Version(content: .deleted, device: "d", written: Date(timeIntervalSince1970: time))
         }
         let (a, b, c) = (version(1_000_000_000), version(1_000_000_010), version(1_000_100_000))
-        let conflict = DataConflict(versions: [a, b, c], seen: [])
+        let conflict = DataConflict(node: self.a, versions: [a, b, c], seen: [], canKeepAll: false)
         func time(_ version: DataConflict.Version, now: TimeInterval) -> String {
             conflict.time(of: version, now: Date(timeIntervalSince1970: now), calendar: calendar)
         }

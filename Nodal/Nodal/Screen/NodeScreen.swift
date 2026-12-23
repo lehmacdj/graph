@@ -53,9 +53,12 @@ struct NodeScreen: View {
     func links(_ state: NodeState) -> some View {
         List {
             if let conflict = state.conflict {
-                ConflictSection(vm: vm, conflict: conflict, problem: $writeProblem)
+                ConflictSection("Conflicting versions", vm: vm, conflict: conflict, problem: $writeProblem)
             } else {
                 dataStatus(state.data)
+            }
+            ForEach(state.nameConflicts, id: \.node) { conflict in
+                ConflictSection("Conflicting names", vm: vm, conflict: conflict, problem: $writeProblem)
             }
 
             if !state.tags.isEmpty {

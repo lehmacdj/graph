@@ -212,30 +212,49 @@ import Testing
             _ = try await store.write { try $0.setData(text, of: node(2), replacing: []) }
         }
         let seen = try await store.view(of: node(2))
-        #expect(seen.contents.map(\.content) == Array(texts.prefix(2)))
+        let conflict = try #require(seen.conflict)
+        #expect(conflict.contents.map(\.content) == Array(texts.prefix(2)))
+        #expect(conflict.canSplit)
         // arrives after the user saw the others
         _ = try await store.write { try $0.setData(texts[2], of: node(2), replacing: []) }
-        try await store.edit {
-            try $0.split(
-                node(2), contents: seen.contents.map(\.content),
-                replacing: seen.versions.map(\.tag))
+        try await store.edit { try $0.split(node(2), replacing: conflict.versions) }
+        let left = try await store.view(of: node(2)).conflict?.contents.map(\.content)
+        #expect(Set(left ?? []) == [texts[0], texts[2]])
+        // the versions that the user saw aren't there any more
+        await #expect(throws: GraphEditError.nothingToSplit(node(2))) {
+            try await store.edit { try $0.split(node(2), replacing: conflict.versions) }
         }
-        let left = try await store.view(of: node(2)).contents.map(\.content)
-        #expect(Set(left) == [texts[0], texts[2]])
 
         let copy = try #require(
             try await store.view(of: node(1)).outgoing.map(\.node).first { $0 != node(2) })
         let view = try await store.view(of: copy)
-        #expect(view.contents.map(\.content) == [texts[1]])
+        #expect(view.versions.map(\.content) == [texts[1]])
         #expect(try await outgoing(copy) == ["loop \(copy)"])
         #expect(Set(view.incoming.map(\.node)) == [node(1), copy])
+    }
+
+    @Test func namesInConflict() async throws {
+        try await store.edit { graph in
+            try graph.insertEdge(from: node(1), .node(SystemNodes.name), to: node(2))
+            try graph.insertEdge(from: node(3), .node(node(1)), to: node(4))
+        }
+        for text in ["a", "b"] {
+            _ = try await store.write {
+                try $0.setData(.inline(Data(text.utf8)), of: node(2), replacing: [])
+            }
+        }
+        #expect(try await store.label(node(1)).isNameInConflict)
+        #expect(try await store.view(of: node(1)).nameConflicts.map(\.node) == [node(2)])
+        #expect(try await store.view(of: node(1)).conflict == nil)
+        try await store.edit { try $0.setData(.inline(Data("a".utf8)), of: node(2)) }
+        #expect(try await !store.label(node(1)).isNameInConflict)
     }
 
     @Test func splitRefusesPlainLabels() async throws {
         try await store.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(2)) }
         let label = try await plainLabels("a")[0]
         await #expect(throws: GraphEditError.splitPlainLabel(label)) {
-            try await store.edit { try $0.split(label, contents: [], replacing: []) }
+            try await store.edit { try $0.split(label, replacing: []) }
         }
     }
 

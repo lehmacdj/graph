@@ -67,7 +67,8 @@ final class GraphRepositoryNodeVM: NodeVM {
                         .sorted(by: sortOrder.weirdDataComparisonFunction)
                         .map { getTransitionVM(transition: $0.0, timestamp: $0.1, configuredForSection: .backlink) },
                     tags: value.tags,
-                    conflict: value.facts?.conflict
+                    conflict: value.facts?.conflict,
+                    nameConflicts: value.facts?.nameConflicts ?? []
                 ))
                 endTransitionVMsGeneration()
             }
@@ -95,7 +96,8 @@ final class GraphRepositoryNodeVM: NodeVM {
                 backlinks: currentState.backlinks
                     .sorted(by: sortOrder.transitionVMComparisonFunction),
                 tags: currentState.tags,
-                conflict: currentState.conflict
+                conflict: currentState.conflict,
+                nameConflicts: currentState.nameConflicts
             ))
         }
     }
@@ -140,11 +142,11 @@ final class GraphRepositoryNodeVM: NodeVM {
     }
 
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
-        try await graphRepository.keep(version, of: nid, in: conflict)
+        try await graphRepository.keep(version, in: conflict)
     }
 
     func keepAll(in conflict: DataConflict) async throws {
-        try await graphRepository.keepAll(of: nid, in: conflict)
+        try await graphRepository.keepAll(in: conflict)
     }
 
     func data(of version: DataConflict.Version) async throws -> Data {

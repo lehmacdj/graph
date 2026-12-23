@@ -23,11 +23,14 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
     let text: String
     let isTextKnown: Bool
     let identity: GraphLabel.Identity?
+    /// Whether the data that gives the label its name is in conflict.
+    let isInConflict: Bool
 
     init(_ text: String) {
         self.text = text
         isTextKnown = true
         identity = nil
+        isInConflict = false
     }
 
     init(stringLiteral text: String) {
@@ -38,6 +41,7 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
         text = label.shownText ?? label.id.text
         isTextKnown = label.shownText != nil
         identity = label.identity
+        isInConflict = label.isNameInConflict
     }
 
     /// Whether an edge with this label out of a tag node or a list node says that its sink is in it.
@@ -47,7 +51,8 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
     }
 
     static func == (lhs: EdgeLabel, rhs: EdgeLabel) -> Bool {
-        lhs.identity == rhs.identity && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+        lhs.identity == rhs.identity && lhs.isInConflict == rhs.isInConflict
+            && lhs.text.utf8.elementsEqual(rhs.text.utf8)
     }
 
     func hash(into hasher: inout Hasher) {
@@ -89,10 +94,14 @@ struct DataConflict: Equatable, Sendable {
         var isDeletion: Bool { content.hash == nil }
     }
 
+    /// The node whose data it is.
+    let node: NID
     /// The earliest first.
     let versions: [Version]
     /// The writes that they come from. A choice between the versions replaces only these.
     let seen: [ActionTag]
+    /// Whether each version that isn't a deletion can get a node of its own.
+    let canKeepAll: Bool
 }
 
 /// What a graph whose labels are nodes says of a node besides its edges.
@@ -101,6 +110,8 @@ struct NodeFacts: Equatable, Sendable {
     let modified: Date?
     /// Nil if its data isn't in conflict.
     let conflict: DataConflict?
+    /// The conflicts in the data of the nodes that name it, if it is a label.
+    let nameConflicts: [DataConflict]
     /// Whether it was merged into another node, and something new was added to it since.
     let isReappearedStub: Bool
 }

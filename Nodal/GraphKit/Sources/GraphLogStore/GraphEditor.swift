@@ -18,6 +18,7 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
     case systemNode(NodeID)
     case systemNodeData(NodeID)
     case splitPlainLabel(NodeID)
+    case nothingToSplit(NodeID)
 
     public var description: String {
         switch self {
@@ -50,6 +51,9 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
         case .splitPlainLabel(let node):
             "@\(node) is a plain label, which its text makes one, so it can't be split; choose one "
                 + "text (split-plain-label)"
+        case .nothingToSplit(let node):
+            "The data of @\(node) isn't in conflict between two versions any more, so there is "
+                + "nothing to split (nothing-to-split)"
         }
     }
 
@@ -184,16 +188,18 @@ public struct GraphEditor {
 
     // MARK: Data in conflict
 
-    /// Gives each of these contents of the node's data but the first a node of
-    /// its own, with copies of the node's edges. The node keeps the first.
-    /// `seen` are the versions that the user saw them in: one that arrived
-    /// since then stays
+    /// Gives each content that these versions of the node's data have, but the
+    /// oldest, a node of its own, with copies of the node's edges. The node
+    /// keeps the oldest. A deletion gets no node, and a version that isn't
+    /// among those that the user saw stays
     /// (docs/storage-sync-next/commands-that-rearrange-facts.md, `split`).
-    public func split(
-        _ node: NodeID, contents: [DataContent], replacing seen: [ActionTag]
-    ) throws {
+    public func split(_ node: NodeID, replacing seen: [ActionTag]) throws {
         if try reader.isPlain(node) { throw GraphEditError.splitPlainLabel(node) }
-        guard let kept = contents.first else { return }
+        let contents = DataVersion.contents(
+            of: try change.dataVersions(of: node).filter { seen.contains($0.tag) }
+        ).map(\.content).filter { $0.hash != nil }
+        // Also if another program resolved the conflict since the user saw it.
+        guard contents.count > 1 else { throw GraphEditError.nothingToSplit(node) }
         for content in contents.dropFirst() {
             let copy = try createNode()
             for edge in Set(try change.edges(.source, node) + change.edges(.sink, node))
@@ -206,7 +212,7 @@ public struct GraphEditor {
             }
             try setData(content, of: copy)
         }
-        try setData(kept, of: node, replacing: seen)
+        try setData(contents[0], of: node, replacing: seen)
     }
 
     // MARK: Tags and lists
@@ -272,16 +278,27 @@ public struct NodeView: Hashable, Sendable {
         public let written: HLC
     }
 
+    /// A node whose data is in conflict.
+    public struct Conflict: Hashable, Sendable {
+        public let node: NodeID
+        /// The different contents, the earliest first.
+        public let contents: [Content]
+        /// Every version that they are from.
+        public let versions: [ActionTag]
+        /// Whether `GraphEditor.split` can give each content a node.
+        public let canSplit: Bool
+    }
+
     public let versions: [DataVersion]
-    /// The different contents, the earliest first. Data that isn't in conflict
-    /// has one, or none.
-    public let contents: [Content]
+    /// If the node's data is in conflict.
+    public let conflict: Conflict?
+    /// Of the nodes that name this one.
+    public let nameConflicts: [Conflict]
     public let times: NodeTimes
     /// Whether the node was merged into another, and has something new.
     public let isReappearedStub: Bool
 
     public var data: NodeData { NodeData(versions) }
-
 }
 
 extension LogStore {
@@ -333,27 +350,28 @@ extension LogStore {
                     NodeView.Edge(label: try label($0.label), node: $0.source)
                 }),
                 versions: try tables.dataVersions(node),
-                contents: try contents(of: node),
+                conflict: try conflict(of: node),
+                nameConflicts: try reader.sinks(of: node, SystemNodes.name)
+                    .filter { $0 != node }.compactMap(conflict),
                 times: try tables.times(node) ?? NodeTimes(),
                 isReappearedStub: try reader.isReappearedStub(node))
         }
     }
 
-    private func contents(of node: NodeID) throws -> [NodeView.Content] {
-        let versions = try tables.dataVersions(node).sorted {
-            ($0.timestamp, $0.tag) < ($1.timestamp, $1.tag)
-        }
-        var seen: Set<ContentHash?> = []
-        return try versions.filter { seen.insert($0.content.hash).inserted }.map { first in
-            // Only one of two versions with the same content may carry it.
-            let carrier = versions.first {
-                guard case .content(let hash, _, .some) = $0.content else { return false }
-                return hash == first.content.hash
-            }
-            return NodeView.Content(
-                content: (carrier ?? first).content,
-                device: try deviceLabel(first.tag.device), written: first.timestamp)
-        }
+    private func conflict(of node: NodeID) throws -> NodeView.Conflict? {
+        let versions = try tables.dataVersions(node)
+        let contents = DataVersion.contents(of: versions)
+        guard contents.count > 1 else { return nil }
+        return NodeView.Conflict(
+            node: node,
+            contents: try contents.map {
+                NodeView.Content(
+                    content: $0.content, device: try deviceLabel($0.tag.device),
+                    written: $0.timestamp)
+            },
+            versions: versions.map(\.tag),
+            canSplit: try contents.count { $0.content.hash != nil } > 1
+                && !labelReader.isPlain(node))
     }
 
     /// The device's name, which the sync engine learned, with the first digits

@@ -26,10 +26,14 @@ public struct GraphLabel: Hashable, Sendable {
 
     public let id: NodeID
     public let kind: Kind
+    /// Whether the data of a plain label, or of a node that names another
+    /// label, is in conflict.
+    public let isNameInConflict: Bool
 
-    public init(id: NodeID, kind: Kind) {
+    public init(id: NodeID, kind: Kind, isNameInConflict: Bool = false) {
         self.id = id
         self.kind = kind
+        self.isNameInConflict = isNameInConflict
     }
 
     public var isPlain: Bool {
@@ -157,7 +161,11 @@ struct LabelReader {
     }
 
     func label(_ node: NodeID) throws -> GraphLabel {
-        if try isPlain(node) { return GraphLabel(id: node, kind: .plain(try texts(node))) }
+        if try isPlain(node) {
+            return GraphLabel(
+                id: node, kind: .plain(try texts(node)),
+                isNameInConflict: try isInConflict(node))
+        }
         let names = try sinks(of: node, SystemNodes.name)
         // Also the keys of what was merged into it.
         var keys = try keys(of: node)
@@ -168,7 +176,12 @@ struct LabelReader {
             id: node,
             kind: .other(
                 names: try names.reduce(into: []) { $0.formUnion(try texts($1)) },
-                keys: try keys.reduce(into: []) { $0.formUnion(try texts($1)) }))
+                keys: try keys.reduce(into: []) { $0.formUnion(try texts($1)) }),
+            isNameInConflict: try names.contains(where: isInConflict))
+    }
+
+    func isInConflict(_ node: NodeID) throws -> Bool {
+        if case .conflict = NodeData(try tables.dataVersions(node)) { true } else { false }
     }
 
     /// The texts in the current versions of the node's data.

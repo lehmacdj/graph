@@ -17,6 +17,8 @@ struct NodeState {
     let tags: [EdgeLabel]
     /// Nil if the data isn't in conflict.
     var conflict: DataConflict?
+    /// Of the nodes that name this one, if it is a label.
+    var nameConflicts: [DataConflict] = []
 
     var dataURL: URL? { data.url }
 }

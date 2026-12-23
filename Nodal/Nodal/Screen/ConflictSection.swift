@@ -10,14 +10,22 @@ import SwiftUI
 /// The versions of data in conflict, in place of the data
 /// (docs/storage-sync-next/data-conflicts-in-use.md, The app).
 struct ConflictSection: View {
+    let title: String
     let vm: AnyNodeVM
     let conflict: DataConflict
     @Binding var problem: WriteProblem?
 
+    init(_ title: String, vm: AnyNodeVM, conflict: DataConflict, problem: Binding<WriteProblem?>) {
+        self.title = title
+        self.vm = vm
+        self.conflict = conflict
+        _problem = problem
+    }
+
     private var withData: Int { conflict.versions.count { !$0.isDeletion } }
 
     var body: some View {
-        Section("Conflicting versions") {
+        Section(title) {
             ForEach(conflict.versions) { version in
                 VersionRow(
                     vm: vm,
@@ -28,7 +36,7 @@ struct ConflictSection: View {
                     }
                 )
             }
-            if withData >= 2 {
+            if conflict.canKeepAll {
                 Button(withData == 2 ? "Keep both" : "Keep all") {
                     perform({ try await vm.keepAll(in: conflict) }, reportingTo: $problem, as: "Can't keep the versions")
                 }

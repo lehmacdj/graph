@@ -131,12 +131,7 @@ private enum Edit {
         case .deleteData(let node): try graph.setData(.deleted, of: node)
         case .deleteNode(let node): try graph.deleteNode(node)
         case .split(let node):
-            // written one after another, so in this order
-            let versions = try graph.change.dataVersions(of: node).sorted { $0.timestamp < $1.timestamp }
-            var seen: Set<ContentHash?> = [nil]
-            try graph.split(
-                node, contents: versions.map(\.content).filter { seen.insert($0.hash).inserted },
-                replacing: versions.map(\.tag))
+            try graph.split(node, replacing: try graph.change.dataVersions(of: node).map(\.tag))
         }
     }
 }
