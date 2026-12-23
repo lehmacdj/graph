@@ -99,8 +99,8 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.insertEdge(GraphEdge(source: from.representation, label: transition, sink: to.representation))
     }
 
-    func deleteEdge(from: NID, to: NID, via transition: String) async throws {
-        try await store.removeEdge(GraphEdge(source: from.representation, label: transition, sink: to.representation))
+    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel) async throws {
+        try await store.removeEdge(GraphEdge(source: from.representation, label: transition.text, sink: to.representation))
     }
 
     /// Putting a child in is an explicit add (docs/storage-sync.md at 809106c0, Explicit adds always add): it
@@ -369,27 +369,6 @@ actor SQLiteGraphRepository: GraphRepository, NodeUpdatesSource {
 
 }
 
-/// Identifies a file's content as of a check: a replaced file (a new file renamed into
-/// place) or a file changed in place has another identity.
-private struct FileIdentity: Equatable {
-    let inode: UInt64
-    let size: Int64
-    let modified: timespec
-
-    init?(_ url: URL) {
-        var info = stat()
-        guard stat(url.path, &info) == 0 else { return nil }
-        inode = UInt64(info.st_ino)
-        size = Int64(info.st_size)
-        modified = info.st_mtimespec
-    }
-
-    static func == (lhs: FileIdentity, rhs: FileIdentity) -> Bool {
-        lhs.inode == rhs.inode && lhs.size == rhs.size
-            && lhs.modified.tv_sec == rhs.modified.tv_sec && lhs.modified.tv_nsec == rhs.modified.tv_nsec
-    }
-}
-
 /// What a watched node looked like when it was last read.
 private struct StoredNodeState {
     let node: Node<NoAugmentation>
@@ -430,34 +409,5 @@ private final class NodeWatch {
         metadata.remove(id)
         availability.remove(id)
         data.remove(id)
-    }
-}
-
-/// A value and the streams that follow it: a new stream gets the latest value first.
-private final class Broadcast<Element: Equatable & Sendable> {
-    private var continuations = [UUID: AsyncThrowingStream<Element, any Error>.Continuation]()
-    private(set) var latest: Element?
-
-    var isEmpty: Bool { continuations.isEmpty }
-
-    func add(_ continuation: AsyncThrowingStream<Element, any Error>.Continuation) -> UUID {
-        let id = UUID()
-        continuations[id] = continuation
-        if let latest {
-            continuation.yield(latest)
-        }
-        return id
-    }
-
-    func remove(_ id: UUID) {
-        continuations[id] = nil
-    }
-
-    func publish(_ value: Element) {
-        guard value != latest else { return }
-        latest = value
-        for continuation in continuations.values {
-            continuation.yield(value)
-        }
     }
 }

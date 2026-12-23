@@ -55,7 +55,17 @@ enum AppGraphs {
     /// Creates a new local graph.
     static func create(named name: String) async throws -> URL {
         let url = try validated(name)
-        _ = try await SQLiteGraphRepository.createGraph(at: url)
+        if createsLogGraphs {
+            _ = try await LogGraphRepository.createGraph(at: url)
+        } else {
+            _ = try await SQLiteGraphRepository.createGraph(at: url)
+        }
         return url
+    }
+
+    /// Whether new graphs have labels that are nodes, as those of the CLI do. The launch arguments
+    /// `-createsLogGraphs YES` turn it on. The app opens graphs of both kinds.
+    private static var createsLogGraphs: Bool {
+        UserDefaults.standard.bool(forKey: "createsLogGraphs")
     }
 }

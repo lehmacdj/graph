@@ -27,6 +27,11 @@ public struct GraphLabel: Hashable, Sendable {
     public let id: NodeID
     public let kind: Kind
 
+    public init(id: NodeID, kind: Kind) {
+        self.id = id
+        self.kind = kind
+    }
+
     public var isPlain: Bool {
         if case .plain = kind { true } else { false }
     }

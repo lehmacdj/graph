@@ -51,13 +51,13 @@ class MockNodeVM: NodeVM {
 
 extension MockNodeVM {
     struct TransitionTemplate {
-        let transition: String
+        let transition: EdgeLabel
         let thumbnail: Loading<ThumbnailValue>
         let timestamp: Loading<Date?>
         let destination: AnyNodeVM?
 
         init(
-            transition: String = "",
+            transition: EdgeLabel = "",
             thumbnail: Loading<ThumbnailValue> = .loaded(.noThumbnail),
             timestamp: Loading<Date?> = .loaded(nil),
             destination: AnyNodeVM? = nil

@@ -25,6 +25,7 @@ extension Node<NoAugmentation>: Decodable, Encodable {
             outgoingDict.appendSeq([c.id], toKey: EdgeLabel(c.transition))
         }
         outgoing = outgoingDict.mapValues { Set($0) }
+        facts = nil
         self.augmentation = NoAugmentation()
     }
 

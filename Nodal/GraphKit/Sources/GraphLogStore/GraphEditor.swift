@@ -238,6 +238,12 @@ public struct NodeView: Hashable, Sendable {
     public let isReappearedStub: Bool
 
     public var data: NodeData { NodeData(versions) }
+
+    /// How many different contents the data is in conflict between, or 0.
+    public var contentsInConflict: Int {
+        let contents = Set(versions.map(\.content.hash)).count
+        return contents > 1 ? contents : 0
+    }
 }
 
 extension LogStore {

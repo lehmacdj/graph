@@ -41,6 +41,9 @@ extension NID {
 
     func computeNodeWithTimestamp(dependencyManager: DependencyManager) throws(FetchDependencyError) -> Node<TimestampAugmentation> {
         let node = try dependencyManager.fetch(nid: self, dataNeed: .dataNotNeeded)
+        if let facts = node.facts {
+            return node.withAugmentation(TimestampAugmentation(timestamp: facts.modified))
+        }
 
         let candidateDays: [(GraphTimestampBuilder, Node<NoAugmentation>)] = try parseAndFetch(
                 node: node,

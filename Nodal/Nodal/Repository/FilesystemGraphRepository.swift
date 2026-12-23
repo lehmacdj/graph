@@ -92,7 +92,7 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
         logError("unimplemented")
     }
 
-    func deleteEdge(from: NID, to: NID, via transition: String) async {
+    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel) async {
         logError("unimplemented")
     }
 

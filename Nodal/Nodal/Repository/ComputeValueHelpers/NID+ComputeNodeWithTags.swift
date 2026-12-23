@@ -18,12 +18,12 @@ extension NID {
         let node = try dependencyManager.fetch(nid: self, dataNeed: .dataNotNeeded)
         let tagsNode = try dependencyManager.fetch(nid: NID.tags, dataNeed: .dataNotNeeded)
 
-        let incomingNids = node.incoming.flatMap(\.value).to(Set.init)
+        let incomingNids = node.incoming.filter(\.key.isMembership).flatMap(\.value).to(Set.init)
         let tags = tagsNode
             .outgoingTransitions
             .filter { transition in incomingNids.contains(transition.nid) }
             // tag nodes with the same name (created concurrently) are one tag
-            .map { transition in EdgeLabel(transition.transition) }
+            .map(\.transition)
             .to(Set.init)
 
         return node.withAugmentation(TagsAugmentation(tags: tags))

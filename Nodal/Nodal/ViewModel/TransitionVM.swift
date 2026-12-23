@@ -43,13 +43,16 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     var destinationNid: NID { get }
 
-    var transition: String { get set }
+    var transition: EdgeLabel { get set }
 
     var thumbnail: Loading<ThumbnailValue> { get }
 
     var timestamp: Loading<Date?> { get }
 
     var tags: Loading<[EdgeLabel]> { get }
+
+    /// What the graph says of the destination, once its tags are loaded.
+    var facts: NodeFacts? { get }
 
     var isFavorite: Bool { get set }
 

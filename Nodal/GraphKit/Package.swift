@@ -16,6 +16,7 @@ let package = Package(
     platforms: [.iOS(.v26), .macOS(.v26)],
     products: [
         .library(name: "GraphStore", targets: ["GraphStore"]),
+        .library(name: "GraphLogStore", targets: ["GraphLogStore", "GraphLog"]),
         .library(name: "GraphSync", targets: ["GraphSync"]),
         .library(name: "SyncService", targets: ["SyncService"]),
     ],

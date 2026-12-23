@@ -10,18 +10,19 @@ import Foundation
 @Observable
 class MockTransitionVM: TransitionVM {
     let destinationNid: NID
-    var transition: String
+    var transition: EdgeLabel
     let direction: Direction
     let thumbnail: Loading<ThumbnailValue>
     let timestamp: Loading<Date?>
     let tags: Loading<[EdgeLabel]>
+    let facts: NodeFacts? = nil
     var isFavorite: Bool
     var isWorse: Bool
     let destination: AnyNodeVM
     let dataURL: Loading<URL?>
 
     init(
-        transition: String = "",
+        transition: EdgeLabel = "",
         section: NodeSection = .other,
         thumbnail: Loading<ThumbnailValue> = .loaded(.noThumbnail),
         timestamp: Loading<Date?> = .loaded(nil),

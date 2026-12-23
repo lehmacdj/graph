@@ -33,61 +33,6 @@ private func edge(_ source: NID, _ label: String, _ sink: NID) -> GraphEdge {
     GraphEdge(source: source.representation, label: label, sink: sink.representation)
 }
 
-struct TimedOut: Error, CustomStringConvertible {
-    let description: String
-}
-
-/// Records the values of an `updates(computeValue:)` sequence so a test can wait for one.
-private final class Recorder<T: Sendable>: Sendable {
-    private let stream: AsyncThrowingStream<T, any Error>
-    private let task: Task<Void, Never>
-
-    init(_ repository: SQLiteGraphRepository, computeValue: @escaping ComputeValueClosure<T>) async {
-        let (stream, continuation) = AsyncThrowingStream<T, any Error>.makeStream()
-        self.stream = stream
-        let updates = await repository.updates(computeValue: computeValue)
-        task = Task {
-            do {
-                for try await value in updates {
-                    continuation.yield(value)
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-    }
-
-    deinit {
-        task.cancel()
-    }
-
-    /// The next value (from now on) that satisfies `predicate`.
-    func value(
-        _ description: String,
-        timeout: Duration = .seconds(10),
-        where predicate: @escaping @Sendable (T) -> Bool
-    ) async throws -> T {
-        try await withThrowingTaskGroup(of: T?.self) { [stream] group in
-            group.addTask {
-                for try await value in stream where predicate(value) {
-                    return value
-                }
-                return nil
-            }
-            group.addTask {
-                try await Task.sleep(for: timeout)
-                throw TimedOut(description: "timed out waiting for \(description)")
-            }
-            defer { group.cancelAll() }
-            guard let value = try await group.next() ?? nil else {
-                throw TimedOut(description: "updates ended while waiting for \(description)")
-            }
-            return value
-        }
-    }
-}
-
 private func outgoing(of nid: NID) -> ComputeValueClosure<[EdgeLabel: Set<NID>]> {
     { dependencyManager in try dependencyManager.fetch(nid: nid, dataNeed: .dataNotNeeded).outgoing }
 }
@@ -152,7 +97,7 @@ private extension UntypedDataValue {
     let b = try await repository.createNewNode()
     let nfc = "caf\u{e9}"
     let nfd = "cafe\u{301}"
-    #expect(NodeTransition(transition: nfc, nid: b) != NodeTransition(transition: nfd, nid: b))
+    #expect(EdgeLabel(nfc) != EdgeLabel(nfd))
     let recorder = await Recorder(repository, computeValue: outgoing(of: a))
     _ = try await recorder.value("no edges") { $0.isEmpty }
     try await repository.insertEdge(from: a, to: b, via: nfc)
@@ -160,7 +105,7 @@ private extension UntypedDataValue {
     try await repository.insertEdge(from: a, to: b, via: nfd)
     _ = try await recorder.value("both edges") { $0.count == 2 }
 
-    try await repository.deleteEdge(from: a, to: b, via: nfd)
+    try await repository.deleteEdge(from: a, to: b, via: EdgeLabel(nfd))
     let remaining = try await recorder.value("one edge after deleting") { $0.count == 1 }
     #expect(remaining.keys.first?.text.unicodeScalars.count == 4)
     #expect(try await repository.store.outgoingEdges(of: a.representation) == [edge(a, nfc, b)])
@@ -173,7 +118,7 @@ private extension UntypedDataValue {
     _ = try await recorder.value("the decomposed edge instead") {
         $0.keys.first?.text.unicodeScalars.count == 5
     }
-    try await repository.deleteEdge(from: a, to: b, via: nfd)
+    try await repository.deleteEdge(from: a, to: b, via: EdgeLabel(nfd))
     _ = try await recorder.value("no edges at the end") { $0.isEmpty }
 }
 
@@ -250,17 +195,6 @@ private func runSQL(_ directory: URL, _ sql: String) throws {
         throw TimedOut(description: "SQL failed: \(String(cString: sqlite3_errmsg(db)))")
     }
     sqlite3_close(db)
-}
-
-/// Waits until `condition` holds, checking every 20 ms.
-private func eventually(
-    _ description: String, timeout: Duration = .seconds(10), _ condition: () async throws -> Bool
-) async throws {
-    let deadline = ContinuousClock.now + timeout
-    while try await !condition() {
-        guard ContinuousClock.now < deadline else { throw TimedOut(description: "timed out waiting for \(description)") }
-        try await Task.sleep(for: .milliseconds(20))
-    }
 }
 
 /// A local graph whose blob file is missing can't download it: the data is unavailable.
@@ -385,8 +319,8 @@ private func eventually(
     let newer = Date(timeIntervalSince1970: 2)
     let older = Date(timeIntervalSince1970: 1)
     let order = NodeSortOrder.transitionThenTimestamp(timestampOrder: .newerFirst).comparisonFunction
-    #expect(order(older, newer, combining, precomposed))
-    #expect(!order(newer, older, precomposed, combining))
+    #expect(order(older, newer, EdgeLabel(combining), EdgeLabel(precomposed)))
+    #expect(!order(newer, older, EdgeLabel(precomposed), EdgeLabel(combining)))
     let sorted = [precomposed, combining].sorted(by: precedesInCodePointOrder)
     #expect(sorted.map(\.unicodeScalars.count) == [2, 1])
 }

@@ -26,6 +26,7 @@
 		0300B6CD2D2777C000316337 /* NID+ComputeNodeWithTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0300B6CC2D2777B400316337 /* NID+ComputeNodeWithTimestamp.swift */; };
 		030CD85829F62B6800C27442 /* FillableSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030CD85729F62B6800C27442 /* FillableSymbol.swift */; };
 		0310B09D2D470F88003D9F28 /* TimestampView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B09C2D470F80003D9F28 /* TimestampView.swift */; };
+		03F38392308A00000000A3F1 /* EdgeLabelText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A3F0 /* EdgeLabelText.swift */; };
 		0310B0A22D470FD3003D9F28 /* DateProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B0A12D470FCE003D9F28 /* DateProvider.swift */; };
 		0310B0A42D472C75003D9F28 /* NID+ComputeNodeWithTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B0A32D472C6F003D9F28 /* NID+ComputeNodeWithTags.swift */; };
 		0310B0A62D473879003D9F28 /* Dictionary+Frequencies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B0A52D473871003D9F28 /* Dictionary+Frequencies.swift */; };
@@ -100,14 +101,19 @@
 		03EB93042A62158E0014BBF8 /* ZoomableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03EB93032A62158E0014BBF8 /* ZoomableView.swift */; };
 		03F383893088A51D00DBCBA9 /* DependencyTrackingUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */; };
 		03F3838F3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */; };
+		03F38392308A00000000A2F1 /* LogGraphRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A2F0 /* LogGraphRepository.swift */; };
+		03F38392308A00000000A1F1 /* Broadcast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A1F0 /* Broadcast.swift */; };
 		03F3839030890000000000A4 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A2 /* SyncService */; };
 		03F3839030890000000000A5 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A3 /* GraphStore */; };
 		03F38390308900000000B1 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B2 /* GraphStore */; };
+		03F38392308A00000000B1 /* GraphLogStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38392308A00000000B2 /* GraphLogStore */; };
 		03F38390308900000000B3 /* GraphSync in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B4 /* GraphSync */; };
 		03F38390308900000000B5 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B6 /* SyncService */; };
 		03F38390308900000000C001 /* graph-syncd.app in Embed graph-syncd */ = {isa = PBXBuildFile; fileRef = 03F3837230889A4900DBCBA9 /* graph-syncd.app */; platformFilter = maccatalyst; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		03F38390308900000000C002 /* io.github.lehmacdj.graph-syncd.plist in Embed launch agent */ = {isa = PBXBuildFile; fileRef = 03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */; platformFilter = maccatalyst; };
 		03F383913088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */; };
+		03F38392308A00000000A5F1 /* UpdatesRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A5F0 /* UpdatesRecorder.swift */; };
+		03F38392308A00000000A4F1 /* LogGraphRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A4F0 /* LogGraphRepositoryTests.swift */; };
 		03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383953088A6F600DBCBA9 /* GraphSessions.swift */; };
 		03F383983088A71800DBCBA9 /* AppGraphs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383973088A71800DBCBA9 /* AppGraphs.swift */; };
 		03F3839A3088A72200DBCBA9 /* SyncServiceAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */; };
@@ -176,6 +182,7 @@
 		0300B6CC2D2777B400316337 /* NID+ComputeNodeWithTimestamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NID+ComputeNodeWithTimestamp.swift"; sourceTree = "<group>"; };
 		030CD85729F62B6800C27442 /* FillableSymbol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FillableSymbol.swift; sourceTree = "<group>"; };
 		0310B09C2D470F80003D9F28 /* TimestampView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimestampView.swift; sourceTree = "<group>"; };
+		03F38392308A00000000A3F0 /* EdgeLabelText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeLabelText.swift; sourceTree = "<group>"; };
 		0310B0A12D470FCE003D9F28 /* DateProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateProvider.swift; sourceTree = "<group>"; };
 		0310B0A32D472C6F003D9F28 /* NID+ComputeNodeWithTags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NID+ComputeNodeWithTags.swift"; sourceTree = "<group>"; };
 		0310B0A52D473871003D9F28 /* Dictionary+Frequencies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Dictionary+Frequencies.swift"; sourceTree = "<group>"; };
@@ -256,7 +263,11 @@
 		03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "graph-syncdTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyTrackingUpdates.swift; sourceTree = "<group>"; };
 		03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepository.swift; sourceTree = "<group>"; };
+		03F38392308A00000000A2F0 /* LogGraphRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogGraphRepository.swift; sourceTree = "<group>"; };
+		03F38392308A00000000A1F0 /* Broadcast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Broadcast.swift; sourceTree = "<group>"; };
 		03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteGraphRepositoryTests.swift; sourceTree = "<group>"; };
+		03F38392308A00000000A5F0 /* UpdatesRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatesRecorder.swift; sourceTree = "<group>"; };
+		03F38392308A00000000A4F0 /* LogGraphRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogGraphRepositoryTests.swift; sourceTree = "<group>"; };
 		03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "io.github.lehmacdj.graph-syncd.plist"; sourceTree = "<group>"; };
 		03F383953088A6F600DBCBA9 /* GraphSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSessions.swift; sourceTree = "<group>"; };
 		03F383973088A71800DBCBA9 /* AppGraphs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGraphs.swift; sourceTree = "<group>"; };
@@ -278,6 +289,7 @@
 				03A32F942A89684F00C6A30B /* AsyncButton in Frameworks */,
 				03ABF7812CD6CB0F00738F76 /* AsyncAlgorithms in Frameworks */,
 				03F38390308900000000B1 /* GraphStore in Frameworks */,
+				03F38392308A00000000B1 /* GraphLogStore in Frameworks */,
 				03F38390308900000000B3 /* GraphSync in Frameworks */,
 				03F38390308900000000B5 /* SyncService in Frameworks */,
 			);
@@ -340,6 +352,7 @@
 			children = (
 				0310B0A72D473DB7003D9F28 /* SortOrderIcon.swift */,
 				0310B09C2D470F80003D9F28 /* TimestampView.swift */,
+				03F38392308A00000000A3F0 /* EdgeLabelText.swift */,
 				0300B6C32D275D8400316337 /* ImageView.swift */,
 				0375E7C72782C06000FB6548 /* SafariView.swift */,
 				03DD60D529D11E04005EC4A5 /* ErrorIndicator.swift */,
@@ -432,6 +445,8 @@
 				031367F62713FCF400E69F83 /* LegacyTests.swift */,
 				031367F82713FCF400E69F83 /* Info.plist */,
 				03F383903088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift */,
+				03F38392308A00000000A5F0 /* UpdatesRecorder.swift */,
+				03F38392308A00000000A4F0 /* LogGraphRepositoryTests.swift */,
 				03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */,
 			);
 			path = NodalTests;
@@ -542,6 +557,8 @@
 				03ABF7912CD6D37100738F76 /* GraphRepository.swift */,
 				03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */,
 				03F3838E3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift */,
+				03F38392308A00000000A2F0 /* LogGraphRepository.swift */,
+				03F38392308A00000000A1F0 /* Broadcast.swift */,
 			);
 			path = Repository;
 			sourceTree = "<group>";
@@ -615,6 +632,7 @@
 				03ABF77E2CD6CB0F00738F76 /* Algorithms */,
 				03ABF7802CD6CB0F00738F76 /* AsyncAlgorithms */,
 				03F38390308900000000B2 /* GraphStore */,
+				03F38392308A00000000B2 /* GraphLogStore */,
 				03F38390308900000000B4 /* GraphSync */,
 				03F38390308900000000B6 /* SyncService */,
 			);
@@ -834,6 +852,7 @@
 				0310B0A22D470FD3003D9F28 /* DateProvider.swift in Sources */,
 				03ABF7862CD6D0A800738F76 /* NID.swift in Sources */,
 				0310B09D2D470F88003D9F28 /* TimestampView.swift in Sources */,
+				03F38392308A00000000A3F1 /* EdgeLabelText.swift in Sources */,
 				03C84EA42C27734C00DB3869 /* MockNodeVM.swift in Sources */,
 				03F3839A3088A72200DBCBA9 /* SyncServiceAgent.swift in Sources */,
 				0375E9482D34C475006175F0 /* GraphTimestampModels.swift in Sources */,
@@ -854,6 +873,8 @@
 				0300B6CA2D27756000316337 /* GraphRepository+DataNeed.swift in Sources */,
 				03ABF7922CD6D37400738F76 /* GraphRepository.swift in Sources */,
 				03F3838F3088A5DC00DBCBA9 /* SQLiteGraphRepository.swift in Sources */,
+				03F38392308A00000000A2F1 /* LogGraphRepository.swift in Sources */,
+				03F38392308A00000000A1F1 /* Broadcast.swift in Sources */,
 				03ABF7A42CFC07D100738F76 /* URL+GraphPaths.swift in Sources */,
 				03A3AAA92D4DC80A00961792 /* AsyncSequence+mapFailure.swift in Sources */,
 				0310B0A62D473879003D9F28 /* Dictionary+Frequencies.swift in Sources */,
@@ -907,6 +928,8 @@
 				0341B1922EB8383000B22C42 /* GeometryTests.swift in Sources */,
 				0341B1A02EB8383000B22C50 /* ZoomableViewTests.swift in Sources */,
 				03F383913088A65800DBCBA9 /* SQLiteGraphRepositoryTests.swift in Sources */,
+				03F38392308A00000000A5F1 /* UpdatesRecorder.swift in Sources */,
+				03F38392308A00000000A4F1 /* LogGraphRepositoryTests.swift in Sources */,
 				0341B1A32EB8500000B22C42 /* TransitionVMTests.swift in Sources */,
 				0341B1A12EB8500000B22C42 /* MockGraphRepository.swift in Sources */,
 				031367F72713FCF400E69F83 /* LegacyTests.swift in Sources */,
@@ -1499,6 +1522,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
 			productName = GraphStore;
+		};
+		03F38392308A00000000B2 /* GraphLogStore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
+			productName = GraphLogStore;
 		};
 		03F38390308900000000B4 /* GraphSync */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -118,6 +118,12 @@ struct TransitionCell: View {
         perform(vm.toggleWorse, reportingTo: $writeProblem, as: "Can't change the worse links")
     }
 
+    /// Whether tapping asks for the data. Data in conflict isn't here either, but the node says so.
+    private var isRemote: Bool {
+        guard case .loaded(.cloudFile) = vm.thumbnail else { return false }
+        return (vm.facts?.contentsInConflict ?? 0) == 0
+    }
+
     @ViewBuilder
     var thumbnail: some View {
         Suspense(vm.thumbnail) { loadingThumbnail in
@@ -125,7 +131,7 @@ struct TransitionCell: View {
             case .noThumbnail:
                 EmptyView()
             case .cloudFile:
-                Image(systemName: "cloud")
+                if isRemote { Image(systemName: "cloud") }
             case .thumbnail(let loadingThumbnail):
                 Suspense(loadingThumbnail) { thumbnail in
                     Image(uiImage: thumbnail)
@@ -139,7 +145,7 @@ struct TransitionCell: View {
 
     @ViewBuilder
     var cellButton: some View {
-        if case .loaded(.cloudFile) = vm.thumbnail {
+        if isRemote {
             Button(role: .none) {
                 vm.fetchThumbnail()
             } label: {
@@ -163,6 +169,25 @@ struct TransitionCell: View {
     }
 
     @ViewBuilder
+    var badges: some View {
+        if let facts = vm.facts {
+            if facts.contentsInConflict > 0 {
+                badge("data in conflict", systemImage: "exclamationmark.triangle")
+            }
+            if facts.isReappearedStub {
+                badge("merged, has new changes", systemImage: "arrow.triangle.merge")
+            }
+        }
+    }
+
+    private func badge(_ text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .labelStyle(.iconOnly)
+            .foregroundStyle(.orange)
+            .accessibilityLabel(text)
+    }
+
+    @ViewBuilder
     var timestamp: some View {
         Suspense(vm.timestamp) { timestamp in
             if let timestamp {
@@ -183,12 +208,13 @@ struct TransitionCell: View {
             thumbnail
             ViewThatFits {
                 HStack(spacing: 4) {
-                    Text(vm.transition)
+                    EdgeLabelText(label: vm.transition)
                     Spacer()
                     // it's useful for tags to still be in a flow layout
                     // because their might be a thumbnail that gives more than
                     // 1 line of vertical space
                     FlowLayout(spacing: 4) {
+                        badges
                         tags
                     }
                     // if rendering tags/timestamp right aligned we want the
@@ -196,10 +222,11 @@ struct TransitionCell: View {
                     timestamp
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(vm.transition)
+                    EdgeLabelText(label: vm.transition)
                     FlowLayout(spacing: 4) {
                         // timestamp comes first to be more scannable
                         timestamp
+                        badges
                         tags
                     }
                 }
@@ -214,7 +241,7 @@ struct TransitionCell: View {
                 nodeMenuItems(
                     nid: vm.destination.nid,
                     dataURL: vm.dataURL.loaded ?? nil,
-                    transition: vm.transition
+                    transition: vm.transition.text
                 )
                 if vm.direction == .forward {
                     Button {

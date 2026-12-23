@@ -82,7 +82,7 @@ actor MockGraphRepository: GraphRepository {
     func createNewNode() async throws -> NID { NID(fake: 0) }
     func deleteNode(withId id: NID) async throws {}
     func insertEdge(from: NID, to: NID, via transition: String) async throws {}
-    func deleteEdge(from: NID, to: NID, via transition: String) async throws {}
+    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel) async throws {}
     func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws {}
     func addTag(_ tag: String, to nid: NID) async throws {}
 }
@@ -127,7 +127,7 @@ private struct RecordingDependencyManager: DependencyManager {
     }
 
     private func node<A>(nid: NID, augmentation: A) -> Node<A> {
-        Node(id: nid, outgoing: [:], incoming: [:], augmentation: augmentation)
+        Node(id: nid, outgoing: [:], incoming: [:], facts: nil, augmentation: augmentation)
     }
 }
 

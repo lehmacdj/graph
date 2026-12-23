@@ -49,7 +49,7 @@ public enum NodeData: Hashable, Sendable {
 
 extension DataContent {
     /// Nil for a deletion.
-    var hash: ContentHash? {
+    public var hash: ContentHash? {
         if case .content(let hash, _, _) = self { hash } else { nil }
     }
 }

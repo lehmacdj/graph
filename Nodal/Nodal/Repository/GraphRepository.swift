@@ -6,6 +6,8 @@
 //
 
 import Foundation
+import GraphLog
+import GraphLogStore
 
 /// Error used by ``GraphRepository.updates``
 enum FetchDependencyError: Error {
@@ -63,7 +65,7 @@ protocol GraphRepository: Actor {
     func deleteNode(withId id: NID) async throws
 
     func insertEdge(from: NID, to: NID, via transition: String) async throws
-    func deleteEdge(from: NID, to: NID, via transition: String) async throws
+    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel) async throws
 
     /// Puts `child` in `parent`'s `list` (`included`), or takes it out of every list node of the
     /// list. Only a child of `parent` is put in: debug builds assert it.
@@ -83,12 +85,22 @@ extension GraphRepository {
 }
 
 /// A list that sets some of a node's children apart. The node links to a list node with the
-/// list's label, and the list node links to each child in the list: with `""` when the app writes
-/// it, though any label counts. Two devices may each create a list node for the same node, so a
+/// list's label, and the list node links to each child in the list: with the member label, or `""`
+/// where labels are texts (and there any label counts). Two devices may each create a list node for the same node, so a
 /// node may have several list nodes of one list: the list is the union of their links.
 enum ChildList: String, Sendable, CaseIterable {
     case favorites
     case worse
 
-    var label: EdgeLabel { EdgeLabel(rawValue) }
+    /// The label where labels are nodes.
+    var labelNode: NodeID {
+        switch self {
+        case .favorites: GraphLogStore.SystemNodes.favorites
+        case .worse: GraphLogStore.SystemNodes.worse
+        }
+    }
+
+    func isLabel(_ label: EdgeLabel) -> Bool {
+        label.identity == nil ? label == EdgeLabel(rawValue) : label.identity == .node(labelNode)
+    }
 }

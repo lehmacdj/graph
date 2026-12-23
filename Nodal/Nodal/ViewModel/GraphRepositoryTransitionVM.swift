@@ -32,7 +32,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
     let sourceNid: NID
     let destinationNid: NID
     var direction: Direction
-    var transition: String
+    var transition: EdgeLabel
     var isFavorite: Bool
     var isWorse: Bool
 
@@ -176,6 +176,8 @@ final class GraphRepositoryTransitionVM: TransitionVM {
 
     var tags: Loading<[EdgeLabel]> = .idle
 
+    var facts: NodeFacts?
+
     var dataURL: Loading<URL?> = .idle
 
     private var isSubscribedToTags = false
@@ -198,6 +200,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
             let tagUpdates = await graphRepository.updates(computeValue: destinationNid.computeNodeWithTags)
             for try await nodeWithTags in tagUpdates {
                 tags = .loaded(nodeWithTags.tags.sorted())
+                facts = nodeWithTags.facts
             }
         } catch {
             logError(error)

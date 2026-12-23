@@ -174,11 +174,11 @@ private extension NID {
 
         // the union of what every list node of the list links to (see ``ChildList``)
         func members(of list: ChildList) -> Set<NID> {
-            (node.outgoing[list.label] ?? [])
+            node.outgoing.filter { list.isLabel($0.key) }.values.unioned()
                 // probably letting node render even if these aren't up to date/resolved is best
                 // if not, we could throw later after discovering as many dependencies as we can
                 .compactMap { try? dependencyManager.fetch(nid: $0, dataNeed: .dataNotNeeded) }
-                .flatMap { $0.outgoing.values }
+                .flatMap { $0.outgoing.filter(\.key.isMembership).values }
                 .unioned()
         }
         let favoritesNids = members(of: .favorites)
@@ -241,7 +241,7 @@ extension NodeSortOrder {
             let t1Timestamp = t1LoadingTimestamp.loaded.flatMap { $0 } ?? .distantPast
             let (t2, t2LoadingTimestamp) = tuple2
             let t2Timestamp: Date = t2LoadingTimestamp.loaded.flatMap { $0 } ?? .distantPast
-            let sortFunc: (Date, Date, String, String) -> Bool = switch self {
+            let sortFunc: (Date, Date, EdgeLabel, EdgeLabel) -> Bool = switch self {
             case .timestampThenTransition(timestampOrder: .newerFirst):
                 timestampNewerFirstThenTransitionOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
             case .timestampThenTransition(timestampOrder: .olderFirst):
@@ -255,7 +255,7 @@ extension NodeSortOrder {
         }
     }
 
-    var comparisonFunction: (Date, Date, String, String) -> Bool {
+    var comparisonFunction: (Date, Date, EdgeLabel, EdgeLabel) -> Bool {
         switch self {
         case .timestampThenTransition(timestampOrder: .newerFirst):
             timestampNewerFirstThenTransitionOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
@@ -278,7 +278,7 @@ extension NodeSortOrder {
 
     fileprivate func isSufficientForCompleteSort(links: [(NodeTransition, Loading<Date?>)]) -> Bool {
         let uniqueTransitions = links
-            .map { EdgeLabel($0.0.transition) }
+            .map { $0.0.transition }
             .frequencies()
             .filter { $0.value == 1 }
             .keys
@@ -286,7 +286,7 @@ extension NodeSortOrder {
         case .timestampThenTransition:
             true
         case .transitionThenTimestamp:
-            links.allSatisfy { link in uniqueTransitions.contains(EdgeLabel(link.0.transition)) || link.1.isLoaded }
+            links.allSatisfy { link in uniqueTransitions.contains(link.0.transition) || link.1.isLoaded }
         }
     }
 }
@@ -294,37 +294,37 @@ extension NodeSortOrder {
 private func timestampNewerFirstThenTransitionOrdering(
     t1Timestamp: Date,
     t2Timestamp: Date,
-    t1Transition: String,
-    t2Transition: String
+    t1Transition: EdgeLabel,
+    t2Transition: EdgeLabel
 ) -> Bool {
-    return t1Timestamp > t2Timestamp || t1Timestamp == t2Timestamp && precedesInCodePointOrder(t1Transition, t2Transition)
+    return t1Timestamp > t2Timestamp || t1Timestamp == t2Timestamp && t1Transition < t2Transition
 }
 
 private func transitionThenTimestampNewerFirstOrdering(
     t1Timestamp: Date,
     t2Timestamp: Date,
-    t1Transition: String,
-    t2Transition: String
+    t1Transition: EdgeLabel,
+    t2Transition: EdgeLabel
 ) -> Bool {
-    return precedesInCodePointOrder(t1Transition, t2Transition)
-        || EdgeLabel(t1Transition) == EdgeLabel(t2Transition) && t1Timestamp > t2Timestamp
+    return t1Transition < t2Transition
+        || t1Transition == t2Transition && t1Timestamp > t2Timestamp
 }
 
 private func timestampOlderFirstThenTransitionOrdering(
     t1Timestamp: Date,
     t2Timestamp: Date,
-    t1Transition: String,
-    t2Transition: String
+    t1Transition: EdgeLabel,
+    t2Transition: EdgeLabel
 ) -> Bool {
-    return t1Timestamp < t2Timestamp || t1Timestamp == t2Timestamp && precedesInCodePointOrder(t1Transition, t2Transition)
+    return t1Timestamp < t2Timestamp || t1Timestamp == t2Timestamp && t1Transition < t2Transition
 }
 
 private func transitionThenTimestampOlderFirstOrdering(
     t1Timestamp: Date,
     t2Timestamp: Date,
-    t1Transition: String,
-    t2Transition: String
+    t1Transition: EdgeLabel,
+    t2Transition: EdgeLabel
 ) -> Bool {
-    return precedesInCodePointOrder(t1Transition, t2Transition)
-        || EdgeLabel(t1Transition) == EdgeLabel(t2Transition) && t1Timestamp < t2Timestamp
+    return t1Transition < t2Transition
+        || t1Transition == t2Transition && t1Timestamp < t2Timestamp
 }

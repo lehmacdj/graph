@@ -32,7 +32,7 @@ import Foundation
         underlying.destination
     }
 
-    var transition: String {
+    var transition: EdgeLabel {
         get { underlying.transition }
         set { underlying.transition = newValue }
     }
@@ -48,6 +48,8 @@ import Foundation
     var tags: Loading<[EdgeLabel]> {
         get { underlying.tags }
     }
+
+    var facts: NodeFacts? { underlying.facts }
 
     var isFavorite: Bool {
         get { underlying.isFavorite }

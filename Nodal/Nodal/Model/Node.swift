@@ -5,38 +5,82 @@
 //  Created by Devin Lehmacher on 11/4/24.
 //
 
-/// An edge label (a transition), compared exactly: as a sequence of Unicode code points
-/// (docs/storage-sync.md at 809106c0, Text is compared exactly). Swift's `String` `==` and hashing apply
-/// canonical equivalence, which would make `café` written with a combining accent and `café`
-/// written precomposed one label, so that one of the two edges could not be shown or deleted.
+import Foundation
+import GraphLogStore
+
+/// An edge label (a transition). In a graph whose labels are texts it is its text, compared exactly:
+/// as a sequence of Unicode code points. Swift's `String` `==` and hashing apply canonical
+/// equivalence, which would make `café` written with a combining accent and `café` written
+/// precomposed one label, so that one of the two edges could not be shown or deleted.
+///
+/// In a graph whose labels are nodes, `identity` says which label it is, and `text` is only what it
+/// is shown by.
 struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
+    /// The id of the label's node if its text isn't known.
     let text: String
+    let isTextKnown: Bool
+    let identity: GraphLabel.Identity?
 
     init(_ text: String) {
         self.text = text
+        isTextKnown = true
+        identity = nil
     }
 
     init(stringLiteral text: String) {
-        self.text = text
+        self.init(text)
+    }
+
+    init(_ label: GraphLabel) {
+        text = label.shownText ?? label.id.text
+        isTextKnown = label.shownText != nil
+        identity = label.identity
+    }
+
+    /// Whether an edge with this label out of a tag node or a list node says that its sink is in it.
+    /// Where labels are texts, every label does.
+    var isMembership: Bool {
+        identity == nil || identity == .node(GraphLogStore.SystemNodes.member)
     }
 
     static func == (lhs: EdgeLabel, rhs: EdgeLabel) -> Bool {
-        lhs.text.utf8.elementsEqual(rhs.text.utf8)
+        lhs.identity == rhs.identity && lhs.text.utf8.elementsEqual(rhs.text.utf8)
     }
 
     func hash(into hasher: inout Hasher) {
+        hasher.combine(identity)
         hasher.combine(text.utf8.count)
         for byte in text.utf8 {
             hasher.combine(byte)
         }
     }
 
-    /// Code point order (UTF-8 byte order is code point order).
+    /// Code point order (UTF-8 byte order is code point order), with labels whose text isn't known
+    /// last. Different labels with one text are ordered by their nodes.
     static func < (lhs: EdgeLabel, rhs: EdgeLabel) -> Bool {
-        lhs.text.utf8.lexicographicallyPrecedes(rhs.text.utf8)
+        if lhs.isTextKnown != rhs.isTextKnown { return lhs.isTextKnown }
+        if !lhs.text.utf8.elementsEqual(rhs.text.utf8) {
+            return lhs.text.utf8.lexicographicallyPrecedes(rhs.text.utf8)
+        }
+        return lhs.tieBreaker < rhs.tieBreaker
+    }
+
+    /// Plain labels with one text are one label, so at most one of the labels with a text has none.
+    private var tieBreaker: String {
+        if case .node(let node)? = identity { node.text } else { "" }
     }
 
     var description: String { text }
+}
+
+/// What a graph whose labels are nodes says of a node besides its edges.
+struct NodeFacts: Equatable, Sendable {
+    /// When the node was last changed, if that is known.
+    let modified: Date?
+    /// How many different contents its data is in conflict between, or 0.
+    let contentsInConflict: Int
+    /// Whether it was merged into another node, and something new was added to it since.
+    let isReappearedStub: Bool
 }
 
 /// Orders text by code points (docs/storage-sync.md at 809106c0, Text is compared exactly), unlike `String`'s
@@ -50,6 +94,8 @@ struct Node<Augmentation: Sendable>: Identifiable, Sendable {
     let id: NID
     let outgoing: [EdgeLabel: Set<NID>]
     let incoming: [EdgeLabel: Set<NID>]
+    /// Nil in a graph whose labels are texts.
+    let facts: NodeFacts?
 
     /// Generally prefer using fields of the augmentation direction. They are exposed via @dynamicMemberLookup
     let augmentation: Augmentation
@@ -67,6 +113,7 @@ extension Node {
             id: id,
             outgoing: outgoing,
             incoming: incoming,
+            facts: facts,
             augmentation: newAugmentation
         )
     }
@@ -76,6 +123,7 @@ extension Node {
             id: id,
             outgoing: outgoing,
             incoming: incoming,
+            facts: facts,
             augmentation: try transform(augmentation)
         )
     }
@@ -86,13 +134,13 @@ extension Node {
     
     var outgoingTransitions: [NodeTransition] {
         outgoing.flatMap { (transition, destinations) in
-            destinations.map { NodeTransition(transition: transition.text, nid: $0) }
+            destinations.map { NodeTransition(transition: transition, nid: $0) }
         }
     }
 
     var incomingTransitions: [NodeTransition] {
         incoming.flatMap { (transition, sources) in
-            sources.map { NodeTransition(transition: transition.text, nid: $0) }
+            sources.map { NodeTransition(transition: transition, nid: $0) }
         }
     }
 }

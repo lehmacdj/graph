@@ -14,7 +14,7 @@ struct TransitionKey: Hashable {
         self.direction = direction
     }
 
-    init(transition: String, destination: NID, direction: Direction) {
+    init(transition: EdgeLabel, destination: NID, direction: Direction) {
         self.transition = NodeTransition(transition: transition, nid: destination)
         self.direction = direction
     }
