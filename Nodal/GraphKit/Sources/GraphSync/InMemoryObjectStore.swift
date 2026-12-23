@@ -31,6 +31,7 @@ public actor InMemoryObjectStore: ObjectStore {
     private var objects: [String: StoredObject] = [:]
     private var writes = 0
     private var faults: [Fault] = []
+    private var damagedDownloads: [String: Int] = [:]
     public private(set) var requestCounts: [Request: Int] = [:]
     /// Keys in the order they were first written.
     public private(set) var writeLog: [String] = []
@@ -41,6 +42,12 @@ public actor InMemoryObjectStore: ObjectStore {
     }
 
     public func inject(_ fault: Fault) { faults.append(fault) }
+
+    /// Alters the last byte of the next `count` downloads of an object, as
+    /// damage from transit does.
+    public func damageDownloads(of key: String, count: Int = 1) {
+        damagedDownloads[key] = count
+    }
 
     /// What `clockOffset()` reports, as if from responses' `Date` headers.
     public var simulatedClockOffset: Int64?
@@ -98,7 +105,13 @@ public actor InMemoryObjectStore: ObjectStore {
     public func get(_ key: String, unless known: ETag?) throws -> ReadResult {
         try perform(.get, key) {
             guard let object = objects[key] else { return .absent }
-            return object.etag == known ? .unchanged : .object(object)
+            if object.etag == known { return .unchanged }
+            var download = object
+            if let left = damagedDownloads[key], left > 0, let last = download.data.popLast() {
+                damagedDownloads[key] = left - 1
+                download.data.append(last ^ 1)
+            }
+            return .object(download)
         }
     }
 

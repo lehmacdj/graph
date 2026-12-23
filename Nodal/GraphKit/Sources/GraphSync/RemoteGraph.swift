@@ -56,7 +56,20 @@ public struct RemoteGraph: Sendable {
         try await read(.directory, unless: known) { DeviceDirectory.read($0, graph: graph) }
     }
 
+    /// Junk may be damage from transit, so it is fetched a second time, and
+    /// counts as junk only if that is junk too.
     private func read<Record>(
+        _ name: ObjectName, unless known: ETag?, _ parse: (Data) -> RecordContent<Record>
+    ) async throws -> RecordReading<Record> {
+        let first = try await readOnce(name, unless: known, parse)
+        guard case .found(let version) = first, case .junk = version.content else {
+            return first
+        }
+        try await retries.pause(1)
+        return try await readOnce(name, unless: known, parse)
+    }
+
+    private func readOnce<Record>(
         _ name: ObjectName, unless known: ETag?, _ parse: (Data) -> RecordContent<Record>
     ) async throws -> RecordReading<Record> {
         switch try await store.get(key(name), unless: known) {
@@ -146,7 +159,6 @@ public struct RemoteGraph: Sendable {
     ) async throws -> Set<DeviceID> {
         var wanted = devices
         var hasListed = false
-        var hasReadAgain = false
         while true {
             var directory = DeviceDirectory(graph: graph, devices: [])
             var base: ETag?
@@ -157,14 +169,7 @@ public struct RemoteGraph: Sendable {
                 base = version.etag
                 switch version.content {
                 case .valid(let found): directory = found
-                case .junk:
-                    // Damage from transit must not cost the elements that this
-                    // version doesn't know.
-                    if !hasReadAgain {
-                        hasReadAgain = true
-                        continue
-                    }
-                    (isJunk, mustList) = (true, true)
+                case .junk: (isJunk, mustList) = (true, true)
                 case .newerVersion(let number): throw NewerRemoteFormat.directory(number)
                 }
             case .absent: mustList = true

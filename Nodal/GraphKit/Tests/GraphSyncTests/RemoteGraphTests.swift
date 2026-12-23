@@ -214,6 +214,21 @@ func testStatus(
         }
     }
 
+    /// One damaged download is no reason to replace an object, or to take a
+    /// device for one without a status.
+    @Test func damageFromTransit() async throws {
+        _ = try await remote.write(testStatus(1), over: nil)
+        await store.damageDownloads(of: remote.key(.status(testDevice(1))))
+        #expect(try await status(1)?.content == .valid(testStatus(1)))
+
+        let written = DeviceDirectory(
+            graph: testGraph, devices: [testDevice(1)], laterElements: [.text("later")])
+        _ = try await remote.write(written, over: nil)
+        await store.damageDownloads(of: remote.key(.directory))
+        try await remote.addToDirectory([testDevice(1)])
+        #expect(try await directory() == .valid(written))
+    }
+
     /// A failure before the write, and one after it whose answer is lost.
     @Test func unclearWrites() async throws {
         await store.inject(.init(.put))
