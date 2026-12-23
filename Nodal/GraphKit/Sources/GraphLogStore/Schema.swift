@@ -84,6 +84,10 @@ enum LogSchema {
 /// Keys of `sync_state`.
 enum SyncStateKey {
     static let uploadedSeq = "uploaded_seq"
+    static let cutSeq = "cut_seq"
+    /// The name of the segment that ends at `uploaded_seq`, and its ETag.
+    static let uploadedKey = "uploaded_key"
+    static let uploadedETag = "uploaded_etag"
     /// JSON: earlier ids of this device in hex, each with the last seq of its
     /// changes that wait to be announced.
     static let waitingIDs = "waiting_ids"

@@ -437,12 +437,7 @@ public actor LogStore {
                 guard first == nil, let id = verdict.id, id.seq > applied,
                     let waiting = try tables.operation(id, in: .deferred)
                 else { return }
-                var isSame = waiting.count == bytes.count
-                for start in stride(from: 0, to: bytes.count, by: Self.batchSize) where isSame {
-                    let range = start..<min(start + Self.batchSize, bytes.count)
-                    isSame = try waiting.read(range) == bytes.read(range)
-                }
-                if !isSame { first = id.seq }
+                if try !waiting.isEqual(to: bytes) { first = id.seq }
             }
             return first
         }

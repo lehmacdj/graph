@@ -16,6 +16,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// The versions that a change is to replace were read before a rebuild or a
     /// new device id, after which their tags may name other writes.
     case versionsRenamed
+    /// The database got a new device id while the engine worked under the old
+    /// one. The engine begins again.
+    case identityChanged
     /// The stored bytes of an operation are incomplete.
     case damagedOperation(device: DeviceID, seq: UInt64)
     /// Only a recovery applies operations of the database's own device id.
@@ -49,6 +52,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
             "The graph was rebuilt after you opened this data, so the program can't tell any more "
                 + "which versions your change replaces. Nothing was changed; look at the data "
                 + "again, and then repeat the change (versions-renamed)"
+        case .identityChanged:
+            "The graph took a new device id during a sync, which begins again (identity-changed)"
         case .damagedOperation(let device, let seq):
             "The database is damaged: change \(seq) of device \(device.hex) is incomplete "
                 + "(damaged-operation)"
