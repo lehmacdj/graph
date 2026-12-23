@@ -120,6 +120,25 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         await refresh(nid)
     }
 
+    func keep(_ version: DataConflict.Version, of nid: NID, in conflict: DataConflict) async throws {
+        try await store.edit { try $0.setData(version.content, of: nid.node, replacing: conflict.seen) }
+    }
+
+    func keepAll(of nid: NID, in conflict: DataConflict) async throws {
+        let contents = conflict.versions.filter { !$0.isDeletion }.map(\.content)
+        try await store.edit { try $0.split(nid.node, contents: contents, replacing: conflict.seen) }
+    }
+
+    func data(of version: DataConflict.Version) async throws -> Data {
+        switch version.content {
+        case .deleted: return Data()
+        case .content(_, _, let inline?): return inline
+        case .content(let hash, _, nil):
+            let blobs = store.blobs
+            return try await Task.detached { try blobs.read(hash) }.value
+        }
+    }
+
     // MARK: NodeUpdatesSource
 
     func metadataUpdates(for nid: NID) async throws -> sending NodeUpdates<Node<NoAugmentation>> {
@@ -227,8 +246,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         case .conflict(let versions):
             let url = store.blobs.url(for: versions.compactMap(\.content.hash).min()!)
             let problem = DataProblem(
-                "The data of \(nid) is in conflict between \(view.contentsInConflict) versions. "
-                    + "`vi` in `ge` lists them, and `sd` keeps one of them (data-conflict)"
+                "The data of \(nid) is in conflict between \(view.contents.count) versions (data-conflict)"
             )
             return (.availableRemotely(url), .unavailable(url: url, problem))
         }
@@ -291,6 +309,12 @@ private extension NodeID {
     var nid: NID { NID(representation: text)! }
 }
 
+private extension Date {
+    init(_ time: HLC) {
+        self.init(timeIntervalSince1970: TimeInterval(time.wall) / 1_000)
+    }
+}
+
 private extension Node<NoAugmentation> {
     init(_ view: NodeView) {
         func transitions(_ edges: Set<NodeView.Edge>) -> [EdgeLabel: Set<NID>] {
@@ -301,10 +325,14 @@ private extension Node<NoAugmentation> {
             outgoing: transitions(view.outgoing),
             incoming: transitions(view.incoming),
             facts: NodeFacts(
-                modified: view.times.modified.map {
-                    Date(timeIntervalSince1970: TimeInterval($0.wall) / 1_000)
-                },
-                contentsInConflict: view.contentsInConflict,
+                modified: view.times.modified.map { Date($0) },
+                conflict: view.contents.count < 2 ? nil : DataConflict(
+                    versions: view.contents.map {
+                        DataConflict.Version(
+                            content: $0.content, device: $0.device, written: Date($0.written))
+                    },
+                    seen: view.versions.map(\.tag)
+                ),
                 isReappearedStub: view.isReappearedStub
             )
         )

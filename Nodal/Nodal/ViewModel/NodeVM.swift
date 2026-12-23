@@ -15,6 +15,8 @@ struct NodeState {
     let worseLinks: [AnyTransitionVM]?
     let backlinks: [AnyTransitionVM]
     let tags: [EdgeLabel]
+    /// Nil if the data isn't in conflict.
+    var conflict: DataConflict?
 
     var dataURL: URL? { data.url }
 }
@@ -94,6 +96,14 @@ protocol NodeVM: Observable {
 
     /// Asks again for the node's data after it was unavailable.
     func retryData() async
+
+    /// Keeps one version of data in conflict.
+    func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws
+
+    /// Gives each version of data in conflict a node of its own.
+    func keepAll(in conflict: DataConflict) async throws
+
+    func data(of version: DataConflict.Version) async throws -> Data
 
     /// Throws if the graph refused the deletion or it failed.
     func forceRemove() async throws

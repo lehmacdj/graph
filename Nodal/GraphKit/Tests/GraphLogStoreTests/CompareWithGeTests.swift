@@ -69,6 +69,8 @@ private enum Edit {
     case copyData(NodeID, to: NodeID)
     case deleteData(NodeID)
     case deleteNode(NodeID)
+    /// Gives the versions of data in conflict nodes of their own.
+    case split(NodeID)
 
     var name: String { String("\(self)".prefix { $0 != "(" }) }
 
@@ -87,6 +89,7 @@ private enum Edit {
         case .copyData(let source, let target): .copyData(f(source), to: f(target))
         case .deleteData(let node): .deleteData(f(node))
         case .deleteNode(let node): .deleteNode(f(node))
+        case .split(let node): .split(f(node))
         }
     }
 
@@ -107,6 +110,7 @@ private enum Edit {
         case .copyData(let source, let target): ["at @\(target) sd @\(source)"]
         case .deleteData(let node): ["at @\(node) sd ^deleted"]
         case .deleteNode(let node): ["rmnf @\(node)"]
+        case .split(let node): ["at @\(node) split"]
         }
     }
 
@@ -125,6 +129,13 @@ private enum Edit {
             try graph.setData(.content(hash: hash, size: size, inline: inline), of: target)
         case .deleteData(let node): try graph.setData(.deleted, of: node)
         case .deleteNode(let node): try graph.deleteNode(node)
+        case .split(let node):
+            // written one after another, so in this order
+            let versions = try graph.change.dataVersions(of: node).sorted { $0.timestamp < $1.timestamp }
+            var seen: Set<ContentHash?> = [nil]
+            try graph.split(
+                node, contents: versions.map(\.content).filter { seen.insert($0.hash).inserted },
+                replacing: versions.map(\.tag))
         }
     }
 }
@@ -220,8 +231,22 @@ private final class Comparison {
         Issue.record("\(message)\n\(log.suffix(12).joined(separator: "\n"))")
     }
 
+    /// Puts data in conflict in both graphs, as another device would.
+    private func writeConcurrently() async throws {
+        let nodes = try await stores[0].nodes().filter { !SystemNodes.fixedIDs.contains($0) }
+        let node = nodes.sorted { $0.text < $1.text }.randomElement(using: &random)!
+        let content = Bool.random(using: &random)
+            ? DataContent.inline(Data(["a", "b", "x y"].randomElement(using: &random)!.utf8)) : .deleted
+        log.append("in both: \(content) to @\(node), replacing nothing")
+        for (store, node) in zip(stores, [node, inSecond[node] ?? node]) {
+            // a change writes no data that the node has already
+            _ = try await store.write { try $0.setData(content, of: node, replacing: []) }
+        }
+    }
+
     /// One edit, by one program in one graph and by the other in the other.
     func step() async throws {
+        if Int.random(in: 0..<8, using: &random) == 0 { try await writeConcurrently() }
         guard let edit = try await chooseEdit() else { return }
         let before = try await Contents(stores[0])
         let withGe = Int.random(in: 0...1, using: &random)
@@ -290,18 +315,26 @@ private final class Comparison {
         let output = try ge("at @\(node) ls", store.directory).output
         // the id of the target is the only blue one
         let listed = output.matches(of: /\u{1b}\[0;34m@([0-9A-Za-z]{12})/).map { NodeID(String($0.1))! }
-        let groups = Dictionary(grouping: view.outgoing, by: \.label.identity).values.sorted {
-            GraphLabel.isListed(
-                $0.map(\.label).min(by: GraphLabel.isListed)!,
-                before: $1.map(\.label).min(by: GraphLabel.isListed)!)
+        // plain labels that are written alike have one line, which is by its
+        // id if the bare text would mean a label of the index
+        let indexed = view.outgoing.reduce(into: Set<GraphLabel.Text>()) {
+            if case .other(_, let keys) = $1.label.kind { $0.formUnion(keys) }
         }
+        func written(_ label: GraphLabel) -> String {
+            guard label.isPlain, let text = label.shownText, !indexed.contains(.known(text))
+            else { return label.id.text }
+            return "\"\(text)\""
+        }
+        // the order of the lines with one text is not compared
+        let groups = Dictionary(grouping: view.outgoing) { $0.label.shownText ?? $0.label.id.text }
+            .values.sorted { GraphLabel.isListed($0[0].label, before: $1[0].label) }
         var rest = listed[...]
         for group in groups {
-            let sinks = Set(group.map(\.node))
-            guard Set(rest.prefix(sinks.count)) == sinks else {
+            let lines = Set(group.map { [written($0.label), $0.node.text] }).map { $0[1] }.sorted()
+            guard rest.prefix(lines.count).map(\.text).sorted() == lines else {
                 return fail("ls of @\(node) in \(index) lists\n\(output)\nand not \(groups)")
             }
-            rest = rest.dropFirst(sinks.count)
+            rest = rest.dropFirst(lines.count)
         }
         if !rest.isEmpty { fail("ls of @\(node) lists more: \(output)") }
         counts["listings", default: 0] += 1
@@ -335,6 +368,14 @@ private final class Comparison {
         let fixed = all.filter { SystemNodes.fixedIDs.contains($0) }
         func anyNode() -> NodeID {
             (Int.random(in: 0..<8, using: &random) == 0 ? fixed : own).randomElement(using: &random)!
+        }
+        for node in own {
+            guard case .conflict(let versions) = try await store.data(of: node),
+                Set(versions.compactMap(\.content.hash)).count > 1,
+                // refused for plain labels
+                Int.random(in: 0..<(try await store.label(node).isPlain ? 40 : 4), using: &random) == 0
+            else { continue }
+            return .split(node)
         }
         switch Int.random(in: 0..<20, using: &random) {
         case 0..<8:
@@ -370,10 +411,15 @@ private final class Comparison {
             let tag = ["t1", "t2"].randomElement(using: &random)!
             let node = anyNode()
             guard let labels = try await labels(withText: tag) else { return nil }
-            // `ge` asks which of several tags is meant, and here it is the first
-            let tags = try await store.edges(.source, SystemNodes.tags)
-                .filter { (labels.plain + labels.indexed).contains($0.label) }.map(\.sink)
-            return Set(tags).count > 1 ? nil : .tag(tag, node)
+            // the first of several nodes that are the tag, as for labels
+            let tags = Set(
+                try await store.edges(.source, SystemNodes.tags)
+                    .filter { (labels.plain + labels.indexed).contains($0.label) }.map(\.sink))
+            let first = tags.min { $0.text < $1.text }
+            let firstInSecond = tags.min {
+                (inSecond[$0] ?? $0).text < (inSecond[$1] ?? $1).text
+            }
+            return first == firstInSecond ? .tag(tag, node) : nil
         case 14..<16:
             let (parent, node) = (anyNode(), anyNode())
             let lists = try await store.edges(.source, parent)

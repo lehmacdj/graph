@@ -4,7 +4,7 @@ A graph can be stored as a SQLite database instead of node files. The database i
 
 ## Using them
 
-A directory that contains `graph.sqlite3` is a SQLite graph; any other directory is a graph of node files. `ge <dir>` opens either kind. Commands work the same on both, apart from the differences below.
+A directory that contains `graph.sqlite3` is a SQLite graph; any other directory is a graph of node files. `ge <dir>` opens either kind, and so does Nodal. Commands work the same on both, apart from the differences below.
 
 - `ge --new --sqlite <dir>` creates an empty SQLite graph (only where nothing is: a missing or empty directory) and goes on as `ge <dir>` does. `--sqlite` without `--new` is refused. There is no import of a graph of node files yet, and databases of the prototype are refused (`prototype-database`).
 - **Labels are nodes** ([labels-and-system-nodes.md](../../docs/storage-sync-next/labels-and-system-nodes.md)). An edge that `ge` creates for a text uses the label that the index of labels has under it, or else the plain label with that text, which it creates if there is none. `mk` and `tag` then say `created 1 plain label`, after what else they say. An edge for a text that several plain labels have uses the one that comes first by id, or the one of the system nodes' hierarchy if it has that text. Membership is written `.`, where graphs of node files have the empty label `""`. [path-language.md](path-language.md) says how `text@N` and `*@N` name one label.

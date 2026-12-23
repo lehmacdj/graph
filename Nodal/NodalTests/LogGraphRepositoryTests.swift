@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import GraphEncryption
 import GraphLog
 import GraphLogStore
 import GraphStore
@@ -96,7 +97,7 @@ private typealias NID = Nodal.NID
             try await store.edit { try $0.setData(.inline(Data(text.utf8)), of: node, replacing: []) }
         }
         let recorder = await recorder(a)
-        _ = try await recorder.value("a conflict") { $0.facts?.contentsInConflict == 2 }
+        _ = try await recorder.value("a conflict") { $0.facts?.conflict?.versions.count == 2 }
         let data = await Recorder(repository) { [a] in
             try $0.fetch(nid: a, dataNeed: .needDataEvenIfRemote).data
         }
@@ -107,6 +108,67 @@ private typealias NID = Nodal.NID
                 false
             }
         }
+    }
+
+    /// The versions as a screen shows them.
+    private func conflict(_ recorder: Recorder<Node<NoAugmentation>>, _ count: Int) async throws -> DataConflict {
+        let shown = try await recorder.value("\(count) versions") {
+            $0.facts?.conflict?.versions.count == count
+        }
+        return try #require(shown.facts?.conflict)
+    }
+
+    private func write(_ text: String?, _ nid: NID) async throws {
+        let (node, content) = (node(nid), text.map { DataContent.inline(Data($0.utf8)) } ?? .deleted)
+        // as on a device that hasn't seen the other versions
+        try await store.write { try $0.setData(content, of: node, replacing: []) }
+    }
+
+    @Test func keepingAVersionLeavesWhatArrivedSince() async throws {
+        for text in ["one", "two"] { try await write(text, a) }
+        let recorder = await recorder(a)
+        let shown = try await conflict(recorder, 2)
+        #expect(shown.versions.map(\.device) == ["this device", "this device"])
+        #expect(try await repository.data(of: shown.versions[1]) == Data("two".utf8))
+        try await write("three", a)
+        try await repository.keep(shown.versions[1], of: a, in: shown)
+        let left = try await store.dataVersions(of: node(a)).map(\.content)
+        #expect(Set(left) == [.inline(Data("two".utf8)), .inline(Data("three".utf8))])
+        let next = try await conflict(recorder, 2)
+        try await repository.keep(next.versions[0], of: a, in: next)
+        _ = try await recorder.value("no conflict") { $0.facts?.conflict == nil }
+    }
+
+    @Test func keepingAllVersions() async throws {
+        try await repository.insertEdge(from: b, to: a, via: "child")
+        for text in ["one", nil, "two"] { try await write(text, a) }
+        let shown = try await conflict(await recorder(a), 3)
+        try await repository.keepAll(of: a, in: shown)
+        let children = try await store.view(of: node(b)).outgoing
+        #expect(children.map(\.label.shownText) == ["child", "child"])
+        var texts: [NodeID: String] = [:]
+        for child in children {
+            guard case .content(_, _, let inline?) = try await store.data(of: child.node) else { continue }
+            texts[child.node] = String(decoding: inline, as: UTF8.self)
+        }
+        #expect(texts[node(a)] == "one")
+        #expect(texts.values.sorted() == ["one", "two"])
+    }
+
+    @Test func timesOfVersions() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        func version(_ time: TimeInterval) -> DataConflict.Version {
+            DataConflict.Version(content: .deleted, device: "d", written: Date(timeIntervalSince1970: time))
+        }
+        let (a, b, c) = (version(1_000_000_000), version(1_000_000_010), version(1_000_100_000))
+        let conflict = DataConflict(versions: [a, b, c], seen: [])
+        func time(_ version: DataConflict.Version, now: TimeInterval) -> String {
+            conflict.time(of: version, now: Date(timeIntervalSince1970: now), calendar: calendar)
+        }
+        #expect(time(a, now: 1_000_200_000) != time(b, now: 1_000_200_000))
+        #expect(!time(a, now: 1_000_200_000).contains("2001"))
+        #expect(time(c, now: 1_700_000_000).contains("2001"))
     }
 
     @MainActor @Test func tagsAndLists() async throws {

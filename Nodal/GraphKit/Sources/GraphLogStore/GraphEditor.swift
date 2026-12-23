@@ -17,6 +17,7 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
     case plainLabelsByPath
     case systemNode(NodeID)
     case systemNodeData(NodeID)
+    case splitPlainLabel(NodeID)
 
     public var description: String {
         switch self {
@@ -46,6 +47,9 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
             "@\(node) is a system node, which can't be deleted (system-node)"
         case .systemNodeData(let node):
             "@\(node) is a system node, and its data can't be changed (system-node-data)"
+        case .splitPlainLabel(let node):
+            "@\(node) is a plain label, which its text makes one, so it can't be split; choose one "
+                + "text (split-plain-label)"
         }
     }
 
@@ -178,6 +182,33 @@ public struct GraphEditor {
         }
     }
 
+    // MARK: Data in conflict
+
+    /// Gives each of these contents of the node's data but the first a node of
+    /// its own, with copies of the node's edges. The node keeps the first.
+    /// `seen` are the versions that the user saw them in: one that arrived
+    /// since then stays
+    /// (docs/storage-sync-next/commands-that-rearrange-facts.md, `split`).
+    public func split(
+        _ node: NodeID, contents: [DataContent], replacing seen: [ActionTag]
+    ) throws {
+        if try reader.isPlain(node) { throw GraphEditError.splitPlainLabel(node) }
+        guard let kept = contents.first else { return }
+        for content in contents.dropFirst() {
+            let copy = try createNode()
+            for edge in Set(try change.edges(.source, node) + change.edges(.sink, node))
+            // A copied redirect would lead an id to two nodes, and a copied
+            // entry of the index would make its key ambiguous.
+            where edge.label != SystemNodes.mergedInto && edge.source != SystemNodes.labels {
+                try insertEdge(
+                    from: edge.source == node ? copy : edge.source, .node(edge.label),
+                    to: edge.sink == node ? copy : edge.sink)
+            }
+            try setData(content, of: copy)
+        }
+        try setData(kept, of: node, replacing: seen)
+    }
+
     // MARK: Tags and lists
 
     /// Tags the node, creating the tag if there is none of this name. White
@@ -233,18 +264,24 @@ public struct NodeView: Hashable, Sendable {
     public let node: NodeID
     public let outgoing: Set<Edge>
     public let incoming: Set<Edge>
+    /// One of the different contents of the node's data.
+    public struct Content: Hashable, Sendable {
+        public let content: DataContent
+        /// What the user calls the device that wrote it first.
+        public let device: String
+        public let written: HLC
+    }
+
     public let versions: [DataVersion]
+    /// The different contents, the earliest first. Data that isn't in conflict
+    /// has one, or none.
+    public let contents: [Content]
     public let times: NodeTimes
     /// Whether the node was merged into another, and has something new.
     public let isReappearedStub: Bool
 
     public var data: NodeData { NodeData(versions) }
 
-    /// How many different contents the data is in conflict between, or 0.
-    public var contentsInConflict: Int {
-        let contents = Set(versions.map(\.content.hash)).count
-        return contents > 1 ? contents : 0
-    }
 }
 
 extension LogStore {
@@ -296,9 +333,41 @@ extension LogStore {
                     NodeView.Edge(label: try label($0.label), node: $0.source)
                 }),
                 versions: try tables.dataVersions(node),
+                contents: try contents(of: node),
                 times: try tables.times(node) ?? NodeTimes(),
                 isReappearedStub: try reader.isReappearedStub(node))
         }
+    }
+
+    private func contents(of node: NodeID) throws -> [NodeView.Content] {
+        let versions = try tables.dataVersions(node).sorted {
+            ($0.timestamp, $0.tag) < ($1.timestamp, $1.tag)
+        }
+        var seen: Set<ContentHash?> = []
+        return try versions.filter { seen.insert($0.content.hash).inserted }.map { first in
+            // Only one of two versions with the same content may carry it.
+            let carrier = versions.first {
+                guard case .content(let hash, _, .some) = $0.content else { return false }
+                return hash == first.content.hash
+            }
+            return NodeView.Content(
+                content: (carrier ?? first).content,
+                device: try deviceLabel(first.tag.device), written: first.timestamp)
+        }
+    }
+
+    /// The device's name, which the sync engine learned, with the first digits
+    /// of its id where two have that name.
+    private func deviceLabel(_ device: DeviceID) throws -> String {
+        let names = try db.rows("SELECT device, name FROM device WHERE name IS NOT NULL").map {
+            (device: $0.blob(0), name: $0.text(1).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let shortID = String(device.hex.prefix(6))
+        let name = names.first { $0.device == device.bytes }?.name ?? ""
+        let isShared = names.filter { $0.name == name }.count > 1
+        let label = name.isEmpty ? nil : isShared ? "\(name) (\(shortID))" : name
+        guard try device == tables.deviceID() else { return label ?? shortID }
+        return label.map { "\($0) (this device)" } ?? "this device"
     }
 
     /// The label as it is now.

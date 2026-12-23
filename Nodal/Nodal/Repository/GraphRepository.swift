@@ -78,10 +78,34 @@ protocol GraphRepository: Actor {
     /// Asks again for the node's data after it was unavailable (``DataUpdate/unavailable(url:_:)``),
     /// for example after a download failed.
     func retryData(of nid: NID) async
+
+    // MARK: Data in conflict
+
+    /// Keeps one version. One that isn't in `conflict`, which the user hasn't seen, stays.
+    func keep(_ version: DataConflict.Version, of nid: NID, in conflict: DataConflict) async throws
+
+    /// Gives each version that isn't a deletion a node of its own, as the CLI's `split` does.
+    func keepAll(of nid: NID, in conflict: DataConflict) async throws
+
+    /// The version's data. Throws if it isn't on this device.
+    func data(of version: DataConflict.Version) async throws -> Data
+}
+
+/// Only graphs whose labels are nodes keep versions, so nothing asks other graphs for them.
+struct NoVersions: Error, CustomStringConvertible {
+    var description: String { "This graph keeps no versions of a node's data (no-versions)" }
 }
 
 extension GraphRepository {
     func retryData(of nid: NID) async {}
+
+    func keep(_ version: DataConflict.Version, of nid: NID, in conflict: DataConflict) async throws {
+        throw NoVersions()
+    }
+
+    func keepAll(of nid: NID, in conflict: DataConflict) async throws { throw NoVersions() }
+
+    func data(of version: DataConflict.Version) async throws -> Data { throw NoVersions() }
 }
 
 /// A list that sets some of a node's children apart. The node links to a list node with the

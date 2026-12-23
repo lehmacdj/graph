@@ -52,7 +52,11 @@ struct NodeScreen: View {
     @ViewBuilder
     func links(_ state: NodeState) -> some View {
         List {
-            dataStatus(state.data)
+            if let conflict = state.conflict {
+                ConflictSection(vm: vm, conflict: conflict, problem: $writeProblem)
+            } else {
+                dataStatus(state.data)
+            }
 
             if !state.tags.isEmpty {
                 Section("Tags") {

@@ -6,7 +6,10 @@
 //
 
 import Foundation
+import GraphEncryption
+import GraphLog
 import GraphLogStore
+import GraphStore
 
 /// An edge label (a transition). In a graph whose labels are texts it is its text, compared exactly:
 /// as a sequence of Unicode code points. Swift's `String` `==` and hashing apply canonical
@@ -73,12 +76,31 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
     var description: String { text }
 }
 
+/// The contents that a node's data is in conflict between, as they were when it was read
+/// (docs/storage-sync-next/data-conflicts-in-use.md).
+struct DataConflict: Equatable, Sendable {
+    struct Version: Hashable, Sendable, Identifiable {
+        let content: DataContent
+        /// What the user calls the device that wrote it.
+        let device: String
+        let written: Date
+
+        var id: ContentHash? { content.hash }
+        var isDeletion: Bool { content.hash == nil }
+    }
+
+    /// The earliest first.
+    let versions: [Version]
+    /// The writes that they come from. A choice between the versions replaces only these.
+    let seen: [ActionTag]
+}
+
 /// What a graph whose labels are nodes says of a node besides its edges.
 struct NodeFacts: Equatable, Sendable {
     /// When the node was last changed, if that is known.
     let modified: Date?
-    /// How many different contents its data is in conflict between, or 0.
-    let contentsInConflict: Int
+    /// Nil if its data isn't in conflict.
+    let conflict: DataConflict?
     /// Whether it was merged into another node, and something new was added to it since.
     let isReappearedStub: Bool
 }

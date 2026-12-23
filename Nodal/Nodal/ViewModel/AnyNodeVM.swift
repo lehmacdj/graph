@@ -44,6 +44,18 @@ import Foundation
         await underlying.retryData()
     }
 
+    func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
+        try await underlying.keep(version, in: conflict)
+    }
+
+    func keepAll(in conflict: DataConflict) async throws {
+        try await underlying.keepAll(in: conflict)
+    }
+
+    func data(of version: DataConflict.Version) async throws -> Data {
+        try await underlying.data(of: version)
+    }
+
     func forceRemove() async throws {
         try await underlying.forceRemove()
     }

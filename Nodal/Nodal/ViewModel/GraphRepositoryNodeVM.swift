@@ -66,7 +66,8 @@ final class GraphRepositoryNodeVM: NodeVM {
                     backlinks: value.backlinks
                         .sorted(by: sortOrder.weirdDataComparisonFunction)
                         .map { getTransitionVM(transition: $0.0, timestamp: $0.1, configuredForSection: .backlink) },
-                    tags: value.tags
+                    tags: value.tags,
+                    conflict: value.facts?.conflict
                 ))
                 endTransitionVMsGeneration()
             }
@@ -93,7 +94,8 @@ final class GraphRepositoryNodeVM: NodeVM {
                     .sorted(by: sortOrder.transitionVMComparisonFunction),
                 backlinks: currentState.backlinks
                     .sorted(by: sortOrder.transitionVMComparisonFunction),
-                tags: currentState.tags
+                tags: currentState.tags,
+                conflict: currentState.conflict
             ))
         }
     }
@@ -135,6 +137,18 @@ final class GraphRepositoryNodeVM: NodeVM {
 
     func retryData() async {
         await graphRepository.retryData(of: nid)
+    }
+
+    func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
+        try await graphRepository.keep(version, of: nid, in: conflict)
+    }
+
+    func keepAll(in conflict: DataConflict) async throws {
+        try await graphRepository.keepAll(of: nid, in: conflict)
+    }
+
+    func data(of version: DataConflict.Version) async throws -> Data {
+        try await graphRepository.data(of: version)
     }
 
     /// Deletes the node with all of its edges and its data.

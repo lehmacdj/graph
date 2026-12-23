@@ -1,0 +1,155 @@
+//
+//  ConflictSection.swift
+//  Nodal
+//
+//  Created by Devin Lehmacher on 12/23/26.
+//
+
+import SwiftUI
+
+/// The versions of data in conflict, in place of the data
+/// (docs/storage-sync-next/data-conflicts-in-use.md, The app).
+struct ConflictSection: View {
+    let vm: AnyNodeVM
+    let conflict: DataConflict
+    @Binding var problem: WriteProblem?
+
+    private var withData: Int { conflict.versions.count { !$0.isDeletion } }
+
+    var body: some View {
+        Section("Conflicting versions") {
+            ForEach(conflict.versions) { version in
+                VersionRow(
+                    vm: vm,
+                    version: version,
+                    time: conflict.time(of: version, now: Date()),
+                    keep: {
+                        perform({ try await vm.keep(version, in: conflict) }, reportingTo: $problem, as: "Can't keep the version")
+                    }
+                )
+            }
+            if withData >= 2 {
+                Button(withData == 2 ? "Keep both" : "Keep all") {
+                    perform({ try await vm.keepAll(in: conflict) }, reportingTo: $problem, as: "Can't keep the versions")
+                }
+            }
+        }
+    }
+}
+
+private struct VersionRow: View {
+    let vm: AnyNodeVM
+    let version: DataConflict.Version
+    let time: String
+    let keep: () -> Void
+
+    @State private var data: Loading<Data> = .loading
+    @State private var showingAll = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if version.isDeletion {
+                Text("Deleted on \(version.device), \(time)")
+            } else {
+                Button { showingAll = true } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        VersionContent(data: data, isPreview: true)
+                        Text("\(version.device), \(time), \(version.size)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            // without a style of its own a button takes over the entire row
+            if version.isDeletion {
+                Button("Delete the data", role: .destructive, action: keep)
+                    .buttonStyle(.borderless)
+            } else {
+                Button("Keep this version", action: keep)
+                    .buttonStyle(.borderless)
+            }
+        }
+        .task(id: version) {
+            if version.isDeletion { return }
+            do {
+                data = .loaded(try await vm.data(of: version))
+            } catch {
+                data = .failed(error)
+            }
+        }
+        .sheet(isPresented: $showingAll) {
+            NavigationStack {
+                ScrollView {
+                    VersionContent(data: data, isPreview: false)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                }
+                .navigationTitle("\(version.device), \(time)")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    Button("Done") { showingAll = false }
+                }
+            }
+        }
+    }
+}
+
+/// An image, a text, or the first lines or a thumbnail of one.
+private struct VersionContent: View {
+    let data: Loading<Data>
+    let isPreview: Bool
+
+    var body: some View {
+        switch data {
+        case .idle, .loading:
+            ProgressView()
+        case .failed(let error):
+            Text(describe(error))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        case .loaded(let data):
+            if let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxHeight: isPreview ? 120 : nil)
+            } else if let text = String(data: data, encoding: .utf8) {
+                if isPreview {
+                    // a long text takes a while to lay out, also when most of it isn't shown
+                    Text(text.prefix(500)).lineLimit(3)
+                } else {
+                    Text(text).textSelection(.enabled)
+                }
+            } else {
+                Text("Data of an unknown kind")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+extension DataConflict.Version {
+    var size: String {
+        guard case .content(_, let size, _) = content else { return "no data" }
+        return Int64(size).formatted(.byteCount(style: .file))
+    }
+}
+
+extension DataConflict {
+    /// When the version was written, in local time: with seconds if another was written in the same
+    /// minute, and with the year if it isn't this one.
+    func time(of version: Version, now: Date, calendar: Calendar = .current) -> String {
+        let isAmbiguous = versions.count {
+            calendar.isDate($0.written, equalTo: version.written, toGranularity: .minute)
+        } > 1
+        let isThisYear = calendar.isDate(version.written, equalTo: now, toGranularity: .year)
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.setLocalizedDateFormatFromTemplate(
+            "MMMd\(isThisYear ? "" : "y")Hmm\(isAmbiguous ? "ss" : "")")
+        return formatter.string(from: version.written)
+    }
+}
