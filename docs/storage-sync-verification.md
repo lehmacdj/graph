@@ -9,7 +9,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 | Area | Evidence |
 |---|---|
 | Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
-| Identity | [Changes named by their hashes (a proposal)](#changes-named-by-their-hashes), [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
+| Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [rules for restores and merges](#rules-for-restores-merges-and-renumbering), [a lost announced change](#an-announced-change-that-loses-against-another-history), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
 
@@ -1147,35 +1147,48 @@ The rebuilds make these worst cases, not rates. Filling was run from a device wi
 
 ## Changes named by their hashes
 
-**This is a proposal, not the specification.** A tag names a place in a device's log, and two databases can put different edits into one place. A removal can then hide an edit that its writer never saw. In the whole engines, 246 announced removals did that in 20,000 runs with copies that nothing noticed. (The script that counted them isn't in the repository.) The proposal names a change by a hash of its bytes, so that a log is a set of changes and nothing is ever renumbered. The docstring of [test_change_sets.py](../verification/test_change_sets.py) states its rules.
+**The specification doesn't say this yet.** The owner has approved the direction. A tag names a place in a device's log, and two databases can put different edits into one place. A removal can then hide an edit that its writer never saw. In the whole engines, 246 announced removals did that in 20,000 runs with copies that nothing noticed. (The script that counted them isn't in the repository.) Here a change is named by a hash of its bytes, so that a log is a set of changes and nothing is ever renumbered. The docstring of [test_change_sets.py](../verification/test_change_sets.py) states the rules.
 
-A removal can't name an edit that its writer didn't have, since two different changes have different names. The runs check the rest: that devices end with the same changes and the right facts, and that no step of a program destroys the last copy of a change. Each count is out of 20,000 runs. Repeat them with `python3 verification/test_change_sets.py 20000`.
+The runs check that devices end with the same changes and the right facts, and that no step of a program destroys the last copy of a change. Each count is out of 20,000 runs. Repeat them with `python3 verification/test_change_sets.py 20000`.
 
 | With a bucket that keeps everything | Runs that fail |
 |---|---|
-| Copies that nothing notices, disks that go back, power failures, late writes, merging, retiring, joining, changes that wait for an upgrade or a clock | 0 |
-| The same without snapshots | 0 |
-| The same without snapshots, and merging deletes nothing | 0 |
-| Without the daily listing of all names | 1,243 |
-| Without the daily listing, and merging deletes nothing | 1,155 |
-| A snapshot may cover changes that its builder hasn't sent | 401 |
+| Copies that nothing notices, disks that go back, power failures, late writes, retiring, joining, changes that wait, segments with something unreadable in them | 0 |
+| Without the daily listing of all names | 1,087 |
+| A reader skips a whole segment if one change in it has no id | 5,142 |
 
 - **The daily listing** is needed because a refused upload leaves its segment behind. A reader that goes by positions can take it for the announced one, or never see it.
-- **One control didn't fail:** leaving the tombstones of missing changes out of snapshots. So these runs don't show that the rule is needed.
+- **Random bytes** in each change are needed. Without them, the same edit made again after a restored disk can get the id of the first one, if the device's clock state is ahead of the time. A removal of the first then hides the second. The test repeats this by hand.
 
-**Losses and the repair.** The bucket loses something. Then each device, and each older copy of a database that someone opens, once uploads what a complete listing lacks. Meanwhile devices write, merge and repair. Without snapshots, every edit that any of them held was in the bucket after that round, and all devices agreed, in every run. With snapshots, 43 runs failed: a device that joined from one shows edits whose bytes it hasn't received yet, and then the last bytes are lost.
+**Losses and the repair.** The bucket loses something, and devices disappear. Then each device, and each older copy of a database that someone opens, once uploads what a complete listing lacks. Meanwhile devices write and repair. In every run, every edit that any of them held was in the bucket after that round, and all devices agreed.
 
 | Loss | Joins that lacked something | The joining device didn't notice |
 |---|---|---|
-| Segments | 20,000 | 0 |
-| Segments, with copies | 19,605 | 0, but 399 if it goes by missing positions alone |
+| Segments | 19,978 | 0 |
+| Segments, with copies | 17,290 | 12 |
+| The same, if a status names only what its device sent | 17,290 | 51 |
+| The same, if it goes by missing positions alone | 17,290 | 661 |
 | Statuses | 0 | – |
-| An older copy of the bucket came back | 17,241 | 5,438 |
-| The bucket was emptied | 19,455 | 6,909 |
+| An older copy of the bucket came back | 17,906 | 2,572 |
+| The bucket was emptied | 19,083 | 3,390 |
 
-It notices when a change or a status names a change that it can't find. In the last two rows nothing in the bucket may name it. Then only a device that holds more than the bucket can tell.
+It notices when a change or a status names a change that it can't find. Sometimes nothing in the bucket names it, as when the devices that hold it haven't written a status since. Then only those devices can tell.
 
-**Merging.** [test_set_merging.py](../verification/test_set_merging.py) visits every state of two compactors over two or three segments, with late writes and at most one loss from outside, and without repair. No change is lost, and one more quiet pass leaves one segment. Deleting by the range of positions loses a change, and so does deleting without listing again. Checking that the other segment is there and deleting are one step in the model. A loss between the two can still cost a change. Leaving out the order between segments with equal contents didn't fail.
+**Later features.** Version 1 merges no segments, deletes nothing and has no snapshots. The same runs with them:
+
+| Feature | Runs that fail |
+|---|---|
+| Merging, with or without deleting | 0 |
+| The same, with losses and one round of repairs | 0 |
+| Snapshots | 0 |
+| Snapshots that may cover changes that their builder hasn't sent | 265 |
+| Snapshots, with losses and one round of repairs | 123 |
+
+- With snapshots, a device that joined from one shows edits whose bytes it hasn't received yet, and then the last bytes are lost.
+- With merging that deletes, a second model needed a second round of repairs in 13 of 60,000 runs. A merge deletes a segment after the one that replaces it was lost. (That model isn't in the repository.) These runs stop the merges that began before the repair, so they don't reach it.
+- Leaving the tombstones of missing changes out of snapshots didn't fail. So these runs don't show that the rule is needed.
+
+**Merging.** [test_set_merging.py](../verification/test_set_merging.py) visits every state of two compactors over two or three segments, with late writes and at most one loss from outside, and without repair. No change is lost, and one more quiet pass leaves one segment. Deleting by the range of positions loses a change, and so does deleting without listing again. Checking that the other segment is there and deleting are one step in this model. A loss between the two can still cost a change.
 
 **Requests.** [segment_requests.py](../verification/segment_requests.py) counts them for a synthetic year of 124,000 changes in 72,926 uploads by four devices. The times assume 85 ms for each request, and no time for the transfer.
 
@@ -1188,7 +1201,7 @@ It notices when a change or a status names a change that it can't find. In the l
 
 In the third row a merged segment lists the names of all segments that it holds, about 3 MB for the year, so that a reader counts them as read. A block isn't merged again if one of its segments already holds the others. Otherwise each pass writes a new segment.
 
-**Limits.** At most 12 devices and backups, and about 170 steps before the end. Changes hold no real bytes, so neither the hash nor the encoding is checked. The daily listing always runs at the end.
+**Limits.** At most 12 devices and backups, and about 170 steps before the end. Changes hold no real bytes. The [vectors for change ids](storage-sync-vectors/README.md#change-ids) check the hash and the encoding. The daily listing always runs at the end.
 
 ## Commands on two devices at once
 
