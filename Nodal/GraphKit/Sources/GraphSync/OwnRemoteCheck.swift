@@ -133,7 +133,7 @@ public struct OwnRemoteCheck: Sendable {
                 valid.append(segment)
                 continue
             }
-            switch try await read(segment) {
+            switch try await remote.openChecked(segment, cache: cache) {
             case .absent: return nil
             case .junk(let reason):
                 try await store.addNotice(
@@ -141,12 +141,16 @@ public struct OwnRemoteCheck: Sendable {
                     "the segment \(segment.name.path) can't be used: \(reason)")
             case .newerVersion:
                 return .copy("a newer program uploaded \(segment.name.path)")
-            case .valid(.foreign(let seq, let announced)):
-                if let announced { try await reportTwoHistories(announced, segment) }
-                return .copy("\(segment.name.path) holds another change \(seq)")
-            case .valid(.twoHistories(let seq)):
-                try await reportTwoHistories(seq, segment)
-            case .valid(.same): valid.append(segment)
+            case .valid(let content):
+                switch try await store.compareOwn(
+                    content.source(), of: segment.device, seqs: segment.seqs)
+                {
+                case .foreign(let seq, let announced):
+                    if let announced { try await reportTwoHistories(announced, segment) }
+                    return .copy("\(segment.name.path) holds another change \(seq)")
+                case .twoHistories(let seq): try await reportTwoHistories(seq, segment)
+                case .same: valid.append(segment)
+                }
             }
         }
         return .own(Self.judge(valid, history))
@@ -167,50 +171,27 @@ public struct OwnRemoteCheck: Sendable {
         for segment in sorted where segment.seqs.lowerBound <= confirmed + 1 {
             confirmed = max(confirmed, segment.seqs.upperBound)
         }
-        var missing: [ClosedRange<UInt64>] = []
-        if announced > 0 {
-            var next = history.keepsFullLog ? 1 : announced
-            for segment in sorted where next <= announced {
-                if segment.seqs.lowerBound > next {
-                    missing.append(next...min(segment.seqs.lowerBound - 1, announced))
-                }
-                next = max(next, segment.seqs.upperBound + 1)
-            }
-            if next <= announced { missing.append(next...announced) }
-        }
+        let first = history.keepsFullLog ? 1 : announced
         return Pass(
             confirmed: confirmed, segment: segments.first { $0.seqs.upperBound == confirmed },
-            missing: missing)
+            missing: announced == 0 ? [] : uncovered(first...announced, by: sorted.map(\.seqs)))
     }
 
-    private enum Reading {
-        case absent
-        case junk(String)
-        case newerVersion
-        case valid(LogStore.OwnComparison)
-    }
-
-    /// Fetches junk twice, since the first may be damage from transit.
-    private func read(_ segment: RemoteSegment) async throws -> Reading {
-        var reading = try await remote.fetch(segment, cache: cache)
-        if case .junk = reading {
-            try await remote.retries.pause(1)
-            reading = try await remote.fetch(segment, cache: cache)
-        }
-        switch reading {
-        case .absent: return .absent
-        case .junk(let junk): return .junk(junk.description)
-        case .opened(let content):
-            switch try LogSegment.read(
-                content.source(), graph: remote.graph, device: segment.device, seqs: segment.seqs)
-            {
-            case .invalid(let reason): return .junk(reason)
-            case .newerVersion: return .newerVersion
-            case .valid:
-                return .valid(try await store.compareOwn(
-                    content.source(), of: segment.device, seqs: segment.seqs))
+    /// The seqs of the range that none of the others holds.
+    static func uncovered(
+        _ range: ClosedRange<UInt64>, by others: [ClosedRange<UInt64>]
+    ) -> [ClosedRange<UInt64>] {
+        var result: [ClosedRange<UInt64>] = []
+        var next = range.lowerBound
+        for other in others.sorted(by: { $0.lowerBound < $1.lowerBound })
+        where next <= range.upperBound {
+            if other.lowerBound > next {
+                result.append(next...min(other.lowerBound - 1, range.upperBound))
             }
+            next = max(next, other.upperBound + 1)
         }
+        if next <= range.upperBound { result.append(next...range.upperBound) }
+        return result
     }
 
     /// The seqs that are in both. Each list is in order and without overlaps.

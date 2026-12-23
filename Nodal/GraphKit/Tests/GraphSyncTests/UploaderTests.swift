@@ -109,10 +109,14 @@ extension Data {
     }
 
     /// One start of an engine: the check, an upload and a discovery.
-    func sync(_ store: LogStore, _ objects: (any ObjectStore)? = nil) async throws {
+    func sync(
+        _ store: LogStore, _ objects: (any ObjectStore)? = nil,
+        waiting: [DeviceID: Uploader.Waiting] = [:]
+    ) async throws {
         let remote = remote(objects)
         let uploader = uploader(store, remote)
         #expect(try await uploader.check() == .ready)
+        #expect(try await uploader.sendWaitingChanges() == waiting)
         try await store.recordCut()
         #expect(try await uploader.upload() == .done)
         let report = try await Discovery(
@@ -158,6 +162,15 @@ extension Data {
     /// starts again.
     @Test(arguments: [true, false], [true, false])
     func recoversFromCrashes(fullLog: Bool, afterwards: Bool) async throws {
+        try await crash(fullLog, afterwards, waits: false)
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func recoversFromCrashesWithWaitingChanges(fullLog: Bool, afterwards: Bool) async throws {
+        try await crash(fullLog, afterwards, waits: true)
+    }
+
+    func crash(_ fullLog: Bool, _ afterwards: Bool, waits: Bool) async throws {
         var number = 0
         var hasCrashed = true
         while hasCrashed {
@@ -167,6 +180,8 @@ extension Data {
             try await write(a, 18)
             let big = try a.content(Data(repeating: 1, count: 3_000))
             try await a.write { try $0.setData(big, of: try $0.createNode(), replacingTags: []) }
+            let old = try await a.deviceID()
+            if waits { try await a.leaveIdentity(old) }
             do {
                 try await sync(a, CrashingObjectStore(bucket, at: number, afterwards: afterwards))
             } catch is CrashingObjectStore.Crash {
@@ -177,7 +192,17 @@ extension Data {
             for store in [a, b, a] { try await sync(store, bucket) }
             #expect(try await a.nodes().count == 21, "crash at request \(number)")
             #expect(try await a.nodes() == b.nodes(), "crash at request \(number)")
-            #expect(try await a.ownHistory().announced == 20)
+            #expect(try await a.ownHistory().announced == (waits ? 1 : 20))
+            if waits {
+                guard case .found(let version) = try await remote(bucket).status(of: old),
+                    case .valid(let status) = version.content
+                else {
+                    Issue.record("no status")
+                    return
+                }
+                #expect(status.head == 19)
+                #expect(try await a.count("op") == (fullLog ? 20 : 0))
+            }
             #expect(try await a.waitingIDs() == [:], "crash at request \(number)")
             let blobs = await bucket.keys.filter { $0.contains("/blobs/") }
             #expect(blobs.count == 1)
@@ -220,7 +245,7 @@ extension Data {
             try await bucket.delete(remote().key(segment.name))
         }
         try await write(store, 1)
-        try await sync(store)
+        try await sync(store, waiting: fullLog ? [:] : [device: .behindGap([1...3])])
         let other = try makeStore()
         if fullLog {
             #expect(try await store.deviceID() == device)
@@ -331,6 +356,109 @@ extension Data {
         #expect(try await copy.deviceID() != old)
         #expect(try await status(old)?.head == 3)
         #expect(try await copy.waitingIDs() == [old: 3])
+    }
+
+    // MARK: Changes that wait under an earlier id
+
+    /// A database with `announced` changes in the bucket and `pending` more,
+    /// which took a new id.
+    func makeWaiting(
+        announced: Int, pending: Int, fullLog: Bool = true
+    ) async throws -> (store: LogStore, old: DeviceID) {
+        let store = try makeStore(fullLog: fullLog)
+        try await write(store, announced)
+        try await sync(store)
+        try await write(store, pending)
+        let old = try await store.deviceID()
+        try await store.leaveIdentity(old)
+        return (store, old)
+    }
+
+    @Test(arguments: [true, false]) func sendsWhatWaits(fullLog: Bool) async throws {
+        let (store, old) = try await makeWaiting(announced: 2, pending: 3, fullLog: fullLog)
+        try await write(store, 1)
+        try await sync(store)
+        #expect(try await status(old)?.head == 5)
+        #expect(try await status(old)?.program.hasPrefix("restored by Mac on ") == true)
+        #expect(try await status(old)?.name == "Mac")
+        #expect(try await store.waitingIDs() == [:])
+        #expect(try await store.count("op") == (fullLog ? 6 : 0))
+        let other = try makeStore()
+        try await sync(other)
+        #expect(try await other.nodes() == store.nodes())
+    }
+
+    /// The original announced the same changes, so there is nothing to upload.
+    @Test func sendsNothingThatIsThere() async throws {
+        let (store, old) = try await makeWaiting(announced: 1, pending: 2)
+        for seq in [UInt64(2), 3] {
+            let bytes = try #require(await store.operation(OperationID(device: old, seq: seq)))
+            try await put(old, seq, [bytes])
+        }
+        let keys = await bucket.keys.filter { $0.contains(old.hex) && $0.contains("/ops/") }
+        try await sync(store)
+        #expect(await bucket.keys.filter { $0.contains(old.hex) && $0.contains("/ops/") } == keys)
+        #expect(try await status(old)?.head == 3)
+    }
+
+    func put(_ device: DeviceID, _ start: UInt64, _ operations: [Data]) async throws {
+        let content = LogSegment.encode(
+            graph: testGraph, device: device, start: start, operations: operations)
+        var tagger = testKeys().segmentTagger
+        tagger.update(content)
+        let name = ObjectName.segment(
+            device: device, seqs: start...(start + UInt64(operations.count) - 1),
+            tag: tagger.tagPrefix)
+        try await bucket.put(remote().key(name), .data(try testKeys().seal(content, as: name)))
+    }
+
+    /// Nothing is sent or hidden when the bucket has another change under the
+    /// same name.
+    @Test func stopsAtADifferentChange() async throws {
+        let (store, old) = try await makeWaiting(announced: 1, pending: 2)
+        let first = try #require(await store.operation(OperationID(device: old, seq: 2)))
+        var other = try #require(LogOperation.decode(first).valid)
+        other.timestamp.wall += 1
+        try await put(old, 2, [other.encoded()])
+        let uploader = uploader(store)
+        #expect(try await uploader.check() == .ready)
+        #expect(try await uploader.sendWaitingChanges() == [old: .differs(2)])
+        #expect(try await uploader.sendWaitingChanges() == [old: .differs(2)])
+        #expect(try await status(old)?.head == 1)
+        #expect(try await store.waitingIDs() == [old: 3])
+        #expect(try await store.notices().filter { $0.hasPrefix("copy diverged: ") }.count == 1)
+    }
+
+    @Test func waitsBehindAGap() async throws {
+        let (store, old) = try await makeWaiting(announced: 2, pending: 1, fullLog: false)
+        for segment in try await remote().segments(of: old, above: 0).segments {
+            try await bucket.delete(remote().key(segment.name))
+        }
+        try await write(store, 1)
+        try await sync(store, waiting: [old: .behindGap([1...2])])
+        #expect(try await status(old)?.head == 2)
+        #expect(try await store.notices().contains { $0.contains("lacks changes 1 to 2 of") })
+        #expect(try await status(store.deviceID())?.head == 1)
+        // The change is in the bucket, for a restore to announce.
+        #expect(try await remote().segments(of: old, above: 0).segments.map(\.seqs) == [3...3])
+    }
+
+    @Test(arguments: [true, false]) func keepsARetirement(isMissing: Bool) async throws {
+        let (store, old) = try await makeWaiting(announced: 1, pending: 1)
+        let key = remote().key(.status(old))
+        guard case .found(let version) = try await remote().status(of: old),
+            case .valid(var content) = version.content
+        else { return }
+        content.retired = .init(wall: 5, by: old)
+        _ = try await remote().write(content, over: version.etag)
+        if isMissing {
+            try await store.record(DeviceRecord(content, seen: .now))
+            try await bucket.delete(key)
+        }
+        try await sync(store)
+        #expect(try await status(old)?.head == 2)
+        #expect(try await status(old)?.retired == .init(wall: 5, by: old))
+        #expect(try await status(old)?.vector == [old: 1])
     }
 
     @Test func largeChangesGoAlone() async throws {

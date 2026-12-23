@@ -97,18 +97,7 @@ extension LogStore {
         for seq in start..<(start + UInt64(count)) {
             let id = OperationID(device: device, seq: seq)
             guard let bytes = try tables.operation(id, in: .op) else { return .missing(seq: seq) }
-            var named: [ContentHash] = []
-            let verdict = try LogOperation.read(bytes) { _, action in
-                if case .setData(_, .content(let hash, _, inline: nil), _) = action {
-                    named.append(hash)
-                }
-            }
-            let reason: String?
-            switch verdict {
-            case .valid(let header): reason = header.id == id ? nil : "it has another change's id"
-            case .waits: reason = "a newer program wrote it"
-            case .invalid(_, let why), .noIdentity(let why): reason = why
-            }
+            let (named, reason) = try Self.checkOwn(bytes, id)
             if let reason {
                 if operations.isEmpty { return .malformed(seq: seq, reason: reason) }
                 break  // what comes before it can go
@@ -142,6 +131,77 @@ extension LogStore {
             device: device, seqs: seqs, content: .file(file), blobs: blobs))
     }
 
+    /// The blobs that an operation refers to, and why it may not be uploaded, if
+    /// it is malformed.
+    private static func checkOwn(
+        _ bytes: ByteSource, _ id: OperationID
+    ) throws -> (blobs: [ContentHash], reason: String?) {
+        var named: [ContentHash] = []
+        let verdict = try LogOperation.read(bytes) { _, action in
+            if case .setData(_, .content(let hash, _, inline: nil), _) = action {
+                named.append(hash)
+            }
+        }
+        switch verdict {
+        case .valid(let header):
+            return (named, header.id == id ? nil : "it has another change's id")
+        case .waits: return (named, "a newer program wrote it")
+        case .invalid(_, let why), .noIdentity(let why): return (named, why)
+        }
+    }
+
+    // MARK: Changes that wait under an earlier id
+
+    /// The changes that wait under an earlier id of this device, or nil if none
+    /// do. The database holds all of them.
+    public func waitingChanges(of device: DeviceID) throws -> ClosedRange<UInt64>? {
+        try db.readTransaction { try tables.waitingChanges(of: device) }
+    }
+
+    /// The seqs in the range whose operations the log holds.
+    public func heldSeqs(
+        _ seqs: ClosedRange<UInt64>, of device: DeviceID
+    ) throws -> [ClosedRange<UInt64>] {
+        try db.rows(
+            """
+            SELECT min(seq), max(seq) FROM (
+              SELECT seq, seq - row_number() OVER (ORDER BY seq) AS run
+              FROM op WHERE device = ? AND seq BETWEEN ? AND ?)
+            GROUP BY run ORDER BY 1
+            """, [device, seqs.lowerBound, seqs.upperBound]
+        ).map { $0.uint(0)...$0.uint(1) }
+    }
+
+    /// The blobs that these operations refer to.
+    public func blobs(
+        namedBy seqs: ClosedRange<UInt64>, of device: DeviceID
+    ) throws -> Set<ContentHash> {
+        var blobs: Set<ContentHash> = []
+        for seq in seqs {
+            let id = OperationID(device: device, seq: seq)
+            guard let bytes = try tables.operation(id, in: .op) else { continue }
+            blobs.formUnion(try Self.checkOwn(bytes, id).blobs)
+        }
+        return blobs
+    }
+
+    /// Records that the changes that waited under an earlier id are announced
+    /// there through `seq`.
+    public func recordSent(_ seq: UInt64, of device: DeviceID) async throws {
+        try await transaction {
+            var waiting = try tables.deviceSeqs(SyncStateKey.waitingIDs)
+            guard waiting[device] == seq else { return }
+            waiting[device] = nil
+            try tables.setDeviceSeqs(SyncStateKey.waitingIDs, waiting)
+            var former = try tables.deviceSeqs(SyncStateKey.formerIDs)
+            former[device] = max(former[device] ?? 0, seq)
+            try tables.setDeviceSeqs(SyncStateKey.formerIDs, former)
+            if try !tables.keepsFullLog() {
+                try tables.forgetOperations(of: device, through: seq)
+            }
+        }
+    }
+
     /// Whether the log holds every operation of the device in the range.
     public func logHolds(_ seqs: ClosedRange<UInt64>, of device: DeviceID) throws -> Bool {
         try db.row(
@@ -150,13 +210,34 @@ extension LogStore {
     }
 
     /// Drops the notices of a kind that describes a state, once that is over.
-    public func dropNotices(_ kind: NoticeKind) async throws {
-        let prefix = kind.rawValue + ": "
+    public func dropNotices(_ kind: NoticeKind, starting text: String = "") async throws {
+        let prefix = kind.rawValue + ": " + text
         guard try tables.notices().contains(where: { $0.hasPrefix(prefix) }) else { return }
         try await transaction {
             let rest = try tables.notices().filter { !$0.hasPrefix(prefix) }
             try tables.setSyncState(SyncStateKey.notices, rest.joined(separator: "\n"))
         }
         announceChange()
+    }
+}
+
+extension LogTables {
+    func waitingChanges(of device: DeviceID) throws -> ClosedRange<UInt64>? {
+        guard let last = try deviceSeqs(SyncStateKey.waitingIDs)[device] else { return nil }
+        let announced = try deviceSeqs(SyncStateKey.formerIDs)[device] ?? 0
+        guard let first = try db.row(
+            "SELECT min(seq) FROM op WHERE device = ? AND seq > ?", [device, announced])?[0].uint64,
+            first <= last
+        else { return nil }
+        return first...last
+    }
+
+    /// Deletes announced operations that the tables hold, on a device that
+    /// doesn't keep the full log.
+    func forgetOperations(of device: DeviceID, through seq: UInt64) throws {
+        let last = min(seq, try appliedSeq(device))
+        for table in ["op", "op_chunk"] {
+            try db.run("DELETE FROM \(table) WHERE device = ? AND seq <= ?", [device, last])
+        }
     }
 }

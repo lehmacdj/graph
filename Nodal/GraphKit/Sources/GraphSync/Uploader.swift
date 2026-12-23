@@ -48,11 +48,13 @@ public actor Uploader {
         case blocked
     }
 
-    private let remote: RemoteGraph
-    private let store: LogStore
-    private let options: Options
+    let remote: RemoteGraph
+    let store: LogStore
+    let options: Options
     /// The own status as last read or written. Nil if there is none.
     private var status: (etag: ETag, content: DeviceStatus?)?
+    /// What `sendWaitingChanges` remembers.
+    var waiting = WaitingUploads()
 
     public init(remote: RemoteGraph, store: LogStore, options: Options) {
         self.remote = remote
@@ -92,7 +94,8 @@ public actor Uploader {
             } catch LogStoreError.identityChanged {
                 continue
             } catch let blocked as UploadBlocked {
-                try await store.addNotice(.uploadBlocked, blocked.reason)
+                try await store.addNotice(
+                    .uploadBlocked, "\(Self.ownBlocked), because \(blocked.reason)")
                 return .blocked
             }
         }
@@ -216,7 +219,7 @@ public actor Uploader {
                 if isAnnounced {
                     let segment = try await upload(
                         (history.announced + 1)...cut.cut, of: history.device, isHistory: false)
-                    try await store.dropNotices(.uploadBlocked)
+                    try await store.dropNotices(.uploadBlocked, starting: Self.ownBlocked)
                     isAnnounced = try await announce(
                         segment!.seqs.upperBound, of: history.device, segment)
                 }
@@ -224,7 +227,8 @@ public actor Uploader {
                 if let segment = blocked.uploaded {
                     _ = try await announce(segment.seqs.upperBound, of: history.device, segment)
                 }
-                try await store.addNotice(.uploadBlocked, blocked.reason)
+                try await store.addNotice(
+                    .uploadBlocked, "\(Self.ownBlocked), because \(blocked.reason)")
                 return .blocked
             } catch LogStoreError.identityChanged {
                 isAnnounced = false
@@ -236,7 +240,12 @@ public actor Uploader {
         }
     }
 
-    private struct UploadBlocked: Error {
+    /// How the `upload blocked` notices of the changes under the current id
+    /// start.
+    private static let ownBlocked = "this device's edits aren't syncing"
+
+    struct UploadBlocked: Error {
+        /// Follows "because".
         var reason: String
         /// The last segment before what blocks.
         var uploaded: RemoteSegment?
@@ -244,7 +253,8 @@ public actor Uploader {
 
     /// Uploads the operations in segments, each after its blobs.
     /// - Returns: the last segment.
-    private func upload(
+    @discardableResult
+    func upload(
         _ seqs: ClosedRange<UInt64>, of device: DeviceID, isHistory: Bool
     ) async throws -> RemoteSegment? {
         var last: RemoteSegment?
@@ -259,20 +269,15 @@ public actor Uploader {
                 throw LogStoreError.incompleteLog(device: device, seq: seq)
             case .malformed(let seq, let reason):
                 throw UploadBlocked(
-                    reason: "this device's edits aren't syncing, because its change \(seq) is "
-                        + "malformed: \(reason). Update the program (malformed-own-change)",
+                    reason: "its change \(seq) is malformed: \(reason). Update the program "
+                        + "(malformed-own-change)",
                     uploaded: last)
             case .segment(let segment):
-                for blob in segment.blobs.sorted() {
-                    do {
-                        try await upload(blob)
-                    } catch let error as UnreadableBlob {
-                        throw UploadBlocked(
-                            reason: "this device's edits aren't syncing, because the file "
-                                + "\(error.path) can't be read: \(error.reason). If you delete it, "
-                                + "they sync without it (unreadable-blob)",
-                            uploaded: last)
-                    }
+                do {
+                    try await upload(segment.blobs)
+                } catch var blocked as UploadBlocked {
+                    blocked.uploaded = last
+                    throw blocked
                 }
                 last = try await upload(segment)
                 start = segment.seqs.upperBound + 1
@@ -307,9 +312,9 @@ public actor Uploader {
             etag: etag)
     }
 
-    private struct UnreadableBlob: Error {
-        var path: String
-        var reason: String
+    /// Uploads those of the blobs that the bucket lacks.
+    func upload(_ blobs: Set<ContentHash>) async throws {
+        for blob in blobs.sorted() { try await upload(blob) }
     }
 
     /// Uploads a blob if the bucket lacks it. One that is lost doesn't hold up
@@ -324,7 +329,9 @@ public actor Uploader {
                 return
             }
         } catch GraphStoreError.fileSystem(let path, let code) {
-            throw UnreadableBlob(path: path, reason: "\(String(cString: strerror(code))) (\(code))")
+            throw UploadBlocked(
+                reason: "the file \(path) can't be read: \(String(cString: strerror(code))) "
+                    + "(errno \(code)). If you delete it, they sync without it (unreadable-blob)")
         }
         try await store.addNotice(
             .dataLost,

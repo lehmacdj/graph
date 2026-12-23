@@ -105,6 +105,35 @@ extension RemoteGraph {
         case junk(JunkObject)
     }
 
+    public enum CheckedSegment: Sendable {
+        case valid(SegmentContent)
+        /// It is gone, for example because it was merged into another.
+        case absent
+        case junk(String)
+        case newerVersion
+    }
+
+    /// Downloads a segment, a second time if the first is junk, and checks it.
+    func openChecked(_ segment: RemoteSegment, cache: URL) async throws -> CheckedSegment {
+        var reading = try await fetch(segment, cache: cache)
+        if case .junk = reading {
+            try await retries.pause(1)
+            reading = try await fetch(segment, cache: cache)
+        }
+        switch reading {
+        case .absent: return .absent
+        case .junk(let junk): return .junk(junk.description)
+        case .opened(let content):
+            switch try LogSegment.read(
+                content.source(), graph: graph, device: segment.device, seqs: segment.seqs)
+            {
+            case .invalid(let reason): return .junk(reason)
+            case .newerVersion: return .newerVersion
+            case .valid: return .valid(content)
+            }
+        }
+    }
+
     /// Envelopes over this size are fetched in parts, each of this size, into
     /// a file.
     static let partSize: Int64 = 8 * 1_024 * 1_024

@@ -63,6 +63,32 @@ public struct DeviceStatus: Sendable, Equatable {
         ] + laterElements).encoded()
     }
 
+    /// Reads what `encodedVector` gives, or nil if this isn't one.
+    static func vector(encoded: Data) -> [DeviceID: UInt64]? {
+        guard let item = try? CBOR.decode(encoded) else { return nil }
+        return try? readVector(item)
+    }
+
+    private static func readVector(_ item: CBOR) throws(InvalidRecord) -> [DeviceID: UInt64] {
+        guard let entries = item.arrayValue else {
+            throw InvalidRecord("It has no version vector")
+        }
+        var vector: [DeviceID: UInt64] = [:]
+        var last: DeviceID?
+        for entry in entries {
+            guard let pair = entry.arrayValue, pair.count == 2,
+                let device = pair[0].bytesValue.flatMap(DeviceID.init(bytes:)),
+                let seq = pair[1].int64Value, seq >= 1
+            else { throw InvalidRecord("An entry of its version vector is malformed") }
+            if let last, last >= device {
+                throw InvalidRecord("Its version vector isn't sorted")
+            }
+            last = device
+            vector[device] = UInt64(seq)
+        }
+        return vector
+    }
+
     /// Reads the content of the status that is stored under `device`'s name.
     public static func read(
         _ content: Data, graph: GraphID, device: DeviceID
@@ -78,22 +104,7 @@ public struct DeviceStatus: Sendable, Equatable {
             guard let head = items[3].int64Value, head >= 0 else {
                 throw InvalidRecord("Its head isn't a seq")
             }
-            guard let entries = items[4].arrayValue else {
-                throw InvalidRecord("It has no version vector")
-            }
-            var vector: [DeviceID: UInt64] = [:]
-            var last: DeviceID?
-            for entry in entries {
-                guard let pair = entry.arrayValue, pair.count == 2,
-                    let device = pair[0].bytesValue.flatMap(DeviceID.init(bytes:)),
-                    let seq = pair[1].int64Value, seq >= 1
-                else { throw InvalidRecord("An entry of its version vector is malformed") }
-                if let last, last >= device {
-                    throw InvalidRecord("Its version vector isn't sorted")
-                }
-                last = device
-                vector[device] = UInt64(seq)
-            }
+            let vector = try readVector(items[4])
             guard let name = items[5].textValue, let program = items[6].textValue,
                 !name.utf8.contains(0), !program.utf8.contains(0)
             else { throw InvalidRecord("Its device name or program isn't a text") }

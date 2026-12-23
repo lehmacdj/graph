@@ -104,11 +104,7 @@ extension LogStore {
                 }
             }
             if try !tables.keepsFullLog() {
-                let last = min(seq, try tables.appliedSeq(device))
-                for table in ["op", "op_chunk"] {
-                    try db.run(
-                        "DELETE FROM \(table) WHERE device = ? AND seq <= ?", [device, last])
-                }
+                try tables.forgetOperations(of: device, through: seq)
             }
         }
     }

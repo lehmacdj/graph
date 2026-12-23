@@ -422,8 +422,9 @@ public actor LogStore {
         return verdict
     }
 
-    /// The first seq at which an operation that waits here differs from the one
-    /// in this segment, which is valid. From there on nothing of the device may
+    /// The first seq at which an operation that waits here, to apply or to be
+    /// sent under an earlier id of this device, differs from the one in this
+    /// segment, which is valid. From there on nothing of the device may
     /// apply: either may be the only copy of an edit.
     public func firstDifference(
         from segment: sending ByteSource, of device: DeviceID, seqs: ClosedRange<UInt64>
@@ -431,12 +432,20 @@ public actor LogStore {
         try db.readTransaction {
             var first: UInt64?
             let applied = try tables.appliedSeq(device)
+            let own = try tables.waitingChanges(of: device)
             _ = try LogSegment.read(
                 segment, graph: try tables.graphID(), device: device, seqs: seqs
             ) { verdict, bytes in
-                guard first == nil, let id = verdict.id, id.seq > applied,
-                    let waiting = try tables.operation(id, in: .deferred)
-                else { return }
+                guard first == nil, let id = verdict.id else { return }
+                let table: OperationTable
+                if let own, own.contains(id.seq) {
+                    table = .op
+                } else if id.seq > applied {
+                    table = .deferred
+                } else {
+                    return
+                }
+                guard let waiting = try tables.operation(id, in: table) else { return }
                 if try !waiting.isEqual(to: bytes) { first = id.seq }
             }
             return first
