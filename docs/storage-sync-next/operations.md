@@ -59,7 +59,7 @@ Format version 1 **(permanent)**:
 
 The import flag says that the operation's clock counts for no node's times. Those times come only from the time fields of the operation's add-node actions. A node that the operation touches without such a field gets no time from it.
 
-Only the import of node files sets it. `mg` does not. Whether the import of an ordinary folder sets it too is open. [OPEN: folder-import-times]
+Only the import of node files sets it. `mg` does not. The import of an ordinary folder doesn't either.
 
 The operation's timestamp still orders the change, defers it and places it in cuts of the history.
 
@@ -96,7 +96,7 @@ The field is key 5, and its value is `[wall (uint), counter (uint, below 2^32)]`
 
 A time later than its operation's timestamp is valid. Readers clamp it to that timestamp. It never makes the operation invalid, so a wrong time can't erase an operation's other effects.
 
-The writers of this field are the node-file import (see Imports, types and migration) and `mg` (see Commands that rearrange facts).
+The writers of this field are the two imports (see Imports, types and migration) and `mg` (see Commands that rearrange facts).
 
 ### Set data
 

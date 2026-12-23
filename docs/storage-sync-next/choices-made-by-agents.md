@@ -283,14 +283,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** A local schema migration. No operation, object or other device is affected.
 - **Details:** [operation log, schema](../storage-sync-drafts/oplog-v2.md#15-schema-amendments)
 
-## old-id-retirement-after-crash
-
-- **Chosen:** A device that goes on under a new id because it no longer holds its own lost operations records the old id in `sync_state.retire_old_id`, in the transaction that takes the new identity. The engine retires the old id as it retires another device, and then deletes the key, also when the old id has no live status. An engine that finds the key set at start does this first, so a crash only delays it. A merge waits until the key is deleted, since the request belongs to the source's old remote.
-- **Instead of:** (a) A request in the old id's `device` row (`retire_requested_ms`), reusing a client's request. That row may not exist before the first discovery, and after a crash the engine couldn't tell its own request from a client's, for which a missing status is an error to show. (b) No crash safety: the old id then stays live until the user retires it by hand, and holds back trimming and later blob collection. (c) Retiring the old id before taking the new identity. A crash between the two then leaves a database whose own id is retired, which must not write again, and which still holds the operations it has not announced.
-- **Why:** One key, written in the transaction that makes it necessary, and the retirement procedure that already exists.
-- **To change it later:** Only the engine and a local key change. The bucket sees the same retired status either way.
-- **Details:** [decision log, the operation log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) and [operation log question 2](../storage-sync-drafts/oplog-v2.md#2-a-device-that-cannot-re-upload-its-own-lost-operations)
-
 ## merge-configuration-crash
 
 - **Chosen:** The merge's local transaction records the target's remote in `sync_state.merge_remote`. The configuration entry, still paused, is changed afterwards, and `merge_remote` deleted. An engine doesn't start while `merge_remote` is set. If the program stops in between, `ge sync resume` writes `merge_remote` into the configuration, creating the entry for a source that was a local graph, deletes `merge_remote` once that is saved, and only then clears `paused`. The iOS app does the same before it starts its engine in the foreground or a background task.

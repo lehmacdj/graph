@@ -79,7 +79,7 @@ Scope covers opaque bytes, chunk layout and covered tag effects only, excluding 
 | Order and rule | Result |
 |---|---|
 | The rebuild goes first, then the check | With no fault, restart or other device involved, step 4 deletes the row and the check then finds R:1 only in the remote. The device takes itself for a copy (`phase-text-copy`). |
-| The check goes first | The fault-free run finishes (`phase-text-quiet`). Confirming R:1 deletes its row though (`phase-text-own`). If the rebuild then loads (4, 0) and the remote has lost R:1, catch-up stops at the [open gap](storage-sync-next/open-questions.md#renumber-after-lost-changes) (`phase-text-stuck`). |
+| The check goes first | The fault-free run finishes (`phase-text-quiet`). Confirming R:1 deletes its row though (`phase-text-own`). If the rebuild then loads (4, 0) and the remote has lost R:1, catch-up [stops at the gap](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id) (`phase-text-stuck`). |
 | Resume at step 5 after step 4, keep covered waiting rows as history and own rows above `uploaded_seq` | Still stops, because the check confirms the row and deletes it in the middle of the rebuild (`phase-both-stuck`). |
 | The same, and no own row leaves `op` until a check after maintenance finds it in the remote | Finishes in either order, with and without the full log (`phase-hold-first`, `phase-hold-wait`, `phase-hold-full`, `phase-hold-lower`). |
 | The same, but R:1 was confirmed and deleted before the rebuild | Can still stop (`phase-hold-dropped`). No local rule brings those bytes back. |
@@ -640,7 +640,7 @@ Trying to claim a live status at 0 before the local step avoided stopping after 
 
 **Proved in Lean.** `ForeignStatus` in [Status.lean](../verification/lean/Status.lean) uses atomic `Option State` updates abstracting conditional writes for a restore knowing no retirement and a union (`Status.Writes` covers existing statuses only). On an existing status, every order and repeat keeps retirement and gives the exact maximum head (`apply_keeps`, `run_some`, `run_some_congr`). When the status is absent, reversing two updates gives the same result exactly when their retirement bits agree (`commute_iff`). The first update fixes retirement and the head reaches the maximum (`run_none_cons`).
 
-**Assumptions and limits.** `ForeignCreate.tla` tracks only A's history and status, assumes matching seq 1 bytes, and merges B's commit, upload, and directory write into one step, and A's upload and directory write into another. It omits errors, lost replies, claim-to-commit crashes, stale directories, ETag retries, other foreign ids, rejoin, and the [own-remote check](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) branch announcing confirmed seq 1 if B uploads before creating A's status. `ForeignStatus` assumes confirmed matching prefixes and atomic updates, and omits restores that set a retirement again, [unknown-id exports](storage-sync-next/open-questions.md#export-unknown-ids), explicit retirements, live writes, loss, and [restored heads inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment).
+**Assumptions and limits.** `ForeignCreate.tla` tracks only A's history and status, assumes matching seq 1 bytes, and merges B's commit, upload, and directory write into one step, and A's upload and directory write into another. It omits errors, lost replies, claim-to-commit crashes, stale directories, ETag retries, other foreign ids, rejoin, and the [own-remote check](storage-sync-next/copies-and-device-identity.md#the-own-remote-check) branch announcing confirmed seq 1 if B uploads before creating A's status. `ForeignStatus` assumes confirmed matching prefixes and atomic updates, and omits restores that set a retirement again, [unknown-id exports](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote), explicit retirements, live writes, loss, and [restored heads inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment).
 
 ### Rejoining with an unfinished merge
 
@@ -689,7 +689,7 @@ The last row needs a way to [bring the blobs across](storage-sync-next/open-ques
 
 [test_protocol.py](../verification/test_protocol.py) runs the rules together, where the other checks isolate one each. Two to four devices edit, upload, discover, rebuild, take new ids, rejoin and restore against one bucket, while others compact it and build snapshots. Any engine can stop at any request or local transaction and start again. A write can fail, lose its reply, or land long after its engine gave up on it. At the end every device restarts, every device with the full log runs a restore if the bucket lost anything, and one more device joins. All of them must then show exactly the facts that were added and not removed.
 
-In the tables of runs from here on, "as the text says" means the specification at `177dd93c`: a device renumbers its pending changes when it takes a new id, and flushes edits only before an upload. The specification has since adopted both other rules, so the three rules' ids and flushing are what it says now.
+In the tables of runs from here on, "as the text says" means the specification at `177dd93c`: a device renumbers its pending changes when it takes a new id, flushes edits only before an upload, and lets a restore count only what the restoring device holds. The specification has since adopted the [three rules](#when-only-a-conflict-renumbers), and changes behind a lost one wait. A restore still needs a complete log or an export.
 
 With no loss, copy or retirement, 24,000 runs as the text says passed. No device took itself for a copy. The other rows also cover 24,000 runs each.
 
@@ -705,24 +705,24 @@ With no loss, copy or retirement, 24,000 runs as the text says passed. No device
 
 **Where an edit gets two ids.** One way starts with a status write whose reply is lost. The device recorded nothing, its head is up, and someone retires it. On rejoining it gives the announced edit a second id. It then removes the edit, but the removal names only the new tag. Everyone who had read the old id still shows the edit. A stop between the write and recording it has the same effect. This is the first case of [a rejoin that renumbers](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id).
 
-**Splitting before the head is fixed.** A device that lost changes it no longer holds [goes on under a new id](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations). Its last status write can still be on its way. If that lands after the split, it announces the changes under the old id as well. [Retiring first](storage-sync-next/open-questions.md#lost-operations-retire-first) makes the late write fail.
+**Splitting before the head is fixed.** A device that lost changes it no longer holds [goes on under a new id](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations). Its last status write can still be on its way. If that lands after the split, it announces the changes under the old id as well. Retiring the old id first makes the late write fail. Now the changes wait under the old id, so a late write does no harm.
 
 **Statuses that come back too low.** This needs a status to be lost while the restoring device was behind, and the owner of that status to be retired. The changes above the restored head then stay in the bucket, and nobody may read them. With every fault but copies, 24,000 runs gave these results. All of them retire the old id first and split at its head.
 
 | Rules added | Runs that failed |
 |---|---|
-| A restore also counts [what the bucket holds up to the last head it read](storage-sync-next/open-questions.md#restored-head-from-bucket) | 5 |
+| A restore also counts [what the bucket holds up to the last head it read](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) | 5 |
 | A retired device [raises its own head](storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device) to what it had recorded as announced | 37 |
 | Both | 0 |
 
 These counts let every device with the full log restore at the end. If only the first one does, both rules together still fail in some runs. In the one examined, a retired device had rejoined and alone still held the lost change.
 
-**Changes that wait.** Some changes wait on some devices, as they do [for the clock or an upgrade](storage-sync-next/writing-and-applying-changes.md#applying-a-change), and the same device's later changes wait behind them. With rebuilds and retirement, 24,000 runs passed. With every fault but copies and both rules above, one failed. A device had lost a change that it no longer held, and its status was lost too. It therefore had nothing to retire and [renumbered at once](storage-sync-next/open-questions.md#lost-operations-retire-first), and a restore then announced the same changes under the old id.
+**Changes that wait.** Some changes wait on some devices, as they do [for the clock or an upgrade](storage-sync-next/writing-and-applying-changes.md#applying-a-change), and the same device's later changes wait behind them. With rebuilds and retirement, 24,000 runs passed. With every fault but copies and both rules above, one failed. A device had lost a change that it no longer held, and its status was lost too. It therefore had nothing to retire and [renumbered at once](storage-sync-next/copies-and-device-identity.md#when-the-remote-lacks-own-operations), and a restore then announced the same changes under the old id.
 
 **The rarest failures.** With both rules, 3 of 120,000 longer runs failed. Each needed at least two faults together.
 
 - A restore wrote a head [inside a segment](storage-sync-next/open-questions.md#restored-head-inside-segment) of the bucket. This also happens without damage to the segments, when a change waits on the restoring device and the change before it doesn't. Making a segment end at the new head fixed one of the two runs. In the other, readers then got the change, but one device had already applied a later one that the restored head no longer covers.
-- A device's status was lost, and the write that would create it again was delayed. The device then found that it lacked a lost change. It had no status to retire, so it renumbered its pending changes, and the delayed write announced them under the old id too. [Creating a retired status](storage-sync-next/open-questions.md#lost-operations-retire-first) with head 0 first makes the delayed write fail.
+- A device's status was lost, and the write that would create it again was delayed. The device then found that it lacked a lost change. It had no status to retire, so it renumbered its pending changes, and the delayed write announced them under the old id too. Creating a retired status with head 0 first makes the delayed write fail.
 - A status write whose reply was lost, then the loss of that status, a restore from a device that was behind, and a retirement. No remaining record shows that the change was announced. Neither fix helps.
 
 With pending changes that keep their id, 1 of 119,540 runs with waiting changes and power failures failed, and none of 110,339 runs without losses. If databases are copied too, about 1 run in 5,000 with losses fails.
@@ -743,7 +743,7 @@ With `rebuild="catch up"`, [test_protocol.py](../verification/test_protocol.py) 
 | Each of these again, with tables that a bug damages before each rebuild that the user starts | 0 |
 | Every fault at once, but changes behind a lost one get a new id | 53, with a deleted edit that comes back |
 
-The last row is the [known cost of renumbering](storage-sync-next/open-questions.md#renumber-after-lost-changes), not of the rebuild. The older rebuild fails 67 there. With damaged tables, a rebuild that never finishes shows up as a failure. In the row with every fault, rebuilds waited 18,955 times, for a restore or an upgrade, and refused 21,579 times.
+The last row is the [cost of renumbering](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id), not of the rebuild. The older rebuild fails 67 there. With damaged tables, a rebuild that never finishes shows up as a failure. In the row with every fault, rebuilds waited 18,955 times, for a restore or an upgrade, and refused 21,579 times.
 
 - **A rebuilding device has to read its own changes past its head.** A restore can write a phone's head too low while the phone rebuilds. If that happened earlier, the rebuild refuses first and the ordinary check raises the head. The phone doesn't keep the full log, so its announced changes are only in the bucket, partly above that head. If the rebuild fetches them only through the head, it can't finish. It can't raise the head either, since a rebuilding engine writes nothing. The phone then stays read-only (`test_rebuild_reads_past_its_own_head`). With older rules for restores, 62 of 24,000 runs ended like this or with a wrong graph, and none if the rebuild reads its own changes through the last one that it recorded as announced. The rebuild has to do that whatever the head says.
 - **A phone that can't read its own pending change can't finish a rebuild.** The rebuild from the log [refuses first](storage-sync-next/rebuilding-and-recovery.md#rebuilding) in that case. The one from a snapshot has no such check. It empties the tables and then waits for the upgrade, and the phone is read-only until then.
@@ -868,16 +868,16 @@ The last row is the weak point. An original can lose its last edit in a power fa
 
 These runs have every fault at once: retirement, loss, rebuilds, copied databases, log exports, power failures, old copies of the bucket put back, removals that name tags read earlier, and changes that wait. Three rules together leave no failure if changes behind a lost own change wait, which has costs of its own.
 
-1. **Ids.** Nothing renumbers a change unless the bucket holds a different one under the same seq. Pending changes [keep their id](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id). If the device lacks own changes that the bucket lost, the later ones [wait or are renumbered](storage-sync-next/open-questions.md#renumber-after-lost-changes).
+1. **Ids.** Nothing renumbers a change unless the bucket holds a different one under the same seq. Pending changes [keep their id](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id). If the device lacks own changes that the bucket lost, the later ones [wait or are renumbered](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id).
 2. **Flushing.** [Every edit reaches stable storage](storage-sync-next/local-database.md#durability) before its command returns.
-3. **Restores.** A restore [counts whatever the bucket holds](storage-sync-next/open-questions.md#restored-head-from-bucket) without a gap, announced or not, for every id that has segments there. It publishes an id that it doesn't know as live.
+3. **Restores.** A restore [counts whatever the bucket holds](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote) without a gap, announced or not, for every id that has segments there. It publishes an id that it doesn't know as live.
 
 In the last column, some devices never come back at the end. The others must then agree, and show everything that was ever announced.
 
 | Rules | Runs that failed | Some devices never return |
 |---|---|---|
 | All three, and changes behind a lost own change wait | 0 of 240,000 | 0 of 240,000 |
-| Such changes are [renumbered at once](storage-sync-next/open-questions.md#renumber-after-lost-changes) | 51 of 24,000 | 41 of 24,000 |
+| Such changes are [renumbered at once](storage-sync-next/copies-and-device-identity.md#changes-that-wait-under-an-earlier-id) | 51 of 24,000 | 41 of 24,000 |
 | They are renumbered at once, and remove themselves under the old id | 20 of 24,000 | 18 of 24,000 |
 | Edits are flushed only before an upload, and exports leave out pending changes | 27 of 24,000 | 13 of 24,000 |
 | A restore counts only what the restoring device holds, as the text says | 287 of 24,000 | 707 of 24,000 |
@@ -974,7 +974,7 @@ Any device with the full log can write [an export](storage-sync-next/rebuilding-
 
 So as long as devices renumber, the cap at `uploaded_seq` is needed. Exports also make a wrong split more likely to matter, since a restore announces the old copies again.
 
-Restores rarely met an id that only the export knew, in 3 to 156 cases per row, so these runs say little about [export-unknown-ids](storage-sync-next/open-questions.md#export-unknown-ids). Every export came from a device with a complete log.
+Restores rarely met an id that only the export knew, in 3 to 156 cases per row, so these runs say little about [export-unknown-ids](storage-sync-next/rebuilding-and-recovery.md#restoring-a-remote). Every export came from a device with a complete log.
 
 ### Power failures
 

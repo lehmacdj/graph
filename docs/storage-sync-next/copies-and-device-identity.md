@@ -50,7 +50,7 @@ An edit keeps its one name wherever a copy of the database goes. If the original
 3. It lists the id's segments and compares again, since another copy may have uploaded meanwhile. If they hold every seq through the last waiting one, it raises the head of the old id's status to that seq, if the head is lower. A retired status stays retired. If the status is missing, it writes a live one, or a retired one if this device knows that the id was retired, since the id may belong to a live original.
 4. It deletes the id from `waiting_ids`. A device that doesn't keep the full log deletes the operations from `op`.
 
-**Behind a gap, they wait.** If the bucket lacks an earlier change of the id that this device doesn't hold, the head can't pass the gap. A notice names the missing changes, and says that a restore from a device or an export that holds them brings them back. If nobody has them, the user can have the waiting changes sent under the current id after all. That command, and how it keeps a later restore from bringing the edits back twice, are not specified yet. [OPEN: renumber-after-lost-changes]
+**Behind a gap, they wait.** If the bucket lacks an earlier change of the id that this device doesn't hold, the head can't pass the gap. A notice names the missing changes, and says that a restore from a device or an export that holds them brings them back. If nobody has them, the user can have the waiting changes sent under the current id after all. How that works is not specified yet. [OPEN: giving-up-on-lost-changes]
 
 **Until they are announced, waiting changes count as the device's own:** in a rebuild, in its test for a bucket that went back, and wherever a rule spares own operations that are not announced yet.
 
@@ -59,7 +59,9 @@ An edit keeps its one name wherever a copy of the database goes. If the original
 Two databases can still have written different changes under one seq, for example after a whole-disk restore that the marker missed. The waiting changes from the first difference on are then renumbered in one transaction:
 
 - They become the next seqs of the current id, in their order, and the last waiting seq of the old id ends before them.
-- Every reference to a tag or a data version that one of them created is rewritten, and no other reference. Other tags of the old id belong to operations that other devices may have. References occur in the encodings of this database's unannounced operations (removal lists and replaces lists) and in `edge`, `node`, `data` and `tombstone`. Each rewritten list is sorted again, since a list of tags must be ascending by device bytes. An unsorted list would make the operation invalid.
+- In the renumbered changes and in the tables, every reference to a tag or a data version that one of them created is rewritten, and no other reference. Other tags of the old id belong to operations that other devices may have. References occur in removal lists and replaces lists, and in `edge`, `node`, `data` and `tombstone`.
+- Changes already written under the current id keep their bytes, since an export or the bucket may hold them. A removal among them then still names the old tag (see below).
+- Each rewritten list is sorted again, since a list of tags must be ascending by device bytes. An unsorted list would make the operation invalid.
 - They keep their timestamps.
 - An operation larger than the item cap is re-encoded one item at a time, through the decoding window (see Operations: Decoding).
 - The old id's version vector entry drops to the last seq before the difference, unless it is lower, as it can be during a rebuild. The current id's entry covers the renumbered changes that are applied in the tables. Outside a rebuild, that is all of them.
@@ -123,12 +125,10 @@ A complete full log holds every own operation, so a device with one can always r
 **If it no longer holds them all**, the device goes on under a new id. This is normally a device that doesn't keep the full log. A head over operations that no log holds would leave new devices waiting at the gap for good, and they would never see its later edits.
 
 1. It writes no live status for the old id, so it announces nothing that the remote lacks.
-2. It takes a new identity. Whether it should retire the old id before this step is open. [OPEN: lost-operations-retire-first] Whether its pending operations then move to the new id, or wait under the old one, is open. [OPEN: renumber-after-lost-changes] The same transaction records the old id in `sync_state.retire_old_id`. [AGENT CHOICE: old-id-retirement-after-crash]
-3. It retires the old id at the head its status shows, if it has a status, as it retires another device (see Retiring, pausing and rejoining: Retiring another device).
-   - It then deletes `retire_old_id`, also when the old id has no status. An engine that finds the key set when it starts does this step first, so a crash before it only delays it. [AGENT CHOICE: old-id-retirement-after-crash]
-4. It adds a notice: "the remote lost 301 of this device's changes (seqs 600 to 900), which this device no longer holds; run `ge sync restore` on a device that keeps the full history".
+2. It takes a new identity. Its pending operations wait under the old id, behind the gap (see Changes that wait under an earlier id). So its new edits go out at once.
+3. It adds a notice: "the remote lost 301 of this device's changes (seqs 600 to 900), which this device no longer holds; run `ge sync restore` on a device that keeps the full history".
 
-The lost operations come back only if a restore uploads them from a log that holds them. The restore also raises the old id's head. If the old status is retired it stays retired. If there was no status to retire, the restore follows the rules for [lost statuses](devices-and-the-directory.md#statuses-that-restores-and-unions-write).
+The lost operations come back only if a restore uploads them from a log that holds them. The restore also raises the old id's head, and the device then sends what waits. If the old status is missing, the restore follows the rules for [lost statuses](devices-and-the-directory.md#statuses-that-restores-and-unions-write).
 
 A device that doesn't keep the full log checks only the end of its history, so it doesn't notice a loss in the middle. Such a loss is rare, and is accepted. A device that waits at any lost range reports it: "50 changes of iPhone (seqs 851 to 900) are missing from the remote; a restore from a device or backup that holds them brings them back". Discovery and upload says how it knows this. A head is never moved back over a gap. Otherwise, the missing seqs would be reused, and devices that applied the old operations would skip the new ones. Filling a gap with empty operations can be added later without a format change.
 
