@@ -132,7 +132,7 @@ Building and pruning go by whether the engine can use a snapshot, not only by wh
 
 ### Snapshot format 1
 
-The object is one deterministically encoded CBOR array, and its integers are below 2^63. Only the wall times in node-times rows can be negative. `V` is an array of `[device (bytes16), seq (uint ≥ 1)]`, ascending by device bytes.
+The object is one deterministically encoded CBOR array, and its integers are below 2^63. Only wall times can be negative. `V` is an array of `[device (bytes16), seq (uint ≥ 1)]`, ascending by device bytes.
 
 ```
 [ 1 (format version), graph id (bytes16), V,
