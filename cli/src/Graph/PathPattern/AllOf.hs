@@ -23,6 +23,7 @@ module Graph.PathPattern.AllOf
 where
 
 import Data.List.NonEmpty qualified as NE
+import Models.Label
 import Models.NID
 import Models.Node (Direction (..))
 import Models.Path.Parse (parsePath)
@@ -136,8 +137,8 @@ routePath current midWalk route =
       | otherwise = Just (Absolute route.root)
     hop h =
       [ case h.direction of
-          Out -> Literal h.label
-          In -> Backwards (Literal h.label),
+          Out -> Literal (labelAsTyped h.label)
+          In -> Backwards (Literal (labelAsTyped h.label)),
         Absolute h.target
       ]
 
@@ -269,7 +270,7 @@ spec_expandAllOf = describe "expandAllOf" do
   -- the paths are written with the grouping that expanding gives them
   let n = smallNID
       parsed t = either (error . show) id (parsePath t)
-      route labels = ConcreteRoute (n 0) [ConcreteHop Out l t | (l, t) <- labels]
+      route labels = ConcreteRoute (n 0) [ConcreteHop Out (textLabel l) t | (l, t) <- labels]
       children :: Map NID [(Text, NID)]
       children =
         mapFromList

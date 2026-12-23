@@ -1,10 +1,12 @@
 module Models.Augmentation.Timestamps where
 
 import Graph.GraphMetadataEditing
+import Graph.Labels
 import Graph.PathPattern.Resolve
 import Graph.Paths
 import Graph.SystemNodes
 import Models.Common
+import Models.Label
 import Models.NID
 import Models.Path.Simple
 import Models.Path.TH
@@ -24,7 +26,7 @@ instance ShowableAugmentation Timestamps where
       ]
 
 fetchTimestamps ::
-  (Members '[GraphMetadataReading] r) =>
+  (LabelledReading r) =>
   NID ->
   Eff r Timestamps
 fetchTimestamps nid = do
@@ -44,7 +46,7 @@ fetchTimestamps nid = do
     & mapMaybe
       ( listUncurry4 timeFromDateStrings
           . reverse
-          . map (unpack . (.label))
+          . map (unpack . labelAsTyped . (.label))
           . (.hops)
       )
     & setFromList

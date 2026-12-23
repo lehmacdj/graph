@@ -62,7 +62,7 @@ docNodeListing ::
   -- | transitions leading up to this node (route 0, see 'selectedRoutes')
   [Text] ->
   -- | Node metadata + augmentations to doc
-  Node Text PreviewAugmentation ->
+  Node l PreviewAugmentation ->
   Doc Style
 docNodeListing timeZone currentTime transitions node =
   group $

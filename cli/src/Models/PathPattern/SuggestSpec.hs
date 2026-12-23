@@ -7,6 +7,7 @@ import Models.Graph (Graph)
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
 import Models.PathPattern.Compile (checkCopies, compilePath)
+import Models.PathPattern.Match (readingLookup)
 import Models.PathPattern.Residuate
 import Models.PathPattern.ResiduateSpec (genRepairCase)
 import Models.PathPattern.Suggest
@@ -21,7 +22,7 @@ ambiguousIn limit g p =
   case runIdentity
     ( residuateWithin
         limit
-        (pure . (corpusNode g))
+        (readingLookup (corpusNode g))
         noLabels
         corpusCurrent
         (compilePath p)
@@ -50,7 +51,7 @@ shownLines g p rs =
   zip shown . runIdentity $
     suggestPaths
       (P.AtMostRepairs defaultMaxRepairs)
-      (pure . (corpusNode g))
+      (readingLookup (corpusNode g))
       noLabels
       corpusCurrent
       p

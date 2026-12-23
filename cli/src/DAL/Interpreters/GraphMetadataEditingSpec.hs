@@ -68,7 +68,7 @@ runWriteDiffInMemory = interpret \_ -> \case
 transactionStoringIn ::
   (Members [State NodeFiles, Error UserError] r) =>
   NodeSlot ->
-  Eff (GraphMetadataEditing : r) a ->
+  Eff (GraphMetadataEditing' Text : r) a ->
   Eff r a
 transactionStoringIn slot action = do
   (((result, graph), asLoaded), nonExistent) <-
@@ -107,7 +107,7 @@ data Answer
   | Done
   deriving stock (Eq, Show)
 
-perform :: (GraphMetadataEditing :> r) => Operation -> Eff r Answer
+perform :: (GraphMetadataEditing' Text :> r) => Operation -> Eff r Answer
 perform = \case
   Read nid -> GotNode <$> getNodeMetadata nid
   Touch' nid -> touchNode @Text nid $> Done

@@ -16,6 +16,7 @@ import Control.Monad.State.Strict qualified as S
 import Effectful.State.Dynamic
 import Graph.GraphMetadataEditing (runInMemoryGraphMetadataEditing)
 import Graph.PathPattern.Resolve
+import Graph.TextLabels
 import Models.Connect
 import Models.Edge (Edge' (..))
 import Models.Graph
@@ -25,6 +26,7 @@ import Models.Graph
     insertNode,
     maybeNodeLookup,
   )
+import Models.Label (textLabel)
 import Models.NID
 import Models.Node
 import Models.Path.Simple qualified as P
@@ -37,6 +39,7 @@ import MyPrelude
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
 import Utils.Testing
+import Utils.Testing.TextLabels ()
 
 matchedRoutes :: Graph Text () -> P.Path -> Set [ConcreteRoute]
 matchedRoutes g surface = matchedBy g (compilePath surface)
@@ -51,6 +54,7 @@ matchedBy g query' =
   where
     resolved =
       resolveQuery corpusCurrent query'
+        & textLabelsEx
         & runInMemoryGraphMetadataEditing @Text
         & evalStateLocal g
         & runPureEff
@@ -101,6 +105,7 @@ spec_compileAtAlternatives = describe "@ alternatives before @N" do
   where
     resolveIn g q =
       resolveQuery corpusCurrent q
+        & textLabelsEx
         & runInMemoryGraphMetadataEditing @Text
         & evalStateLocal g
         & runPureEff
@@ -1383,6 +1388,7 @@ graphOf ns es =
 resolveFrom :: NID -> Graph Text () -> PathQuery -> ResolvedPath
 resolveFrom cur g q =
   resolveQuery cur q
+    & textLabelsEx
     & runInMemoryGraphMetadataEditing @Text
     & evalStateLocal g
     & runPureEff
@@ -1839,7 +1845,7 @@ interpretExpr g cur = go Nothing
               Just n -> toList case d of
                 Out -> n.outgoing
                 In -> n.incoming
-         in [ [ConcreteRoute i [ConcreteHop d c.transition c.node]]
+         in [ [ConcreteRoute i [ConcreteHop d (textLabel c.transition) c.node]]
             | c <- connects,
               matcherAccepts m c.transition
             ]

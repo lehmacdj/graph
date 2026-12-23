@@ -14,6 +14,7 @@ import Models.Path.TH (path)
 import Models.PathPattern
 import Models.PathPattern.Admit
 import Models.PathPattern.Compile (checkCopies, compilePath)
+import Models.PathPattern.Match (Lookup (..))
 import Models.PathPattern.Residuate
 import Models.PathPattern.ResiduateSpec
 import Models.PathPattern.TestCorpus
@@ -45,6 +46,7 @@ outcome = \case
   Left (MissingNodes _) -> ("needs nodes that do not exist", [])
   Left (Refused refusal) -> ("refused: " <> refusalCode refusal, [])
   Left (UnsupportedLabel _ _ _ rs) -> ("needs a label", map (.patch) (toList rs))
+  Left (AmbiguousLabel _ _ _ _ rs) -> ("ambiguous label", map (.patch) (toList rs))
   where
     known p =
       Patch p.nodes (setFromList [Edge e.source (Known e.transition) e.sink | e <- toList p.edges])
@@ -114,7 +116,7 @@ viable :: Graph Text () -> P.Path -> Bool
 viable g p =
   or
     [ and
-        [ isJust (nodeIn g n) && testAccepts (vertexTest a v) n
+        [ isJust ((nodeIn g).node n) && testAccepts (vertexTest a v) n
         | v <- patternVertices a,
           n <- case v of
             Current -> [corpusCurrent]
@@ -168,9 +170,9 @@ lawsHold g p =
         not (literalOnly p && viable g p)
           || fst (outcome whole) `elem` ["nothing to do", "creates", "asks"],
       counterexample "is refused only for written nodes that do not exist" $
-        all (\n -> n `elem` writtenNodes p && isNothing (nodeIn g n)) (refusedFor whole),
+        all (\n -> n `elem` writtenNodes p && isNothing ((nodeIn g).node n)) (refusedFor whole),
       counterexample "and is not refused for them when they all exist" $
-        any (isNothing . nodeIn g) (writtenNodes p) || null (refusedFor whole),
+        any (isNothing . (nodeIn g).node) (writtenNodes p) || null (refusedFor whole),
       counterexample "creates only new nodes" $
         null [() | patch <- created, Existing _ <- toList patch.nodes]
     ]

@@ -16,9 +16,11 @@ import Graph.FreshNID
 import Graph.GraphEditing (HasGraph)
 import Graph.GraphMetadataEditing
 import Graph.Import.ByteString
+import Graph.Labels
 import Graph.Time (taggingFreshNodesWithTime)
 import Graph.Utils
 import Models.Edge
+import Models.Label
 import Models.NID
 import MyPrelude
 import System.Directory.Tree hiding (readDirectory)
@@ -56,7 +58,7 @@ unreadableParts = \case
 
 -- | Import the directory read by 'readImport' under the node
 addDirectories ::
-  (Members [FreshNID, Error Missing, GetTime] effs, HasGraph Text effs) =>
+  (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
   DirTree Imported ->
   NID ->
   Eff effs ()
@@ -65,12 +67,14 @@ addDirectories dt' root = do
         File fn cs -> do
           nid' <- importData cs
           -- TODO: possibly add handling of filename extensions, to categorize
-          insertEdge (Edge nid (pack fn :: Text) nid')
+          label <- plainLabelFor (pack fn)
+          insertEdge (Edge nid label nid')
         Dir fn [] -> do
-          _ <- taggingFreshNodesWithTime $ nid `transitionsVia` (pack fn :: Text)
-          pure ()
+          label <- plainLabelFor (pack fn)
+          void . taggingFreshNodesWithTime $ nid `transitionsVia` label
         Dir fn (x : xs) -> do
-          nid' <- taggingFreshNodesWithTime $ nid `transitionsVia` (pack fn :: Text)
+          label <- plainLabelFor (pack fn)
+          nid' <- taggingFreshNodesWithTime $ nid `transitionsVia` label
           -- dfs down x
           go x nid'
           -- then continue evaluating at this point

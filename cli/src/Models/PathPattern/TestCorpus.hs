@@ -16,11 +16,12 @@ where
 import Models.Edge (Edge' (..))
 import Models.Graph (Graph, emptyGraph, insertEdges, insertNode, maybeNodeLookup)
 import Models.NID
-import Models.Node (Node, emptyNode)
+import Models.Node (emptyNode)
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
 import Models.PathPattern (PatternPath)
 import Models.PathPattern.Compile (Item, alternativeRoutes)
+import Models.PathPattern.Match (Lookup, lookupIn)
 import MyPrelude
 
 -- | Whether a path is small enough for a test to compile it and look at
@@ -309,8 +310,10 @@ corpusGraphs =
 -- | The nodes of a graph for a command at the corpus's current node, which
 -- exists whether the graph has it or not: @mk@ creates no node that it is
 -- told by its id, so it has to stand on one that exists.
-corpusNode :: Graph Text () -> NID -> Maybe (Node Text ())
-corpusNode g n = maybeNodeLookup n g <|> (emptyNode n <$ guard (n == corpusCurrent))
+corpusNode :: Graph Text () -> Lookup
+corpusNode g
+  | isJust (maybeNodeLookup corpusCurrent g) = lookupIn g
+  | otherwise = lookupIn (insertNode (emptyNode corpusCurrent) g)
 
 corpusCurrent :: NID
 corpusCurrent = smallNID 1

@@ -1,3 +1,4 @@
+-- | The system nodes of a graph whose labels are texts ("Graph.TextLabels")
 module Graph.SystemNodes.Init
   ( createSystemNodes,
     lacksSystemParts,
@@ -9,6 +10,7 @@ where
 import Graph.GraphMetadataEditing
 import Graph.SystemNodes
 import Models.Edge
+import Models.Label
 import Models.NID
 import Models.Node
 import MyPrelude
@@ -41,12 +43,12 @@ systemEdges =
 createSystemNodes ::
   forall effs. (GraphMetadataEditing :> effs) => Eff effs SystemParts
 createSystemNodes = do
-  hadSystemNodes <- isJust <$> getNodeMetadata @Text systemNodeNID
+  hadSystemNodes <- isJust <$> getNodeMetadata @LabelRef systemNodeNID
   -- only listed for a graph without the system node, so not on every start
   isNew <-
     if hadSystemNodes
       then pure False
-      else all (== nilNID) <$> listNodes @Text
+      else all (== nilNID) <$> listNodes @LabelRef
   created <- catMaybes <$> traverse ensureNode systemNodes
   inserted <- catMaybes <$> traverse ensureEdge systemEdges
   pure
@@ -63,28 +65,29 @@ createSystemNodes = do
           }
   where
     ensureNode nid =
-      getNodeMetadata @Text nid >>= \case
+      getNodeMetadata @LabelRef nid >>= \case
         Just _ -> pure Nothing
-        Nothing -> touchNode @Text nid $> Just nid
+        Nothing -> touchNode @LabelRef nid $> Just nid
     ensureEdge :: Edge Text -> Eff effs (Maybe (Edge Text))
     ensureEdge e = do
       source <- getNodeMetadata e.source
       sink <- getNodeMetadata e.sink
-      let recorded =
-            maybe False (member (outConnect e) . (.outgoing)) source
-              || maybe False (member (inConnect e) . (.incoming)) sink
-      if recorded then pure Nothing else insertEdge e $> Just e
+      let labelled = textLabelRef <$> e
+          recorded =
+            maybe False (member (outConnect labelled) . (.outgoing)) source
+              || maybe False (member (inConnect labelled) . (.incoming)) sink
+      if recorded then pure Nothing else insertEdge labelled $> Just e
 
 -- | Whether 'createSystemNodes' would add something: whether a system node
 -- or an edge between them is missing. It only reads.
 lacksSystemParts :: (GraphMetadataEditing :> effs) => Eff effs Bool
 lacksSystemParts = do
-  nodes <- traverse (getNodeMetadata @Text) systemNodes
+  nodes <- traverse (getNodeMetadata @LabelRef) systemNodes
   let recorded e =
         any (maybe False (member (outConnect e) . (.outgoing))) (lookupNode e.source)
           || any (maybe False (member (inConnect e) . (.incoming))) (lookupNode e.sink)
       lookupNode n = lookup n (zip systemNodes nodes)
-  pure (any isNothing nodes || not (all recorded systemEdges))
+  pure (any isNothing nodes || not (all (recorded . fmap textLabelRef) systemEdges))
 
 -- | The system nodes, which every graph has
 systemNodes :: [NID]

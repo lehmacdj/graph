@@ -2,12 +2,14 @@ module Models.Augmentation.FileType where
 
 import Error.UserError
 import Graph.GraphMetadataEditing
+import Graph.Labels
 import Graph.PathPattern.Resolve
 import Graph.Paths
 import Graph.SystemNodes
 import Models.Common
 import Models.Edge
 import Models.FileTypeInfo
+import Models.Label
 import Models.MimeType
 import Models.NID
 import Models.Path.Simple
@@ -40,7 +42,7 @@ instance ShowableAugmentation FileType where
 -- | maybe this should fall back to using `file` if we don't have metadata
 -- stored in the graph
 fetchFileExtension ::
-  (Members '[GraphMetadataReading, Error UserError] r) =>
+  (LabelledReading r, Error UserError :> r) =>
   NID ->
   Eff r FileExtension
 fetchFileExtension nid = do
@@ -53,7 +55,7 @@ fetchFileExtension nid = do
       |]
   let extensions =
         ordNub
-          [ e.transition
+          [ labelAsTyped e.transition
           | r <- mp.resolutions,
             es <- toList (routeLastEdges r),
             e <- toList es
@@ -66,7 +68,7 @@ fetchFileExtension nid = do
 -- | maybe this should fall back to using `file` if we don't have metadata
 -- stored in the graph
 fetchFileType ::
-  (Members '[GraphMetadataReading, Error UserError] r) =>
+  (LabelledReading r, Error UserError :> r) =>
   NID ->
   Eff r FileType
 fetchFileType nid = do
@@ -79,7 +81,7 @@ fetchFileType nid = do
         /~*/%{Absolute mimeTypesNID}
       |]
   -- labels from the file node towards the mime type system node
-  case map (map (.label) . (.hops)) (concatMap selectedRoutes mp.resolutions) of
+  case map (map (labelAsTyped . (.label)) . (.hops)) (concatMap selectedRoutes mp.resolutions) of
     [] -> pure (FileType Nothing)
     [[_, subtype, type']] -> do
       extension <-

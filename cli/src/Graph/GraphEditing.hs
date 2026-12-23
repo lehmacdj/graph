@@ -4,6 +4,7 @@
 -- "DAL.Interpreters.GraphEditing".
 module Graph.GraphEditing
   ( GraphEditing,
+    TextGraphEditing,
     HasGraph,
     deletingDataWithNodes,
     copyingDataToNodesThatAreThere,
@@ -12,11 +13,16 @@ where
 
 import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
+import Graph.Labels (Labels)
 import Models.Node (ValidTransition)
 import MyPrelude
 
 type GraphEditing :: [Effect]
-type GraphEditing = '[GraphMetadataEditing, GraphDataEditing]
+type GraphEditing = '[GraphMetadataEditing, Labels, GraphDataEditing]
+
+-- | Editing a graph in a store whose labels are texts
+type TextGraphEditing :: [Effect]
+type TextGraphEditing = '[GraphMetadataEditing' Text, GraphDataEditing]
 
 -- | Editing a graph with transitions of type @t@: its metadata and its data
 type HasGraph t effs =
@@ -28,10 +34,10 @@ type HasGraph t effs =
 -- | A node's data belongs to the node, so deleting the node deletes its data
 -- too.
 deletingDataWithNodes ::
-  (Members GraphEditing r) =>
+  (Members TextGraphEditing r) =>
   Eff r a ->
   Eff r a
-deletingDataWithNodes = interpose @GraphMetadataEditing \_ -> \case
+deletingDataWithNodes = interpose @(GraphMetadataEditing' Text) \_ -> \case
   GetNodeMetadata nid -> getNodeMetadata nid
   GetNodeEdges nid direction labels -> getNodeEdges nid direction labels
   TouchNode nid -> touchNode @Text nid
@@ -44,7 +50,7 @@ deletingDataWithNodes = interpose @GraphMetadataEditing \_ -> \case
 -- between nodes that are there ('SwapRawData'), for a store of
 -- data that doesn't know which nodes are (the files of nodes' data)
 copyingDataToNodesThatAreThere ::
-  (Members GraphEditing r) =>
+  (Members TextGraphEditing r) =>
   Eff r a ->
   Eff r a
 copyingDataToNodesThatAreThere = interpose @GraphDataEditing \_ -> \case

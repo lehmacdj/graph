@@ -12,7 +12,7 @@ data Edge' n t = Edge
     transition :: t,
     sink :: n
   }
-  deriving (Eq, Ord, Generic, NFData)
+  deriving (Eq, Ord, Generic, NFData, Functor, Foldable, Traversable)
 
 -- | An edge between nodes identified by 'NID'. See 'Edge'' for more
 -- information.

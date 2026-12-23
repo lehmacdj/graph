@@ -3,8 +3,10 @@ module Models.Augmentation.FetchSpec where
 
 import Effectful.State.Dynamic
 import Error.UserError
-import Graph.GraphMetadataEditing (GraphMetadataEditing', runInMemoryGraphMetadataEditing)
+import Graph.GraphMetadataEditing
+import Graph.Labels (Labels)
 import Graph.SystemNodes
+import Graph.TextLabels
 import Models.Augmentation.FileType
 import Models.Augmentation.Tags
 import Models.Edge
@@ -35,11 +37,12 @@ fixture =
 
 runFetch ::
   Graph Text () ->
-  Eff '[GraphMetadataEditing' Text, Error UserError, State (Graph Text ())] a ->
+  Eff '[GraphMetadataEditing, Labels, GraphMetadataEditing' Text, Error UserError, State (Graph Text ())] a ->
   Either String a
 runFetch g action =
   first show $
     action
+      & textLabels
       & runInMemoryGraphMetadataEditing
       & runErrorNoCallStack
       & evalStateLocal g

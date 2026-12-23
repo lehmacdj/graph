@@ -1,11 +1,13 @@
 module Models.Augmentation.Tags where
 
 import Graph.GraphMetadataEditing
+import Graph.Labels
 import Graph.PathPattern.Resolve
 import Graph.Paths
 import Graph.SystemNodes
 import Models.Common
 import Models.Edge
+import Models.Label
 import Models.NID
 import Models.Path.Simple
 import Models.Path.TH
@@ -20,7 +22,7 @@ instance ShowableAugmentation Tags where
     [(Just "tags", ("[" ++) . (++ "]") $ intercalate ", " (toList ts))]
 
 fetchTags ::
-  (Members '[GraphMetadataReading] r) =>
+  (LabelledReading r) =>
   NID ->
   Eff r Tags
 fetchTags nid = do
@@ -30,7 +32,7 @@ fetchTags nid = do
       [path| ~*/%{excludedLargeSystemNodes}/~*/%{Absolute tagsNID} |]
   let tags =
         setFromList
-          [ e.transition
+          [ labelAsTyped e.transition
           | r <- mp.resolutions,
             es <- toList (routeLastEdges r),
             e <- toList es

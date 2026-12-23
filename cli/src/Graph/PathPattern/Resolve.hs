@@ -9,14 +9,17 @@ module Graph.PathPattern.Resolve
     resolveQuery,
     resolveQueryWith,
     resolvePath,
+    graphReader,
     loadPattern,
   )
 where
 
 import Effectful.State.Dynamic
 import Graph.GraphMetadataEditing
+import Graph.Labels
 import Models.Augmentation.IsThin
 import Models.Graph (Graph, emptyGraph)
+import Models.Label
 import Models.NID
 import Models.Node
 import Models.Path.Simple (Path)
@@ -29,36 +32,47 @@ import MyPrelude
 data ResolvedPath = ResolvedPath
   { -- | one per matching alternative, ordered by smallest witness
     resolutions :: [Resolution],
-    graph :: Graph Text IsThin,
+    graph :: Graph LabelRef IsThin,
     nonexistentNodes :: Set NID
   }
   deriving stock (Eq, Show, Generic)
 
 resolvePath ::
-  (GraphMetadataReading :> r, HasCallStack) =>
+  (LabelledReading r, HasCallStack) =>
   NID ->
   Path ->
   Eff r ResolvedPath
 resolvePath cur = resolveQuery cur . compilePath
 
 resolveQuery ::
-  (GraphMetadataReading :> r, HasCallStack) =>
+  (LabelledReading r, HasCallStack) =>
   NID ->
   PathQuery ->
   Eff r ResolvedPath
 resolveQuery cur q =
-  resolveQueryWith (NodeEdges getNodeMetadata getNodeEdges) cur q
-    & cachingReadingInState @Text
+  resolveQueryWith graphReader cur q
+    & cachingReadingInState @LabelRef
     & runStateLocal emptyGraph
     & runStateLocal mempty
     & fmap \((resolutions, graph), nonexistentNodes) ->
       ResolvedPath {resolutions, graph, nonexistentNodes}
 
+-- | Reads the graph with what is known of its labels
+graphReader :: (LabelledReading r) => GraphReader (Eff r)
+graphReader =
+  GraphReader
+    { readNode = getNodeMetadata >=> knowingLabels,
+      readEdges =
+        Just \nid direction labels ->
+          getNodeEdges nid direction labels >>= knowingLabels,
+      readNamed = labelsNamed
+    }
+
 -- | Resolve with any way of reading nodes. Resolutions are ordered by their
 -- smallest witness.
 resolveQueryWith ::
   (Monad m) =>
-  NodeReader m ->
+  GraphReader m ->
   NID ->
   PathQuery ->
   m [Resolution]
@@ -69,8 +83,8 @@ resolveQueryWith reader cur q =
     resolveOne p = do
       loaded <- loadPattern reader cur p
       pure do
-        (candidates, nodes) <- loaded
-        matchPatternWithin candidates (`lookup` nodes) (Just cur) p
+        (candidates, graph) <- loaded
+        matchPatternWithin candidates graph (Just cur) p
 
 -- * Description
 
@@ -164,7 +178,7 @@ describeComponent p i (c, partials) =
     renderPartial part =
       intercalate ", " $
         [nshow (Var v) <> " = " <> nshow n | (v, n) <- mapToList part.nodes]
-          <> [ renderEdgeId e <> " = " <> tshow l
+          <> [ renderEdgeId e <> " = " <> renderKnownLabel l
              | (e, l) <- mapToList part.labels,
                e `member` (unspelled :: Set EdgeId)
              ]

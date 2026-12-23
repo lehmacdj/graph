@@ -20,7 +20,7 @@ spec_cachingReadingInMemory = do
           [ (n0, emptyNode n0),
             (n1, emptyNode n1 & #incoming .~ singletonSet (Connect "b" n0))
           ]
-      fromFiles :: Eff (GraphMetadataEditing : r) a -> Eff r a
+      fromFiles :: Eff (GraphMetadataEditing' Text : r) a -> Eff r a
       fromFiles = interpret \_ -> \case
         GetNodeMetadata nid -> pure (lookup nid files)
         _ -> error "the test only reads nodes"

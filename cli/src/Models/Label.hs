@@ -6,12 +6,29 @@ module Models.Label
   ( Label (..),
     LabelRef,
     labelRef,
+    withoutInfo,
     labelsWith,
+    mapLabels,
+
+    -- * What is known of a label
+    LabelInfo (..),
+    LabelText (..),
+    KnownLabel,
+    isPlain,
+    labelTexts,
+    shownText,
+    renderKnownLabel,
+    labelAsTyped,
+
+    -- * Labels that are texts
+    textLabel,
+    textLabelRef,
     spec_label,
   )
 where
 
 import Data.Set qualified as Set
+import Graph.SystemNodes.Shared
 import Models.Augmentation.Fetcher
 import Models.Connect
 import Models.NID
@@ -42,6 +59,9 @@ type LabelRef = Label ()
 labelRef :: NID -> LabelRef
 labelRef n = Label n ()
 
+withoutInfo :: Label a -> LabelRef
+withoutInfo = void
+
 -- | Fetch something about each label of the node's edges, in one call
 labelsWith ::
   (Functor m) => Fetcher m b -> Node (Label a) x -> m (Node (Label b) x)
@@ -50,17 +70,91 @@ labelsWith f n =
     let -- a fetcher has a value for every node that it is asked about
         known l = Label l.nid (findWithDefault (missing l) l.nid found)
         missing l = error ("nothing was fetched for the label " <> show l)
-        -- the ids are the same, so the order is
-        withLabels =
-          Set.mapMonotonic \c -> Connect (known c.transition) c.node
-     in Node
-          { nid = n.nid,
-            incoming = withLabels n.incoming,
-            outgoing = withLabels n.outgoing,
-            augmentation = n.augmentation
-          }
+     in -- the ids are the same, so the order is
+        mapLabels known n
   where
     labelIds = Set.map \c -> c.transition.nid
+
+-- | Change the labels of the node's edges by a function that keeps their order
+mapLabels :: (a -> b) -> Node a x -> Node b x
+mapLabels f n =
+  Node
+    { nid = n.nid,
+      incoming = withLabels n.incoming,
+      outgoing = withLabels n.outgoing,
+      augmentation = n.augmentation
+    }
+  where
+    withLabels = Set.mapMonotonic \c -> Connect (f c.transition) c.node
+
+-- | What a label is and the texts that it has
+-- (docs/storage-sync-next/labels-and-system-nodes.md)
+data LabelInfo
+  = -- | with its texts: several while its data is in conflict
+    PlainLabel (Set LabelText)
+  | -- | any other node, with its names, which are only for display, and its
+    -- keys, by which the index finds it
+    OtherLabel {names :: Set LabelText, keys :: Set LabelText}
+  deriving stock (Eq, Ord, Show, Generic)
+  deriving anyclass (NFData)
+
+data LabelText
+  = LabelText Text
+  | -- | the data isn't UTF-8 in NFC, so it counts as no text
+    NotText
+  | -- | the data is a blob, with this hash, that is not on this device
+    NotOnDevice ByteString
+  deriving stock (Eq, Ord, Show, Generic)
+  deriving anyclass (NFData)
+
+type KnownLabel = Label LabelInfo
+
+isPlain :: KnownLabel -> Bool
+isPlain l = case l.augmentation of
+  PlainLabel _ -> True
+  OtherLabel _ _ -> False
+
+-- | Every text that a regex tests of the label: the texts of a plain label,
+-- and the names and keys of another
+labelTexts :: KnownLabel -> [Text]
+labelTexts l = case l.augmentation of
+  PlainLabel texts -> known texts
+  OtherLabel nameTexts keyTexts ->
+    toList (systemName l) <> known (nameTexts <> keyTexts)
+
+-- | The text that a label is shown by, if one is known: of a system label the
+-- one that this program has for it, of a plain label its text, and of any
+-- other its first name, or else its first key
+shownText :: KnownLabel -> Maybe Text
+shownText l = case l.augmentation of
+  PlainLabel texts -> headMay (known texts)
+  OtherLabel nameTexts keyTexts ->
+    systemName l <|> headMay (known nameTexts) <|> headMay (known keyTexts)
+
+known :: Set LabelText -> [Text]
+known texts = [t | LabelText t <- toList texts]
+
+systemName :: KnownLabel -> Maybe Text
+systemName l =
+  (.name) <$> find (\s -> s.isLabel && s.nid == l.nid) systemNodes
+
+-- | The label in a message: its text quoted, or its id
+renderKnownLabel :: KnownLabel -> Text
+renderKnownLabel l = maybe (tshow l) tshow (shownText l)
+
+-- | The text that a path writes the label as, or its id if it has none.
+-- (A path can't name a label by its id yet.)
+labelAsTyped :: KnownLabel -> Text
+labelAsTyped l = fromMaybe (tshow l) (shownText l)
+
+-- | The label with this text, of a store whose labels are texts and not nodes
+-- ("Graph.TextLabels")
+textLabel :: Text -> KnownLabel
+textLabel t =
+  Label (textNID t) (PlainLabel (singletonSet (LabelText t)))
+
+textLabelRef :: Text -> LabelRef
+textLabelRef = labelRef . textNID
 
 spec_label :: Spec
 spec_label = do

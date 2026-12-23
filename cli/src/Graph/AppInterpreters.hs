@@ -29,8 +29,12 @@ import Error.Warn
 import Graph.Dualizeable
 import Graph.FreshNID
 import Graph.GraphEditing
+import Graph.GraphMetadataEditing
+import Graph.Labels
 import Graph.NodeLocated
+import Graph.TextLabels
 import Models.History
+import Models.Label
 import Models.NID
 import MyPrelude
 import System.Console.Haskeline qualified as H
@@ -117,9 +121,17 @@ runScopedGraphEditing =
     getGraphStore >>= \case
       NodeFiles ->
         runGraphEditingTransactionally
-          (dualizingGraphMetadataEditing @Text action)
+          (labelsOfTexts (inject action))
       SQLiteStore g ->
-        runGraphEditingSQLite g access (dualizingGraphMetadataEditing @Text action)
+        runGraphEditingSQLite g access (labelsOfTexts (inject action))
+  where
+    -- both stores have texts as labels, and commands have nodes
+    labelsOfTexts ::
+      forall es b.
+      (Members [GraphMetadataEditing' Text, Error UserError, Dualizeable] es) =>
+      Eff (GraphMetadataEditing : Labels : es) b ->
+      Eff es b
+    labelsOfTexts = textLabels . dualizingGraphMetadataEditing @LabelRef
 
 type IOWrapperEffects :: [Effect]
 type IOWrapperEffects =

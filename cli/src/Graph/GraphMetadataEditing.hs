@@ -14,6 +14,7 @@ import Models.Augmentation.IsThin
 import Models.Edge
 import Models.Graph (Graph, emptyGraph)
 import Models.Graph qualified
+import Models.Label (LabelRef)
 import Models.NID
 import Models.Node
 import MyPrelude
@@ -24,7 +25,7 @@ import MyPrelude
 -- to.
 type GraphMetadataReading' t = GraphMetadataEditing' t
 
-type GraphMetadataReading = GraphMetadataReading' Text
+type GraphMetadataReading = GraphMetadataReading' LabelRef
 
 data GraphMetadataEditing' t :: Effect where
   GetNodeMetadata :: NID -> GraphMetadataEditing' t m (Maybe (Node t ()))
@@ -70,7 +71,9 @@ data GraphMetadataEditing' t :: Effect where
 
 makeEffect ''GraphMetadataEditing'
 
-type GraphMetadataEditing = GraphMetadataEditing' Text
+-- | Editing a graph as commands see it: its labels are nodes. A store whose
+-- labels are texts is edited through "Graph.TextLabels".
+type GraphMetadataEditing = GraphMetadataEditing' LabelRef
 
 -- | Whether the edge is there
 edgeExists ::

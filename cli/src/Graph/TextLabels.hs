@@ -1,0 +1,103 @@
+-- | Labels that are nodes, on a store whose labels are texts: the node files
+-- and the temporary SQLite store.
+--
+-- The label for a text is an id that stands for it ('textNID'): it is a plain
+-- label that has the text, no node of the graph has its id, and it is there
+-- for every text. Such ids are ordered as the texts are, so everything that
+-- goes through edges in order does so as the store does.
+module Graph.TextLabels
+  ( textLabels,
+    textLabelsEx,
+    textOfLabel,
+    spec_textLabels,
+  )
+where
+
+import Data.Map.Strict qualified as Map
+import Effectful.State.Dynamic (State, execStateLocal)
+import Error.UserError
+import Graph.GraphMetadataEditing
+import Graph.Labels
+import Models.Edge
+import Models.Graph (Graph, emptyGraph)
+import Models.Label
+import Models.NID
+import Models.Node
+import MyPrelude
+import Utils.Testing
+
+textLabels ::
+  forall r a.
+  (Members [GraphMetadataEditing' Text, Error UserError] r) =>
+  Eff (GraphMetadataEditing : Labels : r) a ->
+  Eff r a
+textLabels = labels . metadata
+  where
+    labels :: Eff (Labels : r) a -> Eff r a
+    labels = interpret \_ -> \case
+      GetLabelInfos ns ->
+        pure (Map.mapMaybe id (Map.fromSet (fmap info . textOfNID) ns))
+      LabelsForText t -> pure (singletonSet (textNID t))
+      PlainLabelFor t -> pure (textLabelRef t)
+    info t = (textLabel t).augmentation
+    metadata :: Eff (GraphMetadataEditing : Labels : r) a -> Eff (Labels : r) a
+    metadata = interpret \_ -> \case
+      GetNodeMetadata nid -> fmap known <$> getNodeMetadata nid
+      GetNodeEdges nid direction wanted -> do
+        texts <- traverse (traverse textOfLabel . setToList) wanted
+        fmap known <$> getNodeEdges nid direction (setFromList <$> texts)
+      TouchNode nid -> touchNode @Text nid
+      DeleteNode nid -> deleteNode @Text nid
+      InsertEdge e -> traverse textOfLabel e >>= insertEdge
+      DeleteEdge e -> traverse textOfLabel e >>= deleteEdge
+      ListNodes -> listNodes @Text
+    known :: Node Text () -> Node LabelRef ()
+    known = mapLabels textLabelRef
+
+-- | 'textLabels' for tests, where a label that is no text is a bug
+textLabelsEx ::
+  (GraphMetadataEditing' Text :> r) =>
+  Eff (GraphMetadataEditing : Labels : r) a ->
+  Eff r a
+textLabelsEx =
+  fmap (either (error . show) id)
+    . runErrorNoCallStack @UserError
+    . textLabels
+    . inject
+
+-- | The text of a label of such a store. Any other label is a node, which it
+-- can't have on an edge.
+textOfLabel :: (Error UserError :> r) => LabelRef -> Eff r Text
+textOfLabel l =
+  textOfNID l.nid
+    `onNothing` throwError
+      ( OtherError $
+          "this graph's labels are texts, so the node "
+            <> tshow l.nid
+            <> " can't be the label of an edge in it"
+            <> " (no-semantic-labels-in-node-files)"
+      )
+
+spec_textLabels :: Spec
+spec_textLabels = do
+  let running ::
+        Eff [GraphMetadataEditing, Labels, GraphMetadataEditing' Text, State (Graph Text ()), Error UserError] a ->
+        Either UserError (Graph Text ())
+      running =
+        runPureEff
+          . runErrorNoCallStack
+          . execStateLocal (emptyGraph @Text @())
+          . runInMemoryGraphMetadataEditing @Text
+          . textLabels
+      n = smallNID
+  it "keeps the text of a label" $
+    first show (running (plainLabelFor "a b" >>= \l -> insertEdge (Edge (n 1) l (n 2))))
+      `shouldBe` Right (graphWithEdges [edge' 1 "a b" 2])
+  it "refuses a node as a label" $
+    first show (running (insertEdge (Edge (n 1) (labelRef (n 3)) (n 2))))
+      `shouldSatisfy` \case
+        Left e -> "no-semantic-labels-in-node-files" `isInfixOf` e
+        Right _ -> False
+  it "orders labels as their texts" $
+    sort (map textNID ["b", "", "a b", "a", "\233"])
+      `shouldBe` map textNID ["", "a", "a b", "b", "\233"]

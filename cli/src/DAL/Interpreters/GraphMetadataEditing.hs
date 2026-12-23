@@ -28,7 +28,7 @@ import MyPrelude
 runGraphMetadataEditing ::
   forall r a.
   (Members [GraphMetadataFilesystemOperations, Warn UserError] r) =>
-  Eff (GraphMetadataEditing : r) a ->
+  Eff (GraphMetadataEditing' Text : r) a ->
   Eff r a
 runGraphMetadataEditing = interpret \_ -> \case
   GetNodeMetadata nid -> readNodeMetadata nid
@@ -315,7 +315,7 @@ runGraphMetadataEditingTransactionally ::
       r
   ) =>
   Eff r Bool ->
-  Eff (GraphMetadataEditing : r) a ->
+  Eff (GraphMetadataEditing' Text : r) a ->
   Eff r a
 runGraphMetadataEditingTransactionally changedData action = do
   ((((result, graph), asLoaded), nonExistent), unusable) <-

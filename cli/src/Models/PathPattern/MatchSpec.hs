@@ -5,9 +5,11 @@ module Models.PathPattern.MatchSpec where
 import Effectful.State.Dynamic
 import Graph.GraphMetadataEditing (runInMemoryGraphMetadataEditing)
 import Graph.PathPattern.Resolve
+import Graph.TextLabels
 import Models.Connect
 import Models.Edge
 import Models.Graph (Graph, edgeSet, nidSet)
+import Models.Label
 import Models.NID
 import Models.Node
 import Models.Path.TH (path)
@@ -18,6 +20,7 @@ import Models.PathPattern.TestCorpus
 import MyPrelude
 import System.Mem (getAllocationCounter)
 import Utils.Testing
+import Utils.Testing.TextLabels ()
 
 -- | Every witness of a pattern, by exhaustive search.
 bruteForce :: Graph Text () -> NID -> PatternPath -> Set Witness
@@ -26,7 +29,7 @@ bruteForce g cur p =
     [ Witness (mapFromList nodes) (mapFromList labels)
     | boundOk,
       nodes <- assignments (patternVars p) allNodes,
-      labels <- assignments (keys specs) allLabels,
+      labels <- assignments (keys specs) (map textLabel allLabels),
       let w = Witness (mapFromList nodes) (mapFromList labels)
           value = \case
             Current -> cur
@@ -49,7 +52,7 @@ bruteForce g cur p =
       Fixed n -> Just n
       Var _ -> Nothing
     edgeHolds value w (e, spec) =
-      let l = fromJustEx (lookup e w.labels)
+      let l = labelAsTyped (fromJustEx (lookup e w.labels))
           s = value spec.source
           t = value spec.target
        in matcherAccepts spec.matcher l
@@ -62,6 +65,7 @@ bruteForce g cur p =
 resolveIn :: Graph Text () -> PathQuery -> ResolvedPath
 resolveIn g q =
   resolveQuery corpusCurrent q
+    & textLabelsEx
     & runInMemoryGraphMetadataEditing @Text
     & evalStateLocal g
     & runPureEff
@@ -114,7 +118,7 @@ spec_matchOracle = describe "matching agrees with brute force" do
       action `catch` \(e :: SomeException) ->
         throwIO (userError (context <> "\n" <> show e))
 
-lastEdgesOracle :: Resolution -> [Witness] -> Map Int (Set (Edge Text))
+lastEdgesOracle :: Resolution -> [Witness] -> Map Int (Set (Edge KnownLabel))
 lastEdgesOracle r ws =
   unionsWith (<>) . map (uncurry singletonMap) $
     [ (i, singletonSet (concreteEdge before h))
@@ -231,7 +235,7 @@ selectedRoutesReference r =
   where
     selected :| _ = r.patternPath.routes
 
-routeLastEdgesReference :: Resolution -> Map Int (Set (Edge Text))
+routeLastEdgesReference :: Resolution -> Map Int (Set (Edge KnownLabel))
 routeLastEdgesReference r =
   mapFromList
     [ (i, setFromList [lastEdge w | w <- witnessesForReference [h.edge] r])
@@ -251,7 +255,7 @@ routeLastEdgesReference r =
 data Projections = Projections
   { targetNodes :: Set NID,
     selected :: [ConcreteRoute],
-    lastEdges :: Map Int (Set (Edge Text)),
+    lastEdges :: Map Int (Set (Edge KnownLabel)),
     firstWitness :: [ConcreteRoute]
   }
   deriving stock (Eq, Show)
@@ -313,15 +317,15 @@ spec_projections = describe "projections agree with scanning every component" do
                 Just r -> projections r === projectionsReference r
 
 -- | 'stepEdges' by trying every edge of the node.
-stepEdgesReference :: Lookup -> NID -> EdgeSpec -> [(Text, NID)]
-stepEdgesReference lookupNode source spec = case lookupNode source of
+stepEdgesReference :: Lookup -> NID -> EdgeSpec -> [(KnownLabel, NID)]
+stepEdgesReference graph source spec = case graph.node source of
   Nothing -> []
   Just n ->
     [ (c.transition, c.node)
     | c <- toList case spec.direction of
         Out -> n.outgoing
         In -> n.incoming,
-      matcherAccepts spec.matcher c.transition
+      matcherAccepts spec.matcher (labelAsTyped c.transition)
     ]
 
 spec_stepEdges :: Spec
@@ -329,16 +333,16 @@ spec_stepEdges = describe "stepEdges" do
   it "agrees with trying every edge, in the same order" $
     withMaxSuccess 3000 $
       forAll ((,) <$> genNode <*> genSpec) \(n, spec) ->
-        stepEdges (const (Just n)) n.nid spec
-          === stepEdgesReference (const (Just n)) n.nid spec
+        stepEdges (graphOfNode n) n.nid spec
+          === stepEdgesReference (graphOfNode n) n.nid spec
   it "finds nothing from a node that is absent" do
-    stepEdges (const Nothing) (smallNID 1) (EdgeSpec current Out MWild (var 0))
+    stepEdges (lookupIn (graphWithEdges [])) (smallNID 1) (EdgeSpec current Out MWild (var 0))
       `shouldBe` []
   where
     names = ["", "a", "a ", "aa", "ab", "b", "B", "\233"] :: [Text]
-    genConnect = Connect <$> elements names <*> (smallNID <$> chooseInt (0, 3))
+    genConnect = Connect . textLabel <$> elements names <*> (smallNID <$> chooseInt (0, 3))
     genConnects = setFromList <$> listOf genConnect
-    genNode :: Gen (Node Text ())
+    genNode :: Gen (Node KnownLabel ())
     genNode = do
       incoming <- genConnects
       outgoing <- genConnects
@@ -352,6 +356,9 @@ spec_stepEdges = describe "stepEdges" do
             elements [MRegex [re|a|], MRegex [re|^b$|]]
           ]
         <*> pure (var 0)
+
+graphOfNode :: Node KnownLabel () -> Lookup
+graphOfNode n = Lookup {node = const (Just n), named = singletonSet . textLabel}
 
 -- | Bytes this thread allocates while running an action. Unlike time, this
 -- does not depend on the load of the machine.
@@ -389,7 +396,7 @@ spec_matchingIsNotQuadratic = describe "allocation grows about linearly" do
   it "loadPattern" do
     grows \n -> do
       let loaded =
-            runIdentity (loadPattern (WholeNodes (pure . lookupIn g)) cur (chainPattern n))
+            runIdentity (loadPattern (readingLookup (lookupIn g)) cur (chainPattern n))
       fmap (sum . map length . toList . fst) loaded `shouldBe` Just n
   it "matchPattern" do
     grows \n -> do
@@ -411,26 +418,26 @@ spec_matchingIsNotQuadratic = describe "allocation grows about linearly" do
   it "a literal step does not visit the other edges of its node" do
     -- 16 times the edges: visiting them all allocates 16 times as much,
     -- finding the label in the ordered set hardly more
-    let wide :: Map Int (Node Text ())
+    let wide :: Map Int (Node KnownLabel ())
         wide = mapFromList [(n, wideNode n) | n <- [small, 16 * small]]
     _ <- evaluate (force wide)
     growsLessThan 4 \n -> do
       let step i =
             stepEdges
-              (const (lookup n wide))
+              (graphOfNode (fromJustEx (lookup n wide)))
               cur
               (EdgeSpec current Out (MLiteral (tshow i)) (var 0))
       map step [1 .. 100 :: Int]
-        `shouldBe` [[(tshow i, cur)] | i <- [1 .. 100 :: Int]]
+        `shouldBe` [[(textLabel (tshow i), cur)] | i <- [1 .. 100 :: Int]]
   where
     cur = smallNID 1
     g = graphWithEdges [edge' 1 "a" 1] :: Graph Text ()
-    wideNode :: Int -> Node Text ()
+    wideNode :: Int -> Node KnownLabel ()
     wideNode n =
       Node
         { nid = cur,
           incoming = mempty,
-          outgoing = setFromList [Connect (tshow i) cur | i <- [1 .. n]],
+          outgoing = setFromList [Connect (textLabel (tshow i)) cur | i <- [1 .. n]],
           augmentation = ()
         }
     small = 250 :: Int

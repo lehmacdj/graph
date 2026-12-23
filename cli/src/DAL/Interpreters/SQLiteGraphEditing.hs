@@ -33,7 +33,7 @@ runGraphEditingSQLite ::
   (Members [RawGraph, IOE, Error UserError] r) =>
   SQLiteGraph ->
   Access ->
-  Eff (GraphMetadataEditing : GraphDataEditing : r) a ->
+  Eff (GraphMetadataEditing' Text : GraphDataEditing : r) a ->
   Eff r a
 runGraphEditingSQLite g access action = do
   writes <- getGraphWrites

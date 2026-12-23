@@ -96,6 +96,7 @@ library
       Graph.GraphMetadataEditingSpec
       Graph.Import.ByteString
       Graph.Import.FileSystem
+      Graph.Labels
       Graph.NodeLocated
       Graph.PathPattern.AllOf
       Graph.PathPattern.Execution
@@ -106,6 +107,7 @@ library
       Graph.SystemNodes.Init
       Graph.SystemNodes.InitSpec
       Graph.SystemNodes.Shared
+      Graph.TextLabels
       Graph.Time
       Graph.Utils
       Models.Augmentation.Bundled
@@ -197,6 +199,7 @@ library
       Utils.Testing.External
       Utils.Testing.GoldenSpec
       Utils.Testing.TempGraph
+      Utils.Testing.TextLabels
       Wasm.Api
   other-modules:
       Paths_graph

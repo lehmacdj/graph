@@ -23,11 +23,12 @@ module Models.PathPattern.Residuate
     Residual' (..),
     Residual,
     Branch (..),
+    EdgeLabel (..),
     PatchLabel (..),
     Residuation (..),
     ResidualError (..),
-    NodeLookup,
     LabelChooser,
+    labelToCreate,
     Refusal (..),
     Request (..),
     Step (..),
@@ -44,6 +45,7 @@ module Models.PathPattern.Residuate
     patchSubsumes,
     renderResidual,
     renderResidualWith,
+    renderEdgeLabel,
     renderPatchLabel,
     renderMatcher,
     renderBinding,
@@ -65,18 +67,20 @@ import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Models.Edge
+import Models.Label
 import Models.NID
 import Models.Node
 import Models.Path.Simple qualified as P
 import Models.PathPattern
 import Models.PathPattern.Admit
 import Models.PathPattern.Match
-  ( Lookup,
-    NodeReader (..),
+  ( GraphReader (..),
+    Lookup (..),
     Partial (..),
     Resolution (..),
     loadPattern,
     matchPatternWithin,
+    readingLookup,
     stepEdges,
   )
 import MyPrelude
@@ -103,7 +107,7 @@ data Patch' l = Patch
   }
   deriving stock (Eq, Ord, Show, Generic)
 
-type Patch = Patch' Text
+type Patch = Patch' EdgeLabel
 
 -- | One possibility: the pattern with every vertex at a node and every
 -- step along an edge, as one walk left them, and what it creates.
@@ -118,7 +122,7 @@ data Residual' l = Residual
   }
   deriving stock (Eq, Show, Generic)
 
-type Residual = Residual' Text
+type Residual = Residual' EdgeLabel
 
 -- | A vertex whose steps had edges to several nodes to follow: the node
 -- this walk took, and the others.
@@ -129,11 +133,20 @@ data Branch = Branch
   }
   deriving stock (Eq, Ord, Show, Generic)
 
+-- | The label of an edge: one that the graph has, or the plain label for a
+-- text that finds no label yet, which is created with the edge
+data EdgeLabel = OfGraph KnownLabel | NewPlain Text
+  deriving stock (Eq, Ord, Show, Generic)
+
 -- | The label of an edge to create. 'Missing' stands in for a label the
 -- chooser did not give, so that the walk goes on as though it had given
 -- one: equal for every edge with the same matcher (a chooser that returns
--- one fresh label per matcher) and equal to no real label.
-data PatchLabel = Known Text | Missing Matcher
+-- one fresh label per matcher) and equal to no real label. 'AmbiguousText' does
+-- so for a text that finds several labels which are not plain.
+data PatchLabel
+  = Known EdgeLabel
+  | Missing Matcher
+  | AmbiguousText Text (NonEmpty KnownLabel)
   deriving stock (Eq, Ord, Show, Generic)
 
 data Residuation
@@ -151,6 +164,10 @@ data ResidualError
     -- alternative. The possibilities are listed, the one that creates
     -- least first; each one that needs a label shows it as 'Missing'.
     UnsupportedLabel Matcher Int Int (NonEmpty (Residual' PatchLabel))
+  | -- | a possibility has to create an edge with this text as its label,
+    -- which finds several labels that are not plain: these. The rest is as
+    -- for 'UnsupportedLabel'.
+    AmbiguousLabel Text (NonEmpty KnownLabel) Int Int (NonEmpty (Residual' PatchLabel))
   | -- | the path does not resolve, and has more walks than this limit, so
     -- they were not all made, let alone compared
     TooManyRepairs Int
@@ -179,29 +196,27 @@ chooseRepair = \case
   Repairs (r :| []) -> Apply r
   Repairs rs -> Ambiguous rs
 
-type NodeLookup m = NID -> m (Maybe (Node Text ()))
-
 -- | Supplies a label for an edge that must be created but is not a literal.
-type LabelChooser m = Matcher -> m (Maybe Text)
+type LabelChooser m = Matcher -> m (Maybe KnownLabel)
 
 noLabels :: (Applicative m) => LabelChooser m
 noLabels = const (pure Nothing)
 
 residuatePure ::
   Lookup ->
-  (Matcher -> Maybe Text) ->
+  (Matcher -> Maybe KnownLabel) ->
   NID ->
   PathQuery ->
   Either ResidualError Residuation
-residuatePure lookupNode chooser cur q =
-  runIdentity (residuate (pure . lookupNode) (pure . chooser) cur q)
+residuatePure graph chooser cur q =
+  runIdentity (residuate (readingLookup graph) (pure . chooser) cur q)
 
 -- | What one walk creates, before selection.
 data Candidate = Candidate
   { residual :: Residual' PatchLabel,
-    -- | steps (route, hop) that create an edge but got no label from the
-    -- chooser, in route order; such an edge is labelled 'Missing'
-    missingLabels :: [((Int, Int), Matcher)]
+    -- | steps (route, hop) that create an edge but have no label for it, in
+    -- route order, with what stands in for it: 'Missing' or 'AmbiguousText'
+    missingLabels :: [((Int, Int), PatchLabel)]
   }
   deriving stock (Eq, Show, Generic)
 
@@ -240,7 +255,7 @@ defaultMaxRepairs = 5000
 -- | 'residuateWithin' the default limit.
 residuate ::
   (Monad m) =>
-  NodeLookup m ->
+  GraphReader m ->
   LabelChooser m ->
   NID ->
   PathQuery ->
@@ -258,13 +273,13 @@ residuateWithin ::
   forall m.
   (Monad m) =>
   P.RepairsLimit ->
-  NodeLookup m ->
+  GraphReader m ->
   LabelChooser m ->
   NID ->
   PathQuery ->
   m (Either ResidualError Residuation)
-residuateWithin limit lookupNode chooser cur q =
-  snd <$> residuateNoting limit lookupNode chooser cur q
+residuateWithin limit reader chooser cur q =
+  snd <$> residuateNoting limit reader chooser cur q
 
 -- | 'residuateWithin', and the alternatives that were not built for a
 -- written node that does not exist (none when the limit stopped the
@@ -273,20 +288,20 @@ residuateNoting ::
   forall m.
   (Monad m) =>
   P.RepairsLimit ->
-  NodeLookup m ->
+  GraphReader m ->
   LabelChooser m ->
   NID ->
   PathQuery ->
   m ([LeftOut], Either ResidualError Residuation)
-residuateNoting limit lookupNode chooser cur q =
-  walkedWithin bound lookupNode chooser cur q >>= \case
+residuateNoting limit reader chooser cur q =
+  walkedWithin bound reader chooser cur q >>= \case
     Right walked ->
       pure (walked.leftOut, residuationOf (absentOf walked) walked.candidates)
     -- The walk that creates nothing may not have been made yet, so
     -- whether the path resolves is found by matching instead.
     Left stopped@(TooManyRepairs _) -> do
       resolves <-
-        anyM (alternativeResolves lookupNode cur) (toList q.alternatives)
+        anyM (alternativeResolves reader cur) (toList q.alternatives)
       pure ([], if resolves then Right AlreadyResolves else Left stopped)
     Left refused -> pure ([], Left refused)
   where
@@ -309,14 +324,16 @@ residuationOf absent candidates
       Nothing -> maybe (Right Unsatisfiable) (Left . MissingNodes) (nonEmpty (toList absent))
       Just kept ->
         case [miss | s <- toList kept, miss : _ <- [s.missingLabels]] of
-          ((ri, hi), m) : _ ->
+          ((ri, hi), Missing m) : _ ->
             Left (UnsupportedLabel m ri hi (fmap (.residual) kept))
-          [] -> Right (Repairs (fmap (knownResidual . (.residual)) kept))
+          ((ri, hi), AmbiguousText t labels) : _ ->
+            Left (AmbiguousLabel t labels ri hi (fmap (.residual) kept))
+          _ -> Right (Repairs (fmap (knownResidual . (.residual)) kept))
   where
     isEmptyPatch patch = null patch.nodes && null patch.edges
     known = \case
       Known l -> l
-      Missing _ -> error "mk: a possibility without missing labels has one"
+      _ -> error "mk: a possibility without missing labels has one"
     knownResidual r =
       r
         { labels = map known r.labels,
@@ -343,17 +360,17 @@ allM f = fmap not . anyM (fmap not . f)
 -- follows every edge that exists, so every match is a walk, and a walk
 -- that creates nothing is a match.
 alternativeResolves ::
-  (Monad m) => NodeLookup m -> NID -> PatternPath -> m Bool
-alternativeResolves lookupNode cur p =
-  loadPattern (WholeNodes lookupNode) cur p >>= \case
+  (Monad m) => GraphReader m -> NID -> PatternPath -> m Bool
+alternativeResolves reader cur p =
+  loadPattern reader {readEdges = Nothing} cur p >>= \case
     Nothing -> pure False
-    Just (within, nodes) ->
-      case matchPatternWithin within (`lookup` nodes) (Just cur) p of
+    Just (within, graph) ->
+      case matchPatternWithin within graph (Just cur) p of
         Nothing -> pure False
         Just r ->
           allM (anyM (allM exists . toList . (.nodes)) . snd) r.components
   where
-    exists n = isJust <$> lookupNode n
+    exists n = isJust <$> reader.readNode n
 
 -- * Selection
 
@@ -605,13 +622,13 @@ patchSubsumes small large =
 candidatesWithin ::
   (Monad m) =>
   Maybe Int ->
-  NodeLookup m ->
+  GraphReader m ->
   LabelChooser m ->
   NID ->
   PathQuery ->
   m (Either ResidualError [Candidate])
-candidatesWithin limit lookupNode chooser cur q =
-  fmap (.candidates) <$> walkedWithin limit lookupNode chooser cur q
+candidatesWithin limit reader chooser cur q =
+  fmap (.candidates) <$> walkedWithin limit reader chooser cur q
 
 -- | The walks of every alternative with what they took. The limit is on
 -- the walks of the whole command: with more, 'TooManyRepairs'. A path of
@@ -620,12 +637,12 @@ walkedWithin ::
   forall m.
   (Monad m) =>
   Maybe Int ->
-  NodeLookup m ->
+  GraphReader m ->
   LabelChooser m ->
   NID ->
   PathQuery ->
   m (Either ResidualError Walked)
-walkedWithin limit lookupNode chooser cur q = case refusals cur q of
+walkedWithin limit reader chooser cur q = case refusals cur q of
   refusal : _ -> pure (Left (Refused refusal))
   [] -> go (Walked [] [] mempty) (toList q.alternatives)
   where
@@ -637,13 +654,16 @@ walkedWithin limit lookupNode chooser cur q = case refusals cur q of
         n : ns -> go (done {leftOut = done.leftOut <> [LeftOut p (n :| ns)]}) rest
         [] -> do
           -- the label of the edge each step creates if it has to
+          named <-
+            sequenceA . Map.fromSet reader.readNamed $
+              setFromList [t | MLiteral t <- map (.matcher) (toList (patternEdges p))]
           own <- for (patternEdges p) \spec -> case spec.matcher of
-            MLiteral l -> pure (Known l)
+            MLiteral t -> pure (labelToCreate t (named Map.! t))
             m ->
               chooser m <&> \case
-                Just l | matcherAccepts m l -> Known l
+                Just l | acceptsLabel m (Known (OfGraph l)) -> Known (OfGraph l)
                 _ -> Missing m
-          walksOf (subtract done.cost.walks <$> limit) lookupNode cur p own >>= \case
+          walksOf (subtract done.cost.walks <$> limit) reader.readNode (named Map.!) cur p own >>= \case
             Nothing -> pure (Left (TooManyRepairs (fromMaybe maxBound limit)))
             Just (walks, cost) ->
               go
@@ -656,7 +676,7 @@ walkedWithin limit lookupNode chooser cur q = case refusals cur q of
     -- every @\@N@; not the nodes of a @!{…}@) that do not exist
     absentOf p =
       filterM
-        (fmap isNothing . lookupNode)
+        (fmap isNothing . reader.readNode)
         (ordNub ([cur | Current <- patternVertices p] <> [n | Fixed n <- patternVertices p]))
 
 -- | A node during a walk: one of the graph (or one written as @\@N@), or
@@ -704,12 +724,25 @@ data Walk = Walk
     fresh :: Int
   }
 
+-- | The label of an edge that a step with a text creates, given the labels
+-- that the text finds: the one that is not plain if there is one, and
+-- otherwise the plain label. Several that are not plain are ambiguous.
+labelToCreate :: Text -> Set KnownLabel -> PatchLabel
+labelToCreate t found = case partition isPlain (toList found) of
+  (_, [l]) -> Known (OfGraph l)
+  (_, l : ls) -> AmbiguousText t (l :| ls)
+  (l : _, []) -> Known (OfGraph l)
+  ([], []) -> Known (NewPlain t)
+
+-- | Whether a step with `*` or a regex can go along a created edge
 acceptsLabel :: Matcher -> PatchLabel -> Bool
+acceptsLabel MWild = const True
 acceptsLabel m = \case
-  Known l -> matcherAccepts m l
-  -- a label still to be given: the same matcher will accept it, and `*`
-  -- accepts any label
-  Missing m' -> m == m' || m == MWild
+  Known (OfGraph l) -> any (matcherAccepts m) (labelTexts l)
+  Known (NewPlain t) -> matcherAccepts m t
+  AmbiguousText t _ -> matcherAccepts m t
+  -- a label still to be given: the same matcher will accept it
+  Missing m' -> m == m'
 
 -- | A new node passes every test but that of being a given node.
 acceptsTerm :: NodeTest -> Term -> Bool
@@ -749,12 +782,14 @@ walksOf ::
   forall m.
   (Monad m) =>
   Maybe Int ->
-  NodeLookup m ->
+  (NID -> m (Maybe (Node KnownLabel ()))) ->
+  -- | the labels that a literal label finds
+  (Text -> Set KnownLabel) ->
   NID ->
   PatternPath ->
   Map EdgeId PatchLabel ->
   m (Maybe ([Walk], WalkCost))
-walksOf limit lookupNode cur p own
+walksOf limit lookupNode named cur p own
   | not startsPass = pure (Just ([], mempty))
   | maybe False (< 1) limit = pure Nothing
   | otherwise = go [(initial, plan.batches)] 1 [] 0
@@ -828,15 +863,19 @@ walksOf limit lookupNode cur p own
         }
 
     -- the created edges a step can go along from a node
-    createdAt :: Walk -> Term -> EdgeSpec -> [(PatchLabel, Term, Creators)]
-    createdAt w x spec =
+    createdAt :: Walk -> Term -> EdgeId -> EdgeSpec -> [(PatchLabel, Term, Creators)]
+    createdAt w x e spec =
       [ (l, y, findWithDefault mempty (stored spec x l y) w.creators)
       | (l, ys) <- labelled (findWithDefault mempty (x, spec.direction) w.created),
         y <- toList ys
       ]
       where
         labelled byLabel = case spec.matcher of
-          MLiteral l -> [(Known l, ys) | Just ys <- [lookup (Known l) byLabel]]
+          MLiteral t ->
+            [ (l, ys)
+            | l <- ordNub (ownOf e : map (Known . OfGraph) (toList (named t))),
+              Just ys <- [lookup l byLabel]
+            ]
           m -> filter (acceptsLabel m . fst) (mapToList byLabel)
 
     ready :: Walk -> EdgeId -> m Ready
@@ -846,9 +885,11 @@ walksOf limit lookupNode cur p own
       existing <- case x of
         Ex n ->
           lookupNode n <&> \node ->
-            [(Known l, Ex t, mempty) | (l, t) <- stepEdges (const node) n spec]
+            [ (Known (OfGraph l), Ex t, mempty)
+            | (l, t) <- stepEdges (Lookup (const node) named) n spec
+            ]
         New _ -> pure []
-      pure (Ready e x spec (existing <> createdAt w x spec))
+      pure (Ready e x spec (existing <> createdAt w x e spec))
 
     -- One batch for one walk: every walk it becomes.
     batch :: [Operation] -> Walk -> m [Walk]
@@ -932,11 +973,11 @@ walksOf limit lookupNode cur p own
                 literalStep :: Walk -> (Operation, Ready) -> Walk
                 literalStep acc (_, r) =
                   let y = valueIn w1 r.spec.target
-                      l = ownOf r.edge
-                      taken = acc {went = insertMap r.edge l acc.went}
-                   in if any (\(_, y', _) -> y' == y) r.edges
-                        then taken
-                        else addEdge (stored r.spec r.source l y) r.edge taken
+                      going l = acc {went = insertMap r.edge l acc.went}
+                      own = ownOf r.edge
+                   in case [l | (l, y', _) <- r.edges, y' == y] of
+                        [] -> addEdge (stored r.spec r.source own y) r.edge (going own)
+                        ls -> going (minimumEx ls)
                 w2 = foldl' literalStep w1 (filter (isLiteral . snd) steps)
                 -- a step that is no literal label goes along an edge
                 -- that counts for it, also one of this batch, or creates
@@ -948,7 +989,7 @@ walksOf limit lookupNode cur p own
                         [ l
                         | (l, y', cs) <-
                             [old | old@(_, _, cs) <- r.edges, null cs]
-                              <> createdAt w2 r.source r.spec,
+                              <> createdAt w2 r.source r.edge r.spec,
                           y' == y,
                           counts op cs
                         ]
@@ -989,8 +1030,11 @@ candidateOf cur p w =
       missingLabels =
         sortOn
           fst
-          [ (findWithDefault (0, 0) e positions, m)
-          | (e, Missing m) <- mapToList w.went
+          [ (findWithDefault (0, 0) e positions, l)
+          | (e, l) <- mapToList w.went,
+            case l of
+              Known _ -> False
+              _ -> True
           ]
     }
   where
@@ -1025,13 +1069,19 @@ renderBinding = \case
 
 -- | The residual's routes with every vertex resolved, and its patch.
 renderResidual :: Residual -> Text
-renderResidual = renderResidualWith tshow
+renderResidual = renderResidualWith renderEdgeLabel
+
+renderEdgeLabel :: EdgeLabel -> Text
+renderEdgeLabel = \case
+  OfGraph l -> renderKnownLabel l
+  NewPlain t -> tshow t
 
 -- | A known label quoted; a missing one as its matcher, e.g. @-*->@.
 renderPatchLabel :: PatchLabel -> Text
 renderPatchLabel = \case
-  Known l -> tshow l
+  Known l -> renderEdgeLabel l
   Missing m -> renderMatcher m
+  AmbiguousText t _ -> tshow t
 
 renderMatcher :: Matcher -> Text
 renderMatcher = \case

@@ -10,11 +10,7 @@ module DAL.Log.Labels
     labelsWithText,
 
     -- * What is known of a label
-    LabelInfo (..),
-    LabelText (..),
-    TextContent (..),
     labelInfo,
-    shownText,
 
     -- * Writing
     plainLabelFor,
@@ -34,6 +30,7 @@ import Data.Text.Normalize qualified as Normalize
 import Error.UserError
 import Graph.SystemNodes.Shared
 import Models.Edge
+import Models.Label
 import Models.NID
 import MyPrelude
 import System.Random (getStdRandom, uniform)
@@ -76,25 +73,6 @@ isPlainLabel conn n = edgeExists conn (membership n)
 membership :: NID -> Edge NID
 membership n = Edge plainLabelsNID n n
 
-data LabelInfo
-  = -- | with its texts: several while its data is in conflict
-    PlainLabel (Set LabelText)
-  | -- | any other node, with its names, which are only for display, and its
-    -- keys, by which the index finds it
-    OtherLabel {names :: Set LabelText, keys :: Set LabelText}
-  deriving stock (Eq, Ord, Show, Generic)
-
-data LabelText = LabelText {hash :: ByteString, content :: TextContent}
-  deriving stock (Eq, Ord, Show, Generic)
-
-data TextContent
-  = Text Text
-  | -- | the data isn't UTF-8 in NFC, so it counts as no text
-    NotText
-  | -- | the data is a blob that is not on this device
-    NotOnDevice
-  deriving stock (Eq, Ord, Show, Generic)
-
 labelInfo :: Transaction -> NID -> IO LabelInfo
 labelInfo tx n =
   isPlainLabel conn n >>= \case
@@ -123,23 +101,11 @@ labelInfo tx n =
         case version.content of
           Deleted -> pure Nothing
           content@(Content digest _ _) ->
-            Just . LabelText digest . maybe NotOnDevice toText
+            Just . maybe (NotOnDevice digest) toText
               <$> contentBytes tx content
     toText bytes = case eitherDecodeUtf8 bytes of
-      Right text | toNFC text == text -> Text text
+      Right text | toNFC text == text -> LabelText text
       _ -> NotText
-
--- | The text that a label is shown by, if one is known: of a system label the
--- one that this program has for it, of a plain label its text, and of any
--- other its first name, or else its first key
-shownText :: NID -> LabelInfo -> Maybe Text
-shownText n info = case info of
-  PlainLabel texts -> firstText texts
-  OtherLabel nameTexts keyTexts ->
-    systemName <|> firstText nameTexts <|> firstText keyTexts
-  where
-    systemName = (.name) <$> find (\s -> s.isLabel && s.nid == n) systemNodes
-    firstText texts = headMay (sort [text | LabelText _ (Text text) <- toList texts])
 
 -- | The plain label for a text, for a new edge: the first one by id, and a new
 -- one if there is none. To be called only when the edge is certain to be
@@ -228,10 +194,10 @@ describeAction tx = \case
   SetData n Deleted _ -> pure $ "would delete the data of " <> tshow n
   where
     describeEdge e = do
-      text <- shownText e.transition <$> labelInfo tx e.transition
+      label <- Label e.transition <$> labelInfo tx e.transition
       pure $
         tshow e.source
           <> " -"
-          <> maybe ("*@" <> tshow e.transition) tshow text
+          <> renderKnownLabel label
           <> "-> "
           <> tshow e.sink

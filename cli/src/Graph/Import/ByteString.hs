@@ -9,11 +9,14 @@ import Graph.FreshNID
 import Graph.GraphDataEditing
 import Graph.GraphEditing (HasGraph)
 import Graph.GraphMetadataEditing
+import Graph.Labels
 import Graph.SystemNodes
+import Graph.TextLabels
 import Graph.Time
 import Graph.Utils
 import Models.Edge (Edge' (..))
 import Models.Graph (Graph, emptyGraph)
+import Models.Label
 import Models.NID
 import MyPrelude
 import System.Random (mkStdGen)
@@ -42,13 +45,14 @@ imported content = Imported content (computeSHA content) (blobHash content)
 -- imported already, from this URL, changes nothing: the edge from the
 -- system node of imported URLs is only made sure of.
 importUrl ::
-  (Members [FreshNID, Error Missing, GetTime] effs, HasGraph Text effs) =>
+  (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
   URI ->
   Imported ->
   Eff effs NID
 importUrl url d = do
   nnid <- importData d
-  let imported = Edge importUrlsNID (renderURI url) nnid
+  label <- plainLabelFor (renderURI url)
+  let imported = Edge importUrlsNID label nnid
   unlessM (edgeExists imported) (insertEdge imported)
   pure nnid
 
@@ -56,11 +60,12 @@ importUrl url d = do
 -- current time; data already in the graph keeps the time it was first
 -- imported.
 importData ::
-  (Members [FreshNID, Error Missing, GetTime] effs, HasGraph Text effs) =>
+  (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
   Imported ->
   Eff effs NID
 importData d = do
-  nnid <- taggingFreshNodesWithTime $ fileHashesNID `transitionsVia` d.sha
+  label <- plainLabelFor d.sha
+  nnid <- taggingFreshNodesWithTime $ fileHashesNID `transitionsVia` label
   writeHashedData nnid d.blob d.content
   pure nnid
 
@@ -84,8 +89,9 @@ test_importData =
         . runErrorNoCallStack @Missing
         . execStateLocal (emptyGraph @Text @())
         . runInMemoryGraphMetadataEditing @Text
+        . textLabelsEx
         . runFreshNIDRandom
         . interpretTimeAsMonotonicIncreasingUnixTime
         $ do
-          traverse_ (touchNode @Text) [fileHashesNID, importDatesNID]
+          traverse_ (touchNode @LabelRef) [fileHashesNID, importDatesNID]
           traverse_ (importData . imported) ds

@@ -3,7 +3,6 @@
 -- at one node; construction does not. The engine itself adds no defaults.
 module Graph.PathPattern.Execution
   ( PathReading,
-    readNode,
     queryPath,
     resolveCommandQuery,
     queryTargets,
@@ -20,6 +19,7 @@ module Graph.PathPattern.Execution
     edgesToRemove,
     completionTransitions,
     renderChoiceError,
+    labelFromText,
   )
 where
 
@@ -30,10 +30,12 @@ import Error.UserError
 import Error.Warn (Warn, warnText)
 import Graph.FreshNID
 import Graph.GraphMetadataEditing
-import Graph.PathPattern.Resolve (resolveQueryWith)
+import Graph.Labels
+import Graph.PathPattern.Resolve (graphReader, resolveQueryWith)
 import Models.Command (DestinationParents (..), MaxRepairs)
 import Models.Connect (Connect' (..))
 import Models.Edge
+import Models.Label
 import Models.NID
 import Models.Node
 import Models.Path.Simple qualified as P
@@ -55,10 +57,7 @@ import Models.PathPattern.Suggest
   )
 import MyPrelude
 
-type PathReading r = (GraphMetadataReading :> r)
-
-readNode :: (PathReading r) => NID -> Eff r (Maybe (Node Text ()))
-readNode = getNodeMetadata
+type PathReading r = LabelledReading r
 
 -- | Query convergence is command policy, not part of compilation.
 queryPath :: P.Path -> PathQuery
@@ -66,7 +65,7 @@ queryPath p = compilePath (p P.:/ P.One)
 
 resolveCommandQuery :: (PathReading r) => NID -> P.Path -> Eff r [Resolution]
 resolveCommandQuery cur =
-  resolveQueryWith (NodeEdges readNode getNodeEdges) cur . queryPath
+  resolveQueryWith graphReader cur . queryPath
 
 queryTargets :: (PathReading r) => NID -> P.Path -> Eff r (Set NID)
 queryTargets cur p = foldMap targets <$> resolveCommandQuery cur p
@@ -140,10 +139,10 @@ planConstruction construction maxRepairs prompt cur asTyped typedPath = do
   -- each node is read once.
   (leftOut, result, lines') <- flip S.evalStateT mempty do
     (leftOut, result) <-
-      residuateNoting limit readOnce noLabels cur (compilePath p)
+      residuateNoting limit readingOnce noLabels cur (compilePath p)
     lines' <- case chooseRepair <$> result of
       Right (Ambiguous rs) ->
-        suggestPaths limit readOnce noLabels cur p $
+        suggestPaths limit readingOnce noLabels cur p $
           take shownPossibilities (toList rs)
       _ -> pure []
     pure (leftOut, result, lines')
@@ -217,18 +216,26 @@ leftOutNotes construction cur p leftOut =
         <> (if length written > 1 then ": these nodes do not exist" else ": that node does not exist")
         <> ", and a node with a written id is never created."
 
--- | 'readNode', keeping every node read.
-readOnce ::
+-- | 'graphReader', always reading a node with all of its edges
+wholeNodes :: (PathReading r) => GraphReader (Eff r)
+wholeNodes = graphReader {readEdges = Nothing}
+
+-- | 'wholeNodes', keeping every node read.
+readingOnce ::
   (PathReading r) =>
-  NID ->
-  S.StateT (Map NID (Maybe (Node Text ()))) (Eff r) (Maybe (Node Text ()))
-readOnce n =
-  S.gets (lookup n) >>= \case
-    Just known -> pure known
-    Nothing -> do
-      node <- lift (readNode n)
-      S.modify' (insertMap n node)
-      pure node
+  GraphReader (S.StateT (Map NID (Maybe (Node KnownLabel ()))) (Eff r))
+readingOnce =
+  GraphReader
+    { readNode = \n ->
+        S.gets (lookup n) >>= \case
+          Just known -> pure known
+          Nothing -> do
+            node <- lift (graphReader.readNode n)
+            S.modify' (insertMap n node)
+            pure node,
+      readEdges = Nothing,
+      readNamed = lift . graphReader.readNamed
+    }
 
 -- | What a construction says when it fails: the arguments are the
 -- command, what the path had as typed, the node it builds from and
@@ -273,6 +280,10 @@ renderResidualError construction asTyped cur p = \case
       <> construction.name
       <> " the option --max-repairs N before the path, with N a larger "
       <> "number or unlimited. (TooManyRepairs)"
+  AmbiguousLabel t labels _ _ rs ->
+    renderAmbiguousLabel t labels
+      <> "\n"
+      <> renderNumbered (renderResidualWith renderPatchLabel) rs
   UnsupportedLabel m _ _ (r :| []) ->
     "Cannot create the "
       <> renderMatcher m
@@ -302,8 +313,19 @@ renderResidualError construction asTyped cur p = \case
           any (isMissing . (.transition)) r.patch.edges
         ]
       isMissing = \case
-        Missing _ -> True
         Known _ -> False
+        _ -> True
+
+-- | Why no edge is created with a text as its label that finds several labels
+-- which are not plain
+renderAmbiguousLabel :: Text -> NonEmpty KnownLabel -> Text
+renderAmbiguousLabel t labels =
+  "The label "
+    <> tshow t
+    <> " finds several labels, and an edge can't be created without choosing "
+    <> "one: "
+    <> intercalate ", " (map (\l -> tshow t <> tshow l.nid) (toList labels))
+    <> ". Nothing was changed. (AmbiguousLabel)"
 
 -- | What the path as typed had that it no longer shows once its directives
 -- are expanded.
@@ -742,7 +764,7 @@ shownPossibilities = 5
 -- | Create the nodes and edges of a residual. Returns the binding of every
 -- created node.
 applyResidual ::
-  (GraphMetadataEditing :> r, FreshNID :> r) =>
+  (GraphMetadataEditing :> r, Labels :> r, FreshNID :> r) =>
   Residual ->
   Eff r (Map Binding NID)
 applyResidual r = do
@@ -752,11 +774,29 @@ applyResidual r = do
       concrete b = case b of
         Existing n -> n
         Fresh _ -> findWithDefault (error "applyResidual: unallocated") b names
-  traverse_ (touchNode @Text . snd) created
-  traverse_
-    (\e -> insertEdge @Text (Edge (concrete e.source) e.transition (concrete e.sink)))
-    r.patch.edges
+  traverse_ (touchNode @LabelRef . snd) created
+  for_ r.patch.edges \e -> do
+    label <- labelToWrite e.transition
+    insertEdge (Edge (concrete e.source) label (concrete e.sink))
   pure names
+
+-- | The label that a text means for an edge to create
+labelOfText :: (Labels :> r, Error UserError :> r) => Text -> Eff r EdgeLabel
+labelOfText t =
+  labelToCreate t <$> labelsNamed t >>= \case
+    Known l -> pure l
+    AmbiguousText _ labels -> throwError (OtherError (renderAmbiguousLabel t labels))
+    Missing _ -> error "a text is never without a label"
+
+-- | 'labelOfText' for an edge that is about to be written
+labelFromText :: (Labels :> r, Error UserError :> r) => Text -> Eff r LabelRef
+labelFromText = labelOfText >=> labelToWrite
+
+-- | The label of an edge that is about to be written, created if it is new
+labelToWrite :: (Labels :> r) => EdgeLabel -> Eff r LabelRef
+labelToWrite = \case
+  OfGraph l -> pure (withoutInfo l)
+  NewPlain t -> plainLabelFor t
 
 -- | A suggested command, to be typed at the prompt's location (the first
 -- argument): when the command ran elsewhere (inside @at@), it is prefixed
@@ -855,7 +895,7 @@ construct construction maxRepairs prompt cur asTyped p = do
 selectedConcreteRoutes :: [Resolution] -> [ConcreteRoute]
 selectedConcreteRoutes = ordNub . concatMap selectedRoutes
 
-lastEdgeOf :: ConcreteRoute -> Maybe (Edge Text, ConcreteHop)
+lastEdgeOf :: ConcreteRoute -> Maybe (Edge KnownLabel, ConcreteHop)
 lastEdgeOf r = case reverse r.hops of
   h : before : _ -> Just (concreteEdge before.target h, h)
   [h] -> Just (concreteEdge r.root h, h)
@@ -913,9 +953,10 @@ relabelPath removeOriginal parents cur source destination = do
       -- a rename changes only what changes (docs/storage-sync-next/merge-semantics.md): an
       -- edge that it would remove and add again stays, and one that is
       -- there already is not added
-      unless (original `elem` edges) $ deleteEdge @Text original
-      for_ edges \e -> unlessM (edgeExists @Text e) (insertEdge @Text e)
-    else traverse_ (insertEdge @Text) edges
+      unless ((OfGraph <$> original) `elem` edges) $
+        deleteEdge (withoutInfo <$> original)
+      for_ edges $ traverse labelToWrite >=> \e -> unlessM (edgeExists e) (insertEdge e)
+    else for_ edges $ traverse labelToWrite >=> insertEdge
 
 -- | The error of a command that edits the edge which the first walk of its
 -- path ends in, when that walk has no step: the command's name and what it
@@ -952,7 +993,7 @@ prospectiveEdges ::
   NID ->
   P.Path ->
   NID ->
-  Eff r (Map NID (Edge Text))
+  Eff r (Map NID (Edge EdgeLabel))
 prospectiveEdges command cur destination endpoint = do
   let q = compilePath (destination P.:/ P.Absolute endpoint)
   perAlternative <- for (toList q.alternatives) $ \p -> do
@@ -968,7 +1009,7 @@ prospectiveEdges command cur destination endpoint = do
                 <> "(NoDestinationLabel)"
           )
     label <- case lastHop.matcher of
-      MLiteral l -> pure l
+      MLiteral t -> labelOfText t
       _ ->
         throwError . OtherError $
           "The destination of "
@@ -980,11 +1021,13 @@ prospectiveEdges command cur destination endpoint = do
           Just h | h.edge == lastHop.edge -> Route rt.root (initEx rt.hops)
           _ -> rt
         truncated = PatternPath p.tests (fmap dropLast (r0 :| rest))
-    rs <- resolveQueryWith (WholeNodes readNode) cur (PathQuery (singletonSet truncated))
+    rs <- resolveQueryWith wholeNodes cur (PathQuery (singletonSet truncated))
     pure $
       mapFromList
         [ ( parent,
-            concreteEdge parent (ConcreteHop lastHop.direction label endpoint)
+            case lastHop.direction of
+              Out -> Edge parent label endpoint
+              In -> Edge endpoint label parent
           )
         | rt <- selectedConcreteRoutes rs,
           let parent = endOf rt
@@ -1010,7 +1053,7 @@ relocateSelectedEdges ::
   NID ->
   NID ->
   P.Path ->
-  Eff r [Edge Text]
+  Eff r [Edge KnownLabel]
 relocateSelectedEdges removeOriginal cur destination source = do
   rs <- resolveCommandQuery cur source
   let routes = selectedConcreteRoutes rs
@@ -1032,22 +1075,24 @@ relocateSelectedEdges removeOriginal cur destination source = do
       -- a move changes only what changes (docs/storage-sync-next/merge-semantics.md): an edge
       -- that it would remove and add again stays, and one that is there
       -- already is not added
-      let originals = setFromList (map fst moves) :: Set (Edge Text)
-          moved = setFromList (map snd moves)
-      traverse_ (deleteEdge @Text) (originals `difference` moved)
+      let originals = setFromList (map (written . fst) moves) :: Set (Edge LabelRef)
+          moved = setFromList (map (written . snd) moves)
+      traverse_ deleteEdge (originals `difference` moved)
       for_ (moved `difference` originals) \e ->
-        unlessM (edgeExists @Text e) (insertEdge @Text e)
-    else traverse_ (insertEdge @Text . snd) moves
+        unlessM (edgeExists e) (insertEdge e)
+    else traverse_ (insertEdge . written . snd) moves
   pure (map fst moves)
+  where
+    written = fmap withoutInfo
 
 moveSelectedEdges ::
   (PathReading r, GraphMetadataEditing :> r, Error UserError :> r) =>
-  NID -> NID -> P.Path -> Eff r [Edge Text]
+  NID -> NID -> P.Path -> Eff r [Edge KnownLabel]
 moveSelectedEdges = relocateSelectedEdges True
 
 copySelectedEdges ::
   (PathReading r, GraphMetadataEditing :> r, Error UserError :> r) =>
-  NID -> NID -> P.Path -> Eff r [Edge Text]
+  NID -> NID -> P.Path -> Eff r [Edge KnownLabel]
 copySelectedEdges = relocateSelectedEdges False
 
 -- | The last edge of every selected route: what @rm@ deletes. None means
@@ -1056,7 +1101,7 @@ edgesToRemove ::
   (PathReading r, Error UserError :> r) =>
   NID ->
   P.Path ->
-  Eff r [Edge Text]
+  Eff r [Edge KnownLabel]
 edgesToRemove cur p = do
   rs <- resolveCommandQuery cur p
   for (selectedConcreteRoutes rs) \rt -> case lastEdgeOf rt of
@@ -1069,19 +1114,19 @@ removeSelectedEdges ::
   (PathReading r, GraphMetadataEditing :> r, Error UserError :> r) =>
   NID ->
   P.Path ->
-  Eff r [Edge Text]
+  Eff r [Edge KnownLabel]
 removeSelectedEdges cur p = do
   edges <- edgesToRemove cur p
-  traverse_ (deleteEdge @Text) edges
+  traverse_ (deleteEdge . fmap withoutInfo) edges
   pure edges
 
 -- | Labels that continue a query prefix to at least one match.
 completionTransitions :: (PathReading r) => NID -> P.Path -> Eff r (Set Text)
 completionTransitions cur prefix = do
-  rs <- resolveQueryWith (WholeNodes readNode) cur (compilePath prefix)
-  nodes <- catMaybes <$> traverse readNode (toList (foldMap targets rs))
+  rs <- resolveQueryWith wholeNodes cur (compilePath prefix)
+  nodes <- catMaybes <$> traverse graphReader.readNode (toList (foldMap targets rs))
   let candidates =
-        foldMap (foldMap (singletonSet . (.transition)) . (.outgoing)) nodes ::
+        foldMap (foldMap (singletonSet . labelAsTyped . (.transition)) . (.outgoing)) nodes ::
           Set Text
   setFromList
     <$> filterM

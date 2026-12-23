@@ -16,9 +16,10 @@ module Models.PathPattern.Match
     Witness (..),
     ConcreteHop (..),
     ConcreteRoute (..),
-    Lookup,
+    Lookup (..),
     lookupIn,
-    NodeReader (..),
+    GraphReader (..),
+    readingLookup,
     patternComponents,
     matchPattern,
     matchPatternWithin,
@@ -41,6 +42,7 @@ import Data.Set qualified as Set
 import Models.Connect
 import Models.Edge
 import Models.Graph (Graph' (..))
+import Models.Label
 import Models.NID
 import Models.Node
 import Models.PathPattern
@@ -58,7 +60,7 @@ data Component = Component
 -- | One way of satisfying one component.
 data Partial = Partial
   { nodes :: Map VarId NID,
-    labels :: Map EdgeId Text
+    labels :: Map EdgeId KnownLabel
   }
   deriving stock (Eq, Ord, Show)
 
@@ -74,14 +76,14 @@ data Resolution = Resolution
 -- | A complete match.
 data Witness = Witness
   { nodes :: Map VarId NID,
-    labels :: Map EdgeId Text
+    labels :: Map EdgeId KnownLabel
   }
   deriving stock (Eq, Ord, Show)
 
 -- | A traversed edge: its direction of traversal, label and the node reached.
 data ConcreteHop = ConcreteHop
   { direction :: Direction,
-    label :: Text,
+    label :: KnownLabel,
     target :: NID
   }
   deriving stock (Eq, Ord, Show)
@@ -89,12 +91,19 @@ data ConcreteHop = ConcreteHop
 data ConcreteRoute = ConcreteRoute {root :: NID, hops :: [ConcreteHop]}
   deriving stock (Eq, Ord, Show)
 
--- | Access to nodes of the graph being matched against.
-type Lookup = NID -> Maybe (Node Text ())
+-- | Access to the graph being matched against
+data Lookup = Lookup
+  { node :: NID -> Maybe (Node KnownLabel ()),
+    -- | the labels that a literal label finds
+    named :: Text -> Set KnownLabel
+  }
 
+-- | A graph whose labels are texts
 lookupIn :: forall a. Graph' NID Text a -> Lookup
-lookupIn g n =
-  void <$> Map.lookup n (g.nodeMap :: Map NID (Node' NID Text Text a))
+lookupIn g =
+  Lookup {node = (`lookup` nodes), named = singletonSet . textLabel}
+  where
+    nodes = map (mapLabels textLabel . void) (g.nodeMap :: Map NID (Node Text a))
 
 -- * Components
 
@@ -166,12 +175,12 @@ matchPatternWithin ::
   Maybe NID ->
   PatternPath ->
   Maybe Resolution
-matchPatternWithin candidates lookupNode cur p = do
+matchPatternWithin candidates graph cur p = do
   let bound = [v | v <- patternVertices p, not (isVar v)]
   boundValues <- traverse (\v -> (v,) <$> boundValue v) bound
   let values = mapFromList boundValues :: Map PVertex NID
   guard $ all (\(v, n) -> testAccepts (vertexTest p v) n) boundValues
-  guard $ all (isJust . lookupNode . snd) boundValues
+  guard $ all (isJust . graph.node . snd) boundValues
   let solve c = (c, solveComponent values c)
       comps = map solve (patternComponents p)
   guard $ all (not . null . snd) comps
@@ -197,7 +206,7 @@ matchPatternWithin candidates lookupNode cur p = do
             source <- case valueOf partial spec.source of
               Just s -> [s]
               Nothing -> error "matchPattern: edge source is unbound"
-            (label, reached) <- stepEdges lookupNode source spec
+            (label, reached) <- stepEdges graph source spec
             partial' <- case spec.target of
               Var v -> case lookup v partial.nodes of
                 Just existing -> [partial | existing == reached]
@@ -208,55 +217,78 @@ matchPatternWithin candidates lookupNode cur p = do
               bound -> [partial | lookup bound values == Just reached]
             go es (Partial partial'.nodes (insertMap e label partial'.labels))
 
--- | How 'loadPattern' reads nodes. Either is 'Nothing' for a node that
--- isn't there.
-data NodeReader m
-  = -- | every node with all of its edges
-    WholeNodes (NID -> m (Maybe (Node Text ())))
-  | -- | the nodes that the pattern names (the current one and fixed ones)
-    -- with all of their edges, and the others with only the edges that a
-    -- pattern edge from them can take: those in its direction, with its
-    -- label if it has a literal one ('edgesOfNode'). A node with many edges
+-- | How the graph is read. A node that isn't there is 'Nothing'.
+data GraphReader m = GraphReader
+  { -- | a node with all of its edges
+    readNode :: NID -> m (Maybe (Node KnownLabel ())),
+    -- | a node with only the edges in a direction, and of those only the
+    -- ones with one of the labels if labels are given ('edgesOfNode').
+    -- 'loadPattern' reads the nodes that the pattern doesn't name (all but
+    -- the current one and fixed ones) with this if it is there, for the
+    -- edges that a pattern edge from them can take: a node with many edges
     -- of which a match takes few is read without the others.
-    NodeEdges
-      (NID -> m (Maybe (Node Text ())))
-      (NID -> Direction -> Maybe (Set Text) -> m (Maybe (Node Text ())))
+    readEdges ::
+      Maybe
+        ( NID ->
+          Direction ->
+          Maybe (Set LabelRef) ->
+          m (Maybe (Node KnownLabel ()))
+        ),
+    -- | the labels that a literal label finds
+    readNamed :: Text -> m (Set KnownLabel)
+  }
 
--- | What 'loadPattern' has read of a node
-data NodeRead = Whole | Parts (Set (Direction, Maybe Text))
+-- | Read what a lookup has
+readingLookup :: (Applicative m) => Lookup -> GraphReader m
+readingLookup graph =
+  GraphReader
+    { readNode = pure . graph.node,
+      readEdges = Nothing,
+      readNamed = pure . graph.named
+    }
+
+-- | What 'loadPattern' has read of a node: all of it, or the edges in some
+-- directions (with a label)
+data NodeRead = Whole | Parts (Set (Direction, Maybe LabelRef))
 
 -- | The nodes 'loadPattern' has read, with what it read of each
 data Loaded = Loaded
-  { nodes :: Map NID (Node Text ()),
+  { nodes :: Map NID (Node KnownLabel ()),
     read :: Map NID NodeRead
   }
 
 -- | Propagate candidate sets along the pattern edges until a fixpoint,
 -- reading every node that is a candidate source of an edge, as much of it
--- as the edges from it need ('NodeReader'). 'Nothing' if some vertex has
+-- as the edges from it need ('GraphReader'). 'Nothing' if some vertex has
 -- no candidate left.
 loadPattern ::
   (Monad m) =>
-  NodeReader m ->
+  GraphReader m ->
   NID ->
   PatternPath ->
-  m (Maybe (Map VarId (Set NID), Map NID (Node Text ())))
+  m (Maybe (Map VarId (Set NID), Lookup))
 loadPattern reader cur p = do
-  let initial :: Map PVertex (Set NID)
+  named <- sequenceA (Map.fromSet reader.readNamed literals)
+  let lookupLoaded loaded =
+        Lookup
+          { node = (`lookup` loaded.nodes),
+            named = \t -> findWithDefault mempty t named
+          }
+      initial :: Map PVertex (Set NID)
       initial =
         mapFromList
           [(v, singletonSet n) | v <- patternVertices p, Just n <- [bound v]]
   loaded0 <-
     foldlM (load Nothing) (Loaded mempty mempty) (concatMap toList initial)
   let loop cands loaded = do
-        (cands', loaded') <- forward cands loaded
-        let cands'' = backward loaded'.nodes cands'
+        (cands', loaded') <- forward lookupLoaded cands loaded
+        let cands'' = backward (lookupLoaded loaded') cands'
         if
           | any null cands'' -> pure Nothing
           | cands'' == cands -> pure (Just (cands'', loaded'))
           | otherwise -> loop cands'' loaded'
   loop initial loaded0 <&> fmap \(cands, loaded) ->
-    (mapFromList [(v, s) | (Var v, s) <- mapToList cands], loaded.nodes)
+    (mapFromList [(v, s) | (Var v, s) <- mapToList cands], lookupLoaded loaded)
   where
     bound = \case
       Current -> Just cur
@@ -264,23 +296,25 @@ loadPattern reader cur p = do
       Var _ -> Nothing
     specs = patternEdges p
     ordered = [s | e <- edgeOrder p, Just s <- [lookup e specs]]
+    literals = setFromList [t | s <- ordered, MLiteral t <- [s.matcher]] :: Set Text
     -- the node with all of its edges ('Nothing'), or with those in a
-    -- direction (with a label)
+    -- direction (with one of the labels)
     load want loaded n
       | covered = pure loaded
-      | otherwise = case (reader, want) of
-          (NodeEdges _ readEdges, Just (direction, label)) ->
-            readEdges n direction (singletonSet <$> label)
-              <&> keep (Parts (singletonSet (direction, label)))
-          (NodeEdges readNode _, Nothing) -> readNode n <&> keep Whole
-          (WholeNodes readNode, _) -> readNode n <&> keep Whole
+      | otherwise = case (reader.readEdges, want) of
+          (Just readEdges, Just (direction, labels)) ->
+            readEdges n direction labels <&> keep (Parts (parts direction labels))
+          _ -> reader.readNode n <&> keep Whole
       where
         covered = case (lookup n loaded.read, want) of
           (Just Whole, _) -> True
-          (Just (Parts parts), Just (direction, label)) ->
-            (direction, Nothing) `member` parts
-              || (isJust label && (direction, label) `member` parts)
+          (Just (Parts known), Just (direction, labels)) ->
+            (direction, Nothing) `member` known
+              || (isJust labels && parts direction labels `Set.isSubsetOf` known)
           _ -> False
+        parts direction = \case
+          Nothing -> singletonSet (direction, Nothing)
+          Just labels -> Set.map ((direction,) . Just) labels
         keep what = \case
           Nothing -> loaded
           Just node ->
@@ -296,23 +330,27 @@ loadPattern reader cur p = do
         readToo new old = case (new, old) of
           (Parts a, Parts b) -> Parts (a <> b)
           _ -> Whole
-    edgesFor spec =
+    edgesFor graph spec =
       Just
         ( spec.direction,
           case spec.matcher of
-            MLiteral l -> Just l
+            MLiteral l -> Just (Set.map withoutInfo (graph.named l))
             _ -> Nothing
         )
-    forward cands0 loaded0 =
+    forward lookupLoaded cands0 loaded0 =
       foldlM
         ( \(cands, loaded) spec -> do
             let sources = findWithDefault mempty spec.source cands
-            loaded' <- foldlM (load (edgesFor spec)) loaded (toList sources)
+            loaded' <-
+              foldlM
+                (load (edgesFor (lookupLoaded loaded) spec))
+                loaded
+                (toList sources)
             let reached =
                   setFromList
                     [ t
                     | s <- toList sources,
-                      (_, t) <- stepEdges (`lookup` loaded'.nodes) s spec,
+                      (_, t) <- stepEdges (lookupLoaded loaded') s spec,
                       testAccepts (vertexTest p spec.target) t
                     ]
                 narrowed = case lookup spec.target cands of
@@ -322,14 +360,14 @@ loadPattern reader cur p = do
         )
         (cands0, loaded0)
         ordered
-    backward nodes cands0 =
+    backward graph cands0 =
       foldl'
         ( \cands spec ->
             let targetsOk = findWithDefault mempty spec.target cands
                 keep s =
                   any
                     ((`member` targetsOk) . snd)
-                    (stepEdges (`lookup` nodes) s spec)
+                    (stepEdges graph s spec)
              in adjustMap (filterSet keep) spec.source cands
         )
         cands0
@@ -339,21 +377,26 @@ loadPattern reader cur p = do
 --
 -- A literal label is looked up rather than tried against every edge of the
 -- node: the edges of a node are ordered by label first.
-stepEdges :: Lookup -> NID -> EdgeSpec -> [(Text, NID)]
-stepEdges lookupNode source spec = case lookupNode source of
+stepEdges :: Lookup -> NID -> EdgeSpec -> [(KnownLabel, NID)]
+stepEdges graph source spec = case graph.node source of
   Nothing -> []
   Just n -> map pairOfConnect (accepted (connects n))
   where
     connects n = case spec.direction of
       Out -> n.outgoing
       In -> n.incoming
-    accepted :: Set (Connect Text) -> [Connect Text]
-    accepted = case spec.matcher of
-      MLiteral l ->
-        Set.toAscList
-          . Set.takeWhileAntitone (\c -> c.transition == l)
-          . Set.dropWhileAntitone (\c -> c.transition < l)
-      m -> filter (\c -> matcherAccepts m c.transition) . Set.toAscList
+    accepted :: Set (Connect KnownLabel) -> [Connect KnownLabel]
+    accepted connected = case spec.matcher of
+      MLiteral t -> concatMap (labelled connected) (toList (graph.named t))
+      MWild -> Set.toAscList connected
+      regex ->
+        filter
+          (any (matcherAccepts regex) . labelTexts . (.transition))
+          (Set.toAscList connected)
+    labelled connected l =
+      Set.toAscList
+        . Set.takeWhileAntitone (\c -> c.transition == l)
+        $ Set.dropWhileAntitone (\c -> c.transition < l) connected
 
 -- * Witnesses and projections
 
@@ -439,7 +482,7 @@ firstSelectedRoute r = case selectedRoutes r of
 
 -- | The possible last edges of each route with at least one hop, in stored
 -- orientation.
-routeLastEdges :: Resolution -> Map Int (Set (Edge Text))
+routeLastEdges :: Resolution -> Map Int (Set (Edge KnownLabel))
 routeLastEdges r =
   mapFromList
     [ (i, setFromList (map lastEdge (solutions h.edge)))
@@ -468,7 +511,7 @@ routeLastEdges r =
       fromMaybe (error "routeLastEdges: unlabelled edge") (lookup e p.labels)
 
 -- | The stored edge for a hop taken from a node.
-concreteEdge :: NID -> ConcreteHop -> Edge Text
+concreteEdge :: NID -> ConcreteHop -> Edge KnownLabel
 concreteEdge origin h = case h.direction of
   Out -> Edge origin h.label h.target
   In -> Edge h.target h.label origin

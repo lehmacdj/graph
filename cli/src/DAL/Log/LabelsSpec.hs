@@ -7,6 +7,7 @@ import DAL.Log.Store
 import DAL.SQLite.Database (SQLData (..), query)
 import Graph.SystemNodes.Shared
 import Models.Edge
+import Models.Label
 import Models.NID
 import MyPrelude
 import Utils.Testing
@@ -76,13 +77,13 @@ spec_logLabels = do
         { names = setFromList [text "Author"],
           keys = setFromList [text "author"]
         }
-    shownText n1 known `shouldBe` Just "Author"
+    shownText (Label n1 known) `shouldBe` Just "Author"
 
   it "finds the system labels that are indexed" $ inSystemGraph \g -> do
     found <- reading g (`labelsWithText` "description")
     found.indexed `shouldBe` [descriptionLabelNID]
     (.indexed) <$> reading g (`labelsWithText` ".") `shouldReturn` []
-    shownText memberLabelNID <$> info g memberLabelNID `shouldReturn` Just "."
+    shownText . Label memberLabelNID <$> info g memberLabelNID `shouldReturn` Just "."
 
   it "tells a text that is missing from data that is no text" $ inSystemGraph \g -> do
     let missing = contentHash "missing"
@@ -91,10 +92,9 @@ spec_logLabels = do
       setData tx n1 (Content missing 2000 Nothing)
       setData tx n2 (inlineContent "\xff")
       setData tx n3 (inlineContent (encodeUtf8 "cafe\769"))
-    info g n1 `shouldReturn` PlainLabel (setFromList [LabelText missing NotOnDevice])
+    info g n1 `shouldReturn` PlainLabel (setFromList [NotOnDevice missing])
     for_ [n2, n3] \n -> do
-      PlainLabel texts <- info g n
-      map (.content) (toList texts) `shouldBe` [NotText]
+      info g n `shouldReturn` PlainLabel (singletonSet NotText)
     -- its hash is enough to find it
     reading g (`labelsWithText` "missing") `shouldReturn` LabelsFound [n1] []
 
@@ -106,7 +106,7 @@ spec_logLabels = do
     n1 = smallNID 1
     n2 = smallNID 2
     n3 = smallNID 3
-    text t = LabelText (contentHash (encodeUtf8 t)) (Text t)
+    text = LabelText
     inGraph test = withSystemTempDirectory "log-labels" \dir -> do
       createLogGraph dir
       withLogGraph (pure ()) dir test

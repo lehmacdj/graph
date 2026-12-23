@@ -1088,7 +1088,7 @@ construction (`mk`) does not. The engine never adds defaults itself.
 sets along pattern edges over `GraphMetadataReading`, reading what it
 needs of each node and keeping it, until a fixpoint (with arc consistency
 pruning). Reads are local to neighbourhoods of candidates. There is never
-a whole-graph snapshot. How it reads is a `NodeReader`: commands and the
+a whole-graph snapshot. How it reads is a `GraphReader`: commands and the
 augmentations of `ls` read the bound vertices whole and every other
 candidate with only the edges that the pattern edges from it can take (in
 their direction, with their label if it is literal, `GetNodeEdges`), so
@@ -1099,6 +1099,14 @@ with, not once in all: what was read is not read again (a node read
 whole, or with all of its edges in a direction, covers every label in
 that direction), but two literal labels, or both directions, are two
 reads. `mk`'s planning reads whole nodes, each once.
+
+The labels of edges are nodes (`KnownLabel`: an id, by which labels are
+compared, with the texts that it has), and the reader also says which
+labels a text finds (`readNamed`): there may be several, or none. A
+literal step goes along the edges with any of them. A regex accepts a
+label if it accepts one of its texts. In a graph whose labels are texts
+(`Graph.TextLabels`), a text finds exactly one label, its own, so a
+literal step means what it says.
 
 **Match (pure).** Backtracking over the loaded thin graph. Matching is a
 **homomorphism**: distinct variables may bind the same node.
@@ -1114,23 +1122,23 @@ data Component = Component
   { vars  :: Set VarId
   , edges :: [EdgeId] }      -- in order of first appearance along the routes
 data Partial = Partial
-  { nodes :: Map VarId NID, labels :: Map EdgeId Text }
+  { nodes :: Map VarId NID, labels :: Map EdgeId KnownLabel }
 data Resolution = Resolution
   { patternPath :: PatternPath                -- `pattern` is a keyword
   , current    :: Maybe NID
   , components :: [(Component, [Partial])] }  -- no list of partials is empty
 data ResolvedPath = ResolvedPath
   { resolutions      :: [Resolution]     -- one per matching alternative
-  , graph            :: Graph Text IsThin
+  , graph            :: Graph LabelRef IsThin
   , nonexistentNodes :: Set NID }
 
 data Witness = Witness                   -- a complete match
-  { nodes :: Map VarId NID, labels :: Map EdgeId Text }
+  { nodes :: Map VarId NID, labels :: Map EdgeId KnownLabel }
 
 targets        :: Resolution -> Set NID
 selectedRoutes :: Resolution -> [ConcreteRoute]          -- route 0, with its
                                                          -- root, in witness order
-routeLastEdges :: Resolution -> Map Int (Set (Edge Text))
+routeLastEdges :: Resolution -> Map Int (Set (Edge KnownLabel))
 witnesses      :: Resolution -> [Witness]                -- lazy product
 ```
 
@@ -1182,7 +1190,7 @@ data Binding = Existing NID | Fresh Int
 data Residual = Residual
   { pattern  :: PatternPath
   , sigma    :: Map PVertex Binding   -- where every vertex is
-  , labels   :: Map EdgeId Text       -- the edge every step goes along
+  , labels   :: Map EdgeId EdgeLabel  -- the edge every step goes along
   , patch    :: Patch                 -- nodes + edges to create
   , branches :: [Branch] }            -- where there were several nodes to go to
 data Branch = Branch { vertex :: PVertex, taken :: Binding, others :: [Binding] }
@@ -1370,7 +1378,17 @@ With `0 -a-> 1`, `0 -a-> 2`, `1 -b-> 3`: `mk a/b` does nothing;
 has four walks and lists two (c under 1, c under 2: the two walks that
 also create a `b` under 2 create more).
 
-**Labels.** A `*` or regex step that has to create an edge gets its
+**Labels.** A literal step that has to create an edge uses the one label
+that its text finds which is not plain (a node with a name in the index,
+for instance), and otherwise the plain label with that text. If there is
+none yet, the edge has the label `NewPlain text`, which stands for the
+plain label that is created when the edge is written, and not before.
+If the text finds several labels that are not plain, the walk goes on
+with a stand-in, as below, and a possibility that is left and uses it
+is an error (`AmbiguousLabel`) that lists the labels. A step that
+follows an edge that is there chooses nothing.
+
+A `*` or regex step that has to create an edge gets its
 label from the caller's callback, which is asked once for each matcher;
 there is no graph-wide reuse. `mk` supplies no labels (`noLabels`). A
 label the chooser does not give (or gives but the matcher rejects) is

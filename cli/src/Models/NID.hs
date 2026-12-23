@@ -3,6 +3,8 @@ module Models.NID
     nilNID,
     smallNID,
     unsafeNID,
+    textNID,
+    textOfNID,
     nidDigits,
     nidRepresentation,
     parseNID,
@@ -62,6 +64,16 @@ nilNID = UnsafeNID (replicate nidDigits '0')
 
 nidRepresentation :: NID -> Text
 nidRepresentation (UnsafeNID t) = t
+
+-- | An id that stands for a text, for a store whose labels are texts and not
+-- nodes ("Graph.TextLabels"). No node has it (it has a character that ids
+-- don't), and such ids are ordered as their texts are.
+textNID :: Text -> NID
+textNID t = UnsafeNID ("\"" <> t)
+
+-- | The text that the id stands for, if it is a 'textNID'
+textOfNID :: NID -> Maybe Text
+textOfNID (UnsafeNID t) = stripPrefix "\"" t
 
 -- | Note: this is for testing only, it's not guaranteed to be unique
 -- the approach used for converting the Int into a NID is naive leads to the

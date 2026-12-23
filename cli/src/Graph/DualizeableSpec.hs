@@ -17,7 +17,7 @@ n2 = smallNID 2
 
 spec_dualizingGraphMetadataEditing :: Spec
 spec_dualizingGraphMetadataEditing = do
-  let runDualized :: IsDual -> Eff [GraphMetadataEditing, Dualizeable] a -> Graph Text ()
+  let runDualized :: IsDual -> Eff [GraphMetadataEditing' Text, Dualizeable] a -> Graph Text ()
       runDualized dual =
         runPureEff
           . evalStateLocal dual

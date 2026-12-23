@@ -10,8 +10,9 @@ import Models.Graph
     insertNode,
     maybeNodeLookup,
   )
+import Models.Label
 import Models.NID
-import Models.Node (Node, emptyNode)
+import Models.Node (emptyNode)
 import Models.Path.Parse (pPath', pSmallNID)
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
@@ -25,6 +26,7 @@ import MyPrelude
 import Utils.Parsing (whitespace)
 import Utils.Parsing.Common (eof, runParser)
 import Utils.Testing
+import Utils.Testing.TextLabels
 
 -- | Fresh nodes become NIDs that no corpus graph uses.
 freshNID :: Int -> NID
@@ -40,19 +42,19 @@ applyPatch patch g =
   foldl'
     (flip insertEdge)
     (foldl' (\acc nid -> insertNode (emptyNode nid) acc) g (map concrete (toList patch.nodes)))
-    [Edge (concrete e.source) e.transition (concrete e.sink) | e <- toList patch.edges]
+    [Edge (concrete e.source) (edgeText e.transition) (concrete e.sink) | e <- toList patch.edges]
 
 -- | Labels for wildcard and regex edges in the corpus.
 corpusLabels :: Matcher -> Maybe Text
 corpusLabels m = find (matcherAccepts m) ["a", "b", "a\"b"]
 
 -- | 'corpusNode': the nodes of a graph, and the corpus's current node.
-nodeIn :: Graph Text () -> NID -> Maybe (Node Text ())
+nodeIn :: Graph Text () -> Lookup
 nodeIn = corpusNode
 
 residuateIn :: Graph Text () -> P.Path -> Either ResidualError Residuation
 residuateIn g surface =
-  residuatePure (nodeIn g) corpusLabels corpusCurrent (compilePath surface)
+  residuatePure (nodeIn g) (fmap textLabel . corpusLabels) corpusCurrent (compilePath surface)
 
 resolvesIn :: Graph Text () -> P.Path -> Bool
 resolvesIn g surface =
@@ -76,7 +78,7 @@ spec_residuationProperties = describe "what mk creates, over the corpus" do
           (context, resolvesIn g surface) `shouldBe` (context, False)
           forM_ absent \n -> do
             (context, n `elem` writtenNodes surface) `shouldBe` (context, True)
-            (context, isNothing (nodeIn g n)) `shouldBe` (context, True)
+            (context, isNothing ((nodeIn g).node n)) `shouldBe` (context, True)
         -- a refused shape is refused whatever the graph holds
         Left (Refused refusal) ->
           (context, Just refusal)
@@ -103,7 +105,10 @@ spec_residuationProperties = describe "what mk creates, over the corpus" do
             let witness =
                   Witness
                     (mapFromList [(v, concrete b) | (Var v, b) <- mapToList r.sigma])
-                    r.labels
+                    (map known r.labels)
+                known = \case
+                  OfGraph l -> l
+                  NewPlain t -> textLabel t
                 matched =
                   matchPattern (nodeIn g') (Just corpusCurrent) r.patternPath
             (context, fmap (elem witness . witnesses) matched)
@@ -120,7 +125,7 @@ spec_missingLabelsActAsFreshLabels =
   it "missing labels act as a fresh label over the corpus" do
     forM_ corpusQueries \surface -> forM_ corpusGraphs \g -> do
       let run chooser =
-            residuatePure (nodeIn g) chooser corpusCurrent (compilePath surface)
+            residuatePure (nodeIn g) (fmap textLabel . chooser) corpusCurrent (compilePath surface)
           withFresh = run \m -> find (matcherAccepts m) ["fresh"]
           context = show (surface, g)
           usesFresh = \case
@@ -136,7 +141,7 @@ spec_missingLabelsActAsFreshLabels =
               (context, isLeft withFresh) `shouldBe` (context, True)
         Left err@(MissingNodes _) -> (context, withFresh) `shouldBe` (context, Left err)
         Left err@(Refused _) -> (context, withFresh) `shouldBe` (context, Left err)
-        Left err@(TooManyRepairs _) -> expectationFailure (context <> ": " <> show err)
+        Left err -> expectationFailure (context <> ": " <> show err)
 
 infix 1 `shouldNeedLabel`
 
@@ -204,17 +209,20 @@ does :: Either ResidualError Residuation -> Does
 does = \case
   Right AlreadyResolves -> Resolves
   Right Unsatisfiable -> CannotBe
-  Right (Repairs (r :| [])) -> Creates (shortPatch id r.patch)
-  Right (Repairs rs) -> Asks (map (shortPatch id . (.patch)) (toList rs))
+  Right (Repairs (r :| [])) -> Creates (shortPatch edgeText r.patch)
+  Right (Repairs rs) -> Asks (map (shortPatch edgeText . (.patch)) (toList rs))
   Left (TooManyRepairs _) -> TooMany
   Left (Refused refusal) -> Refuses (refusalCode refusal)
   Left (MissingNodes ns) -> NeedsNodes (mapMaybe smallNIDIndex (toList ns))
   Left (UnsupportedLabel _ _ _ rs) ->
     NeedsLabel (map (shortPatch label . (.patch)) (toList rs))
+  Left (AmbiguousLabel _ _ _ _ rs) ->
+    NeedsLabel (map (shortPatch label . (.patch)) (toList rs))
   where
     label = \case
-      Known l -> l
+      Known l -> edgeText l
       Missing m -> renderMatcher m
+      AmbiguousText t _ -> t
 
 -- | A graph with node 0, these nodes and these edges (@(1, "a", 2)@).
 graphOf :: [Int] -> [(Int, Text, Int)] -> Graph Text ()
@@ -234,7 +242,7 @@ typed t = case runParser (whitespace *> pPath' pSmallNID <* eof) "" t of
 -- | What @mk p@ does at node 0, with labels from the chooser.
 mkWith :: (Matcher -> Maybe Text) -> Graph Text () -> Text -> Does
 mkWith chooser g p =
-  does (residuatePure (`maybeNodeLookup` g) chooser (smallNID 0) (compilePath (typed p)))
+  does (residuatePure (lookupIn g) (fmap textLabel . chooser) (smallNID 0) (compilePath (typed p)))
 
 -- | What @mk p@ does at node 0.
 mk :: Graph Text () -> Text -> Does
@@ -243,7 +251,7 @@ mk = mkWith (const Nothing)
 -- | What @mk p@ creates at node 0: nothing if the path resolves.
 patchOf :: Graph Text () -> Text -> Patch
 patchOf g p =
-  case residuatePure (`maybeNodeLookup` g) (const Nothing) (smallNID 0) (compilePath (typed p)) of
+  case residuatePure (lookupIn g) (const Nothing) (smallNID 0) (compilePath (typed p)) of
     Right (Repairs (r :| [])) -> r.patch
     Right AlreadyResolves -> Patch mempty mempty
     other -> error ("patchOf: " <> show other)
@@ -421,7 +429,7 @@ spec_walkExamples = describe "what mk creates" do
     it "a path that resolves does nothing, whatever another side writes" $
       mk (graphOf [] [(0, "b", 1)]) "a/@7 ++ b" `shouldBe` Resolves
     it "nor is the node it stands on created" $
-      does (residuatePure (const Nothing) (const Nothing) (smallNID 0) (compilePath (typed "a")))
+      does (residuatePure (lookupIn emptyGraph) (const Nothing) (smallNID 0) (compilePath (typed "a")))
         `shouldBe` NeedsNodes [0]
   describe "the routes are walked at the same pace" do
     -- a step follows an edge this command creates only if the step that
@@ -628,7 +636,7 @@ spec_walkExamples = describe "what mk creates" do
       let g = graphOf [] [(0, "x", 5)]
       mk (having g "a") "a/b/~b/c"
         `shouldBe` Creates ["1000 -b-> new1", "1000 -c-> new2"]
-      shortPatch id (staged g "a" "a/b/~b/c")
+      shortPatch edgeText (staged g "a" "a/b/~b/c")
         `shouldBe` ["0 -a-> new1", "new1 -b-> new2", "new1 -c-> new3"]
       mk g "a/b/~b/c"
         `shouldBe` Creates ["0 -a-> new1", "new1 -b-> new2", "new1 -c-> new3"]
@@ -636,7 +644,7 @@ spec_walkExamples = describe "what mk creates" do
       let g = graphOf [2] []
       mk g "a/@2/(a & b)"
         `shouldBe` Creates ["0 -a-> 2", "2 -a-> new1", "2 -b-> new2"]
-      shortPatch id (staged g "a" "a/@2/(a & b)")
+      shortPatch edgeText (staged g "a" "a/@2/(a & b)")
         `shouldBe` ["0 -a-> 2", "0 -a-> new1", "2 -a-> new2", "2 -b-> new3"]
     it "nor when the first command adds an edge beside one that a step of its own follows" do
       -- with 0 -a-> 0, mk a/a/@3 creates 0 -a-> 3; then the first a has two
@@ -655,12 +663,77 @@ spec_walkExamples = describe "what mk creates" do
   it "a variable without a bound vertex is an internal error" $
     evaluate
       ( residuatePure
-          (const Nothing)
+          (lookupIn emptyGraph)
           (const Nothing)
           corpusCurrent
           (query [pat [route (var 0) [out 0 "a" (var 1)]]])
       )
       `shouldThrow` anyErrorCall
+
+-- | Labels that are nodes: a text can find several labels, or none yet
+-- (docs/storage-sync-next/labels-and-system-nodes.md).
+spec_labelsThatAreNodes :: Spec
+spec_labelsThatAreNodes = describe "what mk does with labels that are nodes" do
+  it "uses the plain label that there is" $
+    mk [plain 20] [] "a" `shouldBe` Creates ["0 -*20-> new1"]
+  it "creates the plain label if the text finds none" $
+    mk [] [] "a" `shouldBe` Creates ["0 -new a-> new1"]
+  it "prefers the one label that isn't plain" $
+    mk [plain 20, other 21] [] "a" `shouldBe` Creates ["0 -*21-> new1"]
+  it "doesn't choose from several that aren't plain" $
+    mk [plain 20, other 21, other 22] [] "a"
+      `shouldBe` NeedsLabel [["0 -ambiguous *21 *22-> new1"]]
+  it "follows an edge with any label that the text finds" do
+    for_ [20, 21, 22] \l ->
+      mk [plain 20, other 21, other 22] [(0, l, 1)] "a" `shouldBe` Resolves
+    mk [plain 20, plain 23] [(0, 23, 1)] "a/@1" `shouldBe` Resolves
+  it "doesn't follow an edge with another label" $
+    mk [plain 20] [(0, 24, 1)] "a" `shouldBe` Creates ["0 -*20-> new1"]
+  it "needs no label for an edge that is there" $
+    mk [other 21, other 22] [(0, 21, 1)] "a/regex:\"b\"/@1"
+      `shouldBe` NeedsLabel [["1 -regex:\"b\"-> 1"]]
+  it "asks which edge to follow when twins lead to two nodes" $
+    mk [plain 20, plain 23, other 21] [(0, 20, 1), (0, 23, 2)] "a/a"
+      `shouldBe` Asks [["1 -*21-> new1"], ["2 -*21-> new1"]]
+  where
+    plain, other :: Int -> KnownLabel
+    plain i = Label (smallNID i) (PlainLabel (singletonSet (LabelText "a")))
+    other i = Label (smallNID i) (OtherLabel mempty (singletonSet (LabelText "a")))
+    mk :: [KnownLabel] -> [(Int, Int, Int)] -> Text -> Does
+    mk found edges p =
+      shown $
+        residuatePure graph (const Nothing) (smallNID 0) (compilePath (typed p))
+      where
+        graph =
+          Lookup
+            { node = \n -> mapLabels labelled <$> maybeNodeLookup n byId,
+              named = \t -> if t == "a" then setFromList found else mempty
+            }
+        labelled l =
+          fromMaybe
+            (Label l.nid (OtherLabel mempty mempty))
+            (find ((== l.nid) . (.nid)) found)
+        byId =
+          insertEdges
+            [Edge (smallNID s) (labelRef (smallNID l)) (smallNID t) | (s, l, t) <- edges]
+            (insertNode (emptyNode (smallNID 0)) emptyGraph)
+    shown = \case
+      Right (Repairs (r :| [])) -> Creates (shortPatch ofEdge r.patch)
+      Right (Repairs rs) -> Asks (map (shortPatch ofEdge . (.patch)) (toList rs))
+      Left (AmbiguousLabel _ _ _ _ rs) ->
+        NeedsLabel (map (shortPatch ofPatch . (.patch)) (toList rs))
+      Left (UnsupportedLabel _ _ _ rs) ->
+        NeedsLabel (map (shortPatch ofPatch . (.patch)) (toList rs))
+      r -> does r
+    ofEdge = \case
+      OfGraph l -> "*" <> shortNID l.nid
+      NewPlain t -> "new " <> t
+    ofPatch = \case
+      Known l -> ofEdge l
+      Missing m -> renderMatcher m
+      AmbiguousText _ ls ->
+        unwords ("ambiguous" : map (("*" <>) . shortNID . (.nid)) (toList ls))
+    shortNID n = maybe (tshow n) tshow (smallNIDIndex n)
 
 -- | The examples the design of @mk@ was decided on: every row of the
 -- table of the designer's report. A name, the nodes besides node 0, the
@@ -824,8 +897,8 @@ candidatesUpTo limit chooser g q =
   either (const Nothing) Just . runIdentity $
     candidatesWithin
       limit
-      (pure . nodeIn g)
-      (pure . chooser)
+      (readingLookup (nodeIn g))
+      (pure . fmap textLabel . chooser)
       corpusCurrent
       q
 
@@ -999,7 +1072,7 @@ residuateUpTo limit g surface =
   runIdentity $
     residuateWithin
       limit
-      (pure . nodeIn g)
+      (readingLookup (nodeIn g))
       (pure . const Nothing)
       corpusCurrent
       (compilePath surface)
@@ -1010,7 +1083,7 @@ residuateUpTo limit g surface =
 -- limit, so what it answers says nothing of how many walks there are.
 walkCostUpTo :: Int -> Graph Text () -> P.Path -> Maybe WalkCost
 walkCostUpTo limit g surface =
-  case runIdentity (walkedWithin (Just limit) (pure . nodeIn g) (pure . const Nothing) corpusCurrent (compilePath surface)) of
+  case runIdentity (walkedWithin (Just limit) (readingLookup (nodeIn g)) (pure . const Nothing) corpusCurrent (compilePath surface)) of
     Right walked -> Just walked.cost
     Left (TooManyRepairs _) -> Nothing
     Left other -> error ("walkCost: " <> show other)

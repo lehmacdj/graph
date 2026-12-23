@@ -44,6 +44,7 @@ import Graph.GraphEditing
 import Graph.GraphMetadataEditing
 import Graph.Import.ByteString
 import Graph.Import.FileSystem
+import Graph.Labels
 import Graph.NodeLocated
 import Graph.PathPattern.AllOf
 import Graph.PathPattern.Execution qualified as Paths
@@ -65,6 +66,7 @@ import Models.Connect
 import Models.Damage
 import Models.Edge
 import Models.History
+import Models.Label
 import Models.NID
 import Models.Node (Node, nodeEdges)
 import Models.Path.Parse (pPath)
@@ -105,14 +107,6 @@ singleErr cmd xs =
       ++ " needs a path that resolves to a single node\n"
       ++ "but it resolved to: "
       ++ tshow (setToList xs)
-
-printTransitions ::
-  (Echo :> effs) =>
-  Set (Connect Text) ->
-  Eff effs ()
-printTransitions = mapM_ (echo . dtransition)
-  where
-    dtransition (Connect t nid) = show t ++ " at " ++ show nid
 
 -- | Print the lines that say what is about to happen, then ask whether to
 -- proceed until answered: no, or the end of the input, cancels the command
@@ -208,6 +202,7 @@ newtype ShownWarnings = ShownWarnings (Set Text)
 interpretDirective ::
   ( Members
       [ GraphMetadataReading,
+        Labels,
         State History,
         State ImportedUrls,
         State EmptyTargets,
@@ -222,7 +217,7 @@ interpretDirective ::
         Readline
       ]
       effs,
-    HasGraph Text effs
+    HasGraph LabelRef effs
   ) =>
   SourceRange ->
   Directive 'WithDirectives ->
@@ -280,6 +275,7 @@ interpretDirective sourceRange = \case
 expandAllDirectives ::
   ( Members
       [ GraphMetadataReading,
+        Labels,
         State History,
         State ImportedUrls,
         State EmptyTargets,
@@ -294,7 +290,7 @@ expandAllDirectives ::
         Readline
       ]
       effs,
-    HasGraph Text effs
+    HasGraph LabelRef effs
   ) =>
   UnionKind ->
   Maybe NID ->
@@ -372,7 +368,7 @@ importUrlOnce uri = do
         editing (subsumeUserError @Missing (importUrl uri content))
   (nid, nodes') <-
     reuseOrImport
-      (\nid -> readingGraph (isJust <$> getNodeMetadata @Text nid))
+      (\nid -> readingGraph (isJust <$> getNodeMetadata @LabelRef nid))
       case lookup uri known.fetched of
         Just content -> importing content
         Nothing -> do
@@ -414,7 +410,7 @@ prefetchUrl ::
 prefetchUrl uri = do
   known <- get @ImportedUrls
   reusable <- case lookup uri known.nodes of
-    Just nid -> readingGraph (isJust <$> getNodeMetadata @Text nid)
+    Just nid -> readingGraph (isJust <$> getNodeMetadata @LabelRef nid)
     Nothing -> pure False
   unless (reusable || member uri known.fetched) do
     guardDangerousDualizedOperation
@@ -504,7 +500,7 @@ inOneOperation urls action =
             (,,) <$> get @ImportedUrls <*> get @ShownWarnings <*> get @EmptyTargets
           let fromNoted (urls'', warnings, empties) =
                 put urls'' >> put warnings >> put empties
-          editing (raise (raise (fromNoted noted >> action)))
+          editing (raise (raise (raise (fromNoted noted >> action))))
     _ -> action
 
 -- | The URLs of a command's paths, but those of @at@, whose command is
@@ -712,7 +708,7 @@ expandTyped plus p0 = do
 -- 'readingGraph' instead.
 editing ::
   (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, FreshNID, GetTime, IOE, Error UserError] effs) =>
-  Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
+  Eff (GraphMetadataEditing : Labels : GraphDataEditing : effs) a ->
   Eff effs a
 editing = transaction Writing
 
@@ -721,14 +717,14 @@ editing = transaction Writing
 -- written, and in which no change can be made
 readingGraph ::
   (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, FreshNID, GetTime, IOE, Error UserError] effs) =>
-  Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
+  Eff (GraphMetadataEditing : Labels : GraphDataEditing : effs) a ->
   Eff effs a
 readingGraph = transaction Reading
 
 transaction ::
   (Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, FreshNID, GetTime, IOE, Error UserError] effs) =>
   Access ->
-  Eff (GraphMetadataEditing : GraphDataEditing : effs) a ->
+  Eff (GraphMetadataEditing : Labels : GraphDataEditing : effs) a ->
   Eff effs a
 transaction access action =
   getGraphStore >>= \case
@@ -1352,7 +1348,7 @@ runCommand open c = evalStateLocal (EmptyTargets []) do
 -- without @--keep@, and @--keep@ on another node, or merging two system
 -- nodes, is an error.
 mergeTargets ::
-  (CommandEffects effs, HasGraph Text effs) =>
+  (CommandEffects effs, HasGraph LabelRef effs) =>
   [(MergeArgument, Set NID)] ->
   Eff effs NID
 mergeTargets targets = do
@@ -1376,7 +1372,7 @@ mergeTargets targets = do
   -- may not be on this device
   sizes <-
     subsumeUserError @Missing $
-      for nids \n -> getNodeSem @Text n >> getRawDataSize n
+      for nids \n -> getNodeSem @LabelRef n >> getRawDataSize n
   -- empty data counts as no data
   let withData = [n | (n, Just size) <- zip nids sizes, size > 0]
       -- the arguments again, keeping the first node with data: --keep goes
@@ -1437,7 +1433,7 @@ mergeTargets targets = do
               ++ "\n(the others' data is discarded)"
       pure (s, [])
   subsumeUserError @Missing $
-    mergeNodes @Text survivor (filter (/= survivor) nids)
+    mergeNodes @LabelRef survivor (filter (/= survivor) nids)
   unless (null dropped) . warnText $
     "mg --keep "
       ++ tshow survivor
@@ -1502,8 +1498,8 @@ noticeNoMatch what p cur = do
       ++ "; nothing was changed."
 
 -- | The line that @rm --dry-run@ and @rmnf --dry-run@ print for an edge
-wouldDeleteEdge :: Edge Text -> String
-wouldDeleteEdge e = "would delete edge " <> describeEdge e
+wouldDeleteEdge :: Edge KnownLabel -> String
+wouldDeleteEdge e = "would delete edge " <> describeEdge (labelAsTyped <$> e)
 
 -- | Say how many nodes and edges @mk@ created; in a dry run, how many it
 -- would create.
@@ -1547,7 +1543,7 @@ withoutNodeFile nid p targets = do
     lastEdges <-
       readingGraph $
         foldMap (fold . routeLastEdges) <$> Paths.resolveCommandQuery nid p
-    pure (filelessTargets missing' lastEdges)
+    pure (filelessTargets missing' (mapSet (fmap labelAsTyped) lastEdges))
 
 -- | For each target that has no node file, the edges among the ones that
 -- the path can end with that lead to it, as the damage that they are.
@@ -1621,10 +1617,10 @@ spec_targetsWithoutFile = do
 -- Of the nodes that tag and date a target it reads only the few edges
 -- that lead there, not their others, which can be many.
 listingOf ::
-  (GraphMetadataReading :> r) =>
+  (LabelledReading r) =>
   NID ->
   Path ->
-  Eff r (Set NID, [([Text], NID, Maybe (Node Text PreviewAugmentation))])
+  Eff r (Set NID, [([KnownLabel], NID, Maybe (Node LabelRef PreviewAugmentation))])
 listingOf nid p = do
   -- preview joins its outputs like every other query
   mp <- resolvePath nid (p Simple.:/ One)
@@ -1738,7 +1734,7 @@ runCommand' open = \case
       target <- the' err =<< Paths.queryTargets nid p
       -- every later command would start from a node that isn't there; an
       -- edge can only lead to one in a damaged graph
-      _ <- subsumeUserError @Missing (getNodeSem @Text target)
+      _ <- subsumeUserError @Missing (getNodeSem @LabelRef target)
       pure target
     changeLocation nid'
   NodeId -> currentLocation >>= echo . show
@@ -1793,13 +1789,14 @@ runCommand' open = \case
               ++ intercalate ", " (map tshow (systemNodesAmong (toList nids)))
           )
       case mode of
-        DeleteSelected -> forM_ nids $ deleteNode @Text
+        DeleteSelected -> forM_ nids $ deleteNode @LabelRef
         ListDeletions -> do
           -- a node's edges go with it; one between two deleted nodes, or
           -- from a node to itself, is listed once
-          nodes <- catMaybes <$> traverse (getNodeMetadata @Text) (toList nids)
+          nodes <-
+            catMaybes <$> traverse (getNodeMetadata >=> knowingLabels) (toList nids)
           for_ nids \n -> echo ("would delete node " <> show n)
-          traverse_ (echo . wouldDeleteEdge) . setToList @(Set (Edge Text)) $
+          traverse_ (echo . wouldDeleteEdge) . setToList @(Set (Edge KnownLabel)) $
             foldMap nodeEdges nodes
   Tag maxRepairs p0 q0 -> do
     (typed, p) <- expandTyped Shared p0
@@ -1823,9 +1820,10 @@ runCommand' open = \case
     nid <- currentLocation
     -- text always adds a fresh data node, even if the label already exists
     editing do
+      label <- Paths.labelFromText t
       vNid <-
         (subsumeUserError @Missing . taggingFreshNodesWithTime)
-          (transitionsFreshVia nid t)
+          (transitionsFreshVia nid label)
       writeRawData vNid (encodeUtf8 s)
   Describe d -> runCommand' open (Text "description" d)
   At p0 c -> do
@@ -1892,19 +1890,18 @@ runCommand' open = \case
   Dedup t -> do
     nid <- currentLocation
     editing do
-      ambiguities <- Paths.queryTargets nid (Literal t)
+      edges <- Paths.edgesToRemove nid (Literal t)
+      let ambiguities = setFromList (map (.sink) edges) :: Set NID
       -- with one target there is nothing to tell apart, and nothing
       -- changes: an edge that stays is never removed and added again
       when (length ambiguities >= 2) do
-        let renamed =
-              zipWith
-                (\a i -> Edge nid (t <> tshow i) a)
-                (toList ambiguities)
-                [1 :: Int ..]
-        forM_ ambiguities $ \amb -> deleteEdge (Edge nid t amb)
-        forM_ renamed \e -> unlessM (edgeExists e) (insertEdge e)
+        renamed <-
+          for (zip (toList ambiguities) [1 :: Int ..]) \(a, i) ->
+            Paths.labelFromText (t <> tshow i) <&> \label -> Edge nid label a
+        for_ edges (deleteEdge . fmap withoutInfo)
+        for_ renamed \e -> unlessM (edgeExists e) (insertEdge e)
   ShowImage -> do
-    n <- readingGraph $ subsumeUserError @Missing (currentNode @Text)
+    n <- readingGraph $ subsumeUserError @Missing (currentNode @LabelRef)
     forM_ n.rawData $ subsumeUserError @Missing . displayImage . fromStrict
   -- it probably would make sense to factor these commands out into separate
   -- layers of commands that can be handled at different levels
@@ -1924,8 +1921,14 @@ runCommand' open = \case
   Debug -> do
     echo "current node:"
     currentLocation
-      >>= readingGraph . subsumeUserError @Missing . getNodeSem @Text
-      >>= echo . unpack . nshowWith (\x -> x {showAugmentation = Nothing})
+      >>= ( \nid ->
+              readingGraph . subsumeUserError @Missing $
+                getNodeSem @LabelRef nid >>= labelsWith fetchLabelInfo
+          )
+      >>= echo
+        . unpack
+        . nshowWith (\x -> x {showAugmentation = Nothing})
+        . mapLabels labelAsTyped
     echo "history:"
     get @History >>= echo . show
   Check -> onNodeFiles "fsck" "no damage to check for" fsck
@@ -1973,7 +1976,7 @@ runCommand' open = \case
     -- file (it was deleted while it was the current node): the data would
     -- belong to no node.
     editing do
-      _ <- subsumeUserError @Missing (getNodeSem @Text n)
+      _ <- subsumeUserError @Missing (getNodeSem @LabelRef n)
       editingDataOutside n
     getGraphStore >>= \case
       NodeFiles -> do
@@ -1988,12 +1991,12 @@ runCommand' open = \case
     nid <- currentLocation
     case source of
       NoData -> editing do
-        _ <- subsumeUserError @Missing (getNodeSem @Text nid)
+        _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
         deleteRawData nid
       DataOfNode p0 -> do
         p <- expandDirectives p0
         editing do
-          _ <- subsumeUserError @Missing (getNodeSem @Text nid)
+          _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
           other <-
             the' (singleErr "set-data") =<< Paths.queryTargets nid p
           -- the size, not the data, which may not be on this device
@@ -2010,7 +2013,7 @@ runCommand' open = \case
     p <- expandDirectives p0
     nid <- currentLocation
     editing do
-      _ <- subsumeUserError @Missing (getNodeSem @Text nid)
+      _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
       other <- the' (singleErr "swap-data") =<< Paths.queryTargets nid p
       when (other /= nid) (swapRawData nid other)
   Back n -> do
@@ -2106,8 +2109,8 @@ runCommand' open = \case
       (ts, lnid, Nothing) ->
         say $
           renderNodeListing w $
-            docTransitions ts
+            docTransitions (map labelAsTyped ts)
               <> PP.softline
               <> "led to nonexistent node "
               <> PP.pretty (tshow lnid)
-      (ts, _, Just n) -> say $ renderNodeListing w $ docNodeListing tz now ts n
+      (ts, _, Just n) -> say $ renderNodeListing w $ docNodeListing tz now (map labelAsTyped ts) n

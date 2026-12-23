@@ -40,6 +40,7 @@ import Models.Path.Simple
 import Models.Path.TH (path)
 import Models.PathPattern
 import Models.PathPattern.Compile (checkCopies, compileAlternatives, compilePath)
+import Models.PathPattern.Match (GraphReader, readingLookup)
 import Models.PathPattern.Residuate
 import Models.PathPattern.TestCorpus
 import MyPrelude
@@ -71,17 +72,17 @@ data Rewrite = Pin NID | Exclude (Set NID)
 suggestPaths ::
   (Monad m) =>
   RepairsLimit ->
-  NodeLookup m ->
+  GraphReader m ->
   LabelChooser m ->
   NID ->
   Path ->
   [Residual] ->
   m [Maybe Path]
-suggestPaths limit lookupNode chooser cur surface wanted =
+suggestPaths limit reader chooser cur surface wanted =
   for wanted \r -> case lookup r.patternPath bases >>= lineFor r of
     Nothing -> pure Nothing
     Just line ->
-      residuateWithin limit lookupNode chooser cur (compilePath line) <&> \case
+      residuateWithin limit reader chooser cur (compilePath line) <&> \case
         Right (Repairs (r' :| []))
           | patchSubsumes r'.patch r.patch && patchSubsumes r.patch r'.patch ->
               Just line
@@ -410,7 +411,7 @@ suggestionsWithin limit g p =
   map (fmap renderSurfacePath) . runIdentity $
     suggestPaths
       limit
-      (pure . (corpusNode g))
+      (readingLookup (corpusNode g))
       noLabels
       corpusCurrent
       p
@@ -502,7 +503,7 @@ spec_suggestPath = describe "suggestPaths" do
               zip (toList rs) . runIdentity $
                 suggestPaths
                   (AtMostRepairs defaultMaxRepairs)
-                  (pure . (corpusNode g))
+                  (readingLookup (corpusNode g))
                   noLabels
                   corpusCurrent
                   surface

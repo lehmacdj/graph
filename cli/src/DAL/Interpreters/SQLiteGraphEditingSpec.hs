@@ -18,6 +18,7 @@ import Graph.GraphDataEditing
 import Graph.GraphMetadataEditing
 import Graph.Import.ByteString (importData, imported)
 import Graph.SystemNodes (fileHashesNID, importDatesNID)
+import Graph.TextLabels
 import Models.Augmentation.Bundled (lookupA)
 import Models.Augmentation.Timestamps (Timestamps (..))
 import Models.Connect
@@ -39,7 +40,7 @@ n2 = smallNID 2
 n3 = smallNID 3
 
 type OnSQLite =
-  [GraphMetadataEditing, GraphDataEditing, RawGraph, Error UserError, IOE]
+  [GraphMetadataEditing' Text, GraphDataEditing, RawGraph, Error UserError, IOE]
 
 -- | Run an action as one transaction of the graph that may write
 runOnSQLiteEither :: SQLiteGraph -> Eff OnSQLite a -> IO (Either UserError a)
@@ -73,7 +74,7 @@ withGraph action = withEmptySQLiteGraph \dir -> withSQLiteGraph False dir action
 -- read them
 type GraphState = Map NID (Set (Connect Text), Set (Connect Text), Maybe ByteString)
 
-graphState :: (Members [GraphMetadataEditing, GraphDataEditing] es) => Eff es GraphState
+graphState :: (Members [GraphMetadataEditing' Text, GraphDataEditing] es) => Eff es GraphState
 graphState = do
   nids <- listNodes @Text
   mapFromList <$> for (toList nids) \nid -> do
@@ -136,7 +137,7 @@ genStep =
     label = elements ["a", "b", "a b"]
 
 -- | Run a step; what it read
-runStep :: (Members [GraphMetadataEditing, GraphDataEditing] es) => Step -> Eff es [Seen]
+runStep :: (Members [GraphMetadataEditing' Text, GraphDataEditing] es) => Step -> Eff es [Seen]
 runStep = \case
   Touch n -> touchNode @Text (smallNID n) $> []
   Delete n -> deleteNode @Text (smallNID n) $> []
@@ -190,7 +191,7 @@ inMemory steps =
     . runInMemoryGraphMetadataEditing @Text
     $ inject run'
   where
-    run' :: Eff '[GraphMetadataEditing, GraphDataEditing] ([[Seen]], GraphState)
+    run' :: Eff '[GraphMetadataEditing' Text, GraphDataEditing] ([[Seen]], GraphState)
     run' = (,) <$> traverse runStep steps <*> graphState
 
 test_againstInMemory :: TestTree
@@ -283,8 +284,8 @@ spec_dualizedOnSQLite =
 
 -- | Count the edges of the nodes that are read
 countingEdgesRead ::
-  (Members [GraphMetadataEditing, IOE] es) => IORef Int -> Eff es a -> Eff es a
-countingEdgesRead count = interpose @GraphMetadataEditing \_ -> \case
+  (Members [GraphMetadataEditing' Text, IOE] es) => IORef Int -> Eff es a -> Eff es a
+countingEdgesRead count = interpose @(GraphMetadataEditing' Text) \_ -> \case
   GetNodeMetadata nid -> getNodeMetadata nid >>= counted
   GetNodeEdges nid direction labels -> getNodeEdges nid direction labels >>= counted
   TouchNode nid -> touchNode @Text nid
@@ -331,7 +332,7 @@ spec_degree = describe "reading a node with many edges" do
             insertEdge @Text (Edge nilNID ("c" <> tshow i) child)
             insertEdge @Text (Edge day time child)
         -- each target, with its date
-        listing size = do
+        listing (_ :: Int) = textLabelsEx do
           (_, listed) <- listingOf nilNID [path|*|]
           let dated = \case
                 (_, _, Just n) ->
@@ -344,7 +345,8 @@ spec_degree = describe "reading a node with many edges" do
   it "imports data, found by its hash, in work that grows linearly" do
     let systemNodes _ = traverse_ (touchNode @Text) [fileHashesNID, importDatesNID]
         importing size =
-          evalStateLocal (mkStdGen 0)
+          textLabelsEx
+            . evalStateLocal (mkStdGen 0)
             . runErrorNoCallStack @Missing
             . runFreshNIDRandom
             . interpretTimeAsMonotonicIncreasingUnixTime

@@ -5,8 +5,11 @@ import Error.UserError
 import Error.Warn (Warn, ignoreWarnings)
 import Graph.FreshNID
 import Graph.GraphMetadataEditing
+import Graph.Labels (Labels)
 import Graph.PathPattern.Execution
+import Graph.TextLabels
 import Models.Graph (Graph)
+import Models.Label (LabelRef)
 import Models.NID
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
@@ -16,6 +19,7 @@ import Models.PathPattern.WalkSpec (withinAllocation)
 import MyPrelude
 import System.Random (StdGen, mkStdGen)
 import Utils.Testing
+import Utils.Testing.TextLabels ()
 
 -- | Count every read of a node's metadata that reaches the graph.
 countingReads ::
@@ -29,11 +33,11 @@ countingReads = interpose @GraphMetadataEditing \_ -> \case
   GetNodeEdges nid direction labels -> do
     modify @(Map NID Int) (insertWith (+) nid 1)
     getNodeEdges nid direction labels
-  TouchNode nid -> touchNode @Text nid
-  DeleteNode nid -> deleteNode @Text nid
+  TouchNode nid -> touchNode @LabelRef nid
+  DeleteNode nid -> deleteNode @LabelRef nid
   InsertEdge e -> insertEdge e
   DeleteEdge e -> deleteEdge e
-  ListNodes -> listNodes @Text
+  ListNodes -> listNodes @LabelRef
 
 -- | Run @mk@ at node 1 of a graph in memory: its outcome, the graph
 -- afterwards, and how many times each node was read from the graph.
@@ -46,6 +50,7 @@ constructing g p =
         runPureEff
           . runStateLocal g
           . runInMemoryGraphMetadataEditing @Text
+          . textLabelsEx
           . runStateLocal @(Map NID Int) mempty
           . evalStateLocal @StdGen (mkStdGen 0)
           . runFreshNIDRandom
@@ -91,6 +96,7 @@ failure ::
   Graph Text () ->
   ( forall r.
     ( GraphMetadataEditing :> r,
+      Labels :> r,
       FreshNID :> r,
       Warn UserError :> r,
       Error UserError :> r
@@ -104,6 +110,7 @@ failure g command =
     . runPureEff
     . runStateLocal g
     . runInMemoryGraphMetadataEditing @Text
+    . textLabelsEx
     . evalStateLocal @StdGen (mkStdGen 0)
     . runFreshNIDRandom
     . runErrorNoCallStack @UserError

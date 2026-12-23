@@ -35,7 +35,7 @@ runGraphEditingTransactionally ::
       ]
       r
   ) =>
-  Eff (GraphMetadataEditing : GraphDataEditing : r) a ->
+  Eff (GraphMetadataEditing' Text : GraphDataEditing : r) a ->
   Eff r a
 runGraphEditingTransactionally =
   runGraphDataEditingTransactionally

@@ -55,7 +55,7 @@ type OnDiskFiles =
     IOE
   ]
 
-type OnDisk = GraphMetadataEditing : GraphDataEditing : OnDiskFiles
+type OnDisk = GraphMetadataEditing' Text : GraphDataEditing : OnDiskFiles
 
 -- | Run something against a graph on disk as one command line does: its
 -- result and the warnings it gave. With @dry@, as @--dry-run@ does it.

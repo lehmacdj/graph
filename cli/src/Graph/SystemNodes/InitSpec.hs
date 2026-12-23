@@ -6,6 +6,7 @@ import Effectful.State.Dynamic
 import Error.UserError
 import Graph.SystemNodes
 import Graph.SystemNodes.Init
+import Graph.TextLabels
 import Models.Connect
 import Models.Edge
 import Models.NID
@@ -23,7 +24,7 @@ spec_createSystemNodes = do
           . runPureEff
           . runError @UserError
           . runStateLocal files
-          $ transactionStoringIn ownRecords createSystemNodes
+          $ transactionStoringIn ownRecords (textLabels createSystemNodes)
       new :: NodeFiles
       new = singletonMap nilNID (emptyNode nilNID)
       opened :: NodeFiles
