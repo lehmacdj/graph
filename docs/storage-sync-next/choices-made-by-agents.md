@@ -461,7 +461,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) Letting an id after a step mean the stub itself. That changes the owner's rule that it means the survivor, and in `mk` the same place must keep that meaning. (b) An option such as `cd --stub`, which can be added later.
 - **Why:** The walk works already. The known need is to settle data in conflict on a stub, before `mg` can finish the merge.
 - **Gives up:** If several nodes were merged into one, `cd` can't open one of them alone. `at` stops at the first that lacks the named version, so keeping one version may not work there. `sd ^deleted` works at all of them, but removes the data of each.
-- **Checked:** Two agents tried it with `ge` on one survivor with two stubs. The second wrote data in conflict into one of them. `mg` refused without giving the path, and after `sd ^deleted` it finished the merge. The app wasn't tried.
+- **Checked:** Two agents tried it with `ge` on one survivor with two stubs. The second wrote data in conflict into one of them. `mg` refused, and after `sd ^deleted` it finished the merge. The implementation session reports that the refusal now gives the path. The app wasn't tried.
 - **To change it later:** Add an option to `ge`. Nothing is stored.
 - **Details:** [Stubs](commands-that-rearrange-facts.md#stubs)
 
