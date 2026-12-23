@@ -425,7 +425,7 @@ The migration writes the answer into history.
 ### hierarchy-label-edits
 
 - **Question:** May users edit the hard-coded plain labels that spell the names of system nodes? Do the import and constructions use them, rather than a twin, for an edge with the same text?
-- **The text assumes:** Data writes to system nodes with fixed ids are refused, and ensure writes never overwrite. A text's id never changes its text. The import and constructions use the hard-coded label.
+- **The text assumes:** Data writes to system nodes with fixed ids, except the [origin](choices-made-by-agents.md#origin-data), are refused, and ensure writes never overwrite. A text's id never changes its text. The import and constructions use the hard-coded label.
 - **Details:** [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy)
 
 ### nfc-url-labels
