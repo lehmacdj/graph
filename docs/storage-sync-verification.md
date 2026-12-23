@@ -11,7 +11,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 | Recovery | [Snapshots](#snapshot-recovery), [snapshot restarts](#restarting-a-snapshot-load), [the own-remote check during a rebuild](#checking-the-own-remote-during-a-rebuild), [repeating a rebuild](#rebuilding-twice), [offline replay](#which-prefix-can-an-offline-reader-rebuild), [deferred rows](#a-replacement-waiting-for-the-clock), [backfill](#backfill-across-a-waiting-row), [chunks](#moving-chunked-rows) |
 | Identity | [Renumbering](#renumbering-a-pending-add), [old prefixes](#which-operations-should-keep-their-old-tags), [exports](#can-an-export-restore-a-deleted-edge), [copies](#copy-marker-and-late-announcements), [offline originals](#progress-when-the-original-stays-offline), [local rollback merges](#same-id-conflicts-with-a-working-marker), [committing to a prefix](#committing-to-an-announced-prefix), [lost ranges](#a-missing-operation-behind-a-surviving-snapshot) |
 | Storage | [Concurrent compaction](#compaction-with-delayed-writes), [restored heads](#a-restored-head-inside-a-block), [paged listings](#a-conflict-split-across-pages), [grouped end scans](#scanning-complete-end-groups), [first sync](#who-created-the-directory), [whole engines](#whole-engines-against-one-bucket), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [upload cuts](#a-later-cut-during-an-upload), [resuming history](#resuming-a-history-upload), [the rows it covers](#which-rows-a-restart-may-upload), [foreign status creation](#concurrent-merges-and-foreign-status-creation), [rejoining with an unfinished merge](#rejoining-with-an-unfinished-merge), [finishing it from an export](#finishing-the-merge-from-an-export), [blobs](#blobs-with-whole-engines), [unusable operations](#operations-that-a-program-cant-use), [losses before a restore](#before-anyone-restores), [collecting blobs](#collecting-blobs-later) |
-| Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [prototype tests](#checking-the-prototypes) |
+| Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [operation forms](#combining-operation-forms), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
 
@@ -1057,9 +1057,10 @@ Each source merges once. A device isn't retired before its merge has finished, w
 - **[Two moves under each other](storage-sync-next/data-conflicts-in-use.md#nodes-that-dropped-out-of-view).** One device moves node 1 under node 2 and the other moves 2 under 1. Each move is fine alone. Together they leave a cycle that nothing leads to, whatever rule is used for destination edges.
 - **A move under a node that is merged away.** The moved node ends up under the stub, as [the text says](storage-sync-next/commands-that-rearrange-facts.md#mg).
 - **[Merging with `--keep`](storage-sync-next/commands-that-rearrange-facts.md#data-in-mg) and different data.** If two devices merge the same nodes and each keeps the data of another one, the survivor shows both contents as a conflict. An edit made during the merge conflicts with the kept data too.
-- **[Deleting a node without data](storage-sync-next/merge-semantics.md#deleting-a-node).** Without a new deletion version, a concurrent edit leaves the node alive and unreachable, with no conflict. With one, the conflict shows. The same holds if the node's data had been deleted before.
+- **[Deleting a node without data](storage-sync-next/merge-semantics.md#deleting-a-node).** The deletion writes no version, so an edit made at the same time stands alone. The node is then alive and can't be reached, and no conflict points to it. The same holds if the node's data had been deleted before. If the node had data, the edit and the deletion are in conflict.
+- **[Splitting](storage-sync-next/commands-that-rearrange-facts.md#split).** Since `split` leaves `merged-into` edges on the original, an old id still leads to one node. If they were copied, it would lead to two. When two devices split the same conflict, each content stays reachable and no node is in conflict afterwards.
 
-The model has one command per device, no labels as nodes, no numbered twins and no third device.
+The model has one command per device, no labels as nodes, no numbered twins and no third device. So it doesn't cover index entries or plain labels, which `split` also treats specially.
 
 ### Several merges one after another
 
@@ -1089,9 +1090,21 @@ The TLA+ model has one blob, two devices and one copy. In both, a reader can fin
 
 **A device that joins afterwards isn't covered.** Suppose a new phone replays the log with a slow clock. It applies the old version and [holds back the replacement](storage-sync-next/writing-and-applying-changes.md), because its time lies too far ahead. The deleted blob's hash is then current on the phone, and the user can copy it to another node. The copy has no bytes anywhere. A review worked this out from the text, and the engines confirm it (`test_collection_and_a_slow_clock`).
 
+## Checking both stores
+
+[compare.py](../verification/stores/compare.py) holds the two stores of this design, Swift's `GraphLogStore` and the one in `ge`, to a small Python model. [The model](../verification/graph_log.py) was written from the spec alone, and passes the [shared operation vectors](storage-sync-vectors/README.md) that come as whole bytes. Three kinds of random runs found no difference between either program and the model:
+
+- **Reading operations.** Of 500,000 random operations, many of them damaged, both programs accept, hold back and reject the same ones as the model.
+- **Receiving and writing.** In 5,000 runs, a Swift graph receives 107,633 changes of up to three other devices, with gaps, repeats, low heads, clocks far ahead, and changes that are invalid or need a newer program. It makes 18,216 changes of its own in between. After every step, its tables, log, waiting changes and their reasons, clock and counters are those of the model. Each of its changes has the actions that [Merge semantics](storage-sync-next/merge-semantics.md) asks for. In some runs, `ge` makes some of the changes in the same database (1,298 in all), beside changes that wait. In the 3,557 runs with a full log, `ge`'s code also replays the log into empty tables, with the same result.
+- **Using each other's changes.** In 700 runs, two devices edit one graph, each through both `ge` and the Swift store, and exchange their 5,025 changes. After every edit, the tables are what the model gets from the log. A command that `ge` refuses writes nothing, except system nodes that the graph still lacks. In the end both devices have the same tables, `ge` lists the same edges on both, and a Swift rebuild changes nothing.
+
+As a control, eight mistakes were put into the model one at a time, such as counting a label as touched or letting the clock's counter overflow. Each made the comparison fail.
+
+**Limits.** `ge` doesn't apply other devices' changes, so only the Swift store is tested on receiving. The runs change `mode` to `local` before they rebuild, because only a local graph can be rebuilt yet. The Swift edits go to the store directly, not through the app. The model checks what `ge`'s commands write only against the rules for every change, not that a command did what the user asked. There are no uploads, crashes, copies of a database or missing blobs.
+
 ## Checking the prototypes
 
-These checks ran on the SQLite prototype, which the implementation of this design replaces. They are historical evidence, and the files are at `809106c0`. The new stores need the tag checks again, written against their own tables.
+These checks ran on the SQLite prototype, which the implementation of this design replaces. They are historical evidence, and the files are at `809106c0`. The [checks of both stores](#checking-both-stores) replace the tag checks.
 
 **Protocol boundary.** The Swift object store (`ObjectStore.swift`) exposes unconditional writes and listings with names and sizes. The prototype engine (`SyncEngine.swift`) calls `markUploaded` after each segment PUT and discovers devices from prefixes. The Haskell CLI (`Sync.hs`) delegates remote work to the engine. The [status retry checks](#retrying-a-conditional-write) therefore test the design. When the store supports conditions, replay both races against an in-memory store that can fail before or after commit, and test that two processes using the same ETag cannot both change the same file-backed status.
 
@@ -1110,7 +1123,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 | 2 | Readers agree on the operation at each announced ID | Add copies of a database file to the [engine runs](#whole-engines-against-one-bucket), with readers that [stop at a conflict](storage-sync-next/writing-and-applying-changes.md#receiving). |
 | 3 | Compaction preserves readable history | Verify [grouped end scans](#scanning-complete-end-groups) against real provider pagination under concurrent writes. Define recovery from a stall caused by junk names, and check restored heads inside merged blocks. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
-| 6 | Both stores agree with the models | Extend the [tag checks](#checking-the-prototypes) to data versions and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
+| 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 
 ## How to add evidence
 
@@ -1139,6 +1152,16 @@ bash verification/check.sh --lean-only
 # One model, or the full trace for just one configuration
 MODEL=RestoredHead bash verification/tla/check.sh
 CASE=head-split TRACE=1 bash verification/tla/check.sh
+```
+
+The [checks of both stores](#checking-both-stores) aren't part of the suite, since they need a Mac and both programs built. `compare.py` lists its commands.
+
+```sh
+(cd cli && stack build)
+python3 verification/stores/compare.py build
+python3 verification/stores/compare.py verdicts 500000
+python3 verification/stores/compare.py receive 5000
+python3 verification/stores/compare.py together 700
 ```
 
 To repeat the prototype checks, check out `809106c0` in a workspace of its own, on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the [specific discrepancy](#renumbering-a-pending-add) shown above. In `GraphSyncTests` expect one known issue in the `true` case of [listingAcrossACompaction](#a-conflict-split-across-pages).
