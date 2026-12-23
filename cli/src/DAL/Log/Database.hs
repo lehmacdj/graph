@@ -15,29 +15,43 @@ module DAL.Log.Database
     schema,
 
     -- * Transactions
-    Change (..),
+    Access (..),
+    Transaction,
+    withTransaction,
     connection,
-    withChange,
-    withReading,
+    graphDirectory,
+    isDryRun,
+    isImporting,
     record,
     changeSize,
+    nodesWithNewData,
     storedOperation,
+
+    -- * Blobs that a transaction needs
+    blobIsStored,
+    pendingBlob,
+    keepPendingBlob,
 
     -- * Tests
     longWriteLockFile,
   )
 where
 
+import Control.Concurrent (ThreadId, myThreadId)
 import Crypto.Random (getRandomBytes)
+import DAL.Log.Blobs (readBlob)
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
-import DAL.SQLite.Blobs (blobsDirectory)
+import DAL.SQLite.Blobs (blobPath, blobsDirectory)
 import DAL.SQLite.ChangeNotification (postChange)
 import DAL.SQLite.Database hiding
-  ( Action (..),
-    connection,
-    lock,
+  ( Access (..),
+    Action (..),
+    Transaction (..),
+    keepPendingBlob,
+    pendingBlob,
     schemaVersion,
+    withTransaction,
   )
 import DAL.SQLite.Operation (nextHlc)
 import Data.ByteString.Lazy qualified as L
@@ -45,8 +59,9 @@ import Data.Time.Clock.POSIX (getPOSIXTime)
 import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
 import Error.UserError
+import Models.NID
 import MyPrelude
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Flock
 import System.IO.Unsafe (unsafeInterleaveIO)
 import System.Info (os)
@@ -69,8 +84,17 @@ data LogGraph = LogGraph
     onLongWait :: IO (),
     -- | the most bytes in a row (only tests choose another than 'itemCap')
     rowSize :: Int,
+    -- | in a dry run, what says what an action would change: transactions
+    -- then change nothing, and print that instead
+    dryRun :: Maybe (Transaction -> Action -> IO Text),
     -- | held while a transaction is in progress
     lock :: MVar (),
+    -- | the transaction in progress, and the thread that runs it, which may
+    -- start transactions inside it
+    current :: IORef (Maybe (ThreadId, Transaction)),
+    -- | the blobs that this program found stored, which it doesn't read again
+    -- to know that they are
+    storedBlobs :: IORef (Set ByteString),
     -- | whether the copy marker was found to be the database's own
     isKnownNotToBeACopy :: IORef Bool
   }
@@ -214,8 +238,10 @@ openLogGraph onLongWait directory = do
         <> " longer used (prototype-database)"
     checkVersion schemaVersion database
     lock <- newMVar ()
+    current <- newIORef Nothing
+    storedBlobs <- newIORef mempty
     isKnownNotToBeACopy <- newIORef False
-    pure LogGraph {rowSize = itemCap, ..}
+    pure LogGraph {rowSize = itemCap, dryRun = Nothing, ..}
 
 closeLogGraph :: LogGraph -> IO ()
 closeLogGraph g = Direct.close g.database
@@ -226,83 +252,140 @@ withLogGraph onLongWait dir = bracket (openLogGraph onLongWait dir) closeLogGrap
 
 -- * Transactions
 
--- | Run an action in a transaction that only reads: it sees one state of the
--- graph, and waits for no writer
-withReading :: LogGraph -> (Connection -> IO a) -> IO a
-withReading g action =
-  withMVar g.lock \() ->
-    bracket_
-      (executeScript g.database "BEGIN")
-      (executeScript g.database "ROLLBACK")
-      (action g.database)
+-- | What a transaction does
+data Access
+  = -- | it only reads: it sees one state of the graph, and waits for no writer
+    Reading
+  | -- | it may write a change
+    Writing
+  | -- | it may write a change that imports node files, whose nodes get only
+    -- the times that its actions give
+    Importing
+  deriving stock (Eq, Show, Generic)
 
--- | A change that is being written: a transaction that becomes one operation
+-- | A transaction in progress. What it changes becomes one operation
 -- (docs/storage-sync-next/writing-and-applying-changes.md, "Writing a
--- change")
-data Change = Change
+-- change").
+data Transaction = Transaction
   { graph :: LogGraph,
-    device :: ByteString,
-    seqNumber :: Int64,
-    hlc :: Hlc,
-    isImport :: Bool,
-    written :: IORef Written,
+    access :: Access,
+    pending :: IORef Pending,
     longWrite :: IORef (Maybe Fd)
   }
 
--- | The actions of the operation so far
-data Written = Written
-  { count :: Int,
-    -- | the bytes of their encodings
+-- | What a transaction has changed so far
+data Pending = Pending
+  { -- | the operation, once it has an action; 'actionCount' says how many
+    operation :: Maybe Header,
+    -- | the bytes of the actions' encodings
     size :: Int64,
     -- | the encodings that aren't in a row yet, the last one first, and
     -- their bytes
     buffer :: [ByteString],
     buffered :: Int,
     -- | how many rows have the others
-    rows :: Int64
+    rows :: Int64,
+    -- | the nodes whose data it set or deleted
+    dataChanges :: Set NID,
+    -- | in a dry run, the actions, the last one first
+    actions :: [Action],
+    -- | the content that it refers to and that isn't stored ('BlobsNotStored')
+    blobs :: Map ByteString ByteString
   }
 
-connection :: Change -> Connection
-connection c = c.graph.database
+connection :: Transaction -> Connection
+connection tx = tx.graph.database
+
+graphDirectory :: Transaction -> FilePath
+graphDirectory tx = tx.graph.directory
+
+isDryRun :: Transaction -> Bool
+isDryRun tx = isJust tx.graph.dryRun
+
+isImporting :: Transaction -> Bool
+isImporting tx = tx.access == Importing
 
 -- | How many bytes the change's actions take so far. Past 64 MiB, tell the
 -- user that the change is large.
-changeSize :: Change -> IO Int64
-changeSize c = (.size) <$> readIORef c.written
+changeSize :: Transaction -> IO Int64
+changeSize tx = (.size) <$> readIORef tx.pending
 
--- | Write one change: what one command does. If the action fails, nothing is
--- written, and if it records nothing, no operation is.
-withChange ::
+-- | The nodes whose data the transaction has set or deleted so far
+nodesWithNewData :: Transaction -> IO (Set NID)
+nodesWithNewData tx = (.dataChanges) <$> readIORef tx.pending
+
+-- | Run an action in a transaction. The outermost one of a thread is what one
+-- command does: when the action returns, its changes are committed as one
+-- operation, or nothing if it changed nothing. One inside it is a part of it.
+-- If an action fails, what it changed is undone.
+--
+-- What commits a change is given as the third argument, to count it among the
+-- changes to the graph. A dry run is rolled back, and then prints what it
+-- would have changed. A transaction that refers to content that isn't stored
+-- ('keepPendingBlob') is rolled back and fails with 'BlobsNotStored': it is to
+-- run again once that is stored, which no transaction waits for.
+withTransaction ::
+  (MonadUnliftIO m) =>
   LogGraph ->
-  -- | whether this imports node files, whose nodes get only the times that
-  -- the actions give
-  Bool ->
-  (Change -> IO a) ->
-  IO a
-withChange g isImport action = do
-  (result, changed) <- withMVar g.lock \() -> do
-    takeNewIdentityIfCopied g
-    bracket (newIORef Nothing) (readIORef >=> traverse_ closeFd) \longWrite ->
-      writing g do
-        device <- ownDevice conn
-        seqNumber <- metaInteger conn "next_seq"
-        clock <- Hlc <$> metaInteger conn "hlc_wall" <*> metaInteger conn "hlc_counter"
-        now <- floor . (* 1000) <$> getPOSIXTime
-        written <- newIORef (Written 0 0 [] 0 0)
-        let change = Change {graph = g, hlc = nextHlc now clock, ..}
-        result <- action change
-        (result,) <$> finish change
-  when changed postChange
-  pure result
+  Access ->
+  (IO () -> IO ()) ->
+  (Transaction -> m a) ->
+  m a
+withTransaction g access committing action = withRunInIO \run -> do
+  me <- myThreadId
+  readIORef g.current >>= \case
+    Just (owner, tx) | owner == me -> nested tx (run (action tx))
+    _ -> outermost me (run . action)
   where
     conn = g.database
+    ignoringFailure statement =
+      executeScript conn statement `catch` \(_ :: SQLError) -> pure ()
+    nested tx body = mask \restore -> do
+      before <- readIORef tx.pending
+      executeScript conn "SAVEPOINT scope"
+      result <-
+        restore body `onException` do
+          ignoringFailure "ROLLBACK TO scope"
+          ignoringFailure "RELEASE scope"
+          writeIORef tx.pending before
+      executeScript conn "RELEASE scope"
+      pure result
+    outermost me body = do
+      (result, wouldChange, changed) <- mask \restore -> do
+        takeMVar g.lock
+        flip finally (putMVar g.lock ()) do
+          when (access /= Reading && isNothing g.dryRun) $
+            restore (takeNewIdentityIfCopied g)
+          tx <- Transaction g access <$> newIORef nothingYet <*> newIORef Nothing
+          flip finally (readIORef tx.longWrite >>= traverse_ closeFd) do
+            if access == Reading
+              then executeScript conn "BEGIN"
+              else beginWriting restore g
+            flip onException (ignoringFailure "ROLLBACK") do
+              writeIORef g.current (Just (me, tx))
+              when (access /= Reading) $ checkWritable schemaVersion conn
+              result <- restore (body tx) `finally` writeIORef g.current Nothing
+              p <- readIORef tx.pending
+              case g.dryRun of
+                Just describe -> do
+                  wouldChange <- traverse (describe tx) (reverse p.actions)
+                  executeScript conn "ROLLBACK"
+                  pure (result, wouldChange, False)
+                Nothing -> do
+                  unless (null p.blobs) $ throwIO (BlobsNotStored p.blobs)
+                  changed <- finish tx
+                  (if changed then committing else id) $
+                    executeScript conn "COMMIT"
+                  pure (result, [], changed)
+      traverse_ say wouldChange
+      when changed postChange
+      pure result
+    nothingYet = Pending Nothing 0 [] 0 0 mempty [] mempty
 
--- | Run an action in a write transaction, after the checks that each one
--- makes. If the database stays locked, this fails after 5 seconds, unless
--- another program announced a long write, which it waits for.
+-- | Run an action in a write transaction that is no operation
 writing :: LogGraph -> IO a -> IO a
 writing g action = mask \restore -> do
-  restore begin
+  beginWriting restore g
   let rollBack =
         executeScript conn "ROLLBACK" `catch` \(_ :: SQLError) -> pure ()
   flip onException rollBack do
@@ -311,20 +394,25 @@ writing g action = mask \restore -> do
     pure result
   where
     conn = g.database
-    begin =
-      try (executeScript conn "BEGIN IMMEDIATE") >>= \case
-        Right () -> pure ()
-        Left (e :: SQLError)
-          | e.sqlError == Direct.ErrorBusy -> do
-              withLongWriteLockFile g.directory \fd ->
-                tryLock Shared fd >>= \case
-                  True -> unlock fd >> throwIO e
-                  False -> do
-                    g.onLongWait
-                    waitForLock Shared fd
-                    unlock fd
-              begin
-          | otherwise -> throwIO e
+
+-- | Begin a transaction that may write, with exceptions masked, so that none
+-- leaves it open. If the database stays locked, this fails after 5 seconds,
+-- unless another program announced a long write, which it waits for.
+beginWriting :: (forall a. IO a -> IO a) -> LogGraph -> IO ()
+beginWriting restore g =
+  try (executeScript g.database "BEGIN IMMEDIATE") >>= \case
+    Right () -> pure ()
+    Left (e :: SQLError)
+      | e.sqlError == Direct.ErrorBusy -> do
+          restore . withLongWriteLockFile g.directory $ \fd ->
+            tryLock Shared fd >>= \case
+              True -> unlock fd >> throwIO e
+              False -> do
+                g.onLongWait
+                waitForLock Shared fd
+                unlock fd
+          beginWriting restore g
+      | otherwise -> throwIO e
 
 -- | The file that a program locks while it writes a large change, so that
 -- waiting writers know to wait on
@@ -341,23 +429,53 @@ openLongWriteLockFile dir =
 withLongWriteLockFile :: FilePath -> (Fd -> IO a) -> IO a
 withLongWriteLockFile dir = bracket (openLongWriteLockFile dir) closeFd
 
--- | Add an action to the change's operation. It is given its tag, with which
--- the caller applies it to the tables.
-record :: Change -> Action -> IO Tag
-record c action = do
+-- | Add an action to the transaction's operation. It is given its tag and its
+-- time, with which the caller applies it to the tables.
+record :: Transaction -> Action -> IO (Tag, Hlc)
+record tx action = do
+  when (tx.access == Reading) . throwIO . OtherError $
+    "a change was made in a transaction that only reads; this is a bug in ge"
+      <> " (change-in-reading-transaction: "
+      <> tshow action
+      <> ")"
   encoded <- either (throwIO . limitFailure) pure (encodeAction action)
-  before <- readIORef c.written
+  before <- readIORef tx.pending
+  header <- maybe (startOperation tx) pure before.operation
   let size = before.size + fromIntegral (length encoded)
   when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
-  when (before.buffered + length encoded > c.graph.rowSize) $ writeRow c
-  modifyIORef' c.written \w ->
-    w
-      { count = w.count + 1,
+  when (before.buffered + length encoded > tx.graph.rowSize) $ writeRow tx header
+  modifyIORef' tx.pending \p ->
+    p
+      { operation = Just header {actionCount = header.actionCount + 1},
         size,
-        buffer = encoded : w.buffer,
-        buffered = w.buffered + length encoded
+        buffer = encoded : p.buffer,
+        buffered = p.buffered + length encoded,
+        dataChanges = case action of
+          SetData n _ _ -> insertSet n p.dataChanges
+          _ -> p.dataChanges,
+        actions = if isDryRun tx then action : p.actions else []
       }
-  pure (Tag c.device c.seqNumber (fromIntegral before.count))
+  pure
+    ( Tag header.device header.seqNumber (fromIntegral header.actionCount),
+      header.hlc
+    )
+
+startOperation :: Transaction -> IO Header
+startOperation tx = do
+  device <- ownDevice conn
+  seqNumber <- metaInteger conn "next_seq"
+  clock <- Hlc <$> metaInteger conn "hlc_wall" <*> metaInteger conn "hlc_counter"
+  now <- floor . (* 1000) <$> getPOSIXTime
+  pure
+    Header
+      { device,
+        seqNumber,
+        hlc = nextHlc now clock,
+        isImport = tx.access == Importing,
+        actionCount = 0
+      }
+  where
+    conn = connection tx
 
 limitFailure :: LimitError -> UserError
 limitFailure =
@@ -377,80 +495,70 @@ limitFailure =
 
 -- | Move the actions in the buffer to a row. Row 0 is for what comes before
 -- the actions, which has their number.
-writeRow :: Change -> IO ()
-writeRow c = do
-  w <- readIORef c.written
-  unless (null w.buffer) do
+writeRow :: Transaction -> Header -> IO ()
+writeRow tx header = do
+  p <- readIORef tx.pending
+  unless (null p.buffer) do
     -- the change is large
-    whenM (isNothing <$> readIORef c.longWrite) $ mask_ do
-      fd <- openLongWriteLockFile c.graph.directory
+    whenM (isNothing <$> readIORef tx.longWrite) $ mask_ do
+      fd <- openLongWriteLockFile tx.graph.directory
       -- (only waiting writers may hold it, for an instant)
       waitForLock Exclusive fd `onException` closeFd fd
-      writeIORef c.longWrite (Just fd)
-    storeRow c (w.rows + 1) (concat (reverse w.buffer))
-    writeIORef c.written w {buffer = [], buffered = 0, rows = w.rows + 1}
+      writeIORef tx.longWrite (Just fd)
+    storeRow (connection tx) header (p.rows + 1) (concat (reverse p.buffer))
+    writeIORef tx.pending p {buffer = [], buffered = 0, rows = p.rows + 1}
 
-storeRow :: Change -> Int64 -> ByteString -> IO ()
-storeRow c n bytes =
+storeRow :: Connection -> Header -> Int64 -> ByteString -> IO ()
+storeRow conn header n bytes =
   execute
-    (connection c)
+    conn
     "INSERT INTO op_chunk (device, seq, n, bytes) VALUES (?, ?, ?, ?)"
-    [SQLBlob c.device, SQLInteger c.seqNumber, SQLInteger n, SQLBlob bytes]
+    [SQLBlob header.device, SQLInteger header.seqNumber, SQLInteger n, SQLBlob bytes]
 
--- | Write the change's operation, unless it has no actions; whether it has
-finish :: Change -> IO Bool
-finish c = do
-  w <- readIORef c.written
-  let Hlc wall counter = c.hlc
-      header =
-        Header
-          { device = c.device,
-            seqNumber = c.seqNumber,
-            hlc = c.hlc,
-            isImport = c.isImport,
-            actionCount = w.count
-          }
-      (before, after) = encodeAroundActions header
-      size = w.size + fromIntegral (length before + length after)
-      fits = size <= fromIntegral c.graph.rowSize
-  if w.count == 0
-    then pure False
-    else do
-      when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
-      unless fits do
-        writeRow c
-        actionRows <- (.rows) <$> readIORef c.written
-        storeRow c 0 before
-        unless (null after) $ storeRow c (actionRows + 1) after
-      execute
-        conn
-        "INSERT INTO op (device, seq, hlc_wall, hlc_counter, length, bytes)\
-        \ VALUES (?, ?, ?, ?, ?, ?)"
-        [ SQLBlob c.device,
-          SQLInteger c.seqNumber,
-          SQLInteger wall,
-          SQLInteger counter,
-          SQLInteger size,
-          if fits
-            then SQLBlob (before <> concat (reverse w.buffer) <> after)
-            else SQLNull
-        ]
-      -- a change that readers would refuse must not get into the log
-      verdict <-
-        storedOperation conn c.device c.seqNumber
-          >>= evaluate . maybe (NoIdentity "it isn't there") checkOperation
-      when (verdict /= Valid header) . throwIO . OtherError $
-        "ge encoded this change wrongly, so it wasn't saved; this is a bug"
-          <> " (wrote-invalid-change: "
-          <> tshow verdict
-          <> ")"
-      setMetaInteger conn "next_seq" (c.seqNumber + 1)
-      setMetaInteger conn "hlc_wall" wall
-      setMetaInteger conn "hlc_counter" counter
-      advanceOwnVersion conn c.device c.seqNumber
-      pure True
+-- | Write the transaction's operation, if it has one; whether it has
+finish :: Transaction -> IO Bool
+finish tx = do
+  p <- readIORef tx.pending
+  for_ p.operation \header -> do
+    let Hlc wall counter = header.hlc
+        (before, after) = encodeAroundActions header
+        size = p.size + fromIntegral (length before + length after)
+        fits = size <= fromIntegral tx.graph.rowSize
+    when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
+    unless fits do
+      writeRow tx header
+      actionRows <- (.rows) <$> readIORef tx.pending
+      storeRow conn header 0 before
+      unless (null after) $ storeRow conn header (actionRows + 1) after
+    execute
+      conn
+      "INSERT INTO op (device, seq, hlc_wall, hlc_counter, length, bytes)\
+      \ VALUES (?, ?, ?, ?, ?, ?)"
+      [ SQLBlob header.device,
+        SQLInteger header.seqNumber,
+        SQLInteger wall,
+        SQLInteger counter,
+        SQLInteger size,
+        if fits
+          then SQLBlob (before <> concat (reverse p.buffer) <> after)
+          else SQLNull
+      ]
+    -- a change that readers would refuse must not get into the log
+    verdict <-
+      storedOperation conn header.device header.seqNumber
+        >>= evaluate . maybe (NoIdentity "it isn't there") checkOperation
+    when (verdict /= Valid header) . throwIO . OtherError $
+      "ge encoded this change wrongly, so it wasn't saved; this is a bug"
+        <> " (wrote-invalid-change: "
+        <> tshow verdict
+        <> ")"
+    setMetaInteger conn "next_seq" (header.seqNumber + 1)
+    setMetaInteger conn "hlc_wall" wall
+    setMetaInteger conn "hlc_counter" counter
+    advanceOwnVersion conn header.device header.seqNumber
+  pure (isJust p.operation)
   where
-    conn = connection c
+    conn = connection tx
 
 -- | The bytes of an operation in the log. A large one is read as it is
 -- needed, which must be before the transaction ends.
@@ -489,6 +597,32 @@ storedOperation conn device seqNumber =
     damaged :: IO a
     damaged =
       throwIO . invalidDatabase $ "its change " <> tshow seqNumber <> " is incomplete"
+
+-- * Blobs that a transaction needs
+
+-- | Whether the graph has the blob, intact. One that this program found
+-- before is only looked for, not read again.
+blobIsStored :: LogGraph -> ByteString -> IO Bool
+blobIsStored g digest = do
+  isKnown <- member digest <$> readIORef g.storedBlobs
+  if isKnown
+    then doesFileExist (blobPath g.directory digest)
+    else do
+      isStored <- isJust <$> readBlob g.directory digest
+      when isStored $ modifyIORef' g.storedBlobs (insertSet digest)
+      pure isStored
+
+-- | Content that the transaction refers to and that isn't stored
+pendingBlob :: Transaction -> ByteString -> IO (Maybe ByteString)
+pendingBlob tx digest = lookup digest . (.blobs) <$> readIORef tx.pending
+
+-- | Have the transaction refer to this content, given with its hash. Unless
+-- it is stored, the transaction fails with 'BlobsNotStored' at its end.
+keepPendingBlob :: Transaction -> ByteString -> ByteString -> IO ()
+keepPendingBlob tx digest content = do
+  isStored <- blobIsStored tx.graph digest
+  unless isStored $
+    modifyIORef' tx.pending \p -> p {blobs = insertMap digest content p.blobs}
 
 -- * Copies
 

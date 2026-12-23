@@ -1,12 +1,14 @@
 module DAL.Log.StoreSpec where
 
+import DAL.Log.Blobs (readBlob, storeBlob)
 import DAL.Log.Database
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
 import DAL.Log.Store
 import DAL.SQLite.Blobs (blobsDirectory)
 import DAL.SQLite.Database
-  ( Hlc (..),
+  ( BlobsNotStored (..),
+    Hlc (..),
     SQLData (..),
     Tag (..),
     createSQLiteGraph,
@@ -153,6 +155,61 @@ spec_logStore = do
         wait writer
     reading g (`nodeExists` n1) `shouldReturn` True
 
+  it "makes a transaction inside another one a part of it" $ inGraph \g -> do
+    withChange g False \c -> do
+      addNode c n1 Nothing
+      withChange g False (\inner -> addNode inner n2 Nothing >> void (fail "no"))
+        `catch` \(_ :: IOException) -> pure ()
+      withChange g False \inner -> setData inner n3 (inlineContent "3")
+    (_, op) <- lastOperation g 1
+    op.actions
+      `shouldBe` [ AddNode n1 Nothing,
+                   AddNode n3 Nothing,
+                   SetData n3 (inlineContent "3") []
+                 ]
+    rows g "SELECT count(*) FROM op" `shouldReturn` [[SQLInteger 1]]
+
+  it "undoes the rows of a large change that an inner transaction wrote" $
+    inGraph \g' -> do
+      let g = g' {rowSize = 500}
+          large c n = setData c n (inlineContent (replicate 400 7))
+      withChange g False \c -> do
+        large c n1
+        withChange g False (\inner -> traverse_ (large inner) [n2, n3] >> void (fail "no"))
+          `catch` \(_ :: IOException) -> pure ()
+        large c n2
+      (_, op) <- lastOperation g 1
+      [n | SetData n _ _ <- op.actions] `shouldBe` [n1, n2]
+
+  it "changes nothing in a transaction that only reads" $ inGraph \g ->
+    withTransaction g Reading id (\c -> addNode c n1 Nothing)
+      `shouldThrow` \(e :: SomeException) ->
+        "change-in-reading-transaction" `isInfixOf` show e
+
+  it "says what a dry run would change, and changes nothing" $ inGraph \g' -> do
+    described <- newIORef []
+    let describe _ action = modifyIORef' described (action :) $> "would change a test"
+        g = g' {dryRun = Just describe}
+        big = replicate 2000 7
+    withChange g False \c -> do
+      setBytes c n1 big
+      nodeBytes c n1 `shouldReturn` Just big
+    length <$> readIORef described `shouldReturn` 2
+    rows g "SELECT * FROM op" `shouldReturn` []
+    reading g (`nodeExists` n1) `shouldReturn` False
+    readBlob g.directory (contentHash big) `shouldReturn` Nothing
+
+  it "has the blobs stored before the change that refers to them" $ inGraph \g -> do
+    let big = replicate 2000 7
+        write = withChange g False \c -> setBytes c n1 big
+    try write >>= \case
+      Left (BlobsNotStored blobs) -> do
+        rows g "SELECT * FROM op" `shouldReturn` []
+        for_ blobs (storeBlob g.directory . L.fromStrict)
+      Right () -> expectationFailure "it was written"
+    write
+    withTransaction g Reading id (`nodeBytes` n1) `shouldReturn` Just big
+
   it "gives a copy a new device id, and keeps the shared history" $ inGraph \g -> do
     withChange g False \c -> addNode c n1 Nothing
     executeScript g.database "PRAGMA wal_checkpoint(TRUNCATE)"
@@ -197,10 +254,11 @@ spec_logStore = do
       createLogGraph dir
       doesDirectoryExist (blobsDirectory dir) `shouldReturn` True
       withLogGraph (pure ()) dir test
-    reading = withReading
+    withChange g isImport = withTransaction g (if isImport then Importing else Writing) id
+    reading g action = withTransaction g Reading id (action . connection)
     rows g sql = query g.database sql []
     act' c action = do
-      Tag d s i <- record c action
+      (Tag d s i, _) <- record c action
       case action of
         SetData n (Content digest size _) _ ->
           execute
@@ -214,7 +272,7 @@ spec_logStore = do
               SQLInteger size
             ]
         _ -> pure ()
-    lastOperation g s = withReading g \conn -> do
+    lastOperation g s = reading g \conn -> do
       device <- ownDevice conn
       storedOperation conn device s >>= \case
         Just bytes -> case decodeOperation (L.fromStrict (toStrict bytes)) of

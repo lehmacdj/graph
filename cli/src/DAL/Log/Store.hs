@@ -15,9 +15,16 @@ module DAL.Log.Store
     allNodes,
     allEdges,
     edgesOf,
+    edgeExists,
     dataVersions,
     nodeData,
     nodeTimes,
+    contentBytes,
+    nodeBytes,
+
+    -- * Rows
+    toNID,
+    nidValue,
 
     -- * Changing
     insertEdge,
@@ -28,9 +35,11 @@ module DAL.Log.Store
     deleteNode,
     setData,
     setDataReplacing,
+    setBytes,
   )
 where
 
+import DAL.Log.Blobs (readBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.SQLite.CBOR (CBOR (CText))
@@ -46,6 +55,8 @@ import DAL.SQLite.Database
     tagValues,
   )
 import DAL.SQLite.Operation (nid)
+import DAL.SQLite.Store (BlobNotDownloaded (..))
+import Error.UserError
 import Models.Edge
 import Models.NID
 import MyPrelude
@@ -137,6 +148,9 @@ edgesOf conn place n =
       AsLabel -> "l"
       AsSink -> "o"
 
+edgeExists :: Connection -> Edge NID -> IO Bool
+edgeExists conn e = not . null <$> edgeTags conn e
+
 edgeTags :: Connection -> Edge NID -> IO [Tag]
 edgeTags conn e =
   query conn "SELECT device, seq, idx FROM edge WHERE s = ? AND l = ? AND o = ?" (edgeRow e)
@@ -199,13 +213,43 @@ nodeTimes conn n =
     time SQLNull SQLNull = pure Nothing
     time a b = unexpected [a, b]
 
+-- | The content, unless it is a blob that is not on this device
+contentBytes :: Transaction -> Content -> IO (Maybe ByteString)
+contentBytes tx = \case
+  Deleted -> pure Nothing
+  Content _ _ (Just bytes) -> pure (Just bytes)
+  Content digest _ Nothing ->
+    pendingBlob tx digest >>= \case
+      Just bytes -> pure (Just bytes)
+      Nothing -> readBlob (graphDirectory tx) digest
+
+-- | The node's data, if it has data. This fails with 'BlobNotDownloaded' if
+-- that is not on this device, and if the data is in conflict.
+nodeBytes :: Transaction -> NID -> IO (Maybe ByteString)
+nodeBytes tx n =
+  nodeData (connection tx) n >>= \case
+    NoData -> pure Nothing
+    HasData content -> do
+      bytes <- contentBytes tx content
+      Just <$> maybe (throwIO (notHere content)) pure bytes
+    Conflict versions ->
+      throwIO . OtherError $
+        "the data of "
+          <> tshow n
+          <> " has "
+          <> tshow (length versions)
+          <> " versions that were written at the same time; choose one of them"
+          <> " (data-conflict)"
+  where
+    notHere content = BlobNotDownloaded n (fromMaybe "" (contentDigest content))
+
 -- * Changing
 
 -- | Add an action to the change and apply it to the tables, as every device
 -- applies it
-act :: Change -> Action -> IO ()
-act c whole = for_ (divideAction whole) \action -> do
-  tag <- record c action
+act :: Transaction -> Action -> IO ()
+act tx whole = for_ (divideAction whole) \action -> do
+  (tag, hlc@(Hlc wall counter)) <- record tx action
   let insert table columns values =
         unlessM (isKilled tag) $
           execute
@@ -219,6 +263,10 @@ act c whole = for_ (divideAction whole) \action -> do
                 <> ")"
             )
             (tagValues tag <> values)
+      -- the time of a change that isn't an import counts for its nodes
+      time = justIfTrue (not (isImporting tx)) hlc
+      -- not the label
+      touchEnds e = for_ [e.source, e.sink] \n -> touch n Nothing time
   case action of
     AddEdge e -> do
       insert "edge" "s, l, o" (edgeRow e)
@@ -228,7 +276,7 @@ act c whole = for_ (divideAction whole) \action -> do
       touchEnds e
     AddNode n given -> do
       insert "node" "n" [nidValue n]
-      let created = min c.hlc <$> given
+      let created = min hlc <$> given
       touch n (created <|> time) (time <|> created)
     RemoveNode n removed -> do
       traverse_ kill removed
@@ -244,12 +292,7 @@ act c whole = for_ (divideAction whole) \action -> do
           <> [SQLInteger wall, SQLInteger counter]
       touch n Nothing time
   where
-    conn = connection c
-    Hlc wall counter = c.hlc
-    -- the time of a change that isn't an import counts for its nodes
-    time = justIfTrue (not c.isImport) c.hlc
-    -- not the label
-    touchEnds e = for_ [e.source, e.sink] \n -> touch n Nothing time
+    conn = connection tx
     isKilled tag =
       not . null
         <$> query
@@ -287,64 +330,75 @@ act c whole = for_ (divideAction whole) \action -> do
 
 -- | Add the edge, also if it is there. A source or sink that isn't there is
 -- added too, so that it stays when the edge is removed.
-insertEdge :: Change -> Edge NID -> IO ()
-insertEdge c e = do
-  ensureNode c e.source
-  ensureNode c e.sink
-  act c (AddEdge e)
+insertEdge :: Transaction -> Edge NID -> IO ()
+insertEdge tx e = do
+  ensureNode tx e.source
+  ensureNode tx e.sink
+  act tx (AddEdge e)
 
 -- | Make sure that the edge is there
-ensureEdge :: Change -> Edge NID -> IO ()
-ensureEdge c e = whenM (null <$> edgeTags (connection c) e) (insertEdge c e)
+ensureEdge :: Transaction -> Edge NID -> IO ()
+ensureEdge tx e = whenM (null <$> edgeTags (connection tx) e) (insertEdge tx e)
 
-removeEdge :: Change -> Edge NID -> IO ()
-removeEdge c e = do
-  tags <- edgeTags (connection c) e
-  unless (null tags) $ act c (RemoveEdge e tags)
+removeEdge :: Transaction -> Edge NID -> IO ()
+removeEdge tx e = do
+  tags <- edgeTags (connection tx) e
+  unless (null tags) $ act tx (RemoveEdge e tags)
 
 -- | Add the node, also if it is there, with its creation time if it is older
 -- than this change
-addNode :: Change -> NID -> Maybe Hlc -> IO ()
-addNode c n created = act c (AddNode n created)
+addNode :: Transaction -> NID -> Maybe Hlc -> IO ()
+addNode tx n created = act tx (AddNode n created)
 
 -- | Make sure that the node is there
-ensureNode :: Change -> NID -> IO ()
-ensureNode c n = unlessM (nodeExists (connection c) n) (addNode c n Nothing)
+ensureNode :: Transaction -> NID -> IO ()
+ensureNode tx n = unlessM (nodeExists (connection tx) n) (addNode tx n Nothing)
 
 -- | Remove the node, if it is there, with every edge that it is part of, also
 -- as the label. Its data is always deleted, also when it has none, so that a
 -- concurrent edit of it becomes a conflict.
-deleteNode :: Change -> NID -> IO ()
-deleteNode c n = whenM (nodeExists conn n) do
+deleteNode :: Transaction -> NID -> IO ()
+deleteNode tx n = whenM (nodeExists conn n) do
   for_ [minBound .. maxBound] \place ->
-    edgesOf conn place n >>= traverse_ (removeEdge c)
+    edgesOf conn place n >>= traverse_ (removeEdge tx)
   tags <-
     query conn "SELECT device, seq, idx FROM node WHERE n = ?" [nidValue n]
       >>= traverse tagFromValues
-  unless (null tags) $ act c (RemoveNode n tags)
+  unless (null tags) $ act tx (RemoveNode n tags)
   versions <- dataVersions conn n
-  act c (SetData n Deleted (map (.tag) versions))
+  act tx (SetData n Deleted (map (.tag) versions))
   where
-    conn = connection c
+    conn = connection tx
 
 -- | Set or delete the node's data, replacing every current version. A blob
 -- must be stored already. Writes nothing if the node has this content and
 -- isn't in conflict.
-setData :: Change -> NID -> Content -> IO ()
-setData c n content = do
-  versions <- dataVersions (connection c) n
-  setDataReplacing c n (map (.tag) versions) content
+setData :: Transaction -> NID -> Content -> IO ()
+setData tx n content = do
+  versions <- dataVersions (connection tx) n
+  setDataReplacing tx n (map (.tag) versions) content
 
 -- | 'setData', but replacing only these versions, which the user saw before
 -- the change began: a version that arrived since then stays, and the node is
 -- in conflict
-setDataReplacing :: Change -> NID -> [Tag] -> Content -> IO ()
-setDataReplacing c n seen content = do
-  current <- nodeData (connection c) n
+setDataReplacing :: Transaction -> NID -> [Tag] -> Content -> IO ()
+setDataReplacing tx n seen content = do
+  current <- nodeData (connection tx) n
   let isSame = case current of
         NoData -> content == Deleted
         HasData old -> contentDigest old == contentDigest content
         Conflict _ -> False
   unless isSame do
-    when (content /= Deleted) $ ensureNode c n
-    act c (SetData n content seen)
+    when (content /= Deleted) $ ensureNode tx n
+    act tx (SetData n content seen)
+
+-- | 'setData' to these bytes. More than 1 KiB are a blob: if it isn't stored,
+-- the transaction fails with 'BlobsNotStored' at its end, to run again once
+-- it is.
+setBytes :: Transaction -> NID -> ByteString -> IO ()
+setBytes tx n bytes
+  | length bytes <= 1024 = setData tx n (inlineContent bytes)
+  | otherwise = do
+      let digest = contentHash bytes
+      keepPendingBlob tx digest bytes
+      setData tx n (Content digest (fromIntegral (length bytes)) Nothing)
