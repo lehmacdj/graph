@@ -61,16 +61,24 @@ No format change, but devices could disagree, or data could be lost. Some of the
 
 ### add-existing-graph
 
-- **Question:** What does `ge sync add` do when the remote already holds a graph with this id? In particular, what can the original do if its copy synced first, since neither adding nor merging works then?
-- **The text assumes:** `ge sync add` sets `sync_state.first_sync_pending`, checks that `<prefix>/<graph id hex>/` is empty before creating `devices/v1/directory` with `If-None-Match: *`, and stops durably with `graph-already-exists` if anything else is already there (including a winning copy's directory under another key or device id). What the user or losing copy can do next is missing. A directory that lists only the caller's id is its own. The real creator can still be stopped, for example [if another device joined after a lost reply](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged).
-- **Details:** [operation log question 10](../storage-sync-drafts/oplog-v2.md#10-switching-to-synced-when-the-remote-already-holds-a-graph-of-that-id), [Encryption: Keys when a graph is first synced, joined or merged](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged)
+- **Question:** Someone copies a local graph to a second Mac, edits both, and turns on sync on each. What can the second one do, since the bucket holds the graph already?
+- **The text assumes:** `ge sync add` stops with `graph-already-exists`, and its edits stay on that Mac. If the original was first, the copy could have used `ge sync join --merge` instead. If the copy was first, it has published the original's device id, and a merge [refuses a source whose id the target knows](rebuilding-and-recovery.md#merging-graphs). Once the second `add` has run, a merge fails in either order, since the graph counts as synced already and [`first_sync_pending`](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stays set.
+- **Recommendation:** `add` looks into the bucket before it changes anything, and if the graph is there, it refuses and prints the `join --merge` command. The gate stays for races. `join --merge` accepts a graph that is stopped at the gate, and clears the flag. If the target knows the source's own id, the merge first takes a new id and keeps the old edits as shared history.
+- **What it gives up:** It relaxes the owner's decision that such a merge is refused, which said that support can be added later. The Mac shows as a new device.
+- **Alternatives:** `add` merges by itself, which does something irreversible unasked. Or `add` gives the graph a new id, which leaves two graphs. Or no change: the way out is then an export, a restore into a new directory, copying the blobs by hand and a merge.
+- **Decisive premise:** The refusal in [Merging graphs](rebuilding-and-recovery.md#merging-graphs). An agent ran 3,000 merges of a graph and its copy, one after the other. None failed or left a database behind, and with the refusal about half did. The runs leave out blobs, keys, the gate, and merges at the same time.
+- **Details:** [operation log question 10](../storage-sync-drafts/oplog-v2.md#10-switching-to-synced-when-the-remote-already-holds-a-graph-of-that-id).
 
 ### full-log-off-deletes
 
-- **New:** It is in group 4 as part of operation log question 1; suggest 2, since it can lose data
-- **Question:** When a device stops keeping the full log, does it delete the history it holds, or does deleting take a separate command? If the remote has lost some of it unnoticed, this may be the only copy.
-- **The text assumes:** it deletes the history after a confirmation, as recommended.
-- **Details:** [operation log question 1](../storage-sync-drafts/oplog-v2.md#1-the-full-log-setting-its-name-its-controls-and-turning-it-off)
+- **Question:** Can a device that keeps the full history stop keeping it in version 1?
+- **The text assumes:** Yes. After a confirmation, it deletes the history that it holds.
+- **Example:** An old iPhone is gone, and the bucket has lost its changes 600 to 700 without anyone noticing. The Mac holds the only copy. The user turns the setting off to save space, and the Mac deletes them.
+- **Recommendation:** No. The setting can be turned on, but not off. No switch then destroys the last copy. Turning it off can be added later without a format change.
+- **What it gives up:** The space, about 24 MB for the owner's graph now and 175 to 225 MB after ten years, by the draft's estimate. An iPhone that turns it on keeps it, unless the graph is set up again there. It narrows the owner's decision that each device chooses.
+- **Alternatives:** Compare the history with the bucket first, as a restore does, and delete nothing if something is missing. It downloads the log once. Or delete after the confirmation, as the text says, although the user doesn't know about the loss.
+- **Decisive premise:** The log stays small ([the draft's numbers](../storage-sync-drafts/oplog-v2.md)). A device checks only its own changes in the bucket, so nobody notices the loss of a gone device's changes. An agent checked both against the text. The growth is simulated.
+- **Details:** [operation log question 1](../storage-sync-drafts/oplog-v2.md#1-the-full-log-setting-its-name-its-controls-and-turning-it-off).
 
 ### export-into-new-directory
 
