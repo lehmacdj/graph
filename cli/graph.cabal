@@ -1,6 +1,6 @@
 cabal-version: 1.12
 
--- This file has been generated from package.yaml by hpack version 0.38.1.
+-- This file has been generated from package.yaml by hpack version 0.39.6.
 --
 -- see: https://github.com/sol/hpack
 
@@ -196,6 +196,7 @@ library
       System.IO.Term.Image
       System.IO.Term.Image.ITerm
       System.IO.Term.Image.ITerm.Payload
+      System.OneCapabilitySpec
       Utils.Base62
       Utils.Effectful
       Utils.Parsing
@@ -423,7 +424,7 @@ executable ge
       TypeOperators
       TypeSynonymInstances
       ViewPatterns
-  ghc-options: -Wall -flate-specialise -fspecialise-aggressively -threaded -rtsopts -with-rtsopts=-N
+  ghc-options: -Wall -flate-specialise -fspecialise-aggressively -threaded -rtsopts
   cpp-options: -DDEBUG
   c-sources:
       app/ge/standard-descriptors.c

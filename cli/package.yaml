@@ -200,10 +200,14 @@ executables:
     source-dirs:         app/ge
     c-sources:
     - app/ge/standard-descriptors.c
+    # No -with-rtsopts=-N: Haskell code must run on one core at a time. On
+    # ARM, GHC's runtime can crash when two cores enter the same top-level
+    # value for the first time (see System.OneCapabilitySpec), which ended ge
+    # while it wrote node files. File coordination, reads and writes are
+    # foreign calls and still run concurrently.
     ghc-options:
     - -threaded
     - -rtsopts
-    - -with-rtsopts=-N
     dependencies:
     - graph
 
