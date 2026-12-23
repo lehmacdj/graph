@@ -241,7 +241,7 @@ struct LogTables {
             try kill(removed)
             try touch(edge.source, modified: time)
             try touch(edge.sink, modified: time)
-        case .addNode(let node, let created):
+        case .addNode(let node, let created, _):
             if try !isKilled(tag) {
                 try db.run(
                     "INSERT INTO node (device, seq, idx, n) VALUES (?, ?, ?, ?)", key + [node])

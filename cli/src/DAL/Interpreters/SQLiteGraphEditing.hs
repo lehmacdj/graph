@@ -38,6 +38,7 @@ import Graph.Labels
 import Graph.SystemNodes.Shared (fixedNodes, labelsNID, plainLabelsNID)
 import Models.Augmentation.Standing (Standing (..))
 import Models.Edge
+import Models.FileDates
 import Models.Label
 import Models.NID
 import Models.Path (TypedLabel, TypedLabel' (..))
@@ -92,7 +93,8 @@ runGraphEditingSQLite g access action = do
               CreatedPlainLabels -> readIORef created
               LabelsAreNodes -> pure True
               GetNodeTimes n -> db $ maybe (NodeTimes Nothing Nothing) toTimes <$> Store.nodeTimes conn n
-              AddNodeCreatedAt n time -> db (Store.addNode tx n (Just (ofTime time)))
+              AddImportedNode n dates ->
+                db $ Store.addImportedNode tx n (ofTime <$> dates.created) (ofTime <$> dates.modified)
               NodesWithContent digest -> db (Store.nodesWithContent conn digest)
               GetLabelUses n ->
                 db $ setFromList . map (fmap labelRef) <$> Store.edgesOf conn Store.AsLabel n
@@ -153,7 +155,7 @@ runGraphEditingSQLite g access action = do
     ofIds = fmap (.nid) :: Edge LabelRef -> Edge NID
     toTimes times = NodeTimes (toTime <$> times.created) (toTime <$> times.modified)
     toTime (Hlc wall _) = posixSecondsToUTCTime (fromIntegral wall / 1000)
-    ofTime time = Hlc (floor (utcTimeToPOSIXSeconds time * 1000)) 0
+    ofTime time = floor (utcTimeToPOSIXSeconds time * 1000)
 
 -- | The labels that something typed finds ('FindLabels')
 labelsTyped :: Transaction -> TypedLabel -> IO (Set NID)

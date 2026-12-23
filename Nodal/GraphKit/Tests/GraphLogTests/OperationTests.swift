@@ -22,7 +22,7 @@ import Testing
     /// Every place where an item can cross the end of a small window.
     @Test func windowsGiveTheSameResult() throws {
         let actions: [LogAction] = [
-            .addNode(node, created: HLC(wall: -5, counter: 6)),
+            .addNode(node, created: HLC(wall: -5, counter: 6), fileModified: -7),
             .setData(node, .inline(Data("hello".utf8)), replaces: tags(3)),
             .addEdge(LogEdge(source: .origin, label: node, sink: node)),
             .removeNode(node, removed: tags(2)),

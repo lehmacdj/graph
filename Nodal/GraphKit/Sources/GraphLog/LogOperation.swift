@@ -48,15 +48,16 @@ public enum LogAction: Hashable, Sendable {
     case addEdge(LogEdge)
     case removeEdge(LogEdge, removed: [ActionTag])
     /// `created` is the node's creation time, for a node that is older than
-    /// the operation. It can be before 1970.
-    case addNode(NodeID, created: HLC?)
+    /// the operation. `fileModified` is the wall time at which the file or
+    /// folder that the node is imported from was modified. It counts for
+    /// nothing. Both can be before 1970.
+    case addNode(NodeID, created: HLC?, fileModified: Int64? = nil)
     case removeNode(NodeID, removed: [ActionTag])
     case setData(NodeID, DataContent, replaces: [ActionTag])
 }
 
 /// One change of a device, as the log of the design to build has it
-/// (docs/storage-sync-next/operations.md, format version 1). The prototype's
-/// `GraphOperation` is another format.
+/// (docs/storage-sync-next/operations.md, format version 1).
 public struct LogOperation: Hashable, Sendable {
     public static let formatVersion: UInt64 = 1
 
@@ -143,11 +144,12 @@ extension LogAction {
             return .map(edge(1, added))
         case .removeEdge(let removedEdge, let removed):
             return .map(edge(2, removedEdge).merging([4: list(removed)]) { $1 })
-        case .addNode(let id, let created):
+        case .addNode(let id, let created, let fileModified):
             var fields: [UInt64: CBOR] = [0: .unsigned(3), 1: node(id)]
             fields[5] = created.map {
                 .array([.integer($0.wall), .unsigned(UInt64($0.counter))])
             }
+            fields[6] = fileModified.map(CBOR.integer)
             return .map(fields)
         case .removeNode(let id, let removed):
             return .map([0: .unsigned(4), 1: node(id), 4: list(removed)])

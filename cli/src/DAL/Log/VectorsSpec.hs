@@ -187,7 +187,11 @@ action o =
   at "kind" o >>= integer >>= \case
     1 -> AddEdge <$> edge
     2 -> RemoveEdge <$> edge <*> tags "removed"
-    3 -> AddNode <$> nid "node" <*> traverse clock (optionalAt "created" o)
+    3 ->
+      AddNode
+        <$> nid "node"
+        <*> traverse clock (optionalAt "created" o)
+        <*> traverse int64 (optionalAt "fileModified" o)
     4 -> RemoveNode <$> nid "node" <*> tags "removed"
     5 -> SetData <$> nid "node" <*> content <*> tags "replaces"
     kind -> Left ("an unknown kind: " <> show kind)

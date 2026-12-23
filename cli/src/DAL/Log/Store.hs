@@ -36,6 +36,7 @@ module DAL.Log.Store
     ensureEdge,
     removeEdge,
     addNode,
+    addImportedNode,
     ensureNode,
     deleteNode,
     removeNodeTags,
@@ -332,7 +333,7 @@ applyAction conn isImport tag hlc@(Hlc wall counter) action = do
     RemoveEdge e removed -> do
       traverse_ kill removed
       touchEnds e
-    AddNode n given -> do
+    AddNode n given _ -> do
       insert "node" "n" [nidValue n]
       let created = min hlc <$> given
       touch n (created <|> time) (time <|> created)
@@ -405,7 +406,13 @@ removeEdge tx e = do
 -- | Add the node, also if it is there, with its creation time if it is older
 -- than this change
 addNode :: Transaction -> NID -> Maybe Hlc -> IO ()
-addNode tx n created = act tx (AddNode n created)
+addNode tx n created = act tx (AddNode n created Nothing)
+
+-- | Add the node, with when the file or folder that it is imported from was
+-- created and modified
+addImportedNode :: Transaction -> NID -> Maybe Int64 -> Maybe Int64 -> IO ()
+addImportedNode tx n created modified =
+  act tx (AddNode n ((`Hlc` 0) <$> created) modified)
 
 -- | Make sure that the node is there
 ensureNode :: Transaction -> NID -> IO ()

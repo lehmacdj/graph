@@ -1,5 +1,4 @@
--- | Labels that are nodes, on a store whose labels are texts: the node files
--- and the temporary SQLite store.
+-- | Labels that are nodes, on a store whose labels are texts: node files.
 --
 -- The label for a text is an id that stands for it ('textNID'): it is a plain
 -- label that has the text, no node of the graph has its id, and it is there
@@ -48,7 +47,7 @@ textLabels = labels . metadata
       CreatedPlainLabels -> pure 0
       LabelsAreNodes -> pure False
       GetNodeTimes _ -> pure (NodeTimes Nothing Nothing)
-      AddNodeCreatedAt _ _ -> error "node files don't keep the times of nodes"
+      AddImportedNode _ _ -> error "node files don't keep the times of nodes"
       NodesWithContent _ -> pure mempty
       GetLabelUses _ -> pure mempty
       GetRedirects _ -> pure []

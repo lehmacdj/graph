@@ -147,6 +147,7 @@ struct StructuredAction: Decodable {
     let source, label, sink, node: String?
     let removed, replaces: [Tag]?
     let created: [Int64]?
+    let fileModified: Int64?
     let hash: String?
     let size: UInt64?
     let inline: String?
@@ -161,7 +162,8 @@ struct StructuredAction: Decodable {
         case 2: return .removeEdge(edge(), removed: tags(removed))
         case 3:
             return .addNode(
-                id(node), created: created.map { HLC(wall: $0[0], counter: UInt32($0[1])) })
+                id(node), created: created.map { HLC(wall: $0[0], counter: UInt32($0[1])) },
+                fileModified: fileModified)
         case 4: return .removeNode(id(node), removed: tags(removed))
         default:
             guard let hash else {

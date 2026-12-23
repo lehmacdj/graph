@@ -27,7 +27,7 @@ private struct Model {
                     killed.formUnion(removed)
                     touch(edge.source, time)
                     touch(edge.sink, time)
-                case .addNode(let node, let created):
+                case .addNode(let node, let created, _):
                     facts[tag] = "\(node)"
                     touch(node, time)
                     let created = min(created ?? time, time)

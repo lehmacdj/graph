@@ -15,6 +15,7 @@ import Graph.TextLabels
 import Graph.Time
 import Graph.Utils
 import Models.Edge (Edge' (..))
+import Models.FileDates
 import Models.Graph (Graph, emptyGraph)
 import Models.Label
 import Models.NID
@@ -49,12 +50,11 @@ importUrl ::
   URI ->
   Imported ->
   Eff effs NID
-importUrl uri = importUnder importUrlsNID (renderURI uri) Nothing
+importUrl uri = importUnder importUrlsNID (renderURI uri) noFileDates
 
 -- | Import data to a node that an edge with the text leads to from the given
 -- one. What was imported there already changes nothing: the edge is only made
--- sure of. The time is when what it is imported from was created, if that is
--- known.
+-- sure of. A new node gets the dates of the file that it is imported from.
 --
 -- Where labels are texts, data has one node, which its hash finds. Otherwise
 -- the node is a new one, unless such an edge leads to a node with the data.
@@ -65,10 +65,10 @@ importUnder ::
   (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
   NID ->
   Text ->
-  Maybe UTCTime ->
+  FileDates ->
   Imported ->
   Eff effs NID
-importUnder parent text created d =
+importUnder parent text dates d =
   labelsAreNodes >>= \case
     False -> do
       n <- importData d
@@ -82,7 +82,7 @@ importUnder parent text created d =
       case filter (`member` same) children of
         n : _ -> pure n
         [] -> do
-          n <- newChild parent text created
+          n <- newChild parent text dates
           writeHashedData n d.digest d.content
           pure n
 
@@ -91,12 +91,12 @@ newChild ::
   (Members [FreshNID, Labels] effs, HasGraph LabelRef effs) =>
   NID ->
   Text ->
-  -- | when what it is imported from was created
-  Maybe UTCTime ->
+  -- | of what it is imported from
+  FileDates ->
   Eff effs NID
-newChild parent text created = do
+newChild parent text dates = do
   n <- freshNID
-  for_ created (addNodeCreatedAt n)
+  unless (dates == noFileDates) $ addImportedNode n dates
   label <- plainLabelFor text
   insertEdge (Edge parent label n)
   pure n

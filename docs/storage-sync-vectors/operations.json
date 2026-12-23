@@ -156,6 +156,50 @@
    "cbor": "a60001015000112233445566778899aabbccddeeff0205031b00000199c82cc00504000581a30003016c4162336445663668496a394c05822000"
   },
   {
+   "name": "add-node-file-modified",
+   "note": "An imported file with its creation and modification dates.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 9,
+    "wall": 1760000000009,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L",
+      "created": [
+       1500000000000,
+       0
+      ],
+      "fileModified": 1600000000000
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff0209031b00000199c82cc00904000581a40003016c4162336445663668496a394c05821b0000015d3ef7980000061b00000174876e8000"
+  },
+  {
+   "name": "add-node-file-modified-smallest",
+   "note": "Without a creation time, the smallest modification date, -2^63.",
+   "outcome": "valid",
+   "operation": {
+    "device": "00112233445566778899aabbccddeeff",
+    "seq": 10,
+    "wall": 1760000000010,
+    "counter": 0,
+    "import": false,
+    "actions": [
+     {
+      "kind": 3,
+      "node": "Ab3dEf6hIj9L",
+      "fileModified": -9223372036854775808
+     }
+    ]
+   },
+   "cbor": "a60001015000112233445566778899aabbccddeeff020a031b00000199c82cc00a04000581a30003016c4162336445663668496a394c063b7fffffffffffffff"
+  },
+  {
    "name": "add-node-time-smallest",
    "note": "The smallest wall time of a node, -2^63.",
    "outcome": "valid",
@@ -902,7 +946,7 @@
    "version": 1,
    "device": "00112233445566778899aabbccddeeff",
    "seq": 20,
-   "cbor": "af0001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a50003016c4162336445663668496a394c062007f93e0008f5073bffffffffffffffff08fa47c3500009fb3ff199999999999a0af70bc11b00000199c82cc0000ca20282f6f56874657874206b6579010d1bffffffffffffffff0ef8200ff97c01"
+   "cbor": "af0001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a50003016c4162336445663668496a394c07f93e0008f50920073bffffffffffffffff08fa47c3500009fb3ff199999999999a0af70bc11b00000199c82cc0000ca20282f6f56874657874206b6579010d1bffffffffffffffff0ef8200ff97c01"
   },
   {
    "name": "unknown-key-with-invalid-field",
@@ -1294,6 +1338,38 @@
    "device": "00112233445566778899aabbccddeeff",
    "seq": 20,
    "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c05f6"
+  },
+  {
+   "name": "file-modified-array",
+   "note": "A file's modification date with a counter.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c06821b00000199c82cc00000"
+  },
+  {
+   "name": "file-modified-null",
+   "note": "An unknown date is left out, not null.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c06f6"
+  },
+  {
+   "name": "file-modified-below-smallest",
+   "note": "It is a wall time.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c063b8000000000000000"
+  },
+  {
+   "name": "file-modified-too-large",
+   "note": "It is below 2^63.",
+   "outcome": "invalid",
+   "device": "00112233445566778899aabbccddeeff",
+   "seq": 20,
+   "cbor": "a60001015000112233445566778899aabbccddeeff0214031b00000199c82cc01404000581a30003016c4162336445663668496a394c061b8000000000000000"
   },
   {
    "name": "removed-missing",

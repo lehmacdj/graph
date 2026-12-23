@@ -1,6 +1,5 @@
 -- | Operations of the design to build (docs/storage-sync-next/operations.md,
--- format version 1): one change of a device. Nothing uses this format yet:
--- SQLite graphs still have the prototype's ("DAL.SQLite.Operation").
+-- format version 1): one change of a device
 module DAL.Log.Operation
   ( -- * Operations
     Operation (..),
@@ -72,8 +71,10 @@ data Action
     AddEdge (Edge NID)
   | -- | with the tags of the edge that it removes
     RemoveEdge (Edge NID) [Tag]
-  | -- | with the node's creation time, if it is older than the operation
-    AddNode NID (Maybe Hlc)
+  | -- | with the node's creation time, if it is older than the operation, and
+    -- the wall time at which the file or folder that it is imported from was
+    -- modified, which counts for nothing
+    AddNode NID (Maybe Hlc) (Maybe Int64)
   | -- | with the node's tags that it removes
     RemoveNode NID [Tag]
   | -- | with the tags of the data versions that it replaces
@@ -157,9 +158,10 @@ actionCBOR =
   CMap . mapFromList . map (first CUInt) . \case
     AddEdge e -> (0, CUInt 1) : edge e
     RemoveEdge e removed -> (0, CUInt 2) : edge e <> [(4, list removed)]
-    AddNode n created ->
+    AddNode n created fileModified ->
       [(0, CUInt 3), (1, node n)]
         <> [(5, CArray [int wall, int counter]) | Just (Hlc wall counter) <- [created]]
+        <> [(6, int wall) | Just wall <- [fileModified]]
     RemoveNode n removed -> [(0, CUInt 4), (1, node n), (4, list removed)]
     SetData n content replaces ->
       [(0, CUInt 5), (1, node n), (5, list replaces)] <> case content of
@@ -405,6 +407,10 @@ readAction = \case
             first
               (Malformed . (("has an invalid key " <> tshow key <> ": ") <>))
               (decode v)
+        optional :: Word64 -> (CBOR -> Either Text a) -> Either ActionProblem (Maybe a)
+        optional key decode
+          | CUInt key `member` fields = Just <$> field key decode
+          | otherwise = pure Nothing
         onlyKeys :: [Word64] -> Either ActionProblem ()
         onlyKeys known =
           for_ (Map.lookupMin (foldr (Map.delete . CUInt) fields known)) \(key, _) ->
@@ -414,16 +420,17 @@ readAction = \case
     -- unknown key still makes the operation wait; only keys that no action
     -- has count
     kind <- case field 0 int63 of
-      Left e -> onlyKeys [0 .. 5] >> Left e
+      Left e -> onlyKeys [0 .. 6] >> Left e
       Right kind -> Right kind
     case kind of
       1 -> onlyKeys [0 .. 3] >> AddEdge <$> edge
       2 -> onlyKeys [0 .. 4] >> RemoveEdge <$> edge <*> field 4 tagList
       3 ->
-        onlyKeys [0, 1, 5]
+        onlyKeys [0, 1, 5, 6]
           >> AddNode
             <$> field 1 nid
-            <*> (if CUInt 5 `member` fields then Just <$> field 5 time else pure Nothing)
+            <*> optional 5 time
+            <*> optional 6 wallTime
       4 -> onlyKeys [0, 1, 4] >> RemoveNode <$> field 1 nid <*> field 4 tagList
       5 -> do
         onlyKeys [0 .. 5]
@@ -435,10 +442,7 @@ readAction = \case
               pure Deleted
             Just digest -> do
               size <- field 3 int63
-              inline <-
-                if CUInt 4 `member` fields
-                  then Just <$> field 4 (contentOf digest size)
-                  else pure Nothing
+              inline <- optional 4 (contentOf digest size)
               pure (Content digest size inline)
         SetData <$> field 1 nid <*> pure content <*> field 5 tagList
       _ -> Left (Unknown (const (UnknownKind kind)))
@@ -478,7 +482,7 @@ spec_logOperation = do
       operation = Operation device 3 (Hlc (-1000) 2) False
       encoded op = either (error . show) id (encodeOperation op)
       everyKind =
-        [ AddNode n1 (Just (Hlc (-5) 6)),
+        [ AddNode n1 (Just (Hlc (-5) 6)) (Just (-7)),
           SetData n1 (inlineContent "hello") (tags 3),
           AddEdge (Edge nilNID n1 n2),
           RemoveEdge (Edge nilNID n1 n2) (tags 1),

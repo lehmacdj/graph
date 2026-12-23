@@ -42,8 +42,8 @@ spec_logStore = do
       setData c n1 (inlineContent "hi")
     (device, op) <- lastOperation g 1
     op.actions
-      `shouldBe` [ AddNode n1 Nothing,
-                   AddNode n3 Nothing,
+      `shouldBe` [ AddNode n1 Nothing Nothing,
+                   AddNode n3 Nothing Nothing,
                    AddEdge (Edge n1 n2 n3),
                    SetData n1 (inlineContent "hi") []
                  ]
@@ -171,8 +171,8 @@ spec_logStore = do
       withChange g False \inner -> setData inner n3 (inlineContent "3")
     (_, op) <- lastOperation g 1
     op.actions
-      `shouldBe` [ AddNode n1 Nothing,
-                   AddNode n3 Nothing,
+      `shouldBe` [ AddNode n1 Nothing Nothing,
+                   AddNode n3 Nothing Nothing,
                    SetData n3 (inlineContent "3") []
                  ]
     rows g "SELECT count(*) FROM op" `shouldReturn` [[SQLInteger 1]]

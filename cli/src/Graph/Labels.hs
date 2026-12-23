@@ -13,6 +13,7 @@ import Models.Augmentation.Fetcher
 import Models.Augmentation.Standing
 import Models.Connect
 import Models.Edge
+import Models.FileDates
 import Models.Label
 import Models.NID
 import Models.Node
@@ -37,9 +38,9 @@ data Labels :: Effect where
   -- 'NodesWithContent', which know nothing in other graphs.
   LabelsAreNodes :: Labels m Bool
   GetNodeTimes :: NID -> Labels m NodeTimes
-  -- | Add a new node that was created at this time, by what it is imported
+  -- | Add a new node, with the dates of the file or folder that it is imported
   -- from. Only of a graph whose labels are nodes.
-  AddNodeCreatedAt :: NID -> UTCTime -> Labels m ()
+  AddImportedNode :: NID -> FileDates -> Labels m ()
   -- | The nodes that have the data with this SHA-256 hash
   NodesWithContent :: ByteString -> Labels m (Set NID)
   -- | The edges that the node labels

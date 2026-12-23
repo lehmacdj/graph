@@ -24,6 +24,7 @@ import Graph.SystemNodes (memberLabelNID, tagsNID)
 import Graph.SystemNodes.Shared (labelsNID, plainLabelsNID)
 import Models.Connect
 import Models.Edge
+import Models.FileDates
 import Models.Graph (Graph, Graph' (..), emptyGraph, insertNode)
 import Models.Label
 import Models.NID
@@ -377,8 +378,8 @@ spec_transactions = do
   it "imports a folder in work that grows linearly" do
     -- the first import, and one that finds everything there
     let folder size =
-          ImportedDirectory "f" Nothing $
-            [ImportedFile (tshow i) Nothing (imported (encodeUtf8 (tshow i))) | i <- [1 .. size]]
+          ImportedDirectory "f" noFileDates $
+            [ImportedFile (tshow i) noFileDates (imported (encodeUtf8 (tshow i))) | i <- [1 .. size]]
         importing size =
           evalStateLocal (mkStdGen 0)
             . runErrorNoCallStack @Missing

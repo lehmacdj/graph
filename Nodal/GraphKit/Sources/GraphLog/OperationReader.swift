@@ -224,7 +224,7 @@ private struct FieldReader {
         guard let kind = field(0)?.unsignedValue, kind < OperationID.integerLimit else {
             // No later version can give it a kind, but a later key still
             // makes the operation wait. Only keys that no action has count.
-            findUnknownKey(known: [0, 1, 2, 3, 4, 5])
+            findUnknownKey(known: [0, 1, 2, 3, 4, 5, 6])
             return fail("its kind is missing or malformed")
         }
         switch kind {
@@ -237,14 +237,21 @@ private struct FieldReader {
             guard let edge = edge(), let removed = tags(4) else { return nil }
             return .removeEdge(edge, removed: removed)
         case 3:
-            findUnknownKey(known: [0, 1, 5])
+            findUnknownKey(known: [0, 1, 5, 6])
             guard let node = node(1) else { return nil }
-            guard let value = field(5) else { return .addNode(node, created: nil) }
-            guard let parts = value.arrayValue, parts.count == 2,
-                let wall = parts[0].int64Value,
-                let counter = parts[1].unsignedValue.flatMap(UInt32.init(exactly:))
-            else { return fail("its creation time is malformed") }
-            return .addNode(node, created: HLC(wall: wall, counter: counter))
+            var created: HLC?
+            if let value = field(5) {
+                guard let parts = value.arrayValue, parts.count == 2,
+                    let wall = parts[0].int64Value,
+                    let counter = parts[1].unsignedValue.flatMap(UInt32.init(exactly:))
+                else { return fail("its creation time is malformed") }
+                created = HLC(wall: wall, counter: counter)
+            }
+            let fileModified = field(6)
+            guard fileModified == nil || fileModified?.int64Value != nil else {
+                return fail("its file's modification date is malformed")
+            }
+            return .addNode(node, created: created, fileModified: fileModified?.int64Value)
         case 4:
             findUnknownKey(known: [0, 1, 4])
             guard let node = node(1), let removed = tags(4) else { return nil }

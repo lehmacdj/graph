@@ -111,8 +111,9 @@ def remove_edge(source, label, sink, *removed):
     return {0: 2, 1: source, 2: label, 3: sink, 4: tags(*removed)}
 
 
-def add_node(node, created=None):
-    return {0: 3, 1: node} | ({} if created is None else {5: list(created)})
+def add_node(node, created=None, modified=None):
+    return ({0: 3, 1: node} | ({} if created is None else {5: list(created)})
+            | ({} if modified is None else {6: modified}))
 
 
 def remove_node(node, *removed):
@@ -149,6 +150,8 @@ def action_json(a):
         out["removed"] = [tag_json(t) for t in a[4]]
     if kind == 3 and 5 in a:
         out["created"] = a[5]
+    if kind == 3 and 6 in a:
+        out["fileModified"] = a[6]
     if kind == 5:
         out["hash"] = a[2] and a[2].hex()
         if a[2] is not None:
@@ -237,6 +240,10 @@ VALID = [
      operation(DEV_A, 8, add_node(N_A), wall=-2**63)),
     ("add-node-time-before-1970", "The wall time of a node can be negative.",
      operation(DEV_A, 5, add_node(N_A, (-1, 0)))),
+    ("add-node-file-modified", "An imported file with its creation and modification dates.",
+     operation(DEV_A, 9, add_node(N_A, (1500000000000, 0), 1600000000000))),
+    ("add-node-file-modified-smallest", "Without a creation time, the smallest "
+     "modification date, -2^63.", operation(DEV_A, 10, add_node(N_A, modified=-2**63))),
     ("add-node-time-smallest", "The smallest wall time of a node, -2^63.",
      operation(DEV_A, 6, add_node(N_A, (-2**63, 0)))),
     ("remove-edge", "Two removed tags, ordered by the device's bytes.",
@@ -351,7 +358,7 @@ WAITING = [
      "the bytes of their encodings.", 1,
      with_actions({**add_node(N_A), "note": "text key"}) | {"later": 1, -1: 2}, []),
     ("values-of-other-types", "Values of every type under unknown keys.", 1,
-     with_actions({**add_node(N_A), 6: -1, 7: floating(1.5), 8: True}) | {
+     with_actions({**add_node(N_A), 9: -1, 7: floating(1.5), 8: True}) | {
          7: -(2**64), 8: floating(100000.0), 9: floating(1.1), 10: cbor2.undefined,
          11: cbor2.CBORTag(1, WALL), 12: {"text key": 1, 2: [None, True]}, 13: U64_MAX,
          14: cbor2.CBORSimpleValue(32), 15: Encoded(bytes.fromhex("f97c01"))}, []),
@@ -448,6 +455,14 @@ INVALID = [
      with_actions(add_node(N_A, (2**63, 0)))),
     ("time-null", "An unknown time is left out, not null.",
      with_actions({**add_node(N_A), 5: None})),
+    ("file-modified-array", "A file's modification date with a counter.",
+     with_actions(add_node(N_A, modified=[WALL, 0]))),
+    ("file-modified-null", "An unknown date is left out, not null.",
+     with_actions({**add_node(N_A), 6: None})),
+    ("file-modified-below-smallest", "It is a wall time.",
+     with_actions(add_node(N_A, modified=-2**63 - 1))),
+    ("file-modified-too-large", "It is below 2^63.",
+     with_actions(add_node(N_A, modified=2**63))),
     ("removed-missing", "A remove-node without removed tags.",
      with_actions(without(remove_node(N_A), 4))),
     ("removed-unsorted-device", "Tags are ordered by the device's bytes.",

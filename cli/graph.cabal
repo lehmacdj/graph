@@ -132,6 +132,7 @@ library
       Models.Connect
       Models.Damage
       Models.Edge
+      Models.FileDates
       Models.FileTypeInfo
       Models.Graph
       Models.GraphSpec

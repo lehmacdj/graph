@@ -18,16 +18,17 @@ import Graph.Import.ByteString
 import Graph.Labels
 import Graph.Time (taggingFreshNodesWithTime)
 import Graph.Utils
+import Models.FileDates
 import Models.Label
 import Models.NID
 import MyPrelude
 import System.Directory.Tree hiding (readDirectory)
 import System.FilePath qualified as FilePath
 
--- | A file or directory to import, with when it was created, if that is known
+-- | A file or directory to import, with its dates
 data ImportTree a
-  = ImportedFile Text (Maybe UTCTime) a
-  | ImportedDirectory Text (Maybe UTCTime) [ImportTree a]
+  = ImportedFile Text FileDates a
+  | ImportedDirectory Text FileDates [ImportTree a]
   deriving stock (Foldable)
 
 -- | Read the directory to import, before the transaction that imports it
@@ -49,13 +50,13 @@ readImport base = do
       directory base name children
   where
     file path name content = do
-      created <- creationDate path
+      dates <- datesOfFile path
       -- the file is read, and hashed, now
       let i = imported content
-      i.sha `seq` pure (ImportedFile (pack name) created i)
+      i.sha `seq` pure (ImportedFile (pack name) dates i)
     directory path name children = do
-      created <- creationDate path
-      ImportedDirectory (pack name) created . catMaybes
+      dates <- datesOfFile path
+      ImportedDirectory (pack name) dates . catMaybes
         <$> for children \case
           File child content -> Just <$> file (path FilePath.</> child) child content
           Dir child below -> Just <$> directory (path FilePath.</> child) child below
@@ -81,12 +82,12 @@ addDirectories ::
   Eff effs ()
 addDirectories tree parent = case tree of
   -- TODO: possibly add handling of filename extensions, to categorize
-  ImportedFile name created d -> void (importUnder parent name created d)
-  ImportedDirectory name created children -> do
-    n <- directory name created
+  ImportedFile name dates d -> void (importUnder parent name dates d)
+  ImportedDirectory name dates children -> do
+    n <- directory name dates
     traverse_ (`addDirectories` n) children
   where
-    directory name created =
+    directory name dates =
       labelsAreNodes >>= \case
         False -> do
           label <- plainLabelFor name
@@ -94,4 +95,4 @@ addDirectories tree parent = case tree of
         True ->
           childrenNamed parent name >>= \case
             n : _ -> pure n
-            [] -> newChild parent name created
+            [] -> newChild parent name dates

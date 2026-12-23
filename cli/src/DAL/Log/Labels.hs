@@ -221,7 +221,7 @@ describeAction :: Transaction -> Action -> IO Text
 describeAction tx = \case
   AddEdge e -> ("would add the edge " <>) <$> describeEdge e
   RemoveEdge e _ -> ("would remove the edge " <>) <$> describeEdge e
-  AddNode n _ -> pure $ "would add the node " <> tshow n
+  AddNode n _ _ -> pure $ "would add the node " <> tshow n
   RemoveNode n _ -> pure $ "would remove the node " <> tshow n
   SetData n (Content _ size _) replaced ->
     pure $

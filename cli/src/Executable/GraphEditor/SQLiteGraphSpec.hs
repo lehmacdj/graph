@@ -334,6 +334,13 @@ spec_sqliteGraph = do
         for_ created \t ->
           (milliseconds t, times >>= (.created)) `shouldBe` (1500, Just (Hlc 1500 0))
         (times >>= (.modified)) `shouldSatisfy` (> (times >>= (.created)))
+        -- the date at which the file was modified is only in the log
+        device <- ownDevice conn
+        [[SQLInteger next]] <- query conn "SELECT value FROM meta WHERE key = 'next_seq'" []
+        actions <- maybe [] operationActions <$> storedOperation conn device (next - 1)
+        [modified | AddNode n' _ modified <- actions, n' == n] `shouldBe` [Just 1500]
+        -- the folders have one too
+        length [() | AddNode _ _ (Just _) <- actions] `shouldBe` 3
         -- twins that come first, as another device makes them
         for_ (zip [1 ..] ["sub", "a.txt"]) \(i, text) -> do
           Store.insertEdge tx (Edge plainLabelsNID (smallNID i) (smallNID i))
@@ -641,7 +648,7 @@ spec_changesOfCommands = do
               | e.source == plainLabelsNID -> pure []
               | otherwise -> (\e' -> [Added e']) <$> named e
             RemoveEdge e _ -> (\e' -> [Removed e']) <$> named e
-            AddNode n _ -> unlessLabel conn n [AddedNode n]
+            AddNode n _ _ -> unlessLabel conn n [AddedNode n]
             RemoveNode n _ -> pure [RemovedNode n]
             SetData n Deleted _ -> pure [DataSet n Nothing]
             SetData n (Content digest size _) _ ->
