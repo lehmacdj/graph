@@ -1,29 +1,65 @@
+-- | The http(s) URLs that a path can have
 module MyPrelude.URI
-  ( module MyPrelude.URI,
-    module X,
+  ( HttpUrl,
+    httpUrlText,
+    pHttpUrl,
+    qurl,
+    typedUrls,
   )
 where
 
 import ClassyPrelude
-import Language.Haskell.TH.Quote (QuasiQuoter)
+import Control.DeepSeq (NFData)
+import Data.Void (Void)
+import Language.Haskell.TH.Quote (QuasiQuoter (..))
+import Language.Haskell.TH.Syntax (Lift)
+import Language.Haskell.TH.Syntax qualified as TH
 import Text.Megaparsec
-import Text.URI as X (URI (..), emptyURI)
+import Text.Megaparsec.Char (string)
 import Text.URI qualified as URI
-import Text.URI.QQ as X hiding (uri)
-import Text.URI.QQ qualified as URI
-import Prelude (ShowS)
+import Prelude (fail)
 
-quri :: QuasiQuoter
-quri = URI.uri
+-- | A URL exactly as it was typed. It is never rendered from its parts: that
+-- would write `//` in the path as `/`, `%2F` as `/` and the host in lower
+-- case, for example, and what a server has under the two can differ.
+newtype HttpUrl = HttpUrl Text
+  deriving stock (Eq, Ord, Generic, Lift)
+  deriving anyclass (NFData)
 
-renderURI :: URI -> Text
-renderURI = URI.render
+instance Show HttpUrl where
+  showsPrec _ (HttpUrl t) = (unpack t <>)
 
-renderURIString :: URI -> String
-renderURIString = URI.renderStr
+httpUrlText :: HttpUrl -> Text
+httpUrlText (HttpUrl t) = t
 
-renderURIShowS :: URI -> ShowS
-renderURIShowS = URI.renderStr'
+pHttpUrl :: (MonadParsec e Text m) => m HttpUrl
+pHttpUrl =
+  lookAhead (string "http://" <|> string "https://")
+    *> (HttpUrl . fst <$> match (URI.parser :: (MonadParsec e Text m) => m URI.URI))
 
-pURI :: (MonadParsec e Text m) => m URI
-pURI = URI.parser
+-- | A URL in code, which is checked when that is compiled
+qurl :: QuasiQuoter
+qurl =
+  QuasiQuoter
+    { quoteExp = \s -> case parseMaybe @Void pHttpUrl (pack s) of
+        Just url -> TH.lift url
+        Nothing -> fail ("not an http(s) URL: " <> s),
+      quotePat = none,
+      quoteType = none,
+      quoteDec = none
+    }
+  where
+    none _ = fail "qurl is only for expressions"
+
+-- | For tests: URLs that change when they are parsed and rendered again
+typedUrls :: [Text]
+typedUrls =
+  [ "https://example.com/a//b",
+    "https://example.com/a+b",
+    "https://example.com/a%2Fb",
+    "https://example.com/a?q=x%20y",
+    "https://example.com/a?",
+    "https://Example.COM/A",
+    "https://example.com/%c3%a9",
+    "https://example.com/a/?b=c&b=&d#Part"
+  ]

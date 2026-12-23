@@ -182,8 +182,8 @@ guardDangerousDualizedOperation = do
 -- them (which a SQLite graph imports in the transaction of a command, after
 -- fetching it before: 'inOneOperation').
 data ImportedUrls = ImportedUrls
-  { nodes :: Map URI NID,
-    fetched :: Map URI Imported
+  { nodes :: Map HttpUrl NID,
+    fetched :: Map HttpUrl Imported
   }
 
 noImportedUrls :: ImportedUrls
@@ -246,7 +246,7 @@ interpretDirective sourceRange = \case
       Just nid -> pure (Absolute nid)
       Nothing ->
         throwError . OtherError $
-          "the URL " <> renderURI uri <> " was not imported (url-not-imported)"
+          "the URL " <> httpUrlText uri <> " was not imported (url-not-imported)"
   Splice expr ->
     throwError $
       OtherError $
@@ -393,7 +393,7 @@ importUrlOnce ::
       ]
       effs
   ) =>
-  URI ->
+  HttpUrl ->
   Eff effs NID
 importUrlOnce uri = do
   known <- get @ImportedUrls
@@ -438,7 +438,7 @@ prefetchUrl ::
       ]
       effs
   ) =>
-  URI ->
+  HttpUrl ->
   Eff effs ()
 prefetchUrl uri = do
   known <- get @ImportedUrls
@@ -452,11 +452,11 @@ prefetchUrl uri = do
     modify @ImportedUrls \i -> i {fetched = insertMap uri content i.fetched}
 
 -- | What was fetched from a URL, for an error
-fetchedFrom :: URI -> Text
-fetchedFrom uri = "what was fetched from " <> renderURI uri
+fetchedFrom :: HttpUrl -> Text
+fetchedFrom uri = "what was fetched from " <> httpUrlText uri
 
 -- | Fetch a URL to import, and hash what it fetched
-fetching :: (Members [Web, Error UserError] effs) => URI -> Eff effs Imported
+fetching :: (Members [Web, Error UserError] effs) => HttpUrl -> Eff effs Imported
 fetching uri = getHttp uri <&> imported >>= \i -> i.sha `seq` pure i
 
 -- | On a SQLite graph, store the blobs of data that a transaction will set
@@ -524,7 +524,7 @@ inOneOperation ::
     Members [State ImportedUrls, State ShownWarnings, State EmptyTargets] effs
   ) =>
   -- | the URLs of the command's paths
-  [URI] ->
+  [HttpUrl] ->
   Eff effs a ->
   Eff effs a
 inOneOperation urls action =
@@ -548,7 +548,7 @@ inOneOperation urls action =
 -- | The URLs of a command's paths, but those of @at@, whose command is
 -- run at each target as a command of its own, and those of @ls@, which
 -- runs its transaction itself, to print once it has ended
-commandUrls :: Command -> [URI]
+commandUrls :: Command -> [HttpUrl]
 commandUrls =
   concatMap urlsIn . \case
     ChangeNode p -> [p]
@@ -564,7 +564,7 @@ commandUrls =
     _ -> []
 
 -- | The URLs of a path, also inside of its @%targets(…)@
-urlsIn :: ParsedPath -> [URI]
+urlsIn :: ParsedPath -> [HttpUrl]
 urlsIn =
   concatMap snd . placesIn \_ -> \case
     Directive _ (HttpResource uri) -> Just [uri]
@@ -580,9 +580,9 @@ reuseOrImport ::
   (NID -> m Bool) ->
   -- | import the URL
   m NID ->
-  URI ->
-  Map URI NID ->
-  m (NID, Map URI NID)
+  HttpUrl ->
+  Map HttpUrl NID ->
+  m (NID, Map HttpUrl NID)
 reuseOrImport exists importIt uri cache = do
   reusable <- case lookup uri cache of
     Just nid -> bool Nothing (Just nid) <$> exists nid
@@ -607,7 +607,7 @@ test_reuseOrImport =
           @?= ((fresh, singletonMap uri fresh), 1)
     ]
   where
-    uri = [quri|https://example.com/x|]
+    uri = [qurl|https://example.com/x|]
     cached = smallNID 1
     fresh = smallNID 2
     -- counts the imports

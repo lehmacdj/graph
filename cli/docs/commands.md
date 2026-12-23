@@ -507,7 +507,12 @@ distinct URL is fetched at most once per command line, however often it
 is written or expanded (repeated across `;` or at each target of an
 `at`), and later uses take the node of the first
 import while that node exists (`mk x/URL ; rmnf x ; mk y/URL` fetches
-it again). A URL extends to the next space, so one followed by `;` or
+it again). The URL is used
+exactly as it is typed: for the download, as the label of its edge and
+to tell URLs apart. So `https://example.com/a//b` and
+`https://example.com/a/b` are two URLs. (An older `ge` rewrote some
+URLs. An edge from then keeps its label, and importing the same URL
+again can add a second one.) A URL extends to the next space, so one followed by `;` or
 `)` needs a space before it: `mk x/URL ; ls`.
 
 ### 2.8 `resolve`

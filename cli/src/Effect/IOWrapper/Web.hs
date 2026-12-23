@@ -27,30 +27,29 @@ data Web :: Effect where
   -- | A failed request is returned rather than thrown: an error thrown by
   -- the interpreter would go to the handler where 'runWebIO' was installed
   -- (ending @ge@) instead of the failing command's.
-  TryGetHttp :: URI -> Web m (Either UserError ByteString)
+  TryGetHttp :: HttpUrl -> Web m (Either UserError ByteString)
 
 makeEffect ''Web
 
 -- | Download a URL, failing with a readable 'UserError'.
-getHttp :: (Members [Web, Error UserError] effs) => URI -> Eff effs ByteString
+getHttp :: (Members [Web, Error UserError] effs) => HttpUrl -> Eff effs ByteString
 getHttp = either throwError pure <=< tryGetHttp
 
 runWebIO :: (IOE :> effs) => Eff (Web : effs) ~> Eff effs
 runWebIO = interpret \_ -> \case
   TryGetHttp uri -> liftIO do
-    let s = renderURIString uri
     let opts = defaults
-    E.try (getWith opts s) <&> \case
+    E.try (getWith opts (unpack (httpUrlText uri))) <&> \case
       Left e -> Left (describeHttpException uri e)
       Right response -> Right . toStrict $ response ^. responseBody
 
 -- | A readable description of a failed download, keeping the raw reason in
 -- parentheses for diagnostics (without the full request dump).
-describeHttpException :: URI -> HttpException -> UserError
+describeHttpException :: HttpUrl -> HttpException -> UserError
 describeHttpException uri e =
   OtherError $
     "Couldn't download "
-      ++ renderURI uri
+      ++ httpUrlText uri
       ++ ": "
       ++ reason
       ++ ". ("
@@ -89,7 +88,7 @@ test_describeHttpException =
     [ testCase "names the URL and reason, keeping the raw reason" $
         tshow
           ( describeHttpException
-              [quri|https://example.com/x|]
+              [qurl|https://example.com/x|]
               (HttpExceptionRequest defaultRequest ConnectionTimeout)
           )
           @?= "Couldn't download https://example.com/x: connecting to the "

@@ -249,6 +249,27 @@ spec_sqliteGraph = do
         (command, code, decodeUtf8 out)
           `shouldSatisfy` \(_, c, o) -> c == 0 && ("would set the data" :: Text) `isInfixOf` o
       listDirectory (dir </> "blobs") `shouldReturn` []
+  it "fetches a URL and labels its edge exactly as it was typed, in both stores" $
+    inScratch \scratch -> do
+      asked <- newIORef []
+      let answering request = do
+            modifyIORef' asked (<> take 1 (drop 1 (words (decodeUtf8 (B.takeWhile (/= 13) request)))))
+            pure (encodeUtf8 (tshow (B.length request)))
+      servingHttpWith answering \port ->
+        for_ [["--new"], ["--new", "--sqlite"]] \options -> do
+          writeIORef asked []
+          let dir = scratch </> ("g" <> show (length options))
+              server host = "http://" <> host <> ":" <> tshow port
+              paths = ["/a//b", "/a+b", "/a%2Fb", "/a?q=x%20y", "/a?", "/%c3%a9", "/a/?b=c&b=&d"]
+              urls = map (server "127.0.0.1" <>) paths <> [server "LocalHost" <> "/A"]
+          _ <- geNew (options <> [dir, "-e", "nid"])
+          for_ urls \url -> do
+            (code, _, err) <- ge dir ["-e", "mk x/" <> unpack url]
+            (url, code, err) `shouldBe` (url, 0, "")
+          readIORef asked `shouldReturn` (paths <> ["/A"])
+          (_, out, _) <- ge dir ["-e", "ls " <> show importUrlsNID <> "/*"]
+          for_ urls \url ->
+            decodeUtf8 out `shouldSatisfy` (tshow url `isInfixOf`)
   it "fetches a URL before the transaction that imports it" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

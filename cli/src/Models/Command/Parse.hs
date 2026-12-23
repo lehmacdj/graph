@@ -572,11 +572,11 @@ test_parseCommand =
         `parsesTo` Tag
           Nothing
           (Absolute tagsNID :/ Literal "something")
-          (directive (HttpResource [quri|https://example.com/resource|])),
+          (directive (HttpResource [qurl|https://example.com/resource|])),
       "t https://example.com/resource #something"
         `parsesTo` Tag
           Nothing
-          (directive (HttpResource [quri|https://example.com/resource|]))
+          (directive (HttpResource [qurl|https://example.com/resource|]))
           (Absolute tagsNID :/ Literal "something"),
       -- regression test: this used to parse to t ouch hello-world; incorrectly
       -- not requiring a space between t and ouch
@@ -625,7 +625,7 @@ test_parseCommand =
       "mk https://example.com/x"
         `parsesTo` Make
           Nothing
-          (directive (HttpResource [quri|https://example.com/x|])),
+          (directive (HttpResource [qurl|https://example.com/x|])),
       -- splices can never work in the CLI: rejected before anything runs
       "mk %{foo}" `failsWith` "SpliceInCommand",
       "mk z; mk q/%{foo}" `failsWith` "SpliceInCommand",

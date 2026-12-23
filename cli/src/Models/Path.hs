@@ -223,7 +223,7 @@ data Directive (p :: PathPhase)
     Splice String
   | -- | Triggers the import of a URI to the graph, resolving to the NID of
     -- the imported resource
-    HttpResource URI
+    HttpResource HttpUrl
   | -- | @%override({plus = shared}, p)@: expand @p@ with these settings
     -- changed; an inner override wins
     Override OverrideSettings (Path' p)
@@ -246,7 +246,7 @@ showsDirective ::
   Directive p ->
   ShowS
 showsDirective = \case
-  HttpResource uri -> renderURIShowS uri
+  HttpResource url -> shows url
   LocationFromHistory i -> showString "%history(" . shows i . showString ")"
   Targets p -> showString "%targets(" . shows p . showString ")"
   AllOf p -> showString "%all(" . shows p . showString ")"

@@ -47,10 +47,10 @@ imported content = Imported content (computeSHA content) (contentHash content)
 -- node of imported URLs
 importUrl ::
   (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
-  URI ->
+  HttpUrl ->
   Imported ->
   Eff effs NID
-importUrl uri = importUnder importUrlsNID (renderURI uri) noFileDates
+importUrl url = importUnder importUrlsNID (httpUrlText url) noFileDates
 
 -- | Import data to a node that an edge with the text leads to from the given
 -- one. What was imported there already changes nothing: the edge is only made

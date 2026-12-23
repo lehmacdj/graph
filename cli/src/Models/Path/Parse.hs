@@ -171,7 +171,7 @@ partialPathTerm' pNID =
 
 pDirective :: Parser (Directive 'Partial)
 pDirective =
-  try (HttpResource <$> pHttpURI)
+  try (HttpResource <$> lexeme pHttpUrl)
     <|> choice (map (uncurry pNamedDirective) namedDirectives)
     <|> (Splice <$> between (symbol "%{") (symbol "}") (many (noneOf ['}'])))
 
@@ -255,9 +255,6 @@ pOverride = do
             <> key
             <> " in %override; the only setting is plus"
     invalid (offset, range) = failAt offset . InvalidOverrideSetting range
-
-pHttpURI :: Parser URI
-pHttpURI = lexeme (lookAhead (string "http://" <|> string "https://") *> pURI)
 
 pDirectiveNamed :: Text -> Parser a -> Parser a
 pDirectiveNamed name = between (symbol ("%" <> name <> "(")) (symbol ")")
@@ -423,12 +420,12 @@ test_pPath =
         `parsesTo` ( Literal "foo"
                        :/ Directive
                          testRange
-                         (HttpResource [quri|https://example.com/resource|])
+                         (HttpResource [qurl|https://example.com/resource|])
                    ),
       "https://example.com/resource / foo"
         `parsesTo` ( Directive
                        testRange
-                       (HttpResource [quri|https://example.com/resource|])
+                       (HttpResource [qurl|https://example.com/resource|])
                        :/ Literal "foo"
                    ),
       [rq|"https://example.com/resource"|]
@@ -501,7 +498,17 @@ test_pDirective =
       "%{some text here}" `parsesTo` Splice "some text here",
       "%{Absolute nid}" `parsesTo` Splice "Absolute nid",
       "https://example.com/resource"
-        `parsesTo` HttpResource [quri|https://example.com/resource|],
+        `parsesTo` HttpResource [qurl|https://example.com/resource|],
+      -- a URL stays as it was typed, also when it is printed and parsed again
+      testGroup
+        "keeps the text of a URL"
+        [ testCase (unpack url) do
+            let parsed = runParser (pDirective <* eof) "" url
+            first errorBundlePretty (tshow <$> parsed) @?= Right url
+            first errorBundlePretty (runParser (pDirective <* eof) "" . tshow =<< parsed)
+              @?= first errorBundlePretty parsed
+        | url <- typedUrls
+        ],
       parseFails "%last()",
       parseFails "%history()",
       parseFails "%history(foo)",
