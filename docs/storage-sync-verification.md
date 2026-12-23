@@ -1216,6 +1216,17 @@ In the third row a merged segment lists the names of all segments that it holds,
 
 **Limits.** A merge is one step, and the directory's key has always arrived. If the bucket loses the directory between its creation and the first status, both copies can go on.
 
+## Moving a graph while programs stop
+
+[test_moving_a_graph.py](../verification/test_moving_a_graph.py) follows the rules for [moving](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph) and [merging](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) on one device. The configuration entry and the database can't change in one step. The user edits the entry by hand, also to a wrong bucket, asks for a repair, and merges. Programs stop at any step, and an engine can go on with an old entry. It visits all 7,547 states.
+
+- Nothing is sent to a bucket that the user didn't ask for, no status names a change that its bucket lacks, and from every state some steps lead to all changes in the new bucket.
+- **The request must name its bucket.** The model records what the entry named when the user asked for the repair. Without that, a request made before the entry was mistyped sends the graph to the wrong bucket.
+- **Marking all changes as not sent, and waiting for the repair,** each prevent a false status alone. Without both, a status names changes that the bucket lacks.
+- **`merge_remote`** isn't needed for these checks. Without it, the engine finds another bucket in the entry than in the database, and stops.
+
+**Limits.** At most two changes of the entry by hand and one merge. The other devices don't act, and the bucket loses nothing.
+
 ## The Swift engine with random faults
 
 [verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` against one bucket in memory. It uses only edits, passes of the engine and copies of the files, and compares the nodes and data that devices show, so it stays valid when changes get other names. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 120000, 130000 and 140000. At the end every engine starts again without faults, and a new device joins and fetches the data.
