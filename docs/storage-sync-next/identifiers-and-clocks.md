@@ -42,7 +42,7 @@ A graph keeps its id for good, and no command changes the id that a synced graph
 
 ## Integers
 
-Every unsigned integer of format version 1 is below 2^63, so that it fits SQLite's signed 64-bit `INTEGER` exactly **(permanent)**. This covers positions, sizes, action kinds and action indexes. A change with a larger value in a known field, or a segment with one in its framing, is invalid. A value under a key that the reader doesn't know may be any CBOR, so the change waits for an upgrade instead (see Unknown and invalid operations).
+Every unsigned integer of format version 1 is below 2^63, so that it fits SQLite's signed 64-bit `INTEGER` exactly **(permanent)**. This covers positions, sizes, action kinds and action indexes. A change with a larger value in a known field, or a segment with one in its framing, is invalid. The format version of a segment, a status or the directory is the exception: any value but 1 is an unknown version (see Object storage: How readers check a segment). A value under a key that the reader doesn't know may be any CBOR, so the change waits for an upgrade instead (see Unknown and invalid operations).
 
 **Wall times are signed,** wherever they occur: in the clock of a change, in an add-node's time field and in a status **(permanent)**. A wall time is milliseconds since the Unix epoch, at least −2^63 and below 2^63, and compares as a signed number. So a node can be older than 1970, and there is one kind of time. A change with a wall time outside this range is invalid. Arithmetic on wall times, such as adding `maxDrift`, must not overflow.
 

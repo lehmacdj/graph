@@ -98,18 +98,20 @@ Writers keep the whole plaintext of every segment with more than one change with
 
 A name whose first position is 0 or greater than its last, or whose last is 2^63 or more, is not a segment. The engine skips it, never fetches it, and reports it once with an `invalid segment` notice.
 
-Before taking anything from a segment, a reader opens the envelope (see Encryption: Opening an envelope), which includes checking the name's tag prefix. It then checks the frame:
+Before taking anything from a segment, a reader opens the envelope (see Encryption: Opening an envelope), which includes checking the name's tag prefix. It reads the format version next (see The format version comes first), and then checks the frame:
 
 - its graph id is the bucket's, and its device and positions match the name;
 - it has exactly seven elements of the types above. A segment that needs more takes a new format version, so an older program reports that it needs an upgrade instead of skipping something;
-- every integer of its framing is below 2^63, the list in element 5 is sorted and without duplicates, and each of its entries has a first position that is above 0 and not above its last, and a range that lies within the segment's own; [AGENT CHOICE: validity-details]
+- every integer of its framing after the format version is below 2^63, the list in element 5 is sorted and without duplicates, and each of its entries has a first position that is above 0 and not above its last, and a range that lies within the segment's own; [AGENT CHOICE: validity-details]
 - the plaintext is within the size limit above.
+
+**The format version comes first (permanent).** The plaintext of a segment, a status and the directory is an array whose element 0 is the format version. A reader looks at it before anything else. Any uint other than `1` is an unknown version, 0 and values of 2^63 and more included. The reader then reports that an upgrade is needed, checks nothing else and never overwrites the object. If the plaintext isn't such an array, or element 0 isn't a uint, a segment is invalid, and a status or the directory is junk. [AGENT CHOICE: validity-details]
 
 The outcomes are:
 
 - **Invalid.** A reader takes nothing from a segment that fails a check, and the engine adds an `invalid segment` notice. It counts as a listed segment that holds nothing, so its changes count as missing (see Discovery and upload: What the bucket lacks). The notice names the object, and says to delete it in the bucket and then to run `ge sync repair` on every device. Only that brings its changes back, because a repair goes by the names in the listing, and a device that read the segment before it was damaged doesn't fetch it again.
 - **A change without an id** (see Operations: The id of a change) is skipped alone, and the segment's other changes apply. The engine adds an `invalid change` notice that names the object. A program that merges segments leaves such a segment alone.
 - **An unknown or invalid change** with an id is kept (see Unknown and invalid operations).
-- **Unknown format version.** From a segment that opens, but whose plaintext names an unknown format version, a reader takes nothing, and the engine reports that an upgrade is needed. An unknown envelope version is junk instead.
+- **Unknown format version.** From a segment that opens, but whose format version is unknown, a reader takes nothing, and the engine reports that an upgrade is needed. An unknown envelope version is junk instead.
 
 A segment's name holds one plaintext, so while it runs an engine fetches an invalid segment, or one of an unknown format version, only once and not at every discovery. Junk is the exception, since it may be damage from transit. An object that opens as junk is fetched once more in the same run, and is invalid only if the second fetch gives junk too. Until then, junk counts as a failed download, which is retried with the download backoff.

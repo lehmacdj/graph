@@ -647,8 +647,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## validity-details
 
-- **Chosen:** Three details of what is valid. A tag of the same change must name an earlier action than the one that lists it. A segment without changes is valid. An entry of a segment's list of other segments must have a sound range that lies within the segment's own.
-- **Instead of:** Accepting any index, with which a change could kill a fact that it adds later, or name one that never exists. Refusing empty segments, or not checking the ranges, which leaves programs to differ.
+- **Chosen:** Four details of what is valid. For a segment, a status and the directory, every format version other than 1 is an unknown one, also 0 and very large numbers, and the object is never overwritten. A tag of the same change must name an earlier action than the one that lists it. A segment without changes is valid. An entry of a segment's list of other segments must have a sound range that lies within the segment's own.
+- **Instead of:** Accepting any index, with which a change could kill a fact that it adds later, or name one that never exists. Refusing empty segments, or not checking the ranges, which leaves programs to differ. Calling a very large version invalid, so that a program could overwrite what a newer one wrote.
 - **Why:** Both programs must agree on what is valid. No writer needs what these rules forbid.
 - **Checked:** Two agents, by reading: one found the gaps from the code, another settled them.
 - **To change it later:** Until the format is frozen, change the text and the vectors. Afterwards it needs a new format version. The owner can still decide otherwise before that.

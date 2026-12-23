@@ -19,7 +19,7 @@ A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**. 
 | 6 | program: the program and system that wrote it, for display only (for example `graph-syncd 0.4, macOS 27.1`) | text |
 | 7 | retired: `null`, or `[wall ms (int), by (bytes16)]`, when it was retired and by which device | array or null |
 
-A reader ignores the elements after those it knows, so a later version may append information that a reader can ignore. If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. If element 0 is not `1`, the engine reports that an upgrade is needed and doesn't write that object.
+A reader ignores the elements after those it knows, so a later version may append information that a reader can ignore. If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. If element 0 is a uint other than `1`, the engine reports that an upgrade is needed and doesn't write that object (see Object storage: How readers check a segment). If it isn't a uint, the status is junk.
 
 **Elements that a program doesn't know.** A program that retires another device changes only element 7, and keeps the trailing elements it doesn't know **(permanent)**. A device writes its own status whole, with only the elements its program knows. So after a downgrade a trailing element disappears. A later version may use one only for what may disappear.
 
@@ -31,7 +31,7 @@ A reader ignores the elements after those it knows, so a later version may appen
 
 - the envelope opens as kind 5;
 - element 1 is the bucket's graph id, and element 2 is the device its name gives;
-- every integer is below 2^63, and the wall time of a retirement, which is signed, is at least -2^63;
+- every other integer is below 2^63, and the wall time of a retirement, which is signed, is at least -2^63;
 - the last ids are sorted, have no duplicates and are 16 bytes each;
 - the texts contain no U+0000.
 
