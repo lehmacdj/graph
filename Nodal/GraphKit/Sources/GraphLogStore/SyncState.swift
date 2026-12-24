@@ -49,6 +49,12 @@ public struct SyncState: Sendable {
     /// Whether this device may send its changes and write its status.
     public var mayUpload: Bool { maySync && maintenance == nil && repair != .reading }
 
+    /// Whether the graph is still this device of the same graph in the same bucket.
+    public func isPlace(of old: SyncState) -> Bool {
+        (graph, device, mode, remote) == (old.graph, old.device, old.mode, old.remote)
+            && (isFirstSyncPending, isMergePending) == (old.isFirstSyncPending, old.isMergePending)
+    }
+
     /// Once a day. A time that is still to come is from a clock that was wrong.
     public var isListingDue: Bool {
         lastListing.map { $0 > now || now - $0 >= 86_400_000 } ?? true

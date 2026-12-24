@@ -1,21 +1,7 @@
 import Foundation
 import GraphStore
 
-/// Where a graph syncs, as given on the command line: `--endpoint`,
-/// `--bucket`, `--prefix` and optionally `--region`.
-public struct RemoteOptions: Sendable, Equatable {
-    public var endpoint: String
-    public var bucket: String
-    public var prefix: String
-    public var region: String
-
-    public init(endpoint: String, bucket: String, prefix: String, region: String = "auto") {
-        self.endpoint = endpoint
-        self.bucket = bucket
-        self.prefix = prefix
-        self.region = region
-    }
-
+extension RemoteOptions {
     /// The configuration entry of the graph in `directory` with this remote.
     public func configuration(directory: String) -> GraphConfiguration {
         GraphConfiguration(

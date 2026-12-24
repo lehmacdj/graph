@@ -28,6 +28,11 @@ public struct SyncRemote: Codable, Sendable, Equatable, CustomStringConvertible 
     }
 }
 
+extension RemoteOptions {
+    /// What tells this place from others. The region doesn't.
+    public var remote: SyncRemote { SyncRemote(endpoint: endpoint, bucket: bucket, prefix: prefix) }
+}
+
 extension LogTables {
     func remote(_ key: String) throws -> SyncRemote? { try json(key) }
 

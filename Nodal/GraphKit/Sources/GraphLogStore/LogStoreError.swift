@@ -27,6 +27,11 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case notSynced
     /// This device was retired from the graph.
     case retiredDevice
+    /// The graph was merged into another one, and its configuration doesn't say
+    /// so yet.
+    case mergePending(URL)
+    /// Something has changed since the caller looked at the graph.
+    case lookAgain
 
     public var description: String {
         switch self {
@@ -64,6 +69,13 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .retiredDevice:
             "This device was retired from the graph, so it no longer syncs. It can rejoin as a new "
                 + "device with ge sync rejoin (device-retired)"
+        case .mergePending(let directory):
+            "This graph was merged into another one, and the merge was interrupted before the "
+                + "graph's configuration was changed. ge sync resume '\(directory.path)' ends it "
+                + "(merge-pending)"
+        case .lookAgain:
+            "This graph, or what other devices have sent, has changed since it was looked at, so "
+                + "more could be lost than was said. Nothing was changed. Try again (look-again)"
         }
     }
 

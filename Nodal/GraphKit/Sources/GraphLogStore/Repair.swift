@@ -28,6 +28,9 @@ extension LogStore {
             guard try !tables.isRetired(try tables.deviceID()) else {
                 throw LogStoreError.retiredDevice
             }
+            guard try tables.syncState(SyncStateKey.mergeRemote) == nil else {
+                throw LogStoreError.mergePending(directory)
+            }
             try tables.setSyncState(SyncStateKey.repair, RepairStage.reading.rawValue)
             try tables.setRemote(SyncStateKey.repairRemote, remote)
             try tables.dropSyncState(SyncStateKey.repairReport)

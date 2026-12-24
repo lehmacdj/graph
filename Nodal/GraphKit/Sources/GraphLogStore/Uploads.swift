@@ -323,6 +323,20 @@ extension LogTables {
         }
         let hashes = blobs.sorted().map { "\"\($0.hex)\"" }.joined(separator: ",")
         try setSyncState(SyncStateKey.missingFiles, "[\(hashes)]")
+        let place = try nodes(with: blobs)
+        let files = blobs.count == 1 ? "a file" : "\(blobs.count) files"
+        try setNotices(.fileMissing, [
+            "this device doesn't have \(files) that changes name\(place), and the remote lacks "
+                + "\(blobs.count == 1 ? "it" : "them"). Running ge sync repair on the other "
+                + "devices brings back what one of them has (file-missing)"
+        ])
+    }
+}
+
+extension LogTables {
+    /// The first nodes that have these files, such as " (of @a, @b)". Empty if only
+    /// older versions have them.
+    func nodes(with blobs: Set<ContentHash>) throws -> String {
         var nodes: Set<NodeID> = []
         for blob in blobs.sorted() where nodes.count < 4 {
             for row in try db.rows(
@@ -332,17 +346,9 @@ extension LogTables {
             }
         }
         let shown = nodes.sorted { $0.text < $1.text }.map { "@\($0.text)" }
-        var place = ""
-        if !shown.isEmpty {
-            place = " (of \(shown.prefix(3).joined(separator: ", "))"
-                + "\(shown.count > 3 ? " and others" : ""))"
-        }
-        let files = blobs.count == 1 ? "a file" : "\(blobs.count) files"
-        try setNotices(.fileMissing, [
-            "this device doesn't have \(files) that changes name\(place), and the remote lacks "
-                + "\(blobs.count == 1 ? "it" : "them"). Running ge sync repair on the other "
-                + "devices brings back what one of them has (file-missing)"
-        ])
+        if shown.isEmpty { return "" }
+        return " (of \(shown.prefix(3).joined(separator: ", "))"
+            + "\(shown.count > 3 ? " and others" : ""))"
     }
 }
 

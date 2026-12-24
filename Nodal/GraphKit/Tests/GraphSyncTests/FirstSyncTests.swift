@@ -33,12 +33,13 @@ extension LogStore {
         }
     }
 
-    /// What the local step of a merge does.
+    /// A merge into another copy of the graph, without its checks.
     func enter(_ remote: SyncRemote, key: KeyID) async throws {
-        try await transaction(isFlushed: true) {
-            try tables.enterBucket(
-                remote, graph: try tables.graphID(), key: key, isFirstSync: false)
-        }
+        let options = RemoteOptions(
+            endpoint: remote.endpoint, bucket: remote.bucket, prefix: remote.prefix)
+        let state = try syncState()
+        try await merge(into: state.graph, at: options, key: key, from: state)
+        try await endMerge()
     }
 }
 

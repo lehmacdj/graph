@@ -369,6 +369,8 @@ public actor LogStore {
 
     // MARK: Received changes
 
+    static let changesWait = "changes wait for an update of this program (upgrade-needed)"
+
     /// Small changes share a transaction up to this many bytes.
     static let batchSize = 1_024 * 1_024
 
@@ -473,8 +475,7 @@ public actor LogStore {
             try tables.setState(.applied, of: change, header)
         case .waits:
             if state != .waiting { try tables.setState(.waiting, of: change) }
-            try tables.addNotice(
-                .upgradeNeeded, "changes wait for an update of this program (upgrade-needed)")
+            try tables.addNotice(.upgradeNeeded, Self.changesWait)
         case .invalid(let id, let device, let reason):
             try tables.setState(.invalid, of: change, device: device)
             let writer = device.map { " of device \($0.hex)" } ?? ""

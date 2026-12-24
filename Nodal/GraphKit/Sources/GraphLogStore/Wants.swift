@@ -30,15 +30,21 @@ extension LogStore {
     /// graph, which has no engine, a missing blob is damage. A caller
     /// that waits for it must listen for changes of the graph before it calls
     /// this.
-    public func want(_ hash: ContentHash) async throws {
+    public func want(_ hash: ContentHash) async throws { try await want([hash]) }
+
+    /// The same for several.
+    public func want(_ hashes: Set<ContentHash>) async throws {
         try await transaction {
-            guard try tables.mode() == .synced else { throw LogStoreError.blobMissing(hash) }
-            try db.run(
-                """
-                INSERT INTO blob_want (hash, wanted_at, pinned, attempts) VALUES (?1, ?2, ?3, 0)
-                ON CONFLICT (hash) DO UPDATE SET
-                  pinned = pinned | ?3, wanted_at = ?2, error = NULL, attempts = 0
-                """, [hash, options.now(), BlobWant.Reasons.client.rawValue])
+            for hash in hashes {
+                guard try tables.mode() == .synced else { throw LogStoreError.blobMissing(hash) }
+                try db.run(
+                    """
+                    INSERT INTO blob_want (hash, wanted_at, pinned, attempts)
+                    VALUES (?1, ?2, ?3, 0)
+                    ON CONFLICT (hash) DO UPDATE SET
+                      pinned = pinned | ?3, wanted_at = ?2, error = NULL, attempts = 0
+                    """, [hash, options.now(), BlobWant.Reasons.client.rawValue])
+            }
         }
         announceChange()
     }

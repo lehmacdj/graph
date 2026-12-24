@@ -59,7 +59,10 @@ final class HookedStore: ObjectStore {
     typealias Hook = @Sendable (Request, String) async throws -> Void
 
     let bucket: InMemoryObjectStore
-    private let hooks = Mutex<(before: Hook?, after: Hook?)>((nil, nil))
+    /// Not a tuple, whose closures would be wrapped once more by each access, until
+    /// freeing them overflows the stack.
+    private struct Hooks { var before: Hook?, after: Hook? }
+    private let hooks = Mutex(Hooks())
     private let counts = Mutex<[String: Int]>([:])
     /// Objects that are listed, and gone for every other request.
     private let hidden = Mutex<Set<String>>([])
@@ -76,10 +79,10 @@ final class HookedStore: ObjectStore {
     private func perform<T>(
         _ request: Request, _ key: String, _ body: () async throws -> T
     ) async throws -> T {
-        let (before, after) = hooks.withLock { $0 }
-        try await before?(request, key)
+        let hooks = hooks.withLock { $0 }
+        try await hooks.before?(request, key)
         let result = try await body()
-        try await after?(request, key)
+        try await hooks.after?(request, key)
         return result
     }
 

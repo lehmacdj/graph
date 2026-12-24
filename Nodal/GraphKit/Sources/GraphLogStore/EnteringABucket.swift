@@ -21,6 +21,39 @@ extension LogStore {
         return isSwitched
     }
 
+    /// The local step of a merge: the database becomes a new device of another
+    /// graph, or of another copy of its own, and a repair sends what it holds there.
+    /// The configuration must follow, and then `endMerge`. Until then no engine
+    /// syncs the graph. `GraphRecovery` does what comes before and after.
+    /// - Parameter source: as it was when the user was asked.
+    /// - Parameter key: that of the target.
+    public func merge(
+        into graph: GraphID, at remote: RemoteOptions, key: KeyID, from source: SyncState
+    ) async throws {
+        try await transaction(isFlushed: true) {
+            guard try syncState().isPlace(of: source) else { throw LogStoreError.lookAgain }
+            try announceLongWrite()
+            try tables.enterBucket(remote.remote, graph: graph, key: key, isFirstSync: false)
+            try tables.setJSON(SyncStateKey.mergeRemote, remote)
+        }
+        announceChange()
+    }
+
+    /// What the configuration must name before `endMerge`. Nil if no merge waits
+    /// for that.
+    public func pendingMerge() throws -> RemoteOptions? {
+        try read { try tables.json(SyncStateKey.mergeRemote) }
+    }
+
+    /// Records that the configuration names the target, and is on stable storage.
+    /// This is flushed: if the flag came back later, no engine would start.
+    public func endMerge() async throws {
+        try await transaction(isFlushed: true) {
+            try tables.dropSyncState(SyncStateKey.mergeRemote)
+        }
+        announceChange()
+    }
+
     /// Records that the graph's place in the bucket is this device's own. This is
     /// flushed: if the flag came back after the bucket has lost its directory, it
     /// would stop the graph.
@@ -46,6 +79,9 @@ extension LogTables {
         // Another copy of the database may have the old id. This also makes the
         // new one the only one that can have written it into a directory.
         try setMeta("device_id", DeviceID.random())
+        // What was said of the old id, and of the old bucket.
+        try dropNotices(.retired)
+        try dropSyncState(SyncStateKey.lastError)
         try setSyncState(SyncStateKey.key, key.hex)
         if isFirstSync {
             try setSyncState(SyncStateKey.firstSyncPending, 1)
