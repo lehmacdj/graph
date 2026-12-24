@@ -654,6 +654,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Until the format is frozen, change the text and the vectors. Afterwards it needs a new format version. The owner can still decide otherwise before that.
 - **Details:** [Tags and lists of tags](operations.md#tags-and-lists-of-tags), [How readers check a segment](object-storage.md#how-readers-check-a-segment)
 
+## interrupted-rebuild
+
+- **Chosen:** If a newer program's rebuild was interrupted and an older one can't read all the changes, the older one doesn't finish it. The graph stays read-only until the newer program does.
+- **Instead of:** Finishing without those changes. Their facts would be missing until the update, and edits made meanwhile wouldn't take them into account.
+- **Why:** The owner's rule that a rebuild refuses rather than hide facts, applied to the second half of a rebuild. It takes a downgrade in the middle of a rebuild to get there.
+- **Checked:** Two agents, by reading.
+- **To change it later:** Change the programs. Nothing is stored.
+- **Details:** [Rebuilding](rebuilding-and-recovery.md#rebuilding)
+
 ## missing-file-notice
 
 - **Chosen:** When a device sends a change whose file neither it nor the bucket has, it says so, whoever wrote the change. The text names the repair on the other devices, and the notice goes when the file turns up.
