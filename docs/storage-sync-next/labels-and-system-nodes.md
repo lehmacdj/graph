@@ -81,6 +81,7 @@ System nodes are ordinary nodes with fixed ids. Each program has a table of them
 | `import-urls` | `a0fVkm0kR7KE` | URLs that were imported |
 | `historical-special-nodes` | `3JJvxFUHGAA1` | nodes kept from earlier versions |
 | `sequence-ids` | `VEfLhuTgZ88Z` | under `historical-special-nodes` |
+| `system-edges` | `DuWkrVrjGKG6` | the system labels |
 | `mime-types` | `927u9Xyky2pC` | the media types |
 | `file-extensions` | `zsBuPkn5mh8F` | the file extensions |
 | `labels` | `sbNe1A5z9tzK` | the label index |
@@ -121,12 +122,12 @@ An import of a node-file graph refuses before it writes anything if one of these
 - Because `merged-into` is a system label, an edge that a user writes with the text `merged-into` never redirects anything, unless the user has indexed the system label under a text by hand.
 - Every program ensures index entries for `name`, `description`, `favorites` and `worse`, each keyed by the hierarchy's plain label for its name. A user who removes such an entry therefore finds it again later. The member label and `merged-into` get none, so typing `"."` or `merged-into` on a new edge makes an ordinary label. An entry that a user adds for them by hand works like any other.
 - A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain. It shows it by its index key, and the user can type that key. One without a key is shown as `*@N`. Nothing names an unknown system label by its edge in the hierarchy.
-- System labels have no syntax of their own, apart from `.` for the member label. A label whose text is `.` is written `"."`. Both `.` and `*` stay for now: queries mostly use `*`, and `.` is for creating or naming a child as a member. Whether `*` should become the spelling that constructs a member has no answer yet. [OPEN: star-for-member]
+- System labels have no syntax of their own, apart from `.` for the member label. A label whose text is `.` is written `"."`. `*` means any edge, and `mk` never creates an edge for it. `.` is for creating or naming a child as a member. Queries for members can use either.
 - As in any step, a bare text in a label position finds a system label only through its index entry. The names in the hierarchy play no part in it. [AGENT CHOICE: typing-system-labels]
 
 ### The hierarchy
 
-`system-nodes` links directly to each other system node, the system labels included, with an edge labelled by its name. There are three exceptions: `historical-special-nodes` links to `sequence-ids`, `import-urls` links to the scheme nodes, and the hierarchy's own plain labels have only their membership edges. A reorganization into a hierarchy that people can read more easily waits until the parts that carry meaning are designed. Its shape is for the owner to decide. [OPEN: hierarchy-shape]
+`system-nodes` links directly to each other system node, with an edge labelled by its name. There are four exceptions: `system-edges` links to the system labels, `historical-special-nodes` links to `sequence-ids`, `import-urls` links to the scheme nodes, and the hierarchy's own plain labels have only their membership edges.
 
 The labels of these edges are plain labels with hard-coded ids. They count as system nodes, so they can't be deleted or merged away, but their texts can be edited. Each has its membership edge and its text. Their texts include `mime-types`, `file-extensions` and `https`.
 
@@ -136,9 +137,7 @@ Searches that walk backwards from a node, such as the one that finds its tags, d
 
 ### Naming system nodes in `ge`
 
-`ge` has one token for `system-nodes`, the root of the hierarchy. A system node is written as an ordinary path from that token. If the token were `R`, then `R/labels/author/@S` would be the path for indexing `S`. The names are the edges of the hierarchy itself, so the parser needs no table of names, and the paths follow the hierarchy if it changes. `#t` stays as the shorthand for a tag node. A system node can also always be written by its id. [AGENT CHOICE: system-node-spelling]
-
-The token itself is for the owner to choose. It must not read as the start of an id, as a label or as the current node. Until it is chosen, a system node is written by its id. [OPEN: hierarchy-root-token]
+`ge` has two directives for system nodes: `%system-nodes` stands for the root of the hierarchy, and `%origin` for the origin. Each means the same as the node's id written with `@`, in every path and in both kinds of graphs. Any other system node is an ordinary path from the root: `mk %system-nodes/labels/author/@S` indexes `S`. The names are the edges of the hierarchy itself, so the parser needs no table of them, and the paths follow the hierarchy if it changes. `#t` stays as the shorthand for a tag node. A system node can also always be written by its id. These documents write `@labels` and the like for the node, which `ge` doesn't read.
 
 ## Membership, tags, descriptions and lists
 

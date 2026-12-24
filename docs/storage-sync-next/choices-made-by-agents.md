@@ -163,14 +163,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change only the lookup in the CLI. The edges store label ids, and the hierarchy and the entries both stay, so nothing stored needs to change.
 - **Details:** [label index, sections 4](../storage-sync-drafts/label-index-opus.md#4-lookup-and-display) and [5](../storage-sync-drafts/label-index-opus.md#5-decisions-this-changes) and [label types, question 4](../storage-sync-drafts/label-types-v2.md#4-open-questions-for-the-owner)
 
-## system-node-spelling
-
-- **Chosen:** One token for the root of the hierarchy, then an ordinary path, such as `R/labels/author/@S`. The token itself is left open (`hierarchy-root-token`).
-- **Instead of:** (a) Only ids: nothing in the parser, but a 12-character id in every indexing command. (b) Names after `@`: shorter, but a name can be the start of an id or a whole id, so the parser needs a table and an exception. (c) A separate sign for names: no collision, but the same table and another sign.
-- **Why:** It needs one token and no table of names. Names come from the hierarchy's own edges, so the paths follow it if it is reorganized.
-- **To change it later:** Change only the parser and completion. No path is stored, so neither the format nor any graph changes. Saved scripts would need the new spelling.
-- **Details:** [review question 20](../storage-sync-drafts/review-findings-questions.md#20-how-ge-names-a-system-node)
-
 ## mg-discarded-types
 
 - **Chosen:** `mg` moves type and extension edges like any other. With `--keep`, its warning says that the types of the discarded data stay on the survivor.
