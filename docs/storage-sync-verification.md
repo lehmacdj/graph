@@ -281,6 +281,22 @@ A second model follows [which engine takes a request](storage-sync-next/rebuildi
 
 **Limits.** A listed segment is read at once, files aren't modelled, and each world has at most three requests, two losses and one crash.
 
+## Retiring and rejoining
+
+[test_retiring.py](../verification/test_retiring.py) follows the rules for [retiring and rejoining](storage-sync-next/retiring-pausing-and-rejoining.md), with uploads, the first-sync check and the repair, and visits every state. A database edits, is copied, loses its original, and is asked to repair, to retire itself with or without `--force`, and to rejoin. Another device retires it at any time. Writes fail, lose their answer or land late, and the bucket loses a change, a file or a status. In at most 3,146,273 states of a world:
+
+- **No edit or file is lost.** The bucket can always get every change and file that a database holds, after rejoining if need be.
+- **A retired id stays retired** while its status is there, and a database that has read its retirement never writes a live status under that id. If the bucket loses the status first, a copy that hasn't read it goes on, as [the text says](storage-sync-next/devices-and-the-directory.md#who-writes-a-status).
+
+This needs two rules that the text doesn't state:
+
+- **Retiring this device waits for a repair** that is asked for or under way. If it waits only until no change is marked as not sent, the device can retire while the bucket still lacks a file that the repair was about to upload.
+- **Rejoining waits for the first-sync check.** Otherwise the engine creates the directory, loses the answer, and takes a new id. The directory then lists only the old one, and the check stops the device's own first sync with `graph-already-exists`. Nothing is lost, and merging is a way on.
+
+As controls, four mistakes fail: sending an old proposal with a new ETag, rejoining under the old id, clearing the marks of unsent changes, and forgetting the retirement.
+
+**Limits.** Each world has at most two databases, three ids and two losses. With copies, there are at most four edits and requests, and the three steps of an upload before the status are one. A device that is still joining, a paused one, and older copies of the bucket aren't modelled.
+
 ## Changes and their files
 
 [test_files_of_changes.py](../verification/test_files_of_changes.py) asks whether a change can reach a bucket while its [file](storage-sync-next/blobs.md#uploading) is nowhere, without anyone saying so. Two devices share a bucket and can move to another one, as in a merge. Files disappear or can't be read for a while, the bucket loses a file or a change, and a copy of the database can come without its files. At most two such faults occur in one history. Requests of the two devices interleave. It visits every state, at most 166,763.
@@ -386,6 +402,24 @@ The same file also lets three devices merge nodes, add edges and sync in random 
 
 With `--keep`, the data of the other nodes is discarded on purpose, so the random runs don't check it. Every pair of merges on three nodes with data keeps what each device chose to keep (`test_data_that_a_merge_keeps`).
 
+## The formats before the freeze
+
+These checks are for the gate [before the format is frozen](storage-sync-next/implementation-plan.md#gates).
+
+- **The text is enough.** An agent wrote the formats in Python from the specification alone, without seeing code, vectors or generators. Its code agrees with all the [shared vectors](storage-sync-vectors/README.md) of changes, ids, segments, statuses, the directory, envelopes, names, key codes, clocks and label texts in 1,006 of 1,009 comparisons. The other three are objects of another graph, for which it wasn't given the graph id to compare with.
+- **The vectors catch mistakes.** Another agent broke 69 rules of decoding, ids, names and the key code one at a time, and the vectors caught each. They miss a key code reader that knows fewer kinds of white space or accepts other dashes, and one case of the clock: a received time beyond the drift limit but below the own clock.
+- **Long files.** The longest envelope that a test compares has 5 chunks. A file of 312 chunks, sealed by `GraphKit` at `123168b6`, has the same bytes as the Python code's. No vector has more than 255 chunks yet.
+
+**What no shared vector pins:**
+
+- the merge rules: which edges, nodes and data result from a set of changes, their order, the times of nodes, and that an invalid change applies as nothing. Both programs agree with [one model](#checking-both-stores) in random runs, which aren't part of either test suite;
+- the system nodes: both programs read `shared/system-nodes.json`, so a wrong edit of that file changes both, and only the member label is also compared with a constant;
+- the limits of 4 GiB for a segment and 1 MiB for a status or the directory.
+
+Only `GraphKit` implements encryption, statuses, the directory and key codes. `ge` checks those vectors with code that exists only in its tests.
+
+**Text and code differ** in one place that is hardly reachable. Wall times [must not overflow](storage-sync-next/identifiers-and-clocks.md#integers), but at the largest wall time with a full counter Swift stops and `ge` wraps around.
+
 ## Collecting blobs later
 
 [BlobFence.tla](../verification/tla/BlobFence.tla) asks whether [the version-1 writer rule](storage-sync-next/choices-made-by-agents.md#blob-collection-fence) leaves room for `ge blob gc`. P replaces the only version that uses a blob and later deletes the blob. Q copies it to another node by its hash.
@@ -426,6 +460,8 @@ How often the special cases came up in the 5,000 runs:
 | A received change is larger than the item cap | 154 |
 | An own change is | 119 |
 | The tables are rebuilt from the log | 4,933 |
+
+**Graphs from before `system-edges`.** In 100 runs, two devices share a graph that programs of `91a8de45` made. New programs, `ge` or the Swift store, then open it on both before they exchange changes, or one device stays with the old program. Both end with the same tables, with one `system-edges` node, the six labels under it and the six old edges, and opening the graph again writes nothing.
 
 As a control, 14 mistakes were put into the model one at a time, such as counting a label as touched, forgetting a removal that came before its add, or keeping the tombstones of an invalid change. Each made the comparison fail.
 
@@ -469,7 +505,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [moving a graph](../verification/test_moving_a_graph.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [moving a graph](../verification/test_moving_a_graph.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
