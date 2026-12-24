@@ -57,12 +57,20 @@ Options
             it doesn't know
   previous  changes and statuses name what comes before. Off: a joining
             device notices a loss by missing positions alone
+  restore   a device writes its status again at once if it is missing. Off:
+            with its next changes
+  onward    the count of a status written again goes on from the last
+            position in a listing of the device's own log, which it reads
+            first. Off: from 0
+  known     that count is at least the last one that the device has known
+            for its own log
 
 Faults
   copy    a copy of a database that nothing notices
   disk    a device goes back to an older state of itself
   power   a copy holds an edit that a power failure then undoes
   segment, status   the bucket loses one
+  log     the bucket loses a status and the end of its log
   bucket  an older copy of the bucket replaces it
   wipe    the bucket is empty
   gone    a device disappears for good
@@ -88,7 +96,8 @@ Snapshot = namedtuple("Snapshot", "version applied facts dead missing")
 OPTIONS = dict(daily=True, random=True, alone=True, all_held=True,
                previous=True, quiet=True, flush=True, formats=True,
                merge=False, holds=False, delete=True, contents=True,
-               snapshots=False, tombstones=True, sent=True)
+               snapshots=False, tombstones=True, sent=True, restore=True,
+               onward=True, known=True)
 TRUSTED = "copy", "disk", "power", "junk", "union"
 LOSSES = "segment", "status", "bucket", "wipe", "gone"
 
@@ -105,6 +114,7 @@ class Device:
         self.previous = None    # The last change that this database wrote
         self.status = None      # Its own, as it last read or wrote it
         self.position, self.read = {}, set()
+        self.count = {}         # The last count known of its own log
         self.missing = set()    # Named by others, and never received
         self.gap, self.must_repair = False, False
         self.joining = False    # It hasn't read everything once
@@ -241,6 +251,42 @@ class Run:
         return frozenset(named - {self.changes[i].previous for i in named
                                   if i in d.log})
 
+    def read_own(self, d):
+        """Reads the own log to its end, before the status is written again.
+        Returns its last position, or None if something couldn't be read."""
+        if not self.options["onward"]:
+            return 0
+        names = yield from self.listing(d.id)
+        for s in self.in_order(names):
+            yield
+            if s not in self.segments:
+                return None
+            if d.reads(s) and self.name(s) not in d.read:
+                for i in sorted(s.ids):
+                    d.receive(self.changes[i])
+                d.read |= {self.name(s)} | s.holds
+        self.seen["own logs read again"] += bool(names)
+        return max([s.last for s in names] + [
+            d.count.get(d.id, 0) if self.options["known"] else 0])
+
+    def restore(self, d):
+        """Writes the own status again if it is missing."""
+        if not self.options["restore"] or d.id in self.statuses:
+            return
+        d.status, log = None, d.id
+        yield
+        count = yield from self.read_own(d)
+        if count is None:
+            return
+        yield
+        self.versions += 1
+        new = Status(self.versions, self.last_ids(d, set()), False, count)
+        done = self.write(lambda: self.put_status(log, new, None))
+        yield
+        if done:
+            d.status, d.position[log], d.count[log] = new, count, count
+            self.seen["statuses written again"] += bool(count)
+
     def upload(self, d):
         for _ in range(4):
             if not d.unsent:
@@ -252,7 +298,10 @@ class Run:
             self.blobs |= {self.changes[i].blob for i in ids} & d.blobs
             yield
             status, log = d.status, d.id
-            first = (status.count if status else 0) + 1
+            count = status.count if status else (yield from self.read_own(d))
+            if count is None:
+                return
+            first = count + 1
             last = first + len(ids) - 1
             segment = Segment(log, first, last, ids, junk="junk" in
                               self.faults and self.rng.random() < 0.04)
@@ -270,9 +319,10 @@ class Run:
                 return
             if done:
                 d.status = new
+                d.count[log] = last
                 d.unsent -= ids
                 d.read.add(self.name(segment))
-                if d.position.get(log, 0) == first - 1:
+                if not status or d.position.get(log, 0) == first - 1:
                     d.position[log] = last
                 return
             self.seen["refused statuses"] += 1
@@ -309,6 +359,8 @@ class Run:
             count = status.count if status else 0
             if status:
                 d.refer(status.last_ids)
+            if log == d.id and status:
+                d.count[log] = count
             if count < d.position.get(log, 0):
                 d.position[log] = 0
             start = 0 if everything else d.position.get(log, 0)
@@ -348,7 +400,8 @@ class Run:
             d.position[log] = max(d.position.get(log, 0), reached)
             yield
         d.joining &= not (everything and whole)
-        if everything and whole and not set(self.faults) & set(LOSSES) and \
+        losses = {*LOSSES, "log"}
+        if everything and whole and not set(self.faults) & losses and \
                 not (unread and self.options["formats"]) and \
                 d.missing - (self.bucket() - unread):
             self.bad.add("a false report of a loss")
@@ -446,6 +499,7 @@ class Run:
     def sync(self, d):
         yield from self.discover(d, self.options["daily"] and
                                  self.rng.random() < 0.1)
+        yield from self.restore(d)
         yield from self.upload(d)
 
     # What happens to it
@@ -509,6 +563,11 @@ class Run:
             self.segments.discard(rng.choice(self.in_order(self.segments)))
         elif kind == "status" and self.statuses:
             del self.statuses[rng.choice(sorted(self.statuses))]
+        elif kind == "log" and self.statuses:
+            log = rng.choice(sorted(self.statuses))
+            del self.statuses[log]
+            names = [s for s in self.in_order(self.segments) if s.log == log]
+            self.segments -= set(names[rng.randint(0, len(names)):])
         elif kind == "bucket":
             if self.backup and rng.random() < 0.4:
                 self.segments, self.statuses = (type(x)(x)
@@ -596,9 +655,17 @@ class Run:
             for d in self.devices:
                 while d.unsent:
                     self.finish(self.upload(d))
+                self.finish(self.restore(d))
                 self.finish(self.discover(d))
                 if self.options["daily"]:
                     self.finish(self.discover(d, True))
+        # A log that nobody writes to any more gets no new status.
+        live = {d.id for d in self.devices}
+        for what, logs in ("", {s.log for s in self.segments}), (
+                " of a live log", live):
+            there = {i for s in self.segments if s.log in logs for i in s.ids}
+            self.seen["runs that miss a change" + what] += any(
+                there - set(d.log) for d in self.devices)
         return self.check(held, had)
 
     def check(self, held, had=frozenset()):
@@ -647,9 +714,13 @@ class Run:
                 old = d.status = self.statuses.get(d.id)
                 if old and old.retired:
                     return
+                count = old.count if old else (yield from self.read_own(d))
+                if count is None:
+                    yield
+                    continue
                 self.versions += 1
                 new = Status(self.versions, self.last_ids(d, set()), False,
-                             old.count if old else 0)
+                             count)
                 yield
                 if self.write(lambda: self.put_status(d.id, new, old)):
                     d.status = new
@@ -730,6 +801,24 @@ CASES = [
     ("repair, older buckets", ("bucket",), REPAIR),
     ("repair, empty bucket", ("wipe",), REPAIR),
     ("repair, everything", TRUSTED + LOSSES, REPAIR),
+] + [
+    # What counts here is how many runs miss a change of a live log.
+    ("no daily listing, %s, a new status %s" % (name, how), faults,
+     dict(options, daily=False))
+    for name, faults in (
+        ("lost statuses", ("status",)),
+        ("the same with copies", ("status", "copy")),
+        ("lost ends of logs", ("log",)),
+        ("the same with copies", ("log", "copy")),
+        ("an empty bucket and copies", ("wipe", "copy")),
+        ("older buckets and copies", ("bucket", "copy")))
+    for how, options in (
+        ("from 0", dict(onward=False, known=False)),
+        ("from the listing", dict(known=False)), ("from both", {}))
+] + [
+    ("lost statuses", TRUSTED + ("status",), {}),
+    ("repair, everything, with lost ends of logs",
+     TRUSTED + LOSSES + ("log",), REPAIR),
     ("LATER merging that deletes", TRUSTED, MERGE),
     ("LATER merging that deletes nothing", TRUSTED,
      dict(MERGE, delete=False, holds=True)),

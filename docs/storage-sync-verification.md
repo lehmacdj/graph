@@ -173,8 +173,8 @@ The runs check that devices end with the same changes and the right facts, and t
 | With a bucket that keeps everything | Runs that fail |
 |---|---|
 | Copies that nothing notices, disks that go back, power failures, late writes, retiring, joining, edits on a device that hasn't read everything yet, merging a synced graph, changes that wait, segments with something unreadable in them | 0 |
-| Without the daily listing of all names | 1,233 |
-| A reader skips a whole segment if one change in it has no id | 4,765 |
+| Without the daily listing of all names | 1,096 |
+| A reader skips a whole segment if one change in it has no id | 4,730 |
 
 - **The daily listing** is needed because a refused upload leaves its segment behind. A reader that goes by positions can take it for the announced one, or never see it.
 - **Random bytes** in each change are needed. Without them, the same edit made again after a restored disk can get the id of the first one, if the device's clock state is ahead of the time. A removal of the first then hides the second. The test repeats this by hand.
@@ -183,21 +183,35 @@ The runs check that devices end with the same changes and the right facts, and t
 
 | Loss | Joins that lacked something | The joining device didn't notice |
 |---|---|---|
-| Segments | 19,994 | 0 |
-| Segments, with copies | 17,558 | 6 |
-| The same, if a status names only what its device sent | 17,558 | 43 |
-| The same, if it goes by missing positions alone | 17,558 | 555 |
+| Segments | 19,985 | 0 |
+| Segments, with copies | 17,427 | 19 |
+| The same, if a status names only what its device sent | 17,427 | 70 |
+| The same, if it goes by missing positions alone | 17,427 | 283 |
 | Statuses | 0 | – |
-| An older copy of the bucket came back | 18,107 | 2,699 |
-| The bucket was emptied | 19,350 | 3,608 |
+| An older copy of the bucket came back | 17,660 | 2,652 |
+| The bucket was emptied | 18,918 | 3,050 |
 
 It notices when a change or a status names a change that it can't find. Sometimes nothing in the bucket names it, as when the devices that hold it haven't written a status since. Then only those devices can tell.
 
-**Editing while joining.** New devices edit before they have read the whole log, 13,565 times in the runs of the first row. Nothing is lost and all devices agree, so joining read-only only protects the user from [editing without seeing what is there](storage-sync-next/open-questions.md#editing-while-joining).
+**A lost status.** A device writes its status again at once if it is missing or junk. The new count [goes on](storage-sync-next/choices-made-by-agents.md#count-after-lost-status) from the end of the device's log, or from the count that it last knew if that is higher. With the daily listing, no run fails, whatever the new count is. The count decides how many changes wait for that listing. These are the runs out of 20,000, without any daily listing, in which some device misses a change at the end, counting only logs that still have a writer:
 
-**Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 2,426 of 20,000 runs. If it waits, none do. No edit is lost either way.
+| The bucket loses | New count from 0 | From the end of the log | From the higher of both |
+|---|---|---|---|
+| Statuses | 19,093 | 815 | 815 |
+| Statuses, with copies | 17,896 | 465 | 465 |
+| Statuses, each with the end of its log | 16,011 | 6,569 | 719 |
+| The same, with copies | 16,393 | 7,680 | 4,230 |
+| Everything, with copies | 9,603 | 7,439 | 3,178 |
+| What is newer than an older copy of it, with copies | 7,424 | 6,505 | 5,015 |
 
-**Segments of a newer format.** Devices with a newer program write segments that the others can't read, and the others are updated later. While such a segment is listed, a device reports no change as missing. All 20,000 runs pass, and so do 20,000 with losses and repairs. If devices report anyway, 2,575 of 20,000 runs report a loss that isn't one.
+- One cause of the rest is a late write: a device's first status arrives after the loss, and its count is too low.
+- Nobody writes a new status for a log whose device has retired or taken another id. In the first row, 4,859 more runs miss only changes of such logs.
+
+**Editing while joining.** New devices edit before they have read the whole log, 14,536 times in the runs of the first row. Nothing is lost and all devices agree, so joining read-only only protects the user from [editing without seeing what is there](storage-sync-next/open-questions.md#editing-while-joining).
+
+**Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 4,241 of 20,000 runs. If it waits, none do. No edit is lost either way.
+
+**Segments of a newer format.** Devices with a newer program write segments that the others can't read, and the others are updated later. While such a segment is listed, a device reports no change as missing. All 20,000 runs pass, and so do 20,000 with losses and repairs. If devices report anyway, 2,124 of 20,000 runs report a loss that isn't one.
 
 **Later features.** Version 1 merges no segments, deletes nothing and has no snapshots. The same runs with them:
 
@@ -206,8 +220,8 @@ It notices when a change or a status names a change that it can't find. Sometime
 | Merging, with or without deleting | 0 |
 | The same, with losses and one round of repairs | 0 |
 | Snapshots | 0 |
-| Snapshots that may cover changes that their builder hasn't sent | 220 |
-| Snapshots, with losses and one round of repairs | 86 |
+| Snapshots that may cover changes that their builder hasn't sent | 207 |
+| Snapshots, with losses and one round of repairs | 65 |
 
 - With snapshots, a device that joined from one shows edits whose bytes it hasn't received yet, and then the last bytes are lost.
 - With merging that deletes, a second model needed a second round of repairs in 13 of 60,000 runs. A merge deletes a segment after the one that replaces it was lost. (That model isn't in the repository.) These runs stop the merges that began before the repair, so they don't reach it.
@@ -234,8 +248,8 @@ In the runs above, an edit is flushed only before it is uploaded. A failure undo
 
 | Faults, without any flush | Edits undone after they were sent | Runs that fail |
 |---|---|---|
-| All faults of the first table | 3,677 | 0 of 20,000 |
-| Power failures alone | 38,991 | 0 of 20,000 |
+| All faults of the first table | 5,176 | 0 of 20,000 |
+| Power failures alone | 42,373 | 0 of 20,000 |
 
 So devices agree whatever is undone: the device finds its own changes in the bucket and reads them again. In the design with positions, 32 of 24,000 runs failed unless every edit was flushed. What the [flush of every edit](storage-sync-next/local-database.md#durability) still gives is that an edit survives which the user saw succeed. An undone edit that nobody else holds is lost, and these runs don't count it. Flushing files, the configuration and a new device id isn't modelled.
 
