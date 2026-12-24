@@ -71,7 +71,7 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 | `join --merge <dir> <graph id> [remote options] [--yes]` | merges the graph at `<dir>`, local or synced, into that graph (see Rebuilding and recovery) |
 | `status [<dir>]` | shows the state of all graphs, or of one (below) |
 | `dismiss <dir>` | dismisses the notices of a graph |
-| `repair <dir>` | puts back into the bucket every change and file that this device holds and the bucket lacks (see Rebuilding and recovery) |
+| `repair <dir> [remote options] [--yes]` | puts back into the bucket every change and file that this device holds and the bucket lacks. With the remote options of another bucket, it moves the graph there, after a question (see Rebuilding and recovery: Moving a graph) [AGENT CHOICE: look-before-leaving] |
 | `rebuild <dir>` | computes the tables again from the log (see Rebuilding and recovery) |
 | `retire <dir> [<device>] [--force]` | retires another device, or this one (see Retiring, pausing and rejoining) |
 | `rejoin <dir>` | gives this database a new device id, so that a retired device syncs again (see Retiring, pausing and rejoining) |
@@ -96,7 +96,7 @@ ge sync: the bucket already holds graph 5e0c…, so another copy of it was added
 
 `add` looks with one listing of `<prefix>/<graph id hex>/`. If it can't look, because the bucket can't be reached, there are no credentials yet, or the provider refuses them, it goes on and prints the reason, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: first-sync-pending] The same merge command then works.
 
-A graph that is synced already isn't refused, for example a backup, or the same directory added again after a crash. `add` then changes only the configuration. If that names another bucket than the one that the graph synced with, nothing is sent until the user runs `ge sync repair` (see Rebuilding and recovery: Moving a graph). [AGENT CHOICE: remote-changed]
+A graph that is synced already isn't refused, for example a backup, or the same directory added again after a crash. `add` then changes only the configuration. If that names another bucket than the one that the graph synced with, nothing is sent until the user runs `ge sync repair` (see Rebuilding and recovery: Moving a graph). [AGENT CHOICE: remote-changed] To move a graph, `ge sync repair` with the new remote options is better, since it looks at the old bucket first, and `add` says so.
 
 It refuses these:
 
@@ -199,7 +199,7 @@ An engine doesn't start while its database holds a merge's pending `merge_remote
 The app has one screen with the sync settings of a graph, on iOS and on the Mac. On the Mac, it carries out its actions with the same code as `ge sync`, through the service's configuration. On iOS, it uses the embedded engine. Its sections are:
 
 - **Graph:** its id and mode, and "Enable sync".
-- **Object storage:** the endpoint, bucket, region and prefix. On a Mac, these are the graph's entry in the service's configuration.
+- **Object storage:** the endpoint, bucket, region and prefix. On a Mac, these are the graph's entry in the service's configuration. Changing the bucket of a synced graph moves it, as `ge sync repair` with remote options does.
 - **Credentials:** the access key id and the secret. The screen says "Not set: enter the access key id and secret of your bucket", or "Saved on this device for <id>; leave empty to keep them". After they change, iOS restarts its engine, and the Mac posts the configuration notification.
 - **Sync service** (Mac only): whether it is installed and running, with "Turn on" and "Turn off" (see Processes on one device).
 - **Status and notices:** what `ge sync status` shows for the graph. Notices can be dismissed.
