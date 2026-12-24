@@ -24,7 +24,7 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 3. **Create the directory with a condition,** and draw a new device id when a graph [is first added](#two-copies-that-sync-for-the-first-time).
 4. **Retry a conditional write only after reading again.** An old proposal with a fresh ETag [can undo a retirement](#retrying-a-conditional-write).
 
-**Acceptance test.** Run the [Swift engine with random faults](#the-swift-engine-with-random-faults) after each change of the engine. Clones, databases that go back, and seed 140204 must not fail, and they don't. Loss of the only copy of a change must be reported whenever something in the bucket names it.
+**Acceptance test.** Run the [Swift engine with random faults](#the-swift-engine-with-random-faults) after each change of the engine. Clones and databases that go back must not fail, and they don't. No loss may go unreported, as one did in seed 140204 with the old engine. Loss of the only copy of a change must be reported whenever something in the bucket names it.
 
 ## Merge semantics
 
@@ -308,7 +308,7 @@ At the end the faults stop. After four ordinary cycles of each device, the devic
 - **Copies and databases that go back:** nothing tells the engine about either. In the design with positions, 168 of 300 such runs failed.
 - **The runs that needed a complete listing:** an upload stops after a segment and before its status. Then that database goes back, so it doesn't send these changes again, and devices that have read further don't see the segment. The [daily listing](#changes-named-by-their-hashes) is there for this. Such seeds are 140046 and 150207.
 - **A change that waits for its file** can be lost. In four runs of the first row, a later change is sent, and then the database goes back to before both. All devices agree, and go on reporting the missing change.
-- **Losses:** the repair isn't built, so devices stay different, but in every failing run a device reports the loss. Seed 140204, in which nobody noticed a loss before, passes.
+- **Losses:** the repair isn't built, so devices stay different, but in every failing run a device reports the loss. Seed 140204, in which nobody noticed a loss with the old engine, now leads to other events: its loss is reported, and waits for the repair.
 
 As a control, nine mistakes were put into the engine one at a time. Eight are found:
 
