@@ -30,13 +30,13 @@ A device learns that its own id is retired from its own status: at start, when a
 
 - **It is final for this id.** Once the `device` row of its own id says that it is retired, that is never cleared, even if the bucket later shows the id as live.
 - **It stops syncing.** The engine neither uploads nor downloads, and runs only to watch for a request to rejoin. It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; its <n> changes that weren't sent are kept here until it rejoins`.
-- **Programs go on reading and writing the database.** `ge` warns, as when no engine runs, and names the retirement and `ge sync rejoin <dir>`.
+- **Programs go on reading and writing the database.** Only a device that was retired while it was still joining goes on refusing edits, since its graph is incomplete. `ge` warns, as when no engine runs, and names the retirement and `ge sync rejoin <dir>`.
 
 ## Rejoining
 
 A retired device rejoins only when the user asks: `ge sync rejoin <dir>`, or "Rejoin as a new device" on its sync page. It never rejoins automatically, because that would undo a deliberate retirement, for example of a device that is being given away. The client records the request in `sync_state.rejoin_requested`.
 
-The engine gives the database a new random device id in one transaction, and flushes it. It then syncs like any device: it writes the new id into the directory, creates its status, and uploads what isn't sent. The graph, its changes and their ids stay as they are. The old id keeps its status, and both show the same name, so their short ids tell them apart.
+The engine gives the database a new random device id and deletes `sync_state.rejoin_requested` in one transaction, and flushes it. So a crash never makes it take two new ids for one request. It then syncs like any device: it writes the new id into the directory, creates its status, and uploads what isn't sent. The graph, its changes and their ids stay as they are. The old id keeps its status, and both show the same name, so their short ids tell them apart.
 
 A device that isn't retired can do the same, for example to tell a copy from its original (see Copies and device identity). Its old id then stays live until the user retires it. [AGENT CHOICE: former-device-ids]
 
