@@ -36,6 +36,7 @@ import Testing
         let options = testOptions(clock, cache: cache)
         return Uploader(
             remote: remote, store: store,
+            files: FileUploads(remote: remote, blobs: store.blobs, options: options),
             discovery: Discovery(remote: remote, store: store, options: options), options: options)
     }
 
@@ -45,7 +46,7 @@ import Testing
     func upload(
         _ store: LogStore, to remote: RemoteGraph? = nil
     ) async throws -> [ClosedRange<UInt64>] {
-        _ = try await uploader(store, to: remote).send()
+        _ = try await uploader(store, to: remote).sendWithFiles()
         return try await positions(store)
     }
 
@@ -93,7 +94,8 @@ import Testing
         }
     }
 
-    /// The large change goes alone, through a file.
+    /// The large change goes alone, through a file. The first two follow when
+    /// their file is uploaded.
     @Test func uploadsChangesAndTheirBlobs() async throws {
         let (a, b) = (try makeStore(), try makeStore())
         let blob = try a.content(Data(repeating: 1, count: 3_000))
@@ -107,7 +109,7 @@ import Testing
             }
         }
         try await a.write { _ = try $0.createNode() }
-        #expect(try await upload(a) == [1...2, 3...3, 4...4])
+        #expect(try await upload(a) == [1...1, 2...2, 3...4])
         #expect(try await isAnnounced(a))
         #expect(try await status(a)?.lastIDs == [a.changeID(4)])
         #expect(try await a.readTo(a.deviceID()) == 4)
@@ -157,10 +159,8 @@ import Testing
             }
             if afterApplying { test.front.after(hook) } else { test.front.before(hook) }
             do {
-                _ = try await test.uploader(a).send()
-                isDone = true
-            } catch is Stopped {
-            } catch is Uploader.UploadBlocked {}
+                isDone = try await test.uploader(a).sendWithFiles().sent == 2
+            } catch is Stopped {}
             test.front.before(nil)
             test.front.after(nil)
             // Whatever the bucket has now, nothing is taken for sent that the
@@ -365,7 +365,7 @@ import Testing
         let path = store.blobs.url(for: contents[0].hash!).path
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
         let uploader = uploader(store)
-        #expect(try await uploader.send() == .init(sent: 1, heldBack: 1))
+        #expect(try await uploader.sendWithFiles() == .init(sent: 1, waitingForFiles: 1))
         #expect(await bucket.object(remote.key(.blob(testKeys().blobTag(contents[1].hash!)))) != nil)
         let notice = try #require(try await notices(store, .uploadBlocked).first)
         for part in [try await store.changeID(1).hex, path, "errno 13", "If you delete it"] {
@@ -375,7 +375,8 @@ import Testing
         // as the one before.
         #expect(try await status(store)?.lastIDs == [store.changeID(2)])
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
-        #expect(try await uploader.send() == .init(sent: 1, heldBack: 0))
+        await uploader.files.retryNow()
+        #expect(try await uploader.sendWithFiles() == .init(sent: 1))
         #expect(try await notices(store, .uploadBlocked) == [])
         #expect(try await isAnnounced(store))
     }
@@ -388,7 +389,7 @@ import Testing
         try await store.write { try $0.setData(content, of: try $0.createNode()) }
         try await addNode(store)
         try FileManager.default.removeItem(at: cache)
-        #expect(try await uploader(store).send() == .init(sent: 1, heldBack: 1))
+        #expect(try await uploader(store).sendWithFiles() == .init(sent: 1, waitingForFiles: 1))
         let notice = try #require(try await notices(store, .uploadBlocked).first)
         #expect(!notice.contains("delete"))
         #expect(notice.contains("errno 2"))
@@ -422,13 +423,15 @@ import Testing
         }
         try await addNode(store)
         front.before { request, key in
-            // The large change is the first that is tried after the blob.
+            // The large change is the first segment, before the blob and after it.
             guard request == .put, !key.contains("/devices/") else { return }
-            if key.contains("/blobs/") || refusals.change({ $0 += 1; return $0 }) == 1 {
+            if key.contains("/blobs/") || [1, 3].contains(refusals.change { $0 += 1; return $0 }) {
                 throw Self.tooLarge
             }
         }
-        #expect(try await uploader(store).send() == .init(sent: 1, heldBack: 2))
+        #expect(try await uploader(store).sendWithFiles()
+            == .init(sent: 1, heldBack: 1, waitingForFiles: 1))
+        #expect(try await notices(store, .uploadBlocked).count == 2)
         #expect(try await notices(store, .uploadBlocked).allSatisfy { $0.contains("EntityTooLarge") })
         front.before(nil)
         try await upload(store)
@@ -451,7 +454,7 @@ import Testing
                 return node
             })
             try FileManager.default.removeItem(at: store.blobs.url(for: content.hash!))
-            #expect(try await uploader(store).send() == .init(sent: 1, heldBack: 0))
+            #expect(try await uploader(store).sendWithFiles() == .init(sent: 1))
             let notices = try await notices(store, .fileMissing)
             #expect(notices.count == 1)
             #expect(notices[0].contains(count == 1 ? "a file" : "\(count) files"))
@@ -481,6 +484,7 @@ import Testing
         func makeUploader(_ options: EngineOptions) -> Uploader {
             Uploader(
                 remote: remote, store: store,
+                files: FileUploads(remote: remote, blobs: store.blobs, options: options),
                 discovery: Discovery(remote: remote, store: store, options: options),
                 options: options)
         }
@@ -579,6 +583,25 @@ import Testing
         #expect(segment?.changes == [2])
         #expect(heldBack.count == 1)
         #expect(heldBack[0].reason.contains("errno 2"))
+    }
+}
+
+extension FileUploads {
+    /// Until nothing is due any more.
+    func serve() async {
+        while !Task.isCancelled, await serveDue() {}
+    }
+}
+
+extension Uploader {
+    /// Sends what is ready, uploads the files, and sends what waited for them.
+    func sendWithFiles() async throws -> Report {
+        var report = try await send()
+        await files.serve()
+        let sent = report.sent
+        report = try await send()
+        report.sent += sent
+        return report
     }
 }
 

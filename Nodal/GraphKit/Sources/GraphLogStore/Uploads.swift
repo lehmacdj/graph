@@ -26,8 +26,10 @@ public struct HeldBackChange: Error, Equatable {
     /// Its id, or its number if that is damaged.
     public var name: String
     public var reason: String
-    /// The blob that it waits for, if its file can't be read.
-    public var blob: ContentHash?
+    /// Its number.
+    public var change: Int64
+    /// It only waits for these blobs. Otherwise something is wrong with it.
+    public var blobs: Set<ContentHash> = []
 }
 
 /// A segment that is in the bucket, with the numbers of its changes.
@@ -60,19 +62,21 @@ extension LogStore {
     ///   before, or 0.
     /// - Parameter newest: the number of the last change to take.
     /// - Parameter position: where the segment starts in this device's log.
-    /// - Parameter unreadable: blobs whose files can't be read. The changes that
-    ///   refer to one of them are kept back.
+    /// - Parameter skipped: changes that are left out without a word.
+    /// - Parameter settled: the blobs that needn't be waited for. A change that
+    ///   names any other is kept back. Nil if none need to.
     /// - Parameter file: where the plaintext goes if it is large. The caller
     ///   deletes it. If it can't be written, only that change is kept back.
     public func nextSegment(
         after last: Int64 = 0, through newest: Int64 = .max, at position: UInt64,
-        without unreadable: Set<ContentHash> = [], file: URL
+        skipping skipped: Set<Int64> = [], settled: Set<ContentHash>? = nil, file: URL
     ) throws -> (segment: PreparedSegment?, heldBack: [HeldBackChange]) {
         try read {
             var (last, heldBack) = (last, [HeldBackChange]())
             while true {
                 let (segment, first, more) = try nextSegment(
-                    after: last, through: newest, at: position, without: unreadable, file: file)
+                    after: last, through: newest, at: position, skipping: skipped,
+                    settled: settled, file: file)
                 heldBack += more
                 if segment != nil || first == nil { return (segment, heldBack) }
                 last = first!
@@ -84,7 +88,7 @@ extension LogStore {
     ///   without the segment if the file can't be written.
     private func nextSegment(
         after last: Int64, through newest: Int64, at position: UInt64,
-        without unreadable: Set<ContentHash>, file: URL
+        skipping skipped: Set<Int64>, settled: Set<ContentHash>?, file: URL
     ) throws -> (segment: PreparedSegment?, first: Int64?, heldBack: [HeldBackChange]) {
         let own = try tables.deviceID()
         var changes: [(n: Int64, bytes: ByteSource)] = []
@@ -98,6 +102,10 @@ extension LogStore {
             ORDER BY n LIMIT 1
             """, [last, newest])
         {
+            if skipped.contains(row.int(0)) {
+                last = row.int(0)
+                continue
+            }
             // A damaged length must not overflow the sum.
             let length = min(max(0, Int(row.int(1))), LogSegment.maximumSize)
             size += LogSegment.operationHeader(length: length).count + length
@@ -106,8 +114,12 @@ extension LogStore {
             let named: Set<ContentHash>
             let bytes: ByteSource
             do {
-                (bytes, named) = try readForUpload(
-                    last, isOwn: row.blob(2) == own.bytes, without: unreadable)
+                (bytes, named) = try readForUpload(last, isOwn: row.blob(2) == own.bytes)
+                if let settled, !named.isSubset(of: settled) {
+                    throw HeldBackChange(
+                        name: try tables.id(of: last).hex, reason: "its files come first",
+                        change: last, blobs: named)
+                }
             } catch let change as HeldBackChange {
                 heldBack.append(change)
                 size -= LogSegment.operationHeader(length: length).count + length
@@ -129,7 +141,8 @@ extension LogStore {
         } catch let error as GraphStoreError {
             guard case .fileSystem(file.path, _) = error else { throw error }
             heldBack.append(HeldBackChange(
-                name: try tables.id(of: changes[0].n).hex, reason: error.description))
+                name: try tables.id(of: changes[0].n).hex, reason: error.description,
+                change: changes[0].n))
             return (nil, changes[0].n, heldBack)
         }
         return (
@@ -166,7 +179,7 @@ extension LogStore {
     /// A change of the log, with the blobs that it refers to. Throws a
     /// `HeldBackChange` if it can't be uploaded.
     private func readForUpload(
-        _ change: Int64, isOwn: Bool = false, without unreadable: Set<ContentHash> = []
+        _ change: Int64, isOwn: Bool = false
     ) throws -> (ByteSource, Set<ContentHash>) {
         var blobs: Set<ContentHash> = []
         let (bytes, verdict): (ByteSource, OperationVerdict)
@@ -178,16 +191,10 @@ extension LogStore {
             }
         } catch let error as LogStoreError {
             guard case .damagedChange(let name) = error else { throw error }
-            throw HeldBackChange(name: name, reason: error.description)
+            throw HeldBackChange(name: name, reason: error.description, change: change)
         }
         if isOwn, let reason = verdict.problem {
-            throw HeldBackChange(name: verdict.id!.hex, reason: reason)
-        }
-        if let blob = blobs.intersection(unreadable).min() {
-            throw HeldBackChange(
-                name: verdict.id!.hex,
-                reason: "the file of its data \(blob.hex) can't be read (unreadable-blob)",
-                blob: blob)
+            throw HeldBackChange(name: verdict.id!.hex, reason: reason, change: change)
         }
         return (bytes, blobs)
     }
@@ -216,13 +223,16 @@ extension LogStore {
         }
     }
 
-    /// The count goes up to 100,000, and the size is that of the newest of them.
+    /// How far `unsentChanges` counts.
+    public static let mostUnsentCounted = 100_000
+
+    /// The count goes up to `mostUnsentCounted`, and the size is that of the newest of them.
     public func unsentChanges() throws -> UnsentChanges {
         try read {
             let row = try db.row(
                 """
                 SELECT count(*), CAST(total(length) AS INTEGER), max(n) FROM
-                  (SELECT n, length FROM change WHERE not_sent = 1 ORDER BY n DESC LIMIT 100000)
+                  (SELECT n, length FROM change WHERE not_sent = 1 ORDER BY n DESC LIMIT \(Self.mostUnsentCounted))
                 """)!
             return UnsentChanges(count: Int(row.int(0)), size: row.int(1), newest: row.int(2))
         }

@@ -987,11 +987,17 @@ import Testing
         #expect(read.blobs == [blob.hash!])
         #expect(read.damaged == heldBack)
 
-        // Nor do those wait that don't need a file which can't be read.
+        // Nor do those wait that don't need a file which isn't uploaded yet.
         let (rest, waiting) = try await store.nextSegment(
-            after: 3, at: 1, without: [blob.hash!], file: file)
+            after: 3, at: 1, settled: [], file: file)
         #expect(rest?.changes == [4])
         #expect(waiting.map(\.name) == [names[4]])
+        #expect(waiting.map(\.change) == [5])
+        #expect(waiting.map(\.blobs) == [[blob.hash!]])
+        let skipped = try await store.nextSegment(
+            after: 3, at: 1, skipping: [5], settled: [], file: file)
+        #expect(skipped.segment?.changes == [4])
+        #expect(skipped.heldBack == [])
     }
 
     /// Pages that SQLite itself can't read hold up only their change.

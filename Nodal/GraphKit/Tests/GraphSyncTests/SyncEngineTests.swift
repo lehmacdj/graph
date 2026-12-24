@@ -70,6 +70,15 @@ extension LogStore {
     func changeIDs() throws -> Set<Data> {
         Set(try db.rows("SELECT id FROM change WHERE state <> 0").map { $0.blob(0) })
     }
+
+    /// Those that others name and this lacks.
+    func missingIDs() throws -> Set<Data> {
+        Set(try db.rows("SELECT id FROM change WHERE state = 0").map { $0.blob(0) })
+    }
+
+    func unsentIDs() throws -> Set<Data> {
+        Set(try db.rows("SELECT id FROM change WHERE not_sent = 1").map { $0.blob(0) })
+    }
 }
 
 @Suite struct SyncEngineTests {
@@ -87,7 +96,7 @@ extension LogStore {
         try await a.store.write { try $0.setData(blob, of: try $0.createNode()) }
         try await b.addNode()
         for device in [a, b, a] {
-            let cycle = await device.engine.cycle(.now)
+            let cycle = try await device.engine.completeCycle()
             #expect(cycle.error == nil)
             #expect(cycle.state == .syncing)
         }
@@ -149,7 +158,7 @@ extension LogStore {
         let first = try await TestDevice(front, clock)
         let blob = try first.store.content(Data(repeating: 1, count: 3_000))
         try await first.store.write { try $0.setData(blob, of: try $0.createNode()) }
-        #expect(await first.engine.cycle(.now).sent == 1)
+        #expect(try await first.engine.completeCycle().sent == 1)
         // One engine has read the directory before, the other hasn't.
         let device = try await TestDevice(front, clock)
         if isNewEngine {
@@ -202,7 +211,7 @@ extension LogStore {
         let first = try await TestDevice(front, clock)
         let blob = try first.store.content(Data(repeating: 1, count: 3_000))
         try await first.store.write { try $0.setData(blob, of: try $0.createNode()) }
-        _ = await first.engine.cycle(.now)
+        _ = try await first.engine.completeCycle()
         for key in await bucket.keys where !key.contains("/\(kind)") || key == directory {
             try await bucket.delete(key)
         }
@@ -798,7 +807,7 @@ extension LogStore {
             front.before { _, _ in try event() }
             front.after { _, _ in try event() }
             a.didCommit.change { $0 = event }
-            _ = await a.engine.cycle(.now)
+            _ = try? await a.engine.completeCycle()
             isDone = events.value <= step
             front.before(nil)
             front.after(nil)
@@ -806,7 +815,7 @@ extension LogStore {
             #expect(unsent == (isDone ? 0 : unsent))
 
             let again = try await TestDevice(front, clock, at: try a.copy())
-            #expect(await again.engine.cycle(.now).error == nil)
+            #expect(try await again.engine.completeCycle().error == nil)
             #expect(try await again.store.unsentChanges().count == 0)
             #expect(await b.engine.cycle(.now).error == nil)
             #expect(try await again.store.contents() == b.store.contents())
@@ -845,7 +854,8 @@ extension LogStore {
 
     /// Edits, cycles, failures of every kind, stops, copies and restored
     /// databases, in any order. In the end every device has the same tables and
-    /// has sent everything.
+    /// has sent everything. A change that waited for its file when its disk went
+    /// back is lost, and if a later one was sent, every device says so.
     @Test(arguments: 0..<seeds) func anyOrder(seed: Int) async throws {
         var random = SplitMix(state: UInt64(seed) &* 0x9e37_79b9 &+ 1)
         func chance(_ percent: Int) -> Bool { Int.random(in: 0..<100, using: &random) < percent }
@@ -874,6 +884,7 @@ extension LogStore {
         var devices: [TestDevice] = []
         for _ in 0..<3 { devices.append(try await TestDevice(front, clock, fetches: fetches)) }
         var old: [URL] = []
+        var lost: Set<Data> = []
         for _ in 0..<50 {
             let index = Int.random(in: 0..<devices.count, using: &random)
             let device = devices[index]
@@ -891,7 +902,9 @@ extension LogStore {
                     devices[index] = try await TestDevice(
                         front, clock, at: try device.copy(), fetches: fetches)
                 } else {
-                    _ = await device.engine.cycle([.now, .due, .flush].randomElement(using: &random)!)
+                    let occasions: [SyncEngine.Occasion] = [.now, .due, .flush]
+                    _ = await device.engine.cycle(occasions.randomElement(using: &random)!)
+                    if chance(50) { _ = try await device.engine.serveFiles() }
                 }
                 faults.change { $0.percent = 0 }
             case ..<90:
@@ -901,6 +914,7 @@ extension LogStore {
                 guard !old.isEmpty else { break }
                 // A disk goes back, perhaps to that of another device, whose id
                 // two databases then share.
+                lost.formUnion(try await device.store.unsentIDs())
                 devices[index] = try await TestDevice(
                     front, clock, at: old.removeFirst(), fetches: fetches)
             default:
@@ -913,7 +927,7 @@ extension LogStore {
         for device in devices { written.formUnion(try await device.store.changeIDs()) }
         for _ in 0..<3 {
             for device in devices {
-                let cycle = await device.engine.cycle(.now)
+                let cycle = try await device.engine.completeCycle()
                 #expect(cycle.error == nil)
             }
             // The complete listing finds what no status announces.
@@ -925,7 +939,10 @@ extension LogStore {
             #expect(try await device.store.unsentChanges().count == 0)
             #expect(try await device.store.changeIDs().isSuperset(of: written))
             let lasting = try await device.store.notices()
-            #expect(lasting == [])
+            let missing = try await device.store.missingIDs()
+            #expect(missing.isSubset(of: lost.subtracting(written)))
+            #expect(lasting.count == (missing.isEmpty ? 0 : 1))
+            #expect(lasting.allSatisfy { $0.contains("(changes-missing)") })
         }
     }
 

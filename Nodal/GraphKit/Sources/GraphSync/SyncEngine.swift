@@ -51,6 +51,7 @@ public actor SyncEngine {
     private struct Parts {
         let discovery: Discovery
         let uploader: Uploader
+        let files: FileUploads
         let transfers: BlobTransfers
     }
 
@@ -72,7 +73,7 @@ public actor SyncEngine {
     /// Work that fails apart from the others. What went wrong is said until the
     /// same work succeeds.
     private enum Work: CaseIterable {
-        case database, updating, applying, discovery, upload
+        case database, updating, applying, discovery, upload, files
     }
     private var problems: [Work: [any Error]] = [:]
 
@@ -91,13 +92,21 @@ public actor SyncEngine {
     private var changeAtDiscovery: Int64?
     private var discoveryFailed = false
 
+    /// What there was to send at one moment. A file that is done can make a change
+    /// ready, so it counts like a new change.
+    private struct Unsent: Equatable {
+        var changes: UnsentChanges
+        /// The progress of `FileUploads`.
+        var files: Int
+    }
     /// Unsent changes that no upload has tried, since when, and since when no
     /// more have come.
     private var pending: (
-        changes: UnsentChanges, since: ContinuousClock.Instant, last: ContinuousClock.Instant
+        unsent: Unsent, since: ContinuousClock.Instant, last: ContinuousClock.Instant
     )?
-    /// What the last upload kept back.
-    private var heldBack: UnsentChanges?
+    /// What the last upload kept back, or left out until its files are done.
+    private var heldBack: Unsent?
+    /// When to try again what was kept back. Nil if all of it waits for files.
     private var nextHeldBack: ContinuousClock.Instant?
     /// After a failure, nothing is uploaded before this.
     private var nextUpload: ContinuousClock.Instant?
@@ -158,8 +167,8 @@ public actor SyncEngine {
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
         if let due = changesDue, due <= state.now { try await applyDueChanges() }
         if occasion == .now {
-            (nextDiscovery, nextUpload, nextHeldBack) = (nil, nil, nil)
-            failures = 0
+            (nextDiscovery, nextUpload, failures) = (nil, nil, 0)
+            await parts?.files.retryNow()
         }
         if state.maySync {
             if parts == nil, occasion == .flush || isDue(nextDiscovery) {
@@ -168,6 +177,8 @@ public actor SyncEngine {
             if let parts {
                 try await sync(parts, occasion, &cycle)
                 state = try await store.syncState()
+                if wrongKey != nil || !state.mayUpload { await parts.files.cancelAll() }
+                problems[.files] = await parts.files.errors
             }
         }
         if state.isRetired {
@@ -180,7 +191,7 @@ public actor SyncEngine {
         }
         guard state.maySync else {
             // Nothing is tried now that could fail.
-            (problems[.discovery], problems[.upload]) = (nil, nil)
+            (problems[.discovery], problems[.upload], problems[.files]) = (nil, nil, nil)
             return
         }
         cycle.state = parts == nil ? .lacksKey : .syncing
@@ -231,10 +242,17 @@ public actor SyncEngine {
                 store: bucket, prefix: prefix, keys: try await keyFinder.find(),
                 retries: options.retries)
             let discovery = Discovery(remote: remote, store: store, options: options)
+            let files = FileUploads(remote: remote, blobs: store.blobs, options: options) {
+                [cycleSignals, fileSignals] in
+                cycleSignals.continuation.yield()
+                fileSignals.continuation.yield()
+            }
             parts = Parts(
                 discovery: discovery,
                 uploader: Uploader(
-                    remote: remote, store: store, discovery: discovery, options: options),
+                    remote: remote, store: store, files: files, discovery: discovery,
+                    options: options),
+                files: files,
                 transfers: BlobTransfers(
                     remote: remote, store: store, cache: options.cache, now: options.now))
             interval = Self.shortestInterval
@@ -261,6 +279,12 @@ public actor SyncEngine {
         if isUploadDue || occasion != .due && (pending != nil || heldBack != nil) {
             try await upload(parts, &cycle)
             if cycle.sent > 0, occasion != .flush { try await discover(parts, &cycle) }
+            if occasion == .flush, nextUpload == nil {
+                let progress = await parts.files.progress
+                await parts.files.finishSmall()
+                try Task.checkCancellation()
+                if await parts.files.progress != progress { try await upload(parts, &cycle) }
+            }
         }
         // An upload that is about to come writes the status too.
         if wrongKey == nil, occasion != .flush, pending == nil, isDue(nextUpload) {
@@ -287,7 +311,10 @@ public actor SyncEngine {
                 .map(DiscoveryFailure.init)
             if await parts.discovery.hasLostOwnStatus { await parts.uploader.statusIsLost() }
             // The bucket can be reached again.
-            if discoveryFailed || wrongKey != nil { (nextUpload, failures) = (nil, 0) }
+            if discoveryFailed || wrongKey != nil {
+                (nextUpload, failures) = (nil, 0)
+                await parts.files.retryNow()
+            }
             (discoveryFailed, wrongKey) = (false, nil)
             cycle.hasDiscovered = true
         } catch {
@@ -308,13 +335,15 @@ public actor SyncEngine {
     // MARK: When to upload
 
     private func noticeUnsentChanges() async throws {
-        let unsent = try await store.unsentChanges()
+        let unsent = Unsent(
+            changes: try await store.unsentChanges(),
+            files: await parts?.files.progress ?? 0)
         let now = options.now()
-        if unsent.count == 0 {
+        if unsent.changes.count == 0 {
             (pending, heldBack) = (nil, nil)
         } else if unsent == heldBack {
             pending = nil
-        } else if pending?.changes != unsent {
+        } else if pending?.unsent != unsent {
             pending = (unsent, pending?.since ?? now, now)
         }
     }
@@ -323,25 +352,29 @@ public actor SyncEngine {
     private func uploadTime() -> ContinuousClock.Instant? {
         let time: ContinuousClock.Instant?
         if let pending {
-            time = pending.changes.size > Self.sizeToUpload
+            time = pending.unsent.changes.size > Self.sizeToUpload
                 ? options.now()
                 : min(pending.last + Self.quietTime, pending.since + Self.longestWait)
         } else {
-            time = heldBack == nil ? nil : nextHeldBack ?? options.now()
+            time = heldBack == nil ? nil : nextHeldBack
         }
         return time.map { max($0, nextUpload ?? $0) }
     }
 
     private func upload(_ parts: Parts, _ cycle: inout Cycle) async throws {
         do {
+            let files = await parts.files.progress
             let report = try await parts.uploader.send()
             cycle.sent += report.sent
             problems[.upload] = nil
             // Changes that came meanwhile wait for their own quiet time.
             let unsent = try await store.unsentChanges()
-            (pending, heldBack, nextUpload) = (nil, nil, nil)
+            (pending, heldBack, nextHeldBack, nextUpload) = (nil, nil, nil, nil)
+            let left = report.heldBack + report.waitingForFiles
+            if left > 0, unsent.count == min(left, LogStore.mostUnsentCounted) {
+                heldBack = Unsent(changes: unsent, files: files)
+            }
             if report.heldBack > 0 {
-                heldBack = unsent.count == report.heldBack ? unsent : nil
                 failures += 1
                 nextHeldBack = options.now() + backoff
             } else {
@@ -380,11 +413,47 @@ public actor SyncEngine {
         return try await parts.transfers.serveWants()
     }
 
+    /// Uploads the files that changes wait for, until nothing is due any more. A
+    /// cycle has to follow to send the changes. It can run beside `cycle`.
+    /// - Returns: when to call this again because of files that failed.
+    public func serveFiles() async throws -> ContinuousClock.Instant? {
+        while !Task.isCancelled, let files = try await filesToServe() {
+            if await !files.serveDue() { return await files.nextRetry }
+        }
+        return nil
+    }
+
+    private func filesToServe() async throws -> FileUploads? {
+        guard let parts, wrongKey == nil, try await store.syncState().mayUpload else { return nil }
+        return parts.files
+    }
+
+    /// Cycles of this occasion, with the files between them, until neither has
+    /// anything to do that it can do now. For a program that doesn't `run` the
+    /// engine. With one fetch and one file in flight, the requests always have
+    /// the same order.
+    public func completeCycle(_ occasion: Occasion = .now) async throws -> Cycle {
+        var cycle = await cycle(occasion)
+        while let files = parts?.files {
+            let progress = await files.progress
+            _ = try await serveFiles()
+            if await files.progress == progress { break }
+            var next = await self.cycle(occasion)
+            next.sent += cycle.sent
+            next.hasDiscovered = next.hasDiscovered || cycle.hasDiscovered
+            next.updatedDevices.formUnion(cycle.updatedDevices)
+            cycle = next
+        }
+        return cycle
+    }
+
     // MARK: Running
 
     private let cycleSignals = AsyncStream.makeStream(
         of: Void.self, bufferingPolicy: .bufferingNewest(1))
     private let wantSignals = AsyncStream.makeStream(
+        of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    private let fileSignals = AsyncStream.makeStream(
         of: Void.self, bufferingPolicy: .bufferingNewest(1))
     private var nextOccasion = Occasion.now
     private var isStopping = false
@@ -404,9 +473,11 @@ public actor SyncEngine {
                 }
             }
             group.addTask { await self.runWants() }
+            group.addTask { await self.runFiles() }
             await runCycles()
             group.cancelAll()
         }
+        await parts?.files.stop()
     }
 
     /// Makes the next cycle one of this occasion. A flush doesn't wait for a
@@ -432,6 +503,7 @@ public actor SyncEngine {
         for await _ in cycleSignals.stream {
             timer?.cancel()
             let isLast = isStopping
+            if isLast { await parts?.files.stop() }
             let occasion = isLast ? .flush : nextOccasion
             nextOccasion = .due
             let task = Task { await self.cycle(occasion) }
@@ -444,6 +516,7 @@ public actor SyncEngine {
             current = nil
             if isLast { return }
             wantSignals.continuation.yield()
+            fileSignals.continuation.yield()
             timer = alarm(cycle.next, cycleSignals.continuation)
         }
     }
@@ -456,6 +529,20 @@ public actor SyncEngine {
             // What went wrong is recorded with each want. Only the database can
             // fail here, and it is asked again when it changes.
             timer = alarm(try? await serveWants(), wantSignals.continuation)
+        }
+    }
+
+    /// Begins with files, and doesn't wait for them: each that ends gives a
+    /// signal, here and to the cycles.
+    private func runFiles() async {
+        var timer: Task<Void, any Error>?
+        defer { timer?.cancel() }
+        for await _ in fileSignals.stream {
+            timer?.cancel()
+            // Only the database can fail here. Each cycle gives a signal too.
+            guard let files = try? await filesToServe() else { continue }
+            await files.startDue()
+            timer = alarm(await files.nextRetry, fileSignals.continuation)
         }
     }
 

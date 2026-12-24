@@ -13,6 +13,8 @@ public struct EngineOptions: Sendable {
     public var retries = RetryPolicy.standard
     /// How many segments are fetched at once.
     public var fetchesInFlight = RemoteGraph.fetchesInFlight
+    /// How many files are uploaded at once.
+    public var filesInFlight = 4
     public var now: @Sendable () -> ContinuousClock.Instant = { .now }
     public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 

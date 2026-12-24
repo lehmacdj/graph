@@ -1,0 +1,269 @@
+import Foundation
+import GraphEncryption
+import GraphLogStore
+import GraphStore
+
+/// Uploads the files that unsent changes name, several at a time and beside the
+/// cycle, so that a large one holds up neither discovery nor other changes
+/// (docs/storage-sync-next/blobs.md, Uploading). `Uploader` says what it needs,
+/// and takes a change into a segment only once all its files are settled.
+///
+/// It lives only in memory: after a restart, each file is looked for in the
+/// bucket again.
+actor FileUploads {
+    private let remote: RemoteGraph
+    private let blobs: ContentStore
+    private let options: EngineOptions
+    /// Called whenever a file has been settled or has failed.
+    private let onProgress: @Sendable () -> Void
+
+    private struct File {
+        var size: Int64
+        /// Those that name it, by their numbers.
+        var changes: Set<Int64> = []
+        /// The first of them. Files are uploaded in this order.
+        var first: Int64
+        var outcome: Outcome?
+        var upload: Task<Void, Never>?
+        var failure: Failure?
+        var failures = 0
+        /// After a failure, it isn't tried before this.
+        var retry: ContinuousClock.Instant?
+
+        var isWaiting: Bool { outcome == nil && upload == nil }
+    }
+
+    private enum Outcome {
+        case inBucket
+        /// Neither the bucket nor this device has it.
+        case missing
+    }
+
+    /// Why a file couldn't be uploaded.
+    private struct Failure: Error, CustomStringConvertible {
+        var description: String
+        /// The bucket couldn't be reached, which isn't about this file.
+        var isTemporary: Bool
+    }
+
+    private var files: [ContentHash: File] = [:]
+    /// Grows whenever a file is settled, or fails for a new reason that the user
+    /// is to be told.
+    private(set) var progress = 0
+    private var isStopped = false
+
+    init(
+        remote: RemoteGraph, blobs: ContentStore, options: EngineOptions,
+        onProgress: @escaping @Sendable () -> Void = {}
+    ) {
+        self.remote = remote
+        self.blobs = blobs
+        self.options = options
+        self.onProgress = onProgress
+    }
+
+    // MARK: For the uploader
+
+    /// What is known at one moment.
+    struct Snapshot: Sendable {
+        /// Files that are in the bucket, or that nobody here has.
+        var settled: Set<ContentHash> = []
+        var missing: Set<ContentHash> = []
+        /// The changes that wait for a file.
+        var waiting: Set<Int64> = []
+        /// Those among them whose file can't be uploaded, and why.
+        var blocked: [Int64: String] = [:]
+    }
+
+    func snapshot() -> Snapshot {
+        var snapshot = Snapshot()
+        for (hash, file) in files {
+            if let outcome = file.outcome {
+                snapshot.settled.insert(hash)
+                if outcome == .missing { snapshot.missing.insert(hash) }
+                continue
+            }
+            snapshot.waiting.formUnion(file.changes)
+            guard let failure = file.failure, !failure.isTemporary else { continue }
+            for change in file.changes {
+                // Always the same one of several, so that the notice stays.
+                snapshot.blocked[change] = [snapshot.blocked[change], failure.description]
+                    .compactMap(\.self).min()
+            }
+        }
+        return snapshot
+    }
+
+    /// A change that can be sent once these are settled.
+    func add(_ change: Int64, waitingFor hashes: Set<ContentHash>) {
+        for hash in hashes {
+            files[hash, default: File(size: size(of: hash), first: change)].changes.insert(change)
+        }
+    }
+
+    private func size(of hash: ContentHash) -> Int64 {
+        var info = stat()
+        return stat(blobs.url(for: hash).path, &info) == 0 ? Int64(info.st_size) : 0
+    }
+
+    /// They go into a segment now. If that isn't sent, they are looked for again.
+    func forget(_ hashes: Set<ContentHash>) {
+        for hash in hashes where files[hash]?.outcome != nil { files[hash] = nil }
+    }
+
+    // MARK: For the engine
+
+    /// Failures that aren't about one file, until the file is settled.
+    var errors: [any Error] {
+        files.values.filter { $0.failure?.isTemporary == true }.sorted { $0.first < $1.first }
+            .compactMap(\.failure)
+    }
+
+    /// When the next file that failed is to be tried again. One that is due
+    /// already only waits for others to end.
+    var nextRetry: ContinuousClock.Instant? {
+        let now = options.now()
+        return files.values.filter(\.isWaiting).compactMap(\.retry).filter { $0 > now }.min()
+    }
+
+    /// Forgets the waits after failures.
+    func retryNow() {
+        for hash in files.keys { (files[hash]!.failures, files[hash]!.retry) = (0, nil) }
+    }
+
+    /// Each upload is sealed into a file of its own first. Of files that are
+    /// larger than this, only one is uploaded at a time, and the others pass it.
+    static let largeSize: Int64 = 16 * 1_024 * 1_024
+
+    /// Begins with as many files as may be in flight. To be called again after
+    /// each progress.
+    func startDue() {
+        if isStopped { return }
+        var inFlight = files.values.filter { $0.upload != nil }
+        guard inFlight.count < options.filesInFlight else { return }
+        let now = options.now()
+        let due = files.filter { $0.value.isWaiting && $0.value.retry.map { $0 <= now } ?? true }
+            .sorted { Self.isBefore($0, $1) }
+        for (hash, file) in due where inFlight.count < options.filesInFlight {
+            if file.size > Self.largeSize, inFlight.contains(where: { $0.size > Self.largeSize }) {
+                continue
+            }
+            start(hash)
+            inFlight.append(file)
+        }
+    }
+
+    private static func isBefore(
+        _ one: (key: ContentHash, value: File), _ other: (key: ContentHash, value: File)
+    ) -> Bool {
+        (one.value.first, one.key.hex) < (other.value.first, other.key.hex)
+    }
+
+    /// Begins with files as `startDue` does, and waits for all in flight. With one
+    /// in flight, the order is that of the changes.
+    /// - Returns: false if there was nothing to do.
+    func serveDue() async -> Bool {
+        startDue()
+        let uploads = files.values.compactMap(\.upload)
+        await Self.wait(for: uploads)
+        return !uploads.isEmpty
+    }
+
+    static let smallSize: Int64 = 1_024 * 1_024
+    static let smallFilesInFlush: (count: Int, size: Int64) = (200, 8 * 1_024 * 1_024)
+
+    /// Uploads the first small files at once, beside those in flight, since a
+    /// flush sends also a longer note. It doesn't wait for large files.
+    func finishSmall() async {
+        var size: Int64 = 0
+        let small = files.filter { $0.value.outcome == nil && $0.value.size <= Self.smallSize }
+            .sorted { Self.isBefore($0, $1) }.prefix(Self.smallFilesInFlush.count)
+            .prefix { size += $0.value.size; return size <= Self.smallFilesInFlush.size }
+            .map(\.key)
+        for from in stride(from: 0, to: small.count, by: options.filesInFlight) {
+            if Task.isCancelled { return }
+            let some = small[from..<min(from + options.filesInFlight, small.count)]
+            for hash in some where files[hash]?.isWaiting == true { start(hash) }
+            await Self.wait(for: some.compactMap { files[$0]?.upload })
+        }
+    }
+
+    /// Cuts short what is in flight. Those files wait again.
+    func cancelAll() async {
+        let uploads = files.values.compactMap(\.upload)
+        for upload in uploads { upload.cancel() }
+        await Self.wait(for: uploads)
+    }
+
+    /// The same, and begins no more except for a flush.
+    func stop() async {
+        isStopped = true
+        await cancelAll()
+    }
+
+    /// If the task is cancelled, so are they.
+    private static func wait(for uploads: [Task<Void, Never>]) async {
+        await withTaskCancellationHandler {
+            for upload in uploads { await upload.value }
+        } onCancel: {
+            for upload in uploads { upload.cancel() }
+        }
+    }
+
+    // MARK: One file
+
+    private func start(_ hash: ContentHash) {
+        files[hash]?.upload = Task {
+            let result: Result<Outcome, any Error>
+            do {
+                result = .success(try await upload(hash))
+            } catch {
+                result = .failure(error)
+            }
+            finish(hash, result)
+        }
+    }
+
+    private func finish(_ hash: ContentHash, _ result: Result<Outcome, any Error>) {
+        guard var file = files[hash] else { return }
+        defer { files[hash] = file }
+        file.upload = nil
+        switch result {
+        case .success(let outcome):
+            (file.outcome, file.failure, file.retry) = (outcome, nil, nil)
+            progress += 1
+        case .failure(let error):
+            // It was only stopped.
+            if (try? rethrowCancellation(error)) == nil { return }
+            let failure = failure(of: hash, error)
+            if !failure.isTemporary, failure.description != file.failure?.description {
+                progress += 1
+            }
+            // 30 seconds, doubling up to an hour.
+            let delay = min(30 * (1 << min(file.failures, 7)), 3_600)
+            file.failures += 1
+            (file.failure, file.retry) = (failure, options.now() + .seconds(delay))
+        }
+        onProgress()
+    }
+
+    private func upload(_ hash: ContentHash) async throws -> Outcome {
+        if try await remote.has(hash) { return .inBucket }
+        return try await remote.upload(hash, from: blobs, cache: options.cache)
+            ? .inBucket : .missing
+    }
+
+    private func failure(of hash: ContentHash, _ error: any Error) -> Failure {
+        if case GraphStoreError.fileSystem(let path, let code) = error,
+            path.hasPrefix(blobs.root.path)
+        {
+            return Failure(
+                description: "the file \(path) can't be read: \(String(cString: strerror(code))) "
+                    + "(errno \(code)). If you delete it, they sync without it (unreadable-blob)",
+                isTemporary: false)
+        }
+        return Failure(
+            description: "the file \(blobs.url(for: hash).path) can't be uploaded now: \(error)",
+            isTemporary: (error as? ObjectStoreError)?.mayHaveWritten == true)
+    }
+}

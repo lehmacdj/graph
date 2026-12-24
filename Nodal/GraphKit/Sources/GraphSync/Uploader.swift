@@ -4,7 +4,7 @@ import GraphLog
 import GraphLogStore
 import GraphStore
 
-/// Uploads segments of changes, each after the blobs that they name
+/// Uploads segments of changes, each once the files that they name are uploaded
 /// (docs/storage-sync-next/discovery-and-upload.md, Upload). One of these lives
 /// as long as its engine runs.
 ///
@@ -12,6 +12,7 @@ import GraphStore
 actor Uploader {
     let remote: RemoteGraph
     let store: LogStore
+    let files: FileUploads
     private let discovery: Discovery
     private let options: EngineOptions
 
@@ -34,9 +35,13 @@ actor Uploader {
     /// of the database then.
     private var compared: (at: ContinuousClock.Instant, version: [Int64])?
 
-    init(remote: RemoteGraph, store: LogStore, discovery: Discovery, options: EngineOptions) {
+    init(
+        remote: RemoteGraph, store: LogStore, files: FileUploads, discovery: Discovery,
+        options: EngineOptions
+    ) {
         self.remote = remote
         self.store = store
+        self.files = files
         self.discovery = discovery
         self.options = options
     }
@@ -46,8 +51,10 @@ actor Uploader {
     /// What came of an upload.
     struct Report: Sendable, Equatable {
         var sent = 0
-        /// Changes that are kept back, each with a notice.
+        /// Changes that are kept back, each with a notice, to be tried again.
         var heldBack = 0
+        /// Changes that wait for files. `files` tries these again by itself.
+        var waitingForFiles = 0
     }
 
     /// The status is written at least after so many segments or changes, so that
@@ -56,10 +63,11 @@ actor Uploader {
     static let changesPerStatus = 50_000
 
     /// Uploads every change that isn't sent when it begins, and announces them,
-    /// so that it ends also while a program goes on writing. Whatever stops
-    /// it in between, the changes are still marked as not sent, and the next
-    /// call sends them again after the count that the status has then. What is in
-    /// the bucket already stays there, which does no harm.
+    /// so that it ends also while a program goes on writing. Those whose files
+    /// aren't settled are left out, and `files` learns what they need. Whatever
+    /// stops it in between, the changes are still marked as not sent, and the
+    /// next call sends them again after the count that the status has then. What
+    /// is in the bucket already stays there, which does no harm.
     func send() async throws -> Report {
         let newest = try await store.unsentChanges().newest
         return try await whileStatusChanges { try await sendOnce(through: newest) }
@@ -70,7 +78,8 @@ actor Uploader {
         guard try await store.syncState().mayUpload else { return report }
         var position = try await statusToReplace().count
         var last: Int64 = 0
-        var unreadable: [ContentHash: String] = [:]
+        let known = await files.snapshot()
+        var waiting = known.waiting
         var heldBack: [String: String] = [:]
         var sent: [SentSegment] = []
         var missing: Set<ContentHash> = []
@@ -78,25 +87,27 @@ actor Uploader {
         defer { unlink(file.path) }
         while true {
             let (segment, more) = try await store.nextSegment(
-                after: last, through: newest, at: position + 1, without: Set(unreadable.keys),
-                file: file)
+                after: last, through: newest, at: position + 1, skipping: known.waiting,
+                settled: known.settled, file: file)
             for change in more {
-                heldBack[change.name] = change.blob.flatMap { unreadable[$0] } ?? change.reason
+                if change.blobs.isEmpty {
+                    heldBack[change.name] = change.reason
+                } else {
+                    waiting.insert(change.change)
+                    await files.add(change.change, waitingFor: change.blobs)
+                }
             }
             guard let segment else { break }
             // A client may have asked for a repair meanwhile.
             guard try await store.syncState().mayUpload else { return report }
+            await files.forget(segment.blobs)
             do {
-                let (name, lacks) = try await upload(segment)
-                missing.formUnion(lacks)
-                sent.append(SentSegment(segment: name, changes: segment.changes))
+                sent.append(SentSegment(
+                    segment: try await upload(segment), changes: segment.changes))
+                missing.formUnion(segment.blobs.intersection(known.missing))
                 position = segment.positions.upperBound
-            } catch let blocked as UploadBlocked {
-                if let blob = blocked.blob {
-                    unreadable[blob] = blocked.reason
-                    continue  // without the changes that name it
-                }
-                heldBack[try await store.changeID(segment.changes[0]).hex] = blocked.reason
+            } catch let refused as SegmentRefused {
+                heldBack[try await store.changeID(segment.changes[0]).hex] = refused.reason
             }
             last = segment.changes.last!
             if sent.count >= Self.segmentsPerStatus
@@ -108,6 +119,10 @@ actor Uploader {
         }
         if !sent.isEmpty { report.sent += try await announce(sent, missing) }
         report.heldBack = heldBack.count
+        report.waitingForFiles = waiting.count
+        for (change, reason) in known.blocked {
+            heldBack[try await store.changeID(change).hex] = reason
+        }
         try await setNotices(heldBack)
         return report
     }
@@ -247,23 +262,15 @@ actor Uploader {
         }
     }
 
-    // MARK: Objects
+    // MARK: Segments
 
-    /// Why changes can't be uploaded now. The others can.
-    struct UploadBlocked: Error, Equatable {
-        /// What keeps them back: those that name this blob, or the only change
-        /// of the segment.
-        var blob: ContentHash?
+    /// Why a segment of one change can't be uploaded now. The others can.
+    struct SegmentRefused: Error, Equatable {
         /// Follows a colon.
         var reason: String
     }
 
-    /// - Returns: also the blobs that neither this device nor the bucket has.
-    ///   They don't hold up the changes that name them.
-    func upload(
-        _ segment: PreparedSegment
-    ) async throws -> (LogSegment.Listed, missing: Set<ContentHash>) {
-        let missing = try await upload(segment.blobs)
+    func upload(_ segment: PreparedSegment) async throws -> LogSegment.Listed {
         var tagger = remote.keys.segmentTagger
         func name() -> ObjectName {
             .segment(device: segment.device, positions: segment.positions, tag: tagger.tagPrefix)
@@ -283,38 +290,10 @@ actor Uploader {
                 try await remote.putSealed(url, as: name(), cache: options.cache)
             } catch {
                 try rethrowCancellation(error)
-                throw UploadBlocked(blob: nil, reason: "\(error)")
+                throw SegmentRefused(reason: "\(error)")
             }
         }
-        return (LogSegment.Listed(positions: segment.positions, tag: tagger.tagPrefix), missing)
-    }
-
-    /// Uploads those of the blobs that the bucket lacks.
-    /// - Returns: those that are missing here too.
-    private func upload(_ blobs: Set<ContentHash>) async throws -> Set<ContentHash> {
-        var missing: Set<ContentHash> = []
-        for blob in blobs.sorted() {
-            if try await remote.has(blob) { continue }
-            do {
-                if try await remote.upload(blob, from: store.blobs, cache: options.cache) { continue }
-            } catch GraphStoreError.fileSystem(let path, let code)
-                where path.hasPrefix(store.blobs.root.path)
-            {
-                throw UploadBlocked(
-                    blob: blob,
-                    reason: "the file \(path) can't be read: \(String(cString: strerror(code))) "
-                        + "(errno \(code)). If you delete it, they sync without it "
-                        + "(unreadable-blob)")
-            } catch {
-                try rethrowCancellation(error)
-                throw UploadBlocked(
-                    blob: blob,
-                    reason: "the file \(store.blobs.url(for: blob).path) can't be uploaded now: "
-                        + "\(error)")
-            }
-            missing.insert(blob)
-        }
-        return missing
+        return LogSegment.Listed(positions: segment.positions, tag: tagger.tagPrefix)
     }
 }
 

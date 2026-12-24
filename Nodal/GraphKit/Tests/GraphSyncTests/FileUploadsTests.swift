@@ -1,0 +1,342 @@
+import Foundation
+import GraphEncryption
+import GraphStore
+import Testing
+@testable import GraphLogStore
+@testable import GraphSync
+
+/// Files are uploaded beside the cycle, and hold up only what names them.
+@Suite struct FileUploadsTests {
+    let bucket = InMemoryObjectStore()
+    let front: HookedStore
+    let clock = TimeBox()
+
+    init() { front = HookedStore(bucket) }
+
+    func isBlob(_ key: String) -> Bool { key.contains("/blobs/v1/") }
+
+    /// A change with a file of this size.
+    @discardableResult
+    func addFile(_ device: TestDevice, _ byte: UInt8 = 1, size: Int = 3_000) async throws
+        -> ContentHash
+    {
+        let content = try device.store.content(Data(repeating: byte, count: size))
+        try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
+        return content.hash!
+    }
+
+    func blobKey(_ hash: ContentHash) -> String {
+        RemoteGraph(store: bucket, prefix: "", keys: testKeys())
+            .key(.blob(testKeys().blobTag(hash)))
+    }
+
+    func unsent(_ device: TestDevice) async throws -> Int {
+        try await device.store.unsentChanges().count
+    }
+
+    static let large = 2 * 1_024 * 1_024
+
+    // MARK: Called by hand
+
+    /// Changes that need no file go on in their order, and the others follow once
+    /// the file is there.
+    @Test func otherChangesGoOn() async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.addNode()
+        let file = try await addFile(device)
+        try await device.addNode()
+        let cycle = await device.engine.cycle(.now)
+        #expect(cycle.sent == 2)
+        #expect(cycle.error == nil)
+        #expect(try await unsent(device) == 1)
+        #expect(await bucket.object(blobKey(file)) == nil)
+        // A change that only waits is no reason for a notice, or to wake.
+        #expect(try await device.store.notices() == [])
+        clock.advance(by: .seconds(10))
+        #expect(try #require(await device.engine.cycle().next) > clock.now + .seconds(10))
+
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(await bucket.object(blobKey(file)) != nil)
+        #expect(try await unsent(device) == 1)
+        // It is sent like a new change.
+        #expect(await device.engine.cycle().next == clock.now + .seconds(3))
+        clock.advance(by: .seconds(3))
+        #expect(await device.engine.cycle().sent == 1)
+        let log = await bucket.writeLog.filter { !$0.contains("/devices/") }
+        #expect(log.map { isBlob($0) } == [false, true, false])
+        #expect(try await device.store.unsentChanges().count == 0)
+    }
+
+    /// All that is there to do, in an order that is always the same.
+    @Test func completeCycles() async throws {
+        var logs: [[String]] = []
+        for _ in 0..<2 {
+            let test = FileUploadsTests()
+            let device = try await TestDevice(test.front, test.clock)
+            var files: [ContentHash] = []
+            for number in 1...5 {
+                files.append(try await test.addFile(
+                    device, UInt8(number), size: 2_000 * (6 - number)))
+            }
+            let cycle = try await device.engine.completeCycle()
+            #expect(cycle.sent == 5)
+            #expect(cycle.hasDiscovered)
+            #expect(cycle.error == nil)
+            let log = await test.bucket.writeLog.filter(isBlob)
+            #expect(log == files.map(blobKey))
+            logs.append(log)
+        }
+        #expect(logs[0] == logs[1])
+    }
+
+    /// A longer note is a file too, and a flush sends it. It doesn't wait for a
+    /// large file.
+    @Test func flushSendsSmallFiles() async throws {
+        let device = try await TestDevice(front, clock)
+        let large = try await addFile(device, 1, size: Self.large)
+        let small = try await addFile(device, 2)
+        #expect(await device.engine.cycle(.flush).sent == 1)
+        #expect(await bucket.object(blobKey(small)) != nil)
+        #expect(await bucket.object(blobKey(large)) == nil)
+        #expect(try await unsent(device) == 1)
+    }
+
+    /// Each file has waits of its own. One that the bucket refuses gets a notice,
+    /// and a connection that fails is an error of the engine.
+    @Test(arguments: [false, true]) func failures(isTemporary: Bool) async throws {
+        let device = try await TestDevice(front, clock)
+        let bad = blobKey(try await addFile(device, 1)), good = try await addFile(device, 2)
+        let tries = Shared(0)
+        front.before { request, key in
+            guard request == .put, key == bad else { return }
+            tries.change { $0 += 1 }
+            throw isTemporary ? InMemoryObjectStore.Fault(.put).error : UploaderTests.tooLarge
+        }
+        let cycle = try await device.engine.completeCycle()
+        #expect(cycle.sent == 1)
+        #expect(await bucket.object(blobKey(good)) != nil)
+        let notices = try await device.store.notices()
+        #expect(notices.count == (isTemporary ? 0 : 1))
+        #expect((notices.first ?? cycle.error)?.contains("can't be uploaded now") == true)
+        #expect((cycle.error == nil) == !isTemporary)
+
+        // The first try after the cycle was made by it.
+        var waits: [Duration] = []
+        for _ in 0..<4 {
+            let before = tries.value
+            let next = try #require(try await device.engine.serveFiles())
+            #expect(tries.value == before)
+            waits.append(next - clock.now)
+            clock.advance(by: next - clock.now - .seconds(1))
+            _ = try await device.engine.serveFiles()
+            #expect(tries.value == before)
+            clock.advance(by: .seconds(1))
+            _ = try await device.engine.serveFiles()
+            #expect(tries.value > before)
+        }
+        #expect(waits == [30, 60, 120, 240].map { .seconds($0) })
+        front.before(nil)
+        let last = try await device.engine.completeCycle()
+        #expect(last.sent == 1)
+        #expect(last.error == nil)
+        #expect(try await device.store.notices() == [])
+    }
+
+    /// If the segment isn't sent, its files are looked for again.
+    @Test func looksForFilesAgainAfterARefusal() async throws {
+        let device = try await TestDevice(front, clock)
+        let file = blobKey(try await addFile(device))
+        _ = await device.engine.cycle(.now)
+        _ = try await device.engine.serveFiles()
+        front.before { [bucket] request, key in
+            guard request == .put, key.contains("/ops/v1/") else { return }
+            try await bucket.delete(file)
+            throw UploaderTests.tooLarge
+        }
+        #expect(await device.engine.cycle(.now).error != nil)
+        front.before(nil)
+        #expect(try await device.engine.completeCycle().sent == 1)
+        #expect(await bucket.object(file) != nil)
+    }
+
+    /// A cycle that finds the directory sealed with another key ends the uploads
+    /// that run beside it, and none begins until that is over.
+    @Test(.timeLimit(.minutes(1))) func stopsWithAWrongKey() async throws {
+        let device = try await TestDevice(front, clock)
+        let file = blobKey(try await addFile(device))
+        #expect(await device.engine.cycle(.now).error == nil)
+        let directory = RemoteGraph(store: bucket, prefix: "", keys: testKeys()).key(.directory)
+        let good = try #require(await bucket.object(directory))
+        let bad = try GraphKeys(graph: testGraph, key: .random()).seal(
+            DeviceDirectory(graph: testGraph, devices: []).encoded(), as: .directory)
+        try await bucket.put(directory, .data(bad))
+
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        front.before { request, key in
+            guard request == .put, key == file else { return }
+            signal.yield()
+            try await Task.sleep(for: .seconds(3_600))
+        }
+        let serving = Task { try await device.engine.serveFiles() }
+        for await _ in started { break }
+        #expect(await device.engine.cycle(.now).error?.contains("wrong-graph-key") == true)
+        await withTaskCancellationHandler { _ = await serving.result } onCancel: { serving.cancel() }
+        front.before(nil)
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(await bucket.object(file) == nil)
+
+        try await bucket.put(directory, .data(good))
+        #expect(try await device.engine.completeCycle().sent == 1)
+        #expect(await bucket.object(file) != nil)
+    }
+
+    // MARK: Bounds and stops
+
+    func files(_ store: LogStore, inFlight: Int) throws -> FileUploads {
+        var options = testOptions(clock, cache: temporaryGraphDirectory("cache"))
+        try FileManager.default.createDirectory(at: options.cache, withIntermediateDirectories: true)
+        options.filesInFlight = inFlight
+        return FileUploads(
+            remote: RemoteGraph(
+                store: front, prefix: "", keys: testKeys(),
+                retries: RetryPolicy(attempts: 1) { _ in }),
+            blobs: store.blobs, options: options)
+    }
+
+    /// Of large files, one at a time, and small ones pass them.
+    @Test(.timeLimit(.minutes(1))) func bounds() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 3)
+        var large: Set<String> = []
+        for number in 1...6 {
+            let size = number <= 2 ? Int(FileUploads.largeSize) + 1 : 2_000
+            let data = Data(repeating: UInt8(number), count: size)
+            let hash = try #require(try device.store.content(data).hash)
+            if number <= 2 { large.insert(blobKey(hash)) }
+            await uploads.add(Int64(number), waitingFor: [hash])
+        }
+        let inFlight = Shared<[String]>([]), order = Shared<[String]>([])
+        let most = Shared((all: 0, large: 0))
+        let mayEnd = Shared(false)
+        let largeKeys = large
+        front.before { request, key in
+            guard request == .put else { return }
+            order.change { $0.append(key) }
+            let now = inFlight.change { $0.append(key); return $0 }
+            most.change {
+                $0.all = max($0.all, now.count)
+                $0.large = max($0.large, now.filter(largeKeys.contains).count)
+            }
+            // Long enough for others to come beside it.
+            try await Task.sleep(for: .milliseconds(30))
+            // The large one lasts until every small one is done.
+            while largeKeys.contains(key), !mayEnd.value {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        front.after { request, key in
+            guard request == .put else { return }
+            inFlight.change { $0.removeAll { $0 == key } }
+        }
+        await uploads.startDue()
+        while order.value.count < 5 {
+            await uploads.startDue()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(order.value.filter(largeKeys.contains).count == 1)
+        mayEnd.change { $0 = true }
+        await uploads.serve()
+        #expect(await uploads.progress == 6)
+        #expect(most.value.all <= 3)
+        #expect(most.value.large == 1)
+    }
+
+    /// A stop in the middle of a file is no failure, and it is uploaded later.
+    @Test(.timeLimit(.minutes(1))) func stopsInTheMiddle() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let hash = try #require(try device.store.content(Data(repeating: 1, count: 3_000)).hash)
+        await uploads.add(1, waitingFor: [hash])
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        front.before { request, _ in
+            guard request == .put else { return }
+            signal.yield()
+            try await Task.sleep(for: .seconds(3_600))
+        }
+        let serving = Task { await uploads.serve() }
+        for await _ in started { break }
+        serving.cancel()
+        await serving.value
+        #expect(await uploads.progress == 0)
+        #expect(await uploads.errors.isEmpty)
+        #expect(await uploads.nextRetry == nil)
+        #expect(await uploads.snapshot().waiting == [1])
+        front.before(nil)
+        await uploads.serve()
+        #expect(await uploads.snapshot().settled == [hash])
+        #expect(await bucket.object(blobKey(hash)) != nil)
+    }
+
+    // MARK: The engine by itself
+
+    /// While a large file is uploaded, edits are sent, others' changes and a
+    /// wanted file arrive, and a flush doesn't wait. Its own change follows by
+    /// itself, or stays unsent if the engine is stopped before.
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func besideTheCycle(isStopped: Bool) async throws {
+        let other = try await TestDevice(bucket, clock)
+        let wanted = try await addFile(other, 9)
+        _ = try await other.engine.completeCycle()
+
+        let device = try await TestDevice(front, clock, fetches: 2) {
+            $0.now = { .now }
+            $0.sleep = { try await Task.sleep(for: $0) }
+        }
+        let large = blobKey(try await addFile(device, 1, size: Self.large))
+        let mayEnd = Shared(false)
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        front.before { request, key in
+            guard request == .put, key == large else { return }
+            signal.yield()
+            while !mayEnd.value { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let changes = await device.store.changes()
+        func waitUntil(_ condition: () async throws -> Bool) async throws {
+            if try await condition() { return }
+            for await _ in changes where try await condition() { return }
+            throw Stopped()
+        }
+        let running = Task { await device.engine.run() }
+        /// Ends also when the time is up and the engine waits for the file.
+        func stop() async {
+            await withTaskCancellationHandler {
+                await device.engine.stop()
+                await running.value
+            } onCancel: {
+                mayEnd.change { $0 = true }
+            }
+        }
+        for await _ in started { break }
+
+        try await device.store.want(wanted)
+        try await waitUntil { device.store.blobs.contains(wanted) }
+        #expect(try await device.store.nodes().count == 3)
+        try await device.addNode()
+        await device.engine.wake(.flush)
+        try await waitUntil { try await unsent(device) == 1 }
+        #expect(await bucket.object(large) == nil)
+
+        if isStopped {
+            await stop()
+            #expect(try await unsent(device) == 1)
+            #expect(await bucket.object(large) == nil)
+            #expect(try await device.store.notices() == [])
+            #expect(try FileManager.default.contentsOfDirectory(atPath: device.cache.path) == [])
+        } else {
+            mayEnd.change { $0 = true }
+            try await waitUntil { try await unsent(device) == 0 }
+            #expect(await bucket.object(large) != nil)
+            await stop()
+        }
+    }
+}

@@ -47,7 +47,7 @@ func testOptions(
 ) -> EngineOptions {
     var options = EngineOptions(cache: cache, deviceName: { "Mac" }, program: "test")
     options.retries = RetryPolicy(attempts: 2) { _ in }
-    options.fetchesInFlight = fetches
+    (options.fetchesInFlight, options.filesInFlight) = (fetches, fetches)
     options.now = { clock.now }
     options.sleep = { clock.advance(by: $0) }
     return options

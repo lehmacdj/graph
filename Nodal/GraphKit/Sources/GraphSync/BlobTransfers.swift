@@ -45,7 +45,10 @@ extension RemoteGraph {
         let output = try LocalFile(sealed.path, O_WRONLY | O_CREAT | O_EXCL)
         var sealer = try EnvelopeSealer(
             name: name, contentLength: try input.size(), keys: keys, read: input.read(upTo:))
-        while let piece = try sealer.next() { try output.write(piece) }
+        while let piece = try sealer.next() {
+            try Task.checkCancellation()
+            try output.write(piece)
+        }
     }
 
     /// Writes an object whose name holds one plaintext, so it may be sent again
