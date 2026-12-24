@@ -14,18 +14,36 @@ import System.Process.Typed
 import Utils.Testing.External
 
 data Editor :: Effect where
-  InvokeEditor :: [FilePath] -> Editor m ()
+  -- | Run the editor on the files until it ends; how it failed, if it did
+  InvokeEditor :: [FilePath] -> Editor m (Maybe EditorFailure)
+
+-- | An editor that failed
+data EditorFailure = EditorFailure
+  { message :: Text,
+    -- | whether it ran, and so can have saved something before it failed
+    hasRun :: Bool
+  }
 
 makeEffect ''Editor
+
+-- | What @vi@ says of an editor that failed, when what it had saved is the
+-- node's data
+failedAfterSaving :: EditorFailure -> UserError
+failedAfterSaving failure =
+  OtherError $
+    failure.message
+      <> if failure.hasRun
+        then "; what it saved to the node's data before that stays"
+        else ""
 
 -- | Makes the assumption that the graph is implemented using the filesystem
 -- structure with nid.json/nid.data for each node
 --
 -- The editor is @VISUAL@, or @EDITOR@ (@vim@ when neither is set, or both
 -- are empty), as for the line's Ctrl-G, run as a shell runs it
--- ('editorProcess'). One that fails is a 'UserError' that says so.
+-- ('editorProcess').
 interpretEditorAsIOVim ::
-  (Members [IOE, Error UserError] effs) =>
+  (IOE :> effs) =>
   -- | interprets effect
   Eff (Editor : effs) ~> Eff effs
 interpretEditorAsIOVim = interpret \_ -> \case
@@ -41,7 +59,7 @@ interpretEditorAsIOVim = interpret \_ -> \case
           (Nothing, Nothing) -> "neither VISUAL nor EDITOR is set"
           _ -> "VISUAL and EDITOR are unset or empty"
     liftIO (E.try (runToEnd stopProcess (editorProcess command paths)))
-      >>= either (throwError . OtherError . editorFailed command source) pure
+      <&> either (Just . editorFailed command source) (const Nothing)
 
 -- | The editor command (a value of @VISUAL@ or @EDITOR@) run on the files
 -- the way a shell runs @$EDITOR file…@ in @git@ and others: by @sh@, with
@@ -58,27 +76,28 @@ editorProcess command paths =
 
 -- | What @vi@ says when the editor fails: the editor command, where it
 -- came from, and how it ended, the raw status as well.
-editorFailed :: String -> Text -> ExitCodeException -> Text
+editorFailed :: String -> Text -> ExitCodeException -> EditorFailure
 editorFailed command source e =
-  "the editor "
-    <> tshow command
-    <> " ("
-    <> source
-    <> ") "
-    <> what
-    <> " (editor-failed: "
-    <> tshow (eceExitCode e)
-    <> ")"
-    <> afterwards
+  EditorFailure
+    { message =
+        "the editor "
+          <> tshow command
+          <> " ("
+          <> source
+          <> ") "
+          <> what
+          <> " (editor-failed: "
+          <> tshow (eceExitCode e)
+          <> ")",
+      hasRun = eceExitCode e /= ExitFailure 127
+    }
   where
-    started = "; what it saved to the node's data before that stays"
-    (what, afterwards) = case eceExitCode e of
-      ExitFailure 127 ->
-        ("could not be started: the shell found no such command", "")
+    what = case eceExitCode e of
+      ExitFailure 127 -> "could not be started: the shell found no such command"
       ExitFailure code
-        | code > 128 -> ("was ended by signal " <> tshow (code - 128), started)
-        | code < 0 -> ("was ended by signal " <> tshow (negate code), started)
-      _ -> ("exited with an error", started)
+        | code > 128 -> "was ended by signal " <> tshow (code - 128)
+        | code < 0 -> "was ended by signal " <> tshow (negate code)
+      _ -> "exited with an error"
 
 -- | Run a process until it ends, like 'runProcess_': an exit status other
 -- than success is an 'ExitCodeException'. When whoever runs this is stopped

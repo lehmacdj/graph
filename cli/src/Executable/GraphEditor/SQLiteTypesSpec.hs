@@ -55,7 +55,7 @@ spec_typesOfData = do
       contentsIn :: FilePath -> IO [(NID, ByteString)]
       contentsIn dir = withLogGraph (pure ()) dir \g -> withTransaction g Reading id \tx -> do
         ids <- toList <$> Store.allNodes (connection tx)
-        concat <$> for ids \n -> map (n,) . catMaybes <$> contentsHere tx n
+        concat <$> for ids \n -> map (n,) . catMaybes . toList <$> contentsHere tx n
   it "gives data its type when a node gets its first data" $ inGraph \_ dir -> do
     done "text a hello" dir
     done "text b **b** and [l](t)" dir
@@ -145,8 +145,26 @@ spec_typesOfData = do
     (code, _, err) <- vi dir "echo https://a.com > $0" "at c vi"
     code `shouldBe` 0
     decodeUtf8 err `shouldSatisfy` (("(type-changed)" :: Text) `isInfixOf`)
-    done ("mk d; tag " <> show mimeTypesNID <> "/text/x-mine d; text e one\ntext f two\nat d sd ~d/e") dir
+    done "mk d; text e one\ntext f two\nat d sd ~d/e" dir
+    done ("tag " <> show mimeTypesNID <> "/text/x-mine d") dir
     ge dir "at d sd ~d/f" `shouldReturn` (0, "", "")
+  it "compares with the types alone if the node had no data, and knows a URL's type" $ inGraph \_ dir -> do
+    done ("text a hello\nmk b; tag " <> show mimeTypesNID <> "/text/x-mine b") dir
+    let warns line = do
+          (code, _, err) <- ge dir line
+          (line, code, T.count "(type-changed)" (decodeUtf8 err)) `shouldBe` (line, 0, 1)
+    warns "at b sd ~b/a"
+    servingHttp "https://example.com" \port -> do
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      (_, _, dry) <- geWith [] dir ["--dry-run", "-e", "at a {sd " <> url <> "}"]
+      T.count "(type-changed)" (decodeUtf8 dry) `shouldBe` 1
+      warns ("at a {sd " <> url <> "}")
+  it "says which types of discarded data mg --keep leaves" $ inGraph \_ dir -> do
+    done "text a hello\ntext b https://example.com\ntext c more" dir
+    (code, _, err) <- ge dir "mg --keep a b c"
+    code `shouldBe` 0
+    decodeUtf8 err `shouldSatisfy` \e ->
+      ("the types of that data stay on " :: Text) `isInfixOf` e && ": text/uri-list\n" `isSuffixOf` e
   it "names the copy for vi by the extension, or the type" $ inGraph \_ dir -> do
     done "mk a; text b hello\ntext c **b** and [l](t)\nmk d/e" dir
     let nameFor at' = do

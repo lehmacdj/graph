@@ -81,9 +81,13 @@ spec_importNodeFiles = do
     refused "no-parent-directory" source (dir </> "missing" </> "new.g")
     write source [Edge importUrlsNID "nonsense" (n 1), Edge fileHashesNID "x" (n 1)] []
     refused "nodes-left-out-in-use" source (dir </> "new.g")
+    -- data that could not be changed afterwards
+    write (dir </> "data.g") [Edge nilNID "a" (n 1)] [(nilNID, "text"), (tagsNID, "text")]
+    importNodeFiles (dir </> "data.g") (dir </> "new.g") `shouldThrow` \(e :: UserError) ->
+      all (`isInfixOf` show e) ["(system-node-data)", show nilNID, show tagsNID]
     writeFile (metadataFile source (n 5)) "not a node"
     refused "damaged-graph" source (dir </> "new.g")
-    listDirectory dir >>= (`shouldMatchList` ["source.g", "full"])
+    listDirectory dir >>= (`shouldMatchList` ["source.g", "data.g", "full"])
   it "leaves nothing when data can't be read, and takes an empty directory" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "target.g")
     write source [Edge nilNID "a" (n 1)] []

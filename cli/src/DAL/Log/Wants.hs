@@ -61,7 +61,7 @@ fetchBlobWithin seconds g missing@(BlobNotDownloaded nid digest) =
       timeout (seconds * 1000000) (untilStored nextChange)
         >>= maybe (throwIO stillDownloading) pure
   where
-    isStored = isJust <$> readBlob g.directory digest
+    isStored = blobIsIntact g.directory digest
     untilStored nextChange = unlessM isStored do
       failure <- withMVar g.lock \_ ->
         query g.database "SELECT error FROM blob_want WHERE hash = ?" [SQLBlob digest]
@@ -187,11 +187,12 @@ spec_wants = do
           Left (e :: UserError) -> tshow e `shouldSatisfy` (code `isInfixOf`)
           Right () -> expectationFailure ("didn't fail with " <> unpack code)
   it "waits until the engine has stored the blob" $ inGraph "synced" \g ->
-    asEngine g.directory . withAsync
-      ( whenWanted g \engine -> do
-          _ <- storeBlob engine.directory (L.fromStrict content)
-          execute engine.database "DELETE FROM blob_want" []
-      )
+    asEngine g.directory
+      . withAsync
+        ( whenWanted g \engine -> do
+            _ <- storeBlob engine.directory (L.fromStrict content)
+            execute engine.database "DELETE FROM blob_want" []
+        )
       $ \engine -> do
         fetchBlob g missing
         readBlob g.directory digest `shouldReturn` Just content

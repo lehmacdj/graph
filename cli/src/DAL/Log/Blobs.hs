@@ -6,6 +6,7 @@ module DAL.Log.Blobs
   ( contentOf,
     storeBlob,
     readBlob,
+    blobIsIntact,
     maximumBlobSize,
     hashHex,
     blobsDirectory,
@@ -94,17 +95,17 @@ storeBlob graphDir bytes = do
     flip finally (closeFd fd) do
       setFdMode fd 0o644
       syncToStableStorage fd
+    let path = blobPath graphDir digest
+        directory = takeDirectory path
     isStored <- blobIsIntact graphDir digest
+    hasDirectory <- doesDirectoryExist directory
     if isStored
       then removeFile temporary
-      else do
-        let path = blobPath graphDir digest
-            directory = takeDirectory path
-        made <- not <$> doesDirectoryExist directory
-        createDirectoryIfMissing True directory
-        renameFile temporary path
-        syncDirectory directory
-        when made $ syncDirectory (blobsDirectory graphDir)
+      else createDirectoryIfMissing True directory >> renameFile temporary path
+    -- also for a file that was there: whoever stored it may have been killed
+    -- before this
+    syncDirectory directory
+    when (isStored || not hasDirectory) $ syncDirectory (blobsDirectory graphDir)
     pure (Content digest size Nothing)
   where
     writeChunks h context size = \case

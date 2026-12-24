@@ -10,7 +10,7 @@ import DAL.Log.Labels (ensureSystemNodes, plainLabelFor)
 import DAL.Log.Operation (Content)
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph (runRawGraphWithPath)
-import DAL.SQLite.Database (Hlc (..), isSQLiteGraph)
+import DAL.SQLite.Database (Hlc (..), databaseFailure, isSQLiteGraph)
 import Data.ByteString.Lazy qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -19,7 +19,7 @@ import Error.UserError
 import Graph.Fsck
 import Graph.Import.NodeFiles.Plan
 import Graph.SystemNodes
-import Graph.SystemNodes.Shared (fixedNodes, systemNodeNamed)
+import Graph.SystemNodes.Shared (fixedNodes, nodesWithFixedData, systemNodeNamed)
 import Models.Edge
 import Models.MimeType
 import Models.NID
@@ -38,7 +38,7 @@ import System.Random (getStdRandom, uniform)
 -- the graph of node files in the first, which stays as it is. If this fails,
 -- there is still nothing.
 importNodeFiles :: FilePath -> FilePath -> IO ()
-importNodeFiles source target' = do
+importNodeFiles source target' = handle (throwIO . databaseFailure) do
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
   let parent = takeDirectory target
       failWith = throwIO . OtherError
@@ -68,6 +68,14 @@ importNodeFiles source target' = do
       nodes = readableNodes scan.files
       withData = dataFiles `Set.intersection` Map.keysSet nodes
       orphans = dataFiles `difference` withData
+  let unchangeable = withData `Set.intersection` nodesWithFixedData
+  unless (null unchangeable) . failWith $
+    "the graph at "
+      <> pack source
+      <> " wasn't imported: it has data on system nodes, whose data can't be"
+      <> " changed in a SQLite graph (system-node-data). Move the data of these to"
+      <> " other nodes in the graph of node files, and import it again: "
+      <> intercalate ", " (map tshow (toList unchangeable))
   plan <- either (failWith . describeAll) pure (planImport nodes withData)
   unless (null orphans) . sayErr $
     "warning: these data files belong to no node, so they are not imported and stay only where they are (data-without-node): "
@@ -88,10 +96,10 @@ importNodeFiles source target' = do
           (n,) <$> importData new (toList (findWithDefault mempty n plan.names)) n
     withLogGraph (pure ()) new \g -> do
       -- (long label texts are blobs)
-      for_ [t | e <- toList plan.edges, PlainText t <- [e.transition], length t > 256] $
-        void . contentOf new . L.fromStrict . encodeUtf8
-      for_ [rest | (_, rest, _) <- toList plan.urls, length rest > 256] $
-        void . contentOf new . L.fromStrict . encodeUtf8
+      let texts =
+            [t | e <- toList plan.edges, PlainText t <- [e.transition]]
+              <> [rest | (_, rest, _) <- toList plan.urls]
+      for_ (filter ((> 1024) . length) (map encodeUtf8 texts)) (storeBlobFor g)
       withTransaction g Importing id \tx -> writePlan tx plan contents
     unlessM (nothingIsAt target) . failWith $
       "something was put at " <> pack target' <> " during the import (target-exists)"

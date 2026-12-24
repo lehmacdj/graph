@@ -9,7 +9,7 @@ module DAL.Log.Database
   ( -- * The database
     LogGraph (..),
     createLogGraph,
-    creationWasInterrupted,
+    besidesUnfinishedGraph,
     openLogGraph,
     closeLogGraph,
     withLogGraph,
@@ -32,7 +32,7 @@ module DAL.Log.Database
     storedOperation,
 
     -- * Blobs that a transaction needs
-    blobIsStored,
+    storeBlobFor,
     pendingBlob,
     keepPendingBlob,
     BlobsNotStored (..),
@@ -44,7 +44,7 @@ where
 
 import Control.Concurrent (ThreadId, myThreadId, threadDelay)
 import Crypto.Random (getRandomBytes)
-import DAL.Log.Blobs (blobPath, blobsDirectory, readBlob)
+import DAL.Log.Blobs (blobPath, blobsDirectory, storeBlob, syncDirectory)
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
 import DAL.SQLite.ChangeNotification (postChange)
@@ -57,7 +57,14 @@ import Database.SQLite3 qualified as Direct
 import Error.UserError
 import Models.NID
 import MyPrelude
-import System.Directory (createDirectoryIfMissing, doesFileExist, listDirectory)
+import System.Directory
+  ( createDirectoryIfMissing,
+    doesDirectoryExist,
+    doesFileExist,
+    listDirectory,
+    makeAbsolute,
+  )
+import System.FilePath (dropTrailingPathSeparator, takeDirectory)
 import System.Flock
 import System.IO.Unsafe (unsafeInterleaveIO)
 import System.Posix.IO
@@ -77,7 +84,8 @@ data LogGraph = LogGraph
     -- | what to do when a write has to wait for another program's large
     -- change, which can take minutes: tell the user
     onLongWait :: IO (),
-    -- | what to do when a change grows beyond 'largeChangeSize': tell the user
+    -- | what to do after a transaction whose change is larger than
+    -- 'largeChangeSize': tell the user
     onLargeChange :: IO (),
     -- | the most bytes in a row (only tests choose another than 'itemCap')
     rowSize :: Int,
@@ -89,8 +97,8 @@ data LogGraph = LogGraph
     -- | the transaction in progress, and the thread that runs it, which may
     -- start transactions inside it
     current :: IORef (Maybe (ThreadId, Transaction)),
-    -- | the blobs that this program found stored, which it doesn't read again
-    -- to know that they are
+    -- | the blobs that this program has stored ('storeBlobFor'), to which a
+    -- transaction may refer
     storedBlobs :: IORef (Set ByteString)
   }
 
@@ -190,10 +198,15 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- the first to get the write lock does, and the others fail.
 createLogGraph :: FilePath -> IO ()
 createLogGraph dir = handle (throwIO . databaseFailure) do
-  createDirectoryIfMissing True (blobsDirectory dir)
+  absolute <- dropTrailingPathSeparator <$> makeAbsolute dir
+  made <- takeWhileM (fmap not . doesDirectoryExist) (iterate takeDirectory absolute)
+  createDirectoryIfMissing True dir
   graphId :: ByteString <- getRandomBytes 16
   deviceId :: ByteString <- getRandomBytes 16
+  -- the file of the database is there first: without it, what an interruption
+  -- leaves would not be told from a directory of something else
   bracket (openDatabase dir) Direct.close \conn -> do
+    createDirectoryIfMissing False (blobsDirectory dir)
     let checkUnfinished =
           unlessM (isUnfinished conn) . throwIO . OtherError $
             "there is a SQLite graph at " <> pack dir <> " already (graph-exists)"
@@ -214,7 +227,12 @@ createLogGraph dir = handle (throwIO . databaseFailure) do
       ]
       (uncurry (setMetaValue conn))
     executeScript conn "COMMIT"
+  -- the names of what was made last as long as the changes to the graph
+  traverse_ syncDirectory (dir : map takeDirectory made)
   where
+    takeWhileM isWanted = \case
+      x : xs -> isWanted x >>= bool (pure []) ((x :) <$> takeWhileM isWanted xs)
+      [] -> pure []
     -- SQLite's busy timeout doesn't count for this, which fails at once while
     -- another program does the same, so this tries again for 5 seconds
     useWAL conn attempts =
@@ -223,26 +241,30 @@ createLogGraph dir = handle (throwIO . databaseFailure) do
           then threadDelay 50000 >> useWAL conn (attempts - 1)
           else throwIO e
 
--- | Whether all that is in this directory is what an interrupted
--- 'createLogGraph' leaves
-creationWasInterrupted :: FilePath -> IO Bool
-creationWasInterrupted dir =
+-- | What is in this directory besides what an interrupted 'createLogGraph'
+-- leaves, unless a graph is there
+besidesUnfinishedGraph :: FilePath -> IO (Maybe [FilePath])
+besidesUnfinishedGraph dir =
   isSQLiteGraph dir >>= \case
-    False -> pure False
-    True ->
-      onlyItsFiles >>= \case
-        False -> pure False
-        True ->
-          bracket (openDatabase dir) Direct.close isUnfinished
-            `catch` \(_ :: SQLError) -> pure False
+    True -> do
+      unfinished <-
+        bracket (openDatabase dir) Direct.close isUnfinished
+          `catch` \(_ :: SQLError) -> pure False
+      if unfinished
+        then Just <$> (listDirectory dir >>= filterM (fmap not . isOfCreation) . sort)
+        else pure Nothing
+    False ->
+      doesDirectoryExist dir >>= \case
+        True -> Just . filter (/= finderFile) . sort <$> listDirectory dir
+        False -> pure (Just [])
   where
-    onlyItsFiles = do
-      others <- filter (not . isItsFile) <$> listDirectory dir
-      case others of
-        [] -> pure True
-        [name] | dir </> name == blobsDirectory dir -> null <$> listDirectory (dir </> name)
-        _ -> pure False
-    isItsFile name = name `elem` map (databaseFileName <>) ["", "-wal", "-shm", "-journal"]
+    isOfCreation name
+      | dir </> name == blobsDirectory dir = null <$> listDirectory (dir </> name)
+      | otherwise =
+          pure $
+            name `elem` (finderFile : map (databaseFileName <>) ["", "-wal", "-shm", "-journal"])
+    -- which macOS adds to a directory that the user looks at
+    finderFile = ".DS_Store"
 
 -- | Open the graph in this directory, which has a database. This writes
 -- nothing. The action is run when a write has to wait for another program's
@@ -386,7 +408,7 @@ withTransaction g access committing action = withRunInIO \run -> do
       executeScript conn "RELEASE scope"
       pure result
     outermost me body = do
-      (result, wouldChange, changed) <- mask \restore -> do
+      (result, wouldChange, isLarge) <- mask \restore -> do
         takeMVar g.lock
         flip finally (putMVar g.lock ()) do
           tx <- Transaction g access <$> newIORef nothingYet <*> newIORef Nothing
@@ -395,24 +417,27 @@ withTransaction g access committing action = withRunInIO \run -> do
               then executeScript conn "BEGIN"
               else beginWriting restore g
             flip onException (ignoringFailure "ROLLBACK") do
+              (if access == Reading then checkVersion else checkWritable) schemaVersion conn
+              -- (once it isn't refused: what sets this back comes next)
               writeIORef g.current (Just (me, tx))
-              when (access /= Reading) $ checkWritable schemaVersion conn
               result <- restore (body tx) `finally` writeIORef g.current Nothing
               p <- readIORef tx.pending
+              let isLarge = p.size > largeChangeSize
               case g.dryRun of
                 Just describe -> do
                   wouldChange <- traverse (describe tx) (reverse p.actions)
                   executeScript conn "ROLLBACK"
-                  pure (result, wouldChange, False)
+                  pure (result, wouldChange, isLarge)
                 Nothing -> do
                   unless (null p.blobs) $ throwIO (BlobsNotStored p.blobs)
                   changed <- finish tx
                   if changed
-                    then committing (executeScript conn "COMMIT")
+                    -- (an interrupt waits until others know of the change)
+                    then committing (executeScript conn "COMMIT") >> postChange
                     else executeScript conn "ROLLBACK"
-                  pure (result, [], changed)
+                  pure (result, [], isLarge)
       traverse_ say wouldChange
-      when changed postChange
+      when isLarge g.onLargeChange
       pure result
     nothingYet = Pending Nothing 0 [] 0 0 mempty [] mempty
 
@@ -524,7 +549,6 @@ recordOne tx named = do
       header = change.header
       size = before.size + fromIntegral (length encoded)
   when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
-  when (before.size <= largeChangeSize && size > largeChangeSize) tx.graph.onLargeChange
   when (before.buffered + length encoded > tx.graph.rowSize) $ writeRow tx change.number
   modifyIORef' tx.pending \p ->
     p
@@ -715,27 +739,27 @@ storedOperation conn number =
 
 -- * Blobs that a transaction needs
 
--- | Whether the graph has the blob, intact. One that this program found
--- before is only looked for, not read again.
-blobIsStored :: LogGraph -> ByteString -> IO Bool
-blobIsStored g digest = do
-  isKnown <- member digest <$> readIORef g.storedBlobs
-  if isKnown
-    then doesFileExist (blobPath g.directory digest)
-    else do
-      isStored <- isJust <$> readBlob g.directory digest
-      when isStored $ modifyIORef' g.storedBlobs (insertSet digest)
-      pure isStored
+-- | Store content of more than 1 KiB for transactions to refer to
+-- ('keepPendingBlob'). Not in a transaction, which would hold up other writers.
+storeBlobFor :: LogGraph -> ByteString -> IO ()
+storeBlobFor g content =
+  storeBlob g.directory (L.fromStrict content) >>= \case
+    Content digest _ _ -> modifyIORef' g.storedBlobs (insertSet digest)
+    Deleted -> pure ()
 
 -- | Content that the transaction refers to and that isn't stored
 pendingBlob :: Transaction -> ByteString -> IO (Maybe ByteString)
 pendingBlob tx digest = lookup digest . (.blobs) <$> readIORef tx.pending
 
 -- | Have the transaction refer to this content, given with its hash. Unless
--- it is stored, the transaction fails with 'BlobsNotStored' at its end.
+-- this program has stored it, the transaction fails with 'BlobsNotStored' at
+-- its end. A file that is there from before isn't enough: whether it is intact
+-- takes reading it, which 'storeBlobFor' does outside of the transaction.
 keepPendingBlob :: Transaction -> ByteString -> ByteString -> IO ()
 keepPendingBlob tx digest content = do
-  isStored <- blobIsStored tx.graph digest
+  isStored <-
+    (member digest <$> readIORef tx.graph.storedBlobs)
+      <&&> doesFileExist (blobPath tx.graph.directory digest)
   unless isStored $
     modifyIORef' tx.pending \p -> p {blobs = insertMap digest content p.blobs}
 

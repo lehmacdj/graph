@@ -45,7 +45,16 @@ import System.Directory
 import System.Directory.CreationDate (creationDate)
 import System.Environment (getEnvironment)
 import System.FilePath (takeBaseName)
+import System.Flock
 import System.Posix.Files (setFileMode)
+import System.Posix.IO
+  ( OpenFileFlags (..),
+    OpenMode (ReadWrite),
+    closeFd,
+    defaultFileFlags,
+    openFd,
+  )
+import System.Posix.Signals qualified as Signals
 import System.Process.Typed
 import System.Random (getStdRandom, mkStdGen, uniform)
 import Utils.Testing
@@ -164,8 +173,10 @@ spec_sqliteGraph = do
     writeFile (dir </> "file") ("x" :: ByteString)
     (refused, _, reason) <- create
     refused `shouldBe` 1
-    decodeUtf8 reason `shouldSatisfy` (("(no-graph-directory)" :: Text) `isInfixOf`)
+    decodeUtf8 reason `shouldSatisfy` \r -> all (`isInfixOf` r) ["(target-exists)" :: Text, ": file"]
     removeFile (dir </> "file")
+    -- which Finder adds
+    writeFile (dir </> ".DS_Store") ("x" :: ByteString)
     (created, _, _) <- create
     created `shouldBe` 0
     (found, out, _) <- ge dir ["-e", "ls a"]
@@ -175,6 +186,12 @@ spec_sqliteGraph = do
     (code, _, err) <- geNew ["--new", "--sqlite", scratch, "-e", "nid"]
     code `shouldBe` 1
     decodeUtf8 err `shouldSatisfy` (("(target-exists)" :: Text) `isInfixOf`)
+  it "refuses a dry run that would create a SQLite graph" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+    (code, _, err) <- geNew ["--new", "--sqlite", "--dry-run", dir, "-e", "mk a"]
+    code `shouldBe` 1
+    decodeUtf8 err `shouldSatisfy` (("(incompatible-options)" :: Text) `isInfixOf`)
+    doesPathExist dir `shouldReturn` False
   it "says that fsck and fix have nothing to do" $ inScratch \scratch -> do
     let dir = scratch </> "g"
     _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
@@ -630,6 +647,87 @@ spec_sqliteGraph = do
       decodeUtf8 err'
         `shouldSatisfy` (("(graph-in-maintenance: rebuilding)" :: Text) `isInfixOf`)
       doesPathExist (scratch </> "ran") `shouldReturn` False
+  let -- an editor that saves "edited" and then runs these lines
+      editorThat scratch commands = do
+        let editor = scratch </> "editor"
+        writeFile editor . encodeUtf8 . unlines $
+          ["#!/bin/sh", "echo edited > \"$1\""] <> (commands :: [Text])
+        setFileMode editor 0o755
+        pure editor
+      rebuilding dir =
+        "sqlite3 '"
+          <> pack (dir </> "graph.sqlite3")
+          <> "' \"INSERT INTO meta VALUES ('maintenance', 'rebuilding')\""
+      -- a graph with a node a, and ge on it with this editor, whose stderr
+      -- goes to a file
+      viProcess scratch editor = do
+        let dir = scratch </> "g"
+        _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+        environment <- geEnvironment (scratch </> "data") <$> getEnvironment
+        pure $
+          proc "sh" ["-c", "exec ge \"$0\" -e 'at a vi' 2> \"$1\"", dir, scratch </> "err"]
+            & setEnv (("EDITOR", editor) : filter ((`notElem` ["EDITOR", "VISUAL"]) . fst) environment)
+            & setStdin nullStream
+            & setStdout nullStream
+      saidBy scratch = decodeUtf8 <$> readFile (scratch </> "err") :: IO Text
+      interrupt p = getPid p >>= traverse_ (Signals.signalProcess Signals.sigINT)
+      shouldKeepEdit scratch = do
+        let unsaved = scratch </> "data" </> "ge" </> "unsaved"
+        [file] <- listDirectory unsaved
+        readFile (unsaved </> file) `shouldReturn` ("edited" :: ByteString)
+        said <- saidBy scratch
+        said `shouldSatisfy` ((pack (unsaved </> file) <> " (vi-edit-kept)") `isInfixOf`)
+  it "says where the edit is also when the editor failed" $ inScratch \scratch -> do
+    editor <- editorThat scratch [rebuilding (scratch </> "g"), "exit 1"]
+    config <- viProcess scratch editor
+    runProcess config `shouldReturn` ExitFailure 1
+    shouldKeepEdit scratch
+    said <- saidBy scratch
+    for_ ["(editor-failed: ExitFailure 1)", "(graph-in-maintenance: rebuilding)"] \part ->
+      said `shouldSatisfy` (part `isInfixOf`)
+    -- which would not be true
+    said `shouldNotSatisfy` ("before that stays" `isInfixOf`)
+  it "says where the edit is also when the editor was interrupted" $ inScratch \scratch -> do
+    editor <-
+      editorThat scratch [rebuilding (scratch </> "g"), "touch '" <> pack scratch <> "/ready'", "exec sleep 60"]
+    config <- viProcess scratch editor
+    withProcessTerm config \p -> do
+      eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
+      interrupt p
+      timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
+    shouldKeepEdit scratch
+  it "stores what the editor saved when it is interrupted" $ inScratch \scratch -> do
+    editor <- editorThat scratch ["touch '" <> pack scratch <> "/ready'", "exec sleep 60"]
+    config <- viProcess scratch editor
+    withProcessTerm config \p -> do
+      eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
+      interrupt p
+      timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
+    map snd <$> dataIn (scratch </> "g") `shouldReturn` ["edited"]
+  it "lets the user interrupt vi's wait for a large change, and keeps the edit" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      editor <-
+        editorThat
+          scratch
+          [ "touch '" <> pack scratch <> "/ready'",
+            "while ! [ -e '" <> pack scratch <> "/go' ]; do sleep 0.05; done"
+          ]
+      config <- viProcess scratch editor
+      withLogGraph (pure ()) dir \g -> withProcessTerm config \p -> do
+        eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
+        -- another program writes a large change
+        executeScript g.database "BEGIN IMMEDIATE"
+        ended <- bracket (openFd (longWriteLockFile dir) ReadWrite defaultFileFlags {creat = Just 0o644}) closeFd \fd -> do
+          waitForLock Exclusive fd
+          writeFile (scratch </> "go") ("" :: ByteString)
+          eventuallyWithin 20 (("waiting for a large change" `isInfixOf`) <$> saidBy scratch)
+            `shouldReturn` True
+          interrupt p
+          timeout 10000000 (waitExitCode p)
+        executeScript g.database "ROLLBACK"
+        ended `shouldSatisfy` maybe False (/= ExitSuccess)
+      shouldKeepEdit scratch
 
 -- | The names of the blob files of the SQLite graph in this directory, in
 -- order
@@ -647,7 +745,11 @@ blobFiles dir = do
 -- writer of a SQLite graph waits for another one), looking every 10
 -- milliseconds
 eventually :: IO Bool -> IO Bool
-eventually condition = go (400 :: Int)
+eventually = eventuallyWithin 4
+
+-- | 'eventually' with another number of seconds
+eventuallyWithin :: Int -> IO Bool -> IO Bool
+eventuallyWithin seconds condition = go (seconds * 100)
   where
     go tries =
       condition >>= \case
@@ -834,6 +936,43 @@ spec_changesOfCommands = do
         pure [e.sink | e <- edges, e.transition == "data"]
       [e.sink | e <- edges, e.source == nilNID, e.transition == "b"]
         `shouldBe` [imported]
+  it "imports the URL of sd and swd in their one operation" $
+    inScratch \scratch -> servingHttp "fetched" \port -> do
+      dir <- graphWith scratch [] "mk a; mk b"
+      let url = "http://127.0.0.1:" <> show port <> "/data"
+      before <- operationCount dir
+      -- the origin's data can't be set, and then nothing is imported
+      for_ ["sd ", "swd "] \command -> do
+        (code, _, err) <- ge dir ["-e", command <> url]
+        (command, code, decodeUtf8 err)
+          `shouldSatisfy` \(_, c, e) -> c == 1 && ("(system-node-data)" :: Text) `isInfixOf` e
+        operationCount dir `shouldReturn` before
+      for_ (zip ["at a {sd " <> url <> "}", "at b {swd " <> url <> "}"] (drop 1 (iterate oneMore before))) \(command, count) -> do
+        (code, _, err) <- ge dir ["-e", command]
+        (command, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
+        operationCount dir `shouldReturn` count
+      -- a and b, since the imported node gave b its data
+      map snd <$> dataIn dir `shouldReturn` ["fetched", "fetched"]
+  it "reads what its paths reach in the transaction that writes" $ inScratch \scratch -> do
+    dir <- graphWith scratch [] "mk b; mk c"
+    [b, c] <- traverse (childOf dir nilNID) ["b", "c"]
+    environment <- geEnvironment scratch <$> getEnvironment
+    let config =
+          proc "ge" [dir, "-e", "mk " <> show b <> "/x"]
+            & setEnv environment
+            & setStdin nullStream
+            & setStdout nullStream
+            & setStderr nullStream
+    withLogGraph (pure ()) dir \g -> do
+      -- another program merges b into c while mk waits for it to end
+      p <- withTransaction g Writing id \tx -> do
+        p <- startProcess config
+        threadDelay 2000000
+        Store.insertEdge tx (Edge b mergedIntoNID c)
+        pure p
+      waitExitCode p `shouldReturn` ExitSuccess
+    edges <- edgesIn dir
+    [e.source | e <- edges, e.transition == "x"] `shouldBe` [c]
   it "writes only what dedup changes: nothing for a label with one target" $
     inScratch \scratch -> do
       dir <- graphWith scratch [] "mk d; mk f; cl f d; mk e"
@@ -1252,6 +1391,12 @@ spec_versionsInCommands = do
                      <> " in conflict between 2 versions\n"
                  )
     versionsIn dir `shouldReturn` [two, inlineContent "mine"]
+  it "says so also when that has a content that was there" $ withVersions [one, two] \dir -> do
+    -- (another ge settles the conflict with a new version of the same content)
+    let script = "ge " <> dir <> " -e \"at a {sd " <> unpack v1 <> "}\"; printf mine > $0"
+    (code, _, err) <- printed <$> geWith (editor script) dir ["-e", "at a {vi " <> unpack v1 <> "}"]
+    (code, err) `shouldSatisfy` \(c, e) -> c == 0 && "it is now in conflict between 2 versions" `isInfixOf` e
+    versionsIn dir `shouldReturn` [one, inlineContent "mine"]
   it "gives each content its own node with split" $ withVersions [one, two] \dir -> do
     (code, out, err) <- printed <$> ge dir ["-e", "at a split"]
     (code, err) `shouldBe` (0, "")

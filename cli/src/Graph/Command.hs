@@ -1,13 +1,14 @@
 module Graph.Command where
 
+import Control.Exception qualified as E
 import DAL.DirectoryFormat (legacyNodeDataFile)
 import DAL.FileSystemOperations.Metadata
   ( GraphMetadataFilesystemOperations,
     onlyDescribesWrites,
   )
-import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction)
-import DAL.Log.Blobs (blobsDirectory, storeBlob)
+import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction, storingBlob)
 import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, inTransaction)
+import DAL.Log.Operation (contentHash)
 import DAL.Log.Wants (wantIfFree)
 import DAL.RawGraph
 import DAL.SQLite.Database (catchingDatabaseErrors)
@@ -15,6 +16,7 @@ import DAL.Serialization (doesNodeExist)
 import Data.Char (isAlphaNum)
 import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Sequence qualified as Seq
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Traversable (mapAccumL)
@@ -526,24 +528,9 @@ storingBlobsFirst what contents =
       unless (isJust g.dryRun || transacting) . for_ contents $ \content ->
         -- what is shorter travels in the change
         when (length content.content > 1024) $
-          void (liftIO (storeBlob g.directory (fromStrict content.content)))
-            `catch` \(e :: IOException) -> cantStore g e
+          storingBlob what g content.content
     NodeFiles -> pure ()
-  where
-    cantStore g e =
-      throwError . OtherError $
-        what
-          <> " can't be stored in "
-          <> pack (blobsDirectory g.directory)
-          <> " (blob-write-failed: "
-          <> tshow e
-          <> ")"
 
--- | On a SQLite graph, refuse at once while the graph can't be written
--- ('checkCanWrite'), as the transaction that is to write it would be when
--- it begins: before the work that comes before that transaction (reading,
--- hashing and storing files, asking the user, fetching), which would be
--- for nothing
 -- | Whether this is a part of a transaction of a SQLite graph
 inGraphTransaction :: (Members [RawGraph, IOE] effs) => Eff effs Bool
 inGraphTransaction =
@@ -551,6 +538,11 @@ inGraphTransaction =
     SQLiteStore g -> liftIO (inTransaction g)
     NodeFiles -> pure False
 
+-- | On a SQLite graph, refuse at once while the graph can't be written
+-- ('checkCanWrite'), as the transaction that is to write it would be when
+-- it begins: before the work that comes before that transaction (reading,
+-- hashing and storing files, asking the user, fetching), which would be
+-- for nothing
 checkingWritable :: (Members [RawGraph, IOE, Error UserError] effs) => Eff effs ()
 checkingWritable =
   getGraphStore >>= \case
@@ -559,11 +551,10 @@ checkingWritable =
 
 -- | Run a command on a SQLite graph as one transaction, which is one
 -- operation of a synced graph (docs/storage-sync-next/commands-and-configuration.md,
--- "How `ge` behaves"), also when its paths have URLs: they are fetched (and the
--- user asked) before it ('prefetchUrl'), and imported in it, where the
--- path is expanded. Without URLs a command's transactions are one already,
--- since all but one of them only read. (@at@ is not: what it runs at each
--- target is a change of its own, and so is the import of a URL in its
+-- "How `ge` behaves"), so that it writes to what its paths reach then. URLs in
+-- its paths are fetched (and the user asked) before it ('prefetchUrl'), and
+-- imported in it, where the path is expanded. (@at@ is not one: what it runs
+-- at each target is a change of its own, and so is the import of a URL in its
 -- path.) On a graph of node files the import stays a change of its own.
 inOneOperation ::
   ( CommandEffects effs,
@@ -575,39 +566,66 @@ inOneOperation ::
   Eff effs a
 inOneOperation urls action =
   getGraphStore >>= \case
-    SQLiteStore _
-      | urls'@(_ : _) <- ordNub urls -> do
-          -- the command is refused in its transaction anyway, which
-          -- imports the URLs
-          checkingWritable
-          traverse_ prefetchUrl urls'
-          -- a run that runs again (for blobs) prints nothing, and so is
-          -- undone with what it noted of the command line: what it warned
-          -- of, what it imported, which %targets(…) matched nothing
-          noted <-
-            (,,) <$> get @ImportedUrls <*> get @ShownWarnings <*> get @EmptyTargets
-          let fromNoted (urls'', warnings, empties) =
-                put urls'' >> put warnings >> put empties
-          editing (raise (raise (raise (fromNoted noted >> action))))
-    _ -> action
+    NodeFiles -> action
+    SQLiteStore _ -> do
+      prefetchingUrls urls
+      -- a run that runs again (for blobs) prints nothing, and so is
+      -- undone with what it noted of the command line: what it warned
+      -- of, what it imported, which %targets(…) matched nothing, where it is
+      noted <-
+        (,,,) <$> get @ImportedUrls <*> get @ShownWarnings <*> get @EmptyTargets <*> get @History
+      let fromNoted (urls', warnings, empties, history) =
+            put urls' >> put warnings >> put empties >> put history
+      editing (raise (raise (raise (fromNoted noted >> action))))
 
--- | The URLs of a command's paths, but those of @at@, whose command is
--- run at each target as a command of its own, and those of @ls@, which
--- runs its transaction itself, to print once it has ended
-commandUrls :: Command -> [HttpUrl]
-commandUrls =
-  concatMap urlsIn . \case
-    ChangeNode p -> [p]
-    Make _ p -> [p]
-    Merge _ args -> map mergeArgumentPath (toList args)
-    Tag _ p q -> [p, q]
-    Remove _ p -> [p]
-    RemoveNode _ p -> [p]
-    Move p q -> [p, q]
-    Rename _ p q -> [p, q]
-    Copy p q -> [p, q]
-    Alias _ p q -> [p, q]
-    _ -> []
+-- | 'inOneOperation' for a command that only reads unless its paths have URLs,
+-- and then waits for no writer, or that asks the user something before its
+-- transaction, which it can't if they have
+inOneOperationWithUrls ::
+  ( CommandEffects effs,
+    Members [State ImportedUrls, State ShownWarnings, State EmptyTargets] effs
+  ) =>
+  [HttpUrl] ->
+  Eff effs a ->
+  Eff effs a
+inOneOperationWithUrls urls
+  | null urls = id
+  | otherwise = inOneOperation urls
+
+-- | Fetch the URLs that a command will import ('prefetchUrl'), unless the
+-- transaction that is to import them would be refused
+prefetchingUrls ::
+  (CommandEffects effs, State ImportedUrls :> effs) => [HttpUrl] -> Eff effs ()
+prefetchingUrls urls = unless (null urls) do
+  checkingWritable
+  traverse_ prefetchUrl (ordNub urls)
+
+-- | Run the command as its paths need it ('inOneOperation'), but for those
+-- that make their transactions themselves: @at@, whose command is run at each
+-- target as a command of its own, @ls@, which prints once its transaction has
+-- ended, and @sd@ and @swd@, which read contents before it
+asItsOperation ::
+  ( CommandEffects effs,
+    Members [State ImportedUrls, State ShownWarnings, State EmptyTargets] effs
+  ) =>
+  Command ->
+  Eff effs a ->
+  Eff effs a
+asItsOperation = \case
+  Make _ p -> writing [p]
+  Tag _ p q -> writing [p, q]
+  Remove _ p -> writing [p]
+  RemoveNode _ p -> writing [p]
+  Move p q -> writing [p, q]
+  Rename _ p q -> writing [p, q]
+  Copy p q -> writing [p, q]
+  Alias _ p q -> writing [p, q]
+  ChangeNode p -> inOneOperationWithUrls (urlsIn p)
+  -- without URLs it plans the merge in the transaction that does it
+  Merge _ args -> inOneOperationWithUrls (concatMap (urlsIn . mergeArgumentPath) args)
+  _ -> id
+  where
+    writing = inOneOperation . concatMap urlsIn
 
 -- | The URLs of a path, also inside of its @%targets(…)@
 urlsIn :: ParsedPath -> [HttpUrl]
@@ -1417,7 +1435,7 @@ runCommand open c = evalStateLocal (EmptyTargets []) do
   when (needsOpenGraph c) (raise (open EnsureOpen))
   result <-
     tryError @UserError $
-      deciding (inOneOperation (commandUrls c) (runCommand' (raise . open) c))
+      deciding (asItsOperation c (runCommand' (raise . open) c))
   -- a %all(…) is expanded once for each walk that comes to it
   EmptyTargets empties <- gets \(EmptyTargets noted) -> EmptyTargets (ordNub noted)
   case result of
@@ -1592,12 +1610,23 @@ mergeIntoStubs large args = do
       confirmOrCancel [unpack (sizeOf plan)]
   editing do
     plan <- plannedAt nid
+    typesLeft <- for plan.dataFrom \source -> do
+      own <- map (.name) <$> typesOf source
+      types <- concat <$> traverse typesOf plan.discarded
+      pure (filter (`notElem` own) (ordNub (map (.name) types)))
     mergeAsPlanned plan
     for_ plan.dropped \(stub, other) ->
       echo . unpack $ tshow stub ++ " no longer leads to " ++ tshow other
     unless (null plan.discarded) . warnText $
       "mg --keep discarded the data of "
         ++ intercalate ", " (map tshow plan.discarded)
+        ++ case concat typesLeft of
+          [] -> ""
+          types ->
+            "\nthe types of that data stay on "
+              ++ tshow plan.survivor
+              ++ ": "
+              ++ intercalate ", " (map tshow types)
     pure plan.survivor
   where
     sizeOf plan =
@@ -1983,6 +2012,7 @@ onNodeFiles command meaning action =
 -- all is checked before the editor starts, by the transaction of @vi@
 -- that makes sure the node is there.)
 editingCopyOfData ::
+  forall effs.
   ( Members
       [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, FileTypeOracle, FreshNID, GetTime, IOE, Error UserError]
       effs
@@ -2023,7 +2053,8 @@ editingCopyOfData g n version = do
     -- as old as no file that an editor saves, to see whether it did
     let unsaved' = posixSecondsToUTCTime 1000000000
     when (isJust original) . liftIO $ setModificationTime file unsaved'
-    let saveEdit = do
+    let saveEdit :: (forall a. Eff effs a -> Eff effs a) -> Eff effs ()
+        saveEdit restore = do
           saved <-
             liftIO $
               (Just <$> readFile file) `catch` \e ->
@@ -2038,7 +2069,7 @@ editingCopyOfData g n version = do
             -- what fails other than with a user error (an interrupt) is
             -- passed on, with the note printed before it
             result <-
-              tryError @UserError (setEdited edited)
+              tryError @UserError (restore (setEdited edited))
                 `withException` \(_ :: SomeException) ->
                   keepEdit edited >>= warn
             either (\(_, e) -> keepEdit edited >>= throwError . (e <>)) pure result
@@ -2048,22 +2079,24 @@ editingCopyOfData g n version = do
             if any (isJust . (.hash)) contents
               then pure Nothing
               else join <$> traverse typeOfNew edited
-          warningOfTypes . editing $ checkingTypes [n] do
+          old <- readingGraph (contentsHere n)
+          typed <- editing do
             replaceSeen edited
             traverse_ (writeType n) mime
+            typedNode n
+          warnOfType typed old (foldMap (\new -> singletonMap (contentHash new) (Just new)) edited)
         -- what another device wrote since then stays, in conflict with it
         replaceSeen edited = do
-          now <- getDataContents n
           writeDataOver n seen edited
-          standing <- getStanding n
-          let new = filter ((`notElem` map (.hash) contents) . (.hash)) now
-          when (standing.contents > 1 && not (null new)) . warnText $
+          now <- getDataContents n
+          let others = filter ((/= (contentHash <$> edited)) . (.hash)) now
+          unless (null others) . warnText $
             "the data of "
               <> tshow n
               <> " changed on "
-              <> intercalate " and " (ordNub (map (.device) new))
+              <> intercalate " and " (ordNub (map (.device) others))
               <> " while you edited it; it is now in conflict between "
-              <> tshow standing.contents
+              <> tshow (length now)
               <> " versions"
         keepEdit = \case
           Nothing ->
@@ -2082,7 +2115,19 @@ editingCopyOfData g n version = do
                 <> "; it is kept in "
                 <> pack kept
                 <> " (vi-edit-kept)"
-    invokeEditor [file] `finally` saveEdit
+    -- However the editor ends, what it saved is stored next. An interrupt
+    -- finds that either not begun, in the editor, or in 'setEdited', which can
+    -- take long and keeps the edit then.
+    mask \restore -> do
+      ended <- withRunInIO \run -> E.try (run (restore (invokeEditor [file])))
+      saved <- either (Just . snd) (const Nothing) <$> tryError @UserError (saveEdit restore)
+      case (ended, saved) of
+        (Left (interrupt :: SomeException), _) -> do
+          traverse_ warn saved
+          liftIO (E.throwIO interrupt)
+        (Right (Just failure), Just e) -> throwError (OtherError failure.message <> e)
+        (Right (Just failure), Nothing) -> throwError (failedAfterSaving failure)
+        (Right Nothing, _) -> traverse_ throwError saved
 
 -- | The current node's data, or a version of it, to show it. A deletion can't
 -- be shown.
@@ -2104,66 +2149,89 @@ dataToShow version = do
                 <> " (deleted-version)"
           content -> readContent n content
 
--- | A node whose data a command set, and which has types
-data TypeCheck = TypeCheck
+-- | A node whose data a command set, as 'warnOfType' needs it
+data TypedNode = TypedNode
   { node :: NID,
     -- | the texts of the edges to it
     names :: [Text],
-    stored :: [StoredType],
-    -- | its contents before, none for one that isn't on this device
-    old :: [Maybe ByteString],
-    new :: ByteString
+    stored :: [StoredType]
   }
 
--- | Run what sets the data of the nodes, and see whether their types may be
--- wrong now: for 'warningOfTypes', after the transaction that this is in
-checkingTypes ::
-  (LabelledReading effs) => [NID] -> Eff effs () -> Eff effs [TypeCheck]
-checkingTypes ns action = do
-  typed <-
-    labelsAreNodes >>= \case
-      False -> pure []
-      True -> filter (not . null . snd) <$> for ns \n -> (n,) <$> typesOf n
-  before <- for typed \(n, stored) -> (n,stored,) <$> contentsHere n
-  action
-  catMaybes <$> for before \(node, stored, old) ->
-    contentsHere node >>= \case
-      [Just new] | old /= [Just new] -> do
-        names <- namesOf node
-        pure (Just TypeCheck {..})
-      -- no data, a conflict, or data that isn't on this device
-      _ -> pure Nothing
+-- | In the transaction that sets the node's data
+typedNode :: (LabelledReading effs) => NID -> Eff effs TypedNode
+typedNode node =
+  labelsAreNodes >>= \case
+    -- nothing writes types there
+    False -> pure TypedNode {node, names = [], stored = []}
+    True -> TypedNode node <$> namesOf node <*> typesOf node
 
--- | Warn of each node whose new data has a type that it doesn't have, unless
--- its data had that type before, or it had no data: the user has then set its
--- types by hand
--- (docs/storage-sync-next/commands-that-rearrange-facts.md, "`sd` and `swd`")
-warningOfTypes ::
+-- | Contents by their hashes, none for one that isn't on this device
+type Contents = Map ByteString (Maybe ByteString)
+
+-- | The contents of the one node that the path of @sd@ or @swd@ reaches, read
+-- before its transaction, which may not read blobs. Nothing is known of them if
+-- the path has a URL that is yet to be imported, unless it is that URL.
+contentsAtPath ::
+  ( CommandEffects effs,
+    Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs
+  ) =>
+  ParsedPath ->
+  Eff effs Contents
+contentsAtPath p0 =
+  getGraphStore >>= \case
+    NodeFiles -> pure mempty
+    SQLiteStore _ -> do
+      prefetchingUrls (urlsIn p0)
+      fetched <- gets \(urls :: ImportedUrls) -> urls.fetched
+      case p0 of
+        Directive _ (HttpResource uri)
+          | Just new <- lookup uri fetched ->
+              pure (singletonMap new.digest (Just new.content))
+        _
+          | any (`member` fetched) (urlsIn p0) -> pure mempty
+          | otherwise -> do
+              nid <- currentLocation
+              readingGraph do
+                p <- expandDirectives p0
+                -- (the command refuses any other number)
+                toList <$> Paths.queryTargets nid p >>= \case
+                  [n] -> contentsHere n
+                  _ -> pure mempty
+
+-- | Warn of the node if its new data has a type that it doesn't have, unless its
+-- old data had that type too: the user has then set its types by hand. Given its
+-- contents before and after, which are read before the transaction
+-- (docs/storage-sync-next/commands-that-rearrange-facts.md, "`sd` and `swd`").
+warnOfType ::
   (Members [FileTypeOracle, Warn UserError] effs) =>
-  Eff effs [TypeCheck] ->
+  TypedNode ->
+  Contents ->
+  Contents ->
   Eff effs ()
-warningOfTypes action =
-  action >>= traverse_ \check ->
-    findType check.names check.new >>= traverse_ \mime -> do
-      let same = \case
-            Nothing -> pure False
-            Just content -> (== Just mime) <$> findType check.names content
-      hadType <- and <$> traverse same check.old
-      unless (hadType || any ((== mime) . (.name)) check.stored) . warnText $
-        "the data of "
-          <> tshow check.node
-          <> " is now "
-          <> tshow mime
-          <> ", but its type is "
-          <> intercalate " and " [tshow t.name | t <- check.stored]
-          <> " (type-changed)\nto give it the new type: tag "
-          <> pathOfType mime
-          <> " "
-          <> tshow check.node
-          <> concat
-            [ "\nto remove the type " <> tshow t.name <> ": rm " <> tshow t.node <> "/./" <> tshow check.node
-            | t <- check.stored
-            ]
+warnOfType typed old new = case toList new of
+  [Just content]
+    | Map.keys old /= Map.keys new,
+      not (null typed.stored) ->
+        findType typed.names content >>= traverse_ \mime -> do
+          let same = fmap (== Just mime) . maybe (pure Nothing) (findType typed.names)
+          hadType <- if null old then pure False else and <$> traverse same (toList old)
+          unless (hadType || any ((== mime) . (.name)) typed.stored) . warnText $
+            "the data of "
+              <> tshow typed.node
+              <> " is now "
+              <> tshow mime
+              <> ", but its type is "
+              <> intercalate " and " [tshow t.name | t <- typed.stored]
+              <> " (type-changed)\nto give it the new type: tag "
+              <> pathOfType mime
+              <> " "
+              <> tshow typed.node
+              <> concat
+                [ "\nto remove the type " <> tshow t.name <> ": rm " <> tshow t.node <> "/./" <> tshow typed.node
+                | t <- typed.stored
+                ]
+  -- no data, a conflict, or data that isn't on this device
+  _ -> pure ()
   where
     pathOfType mime =
       intercalate "/" [tshow mimeTypesNID, renderLabel mime.type', renderLabel mime.subtype]
@@ -2641,41 +2709,57 @@ runCommand' open = \case
         -- counted as a change when the editor has changed the file, which
         -- an interrupted line then says, as for any other change
         let file = legacyNodeDataFile path n
-        changingGraphFileOutside writes file (invokeEditor [file])
+        changingGraphFileOutside writes file $
+          invokeEditor [file] >>= traverse_ (throwError . failedAfterSaving)
       SQLiteStore g -> editingCopyOfData g n version
   SetData source -> do
     nid <- currentLocation
-    warningOfTypes case source of
-      VersionOfData version -> editing . checkingTypes [nid] . tellingReplaced nid $ do
+    -- before the contents are read
+    checkingWritable
+    old <- readingGraph (contentsHere nid)
+    (typed, new) <- case source of
+      VersionOfData version -> editing . tellingReplaced nid $ do
         _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
         case version of
-          DeletedVersion -> deleteRawData nid
+          DeletedVersion -> deleteRawData nid >> (,mempty) <$> typedNode nid
           VersionPrefix _ -> do
             content <- contentOf nid version
             copyContent nid content nid
+            (,Map.filterWithKey (\hash _ -> Just hash == content) old) <$> typedNode nid
       DataOfNode p0 -> do
-        p <- expandDirectives p0
-        editing . checkingTypes [nid] . tellingReplaced nid $ do
-          _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
-          other <-
-            the' (singleErr "set-data") =<< Paths.queryTargets nid p
-          -- the size, not the data, which may not be on this device
-          size <- getRawDataSize other
-          when (isNothing size) . throwError . OtherError $
-            "set-data: "
-              ++ tshow other
-              -- the path too, unless it is that id
-              ++ (if tshow p0 == tshow other then "" else " (" ++ tshow p0 ++ ")")
-              ++ " has no data to copy\n"
-              ++ "to remove the current node's data, write set-data ^deleted"
-          when (other /= nid) (copyRawData other nid)
+        new <- contentsAtPath p0
+        inOneOperation (urlsIn p0) do
+          p <- expandDirectives p0
+          editing . tellingReplaced nid $ do
+            _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
+            other <-
+              the' (singleErr "set-data") =<< Paths.queryTargets nid p
+            -- the size, not the data, which may not be on this device
+            size <- getRawDataSize other
+            when (isNothing size) . throwError . OtherError $
+              "set-data: "
+                ++ tshow other
+                -- the path too, unless it is that id
+                ++ (if tshow p0 == tshow other then "" else " (" ++ tshow p0 ++ ")")
+                ++ " has no data to copy\n"
+                ++ "to remove the current node's data, write set-data ^deleted"
+            when (other /= nid) (copyRawData other nid)
+            (,new) <$> typedNode nid
+    warnOfType typed old new
   SwapData p0 -> do
-    p <- expandDirectives p0
     nid <- currentLocation
-    warningOfTypes $ editing do
-      _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
-      other <- the' (singleErr "swap-data") =<< Paths.queryTargets nid p
-      checkingTypes [nid, other] $ when (other /= nid) (swapRawData nid other)
+    checkingWritable
+    own <- readingGraph (contentsHere nid)
+    others <- contentsAtPath p0
+    (typed, typedOther) <- inOneOperation (urlsIn p0) do
+      p <- expandDirectives p0
+      editing do
+        _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
+        other <- the' (singleErr "swap-data") =<< Paths.queryTargets nid p
+        when (other /= nid) (swapRawData nid other)
+        (,) <$> typedNode nid <*> typedNode other
+    warnOfType typed own others
+    warnOfType typedOther others own
   Split version -> do
     nid <- currentLocation
     editing do
@@ -2738,7 +2822,7 @@ runCommand' open = \case
       >>= traverse_ (throwError . sconcat) . NonEmpty.nonEmpty . reverse
   Resolve mode p -> do
     nid <- currentLocation
-    description <- inOneOperation (urlsIn p) do
+    description <- inOneOperationWithUrls (urlsIn p) do
       p' <- expandDirectives p
       let q = compilePath case mode of
             -- as every query is, with its outputs joined
@@ -2749,10 +2833,10 @@ runCommand' open = \case
   Preview p -> do
     nid <- currentLocation
     -- read in a transaction (with the import of the URLs in the path, as
-    -- one operation: 'inOneOperation'), and listed once it has ended, so
+    -- one operation: 'inOneOperationWithUrls'), and listed once it has ended, so
     -- that a slow reader of the listing doesn't hold up the graph's other
     -- writers
-    Listing {..} <- inOneOperation (urlsIn p) do
+    Listing {..} <- inOneOperationWithUrls (urlsIn p) do
       p' <- expandDirectives p
       readingGraph (listingOf nid p')
     unless (null nonexistent) $

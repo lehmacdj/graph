@@ -88,13 +88,13 @@ dataContents tx n = do
   where
     conn = connection tx
 
--- | The bytes of each content that isn't a deletion, none for one that isn't on
--- this device
-contentsHere :: Transaction -> NID -> IO [Maybe ByteString]
+-- | The bytes of each content that isn't a deletion, by its hash, none for one
+-- that isn't on this device
+contentsHere :: Transaction -> NID -> IO (Map ByteString (Maybe ByteString))
 contentsHere tx n = do
   versions <- dataVersions (connection tx) n
-  let digests = asSet (setFromList (mapMaybe (contentDigest . (.content)) versions))
-  for (toList digests) (versionContent tx n . Just >=> contentBytes tx)
+  mapFromList <$> for (ordNub (mapMaybe (contentDigest . (.content)) versions)) \digest ->
+    (digest,) <$> (versionContent tx n (Just digest) >>= contentBytes tx)
 
 -- | How many different contents the node's data is in conflict between, 0 if it
 -- is not in conflict

@@ -8,6 +8,7 @@ module DAL.Interpreters.SQLiteGraphEditing
   ( runGraphEditingSQLite,
     inOneTransaction,
     retryingForBlobs,
+    storingBlob,
     readingSQLiteGraph,
   )
 where
@@ -270,7 +271,7 @@ retryingForBlobs g action = attempt mempty
           attempt (insertSet digest stored)
         Left (Right (BlobsNotStored blobs)) -> do
           refuseIfStored (keys blobs)
-          for_ (toList blobs) store
+          for_ (toList blobs) (storingBlob "the data" g)
           -- only their hashes are kept: the run again has the blobs anew
           attempt $! keysSet blobs <> stored
       where
@@ -278,14 +279,24 @@ retryingForBlobs g action = attempt mempty
         refuseIfStored =
           traverse_ (throwError . blobGone g.directory) . find (`member` stored)
     runsAgain e = (Left <$> fromException e) <|> (Right <$> fromException e)
-    store content =
-      void (liftIO (storeBlob g.directory (fromStrict content))) `catch` \(e :: IOException) ->
-        throwError . OtherError $
-          "the data can't be stored in "
-            <> pack (blobsDirectory g.directory)
-            <> " (blob-write-failed: "
-            <> tshow e
-            <> ")"
+
+-- | Store content for transactions of the graph to refer to ('storeBlobFor').
+-- The first argument says what it is, for an error.
+storingBlob ::
+  (Members [IOE, Error UserError] r) => Text -> LogGraph -> ByteString -> Eff r ()
+storingBlob what g content =
+  liftIO (try (try (storeBlobFor g content))) >>= \case
+    Right (Right ()) -> pure ()
+    -- too large
+    Right (Left (e :: UserError)) -> throwError e
+    Left (e :: IOException) ->
+      throwError . OtherError $
+        what
+          <> " can't be stored in "
+          <> pack (blobsDirectory g.directory)
+          <> " (blob-write-failed: "
+          <> tshow e
+          <> ")"
 
 -- | What an action prints, kept until it ends, and then printed: also when
 -- it fails, but not when it fails for blobs, since it then runs again

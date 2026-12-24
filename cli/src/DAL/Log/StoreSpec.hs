@@ -1,5 +1,7 @@
 module DAL.Log.StoreSpec where
 
+import Control.Concurrent (forkIO, myThreadId, threadDelay)
+import Control.Exception qualified as E
 import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Items (itemCap)
@@ -7,6 +9,7 @@ import DAL.Log.Operation
 import DAL.Log.ReplaySpec (applyStored, logGivesTables)
 import DAL.Log.Store
 import DAL.Log.Versions
+import DAL.SQLite.ChangeNotification (listeningForChanges)
 import DAL.SQLite.Database
   ( Hlc (..),
     SQLData (..),
@@ -24,8 +27,9 @@ import Database.SQLite3 qualified as Direct
 import Models.Edge
 import Models.NID
 import MyPrelude
-import System.Directory (copyFile, createDirectory, doesDirectoryExist)
+import System.Directory (copyFile, createDirectory, doesDirectoryExist, doesFileExist)
 import System.Flock
+import System.Posix.Files (setFileMode)
 import System.Posix.IO (OpenMode (ReadWrite), closeFd, defaultFileFlags, openFd)
 import Utils.Testing
 
@@ -249,9 +253,11 @@ spec_logStore = do
     try write >>= \case
       Left (BlobsNotStored blobs) -> do
         rows g "SELECT * FROM change" `shouldReturn` []
-        for_ blobs (storeBlob g.directory . L.fromStrict)
+        for_ blobs (storeBlobFor g)
       Right () -> expectationFailure "it was written"
-    write
+    -- which the transaction then doesn't read, however large it is
+    let path = blobPath g.directory (contentHash big)
+    bracket_ (setFileMode path 0) (setFileMode path 0o644) write
     withTransaction g Reading id (`nodeBytes` n1) `shouldReturn` Just big
 
   it "gives the changes of two copies different ids" $ inGraph \g -> do
@@ -355,15 +361,21 @@ spec_logStore = do
         bracket (Direct.open (pack (dir </> databaseFileName))) Direct.close (`executeScript` before)
         openLogGraph (pure ()) dir
           `shouldThrow` \(e :: SomeException) -> "no-graph-directory" `isInfixOf` show e
-        creationWasInterrupted dir `shouldReturn` True
+        besidesUnfinishedGraph dir `shouldReturn` Just []
         createLogGraph dir
-        creationWasInterrupted dir `shouldReturn` False
+        besidesUnfinishedGraph dir `shouldReturn` Nothing
         withLogGraph (pure ()) dir \g -> do
           withChange g False \c -> addNode c n1 Nothing
           -- and never replaces it
           createLogGraph dir
             `shouldThrow` \(e :: SomeException) -> "graph-exists" `isInfixOf` show e
           reading g (`nodeExists` n1) `shouldReturn` True
+
+  it "leaves the database first when creating a graph is cut short" $
+    withSystemTempDirectory "log-store" \dir -> do
+      writeFile (blobsDirectory dir) ""
+      createLogGraph dir `shouldThrow` \(_ :: IOException) -> True
+      doesFileExist (dir </> databaseFileName) `shouldReturn` True
 
   it "sets on every connection what makes commits durable" $
     withSystemTempDirectory "log-store" \dir ->
@@ -384,7 +396,43 @@ spec_logStore = do
     executeScript g.database "PRAGMA user_version = 4"
     withChange g False (\c -> addNode c n1 Nothing)
       `shouldThrow` \(e :: SomeException) -> "newer-database" `isInfixOf` show e
+    -- or to read, which could misread what that wrote
+    reading g allNodes
+      `shouldThrow` \(e :: SomeException) -> "newer-database" `isInfixOf` show e
+
+  it "goes on as usual after a transaction that was refused" $ inGraph \g -> do
+    executeScript g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
+    withChange g False (\c -> addNode c n1 Nothing)
+      `shouldThrow` \(e :: SomeException) -> "graph-in-maintenance" `isInfixOf` show e
+    inTransaction g `shouldReturn` False
+    executeScript g.database "DELETE FROM meta WHERE key = 'maintenance'"
+    withChange g False (\c -> addNode c n1 Nothing)
+    length <$> rows g "SELECT * FROM change" `shouldReturn` 1
+
+  -- (any other program that changes a graph posts it too, so this tells nothing
+  -- while one does)
+  it "posts the notification also when it is interrupted as it commits" $ inGraph \g ->
+    listeningForChanges \nextChange -> do
+      me <- myThreadId
+      let interrupted commit = do
+            commit
+            -- it arrives once the transaction no longer holds it off
+            void . forkIO $ E.throwTo me E.UserInterrupt
+            threadDelay' 100000
+      E.try (withTransaction g Writing interrupted \c -> addNode c n1 Nothing)
+        `shouldReturn` Left E.UserInterrupt
+      timeout 5000000 nextChange `shouldReturn` Just ()
+      reading g (`nodeExists` n1) `shouldReturn` True
+
+  it "says that a change is large once its transaction has ended" $ inGraph \g -> do
+    said <- newIORef []
+    let megabyte = inlineContent (replicate 1000000 7)
+        onLargeChange = inTransaction g >>= \inside -> modifyIORef' said (inside :)
+    withChange g {onLargeChange} False \c -> for_ [1 .. 70] \i -> setData c (smallNID i) megabyte
+    readIORef said `shouldReturn` [False]
   where
+    -- a wait that an exception doesn't end
+    threadDelay' = E.uninterruptibleMask_ . threadDelay
     n1 = smallNID 1
     n2 = smallNID 2
     n3 = smallNID 3

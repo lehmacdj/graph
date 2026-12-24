@@ -16,7 +16,12 @@ import DAL.FileSystemOperations.MetadataWriteDiff
 import DAL.Log.Database
 import DAL.Log.Labels (describeAction, ensureSystemNodes, lacksSystemNodes)
 import DAL.RawGraph
-import DAL.SQLite.Database (catchingDatabaseErrors, graphMaintenance, isSQLiteGraph)
+import DAL.SQLite.Database
+  ( catchingDatabaseErrors,
+    databaseFailure,
+    graphMaintenance,
+    isSQLiteGraph,
+  )
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
 import Data.Time (getCurrentTime, getCurrentTimeZone)
 import Effect.IOWrapper.DisplayImage
@@ -381,30 +386,37 @@ graphDirInitialization graphDir options = do
     failWith
       "--import-node-files creates a SQLite graph and doesn't go with --new,\
       \ --sqlite or --dry-run (incompatible-options)"
+  when (options.createNew && options.sqlite && options.dryRun) $
+    failWith
+      "--new --sqlite doesn't go with --dry-run, since the graph would have to\
+      \ be created first (incompatible-options)"
   when (graphDir == "sync") $
     failWith
       "a graph directory called sync is written ./sync, since ge sync\
       \ <command> is reserved for syncing (graph-named-sync)"
   graphDirExists <- doesDirectoryExist graphDir
   isSQLite <- isSQLiteGraph graphDir
-  canGoOn <- creationWasInterrupted graphDir
   if
     | Just source <- options.importNodeFiles ->
         cleaningUpAtSignal (importNodeFiles source graphDir)
           `catch` \(e :: UserError) -> failWith (show e)
-    | isSQLite && not (canGoOn && options.createNew && options.sqlite) -> pure ()
-    | options.createNew && options.sqlite -> do
-        isEmpty <-
-          if graphDirExists then null <$> listDirectory graphDir else pure True
-        unless (isEmpty || canGoOn) . failWith $
-          "there is something at "
-            <> graphDir
-            <> " already (target-exists): --new --sqlite creates a SQLite"
-            <> " graph only where nothing is"
-        createLogGraph graphDir `catch` \(e :: UserError) -> failWith (show e)
-        -- (a dry run creates the graph too)
-        withLogGraph (pure ()) graphDir \g ->
-          withTransaction g Writing id ensureSystemNodes
+    | options.createNew && options.sqlite ->
+        besidesUnfinishedGraph graphDir >>= \case
+          -- a graph
+          Nothing -> pure ()
+          Just [] ->
+            handle (failWith . show @UserError) . handle (throwIO . databaseFailure) $ do
+              createLogGraph graphDir
+              withLogGraph (pure ()) graphDir \g ->
+                withTransaction g Writing id ensureSystemNodes
+          Just others ->
+            failWith $
+              "there is something at "
+                <> graphDir
+                <> " already (target-exists): --new --sqlite creates a SQLite"
+                <> " graph only where nothing is, and there is: "
+                <> intercalate ", " others
+    | isSQLite -> pure ()
     | options.createNew ->
         if graphDirExists
           then
