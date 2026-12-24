@@ -719,6 +719,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Add the ids to a status as a trailing element. Version-1 readers ignore elements that they don't know.
 - **Details:** [What the bucket lacks](discovery-and-upload.md#what-the-bucket-lacks), [The status object](devices-and-the-directory.md#the-status-object)
 
+## joining-total
+
+- **Chosen:** A joining device stores the number of listed segments in `sync_state.joining_total`, so that every program can show how far the join is.
+- **Instead of:** Showing only how many segments are read, in programs other than the one that runs the engine. On a Mac, that would be all of them, and the user couldn't tell how long it takes.
+- **Why:** The wait can take minutes, and nothing can be edited meanwhile.
+- **Checked:** By reading only.
+- **To change it later:** Change the key. It is local to each device.
+- **Details:** [New devices](rebuilding-and-recovery.md#new-devices), [Sync state](local-database.md#sync-state)
+
 ## repair-report
 
 - **Chosen:** The engine stores what a repair found in `sync_state.repair_report`, as numbers. Every program makes the text of the report from them.
