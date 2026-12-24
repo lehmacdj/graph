@@ -772,3 +772,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** Two agents. A joining device was checked in a [model](../storage-sync-verification.md#retiring-and-rejoining), a paused one only by reading.
 - **To change it later:** Change the commands. Nothing in the format changes.
 - **Details:** [Retiring this device](retiring-pausing-and-rejoining.md#retiring-this-device), [Rejoining](retiring-pausing-and-rejoining.md#rejoining)
+
+## deleting-before-all-arrived
+
+- **Chosen:** A deletion removes only what its device had applied. If a change that adds the node arrives later, the node is back, even if its device knew that a change was missing.
+- **Instead of:**
+  - Holding back the later segments of a log while an earlier one can't be fetched. That covers failed downloads, but not changes that wait for their file or are held back. One object that can't be fetched would hide every later edit of that device.
+  - Refusing to delete while a change is known to be missing. A change that is lost for good would then forbid it for good.
+  - Naming in every change what its writer had seen. That is a permanent field, and grows with the number of databases.
+- **Why:** It needs a failed download or a long upload, and a deletion of just that node before the next try. The result can be seen and repeated. The same rule keeps edits that the user hadn't seen, which matters more.
+- **Checked:** In 1 of 1,450 random runs with many failed requests, and in a test with two devices and one failed download. Tried for nodes, not for edges.
+- **To change it later:** Holding back segments is a change of the engine only. A new field needs a new format version once the format is frozen.
+- **Details:** [Deleting a node](merge-semantics.md#deleting-a-node)

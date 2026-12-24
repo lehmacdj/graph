@@ -70,6 +70,8 @@ Deleting a node is one change. It writes:
 
 If another device concurrently adds an edge to or from the node, or one that the node labels, the edge survives, and the node with it. If another device concurrently sets its data, the node still exists. If it had data before, both the edit and the deletion are current versions, and the node is in conflict. If it had none, the edit stands alone. In a conflict, the user chooses between the edit and the deletion. Data that was edited in conflicting ways points to a larger divergence than an edge that survives a removal, so it is never resolved silently.
 
+**What the device hadn't received stays.** A deletion removes only what its device had applied. Changes arrive in any order, so a device can show a node whose adding change isn't there yet, for example because one download failed and the next one worked, or because that change waits for the upload of its file. If the user deletes the node then, it comes back when the missing change arrives, with what that change added. Other devices show the same. Nothing is lost, and the node can be deleted again. [AGENT CHOICE: deleting-before-all-arrived]
+
 Data conflicts in use says how nodes that survive a deletion are shown, and Labels and system nodes says what deleting a label node does.
 
 ## Node data
