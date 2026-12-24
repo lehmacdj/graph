@@ -34,7 +34,7 @@ For each segment, the engine checks with HEAD which referenced blobs are missing
 - **Checking content.** The engine computes the SHA-256 hash of the bytes as it seals them. If the result isn't the expected hash, it abandons the upload and treats the file as absent.
 - **Missing everywhere.** A blob that a change names, that this device doesn't hold and that the bucket lacks doesn't stop the segment. Whoever wrote the change, the engine adds a `file missing` notice when it sends it: this device doesn't have the file, the bucket lacks it, and running `ge sync repair` on the other devices brings it back if one of them has it. One notice covers all such files, with their number and the first nodes. It goes when the bucket has them. [AGENT CHOICE: missing-file-notice] Readers that want the blob get a readable error saying that its data is missing.
 - **Can't be read.** A file that exists but can't be read, because of permissions or an I/O error, isn't lost. The upload fails and is retried with backoff, and an `upload blocked` notice names the file and the error. Only the changes that need this file wait, since uploading them without it would lose data on other devices although it still exists here. Other changes go on. On other devices, this one can then show as missing or not sent yet (see Discovery and upload: What the bucket lacks). [AGENT CHOICE: held-back-changes] The notice says that deleting the file lets the changes go without it.
-- **Junk in the remote.** If a device holds a blob and finds junk under its name, it uploads the blob again and replaces the junk. Otherwise, HEAD would go on finding the name, and the content would never reach the bucket.
+- **Junk in the remote.** Only a device that wants the blob notices it. The error names the object, and says to delete it in the bucket and then to run the repair on every device (see Encryption: Sealing and opening in pieces).
 
 ### Blobs the remote lacks
 
@@ -90,7 +90,7 @@ A reader that displays label texts doesn't wait for missing ones (see Labels and
 - The engine looks for a blob under `blobs/v1/<blob tag hex>`, computed with the graph's name key.
 - It opens the object while streaming it, and writes each opened chunk to a temporary file in `blobs/`. Before it renames the file, the last chunk must have opened, the padding must be valid, and the content's hash must match. Then it makes the file and its name durable, as for other blob files.
 - The engine fetches an object with one GET, or with ranges that all carry `If-Match` with the first response's ETag. Otherwise, one file could mix bytes from two writes of the object.
-- An object that fails as junk is fetched a second time. If that fails too, the want records "the stored copy is damaged or was written with a wrong key". Another key is never tried, because the header names the key to use (see Encryption).
+- An object that fails as junk is fetched a second time. If that fails too, the want records the error of Encryption: Sealing and opening in pieces, which names the object and says what to do, and is tried again with backoff. Another key is never tried, because the header names the key to use (see Encryption).
 
 ## Collection and eviction
 
