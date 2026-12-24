@@ -29,7 +29,7 @@ A fetched segment reaches the database only once it has opened whole and passed 
 
 - **It is there** in any state but 0: the device has it already, and it is skipped.
 - **It has no id:** it is skipped with a notice.
-- **Otherwise** its bytes are stored, and it is classified (see Unknown and invalid operations). If it waits for an upgrade, it gets state 2. If it is invalid, it gets state 4 and has no other effect. If its timestamp is more than `maxDrift` ahead of the receiver's time and above the stored clock, it gets state 1 and waits until the known time `wall − maxDrift`, when the engine wakes to apply it, with no polling. Otherwise it is applied by the steps below.
+- **Otherwise** its bytes are stored, and it is classified (see Unknown and invalid operations). If it waits for an upgrade, it gets state 2. If it is invalid, it gets state 4 and has no other effect, except that tombstones of its tags are deleted, since those tags never exist. If its timestamp is more than `maxDrift` ahead of the receiver's time and above the stored clock, it gets state 1 and waits until the known time `wall − maxDrift`, when the engine wakes to apply it, with no polling. Otherwise it is applied by the steps below.
 
 **The changes of a segment, the rows of `segment_change` and the row of `segment` are saved together,** in one transaction. So a crash can't leave a segment marked as read whose changes are missing. If a segment is too much for one transaction of about a second, its changes go first, and its row and the last of them in the last transaction.
 
@@ -45,7 +45,7 @@ Applying an action:
 - **add edge** or **add node:** insert the tag, unless it is tombstoned.
 - **remove edge** or **remove node:** kill each listed tag.
 - **set data:** kill each tag in its replaces list, and insert the version, with its tag, hash, size and inline content if it has any, unless its own tag is tombstoned.
-Killing a tag deletes its row wherever it is (`edge`, `node` or `data`). If the tag's change isn't in state 3 or 4, it also inserts the tag into `tombstone`. The tag may be one that hasn't arrived or never will. No step compares timestamps to choose a version.
+Killing a tag deletes its row wherever it is (`edge`, `node` or `data`). If the tag's change isn't in state 3 or 4, it also inserts the tag into `tombstone`. For a tag of the change that is being applied, it inserts none, since step 4 would delete it. The tag may be one that hasn't arrived or never will. No step compares timestamps to choose a version.
 
 The engine posts the change notification after it commits. Changes no larger than the item cap may share a transaction, in batches of about a second. A larger change gets a transaction of its own, announced as a long write (see Long transactions). Until that transaction commits, other processes read the state before the change. Splitting a change over several transactions was rejected, because every query would have to filter out the part that isn't visible yet.
 
@@ -53,7 +53,7 @@ A later engine may apply each round's downloaded changes in the order of their t
 
 ## After an upgrade
 
-After an upgrade, the engine classifies the changes in state 2 again and applies those that the new program knows, by the ordinary rules. It says once which devices' waiting changes applied. If `sync_state.repair_unread` is set and no change waits any more, the notice also asks for another repair, since the earlier one couldn't tell which files these changes need (see Rebuilding and recovery: The repair). The engine then clears the key.
+After an upgrade, the engine classifies the changes in state 2 again and applies those that the new program knows, by the ordinary rules. It says once which devices' waiting changes applied. If `sync_state.repair_unread` is set and no change waits any more, it adds the notice `repair again`, which asks for another repair, since the earlier one couldn't tell which files these changes need (see Rebuilding and recovery: The repair). The engine then clears the key.
 
 ## Long transactions
 
