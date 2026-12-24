@@ -3,7 +3,7 @@
 ## Opening and creating graphs
 
 - A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph. `ge <dir>` opens either.
-- `ge --new --sqlite <dir>` creates an empty local graph, with its graph id and device id, in a missing or empty directory. It writes operations from its first command. `--sqlite` without `--new` is refused.
+- `ge --new --sqlite <dir>` creates an empty local graph, with its graph id and device id, in a missing or empty directory, or one that holds only what an interrupted creation left (see Local database: Schema). Where a finished graph is, it opens that graph and changes nothing. If two programs create a graph in one place at once, the first one's graph is never changed. The other opens it or fails with `graph-exists` or `target-exists`. `--new` doesn't go with `--dry-run`, since a graph would have to be made first. It writes operations from its first command. `--sqlite` without `--new` is refused.
 - `ge --import-node-files <src.g> <dir>` imports a node-file graph (see Imports, types and migration).
 - `fsck` and `fix` look for damage between node files. That cannot happen in a SQLite graph, and on one they say so.
 
