@@ -41,6 +41,14 @@ import Testing
                 "name \(SystemNodes.name)", "description \(SystemNodes.descriptionLabel)",
                 "favorites \(SystemNodes.favorites)", "worse \(SystemNodes.worse)",
             ])
+        let labels = SystemNodes.all.filter(\.isLabel).map(\.id)
+        let systemEdges = SystemNodes.all.first { $0.name == "system-edges" }!.id
+        #expect(try await store.view(of: systemEdges).outgoing.count == labels.count)
+        for label in labels {
+            #expect(
+                try await store.edges(.sink, label).filter { $0.source != SystemNodes.labels }
+                    .map(\.source) == [systemEdges])
+        }
     }
 
     @Test func repairsSystemNodesButNotTheirTexts() async throws {

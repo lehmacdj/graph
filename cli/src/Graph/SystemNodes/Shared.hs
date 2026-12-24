@@ -131,6 +131,9 @@ spec_sharedSystemNodes = do
   it "has a parent for every node but the root" $
     [n.name | n <- systemNodes, maybe True (`notElem` map (.name) systemNodes) n.parent]
       `shouldBe` ["system-nodes"]
+  it "has the system labels, and only them, in system-edges" $
+    [n.name | n <- systemNodes, n.parent == Just "system-edges"]
+      `shouldBe` [n.name | n <- systemNodes, n.isLabel]
   it "has every id once" do
     let ids =
           map (.nid) systemNodes
