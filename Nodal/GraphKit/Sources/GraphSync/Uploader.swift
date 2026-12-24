@@ -238,7 +238,7 @@ actor Uploader {
         let isDue = compared.map {
             options.now() - $0.at >= .seconds(3_600) && $0.version != state.version
         } ?? true
-        guard always || isDue || own.content?.name != options.deviceName() else { return }
+        guard always || isDue || own.content?.name != name else { return }
         let status = try await status(over: own)
         if always || status != own.content {
             try await write(status)
@@ -266,7 +266,42 @@ actor Uploader {
         return DeviceStatus(
             graph: remote.graph, device: device, count: old.count,
             lastIDs: try await store.lastIDs(announcing: changes, keeping: known),
-            name: options.deviceName(), program: options.program)
+            name: name, program: options.program)
+    }
+
+    private var name: String { DeviceStatus.name(from: options.deviceName()) }
+
+    /// Writes that this device is retired, also as its first status, while it is still
+    /// joining. Returns if it was retired already. Throws `RetirementUnconfirmed` if it
+    /// may be retired, and otherwise it isn't.
+    func retire() async throws {
+        // Whether a write was refused, which can be since it had taken effect.
+        var isUnclear = false
+        let retired: DeviceStatus?
+        do {
+            retired = try await whileStatusChanges {
+                let old = try await statusToReplace()
+                isUnclear = false
+                var status = try await status(over: old)
+                // A client may have asked for a repair or dropped the request meanwhile.
+                let state = try await store.syncState()
+                guard state.mayRetire else { return nil }
+                status.retired = .init(wall: state.now, by: status.device)
+                own = nil  // Nothing may be written over it any more.
+                guard case .written = try await remote.writeRetirement(status, over: old.etag)
+                else {
+                    isUnclear = true
+                    throw StatusHasChanged()
+                }
+                return status
+            }
+        } catch is DeviceIsRetired {
+            return
+        } catch {
+            try rethrowCancellation(error)
+            throw isUnclear ? RetirementUnconfirmed() : error
+        }
+        if let retired { try await store.record(DeviceRecord(retired, seen: Date())) }
     }
 
     /// This device's status, which the next write replaces. Throws if that may

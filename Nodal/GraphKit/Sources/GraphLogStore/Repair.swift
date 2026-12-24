@@ -48,6 +48,16 @@ extension LogStore {
             else { return }
             try tables.setSyncState(SyncStateKey.repair, RepairStage.reading.rawValue)
             try tables.setJSON(SyncStateKey.repairReport, RepairNumbers())
+            // Who asked for that waited for a repair before, and has to wait again.
+            try db.run(
+                """
+                UPDATE device SET retire_requested_ms = NULL, retire_error = ?
+                WHERE device = ? AND retire_requested_ms IS NOT NULL
+                """,
+                [
+                    "A repair of the bucket was asked for meanwhile, so this device wasn't retired. "
+                        + "Try again (repair-requested)", try tables.deviceID(),
+                ])
         }
         announceChange()
     }

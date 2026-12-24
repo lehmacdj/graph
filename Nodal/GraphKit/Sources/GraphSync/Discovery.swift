@@ -73,7 +73,7 @@ actor Discovery {
         let state = try await store.syncState()
         let isListingDue = state.isListingDue || isRepair
         // A new device isn't listed before it has read the history.
-        var devices = try await readDirectory(adding: state.mayUpload ? [state.device] : [], &report)
+        var devices = try await readDirectory(state, &report)
         devices.insert(state.device)
         var mustList = isRepair || isListingDue
             && listedAll.map { options.now() - $0 >= .seconds(86_400) } ?? true
@@ -127,9 +127,12 @@ actor Discovery {
 
     /// - Returns: the devices whose statuses are to be read.
     private func readDirectory(
-        adding own: Set<DeviceID>, _ report: inout Report
+        _ state: SyncState, _ report: inout Report
     ) async throws -> Set<DeviceID> {
-        let known = Set(try await store.devices().map(\.device)).union(own)
+        var known = Set(try await store.devices().map(\.device))
+        // A request to retire it that failed leaves a row.
+        if state.maintenance == .joining { known.remove(state.device) }
+        if state.mayUpload { known.insert(state.device) }
         switch try await remote.directory(unless: directory?.etag) {
         case .unchanged: break
         case .absent: directory = nil

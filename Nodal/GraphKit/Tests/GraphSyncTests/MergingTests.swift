@@ -202,7 +202,7 @@ import Testing
     @Test func sources() async throws {
         let (target, source) = try await setup(.synced)
         try await expectRefusal(target, "(already-that-graph)") { _ = try await target.planMerge() }
-        let paused = try source.copied(ConfiguredGraph(remote: oldOptions, isPaused: true))
+        let paused = try source.copied(ConfiguredGraph(remote: oldOptions, pausedSince: .distantPast))
         try await expectRefusal(paused, "(graph-paused)") { _ = try await paused.planMerge() }
         let busy = try source.copied()
         try await busy.store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
@@ -214,7 +214,7 @@ import Testing
         }
         // It was paused, or became another graph, while the user decided.
         let report = try await source.look()
-        await source.set(ConfiguredGraph(remote: oldOptions, isPaused: true))
+        await source.set(ConfiguredGraph(remote: oldOptions, pausedSince: .distantPast))
         try await expectRefusal(source, "(graph-paused)") {
             try await source.recovery.carryOut(plan, after: report)
         }
@@ -284,7 +284,7 @@ import Testing
         let source = try await original.restarted()
         // Someone clears the flag by hand.
         if var entry = await source.entry {
-            entry.isPaused = false
+            entry.pausedSince = nil
             await source.set(entry)
         } else {
             await source.set(ConfiguredGraph(remote: oldOptions))

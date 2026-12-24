@@ -168,6 +168,38 @@ func testStatus(
     }
 }
 
+@Suite struct DeviceNameTests {
+    @Test func names() {
+        for (name, written) in [
+            ("Mac", "Mac"), ("", ""), ("a\0b\0", "ab"),
+            (String(repeating: "a", count: 300), String(repeating: "a", count: 255)),
+            (String(repeating: "é", count: 200), String(repeating: "é", count: 127)),
+            // One character of several scalars isn't divided.
+            (String(repeating: "a", count: 250) + "👩‍💻", String(repeating: "a", count: 250)),
+        ] {
+            #expect(DeviceStatus.name(from: name) == written)
+        }
+    }
+
+    /// The status has the shorter name, and isn't written again for that.
+    @Test func inTheStatus() async throws {
+        let bucket = InMemoryObjectStore(), clock = TimeBox()
+        let device = try await TestDevice(bucket, clock) {
+            $0.deviceName = { "a\0" + String(repeating: "b", count: 300) }
+        }
+        #expect(try await device.engine.completeCycle().error == nil)
+        let puts = await bucket.requestCounts[.put]
+        let id = try await device.store.deviceID()
+        let row = try await device.store.devices().first { $0.device == id }
+        #expect(row?.name == "a" + String(repeating: "b", count: 254))
+        for _ in 0..<2 {
+            clock.advance(by: .seconds(60))
+            #expect(try await device.engine.completeCycle().error == nil)
+        }
+        #expect(await bucket.requestCounts[.put] == puts)
+    }
+}
+
 @Suite struct RemoteGraphTests {
     let store = InMemoryObjectStore()
     let remote: RemoteGraph

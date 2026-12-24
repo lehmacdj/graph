@@ -247,7 +247,7 @@ import Testing
     /// The user is asked once more if the graph became another one meanwhile.
     @Test func moveBetweenPlanAndStep() async throws {
         let (_, b) = try await pair()
-        let plan = try await b.recovery.planMove(to: newOptions)
+        let plan = try await b.recovery.planMove(to: newOptions, in: world.new)
         let report = try await b.look()
         try await b.store.requestRepair(of: otherRemote)
         try await b.store.moveToRequestedRemote(otherRemote)
@@ -320,7 +320,6 @@ import Testing
     /// Nothing changes, neither here nor in a bucket.
     @Test func refusedMoves() async throws {
         let (a, b) = try await pair()
-        let requests = await world.new.bucket.requestCounts
         func expectRefusal(
             _ machine: Machine, _ code: String, _ location: SourceLocation = #_sourceLocation,
             _ body: () async throws -> Void
@@ -334,18 +333,18 @@ import Testing
             #expect(await machine.entry == entry, sourceLocation: location)
         }
         func plan(_ machine: Machine, to remote: RemoteOptions = newOptions) async throws {
-            _ = try await machine.recovery.planMove(to: remote)
+            _ = try await machine.recovery.planMove(to: remote, in: world.bucket(remote.remote))
         }
         try await expectRefusal(a, "already-that-graph") { try await plan(a, to: oldOptions) }
         let local = try await world.local()
         try await expectRefusal(local, "not-synced") { try await plan(local) }
-        let paused = try b.copied(ConfiguredGraph(remote: oldOptions, isPaused: true))
+        let paused = try b.copied(ConfiguredGraph(remote: oldOptions, pausedSince: .distantPast))
         try await expectRefusal(paused, "graph-paused") { try await plan(paused) }
         let busy = try b.copied()
         try await busy.store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
         try await expectRefusal(busy, "graph-in-maintenance") { try await plan(busy) }
 
-        let ready = try await b.recovery.planMove(to: newOptions)
+        let ready = try await b.recovery.planMove(to: newOptions, in: world.new)
         try await expectRefusal(b, "old-bucket-unread") { try await b.recovery.carryOut(ready) }
         // Others write while the user decides.
         let report = try await b.look()
@@ -357,10 +356,26 @@ import Testing
         try await retire(b)
         try await b.cycle()
         try await expectRefusal(b, "device-retired") { try await plan(b) }
-        #expect(await world.new.bucket.requestCounts == requests)
+        #expect(await world.new.bucket.keys == [])
         // The source goes on as before.
         try await a.addNode()
         #expect(try await a.cycle()?.sent == 1)
+    }
+
+    /// The engine couldn't list there. The user learns that before anything begins.
+    @Test func targetThatCannotBeListed() async throws {
+        let (_, b) = try await pair()
+        let (settings, entry) = (try await b.store.settings(), await b.entry)
+        world.new.before { request, _ in
+            guard request == .list else { return }
+            throw ObjectStoreError.http(
+                status: 403, code: "AccessDenied", message: nil, request: "GET")
+        }
+        await #expect { try await b.leave(into: nil) } throws: { "\($0)".contains("AccessDenied") }
+        #expect(try await b.store.settings() == settings)
+        #expect(try await b.store.syncState().repair == nil)
+        #expect(await b.entry == entry)
+        #expect(await world.new.bucket.keys == [])
     }
 
     /// A stop after every request, transaction and write of the entry. The user

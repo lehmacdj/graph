@@ -63,6 +63,7 @@ public actor SyncEngine {
 
     /// What needs the graph's key. It is made only by `KeyFinder`'s answer.
     private struct Parts {
+        let remote: RemoteGraph
         let discovery: Discovery
         let uploader: Uploader
         let files: FileUploads
@@ -90,7 +91,7 @@ public actor SyncEngine {
     /// Work that fails apart from the others. What went wrong is said until the
     /// same work succeeds.
     private enum Work: CaseIterable {
-        case database, updating, applying, discovery, upload, files, repair
+        case database, updating, applying, discovery, upload, files, repair, rejoining
     }
     private var problems: [Work: [any Error]] = [:]
 
@@ -204,6 +205,12 @@ public actor SyncEngine {
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
         if let due = changesDue, due <= state.now { try await applyDueChanges() }
         if occasion == .now { await endWaits() }
+        if state.isRejoinRequested, !state.isFirstSyncPending, !state.isMergePending,
+            state.maintenance == nil || state.maintenance == .joining
+        {
+            try await rejoin(state)
+            state = try await store.syncState()
+        }
         if state.mayConnect, isOutOfDate(state) {
             cycle.state = .outOfDate
             problems = [:]
@@ -239,6 +246,9 @@ public actor SyncEngine {
                 state = try await store.syncState()
             }
             if state.isFirstSyncPending {
+                if let refusal = problems[.discovery]?.first as? GraphAlreadyExists {
+                    try await store.dropRequests(because: "\(refusal)")
+                }
                 cycle.state = .firstSyncPending
                 cycle.next = [
                     timeOfChangesDue(state),
@@ -248,9 +258,14 @@ public actor SyncEngine {
             }
         }
         if state.maySync {
-            if parts == nil, occasion == .flush || isDue(nextDiscovery) {
+            let retirements = try await store.requestedRetirements()
+            if parts == nil, occasion == .flush || isDue(nextDiscovery) || !retirements.isEmpty {
                 try await findKey()
             }
+            try await retire(retirements)
+            state = try await store.syncState()
+        }
+        if state.maySync {
             if let parts {
                 try await store.removeMissingFiles(await parts.files.takeArrived())
                 try await sync(parts, occasion, &cycle)
@@ -263,7 +278,8 @@ public actor SyncEngine {
         if wrongKey != nil || !state.mayUpload { await parts?.files.cancelAll() }
         if state.isRetired {
             cycle.state = .retired
-            problems = [.upload: [DeviceIsRetired()]]
+            problems = [.upload: [DeviceIsRetired()], .rejoining: problems[.rejoining] ?? []]
+            try await store.endRetirement(of: nil, error: "\(DeviceIsRetired())")
             return
         }
         cycle.next = timeOfChangesDue(state)
@@ -365,7 +381,7 @@ public actor SyncEngine {
                 fileSignals.continuation.yield()
             }
             parts = Parts(
-                discovery: discovery,
+                remote: remote, discovery: discovery,
                 uploader: Uploader(
                     remote: remote, store: store, files: files, discovery: discovery,
                     options: options),
@@ -395,6 +411,89 @@ public actor SyncEngine {
         case .taken(let found):
             throw GraphAlreadyExists(
                 graph: state.graph, remote: remote, directory: store.directory, found: found)
+        }
+    }
+
+    // MARK: Requests
+
+    /// Gives the database a new device id. This engine then begins like a new one.
+    private func rejoin(_ state: SyncState) async throws {
+        problems[.rejoining] = nil
+        if state.remote == remote, let newer = try await newerDirectory() {
+            problems[.rejoining] = [newer]
+            return try await store.dropRejoinRequest(because: "\(newer)")
+        }
+        wants?.cancel()
+        await parts?.files.cancelAll()
+        guard try await store.becomeNewDevice() else { return }
+        (parts, wrongKey, problems) = (nil, nil, [:])
+        await endWaits()
+    }
+
+    /// A list of devices that this program can't add the new id to, so that the device
+    /// would only stop syncing. If nobody can tell now, it rejoins.
+    private func newerDirectory() async throws -> NewerRemoteFormat? {
+        isReceiving = true
+        defer { isReceiving = false }
+        do {
+            let place = RemoteGraph(
+                store: bucket, prefix: remote.prefix, keys: try await keyFinder.find(),
+                retries: options.retries)
+            if case .found(let version) = try await place.directory(),
+                case .newerVersion(let number) = version.content
+            {
+                return .directory(number)
+            }
+        } catch {
+            try rethrowCancellation(error)
+        }
+        return nil
+    }
+
+    /// Retires the devices that the user has asked for. Each request is tried once, and
+    /// ends with the retirement or with an error. Only a stop leaves it.
+    private func retire(_ devices: [DeviceID]) async throws {
+        for device in devices {
+            let state = try await store.syncState()
+            let isOwn = device == state.device
+            if isOwn ? !state.mayRetire : !state.maySync { continue }
+            do {
+                guard let parts, wrongKey == nil else {
+                    throw problems[.discovery]?.first ?? KeyProblem.needed
+                }
+                if isOwn {
+                    try await parts.uploader.retire()
+                } else {
+                    let status = try await parts.remote.retire(
+                        device, by: state.device, at: state.now)
+                    try await store.record(DeviceRecord(status, seen: Date()))
+                }
+            } catch {
+                try rethrowCancellation(error)
+                // Only the database fails with these. The request stays then.
+                if error is GraphStoreError { throw error }
+                try await store.endRetirement(
+                    of: device, error: try await reason(error, of: device, isOwn: isOwn))
+            }
+        }
+    }
+
+    /// Why a device wasn't retired, for the user.
+    private func reason(
+        _ error: any Error, of device: DeviceID, isOwn: Bool
+    ) async throws -> String {
+        let label = try await store.label(of: device)
+        let name = isOwn ? "this device" : "the device \(label)"
+        switch error {
+        case is RetirementUnconfirmed:
+            return "Couldn't confirm whether \(name) was retired. Check its status after "
+                + "reconnecting (retirement-unconfirmed)"
+        case is DeviceHasNoStatus: return "\(LogStoreError.deviceHasNoStatus(label))"
+        default:
+            let advice = isOwn
+                ? ". To stop syncing without the bucket, run ge sync pause "
+                    + "'\(store.directory.path)'. Or retire this device from another one" : ""
+            return "Couldn't retire \(name): \(error)\(advice) (not-retired)"
         }
     }
 

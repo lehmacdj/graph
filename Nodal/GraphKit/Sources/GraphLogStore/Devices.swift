@@ -67,7 +67,8 @@ extension LogStore {
     }
 
     /// Records what a device's status says now. The retirement of this
-    /// device's own id is final, whatever the bucket says later.
+    /// device's own id is final, whatever the bucket says later. If it says that a
+    /// device is retired, a request to retire it is done.
     ///
     /// If the count fell, an older bucket was copied back or another database
     /// wrote the status, and the log is to be read again from its start.
@@ -100,6 +101,8 @@ extension LogStore {
               read_to = CASE WHEN excluded.count < read_to THEN 0 ELSE read_to END
               \(keepsRetirement
                 ? "" : ", retired_ms = excluded.retired_ms, retired_by = excluded.retired_by")
+              \(status.retired == nil
+                ? "" : ", retire_requested_ms = NULL, retire_error = NULL")
             """,
             [
                 status.device, status.name, status.program, status.count,

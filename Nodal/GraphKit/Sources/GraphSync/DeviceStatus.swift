@@ -47,6 +47,19 @@ public struct DeviceStatus: Sendable, Equatable {
         self.laterElements = laterElements
     }
 
+    static let longestName = 255
+
+    /// A device's name as it may be written, since readers refuse some: without U+0000,
+    /// and cut after a whole character to so many bytes of UTF-8.
+    static func name(from name: String) -> String {
+        var result = ""
+        for character in String(String.UnicodeScalarView(name.unicodeScalars.filter { $0 != "\0" })) {
+            if result.utf8.count + character.utf8.count > longestName { break }
+            result.append(character)
+        }
+        return result
+    }
+
     public func encoded() -> Data {
         CBOR.array([
             .unsigned(Self.formatVersion), .bytes(graph.bytes), .bytes(device.bytes),

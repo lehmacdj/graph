@@ -6,12 +6,14 @@ import GraphStore
 /// How the program that runs the engines is configured to sync a graph.
 public struct ConfiguredGraph: Sendable, Equatable {
     public var remote: RemoteOptions
-    /// Then no engine syncs the graph.
-    public var isPaused: Bool
+    /// Since when no engine syncs the graph. Nil if it isn't paused.
+    public var pausedSince: Date?
 
-    public init(remote: RemoteOptions, isPaused: Bool = false) {
+    public var isPaused: Bool { pausedSince != nil }
+
+    public init(remote: RemoteOptions, pausedSince: Date? = nil) {
         self.remote = remote
-        self.isPaused = isPaused
+        self.pausedSince = pausedSince
     }
 }
 
@@ -60,7 +62,7 @@ public actor InMemoryGraphEntry: GraphEntry {
 ///    configuration, and lets the next engine begin.
 ///
 /// If the program stops in the third step, the graph can stay paused, and
-/// `resume` ends what was begun.
+/// `resume` ends what was begun. The user can also `pause` a graph for a while.
 public struct GraphRecovery: Sendable {
     private let store: LogStore
     private let entry: any GraphEntry
@@ -103,9 +105,7 @@ public struct GraphRecovery: Sendable {
             if source.isRetired { throw LogStoreError.retiredDevice }
             throw RecoveryError.alreadySyncs(store.directory, graph, remote.remote)
         }
-        // The engine has to list, which credentials can forbid.
-        _ = try await RemoteGraph.isEmpty(
-            RemoteGraph.root(of: graph, prefix: remote.prefix), in: bucket)
+        try await checkListing(of: graph, at: remote, in: bucket)
         let key = try await SyncSetup(remote: remote.remote, keys: keys, retries: retries)
             .find(graph, in: bucket, code: code)
         return Plan(source: source, remote: remote, target: (graph, key))
@@ -113,14 +113,26 @@ public struct GraphRecovery: Sendable {
 
     /// Checks whether this graph can move to another bucket. It keeps its id, its key
     /// and its device.
-    public func planMove(to remote: RemoteOptions) async throws -> Plan {
+    /// - Parameter bucket: the one that `remote` names.
+    public func planMove(
+        to remote: RemoteOptions, in bucket: any ObjectStore
+    ) async throws -> Plan {
         let source = try await checkSource()
         guard source.mode == .synced else { throw LogStoreError.notSynced }
         if source.isRetired { throw LogStoreError.retiredDevice }
         if source.remote == remote.remote {
             throw RecoveryError.alreadySyncs(store.directory, source.graph, remote.remote)
         }
+        try await checkListing(of: source.graph, at: remote, in: bucket)
         return Plan(source: source, remote: remote, target: nil)
+    }
+
+    /// The engine has to list, which credentials can forbid.
+    private func checkListing(
+        of graph: GraphID, at remote: RemoteOptions, in bucket: any ObjectStore
+    ) async throws {
+        _ = try await RemoteGraph.isEmpty(
+            RemoteGraph.root(of: graph, prefix: remote.prefix), in: bucket)
     }
 
     private func checkSource() async throws -> SyncState {
@@ -149,7 +161,7 @@ public struct GraphRecovery: Sendable {
         let old = try await unpausedEntry()
         let lock = try await orResume {
             if let old {
-                try await entry.write(ConfiguredGraph(remote: old.remote, isPaused: true))
+                try await entry.write(ConfiguredGraph(remote: old.remote, pausedSince: .now))
             }
             return try await takeLock()
         }
@@ -168,22 +180,36 @@ public struct GraphRecovery: Sendable {
                     into: target.graph, at: plan.remote, key: target.key, from: plan.source)
             } else {
                 // If it stops between the two, the engine says `remote-changed`.
-                try await entry.write(ConfiguredGraph(remote: plan.remote, isPaused: true))
+                try await entry.write(ConfiguredGraph(remote: plan.remote, pausedSince: .now))
                 try await store.requestRepair(of: plan.remote.remote)
             }
         }
         try await resume()
     }
 
+    /// Stops syncing the graph on this device until `resume`. A graph that is paused
+    /// already stays so, with its date.
+    public func pause() async throws {
+        guard var entry = try await entry.read() else {
+            throw RecoveryError.notConfigured(store.directory)
+        }
+        if entry.isPaused { return }
+        entry.pausedSince = .now
+        try await self.entry.write(entry)
+    }
+
     /// Lets the graph sync again. If a merge was interrupted, the configuration
-    /// first gets the target's bucket.
+    /// first gets the target's bucket. Requests to retire a device or to rejoin that
+    /// weren't carried out before the pause go, and before the flag, so that none is
+    /// carried out long after the user asked.
     public func resume() async throws {
         if let remote = try await store.pendingMerge() {
-            try await entry.write(ConfiguredGraph(remote: remote, isPaused: true))
+            try await entry.write(ConfiguredGraph(remote: remote, pausedSince: .now))
             try await store.endMerge()
         }
         if var paused = try await entry.read(), paused.isPaused {
-            paused.isPaused = false
+            try await store.dropRequests()
+            paused.pausedSince = nil
             try await entry.write(paused)
         }
     }
@@ -207,9 +233,10 @@ public struct GraphRecovery: Sendable {
     }
 }
 
-/// Why a graph can't be merged or moved now. Nothing was changed.
+/// Why a graph can't be merged, moved or paused now. Nothing was changed.
 public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case paused(URL)
+    case notConfigured(URL)
     case alreadySyncs(URL, GraphID, SyncRemote)
     /// The caller has no report of the old bucket.
     case notLooked
@@ -220,6 +247,9 @@ public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .paused(let directory):
             "Syncing \(directory.path) is paused. Resume it first with ge sync resume "
                 + "'\(directory.path)' (graph-paused)"
+        case .notConfigured(let directory):
+            "The sync service has no configuration for \(directory.path), so it doesn't sync it "
+                + "(not-configured)"
         case .alreadySyncs(let directory, let graph, let remote):
             "\(directory.path) syncs graph \(graph.hex) with \(remote) already "
                 + "(already-that-graph)"

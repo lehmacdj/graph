@@ -224,6 +224,9 @@ public actor LogStore {
 
     enum Writer {
         case client
+        /// It asks the engine for something, or takes that back, which changes nothing
+        /// of the graph.
+        case request
         /// It also writes while a new device reads the history.
         case engine
         /// It may go on where another program was interrupted.
@@ -232,6 +235,7 @@ public actor LogStore {
         func mayWrite(during maintenance: Maintenance) -> Bool {
             switch self {
             case .client: false
+            case .request: true
             case .engine: maintenance == .joining
             case .rebuild: maintenance == .rebuilding
             }

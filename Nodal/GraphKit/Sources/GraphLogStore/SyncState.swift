@@ -23,6 +23,10 @@ public struct SyncState: Sendable {
     public var key: KeyID?
     public var isFirstSyncPending: Bool
     public var isMergePending: Bool
+    /// Whether the engine is asked to retire this device.
+    public var isRetiring: Bool
+    /// Whether the engine is asked to give this database a new device id.
+    public var isRejoinRequested: Bool
     /// What the user is to know of the engine's last pass.
     public var lastError: String?
     /// When the last complete listing ended, in milliseconds.
@@ -47,7 +51,13 @@ public struct SyncState: Sendable {
     public var maySync: Bool { mayConnect && !isFirstSyncPending }
 
     /// Whether this device may send its changes and write its status.
-    public var mayUpload: Bool { maySync && maintenance == nil && repair != .reading }
+    public var mayUpload: Bool {
+        maySync && maintenance == nil && repair != .reading && !isRetiring
+    }
+
+    /// Whether this device may write that it is retired. It can still be joining. While
+    /// it isn't known what the bucket lacks, no status may be written.
+    public var mayRetire: Bool { maySync && isRetiring && repair != .reading }
 
     /// Whether the graph is still this device of the same graph in the same bucket.
     public func isPlace(of old: SyncState) -> Bool {
@@ -75,6 +85,10 @@ extension LogStore {
                 key: try tables.syncState(SyncStateKey.key)?.text.flatMap(KeyID.init(hex:)),
                 isFirstSyncPending: try isSet(SyncStateKey.firstSyncPending),
                 isMergePending: try tables.syncState(SyncStateKey.mergeRemote) != nil,
+                isRetiring: try db.row(
+                    "SELECT retire_requested_ms FROM device WHERE device = ?", [device]
+                )?[0].int64 != nil,
+                isRejoinRequested: try tables.syncState(SyncStateKey.rejoinRequested) != nil,
                 lastError: try tables.syncState(SyncStateKey.lastError)?.text,
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
                 now: options.now(),

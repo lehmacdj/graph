@@ -132,13 +132,16 @@ public struct RemoteGraph: Sendable {
     /// After a failure that doesn't say whether the write took effect, backs
     /// off and looks at the object again. The same write is sent again only
     /// while the object is still `base`, and its condition then makes sure
-    /// that at most one of them takes effect.
+    /// that at most one of them takes effect. If it throws an error that
+    /// `mayHaveWritten`, the outcome is unclear, and otherwise nothing was written.
     private func write(
         _ content: Data, as name: ObjectName, over base: ETag?
     ) async throws -> RecordWrite {
         let key = key(name)
         let envelope = try keys.seal(content, as: name)
         var attempt = 0
+        // From then on, no later failure says that nothing was written.
+        var unclear: ObjectStoreError?
         while true {
             do {
                 switch try await store.put(
@@ -147,7 +150,9 @@ public struct RemoteGraph: Sendable {
                 case .written(let etag): return .written(etag)
                 case .refused: return .changed
                 }
-            } catch let error as ObjectStoreError where error.mayHaveWritten {
+            } catch let error as ObjectStoreError {
+                guard error.mayHaveWritten else { throw unclear ?? error }
+                unclear = error
                 while true {
                     attempt += 1
                     guard attempt < retries.attempts else { throw error }
@@ -155,8 +160,8 @@ public struct RemoteGraph: Sendable {
                     do {
                         guard try await store.head(key)?.etag == base else { return .changed }
                         break
-                    } catch let error as ObjectStoreError where error.mayHaveWritten {
-                        continue
+                    } catch let later as ObjectStoreError {
+                        guard later.mayHaveWritten else { throw error }
                     }
                 }
             }

@@ -78,10 +78,9 @@ extension LogTables {
         try setMeta("mode", LogStore.Mode.synced.rawValue)
         // Another copy of the database may have the old id. This also makes the
         // new one the only one that can have written it into a directory.
-        try setMeta("device_id", DeviceID.random())
-        // What was said of the old id, and of the old bucket.
-        try dropNotices(.retired)
-        try dropSyncState(SyncStateKey.lastError)
+        try takeNewID()
+        // It has one now.
+        try dropSyncState(SyncStateKey.rejoinRequested)
         try setSyncState(SyncStateKey.key, key.hex)
         if isFirstSync {
             try setSyncState(SyncStateKey.firstSyncPending, 1)

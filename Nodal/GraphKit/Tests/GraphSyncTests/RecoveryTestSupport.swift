@@ -113,19 +113,20 @@ struct World: Sendable {
     /// All are equal, have sent everything and complain about nothing, and hold
     /// these changes. Each of them, and a new device, can get every file.
     func expectWhole(
-        _ machines: [Machine], in graph: GraphID = targetGraph, holding changes: Set<Data>,
+        _ machines: [Machine], in graph: GraphID = targetGraph,
+        at remote: RemoteOptions = newOptions, holding changes: Set<Data>,
         files: Set<ContentHash>, _ location: SourceLocation = #_sourceLocation
     ) async throws {
         try await settle(machines, location)
         let contents = try await machines[0].store.contents()
-        for machine in machines + [try await joined(graph, newOptions)] {
+        for machine in machines + [try await joined(graph, remote)] {
             let store = machine.store
             #expect(try await store.graphID() == graph, sourceLocation: location)
             #expect(try await store.contents() == contents, sourceLocation: location)
             #expect(try await store.unsentIDs() == [], sourceLocation: location)
             #expect(try await store.notices() == [], sourceLocation: location)
             #expect(try await store.missingIDs() == [], sourceLocation: location)
-            #expect(try await store.syncState().remote == otherRemote, sourceLocation: location)
+            #expect(try await store.syncState().remote == remote.remote, sourceLocation: location)
             #expect(try await store.changeIDs().isSuperset(of: changes), sourceLocation: location)
             let report = try await machine.look()
             #expect(report.isComplete, "\(report)", sourceLocation: location)
@@ -258,7 +259,7 @@ actor Machine: GraphEntry {
     /// - Parameter graph: nil for a move.
     nonisolated func plan(into graph: GraphID?) async throws -> GraphRecovery.Plan {
         if let graph { return try await planMerge(into: graph) }
-        return try await recovery.planMove(to: newOptions)
+        return try await recovery.planMove(to: newOptions, in: world.new)
     }
 
     /// The whole of a merge or a move, for a user who agrees to everything.

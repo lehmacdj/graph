@@ -27,6 +27,11 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case notSynced
     /// This device was retired from the graph.
     case retiredDevice
+    /// Another device was to be retired, and this one was named.
+    case ownDevice
+    /// The bucket has no status of the device with this label, which could say that it
+    /// is retired.
+    case deviceHasNoStatus(String)
     /// The graph was merged into another one, and its configuration doesn't say
     /// so yet.
     case mergePending(URL)
@@ -64,11 +69,16 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .blobDamaged(let hash):
             "The file of the data \(hash.hex) is damaged (blob-damaged)"
         case .notSynced:
-            "The graph isn't synced, so it has no bucket to repair. ge sync add syncs it "
-                + "(not-synced)"
+            "The graph isn't synced with a bucket. ge sync add syncs it (not-synced)"
         case .retiredDevice:
             "This device was retired from the graph, so it no longer syncs. It can rejoin as a new "
                 + "device with ge sync rejoin (device-retired)"
+        case .ownDevice:
+            "This is the device itself. To retire it, run ge sync retire without a device "
+                + "(own-device)"
+        case .deviceHasNoStatus(let device):
+            "The bucket has no usable status of the device \(device), so there is nothing to retire "
+                + "(device-has-no-status)"
         case .mergePending(let directory):
             "This graph was merged into another one, and the merge was interrupted before the "
                 + "graph's configuration was changed. ge sync resume '\(directory.path)' ends it "
