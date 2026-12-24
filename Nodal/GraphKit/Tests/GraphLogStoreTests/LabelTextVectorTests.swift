@@ -11,12 +11,7 @@ import Testing
         }
         let normalization: [Vector]
 
-        static let shared: Vectors = {
-            var url = URL(filePath: #filePath)
-            for _ in 0..<5 { url.deleteLastPathComponent() }
-            url.append(path: "docs/storage-sync-vectors/label-texts.json")
-            return try! JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
-        }()
+        static let shared: Vectors = readVectors("label-texts.json")
     }
 
     @Test(arguments: Vectors.shared.normalization)

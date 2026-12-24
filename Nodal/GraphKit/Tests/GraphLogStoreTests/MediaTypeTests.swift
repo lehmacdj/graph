@@ -17,15 +17,9 @@ import Testing
         }
         let cases: [Vector]
 
-        static let unspecific: [Vector] = {
-            var url = URL(filePath: #filePath)
-            for _ in 0..<5 { url.deleteLastPathComponent() }
-            url.append(path: "docs/storage-sync-vectors/types.json")
-            let all = try! JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url)).cases
-            return all.filter {
-                ["text/plain", "application/octet-stream", "inode/x-empty"].contains($0.file)
-            }
-        }()
+        static let unspecific = (readVectors("types.json") as Vectors).cases.filter {
+            ["text/plain", "application/octet-stream", "inode/x-empty"].contains($0.file)
+        }
     }
 
     @Test(arguments: Vectors.unspecific)

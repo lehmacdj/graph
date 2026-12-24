@@ -6,6 +6,14 @@ import Synchronization
 import Testing
 @testable import GraphLogStore
 
+/// The vectors in a file of docs/storage-sync-vectors, on which `ge` must agree.
+func readVectors<Vectors: Decodable>(_ name: String) -> Vectors {
+    var url = URL(filePath: #filePath)
+    for _ in 0..<5 { url.deleteLastPathComponent() }
+    url.append(path: "docs/storage-sync-vectors/\(name)")
+    return try! JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
+}
+
 /// A directory for the graphs of one test, which go when it ends, unless it has
 /// a name and `GRAPHS_TO_KEEP` is the path of a directory: then it is a new one
 /// in there and stays.

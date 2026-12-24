@@ -1,13 +1,24 @@
 -- | The shared test vectors of the design to build, in
 -- docs/storage-sync-vectors: the CLI must encode, decode and name operations,
--- and read segments, exactly as GraphKit does.
+-- read segments, merge changes and make new graphs exactly as GraphKit does.
 module DAL.Log.VectorsSpec where
 
+import DAL.Log.Database
+  ( Access (Writing),
+    connection,
+    createLogGraph,
+    schema,
+    withLogGraph,
+    withTransaction,
+  )
 import DAL.Log.Items
-import DAL.Log.Labels (toNFC)
+import DAL.Log.Labels (ensureSystemNodes, toNFC)
 import DAL.Log.Operation
+import DAL.Log.ReplaySpec (applyStored)
 import DAL.Log.Segment
+import DAL.Log.Store
 import DAL.SQLite.CBOR (decodeCBOR, encodeCBOR)
+import DAL.SQLite.Database (Connection, SQLData (..), Tag (..), execute, executeScript, query)
 import DAL.SQLite.Operation (Hlc (..), nextHlc)
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
@@ -16,6 +27,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString.Lazy qualified as L
 import Data.Char (chr, ord)
+import Database.SQLite3 qualified as Direct
 import Models.Edge
 import Models.NID
 import MyPrelude hiding (at, bool)
@@ -52,6 +64,24 @@ spec_newerSegment = do
   it "takes a version only in its shortest form, in an array of a definite length" $
     for_ ["\x82\x18\x02\xff", "\x98\x02\x02\xff", "\x9f\x02\xff", "\x80", "\x82\x20\x00", ""] \bytes ->
       verdictOn bytes `shouldSatisfy` \case InvalidSegment _ -> True; _ -> False
+
+spec_segmentSize :: Spec
+spec_segmentSize =
+  it "takes a segment of 4 GiB, and none that is larger" do
+    let graph = replicate 16 1
+        name = SegmentName (replicate 16 2) 1 1
+        -- one operation, of zeros that share their memory
+        holding size = encodeSegment graph name [] [L.take size (L.cycle (L.replicate 65536 0))]
+        ofSize size = holding (size - (L.length (holding 65536) - 65536))
+        limit = 4294967296
+        -- (without the bytes, which a failure would print)
+        verdictOn bytes = case readSegment graph name bytes of
+          ValidSegment held operations -> Right (length held, map (verdictId . fst) operations)
+          NewerSegment version -> Left (tshow version)
+          InvalidSegment e -> Left e
+    L.length (ofSize limit) `shouldBe` limit
+    verdictOn (ofSize limit) `shouldBe` Right (0, [Nothing])
+    verdictOn (ofSize (limit + 1)) `shouldBe` Left "it is larger than 4 GiB"
 
 -- | The ids of changes, docs/storage-sync-vectors/change-ids.json
 test_changeIdVectors :: IO TestTree
@@ -211,6 +241,169 @@ test_labelTextVectors = do
       . \json ->
         eitherDecodeStrict json >>= object >>= at "normalization" >>= list >>= traverse (object >=> check)
 
+-- | What sets of changes amount to, docs/storage-sync-vectors/merge.json
+test_mergeVectors :: IO TestTree
+test_mergeVectors = do
+  let vectorsFile = "../docs/storage-sync-vectors/merge.json"
+  readFile vectorsFile
+    >>= either (fail . ((vectorsFile <> ": ") <>)) (pure . testGroup "merge vectors")
+      . \json ->
+        eitherDecodeStrict json >>= object >>= at "vectors" >>= list >>= traverse (object >=> mergeVector)
+
+mergeVector :: JSONObject -> Reading TestTree
+mergeVector o = do
+  name <- at "name" o >>= text
+  changes <- listOf "changes" \c ->
+    (,,) <$> (at "id" c >>= hex) <*> (at "outcome" c >>= text) <*> (L.fromStrict <$> (at "cbor" c >>= hex))
+  edges <- listOf "edges" \e -> (,) <$> tagIn e <*> edgeIn e
+  nodeTags <- listOf "nodeTags" \n -> (,) <$> tagIn n <*> nidIn "node" n
+  versions <- listOf "versions" \v -> do
+    digest <- at "hash" v >>= optionalHex
+    size <- traverse int64 (optionalAt "size" v >>= \s -> s <$ guard (s /= Null))
+    (,) <$> nidIn "node" v <*> ((,digest,size) <$> tagIn v)
+  values <- byNode "values" (list >=> fmap (setOf . map Just) . traverse optionalHex)
+  nodes <- at "nodes" o >>= list >>= fmap setOf . traverse (fmap unsafeNID . text)
+  tombstones <- at "tombstones" o >>= list >>= traverse otherTag
+  times <- byNode "times" $ object >=> \t -> NodeTimes <$> timeIn "created" t <*> timeIn "modified" t
+  pure . testCase (unpack name) $ for_ (ordersOf changes) \order ->
+    bracket (Direct.open ":memory:") Direct.close \conn -> do
+      executeScript conn schema
+      traverse_ (receive conn) order
+      ids <- mapFromList <$> (query conn "SELECT n, id FROM change" [] >>= traverse numbered)
+      let tagOf (Tag n i) = maybe (fail "a tag of no change") (pure . (`TagOf` i)) (lookup n (ids :: Map Int64 ByteString))
+          -- the rows of a table, after the tag
+          rowsOf table columns =
+            query conn ("SELECT change, idx" <> columns <> " FROM " <> table) [] >>= traverse \case
+              SQLInteger n : SQLInteger i : row -> (,) <$> tagOf (Tag n i) <*> traverse toNID row
+              row -> fail (show row)
+          is :: (Eq a, Show a) => String -> a -> IO a -> Assertion
+          is what expected found = found >>= assertEqual what expected
+          touched = setOf (keys times)
+      is "edges" (setOf [(t, [e.source, e.transition, e.sink]) | (t, e) <- edges]) $
+        setOf <$> rowsOf "edge" ", s, l, o"
+      is "node tags" (setOf [(t, [n]) | (t, n) <- nodeTags]) $ setOf <$> rowsOf "node" ", n"
+      is "tombstones" (setOf [(t, []) | t <- tombstones]) $ setOf <$> rowsOf "tombstone" ""
+      is "nodes" nodes $ allNodes conn
+      is "nodes with times" touched $
+        query conn "SELECT n FROM node_time" [] >>= fmap setOf . traverse toNID . concat
+      is "number of versions" (length versions) $ length <$> rowsOf "data" ", n"
+      for_ (nodes <> touched) \n -> do
+        let about what = what <> " of " <> show n
+        is (about "existence") (n `member` nodes) $ nodeExists conn n
+        -- in their order, which is the same on every device
+        is (about "versions") [v | (n', v) <- versions, n' == n] $
+          dataVersions conn n >>= traverse \v ->
+            (,contentDigest v.content,contentSize v.content) <$> tagOf v.tag
+        is (about "values") (lookup n values) $
+          nodeData conn n <&> \case
+            NoData -> Nothing
+            HasData content -> Just (setOf [Just (contentDigest content)])
+            Conflict vs -> Just (setOf (map (Just . contentDigest . (.content)) vs))
+        is (about "times") (lookup n times) $ nodeTimes conn n
+  where
+    listOf :: Text -> (JSONObject -> Reading a) -> Reading [a]
+    listOf key f = at key o >>= list >>= traverse (object >=> f)
+    byNode :: Text -> (Value -> Reading a) -> Reading (Map NID a)
+    byNode key f =
+      at key o >>= object >>= \m ->
+        mapFromList <$> for (KeyMap.toList m) \(n, v) -> (unsafeNID (Key.toText n),) <$> f v
+    tagIn = at "tag" >=> otherTag
+    otherTag =
+      list >=> \case
+        [change, i] -> TagOf <$> hex change <*> int64 i
+        other -> Left ("not a tag: " <> show other)
+    timeIn key t =
+      at key t >>= \case
+        Null -> Right Nothing
+        v -> Just <$> clock v
+    contentSize = \case
+      Deleted -> Nothing
+      Content _ size _ -> Just size
+    numbered = \case
+      [SQLInteger n, SQLBlob name] -> pure (n, name)
+      row -> fail (show row)
+    setOf :: (Ord a) => [a] -> Set a
+    setOf = setFromList
+
+-- | The order given, reversed, by id, turned by half, and every other one
+-- first
+ordersOf :: (Ord a) => [(a, b, c)] -> [[(a, b, c)]]
+ordersOf changes =
+  [ changes,
+    reverse changes,
+    sortOn (\(name, _, _) -> name) changes,
+    uncurry (flip (<>)) (splitAt (length changes `div` 2) changes),
+    [c | (i, c) <- numbered, odd i] <> [c | (i, c) <- numbered, even i]
+  ]
+  where
+    numbered = zip [0 :: Int ..] changes
+
+-- | Store a change and apply it, as the sync engine does with one that it
+-- receives, given its id and what a reader must make of it
+receive :: Connection -> (ByteString, Text, LByteString) -> IO ()
+receive conn (name, outcome, bytes) = do
+  number <- numberOf name
+  let settle :: Int64 -> IO ()
+      settle state =
+        execute
+          conn
+          "UPDATE change SET state = ?, length = ?, bytes = ? WHERE n = ?"
+          [SQLInteger state, SQLInteger (L.length bytes), SQLBlob (toStrict bytes), number]
+  case (outcome, checkOperation bytes) of
+    ("valid", Valid found Header {device, hlc = Hlc wall counter}) | found == name -> do
+      for_ (operationActions bytes) . traverse $ \case
+        TagOf other _ -> void (numberOf other)
+        OwnTag _ -> pure ()
+      execute
+        conn
+        "UPDATE change SET device = ?, hlc_wall = ?, hlc_counter = ? WHERE n = ?"
+        [SQLBlob device, SQLInteger wall, SQLInteger counter, number]
+      settle 1
+      case number of
+        SQLInteger n -> applyStored conn n
+        other -> fail (show other)
+    ("waits", Waits found _) | found == name -> settle 2
+    ("invalid", Invalid found _) | found == name -> do
+      settle 4
+      -- its tags never exist
+      execute conn "DELETE FROM tombstone WHERE change = ?" [number]
+    (_, verdict) -> assertFailure ("expected " <> unpack outcome <> ", got " <> show verdict)
+  where
+    -- a change that isn't known yet gets a row that only names it
+    numberOf other =
+      query
+        conn
+        "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)\
+        \ ON CONFLICT (id) DO UPDATE SET id = id RETURNING n"
+        [SQLBlob other]
+        >>= \case
+          [[n]] -> pure n
+          rows -> fail (show rows)
+
+-- | What a new graph holds, docs/storage-sync-vectors/system-nodes.json, which
+-- doesn't come from the table that ge reads
+test_systemNodeVectors :: IO TestTree
+test_systemNodeVectors = do
+  let vectorsFile = "../docs/storage-sync-vectors/system-nodes.json"
+  readFile vectorsFile
+    >>= either (fail . ((vectorsFile <> ": ") <>)) pure . \json -> do
+      vectors <- eitherDecodeStrict json >>= object
+      nodes <- at "nodes" vectors >>= list >>= traverse (fmap unsafeNID . text)
+      edges <- at "edges" vectors >>= list >>= traverse (object >=> edgeIn)
+      texts <- at "texts" vectors >>= object >>= traverse text . KeyMap.toMapText
+      pure . testCase "system nodes of a new graph" $
+        withSystemTempDirectory "system-nodes" \dir -> do
+          createLogGraph dir
+          withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+            ensureSystemNodes tx
+            let conn = connection tx
+            found <- allNodes conn
+            found @?= setFromList nodes
+            allEdges conn >>= (@?= setFromList edges)
+            withText <- for (toList found) \n -> (nidRepresentation n,) <$> nodeData conn n
+            [(n, content) | (n, content) <- withText, content /= NoData]
+              @?= [(n, HasData (inlineContent (encodeUtf8 t))) | (n, t) <- mapToList texts]
+
 -- * Reading the vectors
 
 -- | The bytes of a vector, and a check of their length and hash if they are
@@ -262,8 +455,8 @@ action o =
     5 -> SetData <$> nid "node" <*> content <*> tags "replaces"
     kind -> Left ("an unknown kind: " <> show kind)
   where
-    nid key = unsafeNID <$> (at key o >>= text)
-    edge = Edge <$> nid "source" <*> nid "label" <*> nid "sink"
+    nid key = nidIn key o
+    edge = edgeIn o
     tags key = at key o >>= list >>= traverse tag
     tag = \case
       Array a | [change, i] <- toList a -> TagOf <$> hex change <*> int64 i
@@ -276,6 +469,12 @@ action o =
       (Just v, _) -> Just <$> hex v
       (_, Just v) -> Just . patternOf <$> int64 v
       _ -> Right Nothing
+
+nidIn :: Text -> JSONObject -> Reading NID
+nidIn key o = unsafeNID <$> (at key o >>= text)
+
+edgeIn :: JSONObject -> Reading (Edge NID)
+edgeIn o = Edge <$> nidIn "source" o <*> nidIn "label" o <*> nidIn "sink" o
 
 -- * Reading JSON
 
