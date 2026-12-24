@@ -333,6 +333,7 @@ DIRECTORY_LATER = directory([DEV_B, DEV_A], {"later": 1})
 # The largest content whose framed plaintext is exactly one chunk.
 FULL_CHUNK = pattern(CHUNK - 8)
 SEVERAL = pattern(300 * 1024)
+MANY = pattern(17_000_000)
 
 # blob-one-chunk and blob-several-chunks share a salt, so that a chunk of one
 # can be put into the other. A real writer never repeats a salt.
@@ -353,6 +354,8 @@ ENVELOPES = [
      BLOB, None, pattern(CHUNK - 7), blob_name(pattern(CHUNK - 7))),
     ("blob-several-chunks", "300 KiB in five chunks, the last one partial.",
      BLOB, SHARED_SALT, SEVERAL, blob_name(SEVERAL)),
+    ("blob-many-chunks", "17 MB in more than 255 chunks, so that the number "
+     "of a chunk takes two bytes.", BLOB, None, MANY, blob_name(MANY)),
     ("status", "The status of a live device.",
      STATUS, None, STATUS_A, status_name(DEV_A)),
     ("status-retired", "The status of a retired device.",

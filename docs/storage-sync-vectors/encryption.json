@@ -381,6 +381,19 @@
    "sha256": "95da63157c999d580fe7541b3de750efe82bea4876d13aa586c55ca35e49f43d"
   },
   {
+   "name": "blob-many-chunks",
+   "note": "17 MB in more than 255 chunks, so that the number of a chunk takes two bytes.",
+   "kind": 2,
+   "salt": "a8c6b079a8b4091cee8398187897081885a5b997a0b5d3e3f68d3c76c93692c6",
+   "content": {
+    "patternLength": 17000000,
+    "sha256": "fb2dd4ae76430ef14c8fec052b5e197c72a631243193e9443d14e3bda2d86fc7"
+   },
+   "objectName": "blobs/v1/b66eb8c2e14abf7bfa4b005dfcbc3b0f3fdb926d03249cc1b2bb64229aebbd5e",
+   "length": 17305781,
+   "sha256": "fa2a59753784dab1533552f85ccde4051ff4dc85d4f673e3843fdcc5a4a058bb"
+  },
+  {
    "name": "status",
    "note": "The status of a live device.",
    "kind": 5,

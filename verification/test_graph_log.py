@@ -4,6 +4,8 @@
 import json
 import pathlib
 import random
+import subprocess
+import sys
 import unittest
 
 import graph_log as g
@@ -53,6 +55,16 @@ class Vectors(unittest.TestCase):
             with self.subTest(v["name"]):
                 verdict, _, _ = g.classify(bytes.fromhex(v["change"]))
                 self.assertEqual(verdict, "no-id")
+
+    def test_generated(self):
+        """The fixtures are what their generators give now."""
+        for name in "merge", "system-nodes":
+            with self.subTest(name):
+                made = subprocess.run(
+                    [sys.executable, VECTORS / ("generate-%s.py" % name)],
+                    capture_output=True, text=True, check=True).stdout
+                self.assertEqual(
+                    made, (VECTORS / (name + ".json")).read_text())
 
     def test_round_trip(self):
         rng = random.Random(1)
