@@ -37,6 +37,7 @@ struct TestDevice {
                 at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, remote: remote,
                 options: options)
         var engineOptions = testOptions(clock, cache: cache, fetches: fetches)
+        engineOptions.configuredRemote = { remote }
         change(&engineOptions)
         engine = SyncEngine(
             store: store, lock: try #require(await EngineLock.tryAcquire(graph: store.directory)),

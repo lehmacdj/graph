@@ -34,7 +34,8 @@ actor Uploader {
     /// When the status was last compared with what it would be, and the version
     /// of the database then.
     private var compared: (at: ContinuousClock.Instant, version: [Int64])?
-    /// The changes that the last upload kept back, each with a notice.
+    /// The changes that the last upload kept back for a reason of their own, each
+    /// with a notice.
     private(set) var heldBack: Set<Int64> = []
 
     /// A change that couldn't be sent. Whatever else is sent meanwhile, it isn't
@@ -43,6 +44,8 @@ actor Uploader {
         /// For the notice.
         var name: String
         var reason: String
+        /// The bucket couldn't be reached, which isn't about this change.
+        var isTemporary: Bool
         var failures = 0
         var retry: ContinuousClock.Instant
     }
@@ -101,12 +104,14 @@ actor Uploader {
     /// What a repair finds in the bucket may have settled them.
     func forgetFailures() { (failed, heldBack) = ([:], []) }
 
-    private func keepBack(_ change: Int64, _ name: String, _ reason: String) {
+    private func keepBack(
+        _ change: Int64, _ name: String, _ reason: String, isTemporary: Bool = false
+    ) {
         // 30 seconds, doubling up to an hour.
         let failures = failed[change]?.failures ?? 0
         let delay = min(30 * (1 << min(failures, 7)), 3_600)
         failed[change] = FailedChange(
-            name: name, reason: reason, failures: failures + 1,
+            name: name, reason: reason, isTemporary: isTemporary, failures: failures + 1,
             retry: options.now() + .seconds(delay))
     }
 
@@ -158,7 +163,9 @@ actor Uploader {
                 for change in segment.changes { failed[change] = nil }
             } catch let refused as SegmentRefused {
                 let change = segment.changes[0]
-                keepBack(change, try await store.changeID(change).hex, refused.reason)
+                keepBack(
+                    change, try await store.changeID(change).hex, refused.reason,
+                    isTemporary: refused.isTemporary)
                 heldBack.insert(change)
             }
             last = segment.changes.last!
@@ -181,7 +188,8 @@ actor Uploader {
             reasons[try await store.changeID(change).hex] = reason
         }
         try await setNotices(reasons)
-        self.heldBack = heldBack.union(known.blocked.keys)
+        self.heldBack = heldBack.filter { failed[$0]?.isTemporary != true }
+            .union(known.blocked.keys)
         return report
     }
 
@@ -335,6 +343,8 @@ actor Uploader {
     struct SegmentRefused: Error, Equatable {
         /// Follows a colon.
         var reason: String
+        /// The bucket couldn't be reached.
+        var isTemporary: Bool
     }
 
     func upload(_ segment: PreparedSegment) async throws -> LogSegment.Listed {
@@ -357,7 +367,9 @@ actor Uploader {
                 try await remote.putSealed(url, as: name(), cache: options.cache)
             } catch {
                 try rethrowCancellation(error)
-                throw SegmentRefused(reason: "\(error)")
+                throw SegmentRefused(
+                    reason: "\(error)",
+                    isTemporary: (error as? ObjectStoreError)?.mayHaveWritten == true)
             }
         }
         return LogSegment.Listed(positions: segment.positions, tag: tagger.tagPrefix)

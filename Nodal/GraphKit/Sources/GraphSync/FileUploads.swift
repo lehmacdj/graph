@@ -54,8 +54,6 @@ actor FileUploads {
     /// Grows whenever a file is settled, or fails for a new reason that the user
     /// is to be told.
     private(set) var progress = 0
-    /// How many files were uploaded.
-    private(set) var uploaded = 0
     /// Files of the repair that neither the bucket nor this device has.
     private(set) var missingOfRepair: Set<ContentHash> = []
     /// Files that the bucket has got since `takeArrived` was called.
@@ -184,6 +182,11 @@ actor FileUploads {
     var blockedOfRepair: [ContentHash: Int64] {
         files.filter { $0.value.isOfRepair && $0.value.failure?.isTemporary == false }
             .mapValues(\.first)
+    }
+
+    /// Files that this device has and can't upload.
+    var blocked: Set<ContentHash> {
+        Set(files.filter { $0.value.failure?.isTemporary == false }.keys)
     }
 
     /// The repair no longer waits for these. The changes that name them do.
@@ -351,13 +354,13 @@ actor FileUploads {
         if isListed == true { return .inBucket }
         if isListed == nil, try await remote.has(hash) { return .inBucket }
         if try await remote.upload(hash, from: blobs, cache: options.cache) {
-            uploaded += 1
             try await store.addUploadedBlob(tag(hash))
             return .inBucket
         }
         // Another device may have uploaded it since the listing.
-        if isListed == false, try await remote.has(hash) { return .inBucket }
-        return .missing
+        guard isListed == false, try await remote.has(hash) else { return .missing }
+        try await store.addUploadedBlob(tag(hash))
+        return .inBucket
     }
 
     private func failure(of hash: ContentHash, _ error: any Error) -> Failure {

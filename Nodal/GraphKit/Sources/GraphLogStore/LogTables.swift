@@ -92,6 +92,17 @@ struct LogTables {
             "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)", [key, value.sqlValue])
     }
 
+    /// Nil also if the value can't be read.
+    func json<T: Decodable>(_ key: String) throws -> T? {
+        try syncState(key)?.text.flatMap { try? JSONDecoder().decode(T.self, from: Data($0.utf8)) }
+    }
+
+    func setJSON(_ key: String, _ value: some Encodable) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        try setSyncState(key, String(decoding: try encoder.encode(value), as: UTF8.self))
+    }
+
     /// Adds a one-off diagnostic, once, and keeps the latest 50.
     func addNotice(_ kind: NoticeKind, _ text: String) throws {
         let notice = kind.line(text)

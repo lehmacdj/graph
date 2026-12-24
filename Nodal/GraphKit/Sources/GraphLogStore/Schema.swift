@@ -107,6 +107,9 @@ enum SyncStateKey {
     static let repair = "repair"
     /// The bucket that the user's request is for (see `SyncRemote`).
     static let repairRemote = "repair_remote"
+    /// What the last repair found (see `RepairNumbers`). Absent from a request
+    /// until the engine begins with it.
+    static let repairReport = "repair_report"
     /// 1 if a repair couldn't tell which files some changes need.
     static let repairUnread = "repair_unread"
     /// The bucket that this database syncs with.

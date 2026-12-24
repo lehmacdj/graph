@@ -181,14 +181,71 @@ extension LogStore {
         try await a.addNode()
         let cycle = try await a.engine.completeCycle()
         #expect(cycle.error == nil)
-        #expect(cycle.repair?.changes == 3)
-        #expect(cycle.repair?.files == 1)
+        let report = try #require(try await a.store.repairReport())
+        #expect(report.finished != nil)
+        #expect(report.changes == 3)
+        #expect(report.files == 1)
         #expect(try await !a.store.syncState().isFirstSyncPending)
         #expect(try await a.store.changeIDs().isSuperset(of: changes))
         let b = try await joined(keys)
         #expect(try await b.store.devices().map(\.device).contains(old) == false)
         try await expectEqual([a, b])
         #expect(try await keyIDs() == [try #require(state.key)])
+    }
+
+    /// The step asks for the repair by itself. Requests of a client at any moment
+    /// after it make the repair begin again, and nothing else.
+    @Test func requestDuringTheFirstSync() async throws {
+        var step = 0
+        var isDone = false
+        while !isDone {
+            let test = FirstSyncTests()
+            let keys = InMemoryGraphKeyStore(testKeys())
+            let a = try await test.device(try await test.local(), keys)
+            _ = try await test.setup(keys).add(a.store, to: test.front)
+            let events = Shared(0)
+            let store = a.store
+            test.front.after { [step] _, _ in
+                if events.change({ $0 += 1; return $0 }) == step + 1 {
+                    try await store.requestRepair(of: testRemote)
+                }
+            }
+            for _ in 0..<3 {
+                #expect(try await a.engine.completeCycle().error == nil)
+                test.clock.advance(by: .seconds(40))
+            }
+            test.front.after(nil)
+            isDone = events.value <= step
+            // The request can have come in the last of them.
+            #expect(try await a.engine.completeCycle().error == nil)
+            #expect(try await store.syncState().repair == nil)
+            #expect(try await store.repairReport()?.finished != nil)
+            try await test.expectEqual([a, try await test.joined(keys)])
+            step += 1
+        }
+        #expect(step > 8)
+    }
+
+    /// The entry was changed before the engine looked at the place, and a repair of
+    /// the new bucket is asked for. The old engine doesn't take the old place.
+    @Test func entryChangedBeforeTheCheck() async throws {
+        let keys = InMemoryGraphKeyStore(testKeys())
+        let configured = Shared<SyncRemote?>(otherRemote)
+        let a = try await TestDevice(front, clock, at: try await local(), keys: keys) {
+            $0.configuredRemote = { configured.value }
+        }
+        // Without a look, so that no request is made.
+        _ = try await setup(keys).add(a.store, to: nil)
+        try await a.store.requestRepair(of: otherRemote)
+        #expect(try await a.engine.completeCycle().state == .outOfDate)
+        #expect(await bucket.requestCounts == [:])
+        let other = InMemoryObjectStore()
+        let moved = try await TestDevice(
+            other, clock, at: try a.copy(), remote: otherRemote, keys: keys)
+        #expect(try await moved.engine.completeCycle().error == nil)
+        #expect(try await !moved.store.syncState().isFirstSyncPending)
+        #expect(try await moved.store.repairReport()?.changes == 2)
+        #expect(await bucket.keys == [])
     }
 
     /// What a graph remembers of an earlier bucket goes.

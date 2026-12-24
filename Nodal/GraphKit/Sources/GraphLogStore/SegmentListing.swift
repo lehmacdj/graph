@@ -105,25 +105,30 @@ extension LogStore {
     }
 
     /// Forgets what a finished listing of a log no longer shows.
+    /// - Returns: whether that was anything.
     public func finishListing(
         _ listing: Int64, of device: DeviceID, above position: UInt64
-    ) throws {
+    ) throws -> Bool {
         try db.run(
             "DELETE FROM temp.listed WHERE device = ? AND last > ? AND listing < ?",
             [device, position, listing])
+        return db.changes > 0
     }
 
     /// The same for a listing of all logs. What this device has read of segments
     /// that are gone counts no more: the segments that they listed are to be
     /// read themselves if they are there.
-    public func finishListing(_ listing: Int64) async throws {
+    /// - Returns: whether segments are gone that an earlier listing showed, but for
+    ///   those that another one lists.
+    public func finishListing(_ listing: Int64) async throws -> Bool {
         try db.run("DELETE FROM temp.listed WHERE listing < ?", [listing])
+        let hasLost = db.changes > 0
         let gone = """
             SELECT n FROM main.segment s WHERE listed_in IS NULL AND NOT EXISTS (
               SELECT 1 FROM temp.listed l WHERE l.device = s.device AND l.last = s.last
                 AND l.first = s.first AND l.tag = s.tag)
             """
-        if try db.row(gone + " LIMIT 1") == nil { return }
+        if try db.row(gone + " LIMIT 1") == nil { return hasLost }
         try await transaction(by: .engine) {
             let segments = try db.rows(gone).map { $0.int(0) }
             for segment in segments {
@@ -139,6 +144,7 @@ extension LogStore {
                 """)
         }
         try db.run("UPDATE temp.listed SET state = 0 WHERE state = 1 AND NOT \(Self.isRead)")
+        return true
     }
 
     /// The next segment to fetch, which this round won't get again: first those

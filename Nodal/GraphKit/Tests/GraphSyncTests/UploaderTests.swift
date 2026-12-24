@@ -332,7 +332,8 @@ import Testing
         try await uploader(store).updateStatus()
         #expect(try await status(store) == nil)
         front.after(nil)
-        try await store.run("UPDATE sync_state SET value = 2 WHERE key = 'repair'")
+        try await store.run(
+            "INSERT OR REPLACE INTO sync_state VALUES ('repair', 2), ('repair_report', '{}')")
         try await upload(store)
         #expect(try await isAnnounced(store))
     }

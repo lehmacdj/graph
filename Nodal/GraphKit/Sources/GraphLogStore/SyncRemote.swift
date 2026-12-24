@@ -29,15 +29,7 @@ public struct SyncRemote: Codable, Sendable, Equatable, CustomStringConvertible 
 }
 
 extension LogTables {
-    func remote(_ key: String) throws -> SyncRemote? {
-        try syncState(key)?.text.flatMap {
-            try? JSONDecoder().decode(SyncRemote.self, from: Data($0.utf8))
-        }
-    }
+    func remote(_ key: String) throws -> SyncRemote? { try json(key) }
 
-    func setRemote(_ key: String, _ remote: SyncRemote) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        try setSyncState(key, String(decoding: try encoder.encode(remote), as: UTF8.self))
-    }
+    func setRemote(_ key: String, _ remote: SyncRemote) throws { try setJSON(key, remote) }
 }

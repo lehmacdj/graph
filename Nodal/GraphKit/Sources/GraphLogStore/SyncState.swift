@@ -13,6 +13,8 @@ public struct SyncState: Sendable {
     public var isRetired: Bool
     /// Nil if no repair of the bucket is asked for or going on.
     public var repair: RepairStage?
+    /// Whether that was asked for since `beginRepair`.
+    public var isRepairNew: Bool
     /// The bucket that the repair was asked for.
     public var repairRemote: SyncRemote?
     /// The bucket that this database syncs with. Nil if none was recorded.
@@ -59,7 +61,7 @@ extension LogStore {
             return SyncState(
                 graph: try tables.graphID(), device: device, mode: try tables.mode(),
                 maintenance: try tables.maintenance(), isRetired: try tables.isRetired(device),
-                repair: try tables.repairStage(),
+                repair: try tables.repairStage(), isRepairNew: try tables.isRepairNew(),
                 repairRemote: try tables.remote(SyncStateKey.repairRemote),
                 remote: try tables.remote(SyncStateKey.remote),
                 key: try tables.syncState(SyncStateKey.key)?.text.flatMap(KeyID.init(hex:)),

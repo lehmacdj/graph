@@ -39,6 +39,11 @@ public actor SyncEngine {
         /// syncs with. Nothing is sent or received until the user asks for a
         /// repair of the new one, or corrects the configuration.
         case remoteChanged
+        /// A repair of another bucket than this engine's is requested, and the
+        /// configuration no longer names this engine's. It does nothing, and the
+        /// next engine serves the request. If the configuration names this
+        /// engine's again after all, the caller has to `wake` it.
+        case outOfDate
     }
 
     public struct Cycle: Sendable {
@@ -54,8 +59,6 @@ public actor SyncEngine {
         /// The devices whose changes waited for an update of this program and
         /// have now applied, to be shown once.
         public var updatedDevices: Set<DeviceID> = []
-        /// What a repair of the bucket did, if one has ended.
-        public var repair: RepairReport?
     }
 
     /// What needs the graph's key. It is made only by `KeyFinder`'s answer.
@@ -128,9 +131,6 @@ public actor SyncEngine {
     private var nextUpload: ContinuousClock.Instant?
     private var failures = 0
 
-    /// Whether a repair was asked for that no discovery has begun yet. Only what
-    /// the last cycle saw.
-    private var awaitsRepair = false
     /// After a failure to find the files that the bucket lacks, they aren't looked
     /// for before this.
     private var nextRepair: ContinuousClock.Instant?
@@ -142,8 +142,8 @@ public actor SyncEngine {
     /// - Parameter lock: that of the graph's directory, held as long as this
     ///   exists.
     /// - Parameter bucket: the one that `remote` names.
-    /// - Parameter remote: as the configuration names it now. An engine doesn't
-    ///   learn of a later change, so another one takes its place then.
+    /// - Parameter remote: as the configuration names it now. After a change,
+    ///   another engine has to take this one's place.
     public init(
         store: LogStore, lock: EngineLock, bucket: any ObjectStore, remote: SyncRemote,
         keys: any GraphKeyStore, options: EngineOptions
@@ -192,11 +192,13 @@ public actor SyncEngine {
         }
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
         if let due = changesDue, due <= state.now { try await applyDueChanges() }
-        if occasion == .now {
-            (nextDiscovery, nextUpload, failures) = (nil, nil, 0)
-            (nextRepair, repairFailures) = (nil, 0)
-            await parts?.files.retryNow()
-            await parts?.uploader.retryNow()
+        if occasion == .now { await endWaits() }
+        if state.mayConnect, isOutOfDate(state) {
+            cycle.state = .outOfDate
+            problems = [:]
+            wants?.cancel()
+            await parts?.files.cancelAll()
+            return
         }
         if state.mayConnect, state.remote != remote, state.repair != nil,
             state.repairRemote == remote
@@ -215,8 +217,10 @@ public actor SyncEngine {
             cycle.next = timeOfChangesDue(state)
             return
         }
-        if state.repair == .reading, !awaitsRepair { nextDiscovery = nil }
-        awaitsRepair = state.repair == .reading
+        if state.mayConnect, state.isRepairNew {
+            try await store.beginRepair(of: state.repairRemote)
+            await endWaits()
+        }
         if state.mayConnect, state.isFirstSyncPending {
             parts = nil
             if !isPlaceTaken, occasion != .flush, isDue(nextDiscovery) {
@@ -261,8 +265,19 @@ public actor SyncEngine {
         cycle.state = parts == nil ? .lacksKey : .syncing
         let upload = parts == nil || wrongKey != nil || !state.mayUpload ? nil : uploadTime()
         let repair = state.repair == .sending ? nextRepair : nil
-        cycle.next = [cycle.next, nextDiscovery ?? options.now(), upload, repair]
+        let discovery = state.isRepairNew ? nil : nextDiscovery
+        cycle.next = [cycle.next, discovery ?? options.now(), upload, repair]
             .compactMap(\.self).min()
+    }
+
+    /// Whatever waits after a failure, or for its time, is due now.
+    private func endWaits() async {
+        (nextDiscovery, nextUpload, failures) = (nil, nil, 0)
+        (nextRepair, repairFailures) = (nil, 0)
+        // What was kept back counts as new.
+        heldBack = nil
+        await parts?.files.retryNow()
+        await parts?.uploader.retryNow()
     }
 
     private func timeOfChangesDue(_ state: SyncState) -> ContinuousClock.Instant? {
@@ -274,7 +289,15 @@ public actor SyncEngine {
     /// Whether the graph syncs with the bucket of this engine.
     private func maySync() async throws -> Bool {
         let state = try await store.syncState()
-        return state.maySync && state.remote == remote
+        return state.maySync && state.remote == remote && !isOutOfDate(state)
+    }
+
+    /// Whether a new request is for the bucket that replaced this engine's.
+    private func isOutOfDate(_ state: SyncState) -> Bool {
+        guard state.isRepairNew, let requested = state.repairRemote, requested != remote else {
+            return false
+        }
+        return options.configuredRemote() != remote
     }
 
     private func isDue(_ time: ContinuousClock.Instant?) -> Bool {
@@ -368,9 +391,10 @@ public actor SyncEngine {
         _ parts: Parts, _ occasion: Occasion, _ cycle: inout Cycle
     ) async throws {
         if occasion != .flush, isDue(nextDiscovery) { try await discover(parts, &cycle) }
-        if occasion != .flush, wrongKey == nil, isDue(nextRepair),
-            try await store.syncState().repair == .sending
-        {
+        let stage = try await store.syncState().repair
+        // Also if something failed right after the end.
+        if stage == nil { try await parts.repair.forget() }
+        if occasion != .flush, wrongKey == nil, isDue(nextRepair), stage == .sending {
             try await findFilesToRepair(parts)
         }
         try await noticeUnsentChanges()
@@ -380,7 +404,7 @@ public actor SyncEngine {
             let progress = await parts.files.progress
             try await upload(parts, &cycle)
             if cycle.sent > 0, occasion != .flush { try await discover(parts, &cycle) }
-            if occasion == .flush, nextUpload == nil {
+            if occasion == .flush, nextUpload == nil, try await filesToServe() != nil {
                 await parts.files.finishSmall()
                 try Task.checkCancellation()
                 if await parts.files.progress != progress { try await upload(parts, &cycle) }
@@ -392,10 +416,7 @@ public actor SyncEngine {
         if isRepaired || pending == nil {
             do {
                 try await parts.uploader.updateStatus(always: isRepaired)
-                if isRepaired {
-                    cycle.repair = try await parts.repair.finish(
-                        missing: try await parts.discovery.missingChanges())
-                }
+                if isRepaired { try await parts.repair.finish() }
                 problems[.upload] = nil
             } catch {
                 try uploadFailed(error)
@@ -432,8 +453,6 @@ public actor SyncEngine {
                 await parts.uploader.forgetFailures()
             }
             let report = try await parts.discovery.run(isRepair: isRepair)
-            // Then the next request is noticed, however soon it comes.
-            if isRepair, !report.isListingUnfinished { awaitsRepair = false }
             problems[.discovery] = report.failures.sorted { $0.key < $1.key }
                 .map(DiscoveryFailure.init)
             if await parts.discovery.hasLostOwnStatus { await parts.uploader.statusIsLost() }
@@ -577,7 +596,10 @@ public actor SyncEngine {
     }
 
     private func filesToServe() async throws -> FileUploads? {
-        guard let parts, wrongKey == nil, try await store.syncState().mayUpload else { return nil }
+        guard let parts, wrongKey == nil else { return nil }
+        let state = try await store.syncState()
+        guard state.mayUpload else { return nil }
+        if state.repair != nil, await !parts.repair.knowsFiles { return nil }
         return parts.files
     }
 
@@ -597,7 +619,6 @@ public actor SyncEngine {
             next.sent += cycle.sent
             next.hasDiscovered = next.hasDiscovered || cycle.hasDiscovered
             next.updatedDevices.formUnion(cycle.updatedDevices)
-            next.repair = next.repair ?? cycle.repair
             cycle = next
         }
         return cycle

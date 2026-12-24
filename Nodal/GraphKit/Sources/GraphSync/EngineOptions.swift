@@ -1,4 +1,5 @@
 import Foundation
+import GraphLogStore
 
 /// What an engine takes from its surroundings. A test gives a clock and pauses
 /// of its own, and so decides when everything happens.
@@ -15,6 +16,10 @@ public struct EngineOptions: Sendable {
     public var fetchesInFlight = RemoteGraph.fetchesInFlight
     /// How many files are uploaded at once.
     public var filesInFlight = 4
+    /// The bucket that the configuration names at this moment. The engine asks when
+    /// a repair of another bucket than its own is requested. Nil if there is none,
+    /// or it isn't known: then the engine leaves the request to another one.
+    public var configuredRemote: @Sendable () -> SyncRemote? = { nil }
     public var now: @Sendable () -> ContinuousClock.Instant = { .now }
     public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 

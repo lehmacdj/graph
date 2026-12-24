@@ -41,14 +41,7 @@ extension LogStore {
                   AND n NOT IN (SELECT change FROM segment_change) ORDER BY n
                 """
             ) { missing.insert($0.int(0), by: writer($0), isHeld: true) }
-            // The one before a change is of the same device, except after it took
-            // a new id.
-            try db.forEach(
-                """
-                SELECT c.n, p.device FROM change p JOIN change c ON c.n = p.previous
-                WHERE c.state = 0
-                """
-            ) { missing.insert($0.int(0), by: writer($0), isHeld: false) }
+            try forEachNamedChange { missing.insert($0, by: $1, isHeld: false) }
             for row in try db.rows("SELECT last_ids FROM device") {
                 for id in LogTables.ids(row.blob(0)) {
                     if let change = try db.row(
@@ -62,6 +55,40 @@ extension LogStore {
         }
     }
 
+    /// Goes through the changes that this device lacks and another one names as the
+    /// one before it, which is of the same device, except after that took a new id.
+    private func forEachNamedChange(_ body: (Int64, DeviceID?) throws -> Void) throws {
+        try db.forEach(
+            """
+            SELECT c.n, p.device FROM change p JOIN change c ON c.n = p.previous
+            WHERE c.state = 0
+            """
+        ) { try body($0.int(0), $0[1].blob.flatMap(DeviceID.init(bytes:))) }
+    }
+
+    /// What the last complete listing showed as missing.
+    func recordedMissingChanges() throws -> MissingChanges {
+        let recorded = try tables.ranges(SyncStateKey.missingChanges)
+        var missing = MissingChanges()
+        if recorded.isEmpty { return missing }
+        for range in recorded.ranges {
+            try db.forEach(
+                "SELECT n, device FROM change WHERE n >= ? AND n < ? AND state <> 0",
+                [range.lowerBound, range.upperBound]
+            ) {
+                missing.insert(
+                    $0.int(0), by: $0[1].blob.flatMap(DeviceID.init(bytes:)), isHeld: true)
+            }
+        }
+        try forEachNamedChange {
+            if recorded.contains($0) { missing.insert($0, by: $1, isHeld: false) }
+        }
+        for range in recorded.subtracting(missing.changes).ranges {
+            for change in range { missing.insert(change, by: nil, isHeld: false) }
+        }
+        return missing
+    }
+
     /// Records that a listing of all logs is complete, and what it showed. A new
     /// device has read the history then, and can be written.
     /// - Parameter missing: nil if that can't be told, since a newer program
@@ -70,28 +97,33 @@ extension LogStore {
     ///   format.
     public func recordListing(missing: MissingChanges?, needsUpgrade: Bool) async throws {
         try await transaction(by: .engine) {
-            try tables.setSyncState(SyncStateKey.lastListing, options.now())
-            if try tables.maintenance() == .joining { try tables.setMaintenance(nil) }
-            if !needsUpgrade, try !tables.hasChangesThatWaitForAnUpdate() {
-                try tables.dropNotices(.upgradeNeeded)
-            }
-            // A repair is about to find out, and nothing is said until then.
-            guard let missing, !missing.isEmpty,
-                try tables.repairStage() != .reading
-            else {
-                try tables.dropSyncState(SyncStateKey.missingChanges)
-                try tables.dropNotices(.changesMissing)
-                if missing?.isEmpty == true { try tables.dropSyncState(SyncStateKey.missingDismissed) }
-                return
-            }
-            try tables.setRanges(SyncStateKey.missingChanges, missing.changes)
-            let dismissed = try tables.ranges(SyncStateKey.missingDismissed)
-                .intersection(missing.changes)
-            try tables.setRanges(SyncStateKey.missingDismissed, dismissed)
-            let isNew = !missing.changes.subtracting(dismissed).isEmpty
-            try tables.setNotices(.changesMissing, isNew ? [try text(missing)] : [])
+            try setListing(missing: missing, needsUpgrade: needsUpgrade)
         }
         announceChange()
+    }
+
+    /// The same, as part of a transaction.
+    func setListing(missing: MissingChanges?, needsUpgrade: Bool) throws {
+        try tables.setSyncState(SyncStateKey.lastListing, options.now())
+        if try tables.maintenance() == .joining { try tables.setMaintenance(nil) }
+        if !needsUpgrade, try !tables.hasChangesThatWaitForAnUpdate() {
+            try tables.dropNotices(.upgradeNeeded)
+        }
+        // A repair is about to find out, and nothing is said until then.
+        guard let missing, !missing.isEmpty,
+            try tables.repairStage() != .reading
+        else {
+            try tables.dropSyncState(SyncStateKey.missingChanges)
+            try tables.dropNotices(.changesMissing)
+            if missing?.isEmpty == true { try tables.dropSyncState(SyncStateKey.missingDismissed) }
+            return
+        }
+        try tables.setRanges(SyncStateKey.missingChanges, missing.changes)
+        let dismissed = try tables.ranges(SyncStateKey.missingDismissed)
+            .intersection(missing.changes)
+        try tables.setRanges(SyncStateKey.missingDismissed, dismissed)
+        let isNew = !missing.changes.subtracting(dismissed).isEmpty
+        try tables.setNotices(.changesMissing, isNew ? [try text(missing)] : [])
     }
 
     /// How many each device wrote, such as "MacBook: 3, iPhone: 1".
