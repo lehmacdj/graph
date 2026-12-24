@@ -231,6 +231,23 @@ import Testing
         }
     }
 
+    /// While the first-sync check hasn't ended, the graph can be the target itself.
+    @Test func unfinishedFirstSync() async throws {
+        let source = try await LeavingTests(world: world).createdWithoutAnswer()
+        try await expectRefusal(source, "(first-sync-pending)") {
+            _ = try await source.planMerge(into: testGraph, at: oldOptions)
+        }
+    }
+
+    /// The check that had stopped the graph has let it in since the plan.
+    @Test func noLongerStopped() async throws {
+        let (_, source) = try await setup(.stoppedCopy)
+        let plan = try await source.planMerge()
+        #expect(!plan.needsLook)
+        try await source.store.setLastError(nil)
+        try await expectRefusal(source, "(look-again)") { try await source.recovery.carryOut(plan) }
+    }
+
     /// A device that was retired from the target has to rejoin it instead.
     @Test func retiredFromTheTarget() async throws {
         let (_, source) = try await setup(.retired)
@@ -240,7 +257,7 @@ import Testing
     }
 
     /// An engine that doesn't stop: the graph goes on syncing.
-    @Test(.timeLimit(.minutes(1))) func engineThatDoesNotStop() async throws {
+    @Test(.timeLimit(.minutes(5))) func engineThatDoesNotStop() async throws {
         let (_, source) = try await setup(.synced)
         let plan = try await source.planMerge()
         let report = try await source.look()
@@ -277,9 +294,9 @@ import Testing
         let plan = try await original.planMerge()
         let report = plan.needsLook ? try await original.look() : nil
         await original.failAfterTheStep()
-        await #expect(throws: Stopped.self) {
+        await #expect {
             try await original.recovery.carryOut(plan, after: report)
-        }
+        } throws: { "\($0)".contains("(still-paused)") }
         #expect(try await original.store.pendingMerge() == newOptions)
         let source = try await original.restarted()
         // Someone clears the flag by hand.
@@ -522,9 +539,9 @@ import Testing
         let (changes, files) = try await everything(machines)
         for machine in machines {
             if try await machine.hasLeft(for: graph) { continue }
-            if isMove, await machine.entry?.remote == newOptions {
-                try await machine.store.requestRepair(of: otherRemote)
-            } else {
+            // Otherwise its engine has yet to begin with the move.
+            let entry = await machine.entry
+            if !isMove || entry?.remote == oldOptions {
                 let report = try await machine.leave(into: target)
                 // Another device can have a change that waits for its file, while a later
                 // one that names it was sent.

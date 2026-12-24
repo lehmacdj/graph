@@ -35,6 +35,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// The graph was merged into another one, and its configuration doesn't say
     /// so yet.
     case mergePending(URL)
+    /// A move to another bucket was asked for, and no engine has begun with it.
+    case movePending(URL)
     /// Something has changed since the caller looked at the graph.
     case lookAgain
 
@@ -83,6 +85,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
             "This graph was merged into another one, and the merge was interrupted before the "
                 + "graph's configuration was changed. ge sync resume '\(directory.path)' ends it "
                 + "(merge-pending)"
+        case .movePending(let directory):
+            "\(directory.path) is moving to another bucket, and the sync service hasn't begun with "
+                + "that yet. Let it run first, and then try again (move-pending)"
         case .lookAgain:
             "This graph, or what other devices have sent, has changed since it was looked at, so "
                 + "more could be lost than was said. Nothing was changed. Try again (look-again)"

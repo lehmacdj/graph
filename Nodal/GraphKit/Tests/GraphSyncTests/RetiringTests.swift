@@ -904,6 +904,158 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
+    // MARK: With a merge or a move
+
+    func kind(_ name: String, _ other: Machine) async throws -> DeviceRequest.Kind {
+        switch name {
+        case "another": .retire(try await other.id())
+        case "this": .retireThis(isForced: true)
+        default: .rejoin
+        }
+    }
+
+    /// The engine hasn't got to the request when the graph is merged. It goes, and
+    /// nothing is carried out in the target.
+    @Test(arguments: ["another", "this", "rejoin"])
+    func openWhenTheGraphIsMerged(name: String) async throws {
+        let target = try await world.synced(targetGraph, newOptions, 50)
+        let (a, b) = try await pair()
+        let ids = [try await a.id(), try await b.id()]
+        let plan = try await a.planMerge()
+        let report = try await a.look()
+        let request = try await DeviceRequest.begin(try await kind(name, b), a.store, entry: a)
+        #expect(try await a.store.isAsked())
+        try await a.recovery.carryOut(plan, after: report)
+        #expect(try await !a.store.isAsked())
+        await expectFailure("(look-again)") { _ = try await request.advance() }
+        let id = try await a.id()
+        #expect(id != ids[0])
+        for _ in 0..<2 { #expect(try await a.cycle()?.state == .syncing) }
+        #expect(try await a.id() == id)
+        for id in ids { #expect(try await statuses.read(id)?.retired == nil) }
+        try await b.leave(into: targetGraph)
+        let machines = [target, a, b]
+        let (changes, files) = try await everything(machines)
+        try await world.expectWhole(machines, holding: changes, files: files)
+    }
+
+    /// The engine carries it out between the look and the step.
+    @Test(arguments: ["another", "this", "rejoin"], [false, true])
+    func doneBeforeTheStep(name: String, isMerge: Bool) async throws {
+        if isMerge { _ = try await world.synced(targetGraph, newOptions, 50) }
+        let (a, b) = try await pair()
+        let plan = try await a.plan(into: isMerge ? targetGraph : nil)
+        let report = try await a.look()
+        try await a.perform(try await kind(name, b))
+        let id = try await a.id()
+        let failure = name == "rejoin"
+            ? "(look-again)" : name == "this" && !isMerge ? "(device-retired)" : nil
+        if let failure {
+            await expectFailure(failure) { try await a.recovery.carryOut(plan, after: report) }
+            #expect(await a.entry == ConfiguredGraph(remote: oldOptions))
+            #expect(try await a.store.syncState().repairRemote != otherRemote)
+            #expect(try await a.id() == id)
+        } else {
+            try await a.recovery.carryOut(plan, after: report)
+            #expect(try await a.cycle()?.state == .syncing)
+            #expect(try await a.hasLeft(for: isMerge ? targetGraph : testGraph))
+            #expect(try await a.store.unsentIDs() == [])
+        }
+    }
+
+    /// The look asks for a repair, which ends a request to retire this device. After a
+    /// rejoin, the graph is another device, and the user begins again.
+    @Test(arguments: ["another", "this", "rejoin"]) func openWhenTheLookBegins(
+        name: String
+    ) async throws {
+        let (a, b) = try await pair()
+        let other = try await b.id()
+        let request = try await DeviceRequest.begin(try await kind(name, b), a.store, entry: a)
+        if name == "rejoin" {
+            await expectFailure("(look-again)") { _ = try await a.look() }
+            #expect(try await a.look().isComplete)
+            return
+        }
+        let report = try await a.look()
+        #expect(report.isComplete, "\(report)")
+        #expect(try await a.store.syncState().isRetired == false)
+        if name == "this" {
+            await expectFailure("(repair-requested)") { _ = try await request.advance() }
+        } else {
+            #expect(try await statuses.read(other)?.retired != nil)
+            #expect(report.otherDevices == [])
+        }
+    }
+
+    /// This device is retired while the look waits, on the user's own request.
+    @Test func retiresItselfDuringTheLook() async throws {
+        let (a, _) = try await pair()
+        let look = try await LastLook.begin(a.store, configured: testRemote)
+        for _ in 0..<5 where try await a.store.syncState().repair != nil { try await a.cycle() }
+        try await a.perform(.retireThis(isForced: true))
+        guard case .ended(let report) = try await look.advance() else { throw Stopped() }
+        #expect(report.unfinished?.contains("(device-retired)") == true)
+    }
+
+    /// The engine would forget a request to retire a device with the old bucket, and
+    /// would report a rejoin as something else.
+    @Test(arguments: ["another", "this", "rejoin"]) func whileAMoveIsPending(
+        name: String
+    ) async throws {
+        let (a, b) = try await pair()
+        try await b.leave(into: nil)
+        try await b.cycle()
+        try await a.leave(into: nil)
+        let kind = try await kind(name, b)
+        let id = try await a.id()
+        await expectFailure("(move-pending)") { try await a.perform(kind) }
+        #expect(try await !a.store.isAsked())
+        #expect(try await a.cycle()?.state == .syncing)
+        #expect(try await a.id() == id)
+        try await a.perform(kind)
+    }
+
+    /// A stop at any point while the graph leaves with a request open. Resuming ends
+    /// what was begun, and after a merge nothing of the request is left.
+    @Test(arguments: ["another", "this", "rejoin"], [false, true])
+    func stopsWhileLeaving(name: String, isMerge: Bool) async throws {
+        var step = 0
+        var isDone = false
+        while !isDone {
+            let test = RetiringTests()
+            let world = test.world
+            let graph = isMerge ? targetGraph : testGraph
+            if isMerge { _ = try await world.synced(targetGraph, newOptions, 50) }
+            var (a, b) = try await test.pair()
+            let plan = try await a.plan(into: isMerge ? targetGraph : nil)
+            let report = try await a.look()
+            _ = try await DeviceRequest.begin(try await kind(name, b), a.store, entry: a)
+            let ids = [try await a.id(), try await b.id()]
+            let stop = world.stop(after: step)
+            _ = try? await a.recovery.carryOut(plan, after: report)
+            isDone = stop.events.value <= step
+            stop.isOn.change { $0 = false }
+
+            a = try await a.restarted()
+            try await a.recovery.resume()
+            #expect(try await a.store.pendingMerge() == nil)
+            #expect(await a.entry?.isPaused == false)
+            let isMerged = try await a.store.graphID() == targetGraph
+            if isMerged { #expect(try await !a.store.isAsked(), "step \(step)") }
+            let id = try await a.id()
+            #expect(try await a.cycle()?.state != .remoteChanged)
+            if isMerged {
+                #expect(try await a.id() == id)
+                for id in ids { #expect(try await test.statuses.read(id)?.retired == nil) }
+            }
+            if await a.entry?.remote == newOptions {
+                #expect(try await a.hasLeft(for: graph), "step \(step)")
+            }
+            step += World.stepsPerStop == 1 ? 1 : 3
+        }
+        #expect(step > 6, "\(step)")
+    }
+
     // MARK: Pausing
 
     @Test func pauses() async throws {

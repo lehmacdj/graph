@@ -83,9 +83,8 @@ public struct GraphRecovery: Sendable {
         /// The graph to merge into, and its key. Nil for a move.
         fileprivate let target: (graph: GraphID, key: KeyID)?
 
-        /// Whether the graph has another bucket, which may hold what this device
-        /// lacks. One that the first-sync check hasn't let in has never synced.
-        public var needsLook: Bool { source.mode == .synced && !source.isFirstSyncPending }
+        /// Whether the graph has another bucket, which may hold what this device lacks.
+        public var needsLook: Bool { source.needsLook }
     }
 
     // MARK: Checks
@@ -99,10 +98,9 @@ public struct GraphRecovery: Sendable {
     ) async throws -> Plan {
         let source = try await checkSource()
         // One that the first-sync check has stopped names the target already.
-        if source.mode == .synced, !source.isFirstSyncPending, source.graph == graph,
-            source.remote == remote.remote
-        {
+        if source.needsLook, source.graph == graph, source.remote == remote.remote {
             if source.isRetired { throw LogStoreError.retiredDevice }
+            if source.isFirstSyncPending { throw RecoveryError.firstSyncPending(store.directory) }
             throw RecoveryError.alreadySyncs(store.directory, graph, remote.remote)
         }
         try await checkListing(of: graph, at: remote, in: bucket)
@@ -141,7 +139,10 @@ public struct GraphRecovery: Sendable {
         if let maintenance = source.maintenance {
             throw GraphStoreError.inMaintenance(maintenance)
         }
-        _ = try await unpausedEntry()
+        let entry = try await unpausedEntry()
+        if source.isMovePending(to: entry?.remote.remote) {
+            throw LogStoreError.movePending(store.directory)
+        }
         return source
     }
 
@@ -154,10 +155,11 @@ public struct GraphRecovery: Sendable {
     // MARK: The step
 
     /// Does what was planned. If it throws, the graph syncs as before, except after
-    /// a stop: then `resume` ends it.
+    /// `RecoveryError.stillPaused` and after a stop: then `resume` ends it.
     /// - Parameter report: what the user has agreed to, if the plan needs a look.
     public func carryOut(_ plan: Plan, after report: LeavingReport? = nil) async throws {
         if plan.needsLook, report == nil { throw RecoveryError.notLooked }
+        _ = try await checkSource()
         let old = try await unpausedEntry()
         let lock = try await orResume {
             if let old {
@@ -169,7 +171,8 @@ public struct GraphRecovery: Sendable {
         // once.
         defer { withExtendedLifetime(lock) {} }
         try await orResume {
-            guard try await store.syncState().isPlace(of: plan.source) else {
+            let state = try await store.syncState()
+            guard state.isPlace(of: plan.source), !state.needsLook || report != nil else {
                 throw LogStoreError.lookAgain
             }
             if let report, try await store.hasChanged(since: report) {
@@ -179,12 +182,17 @@ public struct GraphRecovery: Sendable {
                 try await store.merge(
                     into: target.graph, at: plan.remote, key: target.key, from: plan.source)
             } else {
-                // If it stops between the two, the engine says `remote-changed`.
-                try await entry.write(ConfiguredGraph(remote: plan.remote, pausedSince: .now))
+                // The request can be refused. If it stops between the two, the engine
+                // repairs the old bucket.
                 try await store.requestRepair(of: plan.remote.remote)
+                try await entry.write(ConfiguredGraph(remote: plan.remote, pausedSince: .now))
             }
         }
-        try await resume()
+        do {
+            try await resume()
+        } catch {
+            throw RecoveryError.stillPaused(store.directory, failure: nil, reason: "\(error)")
+        }
     }
 
     /// Stops syncing the graph on this device until `resume`. A graph that is paused
@@ -217,9 +225,14 @@ public struct GraphRecovery: Sendable {
     private func orResume<T: Sendable>(_ body: () async throws -> T) async throws -> T {
         do {
             return try await body()
-        } catch {
-            try? await resume()
-            throw error
+        } catch let failure {
+            do {
+                try await resume()
+            } catch {
+                throw RecoveryError.stillPaused(
+                    store.directory, failure: "\(failure)", reason: "\(error)")
+            }
+            throw failure
         }
     }
 
@@ -233,7 +246,18 @@ public struct GraphRecovery: Sendable {
     }
 }
 
-/// Why a graph can't be merged, moved or paused now. Nothing was changed.
+extension SyncState {
+    /// Whether the graph's bucket may hold what this device lacks. While the first-sync
+    /// check hasn't ended, the place can be this device's own, and others can have
+    /// joined. Once it has stopped the graph, nothing was sent from here.
+    fileprivate var needsLook: Bool {
+        mode == .synced
+            && !(isFirstSyncPending && lastError?.contains(GraphAlreadyExists.code) == true)
+    }
+}
+
+/// Why a graph can't be merged, moved or paused now. Nothing was changed, but for
+/// `stillPaused`.
 public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case paused(URL)
     case notConfigured(URL)
@@ -241,6 +265,10 @@ public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// The caller has no report of the old bucket.
     case notLooked
     case serviceBusy(URL, Duration)
+    /// The graph names the target already, and may or may not be part of it.
+    case firstSyncPending(URL)
+    /// `resume` has failed. The merge or move is done if there is no other failure.
+    case stillPaused(URL, failure: String?, reason: String)
 
     public var description: String {
         switch self {
@@ -260,6 +288,15 @@ public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedE
             "The sync service didn't stop syncing \(directory.path) within "
                 + "\(patience.formatted(.units(allowed: [.seconds]))), so nothing was changed. Try "
                 + "again. ge sync status says what it is doing (sync-service-busy)"
+        case .firstSyncPending(let directory):
+            "The first sync of \(directory.path) hasn't ended, so it isn't known yet whether the "
+                + "bucket holds another copy of the graph. Let the sync service run first, and "
+                + "then try again (first-sync-pending)"
+        case .stillPaused(let directory, let failure, let reason):
+            (failure.map { "The graph wasn't merged or moved: \($0). It" }
+                ?? "The graph was merged or moved, but it")
+                + " is still paused, since that couldn't be changed: \(reason). ge sync resume "
+                + "'\(directory.path)' starts it again (still-paused)"
         }
     }
 

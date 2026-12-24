@@ -23,6 +23,51 @@ import Testing
         await world.old.bucket.keys.filter { $0.contains(part) }
     }
 
+    /// Puts a segment there of a device that nobody else knows.
+    /// - Parameter version: nil for one that can't be opened.
+    func plant(
+        _ version: UInt8?, of writer: DeviceID = testDevice(1), positions: ClosedRange<UInt64> = 1...1
+    ) async throws {
+        guard let version else {
+            let name = ObjectName.segment(
+                device: writer, positions: positions, tag: TagPrefix(uncheckedBytes: Data(count: 16)))
+            return try await put(Data("nonsense".utf8), name)
+        }
+        let change = CBOR.map([
+            0: .unsigned(9), 1: .bytes(writer.bytes), 5: .array([]),
+            7: .bytes(Data(repeating: 3, count: 8)),
+        ]).encoded()
+        var segment = LogSegment.encode(
+            graph: testGraph, device: writer, positions: positions, operations: [change])
+        if version != 1 { segment[1] = version }
+        var tagger = testKeys().segmentTagger
+        tagger.update(segment)
+        let name = ObjectName.segment(device: writer, positions: positions, tag: tagger.tagPrefix)
+        try await put(try testKeys().seal(segment, as: name), name)
+    }
+
+    func put(_ object: Data, _ name: ObjectName) async throws {
+        try await world.old.bucket.put("\(testGraph.hex)/\(name.path)", .data(object))
+    }
+
+    /// Cycles until the repair that a look asked for has ended.
+    func finishRepair(_ machine: Machine) async throws {
+        for _ in 0..<10 where try await machine.store.syncState().repair != nil {
+            try await machine.cycle()
+            world.clock.advance(by: .seconds(40))
+        }
+        #expect(try await machine.store.syncState().repair == nil)
+    }
+
+    /// Goes on with a look, without another repair.
+    func end(_ look: LastLook, _ machine: Machine) async throws -> LeavingReport {
+        for _ in 0..<20 {
+            if case .ended(let report) = try await look.advance() { return report }
+            _ = try await machine.device()?.engine.serveWants()
+        }
+        throw Stopped()
+    }
+
     // MARK: The look
 
     /// It sends what this device has, reads what others have sent, and gets every
@@ -67,22 +112,6 @@ import Testing
         func blob(_ hash: ContentHash) -> String {
             "\(testGraph.hex)/\(ObjectName.blob(testKeys().blobTag(hash)).path)"
         }
-        /// A segment of a device that nobody else knows.
-        func plant(_ version: UInt64) async throws {
-            let writer = testDevice(1)
-            let change = CBOR.map([
-                0: .unsigned(9), 1: .bytes(writer.bytes), 5: .array([]),
-                7: .bytes(Data(repeating: 3, count: 8)),
-            ]).encoded()
-            var segment = LogSegment.encode(
-                graph: testGraph, device: writer, positions: 1...1, operations: [change])
-            if version != 1 { segment[1] = UInt8(version) }
-            var tagger = testKeys().segmentTagger
-            tagger.update(segment)
-            let name = ObjectName.segment(device: writer, positions: 1...1, tag: tagger.tagPrefix)
-            try await world.old.bucket.put(
-                "\(testGraph.hex)/\(name.path)", .data(try testKeys().seal(segment, as: name)))
-        }
         var expected = LeavingReport()
         var part = ""
         switch kind {
@@ -98,17 +127,14 @@ import Testing
             try await b.cycle()
             (expected.missingChanges, part) = (1, "1 change")
         case "junk segment":
-            let name = ObjectName.segment(
-                device: testDevice(1), positions: 1...1, tag: TagPrefix(uncheckedBytes: Data(count: 16)))
-            try await world.old.bucket.put(
-                "\(testGraph.hex)/\(name.path)", .data(Data("nonsense".utf8)))
-            (expected.unreadableSegments, part) = (1, "(invalid-segment)")
+            try await plant(nil)
+            (expected.unusable.invalid, part) = (["one"], "(invalid-segment)")
         case "newer format":
             try await world.old.bucket.put("\(testGraph.hex)/ops/v2/x", .data(Data([1])))
-            (expected.needsUpgrade, part) = (true, "newer version")
+            (expected.unusable.newer, part) = (["one"], "newer version")
         case "newer segment":
             try await plant(2)
-            (expected.needsUpgrade, part) = (true, "newer version")
+            (expected.unusable.newer, part) = (["one"], "newer version")
         case "waiting change":
             try await plant(1)
             (expected.hasWaitingChanges, part) = (true, "wait for an update")
@@ -207,6 +233,264 @@ import Testing
         _ = try await remote.write(status, over: version.etag)
     }
 
+    /// While the look downloads files, a change arrives that names one which its
+    /// device holds back. Nobody else has that one.
+    @Test func changeNamedDuringTheLook() async throws {
+        let (a, b) = try await pair()
+        let look = try await LastLook.begin(b.store)
+        try await finishRepair(b)
+        let before = try await a.files()
+        try await a.addFile(5)
+        let file = try #require(try await a.files().subtracting(before).first)
+        let path = a.store.blobs.url(for: file).path
+        chmod(path, 0)
+        defer { chmod(path, 0o644) }
+        try await a.addNode()
+        for machine in [a, b] { try await machine.cycle() }
+        #expect(try await b.store.missingIDs().count == 1)
+        let report = try await end(look, b)
+        #expect(!report.isComplete, "\(report)")
+        #expect(report.missingChanges == 1)
+        #expect(try await !b.store.hasChanged(since: report))
+        // Another one after the look.
+        try await a.addFile(6)
+        let other = try #require(try await a.files().subtracting(before.union([file])).first)
+        let otherPath = a.store.blobs.url(for: other).path
+        chmod(otherPath, 0)
+        defer { chmod(otherPath, 0o644) }
+        try await a.addNode()
+        for machine in [a, b] { try await machine.cycle() }
+        #expect(try await b.store.missingIDs().count == 2)
+        #expect(try await b.store.hasChanged(since: report))
+    }
+
+    /// Files of changes that arrive while the look downloads others come along too,
+    /// also if the change was named before and so has an old number.
+    @Test(arguments: [false, true]) func fileThatIsNamedDuringTheLook(wasNamed: Bool) async throws {
+        let (a, b) = try await pair()
+        try await a.addFile(5)
+        try await a.cycle()
+        let key = try #require(await objects("/ops/").last)
+        let segment = try #require(await world.old.bucket.object(key))
+        if wasNamed { try await world.old.bucket.delete(key) }
+        try await a.addNode()
+        for machine in [a, b] { try await machine.cycle() }
+        try await b.addNode()
+        let look = try await LastLook.begin(b.store)
+        try await finishRepair(b)
+        #expect(try await look.advance() == .waiting(problem: nil))
+        if wasNamed {
+            try await world.old.bucket.put(key, .data(segment))
+        } else {
+            try await a.addFile(6)
+            try await a.cycle()
+        }
+        world.clock.advance(by: .seconds(86_400))
+        try await b.cycle()
+        let report = try await end(look, b)
+        #expect(report.isComplete, "\(report)")
+        #expect(try await b.heldFiles() == a.files())
+        #expect(try await !b.store.hasChanged(since: report))
+    }
+
+    /// The user has dismissed the notice, but what it said is still so.
+    @Test(arguments: [true, false], [true, false])
+    func dismissedNotice(isNewer: Bool, isDuringTheLook: Bool) async throws {
+        let (a, _) = try await pair()
+        try await plant(isNewer ? 2 : nil)
+        if !isDuringTheLook { #expect(try await !a.look().isComplete) }
+        let look = try await LastLook.begin(a.store)
+        if isDuringTheLook { try await finishRepair(a) }
+        for kind in [NoticeKind.upgradeNeeded, .invalidSegment] {
+            try await a.store.setNotices(kind, [])
+        }
+        try await finishRepair(a)
+        let report = try await end(look, a)
+        #expect(report.needsUpgrade == isNewer)
+        #expect(report.unreadableSegments == (isNewer ? 0 : 1))
+        #expect(!report.isComplete, "\(report)")
+    }
+
+    /// Something that can't be used turns up while the user decides.
+    @Test(arguments: ["junk segment", "newer segment", "newer format", "newer status"])
+    func unusableAfterTheLook(kind: String) async throws {
+        let (a, b) = try await pair()
+        let plan = try await b.recovery.planMove(to: newOptions, in: world.new)
+        let report = try await b.look()
+        #expect(report.isComplete)
+        switch kind {
+        case "junk segment": try await plant(nil)
+        case "newer segment": try await plant(2)
+        case "newer format":
+            try await world.old.bucket.put("\(testGraph.hex)/ops/v2/x", .data(Data([1])))
+        default:
+            let name = ObjectName.status(try await a.store.deviceID())
+            try await put(try testKeys().seal(Data([0x82, 0x02, 0xff]), as: name), name)
+        }
+        if kind != "newer status" { world.clock.advance(by: .seconds(86_400)) }
+        for _ in 0..<2 { try await b.cycle() }
+        for kind in [NoticeKind.upgradeNeeded, .invalidSegment] {
+            try await b.store.setNotices(kind, [])
+        }
+        await #expect(throws: LogStoreError.lookAgain) {
+            try await b.recovery.carryOut(plan, after: report)
+        }
+        #expect(await b.entry == ConfiguredGraph(remote: oldOptions))
+        let again = try await b.look()
+        #expect(!again.isComplete)
+        try await b.recovery.carryOut(plan, after: again)
+        // It was about the old bucket.
+        try await b.store.moveToRequestedRemote(otherRemote)
+        #expect(try await b.store.unusable() == UnusableObjects())
+        try await b.cycle()
+        #expect(try await b.hasLeft())
+    }
+
+    /// The same between two complete listings, in place of a segment that a status
+    /// has announced.
+    @Test(arguments: [false, true]) func unusableBetweenListings(isNewer: Bool) async throws {
+        let (a, b) = try await pair()
+        let report = try await b.look()
+        let listing = try await b.store.syncState().lastListing
+        try await a.addNode()
+        try await a.cycle()
+        let key = try #require(await objects("/ops/").last)
+        guard
+            case .segment(let device, let positions, _)? = ObjectName(
+                path: String(key.dropFirst(testGraph.hex.count + 1)))
+        else { throw Stopped() }
+        #expect(try await device == a.store.deviceID())
+        try await world.old.bucket.delete(key)
+        try await plant(isNewer ? 2 : nil, of: device, positions: positions)
+        // It is fetched twice before it counts as unreadable.
+        for _ in 0..<3 {
+            try await b.cycle()
+            world.clock.advance(by: .seconds(40))
+        }
+        #expect(try await b.store.syncState().lastListing == listing)
+        let unusable = try await b.store.unusable()
+        #expect((isNewer ? unusable.newer : unusable.invalid).count == 1)
+        #expect(try await b.store.hasChanged(since: report))
+    }
+
+    /// Only 1,000 are recorded, so there can be more.
+    @Test(arguments: [(998, "999 objects in"), (999, "At least 1,000 objects in"),
+        (1_000, "At least 1,000 objects in")])
+    func manyUnusable(before: Int, text: String) async throws {
+        let (a, _) = try await pair()
+        try await a.store.setUnusable(
+            UnusableObjects(invalid: Set((0..<before).map { "ops/v1/\($0)" })))
+        try await a.store.addUnusable(
+            RemoteSegment(
+                device: testDevice(1), positions: 1...1, tag: TagPrefix(uncheckedBytes: Data(count: 16)),
+                size: 1),
+            isNewer: false)
+        let report = try await LastLook.begin(a.store).giveUp("(test)")
+        #expect(report.unreadableSegments == min(before + 1, 1_000))
+        #expect("\(report)".split(separator: "\n").contains { $0.hasPrefix(text) }, "\(report)")
+    }
+
+    /// The engine tries again after a lost connection, and so the look goes on.
+    @Test(arguments: [false, true]) func failedDownload(isLasting: Bool) async throws {
+        let (a, b) = try await pair()
+        let left = Shared(isLasting ? Int.max : 3)
+        world.old.before { request, key in
+            if request == .head, key.contains("/blobs/"), left.change({ $0 -= 1; return $0 }) >= 0 {
+                throw InMemoryObjectStore.Fault(.head).error
+            }
+        }
+        let report = try await b.look()
+        if isLasting {
+            #expect(report.unfinished?.contains("NSURLErrorDomain") == true)
+            #expect(Set(report.files.keys) == (try await a.files()))
+            #expect(report.files.values.allSatisfy { $0.contains("NSURLErrorDomain") })
+        } else {
+            #expect(report.isComplete, "\(report)")
+            #expect(try await b.heldFiles() == a.files())
+        }
+    }
+
+    /// A large file arrives in pieces, which the database doesn't show, while
+    /// something else is wrong.
+    @Test(.timeLimit(.minutes(5))) func largeDownload() async throws {
+        let (_, b) = try await pair()
+        // It has the lock, and doesn't run.
+        _ = try await b.device()
+        try await b.store.setLastError("something else (test)")
+        let piece = b.store.blobs.root.appending(path: ".tmp-test")
+        try Data([1]).write(to: piece)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.distantFuture], ofItemAtPath: piece.path)
+        let look = try await LastLook.begin(b.store)
+        let hasEnded = Shared(false)
+        async let report = {
+            let report = try await look.run(patience: .milliseconds(50))
+            hasEnded.change { $0 = true }
+            return report
+        }()
+        try await Task.sleep(for: .seconds(1))
+        #expect(!hasEnded.value)
+        unlink(piece.path)
+        #expect(try await report.unfinished == "something else (test)")
+    }
+
+    // MARK: A first sync that hasn't ended
+
+    /// A graph whose engine created the directory in the old bucket, without having
+    /// got the answer.
+    func createdWithoutAnswer() async throws -> Machine {
+        let source = try await world.local()
+        try await source.add(to: oldOptions)
+        world.old.after { request, _ in
+            if request == .put { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        world.old.before { request, _ in
+            if request == .get { throw InMemoryObjectStore.Fault(.get).error }
+        }
+        let cycle = try await source.cycle()
+        #expect(cycle?.error?.contains("graph-already-exists") == false)
+        world.old.after(nil)
+        world.old.before(nil)
+        #expect(try await source.store.syncState().isFirstSyncPending)
+        #expect(await world.old.bucket.keys.count == 1)
+        return source
+    }
+
+    /// Another device has joined meanwhile and written something. The look waits for
+    /// the check, and brings it.
+    @Test func unfinishedFirstSync() async throws {
+        let source = try await createdWithoutAnswer()
+        let other = try await world.joined(testGraph, oldOptions)
+        try await other.addNode()
+        try await other.cycle()
+        #expect(try await other.store.unsentIDs() == [])
+        let plan = try await source.recovery.planMove(to: newOptions, in: world.new)
+        #expect(plan.needsLook)
+        await #expect(throws: RecoveryError.notLooked) {
+            try await source.recovery.carryOut(plan)
+        }
+        let report = try await source.look()
+        #expect(report.isComplete, "\(report)")
+        try await source.recovery.carryOut(plan, after: report)
+        try await source.cycle()
+        #expect(try await source.hasLeft())
+        #expect(
+            try await source.store.changeIDs().isSuperset(of: other.store.changeIDs()))
+    }
+
+    /// The bucket was mistyped, so the check can't end, and the user goes on.
+    @Test func firstSyncThatCannotEnd() async throws {
+        world.old.before { _, _ in throw InMemoryObjectStore.Fault(.list).error }
+        let source = try await world.local()
+        try await source.add(to: oldOptions)
+        let changes = try await source.store.changeIDs()
+        let report = try #require(try await source.leave(into: nil))
+        #expect(report.unfinished?.contains("NSURLErrorDomain") == true)
+        #expect(await world.old.bucket.keys == [])
+        try await world.expectWhole(
+            [source], in: testGraph, holding: changes, files: try await source.files())
+    }
+
     /// What comes after the look counts only if it lacks something.
     @Test func changesAfterTheLook() async throws {
         let (a, b) = try await pair()
@@ -287,6 +571,8 @@ import Testing
         let alone = try b.copied()
         let report = try await LastLook.begin(alone.store).run()
         #expect(report.unfinished?.contains("sync-service-not-running") == true)
+        // It can't tell why.
+        #expect(report.unfinished?.contains("paused or not configured") == true)
         #expect(report.files.isEmpty)
     }
 
@@ -378,6 +664,98 @@ import Testing
         #expect(await world.new.bucket.keys == [])
     }
 
+    /// The local step is refused. Then nothing has changed.
+    @Test(arguments: ["retired", "maintenance", "locked"])
+    func refusedStep(reason: String) async throws {
+        let (_, b) = try await pair()
+        let plan = try await b.recovery.planMove(to: newOptions, in: world.new)
+        let report = try await b.look()
+        var other: SQLiteConnection?
+        switch reason {
+        case "retired":
+            try await retire(b)
+            try await b.cycle()
+        case "maintenance":
+            try await b.store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
+        default:
+            // Another program writes for longer than the 5 seconds.
+            other = try LogStore.openDatabase(in: b.store.directory, create: false)
+            try other?.execute("BEGIN IMMEDIATE")
+        }
+        await #expect(throws: (any Error).self) {
+            try await b.recovery.carryOut(plan, after: report)
+        }
+        try other?.execute("ROLLBACK")
+        #expect(await b.entry == ConfiguredGraph(remote: oldOptions))
+        if reason == "locked" { #expect(try await b.cycle()?.state == .syncing) }
+    }
+
+    /// The sync service hasn't run since the move. Nothing else begins, and nothing
+    /// calls the move off.
+    @Test func moveThatNoEngineHasBegun() async throws {
+        let (a, _) = try await pair()
+        try await a.leave(into: nil)
+        let settings = try await a.store.settings()
+        let pending = LogStoreError.movePending(a.store.directory)
+        await #expect(throws: pending) { try await a.recovery.planMove(to: oldOptions, in: world.old) }
+        await #expect(throws: pending) { try await a.planMerge() }
+        await #expect(throws: pending) { try await LastLook.begin(a.store) }
+        await #expect(throws: pending) {
+            try await LastLook.begin(a.store, configured: otherRemote)
+        }
+        #expect(try await a.store.settings() == settings)
+        #expect(try await a.cycle()?.state == .syncing)
+        #expect(try await a.hasLeft())
+        // Now it can go back.
+        _ = try await a.recovery.planMove(to: oldOptions, in: world.old)
+    }
+
+    /// The entry can't be written after the request. The engine repairs the old
+    /// bucket, and the user begins again.
+    @Test func entryStaysBehind() async throws {
+        let (a, _) = try await pair()
+        let plan = try await a.recovery.planMove(to: newOptions, in: world.new)
+        let report = try await a.look()
+        await a.failWrites(to: newOptions)
+        await #expect(throws: Stopped.self) {
+            try await a.recovery.carryOut(plan, after: report)
+        }
+        #expect(await a.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(try await a.store.syncState().repairRemote == otherRemote)
+        // Before an engine has run, and after it.
+        _ = try await a.recovery.planMove(to: newOptions, in: world.new)
+        #expect(try await a.cycle()?.state == .syncing)
+        #expect(try await a.store.syncState().repair == nil)
+        #expect(await world.new.bucket.keys == [])
+        await a.failWrites(to: nil)
+        try await a.leave(into: nil)
+        try await a.cycle()
+        #expect(try await a.hasLeft())
+    }
+
+    /// The graph can't be resumed. The user has to learn that it is paused, and
+    /// whether it has moved.
+    @Test(arguments: [false, true]) func resumeFails(isDone: Bool) async throws {
+        let (_, b) = try await pair()
+        let entry = StuckEntry()
+        var recovery = GraphRecovery(b.store, entry: entry)
+        recovery.patience = .milliseconds(50)
+        let plan = try await recovery.planMove(to: newOptions, in: world.new)
+        let report = try await b.look()
+        // Otherwise it keeps the lock.
+        if isDone { await b.stopEngine() }
+        await #expect {
+            try await recovery.carryOut(plan, after: report)
+        } throws: { error in
+            let text = "\(error)"
+            return text.contains("ge sync resume") && text.contains("still paused")
+                && text.contains("errno 28") && text.contains("sync-service-busy") != isDone
+                && text.contains("The graph was merged or moved") == isDone
+        }
+        #expect(await entry.read()?.remote == (isDone ? newOptions : oldOptions))
+        #expect(await entry.read()?.isPaused == true)
+    }
+
     /// A stop after every request, transaction and write of the entry. The user
     /// resumes the graph, and moves it again if it is where it was.
     @Test func stopsAnywhere() async throws {
@@ -403,10 +781,6 @@ import Testing
             if await a.entry?.remote == oldOptions {
                 #expect(await world.new.bucket.keys == [])
                 try await a.leave(into: nil)
-            } else if try await !a.hasLeft(), try await a.store.syncState().repairRemote != otherRemote {
-                #expect(try await a.cycle()?.state == .remoteChanged)
-                #expect(await world.new.bucket.keys == [])
-                try await a.store.requestRepair(of: otherRemote)
             }
             try await b.leave(into: nil)
             try await world.expectWhole(
@@ -416,5 +790,28 @@ import Testing
             step += World.stepsPerStop
         }
         #expect(step > 60, "\(step)")
+    }
+}
+
+/// Can be paused, and not resumed.
+private actor StuckEntry: GraphEntry {
+    private var entry = ConfiguredGraph(remote: oldOptions)
+
+    func read() -> ConfiguredGraph? { entry }
+
+    func write(_ new: ConfiguredGraph) throws {
+        struct DiskFull: Error, CustomStringConvertible {
+            var description: String { "The disk is full (errno 28)" }
+        }
+        if !new.isPaused { throw DiskFull() }
+        entry = new
+    }
+}
+
+extension LogStore {
+    fileprivate func unusable() throws -> UnusableObjects { try tables.unusableObjects() }
+
+    fileprivate func setUnusable(_ objects: UnusableObjects) async throws {
+        try await transaction(by: .engine) { try tables.setUnusableObjects(objects) }
     }
 }

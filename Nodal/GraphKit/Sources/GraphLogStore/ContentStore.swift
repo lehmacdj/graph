@@ -99,6 +99,17 @@ public struct ContentStore: Sendable {
         }
     }
 
+    /// Whether a piece of some content has arrived since then that isn't whole yet.
+    func isReceiving(since date: Date) -> Bool {
+        let files = try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.contentModificationDateKey])
+        return files?.contains {
+            $0.lastPathComponent.hasPrefix(".tmp-")
+                && (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate ?? .distantPast >= date
+        } ?? false
+    }
+
     /// Takes content that arrives in pieces.
     public func writer() throws -> Writer { try Writer(self) }
 

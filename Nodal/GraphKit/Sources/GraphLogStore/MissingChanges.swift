@@ -41,17 +41,26 @@ extension LogStore {
                   AND n NOT IN (SELECT change FROM segment_change) ORDER BY n
                 """
             ) { missing.insert($0.int(0), by: writer($0), isHeld: true) }
-            try forEachNamedChange { missing.insert($0, by: $1, isHeld: false) }
-            for row in try db.rows("SELECT last_ids FROM device") {
-                for id in LogTables.ids(row.blob(0)) {
-                    if let change = try db.row(
-                        "SELECT n FROM change WHERE id = ? AND state = 0", [id])
-                    {
-                        missing.insert(change.int(0), by: nil, isHeld: false)
-                    }
+            try addChangesNobodyHas(to: &missing)
+            return missing
+        }
+    }
+
+    /// The changes that this device lacks although something names them, at any moment.
+    func changesNobodyHas() throws -> MissingChanges {
+        var missing = MissingChanges()
+        try addChangesNobodyHas(to: &missing)
+        return missing
+    }
+
+    private func addChangesNobodyHas(to missing: inout MissingChanges) throws {
+        try forEachNamedChange { missing.insert($0, by: $1, isHeld: false) }
+        for row in try db.rows("SELECT last_ids FROM device") {
+            for id in LogTables.ids(row.blob(0)) {
+                if let change = try db.row("SELECT n FROM change WHERE id = ? AND state = 0", [id]) {
+                    missing.insert(change.int(0), by: nil, isHeld: false)
                 }
             }
-            return missing
         }
     }
 
@@ -105,6 +114,9 @@ extension LogStore {
     /// The same, as part of a transaction.
     func setListing(missing: MissingChanges?, needsUpgrade: Bool) throws {
         try tables.setSyncState(SyncStateKey.lastListing, options.now())
+        var unusable = try listedAsUnusable()
+        if needsUpgrade { unusable.newer.insert(UnusableObjects.newerFormat) }
+        try tables.setUnusableObjects(unusable)
         if try tables.maintenance() == .joining {
             try tables.setMaintenance(nil)
             try tables.dropSyncState(SyncStateKey.joiningTotal)

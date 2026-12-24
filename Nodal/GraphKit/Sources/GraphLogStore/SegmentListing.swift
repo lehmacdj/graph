@@ -20,6 +20,13 @@ public struct RemoteSegment: Sendable, Hashable {
 
     public var name: ObjectName { .segment(device: device, positions: positions, tag: tag) }
 
+    /// Its first five columns in `temp.listed`.
+    fileprivate init(_ row: SQLRow) {
+        self.init(
+            device: DeviceID(uncheckedBytes: row.blob(0)), positions: row.uint(1)...row.uint(2),
+            tag: TagPrefix(uncheckedBytes: row.blob(3)), size: row.int(4))
+    }
+
     fileprivate var key: [any SQLBindable] {
         [device, positions.lowerBound, positions.upperBound, tag.bytes]
     }
@@ -34,6 +41,74 @@ public enum ListedState: Int64, Sendable {
     case invalid = 2
     /// Of a format version that this program doesn't know.
     case newer = 3
+}
+
+/// What the engine has found in the bucket and can't use, by the paths of the
+/// objects. The notices about them can be dismissed. A complete listing replaces it.
+struct UnusableObjects: Codable, Equatable {
+    var invalid: Set<String> = []
+    /// Of a format that this program doesn't know.
+    var newer: Set<String> = []
+
+    /// Stands for all that isn't a segment.
+    static let newerFormat = "a newer format"
+    /// More of a kind aren't kept, since anybody with a credential can plant them.
+    static let most: Int64 = 1_000
+
+    func isSubset(of other: UnusableObjects) -> Bool {
+        invalid.isSubset(of: other.invalid) && newer.isSubset(of: other.newer)
+    }
+}
+
+extension LogTables {
+    func unusableObjects() throws -> UnusableObjects {
+        try json(SyncStateKey.unusableObjects) ?? UnusableObjects()
+    }
+
+    func setUnusableObjects(_ objects: UnusableObjects) throws {
+        if objects == UnusableObjects() { return try dropSyncState(SyncStateKey.unusableObjects) }
+        try setJSON(SyncStateKey.unusableObjects, objects)
+    }
+}
+
+extension LogStore {
+    /// Records a segment that can't be used.
+    public func addUnusable(_ segment: RemoteSegment, isNewer: Bool) async throws {
+        try await addUnusable(isNewer ? \.newer : \.invalid, segment.name.path)
+    }
+
+    /// Records that something else is of a newer format.
+    public func addNewerFormat() async throws {
+        try await addUnusable(\.newer, UnusableObjects.newerFormat)
+    }
+
+    private func addUnusable(
+        _ kind: WritableKeyPath<UnusableObjects, Set<String>>, _ name: String
+    ) async throws {
+        func added() throws -> UnusableObjects? {
+            var objects = try tables.unusableObjects()
+            guard objects[keyPath: kind].count < UnusableObjects.most,
+                objects[keyPath: kind].insert(name).inserted
+            else { return nil }
+            return objects
+        }
+        if try read(added) == nil { return }
+        try await transaction(by: .engine) {
+            if let objects = try added() { try tables.setUnusableObjects(objects) }
+        }
+        announceChange()
+    }
+
+    /// What the last listing showed of them.
+    func listedAsUnusable() throws -> UnusableObjects {
+        try prepareListings()
+        func names(_ state: ListedState) throws -> Set<String> {
+            Set(try db.rows(
+                "SELECT device, first, last, tag, size FROM temp.listed WHERE state = ? LIMIT ?",
+                [state.rawValue, UnusableObjects.most]).map { RemoteSegment($0).name.path })
+        }
+        return UnusableObjects(invalid: try names(.invalid), newer: try names(.newer))
+    }
 }
 
 /// The segments that the engine has found in the bucket and has yet to read. A
@@ -159,9 +234,7 @@ extension LogStore {
             ORDER BY failures, span DESC LIMIT 1
             """, [round, device.map { SQLValue.blob($0.bytes) } ?? .null])
         else { return nil }
-        let segment = RemoteSegment(
-            device: DeviceID(uncheckedBytes: row.blob(0)), positions: row.uint(1)...row.uint(2),
-            tag: TagPrefix(uncheckedBytes: row.blob(3)), size: row.int(4))
+        let segment = RemoteSegment(row)
         try update(segment, "round = ?5", [round])
         return segment
     }

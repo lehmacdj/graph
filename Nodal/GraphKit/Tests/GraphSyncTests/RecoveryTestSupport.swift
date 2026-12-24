@@ -146,6 +146,7 @@ actor Machine: GraphEntry {
     private(set) var entry: ConfiguredGraph?
     private var running: TestDevice?
     private var fails = false
+    private var failing: RemoteOptions?
 
     init(_ world: World, _ directory: URL, _ entry: ConfiguredGraph? = nil) throws {
         self.world = world
@@ -157,6 +158,7 @@ actor Machine: GraphEntry {
 
     func write(_ entry: ConfiguredGraph) async throws {
         try await world.event.value()
+        if entry.remote == failing { throw Stopped() }
         if fails, try await store.pendingMerge() != nil { throw Stopped() }
         self.entry = entry
         running = nil
@@ -185,6 +187,8 @@ actor Machine: GraphEntry {
 
     /// The next write after the local step of a merge fails.
     func failAfterTheStep() { fails = true }
+
+    func failWrites(to remote: RemoteOptions?) { failing = remote }
 
     @discardableResult
     func cycle(_ occasion: SyncEngine.Occasion = .now) async throws -> SyncEngine.Cycle? {
@@ -226,7 +230,7 @@ actor Machine: GraphEntry {
     }
 
     func look() async throws -> LeavingReport {
-        let look = try await LastLook.begin(store)
+        let look = try await LastLook.begin(store, configured: entry?.remote.remote)
         var problem: String?
         for _ in 0..<30 {
             switch try await look.advance() {

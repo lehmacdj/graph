@@ -62,7 +62,13 @@ public struct SyncState: Sendable {
     /// Whether the graph is still this device of the same graph in the same bucket.
     public func isPlace(of old: SyncState) -> Bool {
         (graph, device, mode, remote) == (old.graph, old.device, old.mode, old.remote)
-            && (isFirstSyncPending, isMergePending) == (old.isFirstSyncPending, old.isMergePending)
+            && isMergePending == old.isMergePending
+    }
+
+    /// Whether a move to the bucket that the configuration names was asked for, and no
+    /// engine has begun with it. None does on a retired device.
+    public func isMovePending(to configured: SyncRemote?) -> Bool {
+        repair != nil && !isRetired && configured != remote && configured == repairRemote
     }
 
     /// Once a day. A time that is still to come is from a clock that was wrong.

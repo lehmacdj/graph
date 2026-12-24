@@ -88,6 +88,7 @@ actor Discovery {
             }
         }
         try await readStatuses(devices, all: isListingDue, &report)
+        if report.needsUpgrade { try await store.addNewerFormat() }
         if try await store.syncState().isRetired { return report }
         if mustList {
             do {
@@ -417,6 +418,7 @@ actor Discovery {
                 try await store.dropNotices(.invalidSegment, about: remote.key(segment.name))
             case .newerVersion:
                 try await store.setListed(segment, .newer)
+                try await store.addUnusable(segment, isNewer: true)
                 try await store.addNotice(
                     .upgradeNeeded,
                     "changes in the remote were written by a newer version, and wait for an update "
@@ -430,6 +432,7 @@ actor Discovery {
     }
 
     private func reportInvalid(_ segment: RemoteSegment, _ reason: String) async throws {
+        try await store.addUnusable(segment, isNewer: false)
         try await store.addNotice(
             .invalidSegment,
             "the object \(remote.key(segment.name))\(Self.isInvalid): \(reason). If other "
