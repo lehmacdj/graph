@@ -819,3 +819,13 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** Nothing is lost, since what isn't sent stays marked.
 - **To change it later:** Change the number.
 - **Details:** [The macOS service](processes-on-one-device.md#the-macos-service)
+
+## writers-check-tags
+
+- **Chosen:** Before a writer applies an action of its own, it refuses it if a listed tag belongs to a live row of another fact, or to a change that isn't applied here.
+- **Instead of:** No check. Every reader kills a listed tag whatever the action names, so one wrong tag would silently delete an unrelated edge or a node's data on every device. Or refusing every tag that isn't live, which would refuse correct edits, when a user saves over a version that was replaced meanwhile.
+- **Why:** It needs only the tables, in the transaction that is open anyway. A dead tag of another fact does no harm, since a rightful removal killed it.
+- **Limit:** It protects only against the writer's own mistakes, and not if its tables are damaged or if another program lacks the check. It doesn't notice an action that names the wrong fact with that fact's own tags.
+- **Checked:** By a second agent in a model: in 50,000 random histories with a careless writer, the check always gave the state in which only tags of the named fact die. Without it, 48,633 differed.
+- **To change it later:** Change the writers.
+- **Details:** [Writing a change](writing-and-applying-changes.md#writing-a-change)
