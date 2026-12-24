@@ -28,6 +28,8 @@ put back what it holds.
 
 The last sentence always comes, also when nothing was missing. One repair on each device and each backup puts back every object that is gone and whose content any of them holds, since version 1 deletes nothing in the bucket. Several can run at once: they may upload the same changes twice, which is harmless.
 
+A repair can't know of a change that is gone everywhere. If that change was a removal, what it removed stays, or comes back, on every device: the repair puts back the change that created it, and nothing removes it any more.
+
 - **Damaged objects.** The repair goes by the names in the listing. So it doesn't replace a segment or a file that is still there but can't be opened. A device that fetches such an object names it in a notice, or in the error of the file. The user deletes that object in the bucket and then runs the repair on every device, since a device that had read it before the damage still holds the content.
 - After a crash, the engine goes on by `sync_state.repair`: with 1 it starts again from step 1, and with 2 from step 3. If a client sets it to 1 again during the later steps, the engine starts again from step 1 at once.
 - While a segment of a newer format is listed (see Discovery and upload: What the bucket lacks), the report says that the program needs an update to tell what is still missing.
