@@ -87,7 +87,7 @@ A device's name is element 5 of its status. It is not stored in changes, so a re
 - **macOS:** the hostname, not the computer name. The engine checks it when it starts and at each discovery, so a rename is announced soon. All programs on a Mac share the database and its device id, so they share the name. If two databases share a device id, the name is that of the last one to write the status.
 - **iOS and iPadOS:** the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`. Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad"). It is kept in the app's defaults, one per device and not per graph. If the entitlement is granted, the field stays as an override.
 
-Before a program writes a name into a status, it removes every U+0000 and cuts the name to at most 255 bytes of UTF-8, after a whole character. Otherwise every reader could call the status junk. [AGENT CHOICE: device-name-length]
+Before a program writes a name into a status, it removes every U+0000 and cuts the name to at most 255 bytes of UTF-8, after a whole character as a reader sees it (an extended grapheme cluster of Unicode), so that an emoji isn't split. Otherwise every reader could call the status junk. [AGENT CHOICE: device-name-length]
 
 **Labels.** The **short id** of a device is the first six hex digits of its device id.
 
