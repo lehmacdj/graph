@@ -9,6 +9,9 @@
   compare.py together [n]      ge and GraphLogStore edit one graph, each on
                                its own device, and exchange their changes
 
+  compare.py large [n]         the same with commands that write changes of
+                               more than 4 MB
+
 n is the number of runs. The model is graph_log.py. Set GE to a ge to use
 another than the last build.
 """
@@ -276,15 +279,16 @@ def own_edits(rng, large=False):
                                         for _ in range(count)]}
         if kind == "set":
             edit["text"] = rng.choice(("", "a", "b"))
-            if large and rng.random() < 0.3:
-                edit = {**edit, "kind": "fill", "size": 5 * 2 ** 19}
-                del edit["text"]
         if kind == "add" and rng.random() < 0.5:
             edit["created"] = [rng.choice((-5, NOW, 2 ** 62)), 7]
         if not (kind == "delete" and edit["nodes"] == [g.ORIGIN]) and \
                 not (kind in ("set", "clear") and
                      edit["nodes"] == [g.ORIGIN]):
             edits.append(edit)
+    if large and rng.random() < 0.3:
+        edits += [{"kind": "fill", "nodes": [n],
+                   "size": 5 * 2 ** 19 + rng.randrange(99)}
+                  for n in rng.sample(NODES[:-1], 2)]
     return edits
 
 
@@ -663,6 +667,22 @@ def ge_command(rng, nodes):
         lambda: "rmnf %s" % n()))()
 
 
+def exchange(sides):
+    """Both get every change, and must have equal tables, which a rebuild
+    must not change. Returns the tables."""
+    for side, other in (sides, sides[::-1]):
+        side.send(other, None)
+    one, two = (s.ask(g.tables) for s in sides)
+    problems = list(g.differences(one, two))
+    assert not problems, ("the devices differ", problems)
+    for side in sides:
+        before = side.ask(g.tables)
+        side.swift(side.label, rebuild=True, now=now_ms())
+        problems = list(g.differences(side.ask(g.tables), before))
+        assert not problems, ("a rebuild", problems)
+    return one
+
+
 def together_run(swift, program, seed, scratch, seen):
     rng = random.Random(seed)
     root = scratch / ("together-%d" % seed)
@@ -708,21 +728,45 @@ def together_run(swift, program, seed, scratch, seen):
             side.edit("Swift %s" % sorted({e["kind"] for e in edits}),
                       lambda: swift(side.label, edit=edits, now=now_ms()),
                       seen)
-    for side, other in (sides, sides[::-1]):
-        side.send(other, None)
-    one, two = (s.ask(g.tables) for s in sides)
-    problems = list(g.differences(one, two))
-    assert not problems, ("the devices differ", problems)
+    one = exchange(sides)
     nodes = sorted({x for e in one["edge"].values() for x in (e[0], e[2])})
     for n in rng.sample(nodes, min(4, len(nodes))):
         a, b = (s.ge("at @%s ls" % n) for s in sides)
         assert a == b, ("ls of", n, a, b)
         seen["listings"] += 1
-    for side in sides:
-        before = side.ask(g.tables)
-        side.swift(side.label, rebuild=True, now=now_ms())
-        problems = list(g.differences(side.ask(g.tables), before))
-        assert not problems, ("a rebuild", problems)
+    shutil.rmtree(root)
+
+
+def large_run(swift, program, seed, scratch, seen):
+    """Commands of ge whose changes are larger than the item cap"""
+    rng = random.Random(seed)
+    root = scratch / ("large-%d" % seed)
+    root.mkdir()
+    sides = [Side(swift, program, root / name, "%d%s" % (seed, name))
+             for name in "ab"]
+    a, b = sides
+    a.ge("mk x")
+    # mg keeps the node with the lower id, so this moves all edges.
+    other, many, *ends = ["m%011d" % i for i in range(312)]
+    edits = [{"kind": "add", "nodes": [other]}] + [
+        {"kind": "insert", "nodes": [many, label, sink]}
+        for label in ends for sink in ends]
+    a.edit("Swift", lambda: swift(a.label, edit=edits, now=now_ms()), seen)
+    a.send(b, None)
+    for side, command in (
+            (a, "at @%s cp * @%s" % (many, other)),
+            (b, rng.choice(("rmnf @%s", "at @%s mv * @" + other,
+                            "mg --yes @" + other + " @%s")) % many)):
+        before = side.ask(g.stored)
+        done = []
+        side.edit("large " + command,
+                  lambda: done.append(side.ge(command)), seen)
+        size = max((len(r.data) for n, r in side.ask(g.stored).items()
+                    if n not in before), default=0)
+        assert done[0][0] and size > g.ITEM_CAP, (command, size, done)
+        seen["%s: larger than the item cap" % re.sub(" @.*", "", re.sub(
+            "at @[^ ]* ", "", command))] += 1
+    exchange(sides)
     shutil.rmtree(root)
 
 
@@ -751,6 +795,8 @@ def main():
         wrong, seen = runs_of(receive_run, runs or 300)
     elif what == "together":
         wrong, seen = runs_of(together_run, runs or 30)
+    elif what == "large":
+        wrong, seen = runs_of(large_run, runs or 5)
     else:
         sys.exit(__doc__)
     print(dict(seen))

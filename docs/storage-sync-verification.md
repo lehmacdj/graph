@@ -336,25 +336,26 @@ The TLA+ model has one blob, two devices and one copy. In both, a reader can fin
 
 ## Checking both stores
 
-[compare.py](../verification/stores/compare.py) holds the two stores of this design, Swift's `GraphLogStore` and the one in `ge`, to a small Python model. [The model](../verification/graph_log.py) was written from the spec alone, and agrees with every change and id of the [shared vectors](storage-sync-vectors/README.md). Three kinds of random runs found no difference between either program and the model (`ge` at `8a23b6eb`, GraphKit at `d30d5ec4`):
+[compare.py](../verification/stores/compare.py) holds the two stores of this design, Swift's `GraphLogStore` and the one in `ge`, to a small Python model. [The model](../verification/graph_log.py) was written from the spec alone, and agrees with every change and id of the [shared vectors](storage-sync-vectors/README.md). Four kinds of random runs found no difference between either program and the model (`ge` at `e3091fa5`, GraphKit at `d30d5ec4`):
 
-- **Reading changes.** Of 500,000 random changes, many of them damaged, both programs accept, hold back, reject and skip the same ones as the model, and give each the same id.
-- **Receiving and writing.** In 5,000 runs, a Swift graph gets 88,509 changes from up to three other devices, in any order, in segments that may repeat or list others. 51,698 of them are repeats. It makes 19,055 changes of its own in between, and `ge` makes 1,932 in the same database. After every step, its tables, the rows of its changes and segments, its clock and its last own change are those of the model. Each of its own changes has the actions that [Merge semantics](storage-sync-next/merge-semantics.md) asks for. At the end of each run, `ge`'s code applies the log to empty tables in the order of the ids, with the same result.
-- **Using each other's changes.** In 700 runs, two devices edit one graph, each through both `ge` and the Swift store, and exchange their 5,021 changes in any order. After every edit, the tables are what the model gets from the log, and each change names the one before it. A command that `ge` refuses writes nothing, except system nodes that the graph still lacks. In the end both devices have the same tables, `ge` lists the same edges on both, and a Swift rebuild changes nothing.
+- **Reading changes.** Of 600,000 random changes (500,000 of them with `ge` at `8a23b6eb`), many of them damaged, both programs accept, hold back, reject and skip the same ones as the model, and give each the same id.
+- **Receiving and writing.** In 5,000 runs, a Swift graph gets 88,780 changes from up to three other devices, in any order, in segments that may repeat or list others. 51,914 of them are repeats. It makes 19,080 changes of its own in between, and `ge` makes 1,936 in the same database. After every step, its tables, the rows of its changes and segments, its clock and its last own change are those of the model. Each of its own changes has the actions that [Merge semantics](storage-sync-next/merge-semantics.md) asks for. At the end of each run, `ge`'s code applies the log to empty tables in the order of the ids, with the same result.
+- **Using each other's changes.** In 700 runs, two devices edit one graph, each through both `ge` and the Swift store, and exchange their 5,066 changes in any order. After every edit, the tables are what the model gets from the log, and each change names the one before it. A command that `ge` refuses writes nothing, except system nodes that the graph still lacks. In the end both devices have the same tables, `ge` lists the same edges on both, and a Swift rebuild changes nothing.
+- **Commands over many edges.** In 12 runs, `cp *` copies 96,100 edges on one device, and `mv *`, `rmnf` or `mg` changes the same edges on another. Each command writes one change that is larger than the item cap. The devices exchange them and are compared as before.
 
 How often the special cases came up in the 5,000 runs:
 
 | Case | Times |
 |---|---|
-| A valid change arrives after a removal of its facts | 2,518 |
-| An invalid change does | 113 |
-| A change that needs a newer program does | 65 |
-| A change still waits for the clock at the end of a run | 7,456 |
-| A change that waited for an upgrade is looked at again | 2,102 |
-| A change has the clock of another | 6,317 |
-| A received change is larger than the item cap | 131 |
-| An own change is | 2 |
-| The tables are rebuilt from the log | 4,931 |
+| A valid change arrives after a removal of its facts | 2,521 |
+| An invalid change does | 110 |
+| A change that needs a newer program does | 67 |
+| A change still waits for the clock at the end of a run | 7,470 |
+| A change that waited for an upgrade is looked at again | 2,107 |
+| A change has the clock of another | 6,327 |
+| A received change is larger than the item cap | 154 |
+| An own change is | 119 |
+| The tables are rebuilt from the log | 4,933 |
 
 As a control, 14 mistakes were put into the model one at a time, such as counting a label as touched, forgetting a removal that came before its add, or keeping the tombstones of an invalid change. Each made the comparison fail.
 
@@ -420,6 +421,7 @@ python3 verification/stores/compare.py build
 python3 verification/stores/compare.py verdicts 500000
 python3 verification/stores/compare.py receive 5000
 python3 verification/stores/compare.py together 700
+python3 verification/stores/compare.py large 12
 ```
 
 To repeat the prototype checks, check out `809106c0` in a workspace of its own, on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the specific discrepancy that this design no longer has: a removal that arrives before an edit gets its second id. In `GraphSyncTests` expect one known issue in the `true` case of listingAcrossACompaction.
