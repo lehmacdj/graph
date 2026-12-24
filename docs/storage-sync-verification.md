@@ -292,7 +292,7 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 ## The Swift engine with random faults
 
-[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `5e18bf6d`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 130000, 140000, 150000, 120000 and 140000.
+[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `6ab80708`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 130000, 140000, 150000, 160000, 170000, 120000 and 140000.
 
 At the end the faults stop. After four ordinary cycles of each device, the devices are compared for the first time. Then the clock moves on by days, so that complete listings run, a new device joins and fetches the data, and all are compared again.
 
@@ -302,20 +302,23 @@ At the end the faults stop. After four ordinary cycles of each device, the devic
 | Copies and databases that go back | 300 | 0 | – | 0 |
 | The first row's faults, and devices disappear | 300 | 0 | – | 1 |
 | The first row's faults, and the bucket loses statuses and the directory | 300 | 0 | – | 1 |
+| The first row's faults, and somebody without the key deletes statuses and puts junk under the highest position | 300 | 0 | – | 1 |
+| An older copy of the bucket replaces it | 300 | 18 | 0 | 17 |
 | The bucket loses segments, statuses and the directory | 300 | 45 | 0 | 33 |
-| The same with the third row's faults | 300 | 48 | 0 | 34 |
+| The bucket loses the same, with the third row's faults | 300 | 48 | 0 | 34 |
 
 - **Copies and databases that go back:** nothing tells the engine about either. In the design with positions, 168 of 300 such runs failed.
 - **The runs that needed a complete listing:** an upload stops after a segment and before its status. Then that database goes back, so it doesn't send these changes again, and devices that have read further don't see the segment. The [daily listing](#changes-named-by-their-hashes) is there for this. Such seeds are 140046 and 150207.
 - **A change that waits for its file** can be lost. In four runs of the first row, a later change is sent, and then the database goes back to before both. All devices agree, and go on reporting the missing change.
 - **Losses:** the repair isn't built, so devices stay different, but in every failing run a device reports the loss. Seed 140204, in which nobody noticed a loss with the old engine, now leads to other events: its loss is reported, and waits for the repair.
 
-As a control, nine mistakes were put into the engine one at a time. Eight are found:
+As a control, ten mistakes were put into the engine one at a time, eight of them at `5e18bf6d`. Nine are found:
 
 - after the complete listing: no such listing, files that aren't uploaded, and losses that aren't reported;
-- only before it: a status written without its condition, changes that count as sent before the status is written, a device that skips what a copy wrote into its log, a lost status that isn't written again (1 of 200 runs), and a count that starts from 0 after a loss.
+- only before it: a status written without its condition, changes that count as sent before the status is written, a device that skips what a copy wrote into its log, a lost status that isn't written again (1 of 200 runs), and a count that starts from 0 after a loss;
+- both before and after it: a new count that goes on from any name in the bucket.
 
-The ninth, ignoring a count that fell, isn't found. In these runs a count falls only by a late write or an older copy of the bucket, and neither is among the faults.
+The tenth, ignoring a count that fell, isn't found, not even with an older copy of the bucket. That also loses segments, and until the repair is built, devices differ there anyway.
 
 **Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels, retired devices or changes from a newer program.
 

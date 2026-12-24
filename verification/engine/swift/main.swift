@@ -4,7 +4,8 @@
 // changes are named.
 //
 //   EngineRuns FIRST COUNT [requests] [crash] [between] [copy] [restore]
-//              [gone] [status] [loss] [trace]
+//              [gone] [status] [plant] [older] [loss]
+//              [trace]
 //
 //   requests  requests fail, before or after they take effect
 //   crash     an engine is killed at a request, and a new one starts later
@@ -14,6 +15,9 @@
 //   restore   a graph directory is replaced by an older copy
 //   gone      a device disappears for good
 //   status    the bucket loses a status or its list of devices
+//   plant     somebody without the key deletes a status, and puts junk under
+//             the highest position of its log
+//   older     an older copy of the bucket replaces it
 //   loss      the bucket loses a segment or one of these
 //
 // At the end every engine starts again without faults, and a new device joins.
@@ -299,7 +303,7 @@ final class World: @unchecked Sendable {
         stops[d.name] = notices.isEmpty ? nil : notices.joined(separator: "; ")
         if cycle.state != .syncing { stops[d.name, default: ""] += " is \(cycle.state)" }
         if let error = cycle.error {
-            count(error.contains("lost") ? "cycles that failed" : "other error: \(error.prefix(90))")
+            count(error.contains("lost") ? "cycles that failed" : "other error: \(error.replacing(#/[0-9a-f]{16,}/#, with: "…").prefix(90))")
             if isCalm { stops[d.name, default: ""] += " \(error)" }
         }
         let device = try await store.deviceID().hex.prefix(4)
@@ -394,6 +398,48 @@ final class World: @unchecked Sendable {
         }
     }
 
+    /// The bucket as it was
+    var olderBucket: [String: Data]?
+
+    func contents() async throws -> [String: Data] {
+        var contents: [String: Data] = [:]
+        for key in await bucket.keys {
+            if case .object(let object) = try await bucket.get(key, unless: nil) {
+                contents[key] = object.data
+            }
+        }
+        return contents
+    }
+
+    func replaceBucket() async throws {
+        guard let older = olderBucket, random.chance(0.5) else {
+            olderBucket = try await contents()
+            return note("a copy of the bucket")
+        }
+        for key in await bucket.keys { try await bucket.delete(key) }
+        for (key, data) in older.sorted(by: { $0.key < $1.key }) {
+            try await bucket.put(key, .data(data))
+        }
+        note("the bucket goes back")
+        count("buckets that went back")
+    }
+
+    func plant() async throws {
+        let statuses = await bucket.keys.filter {
+            $0.contains("/devices/") && !$0.hasSuffix("/directory")
+        }
+        guard let status = statuses.randomElement(using: &random) else { return }
+        try await bucket.delete(status)
+        let highest = String(format: "%020lld", Int64.max)
+        let tag = String(repeating: "5a", count: 16)
+        try await bucket.put(
+            status.replacingOccurrences(of: "/devices/", with: "/ops/")
+                + "/\(highest)-\(highest)-\(tag).seg",
+            .data(Data(repeating: 7, count: 100)))
+        note("junk in the log of \(status.suffix(32).prefix(4))")
+        count("planted names")
+    }
+
     func lose() async throws {
         let kind = faults.contains("loss") && random.chance(0.7) ? "/ops/" : "/devices/"
         let keys = await bucket.keys.filter { $0.contains(kind) }
@@ -429,6 +475,8 @@ final class World: @unchecked Sendable {
                     count("devices that disappear")
                 }
             case ..<0.91: if !faults.isDisjoint(with: ["loss", "status"]) { try await lose() }
+                if faults.contains("plant") { try await plant() }
+                if faults.contains("older") { try await replaceBucket() }
             case ..<0.94:
                 if faults.contains("copy"), devices.count < 5 { try copy(d) }
             default:
@@ -439,7 +487,7 @@ final class World: @unchecked Sendable {
         note("calm")
         var held: Set<Int> = []
         for d in devices { held.formUnion(try await facts(d)) }
-        if faults.contains("loss") {
+        if !faults.isDisjoint(with: ["loss", "older"]) {
             // What only the lost object held is gone.
             mayBeLost.formUnion(added.subtracting(held))
         }
