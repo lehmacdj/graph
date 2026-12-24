@@ -719,6 +719,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Add the ids to a status as a trailing element. Version-1 readers ignore elements that they don't know.
 - **Details:** [What the bucket lacks](discovery-and-upload.md#what-the-bucket-lacks), [The status object](devices-and-the-directory.md#the-status-object)
 
+## repair-report
+
+- **Chosen:** The engine stores what a repair found in `sync_state.repair_report`, as numbers. Every program makes the text of the report from them.
+- **Instead of:** (a) Keeping the report in the engine's memory. `ge sync repair` runs in another process, and couldn't show it. (b) Storing the finished text, which the app couldn't translate. (c) A notice, which would have to be dismissed after each repair.
+- **Why:** The command only watches the database. The numbers outlast a crash and an interrupted wait, so `ge sync status` can still show them.
+- **Checked:** By reading only.
+- **To change it later:** Change the key. It is local to each device.
+- **Details:** [The repair](rebuilding-and-recovery.md#the-repair), [Sync state](local-database.md#sync-state)
+
 ## remote-changed
 
 - **Chosen:** A database remembers the bucket that it syncs with. If the configuration names another one, the engine stops and asks for `ge sync repair`, which moves the graph there.

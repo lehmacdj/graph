@@ -10,12 +10,12 @@ Nothing re-adds facts from the tables. A change that no device, backup or copy o
 
 A client sets `sync_state.repair`, records the bucket that the configuration entry names at that moment in `sync_state.repair_remote`, in the same transaction, and posts the change notification. The engine does the rest beside its other work:
 
-1. **Read everything.** It makes a complete listing and reads every segment that it hasn't read (see Discovery and upload: The complete listing). It lists again until two listings in a row are the same.
+1. **Read everything.** It makes a complete listing and reads every segment that it hasn't read (see Discovery and upload: The complete listing). It lists again until two listings in a row are the same. So it waits while a listed segment can't be fetched, or while other devices go on uploading between two listings. Junk and newer formats don't hold it up.
 2. **Mark.** In one transaction, it marks as not sent every change that it holds and that no listed segment holds: whoever wrote it, and also if it is invalid or waits for an update. It clears the mark of every change that a listed segment holds. If that segment was never announced, other devices find it in their next complete listing. It also sets `sync_state.repair` to 2. **Until then the engine uploads nothing, writes no status of its own, and adds no notice about missing changes.** After a merge or a move, it doesn't know yet which changes the bucket holds. A status could name some that aren't there, and other devices would report a loss that isn't one.
 3. **Files.** It lists `blobs/v1/` once, and uploads every blob that a change names, that this device holds and that the bucket lacks. It can't tell which files a change needs that waits for an update. If it holds such changes, it sets `repair_unread` and says "3 changes wait for an update; run the repair again after it".
 4. **Changes.** It uploads the marked changes as it uploads any others: into its own log, with the same bytes, so they keep their ids and their authors (see Discovery and upload: Upload).
 5. **Status.** It writes its status, even if nothing was missing, so that other devices can notice a later loss.
-6. **Report.** It clears `sync_state.repair` and `sync_state.repair_remote`, and reports.
+6. **Report.** In one transaction, it clears `sync_state.repair` and `sync_state.repair_remote` and finishes `sync_state.repair_report`, from which every program can show the report (see Local database: Sync state). [AGENT CHOICE: repair-report]
 
 Example of a report:
 
@@ -29,9 +29,9 @@ put back what it holds.
 The last sentence always comes, also when nothing was missing. One repair on each device and each backup puts back every object that is gone and whose content any of them holds, since version 1 deletes nothing in the bucket. Several can run at once: they may upload the same changes twice, which is harmless.
 
 - **Damaged objects.** The repair goes by the names in the listing. So it doesn't replace a segment or a file that is still there but can't be opened. A device that fetches such an object names it in a notice, or in the error of the file. The user deletes that object in the bucket and then runs the repair on every device, since a device that had read it before the damage still holds the content.
-- After a crash, the engine goes on by `sync_state.repair`: with 1 it starts again from step 1, and with 2 from step 3. If a client sets it to 1 again meanwhile, the engine starts again when it is done.
+- After a crash, the engine goes on by `sync_state.repair`: with 1 it starts again from step 1, and with 2 from step 3. If a client sets it to 1 again during the later steps, the engine starts again from step 1 at once.
 - While a segment of a newer format is listed (see Discovery and upload: What the bucket lacks), the report says that the program needs an update to tell what is still missing.
-- If a blob file can't be read, only the changes that need it wait (see Blobs). The report names the file.
+- If a blob file can't be read, only the changes that need it wait (see Blobs). If the bucket already has such a change and lacks only the file, the engine marks the change as not sent, so that the notice and the retries go on after the repair. The change is then sent a second time, which is harmless. The same mark keeps the notice about a change whose stored bytes are damaged.
 - The repair refuses on a paused graph, and names `ge sync resume`. On a retired device it refuses, and names `ge sync rejoin`.
 - If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`).
 
@@ -73,13 +73,13 @@ Moving a graph to another bucket or provider is a change of its configuration an
 
 The order doesn't matter for safety. A device that isn't paused goes on syncing the old bucket until its entry changes, and its repair then brings along what it holds.
 
-**The engine notices a new bucket.** The database records in `sync_state.remote` the bucket that it syncs with. If the configuration names another one, the engine makes no request. It records `remote-changed` in `last_error`, with a text that names both buckets and `ge sync repair`. So a mistyped setting doesn't send the graph elsewhere. [AGENT CHOICE: remote-changed] It moves the graph only if the user has asked for a repair and `sync_state.repair_remote` names the bucket that the configuration names now. It then first forgets the old bucket. A request for one bucket so never sends the graph to another one that the entry was changed to afterwards. [AGENT CHOICE: remote-changed]
+**The engine notices a new bucket.** The database records in `sync_state.remote` the bucket that it syncs with. If the configuration names another one, or a synced database has none recorded, the engine makes no request. Two places are the same only if the endpoint, the bucket and the prefix are equal byte by byte. If they differ only in spelling, a repair moves the graph to where it is already, which only costs reading the log again. It records `remote-changed` in `last_error`, with a text that names both buckets and `ge sync repair`. So a mistyped setting doesn't send the graph elsewhere. [AGENT CHOICE: remote-changed] It moves the graph only if the user has asked for a repair and `sync_state.repair_remote` names the bucket that the configuration names now. It then first forgets the old bucket. A request for one bucket so never sends the graph to another one that the entry was changed to afterwards. [AGENT CHOICE: remote-changed] If the request names another bucket, but the entry names the recorded one again, the engine repairs the recorded one, which is harmless, and the request is done. [AGENT CHOICE: remote-changed]
 
 **Forgetting the old bucket** is one transaction, which is flushed. It is part of the local step of a merge and of a switch to synced too. It
 
 - marks every change that the database holds as not sent, since the new bucket may lack it;
 - deletes the rows of `segment`, `segment_change` and `device`. Of the row of the device's own id it keeps the retirement, if that id stays;
-- deletes `listed_ms`, `repair_unread`, `missing_changes`, `missing_dismissed` and the notices about the old bucket;
+- deletes `listed_ms`, `repair_unread`, `missing_changes`, `missing_dismissed` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`. `missing_files` stays, since the new bucket lacks these files too unless a complete listing shows them;
 - records the new bucket in `remote`, and sets `repair = 1`.
 
 The names of the other devices come back as each of them syncs with the new bucket. Until then their short ids are shown.
