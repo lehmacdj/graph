@@ -794,3 +794,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** A second agent, in a model of every state (`verification/test_requests.py`): kills at any step, a computer that sleeps, a write that fails or loses its answer, and one change of the clock. It found that the check belongs before each attempt, and that the engine must note that it begins to write.
 - **To change it later:** Change the programs and the engine. Nothing in the format changes.
 - **Details:** [Requests end with their command](retiring-pausing-and-rejoining.md#requests-end-with-their-command)
+
+## inactive-after-thirty-days
+
+- **Chosen:** A device that hasn't synced for 30 days is shown as inactive.
+- **Instead of:** A shorter time, with which a device that is used rarely would often be marked. Or no mark, so that the user has to read the dates.
+- **Why:** The mark only helps the user to find devices that they may want to retire. Nothing else depends on it.
+- **To change it later:** Change the number.
+- **Details:** [`ge sync`](commands-and-configuration.md#ge-sync), [Retiring, pausing and rejoining](retiring-pausing-and-rejoining.md)

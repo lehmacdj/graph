@@ -127,7 +127,7 @@ The local step of a move asks for the repair of the new bucket, which is flushed
 
 **A move that no engine has begun.** Until an engine has forgotten the old bucket, `sync_state.remote` still names it, while the entry and the request name the new one. Another move, a merge, and requests to retire a device or to rejoin are then refused with `move-pending`, which says that the sync service has to run first. It needs no network for that, so a mistyped bucket doesn't get in the way: once the engine has begun, the graph can move on or back. [AGENT CHOICE: look-before-leaving]
 
-1. **Check.** No other maintenance may be in progress (`graph-in-maintenance`). For a merge or a move, the target must be listable with the stored credentials. Both refuse on a paused graph and say to resume it first. [AGENT CHOICE: one-pause-flag]
+1. **Check.** No other maintenance may be in progress (`graph-in-maintenance`). For a merge or a move, the target must be listable with the stored credentials. Both refuse on a paused graph and say to resume it first. [AGENT CHOICE: one-pause-flag] A rebuild runs on a paused graph too, since it needs no bucket, and leaves it paused.
 2. **Let go of the graph.** On a Mac, the program sets `paused` on the graph's configuration entry, saves it, and posts the configuration notification. `graph-syncd` then flushes and stops that graph's engine, while other graphs go on syncing. The iOS app stops its embedded engine.
 3. **Take the engine lock** exclusively, waiting up to 60 seconds and showing "Waiting for the sync service to stop syncing <dir>…". After a timeout, it resumes the graph as in step 5 and fails with `sync-service-busy`.
 4. **Run the local step.** It refuses if other maintenance is in progress, even if the first check passed.

@@ -25,8 +25,8 @@
 
 **Warnings when `ge` opens a synced graph:**
 
-- No engine runs, so changes aren't uploaded. The warning says how many are waiting, and names `ge sync status` (`sync-service-not-running`). If the device is retired, it says so instead, and names `ge sync rejoin <dir>`.
-- This device's clock differs from the object storage's by more than half of `maxDrift`. The warning says that other devices will apply this device's changes later by about that much (`clock-offset`).
+- No engine runs, so changes aren't uploaded. The warning says how many are waiting, also if there are none, and names `ge sync status` (`sync-service-not-running`). If the device is retired, it says so instead, and names `ge sync rejoin <dir>`. If the graph is paused, it says since when, and names `ge sync resume <dir>`. With an engine running, the notice says that the device is retired.
+- This device's clock differs from the object storage's by more than half of `maxDrift`. If it is ahead, the warning says that other devices will apply this device's changes later by about that much. If it is behind, it says that this device applies the changes of others later (`clock-offset`).
 - The engine recorded an error (`sync-error`).
 - There are notices, each with `ge sync dismiss <dir>` as the way to dismiss them (`sync-notice`). A notice of an invalid change also says how many there are (`invalid-changes`).
 
@@ -57,6 +57,8 @@ ge sync: the sync service, graph-syncd, isn't at <target>, where <link> leads (s
 ge sync: there is no graph-syncd at <path>, which GRAPH_SYNCD names (sync-service-not-found)
 ```
 
+If the executable is there but can't be run, the code is `sync-service-not-started`.
+
 A graph directory named `sync` is written `./sync`. Elsewhere on the command line, a bare `sync` is refused (`graph-named-sync`). `ge --help` has the line `ge sync <command> sets up syncing on this Mac; ge sync help lists the commands.`
 
 The service ships only with the app, so `ge` can sync only while the app's service is installed. A single sync from the CLI without the service may come later.
@@ -83,9 +85,9 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 
 `ge blob gc`, a later command that deletes unused blobs, is a `ge` command and not a `ge sync` command (see Blobs).
 
-Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`. The repair and the recovery commands wait for the outcome and show progress. Interrupting one stops only the waiting, and it says that the work goes on. If no engine runs, the command says that the work finishes when the sync service runs (`sync-service-not-running`). Retiring and rejoining are different: they end with their command.
+Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`. The repair and the recovery commands wait for the outcome and show progress. So does `join`, until the whole history is read. Interrupting one stops only the waiting, and it says that the work goes on. After 100 seconds without progress, a command gives up waiting, and says why and that the work goes on (`stopped-waiting`). If no engine runs, the command says that the work finishes when the sync service runs (`sync-service-not-running`). Retiring and rejoining are different: they end with their command.
 
-**Exit statuses:** 0 if the work is done, or finishes later without the command; 64 (`EX_USAGE`) for a mistake in the arguments; 130 if the command was interrupted; and 1 for everything else, also if the user answers a question with no.
+**Exit statuses:** 0 if the work is done, or finishes later without the command; 64 (`EX_USAGE`) for a mistake in the arguments; 130 if the command was interrupted; and 1 for everything else, also if the user answers a question with no, or if the command gives up waiting.
 
 **Questions.** `--yes` answers the question of a merge or a move, also the one that `ge sync repair` asks when the entry already names another bucket. Without a terminal and without `--yes`, these commands refuse with `needs-confirmation` and change nothing.
 
@@ -100,7 +102,9 @@ ge sync: the bucket already holds graph 5e0c…, so another copy of it was added
 
 `add` looks with one listing of `<prefix>/<graph id hex>/`. If it can't look, because the bucket can't be reached, there are no credentials yet, or the provider refuses them, it goes on and prints the reason, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: first-sync-pending] The same merge command then works.
 
-A graph that is synced already isn't refused, for example a backup, or the same directory added again after a crash. `add` then changes only the configuration. If that names another bucket than the one that the graph synced with, nothing is sent until the user runs `ge sync repair` (see Rebuilding and recovery: Moving a graph). [AGENT CHOICE: remote-changed] To move a graph, `ge sync repair` with the new remote options is better, since it looks at the old bucket first, and `add` says so.
+The database doesn't record the region. Where a message suggests remote options and the region isn't known, it says to add `--region` if the bucket needs another one than `auto`.
+
+A graph that is synced already isn't refused, for example a backup, or the same directory added again after a crash. `add` then changes only the configuration, and a paused graph stays paused. If that names another bucket than the one that the graph synced with, nothing is sent until the user runs `ge sync repair` (see Rebuilding and recovery: Moving a graph). [AGENT CHOICE: remote-changed] To move a graph, `ge sync repair` with the new remote options is better, since it looks at the old bucket first, and `add` says so.
 
 It refuses these:
 
@@ -150,7 +154,7 @@ For each graph, it shows:
 
 With a `<dir>`, it shows only that graph, even if it isn't configured.
 
-**The device list,** here and on the sync page, has a row for every device in the `device` table, with its label (see Devices and the directory) and "synced" with how long ago. A row says "up to date" if following the previous ids from the device's last ids reaches every last id that this device would write itself, and otherwise "behind". [AGENT CHOICE: device-list-behind] For this device it says how many changes aren't sent, and how many of them wait for a file. [AGENT CHOICE: files-beside-changes] This device comes first. Devices that have long been silent are shown as inactive. Retired devices come last, as "retired <date> from <label>", and the app's page collapses them.
+**The device list,** here and on the sync page, has a row for every device in the `device` table, with its label (see Devices and the directory) and "synced" with how long ago. A row says "up to date" if following the previous ids from the device's last ids reaches every last id that this device would write itself, and otherwise "behind". [AGENT CHOICE: device-list-behind] For this device it says how many changes aren't sent, and how many of them wait for a file. [AGENT CHOICE: files-beside-changes] This device comes first. Devices that have been silent for 30 days are shown as inactive. [AGENT CHOICE: inactive-after-thirty-days] Retired devices come last, as "retired <date> from <label>", and the app's page collapses them.
 
 **`retire` and `rejoin`.** `retire` takes another device as a short id, a longer prefix of its hex id, or a name. If several devices match, it refuses and lists them. It refuses this device's own id, and names the form without a device. Retiring another device asks for confirmation on a terminal: the device stops syncing when it next connects, can rejoin as a new device, and keeps its changes made since. It also says that retiring doesn't remove the device's access, so a device being given away must be erased or have its bucket credential revoked. Both commands wait for the engine's outcome, and fail with `sync-service-not-running` if no engine runs. The app's sync page has the same actions and confirmations.
 
