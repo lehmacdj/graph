@@ -336,15 +336,29 @@ The TLA+ model has one blob, two devices and one copy. In both, a reader can fin
 
 ## Checking both stores
 
-[compare.py](../verification/stores/compare.py) holds the two stores of this design, Swift's `GraphLogStore` and the one in `ge`, to a small Python model. [The model](../verification/graph_log.py) was written from the spec alone, and passes the [shared operation vectors](storage-sync-vectors/README.md) that come as whole bytes. Three kinds of random runs found no difference between either program and the model:
+[compare.py](../verification/stores/compare.py) holds the two stores of this design, Swift's `GraphLogStore` and the one in `ge`, to a small Python model. [The model](../verification/graph_log.py) was written from the spec alone, and agrees with every change and id of the [shared vectors](storage-sync-vectors/README.md). Three kinds of random runs found no difference between either program and the model (`ge` at `8a23b6eb`, GraphKit at `d30d5ec4`):
 
-- **Reading operations.** Of 500,000 random operations, many of them damaged, both programs accept, hold back and reject the same ones as the model.
-- **Receiving and writing.** In 5,000 runs, a Swift graph receives 107,633 changes of up to three other devices, with gaps, repeats, low heads, clocks far ahead, and changes that are invalid or need a newer program. It makes 18,216 changes of its own in between. After every step, its tables, log, waiting changes and their reasons, clock and counters are those of the model. Each of its changes has the actions that [Merge semantics](storage-sync-next/merge-semantics.md) asks for. In some runs, `ge` makes some of the changes in the same database (1,298 in all), beside changes that wait. In the 3,557 runs with a full log, `ge`'s code also replays the log into empty tables, with the same result.
-- **Using each other's changes.** In 700 runs, two devices edit one graph, each through both `ge` and the Swift store, and exchange their 5,025 changes. After every edit, the tables are what the model gets from the log. A command that `ge` refuses writes nothing, except system nodes that the graph still lacks. In the end both devices have the same tables, `ge` lists the same edges on both, and a Swift rebuild changes nothing.
+- **Reading changes.** Of 500,000 random changes, many of them damaged, both programs accept, hold back, reject and skip the same ones as the model, and give each the same id.
+- **Receiving and writing.** In 5,000 runs, a Swift graph gets 88,509 changes from up to three other devices, in any order, in segments that may repeat or list others. 51,698 of them are repeats. It makes 19,055 changes of its own in between, and `ge` makes 1,932 in the same database. After every step, its tables, the rows of its changes and segments, its clock and its last own change are those of the model. Each of its own changes has the actions that [Merge semantics](storage-sync-next/merge-semantics.md) asks for. At the end of each run, `ge`'s code applies the log to empty tables in the order of the ids, with the same result.
+- **Using each other's changes.** In 700 runs, two devices edit one graph, each through both `ge` and the Swift store, and exchange their 5,021 changes in any order. After every edit, the tables are what the model gets from the log, and each change names the one before it. A command that `ge` refuses writes nothing, except system nodes that the graph still lacks. In the end both devices have the same tables, `ge` lists the same edges on both, and a Swift rebuild changes nothing.
 
-As a control, eight mistakes were put into the model one at a time, such as counting a label as touched or letting the clock's counter overflow. Each made the comparison fail.
+How often the special cases came up in the 5,000 runs:
 
-**Limits.** `ge` doesn't apply other devices' changes, so only the Swift store is tested on receiving. The runs change `mode` to `local` before they rebuild, because only a local graph can be rebuilt yet. The Swift edits go to the store directly, not through the app. The model checks what `ge`'s commands write only against the rules for every change, not that a command did what the user asked. There are no uploads, crashes, copies of a database or missing blobs.
+| Case | Times |
+|---|---|
+| A valid change arrives after a removal of its facts | 2,518 |
+| An invalid change does | 113 |
+| A change that needs a newer program does | 65 |
+| A change still waits for the clock at the end of a run | 7,456 |
+| A change that waited for an upgrade is looked at again | 2,102 |
+| A change has the clock of another | 6,317 |
+| A received change is larger than the item cap | 131 |
+| An own change is | 2 |
+| The tables are rebuilt from the log | 4,931 |
+
+As a control, 14 mistakes were put into the model one at a time, such as counting a label as touched, forgetting a removal that came before its add, or keeping the tombstones of an invalid change. Each made the comparison fail.
+
+**Limits.** `ge` doesn't apply other devices' changes, so only the Swift store is tested on receiving. An upgrade is imitated by marking a change that waits for the clock as one that waits for a newer program. In half of the runs, the Swift store divides changes into rows from 200 bytes on instead of the item cap, so that many are stored in parts. The Swift edits go to the store directly, not through the app. The model checks what `ge`'s commands write only against the rules for every change, not that a command did what the user asked. There are no uploads, crashes, copies of a database or missing blobs.
 
 ## Checking the prototypes
 

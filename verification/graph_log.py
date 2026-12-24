@@ -1,16 +1,17 @@
-"""The specification's operations, merge and receiving, as one small model.
+"""The specification's changes, merge and receiving, as one small model.
 
 It was written from docs/storage-sync-next/ (operations.md,
 merge-semantics.md, unknown-and-invalid-operations.md,
-writing-and-applying-changes.md and identifiers-and-clocks.md), and not from
-either program. stores/compare.py holds both programs to it. It favours short
-code over speed and memory, so it reads large operations whole.
+writing-and-applying-changes.md, identifiers-and-clocks.md and
+local-database.md), and not from either program. stores/compare.py holds
+both programs to it. It favours short code over speed and memory, so it
+reads large changes whole.
 """
 
 import hashlib
 import re
 import struct
-from collections import Counter
+from collections import Counter, namedtuple
 
 ITEM_CAP = 4 * 1024 * 1024 - 64 * 1024
 DEPTH = 16
@@ -155,7 +156,15 @@ def simple(raw, info, n):
     return Other(raw)
 
 
-# Operations
+# Changes. A tag is (change id, index), and in a list of its own change the
+# index alone.
+
+Change = namedtuple("Change", "device previous stamp imported actions")
+
+
+def sha(data):
+    return hashlib.sha256(data).digest()
+
 
 def uint(v, limit=INT63):
     if type(v) is not int or not 0 <= v < limit:
@@ -187,15 +196,20 @@ def raw_bytes(v, size=None):
     return v
 
 
-def tags(v):
+def tags(v, index):
+    """The tags of a list in the action with this index"""
     if type(v) is not list:
         raise Wrong("not a list of tags")
     found = []
     for t in v:
-        if type(t) is not list or len(t) != 3:
+        if type(t) is int:
+            found.append(uint(t, index))
+        elif type(t) is list and len(t) == 2:
+            found.append((raw_bytes(t[0], 16), uint(t[1])))
+        else:
             raise Wrong("not a tag")
-        found.append((raw_bytes(t[0], 16), uint(t[1]), uint(t[2])))
-    if any(a >= b for a, b in zip(found, found[1:])):
+    encoded = [encode(t) for t in v]
+    if any(a >= b for a, b in zip(encoded, encoded[1:])):
         raise Wrong("tags out of order")
     return found
 
@@ -209,10 +223,20 @@ def unknown(fields, known):
     return any(k not in {head(0, n) for n in known} for k in fields)
 
 
+def change_id(fields):
+    hashed = hashlib.sha256()
+    for a in fields.field(5):
+        if type(a) is Map and type(a.field(0)) is int and a.field(0) == 5 \
+                and type(a.field(4)) is bytes:
+            a = Map({**a, head(0, 4): sha(a.field(4))})
+        hashed.update(encode(a))
+    return sha(encode(Map({**fields, head(0, 5): hashed.digest()})))[:16]
+
+
 def classify(data, cap=ITEM_CAP):
-    """("valid", id, operation), ("waits", id, reason), ("invalid", id,
-    None) or ("no-identity", None, None)"""
-    nothing = "no-identity", None, None
+    """("valid", id, change), ("waits", id, None), ("invalid", id, its device
+    if it has one) or ("no-id", None, None)"""
+    nothing = "no-id", None, None
     try:
         fields = decode(data)
         if type(fields) is not Map:
@@ -221,44 +245,48 @@ def classify(data, cap=ITEM_CAP):
             parts = v if type(v) is list else [v]
             if len(k) > cap or any(len(encode(p)) > cap for p in parts):
                 return nothing
-        version = uint(fields.field(0), 2 ** 64)
-        name = raw_bytes(fields.field(1), 16), uint(fields.field(2))
-        if name[1] < 1:
+        version = uint(fields.field(0))
+        raw_bytes(fields.field(7), 8)
+        if type(fields.field(5)) is not list:
             return nothing
     except (Malformed, Wrong):
         return nothing
-    if version != 1:
-        return "waits", name, "unknown format version %d" % version
-    listed = fields.field(5)
-    actions = [a for a in listed if type(a) is Map] \
-        if type(listed) is list else []
-    waits = unknown(fields, range(7))
-    for a in actions:
-        kind = a.field(0)
+    name = change_id(fields)
+    waits = version != 1 or unknown(fields, range(8))
+    for a in fields.field(5):
+        kind = a.field(0) if type(a) is Map else None
         if type(kind) is int and 0 <= kind < INT63:
             waits |= kind not in KEYS or unknown(a, KEYS[kind])
-        else:
+        elif type(a) is Map:
             waits |= unknown(a, set().union(*KEYS.values()))
     if waits:
-        return "waits", name, "unknown kind or key"
+        return "waits", name, None
+    device, previous, flag = (fields.field(n) for n in (1, 2, 6))
     try:
-        stamp = wall(fields.field(3)), uint(fields.field(4), COUNTERS)
-        flag = fields.field(6)
-        if flag is not None and (type(flag) is not Other or flag != TRUE):
-            raise Wrong("an import flag that isn't true")
-        if type(listed) is not list or len(actions) != len(listed):
-            raise Wrong("actions that aren't maps")
-        done = [action(a) for a in actions]
+        raw_bytes(device, 16)
     except Wrong:
         return "invalid", name, None
-    return "valid", name, (stamp, flag is not None, done)
+    try:
+        if previous is not None:
+            raw_bytes(previous, 16)
+        stamp = wall(fields.field(3)), uint(fields.field(4), COUNTERS)
+        if flag is not None and (type(flag) is not Other or flag != TRUE):
+            raise Wrong("an import flag that isn't true")
+        done = [action(a, i) for i, a in enumerate(fields.field(5))]
+    except Wrong:
+        return "invalid", name, device
+    return "valid", name, Change(
+        device, previous, stamp, flag is not None, done)
 
 
-def action(a):
+def action(a, index):
+    if type(a) is not Map:
+        raise Wrong("an action that isn't a map")
     kind = uint(a.field(0))
     if kind in (1, 2):
         edge = tuple(nid(a.field(n)) for n in (1, 2, 3))
-        return (kind, edge) if kind == 1 else (kind, edge, tags(a.field(4)))
+        return (kind, edge) if kind == 1 else (
+            kind, edge, tags(a.field(4), index))
     node = nid(a.field(1))
     if kind == 3:
         created = a.field(5)
@@ -266,7 +294,7 @@ def action(a):
             wall(a.field(6))
         return kind, node, None if created is None else time(created)
     if kind == 4:
-        return kind, node, tags(a.field(4))
+        return kind, node, tags(a.field(4), index)
     digest, size, inline = a.field(2), a.field(3), a.field(4)
     if type(digest) is Other and digest == NULL:
         if size is not None or inline is not None:
@@ -276,11 +304,17 @@ def action(a):
         raw_bytes(digest, 32)
         uint(size)
         if inline is not None and (
-                len(raw_bytes(inline)) != size or
-                hashlib.sha256(inline).digest() != digest):
+                len(raw_bytes(inline)) != size or sha(inline) != digest):
             raise Wrong("another content")
         content = digest, size, inline
-    return kind, node, content, tags(a.field(5))
+    return kind, node, content, tags(a.field(5), index)
+
+
+def resolved(name, one):
+    """An action of the change with this id, with every tag in full"""
+    if one[0] not in (2, 4, 5):
+        return one
+    return *one[:-1], [t if type(t) is tuple else (name, t) for t in one[-1]]
 
 
 # Merge semantics
@@ -294,17 +328,19 @@ def last(*times):
 
 
 class State:
+    """What applied changes amount to. dead has every tag that one killed,
+    and tombstones() those that a database has to remember."""
+
     def __init__(self):
         self.edges, self.nodes, self.data = {}, {}, {}
         self.dead, self.times = set(), {}
 
-    def apply(self, name, operation):
-        stamp, imported, actions = operation
-        for index, one in enumerate(actions):
-            self.apply_one((*name, index), one, stamp, imported)
+    def apply(self, name, change):
+        for index, one in enumerate(change.actions):
+            self.apply_one((name, index), one, change.stamp, change.imported)
 
     def apply_one(self, tag, one, stamp, imported):
-        kind, thing, *rest = one
+        kind, thing, *rest = resolved(tag[0], one)
         given = None if imported else stamp
         for t in rest[-1] if kind in (2, 4, 5) else ():
             self.dead.add(t)
@@ -323,7 +359,10 @@ class State:
             elif kind == 3:
                 self.nodes[tag] = thing
             elif kind == 5:
-                self.data[tag] = thing, *rest[0], *stamp
+                self.data[tag] = thing, *rest[0]
+
+    def tombstones(self, settled):
+        return {t for t in self.dead if t[0] not in settled}
 
     def exists(self, n):
         return n == ORIGIN or n in self.nodes.values() or \
@@ -352,115 +391,152 @@ def received(clock, stamp, now, drift=MAX_DRIFT):
                carried(stamp[0], stamp[1] + 1))
 
 
-class Store:
-    """What a device's database holds. Heads limit what others announced."""
+# The states of a change in a database
+NAMED, PENDING, WAITING, APPLIED, INVALID = range(5)
+Row = namedtuple("Row", "state not_sent previous device wall counter data")
+NAMED_ROW = Row(NAMED, 0, *[None] * 5)
 
-    def __init__(self, own, full=True):
-        self.own, self.full = own, full
-        self.state, self.clock, self.vector = State(), (0, 0), {}
-        self.log, self.waiting, self.heads = {}, {}, {}
-        self.invalid = 0
+
+def row(state, not_sent, data, more):
+    """The row of a change with these bytes, of which classify gave more"""
+    if state in (PENDING, APPLIED):
+        return Row(state, not_sent, more.previous, more.device, *more.stamp,
+                   data)
+    return Row(state, not_sent, None, more, None, None, data)
+
+
+def named_by(change):
+    """The other changes that an applied change names"""
+    return {t[0] for a in change.actions if a[0] in (2, 4, 5)
+            for t in a[-1] if type(t) is tuple}
+
+
+class Store:
+    """What a device's database holds"""
+
+    def __init__(self, own):
+        self.own, self.clock, self.previous = own, (0, 0), None
+        self.state, self.log = State(), {}
+
+    def name(self, names):
+        for n in names:
+            self.log.setdefault(n, NAMED_ROW)
 
     def receive(self, data, now):
-        """Returns whether it applied."""
+        """Returns the id, if it has one, and whether the change is new."""
         verdict, name, more = classify(data)
-        dev, seq = name
-        if seq <= self.vector.get(dev, 0):
-            self.waiting.pop(name, None)
-            return False
-        reason = None
-        if verdict == "waits":
-            reason = more
-        elif seq != self.vector.get(dev, 0) + 1 or \
-                seq > self.heads.get(dev, 0):
-            reason = "gap"
-        elif verdict == "valid":
-            clock = received(self.clock, more[0], now)
+        if name is None or \
+                self.log.get(name, NAMED_ROW).state != NAMED:
+            return name, False
+        self.settle(name, data, now, 0)
+        return name, True
+
+    def settle(self, name, data, now, not_sent):
+        verdict, _, more = classify(data)
+        state = {"waits": WAITING, "invalid": INVALID}.get(verdict, PENDING)
+        if verdict == "valid":
+            clock = received(self.clock, more.stamp, now)
             if clock:
-                self.clock = clock
+                self.clock, state = clock, APPLIED
                 self.state.apply(name, more)
-            else:
-                reason = "clock drift"
-        else:
-            self.invalid += 1
-        if reason:
-            self.waiting[name] = data, reason
-            return False
-        self.waiting.pop(name, None)
-        self.vector[dev] = seq
-        if self.full:
-            self.log[name] = data
-        return True
+                self.name(named_by(more))
+            if more.previous:
+                self.name([more.previous])
+        self.log[name] = row(state, not_sent, data, more)
 
-    def retry(self, now):
-        for dev in sorted({d for d, _ in self.waiting}):
-            while True:
-                name = dev, self.vector.get(dev, 0) + 1
-                if name not in self.waiting or \
-                        not self.receive(self.waiting[name][0], now):
-                    break
-            for d, s in list(self.waiting):
-                if d == dev and s <= self.vector.get(dev, 0):
-                    del self.waiting[d, s]
+    def retry(self, now, order, state=PENDING):
+        """Settles again what waits, in this order, which only decides how
+        far the clock gets."""
+        for name in order:
+            r = self.log[name]
+            if r.state == state:
+                self.settle(name, r.data, now, r.not_sent)
 
-    def wrote(self, data, now):
+    def rebuild(self, now, order):
+        self.state = State()
+        for name, r in self.log.items():
+            if r.state == APPLIED:
+                self.log[name] = r._replace(state=PENDING)
+        self.retry(now, order)
+
+    def wrote(self, data, now=None):
         """Applies an own change, after checking what the format and the
-        clock leave no choice about."""
-        verdict, name, operation = classify(data)
-        assert verdict == "valid", (verdict, data.hex())
-        assert name == (self.own, self.vector.get(self.own, 0) + 1), name
-        assert operation[2], "an empty change"
-        self.clock = local_event(self.clock, now)
-        assert operation[0] == self.clock, (operation[0], self.clock)
-        self.state.apply(name, operation)
-        self.vector[self.own], self.log[name] = name[1], data
+        clock leave no choice about. The clock of another program is not
+        known."""
+        verdict, name, change = classify(data)
+        assert verdict == "valid", (verdict, data.hex()[:2000])
+        assert name not in self.log, "an id that is there already"
+        assert change.device == self.own, "another device"
+        assert change.previous == self.previous, "another previous change"
+        assert change.actions, "an empty change"
+        if now is None:
+            assert change.stamp > self.clock, "an older time"
+        else:
+            assert change.stamp == local_event(self.clock, now), (
+                change.stamp, self.clock)
+        self.clock, self.previous = change.stamp, name
+        self.state.apply(name, change)
+        self.name(named_by(change))
+        self.log[name] = row(APPLIED, 1, data, change)
+        return name
+
+    def settled(self):
+        return {n for n, r in self.log.items() if r.state >= APPLIED}
+
+    def tables(self):
+        return {**expected_tables(self.state, self.settled()),
+                "change": self.log}
 
 
 # Databases
 
-def stored(db, table):
-    """{(device, seq): (bytes, wall, counter)}"""
+def order(db):
+    """The ids of the changes, by their numbers"""
+    return [r[0] for r in db.execute("SELECT id FROM change ORDER BY n")]
+
+
+def stored(db):
+    """The rows of the changes, by their ids"""
     found = {}
-    for dev, seq, w, c, length, data in db.execute(
-            "SELECT device, seq, hlc_wall, hlc_counter, length, bytes "
-            "FROM " + table).fetchall():
-        rows = db.execute(
-            "SELECT n, bytes FROM %s_chunk WHERE device = ? AND seq = ? "
-            "ORDER BY n" % table, (dev, seq)).fetchall()
-        assert (data is None) == bool(rows), "chunks beside bytes"
-        assert [n for n, _ in rows] == list(range(len(rows))), rows
-        assert all(len(b) <= ITEM_CAP for _, b in rows)
-        data = b"".join(b for _, b in rows) if data is None else data
-        assert len(data) == length, "another length"
-        found[dev, seq] = data, w, c
+    for n, name, length, data, *columns in db.execute(
+            "SELECT c.n, c.id, c.length, c.bytes, c.state, c.not_sent, p.id, "
+            "c.device, c.hlc_wall, c.hlc_counter FROM change c "
+            "LEFT JOIN change p ON p.n = c.previous").fetchall():
+        assert name and len(name) == 16, "a change without an id"
+        parts = db.execute("SELECT part, bytes FROM change_part "
+                           "WHERE change = ? ORDER BY part", (n,)).fetchall()
+        assert not (parts and data is not None), "parts beside bytes"
+        assert [p for p, _ in parts] == list(range(len(parts))), parts
+        assert all(len(b) <= ITEM_CAP for _, b in parts)
+        if parts:
+            data = b"".join(b for _, b in parts)
+        assert length == (None if data is None else len(data)), "the length"
+        found[name] = Row(*columns, data)
     return found
 
 
 def tables(db):
-    """The tables that a log gives"""
-    def keyed(sql):
-        return {tuple(r[:3]): tuple(r[3:]) for r in db.execute(sql)}
+    """The tables that a log gives, with ids in place of local numbers"""
+    def keyed(table, columns):
+        return {(r[0], r[1]): tuple(r[2:]) for r in db.execute(
+            "SELECT c.id, t.idx%s FROM %s t LEFT JOIN change c "
+            "ON c.n = t.change" % (columns, table))}
     return {
-        "edge": keyed("SELECT device, seq, idx, s, l, o FROM edge"),
-        "node": keyed("SELECT device, seq, idx, n FROM node"),
-        "data": keyed("SELECT device, seq, idx, n, hash, size, inline, "
-                      "hlc_wall, hlc_counter FROM data"),
-        "tombstone": set(db.execute("SELECT device, seq, idx "
-                                    "FROM tombstone")),
+        "edge": keyed("edge", ", s, l, o"), "node": keyed("node", ", t.n"),
+        "data": keyed("data", ", t.n, hash, size, inline"),
+        "tombstone": set(keyed("tombstone", "")),
         "node_time": {r[0]: r[1:] for r in db.execute(
-            "SELECT * FROM node_time")},
-        "version_vector": dict(db.execute("SELECT * FROM version_vector"))}
+            "SELECT * FROM node_time")}}
 
 
-def expected_tables(state, vector):
+def expected_tables(state, settled):
     none = (None, None)
     return {
         "edge": state.edges,
         "node": {t: (n,) for t, n in state.nodes.items()},
-        "data": state.data, "tombstone": state.dead,
+        "data": state.data, "tombstone": state.tombstones(settled),
         "node_time": {n: (*(a or none), *(b or none))
-                      for n, (a, b) in state.times.items()},
-        "version_vector": vector}
+                      for n, (a, b) in state.times.items()}}
 
 
 def differences(found, wanted):
@@ -475,36 +551,42 @@ def differences(found, wanted):
 
 
 def from_log(db):
-    """The state that a complete log gives, and its version vector. Checks
-    the log's own columns."""
-    state, log = State(), stored(db, "op")
-    vector = dict(db.execute("SELECT * FROM version_vector"))
-    for name, (data, w, c) in sorted(log.items()):
-        verdict, own, operation = classify(data)
-        assert own == name, "stored under another name"
-        stamp = operation[0] if verdict == "valid" else (None, None)
-        assert (w, c) == stamp, "other clock columns"
-        if verdict == "valid" and name[1] <= vector.get(name[0], 0):
-            state.apply(name, operation)
-    for dev, end in vector.items():
-        assert all((dev, s) in log for s in range(1, end + 1)), "a gap"
-    return state, vector
+    """The state that a database's log gives. Checks each row of the log
+    against its bytes."""
+    state, log = State(), stored(db)
+    for name, r in log.items():
+        if r.state == NAMED:
+            assert r == NAMED_ROW, ("more than a name", r)
+            continue
+        verdict, own, more = classify(r.data)
+        assert own == name, "stored under another id"
+        assert r.state in {"valid": (PENDING, APPLIED), "waits": (WAITING,),
+                           "invalid": (INVALID,)}[verdict], (verdict, r.state)
+        assert r == row(r.state, r.not_sent, r.data, more), (
+            "other columns", r[:6])
+        if r.state == APPLIED:
+            state.apply(name, more)
+            assert named_by(more) <= set(log), "a tag of an unnamed change"
+    return state
 
 
 def check_database(db):
-    """Whether the tables of a database with a complete log are what the log
-    gives. Returns what differs."""
-    return list(differences(tables(db), expected_tables(*from_log(db))))
+    """Whether the tables of a database are what its log gives. Returns what
+    differs."""
+    state = from_log(db)
+    settled = {r[0] for r in db.execute(
+        "SELECT id FROM change WHERE state IN (3, 4)")}
+    return list(differences(tables(db), expected_tables(state, settled)))
 
 
-def shape(name, actions):
+def shape(actions):
     """The actions of a change whatever their order, with what the change
     itself made in place of its own tags"""
     def one(i):
         kind, thing, *rest = actions[i]
         if kind in (2, 4, 5):
             rest[-1] = tuple(sorted(
-                (one(t[2]) if t[:2] == name and t[2] < i else t
-                 for t in rest[-1]), key=repr))
+                (one(t) if type(t) is int else t for t in rest[-1]),
+                key=repr))
         return (kind, thing, *rest)
     return Counter(repr(one(i)) for i in range(len(actions)))

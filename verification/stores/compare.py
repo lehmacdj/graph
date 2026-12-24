@@ -5,7 +5,7 @@
   compare.py verdicts [n]      what random and damaged operations are
   compare.py receive [n]       GraphLogStore gets other devices' changes in
                                any order, and edits, sometimes with ge;
-                               ge's code replays them
+                               ge's code replays them in another order
   compare.py together [n]      ge and GraphLogStore edit one graph, each on
                                its own device, and exchange their changes
 
@@ -22,7 +22,7 @@ import sqlite3
 import sys
 import tempfile
 import time
-from collections import Counter
+from collections import Counter, namedtuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import drivers  # noqa: E402
@@ -40,29 +40,26 @@ def device(rng):
     return rng.randbytes(16)
 
 
-def write(name, stamp, actions, imported=False, **more):
-    """The bytes of an operation"""
-    fields = {0: 1, 1: name[0], 2: name[1], 3: stamp[0], 4: stamp[1],
-              5: actions, **({6: g.TRUE} if imported else {}), **more}
-    return g.encode(fields)
-
-
-def some_tags(rng, tags):
-    """Mostly tags that exist, and sorted as they must be"""
-    chosen = rng.sample(tags, min(len(tags), rng.choice((0, 1, 1, 2, 6))))
+def some_tags(rng, tags, own):
+    """Mostly tags that exist, and sorted as they must be. The first own ones
+    are those of the same change."""
+    known = tags + list(range(own))
+    chosen = rng.sample(known, min(len(known), rng.choice((0, 1, 1, 2, 6))))
     if rng.random() < 0.1:
         chosen.append((rng.choice(tags)[0] if tags else device(rng),
-                       rng.choice((0, 1, 999, 2 ** 63 - 1)),
-                       rng.randrange(3)))
-    return [list(t) for t in sorted(set(chosen))]
+                       rng.choice((0, 1, 999, 2 ** 63 - 1))))
+    if rng.random() < 0.003:
+        chosen.append(own)
+    return sorted({t if type(t) is int else (*t,) for t in chosen},
+                  key=g.encode)
 
 
-def some_action(rng, tags, stamp):
+def some_action(rng, tags, own, stamp):
     kind = rng.choice((1, 1, 1, 2, 3, 3, 4, 5, 5))
     node = rng.choice(NODES)
     if kind < 3:
         a = {0: kind, 1: node, 2: rng.choice(NODES), 3: rng.choice(NODES)}
-        return a if kind == 1 else {**a, 4: some_tags(rng, tags)}
+        return a if kind == 1 else {**a, 4: some_tags(rng, tags, own)}
     if kind == 3:
         when = [rng.choice((-2 ** 63, -5, 0, stamp[0] - 9, stamp[0],
                             stamp[0] + 9, 2 ** 63 - 1)),
@@ -70,21 +67,22 @@ def some_action(rng, tags, stamp):
         return {0: 3, 1: node, **({5: when} if rng.random() < 0.5 else {}),
                 **({6: when[0]} if rng.random() < 0.3 else {})}
     if kind == 4:
-        return {0: 4, 1: node, 4: some_tags(rng, tags)}
+        return {0: 4, 1: node, 4: some_tags(rng, tags, own)}
     if rng.random() < 0.3:
         content = {2: g.NULL}
     else:
         text = rng.choice((b"", b"a", b"b", bytes([255])))
-        content = {2: g.hashlib.sha256(text).digest(), 3: len(text),
+        content = {2: g.sha(text), 3: len(text),
                    **({4: text} if rng.random() < 0.8 else {})}
-    return {0: 5, 1: node, **content, 5: some_tags(rng, tags)}
+    return {0: 5, 1: node, **content, 5: some_tags(rng, tags, own)}
 
 
 ODD = [0, 1, 2, 23, 24, 2 ** 32 - 1, 2 ** 32, 2 ** 63 - 1, 2 ** 63,
        2 ** 64 - 1, -1, -2 ** 63, -2 ** 63 - 1, -2 ** 64, b"", b"x" * 16,
        b"x" * 32, "", "0" * 12, "0" * 11, "-" * 12, [], [[]], {}, g.NULL,
        g.TRUE, g.Other([0xf4]), g.Other([0xf7]), g.Other([0xf9, 0x7e, 0]),
-       g.Tagged((2, b"x")), {0: 0}, [0, 0], [[b"x" * 16, 0, 0]]]
+       g.Tagged((2, b"x")), {0: 0}, [0, 0], [[b"x" * 16, 0]], [0], [1, 0],
+       [[b"x" * 16, 0], 0], b"x" * 8]
 
 
 def mutate(rng, value, depth=0):
@@ -96,7 +94,7 @@ def mutate(rng, value, depth=0):
         if choice < 0.12:
             del value[key]
         elif choice < 0.24:
-            value[rng.choice((*range(8), 23, 24, 2 ** 63, -1, "k", b""))] = \
+            value[rng.choice((*range(9), 23, 24, 2 ** 63, -1, "k", b""))] = \
                 copy.deepcopy(rng.choice(ODD))
         else:
             value[key] = mutate(rng, value[key], depth + 1)
@@ -147,11 +145,12 @@ def damage(rng, data):
 
 
 def odd_operation(rng):
-    dev = device(rng)
-    tags = [(dev, s, i) for s in range(1, 4) for i in range(2)]
-    fields = {0: 1, 1: dev, 2: rng.randrange(1, 9), 3: NOW, 4: 0,
-              5: [some_action(rng, tags, (NOW, 0))
-                  for _ in range(rng.randrange(4))]}
+    tags = [(rng.randbytes(16), i) for _ in range(3) for i in range(2)]
+    fields = {0: 1, 1: device(rng), 2: device(rng), 3: NOW, 4: 0,
+              5: [some_action(rng, tags, i, (NOW, 0))
+                  for i in range(rng.randrange(4))], 7: rng.randbytes(8)}
+    if rng.random() < 0.3:
+        del fields[2]
     if rng.random() < 0.3:
         fields[6] = g.TRUE
     if rng.random() < 0.15:
@@ -172,11 +171,12 @@ def verdicts(runs):
     for seed in range(max(1, runs // 1000)):
         rng = random.Random(seed)
         operations = [odd_operation(rng) for _ in range(1000)]
-        found = zip(operations, [g.classify(o)[0] for o in operations],
+        found = zip(operations, map(g.classify, operations),
                     swift.verdicts(operations),
                     drivers.haskell_verdicts(operations), strict=True)
-        for data, model, mine, ges in found:
-            seen[model] += 1
+        for data, (verdict, name, _), mine, ges in found:
+            seen[verdict] += 1
+            model = "%s:%s" % (verdict, (name or b"").hex())
             if not model == mine == ges:
                 wrong.append((model, mine, ges, data.hex()))
     swift.close()
@@ -185,43 +185,88 @@ def verdicts(runs):
 
 # Receiving
 
+Segment = namedtuple("Segment", "device first last tag lists changes")
+
+
+def large_content(rng):
+    return bytes([rng.randrange(256)]) * (5 * 2 ** 19)
+
+
 class Writer:
-    """Another device, whose operations are made here"""
+    """Another device, whose changes and segments are made here"""
 
     def __init__(self, rng):
         self.id, self.log, self.wall = device(rng), [], NOW - 1000
-        self.sent = 0
+        self.previous, self.segments, self.position = None, [], 0
 
-    def write(self, rng, tags, now):
+    def write(self, rng, tags, stamps, now, large):
         self.wall += rng.choice((0, 1, 500, 500, 70_000))
         if rng.random() < 0.1:
             self.wall = now + g.MAX_DRIFT + rng.choice((0, 0, 1))
         if rng.random() < 0.05:
             self.wall += rng.choice((-10_000, 400_000))
-        name = self.id, len(self.log) + 1
         stamp = self.wall, rng.choice((0, 1, 2 ** 32 - 2, 2 ** 32 - 1))
-        actions = []
-        for i in range(rng.randrange(5)):
-            known = tags + [(*name, j) for j in range(i + 1)]
-            actions.append(some_action(rng, known, stamp))
-            tags.append((*name, i))
-        fields = {0: 1, 1: name[0], 2: name[1], 3: stamp[0], 4: stamp[1],
-                  5: actions, **({6: g.TRUE} if rng.random() < 0.2 else {})}
+        if stamps and rng.random() < 0.2:
+            stamp = rng.choice(stamps)
+        stamps.append(stamp)
+        actions = [some_action(rng, tags, i, stamp)
+                   for i in range(rng.randrange(5))]
+        if large and rng.random() < 0.2:
+            for i in range(2):
+                text = large_content(rng)
+                actions.append({
+                    0: 5, 1: rng.choice(NODES), 2: g.sha(text), 3: len(text),
+                    4: text, 5: some_tags(rng, tags, len(actions))})
+        fields = {0: 1, 1: self.id, 3: stamp[0], 4: stamp[1], 5: actions,
+                  7: rng.randbytes(8),
+                  **({2: self.previous} if self.previous else {}),
+                  **({6: g.TRUE} if rng.random() < 0.2 else {})}
         odd = rng.random()
-        if odd < 0.05:
-            changed = mutate(rng, {k: fields[k] for k in fields if k > 2})
-            fields = {**{k: fields[k] for k in (0, 1, 2)}, **{
-                k: v for k, v in changed.items()}} \
-                if isinstance(changed, dict) else fields
-        elif odd < 0.055:
+        if odd < 0.08:
+            changed = mutate(rng, {k: v for k, v in fields.items()
+                                   if k not in (0, 7)})
+            if isinstance(changed, dict):
+                fields = {0: 1, 7: fields[7], **changed}
+        elif odd < 0.1:
             fields[0] = 2
         data = g.encode(fields)
-        if g.classify(data)[1] != name:
-            data = write(name, stamp, actions)
+        _, name, _ = g.classify(data)
         self.log.append(data)
+        if name:
+            self.previous = name
+            tags += [(name, i) for i in range(len(actions))]
+
+    def segment(self, rng):
+        """New, or one that was made before, or one that lists others"""
+        choice = rng.random()
+        if self.segments and choice < 0.1:
+            return rng.choice(self.segments)
+        if self.segments and choice < 0.25:
+            i = rng.randrange(len(self.segments))
+            merged = self.segments[i:i + rng.randint(1, 3)]
+            first = min(s.first for s in merged)
+            last = max(s.last for s in merged)
+            lists = [[s.first, s.last, s.tag] for s in merged]
+            changes = [c for s in merged for c in s.changes]
+        else:
+            count = min(len(self.log), rng.choice((1, 1, 2, 5, 20)))
+            changes = rng.sample(self.log, count)
+            first, last = self.position + 1, self.position + count
+            self.position, lists = last, []
+        rng.shuffle(changes)
+        made = Segment(self.id, first, last, rng.randbytes(16),
+                       sorted(lists, key=g.encode), changes)
+        self.segments.append(made)
+        return made
 
 
-def own_edits(rng):
+def send(swift, store, s, now):
+    data = g.encode([1, GRAPH, s.device, s.first, s.last, s.lists, s.changes])
+    swift(store, now=now, receive=data.hex(), device=s.device.hex(),
+          positions=[s.first, s.last], tag=s.tag.hex())
+
+
+def own_edits(rng, large=False):
     edits = []
     for _ in range(rng.choice((1, 1, 2, 5))):
         kind = rng.choice(("insert", "insert", "remove", "delete", "add",
@@ -231,6 +276,9 @@ def own_edits(rng):
                                         for _ in range(count)]}
         if kind == "set":
             edit["text"] = rng.choice(("", "a", "b"))
+            if large and rng.random() < 0.3:
+                edit = {**edit, "kind": "fill", "size": 5 * 2 ** 19}
+                del edit["text"]
         if kind == "add" and rng.random() < 0.5:
             edit["created"] = [rng.choice((-5, NOW, 2 ** 62)), 7]
         if not (kind == "delete" and edit["nodes"] == [g.ORIGIN]) and \
@@ -240,13 +288,18 @@ def own_edits(rng):
     return edits
 
 
-def expected_change(store, name, stamp, imported, edits):
+OWN = b"this change"
+
+
+def expected_change(store, stamp, imported, edits):
     """The actions that merge-semantics.md has a writer write"""
     state, done = copy.deepcopy(store.state), []
 
     def act(*a):
         # One action at a time, with its place in the change
-        state.apply_one((*name, len(done)), a, stamp, imported)
+        state.apply_one((OWN, len(done)), a, stamp, imported)
+        if a[0] in (2, 4, 5):
+            a = *a[:-1], [i if n == OWN else (n, i) for n, i in a[-1]]
         done.append(a)
 
     def ensure(n):
@@ -279,9 +332,9 @@ def expected_change(store, name, stamp, imported, edits):
                 act(5, n, (None, None, None), sorted(versions))
         else:
             content = None, None, None
-            if e["kind"] == "set":
-                text = e["text"].encode()
-                content = g.hashlib.sha256(text).digest(), len(text), text
+            if e["kind"] != "clear":
+                text = b"A" * e["size"] if "size" in e else e["text"].encode()
+                content = g.sha(text), len(text), text
             versions = state.versions(n)
             if {v[1] for v in versions.values()} | (
                     set() if versions else {None}) == {content[0]}:
@@ -296,31 +349,35 @@ def connect(path):
     return sqlite3.connect(path)
 
 
-def compare_store(path, store):
+def segments_read(db):
+    """{name: (whether only another one lists it, the ids of its changes)}"""
+    found = {}
+    for *name, listed, change in db.execute(
+            "SELECT s.device, s.first, s.last, s.tag, "
+            "s.listed_in IS NOT NULL, c.id FROM segment s "
+            "LEFT JOIN segment_change x ON x.segment = s.n "
+            "LEFT JOIN change c ON c.n = x.change"):
+        ids = found.setdefault(tuple(name), (bool(listed), set()))[1]
+        if change:
+            ids.add(change)
+    return {k: (a, frozenset(b)) for k, (a, b) in found.items()}
+
+
+def compare_store(path, store, segments):
     """Every table that receiving and writing decide"""
     db = connect(path)
     try:
+        found = {**g.tables(db), "change": g.stored(db),
+                 "segment": segments_read(db)}
         problems = list(g.differences(
-            g.tables(db), g.expected_tables(store.state, store.vector)))
-        rows = {n: (d, r) for n, (d, _, _) in g.stored(db, "deferred").items()
-                for r, in db.execute(
-                    "SELECT reason FROM deferred WHERE device = ? AND "
-                    "seq = ?", n)}
-        log = {n: d for n, (d, _, _) in g.stored(db, "op").items()}
+            found, {**store.tables(), "segment": segments}))
         meta = dict(db.execute("SELECT * FROM meta"))
-        invalid = db.execute("SELECT value FROM sync_state "
-                             "WHERE key = 'invalid_ops'").fetchone() or (0,)
-        problems += g.differences(
-            {"deferred": rows, "op": log}, {
-                "deferred": store.waiting,
-                "op": store.log if store.full else {
-                    k: v for k, v in store.log.items() if k[0] == store.own}})
+        previous = db.execute("SELECT id FROM change WHERE n = ?",
+                              (meta.get("previous"),)).fetchone() or (None,)
         for what, a, b in (
                 ("clock", (meta["hlc_wall"], meta["hlc_counter"]),
                  store.clock),
-                ("next_seq", meta["next_seq"],
-                 store.vector.get(store.own, 0) + 1),
-                ("invalid_ops", invalid[0], store.invalid)):
+                ("previous", previous[0], store.previous)):
             if a != b:
                 problems.append("%s: %s, not %s" % (what, a, b))
         return problems
@@ -328,20 +385,53 @@ def compare_store(path, store):
         db.close()
 
 
+def count_arrival(store, data, seen):
+    """Counts the cases that this comparison is for."""
+    verdict, name, change = g.classify(data)
+    seen["received"] += 1
+    if name is None or store.log.get(name, g.NAMED_ROW).state != g.NAMED:
+        seen["without an id" if name is None else "received again"] += 1
+        return
+    seen[verdict] += 1
+    if any(t[0] == name for t in store.state.dead):
+        seen["%s, after a removal of its facts" % verdict] += 1
+    if verdict == "valid" and any(
+            r.data and (r.wall, r.counter) == change.stamp
+            for r in store.log.values()):
+        seen["with the clock of another"] += 1
+    if len(data) > g.ITEM_CAP:
+        seen["larger than the item cap"] += 1
+
+
 def receive_run(swift, program, seed, scratch, seen):
     rng = random.Random(seed)
-    full, now, shared = rng.random() < 0.7, NOW, rng.random() < 0.2
+    now, shared, large = NOW, rng.random() < 0.2, seed % 50 == 7
     path = scratch / ("receive-%d" % seed)
     swift(seed, open=str(path), create=True, mode="synced", now=now,
-          graph=GRAPH.hex(), fullLog=full, thisMachine=shared,
+          graph=GRAPH.hex(),
           **({"itemCap": 200} if rng.random() < 0.5 else {}))
     file = path / "graph.sqlite3"
-    db = connect(file)
-    own = dict(db.execute("SELECT * FROM meta"))["device_id"]
-    db.close()
-    store = g.Store(own, full)
+
+    def ask(question):
+        db = connect(file)
+        try:
+            return question(db)
+        finally:
+            db.close()
+
+    def added():
+        log = ask(g.stored)
+        return [log[n].data for n in ask(g.order) if n not in store.log]
+
+    def wrote(data, now=None):
+        name = store.wrote(data, now)
+        tags.extend((name, i) for i in range(len(g.classify(data)[2].actions)))
+        stamps.append(store.clock)
+
+    store = g.Store(ask(lambda db: dict(
+        db.execute("SELECT * FROM meta")))["device_id"])
     writers = [Writer(rng) for _ in range(rng.randint(1, 3))]
-    tags = []
+    tags, stamps, segments = [], [], {}
     for _ in range(rng.randint(5, 60)):
         now += rng.choice((0, 0, 1, 300, 5_000, -2_000))
         if rng.random() < 0.02:
@@ -349,73 +439,80 @@ def receive_run(swift, program, seed, scratch, seen):
         what = rng.random()
         w = rng.choice(writers)
         if what < 0.4:
-            w.write(rng, tags, now)
-        elif what < 0.75 and w.log:
-            start = rng.randrange(len(w.log)) if rng.random() < 0.4 else \
-                min(store.vector.get(w.id, 0), len(w.log) - 1)
-            end = rng.randint(start + 1, len(w.log))
-            head = rng.randint(end, len(w.log)) if rng.random() < 0.8 else \
-                rng.randint(0, len(w.log))
-            store.heads[w.id] = head
-            swift(seed, now=now, receive=w.id.hex(), start=start + 1,
-                  operations=[o.hex() for o in w.log[start:end]], head=head)
-            for data in w.log[start:end]:
-                store.receive(data, now)
-            seen["received"] += end - start
-        elif what < 0.85:
+            w.write(rng, tags, stamps, now, large)
+        elif what < 0.7 and w.log:
+            s = w.segment(rng)
+            if rng.random() < 0.2:
+                continue  # It comes later, or never
+            send(swift, seed, s, now)
+            ids = set()
+            for data in s.changes:
+                count_arrival(store, data, seen)
+                ids.add(store.receive(data, now)[0])
+            segments[s[:4]] = False, frozenset(ids - {None})
+            for part in s.lists:
+                segments.setdefault((s.device, *part), (True, frozenset()))
+        elif what < 0.78:
             swift(seed, now=now, retry=True)
-            store.retry(now)
+            store.retry(now, ask(g.order))
+        elif what < 0.81:
+            swift(seed, now=now, rebuild=True)
+            store.rebuild(now, ask(g.order))
+            seen["rebuilds"] += 1
+        elif what < 0.84:
+            # As if a program that didn't know them had received some
+            db = connect(file)
+            for name, r in store.log.items():
+                if r.state == g.PENDING and rng.random() < 0.5:
+                    db.execute(
+                        "UPDATE change SET state = 2, previous = NULL, "
+                        "device = NULL, hlc_wall = NULL, hlc_counter = NULL "
+                        "WHERE id = ?", (name,))
+                    store.log[name] = g.row(g.WAITING, 0, r.data, None)
+                    seen["waited for an upgrade"] += 1
+            db.commit()
+            db.close()
+            swift(seed, now=now, upgraded=True)
+            store.retry(now, ask(g.order), g.WAITING)
         elif shared and what < 0.9:
             # ge's changes, by the real clock, beside waiting ones
             command = ge_command(rng, NODES)
             drivers.ge(program, str(path), command)
-            db = connect(file)
-            log = g.stored(db, "op")
-            db.close()
-            while (own, store.vector.get(own, 0) + 1) in log:
-                name = own, store.vector.get(own, 0) + 1
-                verdict, _, operation = g.classify(log[name][0])
-                assert verdict == "valid" and operation[0] > store.clock, (
-                    command, verdict)
-                store.clock = operation[0]
-                store.state.apply(name, operation)
-                store.vector[own], store.log[name] = name[1], log[name][0]
+            for data in added():
+                wrote(data)
                 seen["changes by ge"] += 1
         else:
-            edits, imported = own_edits(rng), rng.random() < 0.1
-            name = own, store.vector.get(own, 0) + 1
+            edits, imported = own_edits(rng, large), rng.random() < 0.1
             stamp = g.local_event(store.clock, now)
-            wanted = expected_change(store, name, stamp, imported, edits)
+            wanted = expected_change(store, stamp, imported, edits)
             swift(seed, now=now, edit=edits, isImport=imported)
-            db = connect(file)
-            data = g.stored(db, "op").get(name, (None,))[0]
-            db.close()
-            assert bool(data) == bool(wanted), ("written", edits, wanted)
-            if data:
-                _, _, (_, flag, actions) = g.classify(data)
-                assert flag == imported
-                a, b = g.shape(name, actions), g.shape(name, wanted)
+            new = added()
+            assert len(new) == bool(wanted), ("written", edits, wanted)
+            for data in new:
+                _, _, change = g.classify(data)
+                assert change.imported == imported
+                a, b = g.shape(change.actions), g.shape(wanted)
                 assert a == b, ("wrote", a - b, "not", b - a, edits)
-                store.wrote(data, now)
-                tags += [(*name, i) for i in range(len(actions))]
+                wrote(data, now)
                 seen["own changes"] += 1
-        problems = compare_store(file, store)
+                seen["own larger than the item cap"] += \
+                    len(data) > g.ITEM_CAP
+        problems = compare_store(file, store, segments)
         assert not problems, problems
-    seen["waiting at the end"] += len(store.waiting)
-    seen["invalid"] += store.invalid
-    if full:
-        copied = scratch / "copy.sqlite3"
-        source, target = connect(file), sqlite3.connect(copied)
-        source.backup(target)
-        target.close()
-        source.close()
-        drivers.haskell_replay(copied)
-        db = connect(copied)
-        problems = g.check_database(db)
-        db.close()
-        copied.unlink()
-        assert not problems, ("ge's replay", problems)
-        seen["replayed by ge"] += 1
+    seen["waiting for the clock at the end"] += sum(
+        r.state == g.PENDING for r in store.log.values())
+    copied = scratch / "copy.sqlite3"
+    source, target = connect(file), sqlite3.connect(copied)
+    source.backup(target)
+    target.close()
+    source.close()
+    drivers.haskell_replay(copied)
+    db = connect(copied)
+    problems = g.check_database(db)
+    db.close()
+    copied.unlink()
+    assert not problems, ("ge's replay", problems)
+    seen["replayed by ge"] += 1
     shutil.rmtree(path)
 
 
@@ -426,8 +523,8 @@ class Side:
         self.swift, self.program, self.label = swift, program, label
         self.path, self.file = str(path), path / "graph.sqlite3"
         swift(label, open=self.path, create=True, mode="synced",
-              graph=GRAPH.hex(), now=now_ms(), thisMachine=True)
-        self.id = self.meta("device_id")
+              graph=GRAPH.hex(), now=now_ms())
+        self.id, self.position = self.meta("device_id"), 0
 
     def ask(self, question):
         db = connect(self.file)
@@ -444,43 +541,50 @@ class Side:
         return self.meta("hlc_wall"), self.meta("hlc_counter")
 
     def edit(self, what, make, seen):
-        """Runs one edit and checks the change that it wrote."""
-        state, vector = self.ask(g.from_log)
-        clock = self.clock()
+        """Runs one edit and checks the changes that it wrote."""
+        state, before = self.ask(g.from_log), self.ask(g.stored)
+        clock, previous = self.clock(), self.ask(last_own)
         make()
         problems = self.ask(g.check_database)
         assert not problems, (what, problems)
         assert self.meta("device_id") == self.id, (what, "took a new id")
-        log = self.ask(lambda db: g.stored(db, "op"))
-        last = max((s for d, s in log if d == self.id), default=0)
-        assert last + 1 == self.meta("next_seq"), what
-        for seq in range(vector.get(self.id, 0) + 1, last + 1):
-            verdict, name, operation = g.classify(log[self.id, seq][0])
+        log = self.ask(g.stored)
+        for name in self.ask(g.order):
+            if name in before:
+                continue
+            verdict, _, change = g.classify(log[name].data)
             assert verdict == "valid", (what, verdict)
-            assert operation[0] > clock, (what, "an older time")
-            clock = operation[0]
+            assert change.device == self.id, (what, "another device")
+            assert change.previous == previous, (what, "another previous")
+            assert log[name].not_sent == 1, (what, "not marked as not sent")
+            assert change.stamp > clock, (what, "an older time")
+            clock, previous = change.stamp, name
             # The Swift edits are several in one change, and receive_run
             # knows exactly what they should write.
             if what.startswith("ge"):
-                assert not (found := list(careless(state, name, operation))), (
+                assert not (found := list(careless(state, name, change))), (
                     what, found)
-            state.apply(name, operation)
+            state.apply(name, change)
             seen["changes"] += 1
         assert self.clock() == clock, (what, "another clock")
+        assert self.ask(last_own) == previous, (what, "another last change")
 
     def send(self, other, rng):
-        """The other device gets the changes made here, or some of them."""
-        log = self.ask(lambda db: g.stored(db, "op"))
-        mine = [log[self.id, s][0] for s in range(
-            1, 1 + max((s for d, s in log if d == self.id), default=0))]
-        v = other.ask(lambda db: dict(db.execute(
-            "SELECT * FROM version_vector"))).get(self.id, 0)
-        if v == len(mine):
+        """The other device gets the changes that it lacks, or some, in any
+        order."""
+        there = other.ask(g.stored)
+        lacks = sorted(n for n in self.ask(g.stored) if n not in there or
+                       there[n].state == g.NAMED)
+        if rng is not None:
+            lacks = rng.sample(lacks, rng.randint(0, len(lacks)))
+        if not lacks:
             return
-        end = len(mine) if rng is None else rng.randint(v + 1, len(mine))
-        self.swift(other.label, receive=self.id.hex(), start=v + 1,
-                   operations=[o.hex() for o in mine[v:end]],
-                   head=end, now=now_ms())
+        log = self.ask(g.stored)
+        first = self.position + 1
+        self.position += len(lacks)
+        send(self.swift, other.label, Segment(
+            self.id, first, self.position, g.sha(b"".join(lacks))[:16], [],
+            [log[n].data for n in lacks]), now_ms())
         problems = other.ask(g.check_database)
         assert not problems, ("after receiving", problems)
 
@@ -488,16 +592,23 @@ class Side:
         return drivers.ge(self.program, self.path, command)
 
 
+def last_own(db):
+    """The id of the change that the database wrote last"""
+    found = db.execute("SELECT id FROM change WHERE n = (SELECT value FROM "
+                       "meta WHERE key = 'previous')").fetchone()
+    return found and found[0]
+
+
 def now_ms():
     return time.time_ns() // 1_000_000
 
 
-def careless(state, name, operation):
+def careless(state, name, change):
     """What merge-semantics.md asks of writers, and this change doesn't do"""
     before = copy.deepcopy(state)
     added = set()
-    for i, one in enumerate(operation[2]):
-        kind, thing, *rest = one
+    for i, one in enumerate(change.actions):
+        kind, thing, *rest = g.resolved(name, one)
         if kind in (2, 4):
             live = {t for t, f in (state.edges if kind == 2 else
                                    state.nodes).items() if f == thing}
@@ -513,13 +624,13 @@ def careless(state, name, operation):
             if not (state.exists(thing[0]) and state.exists(thing[2])):
                 yield "adds an edge of a node that isn't there"
         state = copy.deepcopy(state)
-        state.apply_one((*name, i), one, *operation[:2])
+        state.apply_one((name, i), one, change.stamp, change.imported)
     removed = {e for e in before.edges.values()
                if any(before.edges[t] == e for t in state.dead
                       if t in before.edges)}
     if removed & added & set(before.edges.values()):
         yield "removes an edge and adds it again"
-    for n in {o[1] for o in operation[2] if o[0] == 5}:
+    for n in {a[1] for a in change.actions if a[0] == 5}:
         a, b = ({v[1] for v in s.versions(n).values()} or {None}
                 for s in (before, state))
         if a == b and len(a) == 1:
@@ -566,7 +677,7 @@ def together_run(swift, program, seed, scratch, seen):
         if what < 0.2:
             side.send(sides[side is sides[0]], rng)
             continue
-        state, vector = side.ask(g.from_log)
+        state, before = side.ask(g.from_log), side.ask(g.order)
         if not state.edges:
             continue
         # Mostly nodes that the commands made, sometimes system nodes
@@ -583,9 +694,9 @@ def together_run(swift, program, seed, scratch, seen):
             seen["ge done" if done else "ge refused"] += 1
             # A graph can lack system nodes until all changes have come. Then
             # ge adds them first, whatever the command does.
-            if not done and side.ask(g.from_log)[1] != vector:
-                assert "added system nodes" in output and side.ask(
-                    g.from_log)[1][side.id] == vector.get(side.id, 0) + 1, (
+            if not done and side.ask(g.order) != before:
+                assert "added system nodes" in output and len(
+                    side.ask(g.order)) == len(before) + 1, (
                     command, "refused, and wrote a change", output)
                 seen["system nodes before a refusal"] += 1
             if "bug" in output or "SQL" in output:
@@ -609,10 +720,6 @@ def together_run(swift, program, seed, scratch, seen):
         seen["listings"] += 1
     for side in sides:
         before = side.ask(g.tables)
-        db = connect(side.file)  # Only a local graph rebuilds yet.
-        with db:
-            db.execute("UPDATE meta SET value = 'local' WHERE key = 'mode'")
-        db.close()
         side.swift(side.label, rebuild=True, now=now_ms())
         problems = list(g.differences(side.ask(g.tables), before))
         assert not problems, ("a rebuild", problems)

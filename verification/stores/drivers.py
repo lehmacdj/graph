@@ -57,6 +57,7 @@ class Swift:
         return answer
 
     def verdicts(self, operations):
+        """What each is, and its id"""
         return self(verdicts=[o.hex() for o in operations]).split()
 
     def close(self):

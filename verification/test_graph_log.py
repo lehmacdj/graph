@@ -11,14 +11,48 @@ import graph_log as g
 VECTORS = pathlib.Path(__file__).parent.parent / "docs/storage-sync-vectors"
 
 
+def load(name):
+    return json.loads((VECTORS / name).read_text())
+
+
+def whole(vector):
+    """Its bytes, which long ones have as pieces"""
+    if "cbor" in vector:
+        return bytes.fromhex(vector["cbor"])
+    pattern = bytes(range(251))
+    data = b""
+    for p in vector["pieces"]:
+        if "hex" in p:
+            data += bytes.fromhex(p["hex"])
+        elif "patternLength" in p:
+            n = p["patternLength"]
+            data += (pattern * (n // 251 + 1))[:n]
+        else:
+            data += bytes.fromhex(p["repeat"]) * p["count"]
+    assert len(data) == vector["length"], vector["name"]
+    return data
+
+
 class Vectors(unittest.TestCase):
     def test_operations(self):
-        vectors = json.loads((VECTORS / "operations.json").read_text())
-        self.assertGreater(len(vectors["operations"]), 100)
-        for v in vectors["operations"]:
-            if "cbor" in v:
-                verdict, _, _ = g.classify(bytes.fromhex(v["cbor"]))
-                self.assertEqual(verdict, v["outcome"], v["name"])
+        vectors = load("operations.json")["operations"]
+        self.assertGreater(len(vectors), 200)
+        for v in vectors:
+            with self.subTest(v["name"]):
+                verdict, name, _ = g.classify(whole(v))
+                self.assertEqual(verdict, v["outcome"])
+                self.assertEqual(name and name.hex(), v.get("id"))
+
+    def test_ids(self):
+        vectors = load("change-ids.json")
+        for v in vectors["changeIds"]:
+            with self.subTest(v["name"]):
+                _, name, _ = g.classify(bytes.fromhex(v["change"]))
+                self.assertEqual(name.hex(), v["id"])
+        for v in vectors["noId"]:
+            with self.subTest(v["name"]):
+                verdict, _, _ = g.classify(bytes.fromhex(v["change"]))
+                self.assertEqual(verdict, "no-id")
 
     def test_round_trip(self):
         rng = random.Random(1)

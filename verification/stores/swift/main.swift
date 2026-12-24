@@ -14,15 +14,14 @@ struct Command: Decodable {
     var mode: String?
     var graph: String?
     var itemCap: Int?
-    var fullLog: Bool?
-    /// Shares the graph with programs that find out the machine by themselves.
-    var thisMachine: Bool?
     var now: Int64?
+    /// The plaintext of a segment, and the parts of its name.
     var receive: String?
-    var start: UInt64?
-    var operations: [String]?
-    var head: UInt64?
+    var device: String?
+    var positions: [UInt64]?
+    var tag: String?
     var retry: Bool?
+    var upgraded: Bool?
     var rebuild: Bool?
     var edit: [Edit]?
     var isImport: Bool?
@@ -57,10 +56,10 @@ func bytes(_ hex: String) -> Data {
 
 func name(_ verdict: OperationVerdict) -> String {
     switch verdict {
-    case .valid: "valid"
-    case .waits: "waits"
-    case .invalid: "invalid"
-    default: "no-identity"
+    case .valid(let id, _): "valid:\(id.hex)"
+    case .waits(let id, _): "waits:\(id.hex)"
+    case .invalid(let id, _, _): "invalid:\(id.hex)"
+    case .noID: "no-id:"
     }
 }
 
@@ -73,34 +72,22 @@ func name(_ verdict: OperationVerdict) -> String {
     guard let id = command.id else { return "ok" }
     if let path = command.open {
         var options = LogStore.Options(now: { clock.now })
-        if command.thisMachine != true {
-            options = LogStore.Options(
-                now: { clock.now }, machineID: { Data(repeating: 7, count: 16) })
-        }
         if let cap = command.itemCap { options.itemCap = cap }
         let directory = URL(filePath: path)
         stores[id] = command.create == true
             ? try LogStore.create(
                 at: directory, mode: LogStore.Mode(rawValue: command.mode ?? "synced")!,
-                graph: GraphID(hex: command.graph!)!, keepsFullLog: command.fullLog ?? true,
-                options: options)
+                graph: GraphID(hex: command.graph!)!, options: options)
             : try LogStore(at: directory, options: options)
         return "ok"
     }
     let store = stores[id]!
-    var answer = "ok"
-    if let device = command.receive {
-        let device = DeviceID(hex: device)!
-        if let head = command.head { try await store.setHead(head, of: device) }
-        if let operations = command.operations, !operations.isEmpty, let start = command.start {
-            let list = operations.map(bytes)
-            let segment = LogSegment.encode(
-                graph: try await store.graphID(), device: device, start: start, operations: list)
-            let verdict = try await store.receive(
-                segment: ByteSource(segment), of: device,
-                seqs: start...(start + UInt64(list.count) - 1))
-            answer = verdict == .valid ? "ok" : "segment \(verdict)"
-        }
+    if let segment = command.receive {
+        let verdict = try await store.receive(
+            segment: ByteSource(bytes(segment)), of: DeviceID(hex: command.device!)!,
+            positions: command.positions![0]...command.positions![1],
+            tag: TagPrefix(hex: command.tag!)!)
+        guard case .valid = verdict else { return "error segment \(verdict)" }
     }
     if let edits = command.edit {
         try await store.write(isImport: command.isImport ?? false) { change in
@@ -125,11 +112,16 @@ func name(_ verdict: OperationVerdict) -> String {
             }
         }
     }
-    if command.retry == true {
-        answer = try await store.applyWaitingChanges().map { "due \($0)" } ?? "ok"
+    if command.retry == true, let error = await store.applyDueChanges().errors.first {
+        throw error
+    }
+    if command.upgraded == true,
+        let error = await store.applyChangesThatWaitedForAnUpdate().errors.first
+    {
+        throw error
     }
     if command.rebuild == true { try await store.rebuildFromLog() }
-    return answer
+    return "ok"
 }
 
 while let line = readLine() {
