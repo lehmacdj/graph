@@ -12,7 +12,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Moving a graph](#moving-a-graph-while-programs-stop), [chunks](#moving-chunked-rows) |
 | Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [the Swift engine with random faults](#the-swift-engine-with-random-faults), [power failures](#power-failures) |
-| Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [whole engines](#whole-engines-against-one-bucket), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
+| Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [whole engines](#whole-engines-against-one-bucket), [changes and their files](#changes-and-their-files), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
@@ -260,6 +260,18 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 **Limits.** A merge is one step, and the directory's key has always arrived. If the bucket loses the directory between its creation and the first status, both copies can go on.
 
+## Changes and their files
+
+[test_files_of_changes.py](../verification/test_files_of_changes.py) asks whether a change can reach a bucket while its [file](storage-sync-next/blobs.md#uploading) is nowhere, without anyone saying so. Two devices share a bucket and can move to another one, as in a merge. Files disappear or can't be read for a while, the bucket loses a file or a change, and a copy of the database can come without its files. At most two such faults occur in one history. Requests of the two devices interleave. It visits every state, at most 166,763.
+
+- **If the notice covers only a device's own changes, yes.** After `ge sync add`, a merge or a copy, the device has a new id, so the changes that it wrote before don't count as its own. It then sends them without their files and says nothing. If it says so for any change that it sends, no case is left.
+- **A file that can't be read** must hold its change back. Otherwise the change arrives without it, although the file still exists.
+- **The look before leaving** a bucket is needed once devices evict files. Without it, a change arrives in the new bucket, and only the old one has its file.
+- **Before evicting,** asking the bucket is enough. The rule that a device also keeps the files of changes that it hasn't sent adds nothing.
+- After a repair on every device, the bucket has each file that any of them holds.
+
+**Limits.** One change and one file, which is still current. Damaged objects, newer programs' changes and sizes are left out. A device that says a file is lost can be wrong, if another device still has it.
+
 ## Moving a graph while programs stop
 
 [test_moving_a_graph.py](../verification/test_moving_a_graph.py) follows the rules for [moving](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph) and [merging](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) on one device. The configuration entry and the database can't change in one step. The user edits the entry by hand, also to a wrong bucket, asks for a repair, and merges. Programs stop at any step, and an engine can go on with an old entry. It visits all 7,547 states.
@@ -381,7 +393,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), [moving a graph](../verification/test_moving_a_graph.py), [pairs of commands](../verification/test_commands.py), [row moves](../verification/test_history_rows.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), [moving a graph](../verification/test_moving_a_graph.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), [row moves](../verification/test_history_rows.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
