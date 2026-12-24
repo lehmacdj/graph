@@ -37,7 +37,7 @@ A reader ignores the elements after those it knows, so a later version may appen
 
 Elements after 7 have to pass only the checks that every CBOR object must pass, such as the depth limit of 16. A later version must stay within those.
 
-A status that fails is read once more, since the download may have been damaged. If it fails again, it is junk. The engine adds an `invalid device status` notice and treats the device as having no status. The complete listing still finds its log.
+A status that fails is read once more, since the download may have been damaged. If it fails again, it is junk. The engine adds an `invalid device status` notice and treats the device as having no status. The last ids that it named before go on counting, since they only show losses. The complete listing still finds its log.
 
 ## Who writes a status
 
