@@ -96,7 +96,7 @@ Writers keep the whole plaintext of every segment with more than one change with
 
 ### How readers check a segment
 
-A name whose first position is 0 or greater than its last, or whose last is 2^63 or more, is not a segment. Neither is a name under `ops/v1/` of any other shape than Layout gives, such as one with uppercase hex, another number of digits or another ending. The engine skips it, never fetches it, and reports it once with an `invalid segment` notice.
+A name whose first position is 0 or greater than its last, or whose last is 2^63 or more, is not a segment. Neither is a name under `ops/v1/` of any other shape than Layout gives, such as one with uppercase hex, another number of digits or another ending. The engine skips it, never fetches it, and reports it once with an `invalid segment` notice. It reports at most five such names for each listing, so that a bucket full of them doesn't flood the notices.
 
 Before taking anything from a segment, a reader opens the envelope (see Encryption: Opening an envelope), which includes checking the name's tag prefix. It reads the format version next (see The format version comes first), and then checks the frame:
 
@@ -114,4 +114,4 @@ The outcomes are:
 - **An unknown or invalid change** with an id is kept (see Unknown and invalid operations).
 - **Unknown format version.** From a segment that opens, but whose format version is unknown, a reader takes nothing, and the engine reports that an upgrade is needed. An unknown envelope version is junk instead.
 
-A segment's name holds one plaintext, so while it runs an engine fetches an invalid segment, or one of an unknown format version, only once and not at every discovery. Junk is the exception, since it may be damage from transit. An object that opens as junk is fetched once more in the same run, and is invalid only if the second fetch gives junk too. Until then, junk counts as a failed download, which is retried with the download backoff. An invalid segment is fetched again at each complete listing, and the notice goes when it opens. So a connection that damages two downloads doesn't keep a good segment unread.
+A segment's name holds one plaintext, so while it runs an engine fetches an invalid segment, or one of an unknown format version, only once and not at every discovery. Junk is the exception, since it may be damage from transit. An object that opens as junk is fetched once more in the same run, and is invalid only if the second fetch gives junk too. Until then, junk counts as a failed download, which is retried with the download backoff. An invalid segment is fetched again at each complete listing. The notice goes when it opens, or when a complete listing no longer holds it. So a connection that damages two downloads doesn't keep a good segment unread.

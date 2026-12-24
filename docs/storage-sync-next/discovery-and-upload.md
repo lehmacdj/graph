@@ -32,7 +32,7 @@ It lists once more before it reports, so that an upload in progress doesn't coun
 
 The engine records the missing changes in `sync_state.missing_changes`. The user can dismiss the notice. It then comes back only when a change is missing that isn't in `missing_dismissed`, and `ge sync status` goes on showing the number (see Local database: Sync state). [AGENT CHOICE: dismissing-loss-notices]
 
-**A change that its device holds back looks the same.** Its file can't be read, or it fails validation (see Upload), while later changes name it as their previous one. The notice then stays on the other devices, also after repairs, until that change is sent. The device that holds it shows an `upload blocked` notice with the reason. [AGENT CHOICE: held-back-changes]
+**A change that its device holds back looks the same.** Its file can't be read, or it fails validation (see Upload), while later changes name it as their previous one. The notice then stays on the other devices, also after repairs, until that change is sent. The device that holds it shows an `upload blocked` notice with the reason. [AGENT CHOICE: held-back-changes] The same can happen while a change waits for a file whose upload takes long. Its device then shows no notice, but `ge sync status` there says how many changes wait for a file. [AGENT CHOICE: files-beside-changes]
 
 **A newer format.** While a listed segment has a format version that the engine doesn't know, or there is a newer format directory under `ops/`, any change may be in it. The engine then reports no change as missing, and the `upgrade needed` notice says that the program must be updated before it can tell whether something is missing.
 
@@ -60,7 +60,7 @@ Changes are committed locally at once, and only uploads are batched. The engine 
 
 - no new change has come for 3 seconds;
 - the oldest change not yet sent is 45 seconds old;
-- the changes not yet sent exceed 4 MiB;
+- the changes not yet sent exceed 4 MiB, without those that are held back or wait for a file;
 - the app goes to the background, or the service is asked to stop.
 
 Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair). They also wait while the engine lacks the graph's key, while the first-sync check is pending [AGENT CHOICE: first-sync-pending], and while the database is migrated. These times are policy.
@@ -78,10 +78,10 @@ In a long upload, the engine may write the status after any segment, so that a l
 **After a crash, a refusal or an unknown outcome,** the changes are still marked as not sent. The engine reads the status and starts again from step 1, at the next free positions. The segments that it had uploaded stay as duplicates, which is harmless: readers skip the changes that they have. The changes keep their bytes and ids.
 
 - If the status is **retired**, the device stops syncing (see Retiring, pausing and rejoining: A retired device).
-- If it is **missing** or **junk**, the engine first lists its own whole log and reads what it hasn't read, since a copy of this database may have written there. It then writes a new status, whose count goes on from the last position in that listing, or from the count that the device last knew for its own log, whichever is higher. With neither, it starts from 0. Positions that are lost with the end of a log stay unused. So other devices that had read the old positions don't miss new ones. `read_to` of the own log moves to the new count with it. [AGENT CHOICE: count-after-lost-status]
+- If it is **missing** or **junk**, the engine first lists its own whole log and reads what it hasn't read, since a copy of this database may have written there. It then writes a new status, whose count goes on from the last position of the listed segments that it has read, or from the count that it last knew for its own log, whichever is higher. With neither, it starts from 0. A name alone doesn't count, nor does a segment that is invalid or of an unknown format version, since anyone with a credential can put junk under any name. While a listed segment can't be fetched, the device writes no status and tries again. The new status takes over the last ids that the `device` table holds for this device, so that a known loss isn't forgotten. Positions that are lost with the end of a log stay unused. So other devices that had read the old positions don't miss new ones. `read_to` of the own log moves to the new count with it. [AGENT CHOICE: count-after-lost-status]
 - If it changed in any other way, a copy of this database wrote it, an older bucket was copied back, or this device's own write had succeeded and only the reply was lost. None of that needs a rule of its own.
 
-Backoff and rereading are under Object storage (Conditional writes). A failed upload is tried again after 30 seconds, then after twice as long each time, up to an hour, as for blobs.
+Backoff and rereading are under Object storage (Conditional writes). A failed upload is tried again after 30 seconds, then after twice as long each time, up to an hour, as for blobs. Each segment that fails has a backoff of its own, which its changes keep. Neither new edits nor other uploads that succeed shorten it, so a large change isn't sent again with every edit. A large change, unlike a large blob, holds up discovery and other uploads while it is being sent.
 
 ## Writing the status
 

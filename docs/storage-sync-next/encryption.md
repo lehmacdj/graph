@@ -222,6 +222,6 @@ Names are keyed for each graph, so the same file in two graphs has unrelated nam
 - delete objects, or put back an older status or directory;
 - delete or corrupt `devices/v1/directory`, which blocks new joins until an existing syncing engine repairs it;
 - plant an object under an empty `<prefix>/<graph id hex>/`, which stops a local graph's first sync (`ge sync add`) until it is deleted;
-- put junk under any name, which costs readers a second fetch and a notice.
+- put junk under any name, which costs readers a second fetch and a notice. No device counts positions by names alone (see Discovery and upload: Upload).
 
 **Trust in iCloud Keychain.** The keys rest there, end-to-end encrypted by Apple with the passcodes of the account's devices. They are also in encrypted device backups, which include items that are not `ThisDeviceOnly`.
