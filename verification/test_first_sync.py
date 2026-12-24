@@ -22,7 +22,7 @@ It fails if
 Options, off in the controls
   new_id       add draws a new device id. Off: the copies keep theirs
   conditional  the directory is created only if there is none
-  alone        the own id must be the only one in the directory
+  among        the own id is enough among others in the directory
 """
 import unittest
 from collections import deque, namedtuple
@@ -46,7 +46,7 @@ def nonempty(place):
     return bool(place.directory or place.statuses or place.edits)
 
 
-def steps(w, new_id=True, conditional=True, alone=True):
+def steps(w, new_id=True, conditional=True, among=True):
     """Yields the name of each step and the world after it."""
     place = w.place
 
@@ -105,8 +105,8 @@ def steps(w, new_id=True, conditional=True, alone=True):
                     yield f"{name}'s create is refused", to(at="read")
             elif c.at in ("read", "unclear"):
                 own = place.key == c.key and (
-                    place.directory == {c.id} if alone else
-                    c.id in place.directory)
+                    c.id in place.directory if among else
+                    place.directory == {c.id})
                 if own:
                     yield f"{name} finds its directory", to(at="own")
                 elif not place.directory and c.at == "unclear":
