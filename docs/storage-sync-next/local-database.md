@@ -205,6 +205,7 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `notices` | TEXT: see below |
 | `rejoin_requested` | INTEGER: the time in ms at which a client that asked this device to rejoin last said that it waits [AGENT CHOICE: requests-expire] |
+| `retiring` | TEXT: the id, in lowercase hex, of the device whose retired status the engine is writing, from right before the write until its outcome is known [AGENT CHOICE: requests-expire] |
 | `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) [AGENT CHOICE: merge-configuration-crash] |
 | `joining_total` | INTEGER: the number of segments in the listing that a joining device reads from, written after each such listing. The rows of `segment` say how many are read. The engine deletes the key when the join ends [AGENT CHOICE: joining-total] |
 | `unusable_objects` | TEXT: the names of the objects that the last complete listing found and that can't be read or need an update, as a JSON object, at most 1,000 of each kind. The report before a graph leaves a bucket counts them, also if their notices were dismissed. Each complete listing replaces the key [AGENT CHOICE: look-before-leaving] |

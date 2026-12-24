@@ -790,7 +790,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A request to retire a device or to rejoin holds a time, which the program that asked renews every 10 seconds while it waits. The engine carries out only one that is at most a minute old.
 - **Instead of:** A request that stays until an engine sees it, with which a device could retire days after the command was stopped. Or dropping requests whenever a pause ends, which every way of ending a pause has to do, and which doesn't cover a command that was killed.
 - **Why:** The user who asked is still there and learns what happened. One rule covers interrupted commands, pauses and requests that are taken back. A repair still outlives its command, since it only adds what is missing.
-- **Limit:** If the program is killed within a minute before the engine gets to the request, it is still carried out. If the clock is changed while it waits, it can have to be asked again.
-- **Checked:** One agent, by reading, after two others found the case.
+- **Limit:** If the program is killed within a minute before the engine gets to the request, it is still carried out. So it is if the computer sleeps between the check and the write, or if the program is killed and the clock is then set back by about the time that has passed. If the clock is changed while it waits, it can have to be asked again.
+- **Checked:** A second agent, in a model of every state (`verification/test_requests.py`): kills at any step, a computer that sleeps, a write that fails or loses its answer, and one change of the clock. It found that the check belongs before each attempt, and that the engine must note that it begins to write.
 - **To change it later:** Change the programs and the engine. Nothing in the format changes.
 - **Details:** [Requests end with their command](retiring-pausing-and-rejoining.md#requests-end-with-their-command)

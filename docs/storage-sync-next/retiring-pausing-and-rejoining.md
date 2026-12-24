@@ -6,9 +6,11 @@ Retiring shows a device as gone and stops it from syncing under that id. Retirem
 
 A request to retire a device or to rejoin is carried out only while the program that asked still waits for it. Otherwise a device could retire days after the user had given up. [AGENT CHOICE: requests-expire]
 
-- **The time is the request.** `retire_requested_ms` and `sync_state.rejoin_requested` hold the time at which the program last said that it waits. It renews the time every 10 seconds, without posting a notification.
-- **Taking it back.** When the program stops waiting, because it was interrupted, reached a limit of its own or found the graph paused, it deletes the request. If the engine has carried it out by then, the program reports that instead.
-- **Expiry.** The engine reads the request again right before the write that carries it out. If its time is more than a minute away from the clock, in either direction, the engine deletes it and does nothing. So a request of a program that was killed ends by itself, also if the graph was paused in between, however the pause ended.
+- **The time is the request.** `retire_requested_ms` and `sync_state.rejoin_requested` hold the time at which the program last said that it waits. It renews the time every 10 seconds, without posting a notification. Renewing changes only a request that is still there, and never writes a new one.
+- **Taking it back.** When the program stops waiting, because it was interrupted, reached a limit of its own or found the graph paused, it deletes the request. If the engine has carried it out by then, the program reports that instead. If the engine is writing the status at that moment, the program says that it can't tell yet (`retirement-unconfirmed`).
+- **Expiry.** The engine reads the request again right before each attempt to write that carries it out, its own retries included. If its time is more than a minute away from the clock, in either direction, the engine deletes it and does nothing. So a request of a program that was killed ends by itself, also if the graph was paused in between, however the pause ended.
+- **The write begins.** In the transaction of that check, the engine records in `sync_state.retiring` the device whose status it is about to write, since it can't take the write back. It deletes the key once it knows from the status how the write ended, also after a restart. A rejoin needs no such note, as its check and the new id are one transaction.
+- **A request that is gone.** If a waiting program finds its request gone and not carried out, it fails with `request-dropped`, which says to try again. That happens when a second command for the same device was interrupted, since both share one request, or when the computer slept and the engine looked first.
 - An engine that is stopping, or whose graph is paused, carries out no request.
 
 ## Retiring another device
