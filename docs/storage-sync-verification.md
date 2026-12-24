@@ -267,6 +267,19 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 **Limits.** A merge is one step, and the directory's key has always arrived. If the bucket loses the directory between its creation and the first status, both copies can go on.
 
+## The first step of a repair
+
+[test_repair.py](../verification/test_repair.py) follows the rules for [the repair](storage-sync-next/rebuilding-and-recovery.md#the-repair) and visits every state. Devices repair one bucket, up to two at once, or two copies that share a device id. They list segment by segment while others upload, segments are lost, engines crash, and users ask again. In every state of the four worlds, at most 390,412:
+
+- **A repair leaves nothing out.** When it ends, the bucket has every change that the device held at the last request. What gets lost once the last listing has shown it needs another request.
+- **Added segments** needn't hold up the first step. It then takes two listings however many uploads run beside it, if nothing is lost and nobody asks again. If two listings had to be the same, each upload could add one.
+- **A request during the first step** must start it again. Otherwise a segment that was lost just before that request stays lost, and the repair reports that nothing was lacking.
+- **Two listings** aren't needed for this. It also holds if a segment that is gone since the last listing doesn't hold up the step.
+
+A second model follows [which engine takes a request](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph) while the user changes the entry and asks again. A request always reaches the bucket that the entry names, on two conditions. The engine also looks at the entry when the first step starts again. And an engine for another bucket than the entry's doesn't stop for good, but looks again, since the entry can change back before another engine takes its place.
+
+**Limits.** A listed segment is read at once, files aren't modelled, and each world has at most three requests, two losses and one crash.
+
 ## Changes and their files
 
 [test_files_of_changes.py](../verification/test_files_of_changes.py) asks whether a change can reach a bucket while its [file](storage-sync-next/blobs.md#uploading) is nowhere, without anyone saying so. Two devices share a bucket and can move to another one, as in a merge. Files disappear or can't be read for a while, the bucket loses a file or a change, and a copy of the database can come without its files. At most two such faults occur in one history. Requests of the two devices interleave. It visits every state, at most 166,763.
@@ -431,7 +444,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), [moving a graph](../verification/test_moving_a_graph.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [moving a graph](../verification/test_moving_a_graph.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
