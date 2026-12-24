@@ -2,7 +2,7 @@
 
 The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions. [Prototype tests](#checking-the-prototypes) exercised the subset that the prototype's Haskell and Swift stores implement. The prototype is being replaced, so those results are historical. Its files and tests are named here as they are at `809106c0`.
 
-**Two designs.** Changes are now [named by their hashes](#changes-named-by-their-hashes). Earlier checks assume a device id and a position (seq) in its log instead, with version vectors, renumbering and restores. What concerned only that design was removed, with its models. It is in the parent of the commit "Remove the checks of the old naming". Of the sections that remain, those from "Moving chunked rows" to "Leaving a bucket, exports and lost changes" still use the old terms, and some of the rules they name are no longer in the specification.
+**Two designs.** Changes are now [named by their hashes](#changes-named-by-their-hashes). Earlier checks assume a device id and a position (seq) in its log instead, with version vectors, renumbering and restores. What concerned only that design was removed, with its models. It is in the parent of the commit "Remove the checks of the old naming". Of the sections that remain, those from "Merge semantics" to "Leaving a bucket, exports and lost changes" still use the old terms, and some of the rules they name are no longer in the specification.
 
 Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). The earlier rotation and key-dependent deletion experiments are archived in revision `b60a616d` under `verification/` and in that revision's copy of this tracker.
 
@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 
 | Area | Evidence |
 |---|---|
-| Recovery | [Moving a graph](#moving-a-graph-while-programs-stop), [chunks](#moving-chunked-rows) |
+| Recovery | [Moving a graph](#moving-a-graph-while-programs-stop) |
 | Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [the Swift engine with random faults](#the-swift-engine-with-random-faults), [power failures](#power-failures) |
 | Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [whole engines](#whole-engines-against-one-bucket), [changes and their files](#changes-and-their-files), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
@@ -25,14 +25,6 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 4. **Retry a conditional write only after reading again.** An old proposal with a fresh ETag [can undo a retirement](#retrying-a-conditional-write).
 
 **Acceptance test.** Run the [Swift engine with random faults](#the-swift-engine-with-random-faults) after the switch. Clones, databases that go back, and seed 140204 must not fail. Loss of the only copy of a change must be reported whenever something in the bucket names it.
-
-## Moving chunked rows
-
-**SQLite checks at `02859fc9`.** [The tests](../verification/test_history_rows.py) execute the [schema](storage-sync-next/local-database.md#schema) for `op`, `deferred`, their two chunk tables and `version_vector`. The bytes stand for checked operations. The checks follow the stored chunks in order against the source bytes, accounting for the actual length of each chunk. At the [item cap](storage-sync-next/operations.md#limits) of 4,128,768 bytes and one byte below, the parent holds the bytes. One byte over, its bytes column is NULL. Replacing three chunks by two, then by inline storage, preserves the neighbouring seq and device. A control replacing only the parent leaves three stale chunks. Deleting a deferred parent alone leaves two.
-
-Two storage transactions illustrate moving a waiting row and keeping covered history. The first admits only the next seq after the other checks have succeeded. The second transfers all deferred rows covered by a two-device snapshot, including through a gap, leaving later rows and a third writer alone. Neither assumes the snapshot supplies missing operation bytes. Interrupting each SQL step before commit and rolling back restored the original rows and vector. Retrying succeeded and repeating the transfer made no further change. An existing history row made the plain insert fail and roll back. The test assumes a separate comparison would be needed there.
-
-The tests use one in-memory connection, separate from the prototypes. They don't decode CBOR, validate clocks, apply a graph, test WAL durability or simulate loss of power. Long values are compared by size and SHA-256.
 
 ## Merge semantics
 
@@ -393,7 +385,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), [moving a graph](../verification/test_moving_a_graph.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), [row moves](../verification/test_history_rows.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), [moving a graph](../verification/test_moving_a_graph.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
