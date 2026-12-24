@@ -703,7 +703,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** Files are uploaded beside the engine's other work, and changes that need none of them are sent meanwhile.
 - **Instead of:** Sending strictly in the order of writing. One video on a slow connection would then hold up every other edit, and what comes from other devices, for hours.
 - **Why:** Changes apply in any order. Another device may see a note before the photo that was added earlier. If it makes its daily listing during a long upload, it can report a change as "missing or not sent yet", until the next listing after it arrives.
-- **Checked:** By a simulation with an upload of two hours, for the strict order.
+- **Limit:** If the disk goes back to an earlier state while a change waits for its file, that edit is lost, as any edit that wasn't sent. If a later change that names it was already sent, the other devices report it as missing until the user dismisses the notice. The report is true. In the strict order, the same loss would go unnoticed there.
+- **Checked:** By a simulation with an upload of two hours, for the strict order. The limit was found by reading.
 - **To change it later:** Change the engine. Nothing is stored.
 - **Details:** [Blobs](blobs.md), [Upload](discovery-and-upload.md#upload)
 

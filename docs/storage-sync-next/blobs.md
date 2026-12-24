@@ -42,7 +42,7 @@ The repair also puts back lost blobs, those whose changes are still in the bucke
 
 A file that nothing names is never uploaded, since failed commands and URL imports leave such files. This includes files that only a change names which waits for an update: a repair after the update uploads them.
 
-Uploading blobs has its own backoff, on the same schedule as uploads, and doesn't delay discovery or other changes.
+Uploading blobs doesn't delay discovery or other changes. Each blob has its own backoff, doubling from 30 seconds to an hour. The engine uploads up to four blobs at a time, of which at most one is over 16 MiB. When it flushes before it stops, it still sends small blobs, those of up to 1 MiB, at most 200 of them and 8 MiB together, and doesn't wait for larger ones. [AGENT CHOICE: files-beside-changes]
 
 ## Large blobs
 
