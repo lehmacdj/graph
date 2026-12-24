@@ -766,9 +766,9 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## retiring-while-joining-or-paused
 
-- **Chosen:** Retiring and rejoining refuse on a paused graph and name `ge sync resume`. A device that is still joining can do both. After retiring this device, the command says how many changes weren't sent.
+- **Chosen:** Retiring and rejoining refuse on a paused graph and name `ge sync resume`. Resuming drops a request that wasn't carried out before the pause. A device that is still joining can retire itself and rejoin. After retiring this device, the command says how many changes weren't sent.
 - **Instead of:** Keeping the request until the graph is resumed, so that a device could retire long after the user asked. Or refusing on a joining device, which would leave its id live although nobody uses it.
 - **Why:** The repair already refuses on a paused graph. A joining device has written nothing, so nothing of its own can be lost. The user may erase a device right after retiring it, so the count belongs in the command's answer.
-- **Checked:** One agent, by reading. The rules for repairs and first syncs beside them were checked in a model, joining and paused devices weren't.
+- **Checked:** Two agents. A joining device was checked in a [model](../storage-sync-verification.md#retiring-and-rejoining), a paused one only by reading.
 - **To change it later:** Change the commands. Nothing in the format changes.
 - **Details:** [Retiring this device](retiring-pausing-and-rejoining.md#retiring-this-device), [Rejoining](retiring-pausing-and-rejoining.md#rejoining)

@@ -40,11 +40,11 @@ The engine gives the database a new random device id in one transaction, and flu
 
 A device that isn't retired can do the same, for example to tell a copy from its original (see Copies and device identity). Its old id then stays live until the user retires it. [AGENT CHOICE: former-device-ids]
 
-**A first sync comes first.** While `sync_state.first_sync_pending` is set, a request to rejoin waits until the first-sync check has ended. Otherwise the device could have created the directory under its old id without having learned so. The check would then find a directory that doesn't list the new id, and stop the device with `graph-already-exists`.
+**A first sync comes first.** While `sync_state.first_sync_pending` is set, a request to retire or to rejoin waits until the first-sync check has ended, also with `--force`. If the check stops the device with `graph-already-exists`, the engine drops the request, and the command fails with that error, which names the merge. No status may be written before the check has ended. And if the device took a new id before, it could have created the directory under its old id without having learned so. The check would then find a directory that doesn't list the new id, and stop the device.
 
-**While the device is still joining,** it can be retired and can rejoin like any other. A retired one keeps the incomplete graph that it has, and after a rejoin it goes on reading the history. [AGENT CHOICE: retiring-while-joining-or-paused]
+**While the device is still joining,** it can retire itself and can rejoin. It first writes its id into the directory, as before any status. Another device can't retire it, since it has no status until the join ends (`device-has-no-status`). A retired one keeps the incomplete graph that it has, and after a rejoin it goes on reading the history. [AGENT CHOICE: retiring-while-joining-or-paused]
 
-**On a paused graph,** retiring this device, retiring another one, and rejoining all refuse, and name `ge sync resume`, as the repair does. [AGENT CHOICE: retiring-while-joining-or-paused]
+**On a paused graph,** retiring this device, retiring another one, and rejoining all refuse, and name `ge sync resume`, as the repair does. If the graph is paused before the engine has carried out such a request, a command that still waits for it fails in the same way. Resuming drops the request before it clears the `paused` flag, so a device never retires long after the user asked. [AGENT CHOICE: retiring-while-joining-or-paused]
 
 ## Pausing
 
