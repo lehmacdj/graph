@@ -23,6 +23,9 @@ public struct SyncState: Sendable {
     public var now: Int64
     /// The largest number that a change has.
     public var newestChange: Int64
+    /// Differs whenever anything was written meanwhile, by any program. Only
+    /// one store's values can be compared.
+    public var version: [Int64]
 
     /// Whether the graph may be looked for in the bucket at all. Otherwise
     /// something else has to happen first.
@@ -54,7 +57,10 @@ extension LogStore {
                 isMergePending: try tables.syncState(SyncStateKey.mergeRemote) != nil,
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
                 now: options.now(),
-                newestChange: try db.row("SELECT max(n) FROM change")?.int(0) ?? 0)
+                newestChange: try db.row("SELECT max(n) FROM change")?.int(0) ?? 0,
+                version: try ["PRAGMA data_version", "SELECT total_changes()"].map {
+                    try db.row($0)!.int(0)
+                })
         }
     }
 
@@ -88,6 +94,20 @@ extension LogStore {
     public func setNotices(_ kind: NoticeKind, _ texts: [String]) async throws {
         guard try read({ try tables.notices(kind) }) != texts.map(kind.line) else { return }
         try await transaction(by: .engine) { try tables.setNotices(kind, texts) }
+        announceChange()
+    }
+
+    /// Drops the notices of a kind that contain the text.
+    public func dropNotices(_ kind: NoticeKind, about text: String) async throws {
+        let notices = try read { try tables.notices(kind) }
+        if !notices.contains(where: { $0.contains(text) }) { return }
+        try await transaction(by: .engine) {
+            let start = kind.line("")
+            try tables.setNotices(
+                kind,
+                try tables.notices(kind).filter { !$0.contains(text) }
+                    .map { String($0.dropFirst(start.count)) })
+        }
         announceChange()
     }
 

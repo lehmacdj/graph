@@ -101,8 +101,7 @@ extension LogStore {
 
     // MARK: The key
 
-    /// With a wrong key, a good directory looks like junk, and the engine would
-    /// write a new one over it.
+    /// With a wrong key, everything good in the bucket looks like junk.
     @Test func neverUsesAWrongKey() async throws {
         let first = try await TestDevice(front, clock)
         try await first.addNode()
@@ -125,7 +124,7 @@ extension LogStore {
             for occasion in [SyncEngine.Occasion.now, .flush, .due] {
                 let cycle = await device.engine.cycle(occasion)
                 #expect(cycle.state == .lacksKey)
-                if occasion != .due { #expect(cycle.error?.contains(code) == true) }
+                #expect(cycle.error?.contains(code) == true)
                 #expect(!cycle.hasDiscovered)
                 clock.advance(by: .seconds(300))
             }
@@ -144,6 +143,59 @@ extension LogStore {
         #expect(try await device.store.nodes() == first.store.nodes())
     }
 
+    /// While the directory is sealed with another key, nothing is sent or
+    /// replaced, whatever makes the engine run. Afterwards it goes on by itself.
+    @Test(arguments: [false, true]) func directoryOfAnotherKey(isNewEngine: Bool) async throws {
+        let first = try await TestDevice(front, clock)
+        let blob = try first.store.content(Data(repeating: 1, count: 3_000))
+        try await first.store.write { try $0.setData(blob, of: try $0.createNode()) }
+        #expect(await first.engine.cycle(.now).sent == 1)
+        // One engine has read the directory before, the other hasn't.
+        let device = try await TestDevice(front, clock)
+        if isNewEngine {
+            try await device.store.recordKey(testKeys().id)
+        } else {
+            #expect(await device.engine.cycle(.now).error == nil)
+        }
+        let good = try #require(await bucket.object(directory))
+        let other = GraphKeys(graph: testGraph, key: try .random())
+        let bad = try other.seal(
+            DeviceDirectory(graph: testGraph, devices: []).encoded(), as: .directory)
+        try await bucket.put(directory, .data(bad))
+        let objects = await bucket.objects()
+
+        try await device.addNode()
+        try await device.store.want(blob.hash!)
+        let occasions: [SyncEngine.Occasion] = isNewEngine
+            ? [.flush, .due, .now] : [.now, .due, .flush, .due]
+        for occasion in occasions {
+            let cycle = await device.engine.cycle(occasion)
+            let error = try #require(cycle.error)
+            for part in [other.id.hex, testKeys().id.hex, "wrong-graph-key"] {
+                #expect(error.contains(part))
+            }
+            #expect(try await device.store.syncText("last_error") == error)
+            #expect(cycle.sent == 0)
+            #expect(!cycle.hasDiscovered)
+            // It has nothing to do until it looks at the directory again.
+            clock.advance(by: .seconds(4))
+            if occasion != .flush { #expect(try #require(cycle.next) > clock.now) }
+            _ = try await device.engine.serveWants()
+        }
+        #expect(await bucket.objects() == objects)
+        #expect(try await device.store.unsentChanges().count == 1)
+        #expect(!device.store.blobs.contains(blob.hash!))
+
+        try await bucket.put(directory, .data(good))
+        clock.advance(by: .seconds(300))
+        let cycle = await device.engine.cycle()
+        #expect(cycle.error == nil)
+        #expect(cycle.sent == 1)
+        #expect(try await device.store.syncText("last_error") == nil)
+        _ = try await device.engine.serveWants()
+        #expect(device.store.blobs.contains(blob.hash!))
+    }
+
     /// The directory is missing or damaged, and other objects say which key is
     /// the right one.
     @Test(arguments: ["devices/", "ops/", "blobs/"]) func keyFromAnyObject(kind: String) async throws {
@@ -159,6 +211,52 @@ extension LogStore {
         let device = try await TestDevice(front, clock, keys: keys)
         #expect(await device.engine.cycle(.now).error == nil)
         #expect(try await device.store.syncState().key == testKeys().id)
+    }
+
+    /// Many damaged objects come before the good ones.
+    @Test func keyBehindDamagedObjects() async throws {
+        let first = try await TestDevice(front, clock)
+        try await first.addNode()
+        _ = await first.engine.cycle(.now)
+        for key in await bucket.keys where !key.contains("/ops/") {
+            try await bucket.put(key, .data(Data("nonsense".utf8)))
+        }
+        for number in UInt8(0)..<10 {
+            let name = ObjectName.segment(
+                device: DeviceID(uncheckedBytes: Data(count: 15) + [number]), positions: 1...1,
+                tag: TagPrefix(uncheckedBytes: Data(count: 16)))
+            try await bucket.put("\(testGraph.hex)/\(name.path)", .data(Data("nonsense".utf8)))
+        }
+        let device = try await TestDevice(front, clock)
+        var cycles = 0
+        while try await device.store.syncState().key == nil, cycles < 10 {
+            let before = await bucket.requestCounts[.get] ?? 0
+            _ = await device.engine.cycle(.flush)
+            cycles += 1
+            if try await device.store.syncState().key == nil {
+                // Each attempt has a bound: the directory and four objects twice.
+                #expect(await bucket.requestCounts[.get]! - before <= 2 * (1 + 3 * 4))
+            }
+        }
+        #expect((2...4).contains(cycles))
+    }
+
+    /// Another device writes the graph's first objects while this one looks for
+    /// the key.
+    @Test func keyWhileTheFirstObjectsAreWritten() async throws {
+        for step in 0..<6 {
+            let test = SyncEngineTests()
+            let other = try await TestDevice(test.bucket, test.clock)
+            try await other.addNode()
+            let device = try await TestDevice(test.front, test.clock)
+            let requests = Shared(0)
+            test.front.before { _, _ in
+                if requests.change({ $0 += 1; return $0 }) == step + 1 {
+                    _ = await other.engine.cycle(.now)
+                }
+            }
+            #expect(await device.engine.cycle(.now).error == nil)
+        }
     }
 
     @Test func keyOfAnEmptyPlace() async throws {
@@ -262,6 +360,263 @@ extension LogStore {
         #expect(commits.value == 0)
     }
 
+    /// Changes that may not be sent yet don't wake the engine.
+    @Test(arguments: ["repair", "joining"], [1, 3])
+    func restsWhileItMayNotUpload(reason: String, count: Int) async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        for _ in 0..<count {
+            // Three of them are uploaded without waiting.
+            try await device.store.write {
+                try $0.setData(.inline(Data(count: 2 * 1_024 * 1_024)), of: try $0.createNode())
+            }
+        }
+        try await device.store.run(reason == "repair"
+            ? "INSERT INTO sync_state VALUES ('repair', 1)"
+            : "INSERT INTO meta VALUES ('maintenance', 'joining')")
+        for _ in 0..<4 {
+            let next = try #require(await device.engine.cycle().next)
+            #expect(next - clock.now >= .seconds(30))
+            clock.advance(by: next - clock.now)
+        }
+        try await device.store.run(reason == "repair"
+            ? "UPDATE sync_state SET value = 2 WHERE key = 'repair'"
+            : "DELETE FROM meta WHERE key = 'maintenance'")
+        #expect(await device.engine.cycle().sent == count)
+    }
+
+    /// An upload ends although a program goes on writing, and what it wrote
+    /// meanwhile is sent later.
+    @Test func steadyWriter() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        try await device.addNode()
+        let segments = Shared(0)
+        front.before { request, key in
+            guard request == .put, key.contains("/ops/v1/") else { return }
+            if segments.change({ $0 += 1; return $0 }) < 50 { try await device.addNode() }
+        }
+        #expect(await device.engine.cycle(.flush).sent == 1)
+        #expect(segments.value == 1)
+        front.before(nil)
+        #expect(await device.engine.cycle(.flush).sent == 1)
+        #expect(try await device.store.unsentChanges().count == 0)
+    }
+
+    /// What went wrong is said until the same work succeeds, also by cycles in
+    /// which nothing is due.
+    @Test func errorsStay() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        let error = InMemoryObjectStore.Fault(.put).error
+        func lastError() async throws -> String? { try await device.store.syncText("last_error") }
+        front.before { _, _ in throw error }
+        clock.advance(by: .seconds(300))
+        #expect(await device.engine.cycle().error != nil)
+        for _ in 0..<2 {
+            #expect(await device.engine.cycle().error != nil)
+            #expect(try await lastError() != nil)
+        }
+        // A discovery that succeeds says nothing about an upload that failed.
+        try await device.addNode()
+        #expect(await device.engine.cycle(.flush).error != nil)
+        front.before { request, _ in if request == .put { throw error } }
+        #expect(await device.engine.cycle(.now).hasDiscovered)
+        #expect(try await lastError() != nil)
+        #expect(await device.engine.cycle().error != nil)
+        clock.advance(by: .seconds(30))
+        try await device.addNode()
+        _ = await device.engine.cycle()
+        clock.advance(by: .seconds(30))
+        let puts = await bucket.requestCounts[.put]
+        let discovery = await device.engine.cycle()
+        #expect(discovery.hasDiscovered)
+        #expect(await bucket.requestCounts[.put] == puts)
+        #expect(discovery.error != nil)
+        front.before(nil)
+        // Nor an upload about a discovery.
+        front.before { request, key in if request == .get { throw error } }
+        clock.advance(by: .seconds(60))
+        let cycle = await device.engine.cycle()
+        #expect(cycle.sent == 2)
+        #expect(cycle.error != nil)
+        front.before(nil)
+        #expect(await device.engine.cycle(.now).error == nil)
+        #expect(try await lastError() == nil)
+    }
+
+    /// This device's status is gone or damaged, and is there again after the
+    /// next discovery, without a new change.
+    @Test(arguments: [false, true]) func lostStatus(isJunk: Bool) async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.addNode()
+        _ = await device.engine.cycle(.now)
+        let remote = RemoteGraph(store: bucket, prefix: "", keys: testKeys())
+        let id = try await device.store.deviceID()
+        let key = remote.key(.status(id))
+        if isJunk {
+            try await bucket.put(key, .data(Data("nonsense".utf8)))
+        } else {
+            try await bucket.delete(key)
+        }
+        clock.advance(by: .seconds(300))
+        #expect(await device.engine.cycle().error == nil)
+        guard case .found(let version) = try await remote.status(of: id),
+            case .valid(let status) = version.content
+        else {
+            Issue.record("the status was not written")
+            return
+        }
+        // Others have read that far.
+        #expect(status.count == 1)
+        #expect(status.lastIDs.count == 1)
+        #expect(try await device.store.readTo(id) == 1)
+
+        // Also if the bucket has lost the end of the log.
+        for lost in await bucket.keys where lost == key || lost.contains("/ops/v1/") {
+            try await bucket.delete(lost)
+        }
+        let again = try await TestDevice(front, clock, at: try device.copy())
+        try await again.addNode()
+        #expect(await again.engine.cycle(.flush).sent == 1)
+        guard case .found(let next) = try await remote.status(of: id),
+            case .valid(let after) = next.content
+        else { throw Stopped() }
+        #expect(after.count == 2)
+        #expect(try await again.store.readTo(id) == 2)
+    }
+
+    /// After the status was lost, what a copy of this database wrote meanwhile is
+    /// read, and the count goes on after it, so that others miss nothing.
+    @Test func ownLogAfterALostStatus() async throws {
+        let device = try await TestDevice(front, clock)
+        for _ in 0..<2 { try await device.addNode() }
+        _ = await device.engine.cycle(.now)
+        let copy = try await TestDevice(front, clock, at: try device.copy())
+        let remote = RemoteGraph(store: bucket, prefix: "", keys: testKeys())
+        let key = remote.key(.status(try await device.store.deviceID()))
+        try await bucket.delete(key)
+        try await copy.addNode()
+        #expect(await copy.engine.cycle(.flush).sent == 1)
+        try await bucket.delete(key)
+        for _ in 0..<2 { try await device.addNode() }
+        #expect(await device.engine.cycle(.flush).sent == 2)
+        #expect(try await device.store.nodes().count == 6)
+        guard case .found(let version) = try await remote.status(
+            of: try await device.store.deviceID()), case .valid(let status) = version.content
+        else { throw Stopped() }
+        // Its own segment too, whose status was refused at first.
+        #expect(status.count == 6)
+        #expect(try await device.store.readTo(status.device) == 6)
+
+        // What can't be fetched holds up no edits, and is read later.
+        try await bucket.delete(key)
+        try await copy.addNode()
+        #expect(await copy.engine.cycle(.flush).sent == 1)
+        try await bucket.delete(key)
+        try await device.addNode()
+        front.before { request, key in
+            if request == .get, key.contains("/ops/v1/") {
+                throw InMemoryObjectStore.Fault(.get).error
+            }
+        }
+        #expect(await device.engine.cycle(.flush).sent == 1)
+        front.before(nil)
+        // Also by an engine that starts anew.
+        let again = try await TestDevice(front, clock, at: try device.copy())
+        _ = await again.engine.cycle()
+        #expect(try await again.store.nodes().count == 8)
+    }
+
+    /// A last id that was known before its change arrived, so that no change got
+    /// a new number.
+    @Test func namesWhatArrivedLate() async throws {
+        let first = try await TestDevice(front, clock), second = try await TestDevice(front, clock)
+        try await first.addNode()
+        _ = await first.engine.cycle(.now)
+        front.before { request, key in
+            if request == .get, key.contains("/ops/v1/") {
+                throw InMemoryObjectStore.Fault(.get).error
+            }
+        }
+        _ = await second.engine.cycle(.now)
+        front.before(nil)
+        for _ in 0..<2 {
+            clock.advance(by: .seconds(3_600))
+            _ = await second.engine.cycle()
+        }
+        let remote = RemoteGraph(store: bucket, prefix: "", keys: testKeys())
+        guard case .found(let version) = try await remote.status(of: try await second.store.deviceID()),
+            case .valid(let status) = version.content
+        else { throw Stopped() }
+        #expect(status.lastIDs == [try await first.store.changeID(1)])
+    }
+
+    /// Changes that waited for an update apply once the graph can be written.
+    @Test(arguments: ["rebuilding", "migrating"])
+    func updateDuringMaintenance(maintenance: String) async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.addNode()
+        try await device.store.run("""
+            DELETE FROM node;
+            UPDATE change SET state = 2, previous = NULL, device = NULL, hlc_wall = NULL,
+              hlc_counter = NULL;
+            INSERT INTO meta VALUES ('maintenance', '\(maintenance)');
+            """)
+        var cycle = await device.engine.cycle()
+        if maintenance == "migrating" {
+            #expect(cycle.updatedDevices == [])
+            try await device.store.run("DELETE FROM meta WHERE key = 'maintenance'")
+            cycle = await device.engine.cycle()
+        }
+        #expect(cycle.error == nil)
+        #expect(cycle.updatedDevices == [try await device.store.deviceID()])
+        #expect(try await device.store.nodes().count == 2)
+    }
+
+    /// The time of a change that waits for the clock is known after a rebuild
+    /// that another program began.
+    @Test func waitsForTheClockAfterARebuild() async throws {
+        let ahead = TimeBox()
+        ahead.advance(by: .seconds(2 * 86_400))
+        let first = try await TestDevice(front, ahead), second = try await TestDevice(front, clock)
+        try await first.addNode()
+        _ = await first.engine.cycle(.now)
+        _ = await second.engine.cycle(.now)
+        let due = try #require(await second.store.applyDueChanges().due)
+        clock.advance(by: .milliseconds(due - clock.wall - 10_000))
+        try await second.store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
+        let again = try await TestDevice(
+            front, clock, at: try second.copy(), keys: InMemoryGraphKeyStore())
+        #expect(await again.engine.cycle().next == clock.now + .seconds(10))
+    }
+
+    /// A segment that can't be fetched at all: nothing is reported as missing,
+    /// and the error stays until it can.
+    @Test func segmentThatCannotBeFetched() async throws {
+        let first = try await TestDevice(front, clock), second = try await TestDevice(front, clock)
+        try await first.addNode()
+        _ = await first.engine.cycle(.now)
+        let key = try #require(await bucket.keys.first { $0.contains("/ops/v1/") })
+        front.before { request, asked in
+            guard request == .get, asked == key else { return }
+            throw ObjectStoreError.http(
+                status: 403, code: "AccessDenied", message: nil, request: "GET")
+        }
+        for _ in 0..<3 {
+            _ = await second.engine.cycle()
+            let error = try #require(try await second.store.syncText("last_error"))
+            #expect(error.contains(String(key.drop { $0 != "/" }.dropFirst())))
+            #expect(error.contains("AccessDenied"))
+            clock.advance(by: .seconds(20))
+        }
+        #expect(try await second.store.syncState().lastListing == nil)
+        #expect(try await second.store.notices() == [])
+        front.before(nil)
+        #expect(await second.engine.cycle(.now).error == nil)
+        #expect(try await second.store.syncState().lastListing != nil)
+    }
+
     /// Failures are retried less and less often, until the bucket answers
     /// again.
     @Test func backoff() async throws {
@@ -314,7 +669,7 @@ extension LogStore {
         // It reads, and sends nothing.
         #expect(await device.engine.cycle(.now).hasDiscovered)
         #expect(await device.engine.cycle(.flush).sent == 0)
-        #expect(await bucket.keys == [directory])
+        #expect(await bucket.keys == [])
     }
 
     @Test func retiredDevice() async throws {
@@ -387,6 +742,31 @@ extension LogStore {
         let cancelled = Task { await a.engine.run() }
         cancelled.cancel()
         await cancelled.value
+    }
+
+    /// A flush sends at once, although a discovery is waiting for the bucket.
+    @Test(.timeLimit(.minutes(1))) func flushDuringADiscovery() async throws {
+        let a = try await TestDevice(bucket, clock), b = try await TestDevice(front, clock) {
+            $0.now = { .now }
+            $0.sleep = { try await Task.sleep(for: $0) }
+        }
+        try await a.addNode()
+        _ = await a.engine.cycle(.now)
+        try await b.addNode()
+        let (waiting, signal) = AsyncStream.makeStream(of: Void.self)
+        front.before { request, key in
+            guard request == .get, key.contains("/ops/v1/") else { return }
+            signal.yield()
+            try await Task.sleep(for: .seconds(3_600))
+        }
+        let changes = await b.store.changes()
+        let running = Task { await b.engine.run() }
+        for await _ in waiting { break }
+        await b.engine.wake(.flush)
+        for await _ in changes where try await b.store.unsentChanges().count == 0 { break }
+        #expect(try await b.store.unsentChanges().count == 0)
+        running.cancel()
+        await running.value
     }
 
     // MARK: Interruptions

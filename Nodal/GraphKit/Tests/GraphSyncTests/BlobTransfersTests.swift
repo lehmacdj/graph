@@ -195,6 +195,21 @@ import Testing
     }
 
     /// A file that can't be read doesn't hold up the others.
+    /// A file that changes each time between the look at it and its sealing
+    /// counts as absent, so that it doesn't hold back the changes that name it.
+    @Test func changesWhileItIsSealed() async throws {
+        let store = try makeStore()
+        let hash = try #require(try store.content(Data(repeating: 1, count: 2_000)).hash)
+        try Data(repeating: 2, count: 2_000).write(to: store.blobs.url(for: hash))
+        let looks = Shared(0)
+        #expect(try await !remote.upload(hash, from: store.blobs, cache: cache) { _ in
+            looks.change { $0 += 1 }
+            return true
+        })
+        #expect(looks.value == 2)
+        #expect(await bucket.keys == [])
+    }
+
     @Test func goesOnAfterAnUnreadableFile() async throws {
         let store = try makeStore()
         let contents = try [1, 2].map { try store.content(Data(repeating: $0, count: 2_000)) }

@@ -252,6 +252,74 @@ import Testing
         #expect(await requests(since: before) == [.get: 3, .list: 1])
     }
 
+    /// A connection damaged two downloads of a good segment. The next complete
+    /// listing has it fetched again, and the notice goes, also one from before a
+    /// restart.
+    @Test(arguments: [false, true]) func invalidSegmentIsTriedAgain(restart: Bool) async throws {
+        let all = try changes(1, 1...1)
+        let segment = try await remote.putSegment(1, from: 1, all)
+        try await announce(testStatus(1, count: 1))
+        await bucket.damageDownloads(of: remote.key(segment), count: 3)
+        for _ in 0..<2 { _ = try await discovery.run() }
+        let notice = try #require(try await notices(.invalidSegment).first)
+        #expect(notice.contains("If only this one does"))
+        clock.advance(by: .seconds(86_400))
+        // Junk again: once is enough now, and the notice stays the only one.
+        let gets = front.gets[remote.key(segment)]!
+        for _ in 0..<2 { _ = try await discovery.run() }
+        #expect(front.gets[remote.key(segment)] == gets + 1)
+        #expect(try await notices(.invalidSegment) == [notice])
+
+        try await store.addNotice(.invalidSegment, "another object")
+        clock.advance(by: .seconds(86_400))
+        if restart {
+            try await store.run("DROP TABLE temp.listed")
+            _ = try await Discovery(
+                remote: remote, store: store, options: testOptions(clock)).run()
+        } else {
+            _ = try await discovery.run()
+        }
+        #expect(try await holds(all[0]))
+        #expect(try await notices(.invalidSegment) == ["invalid segment: another object"])
+    }
+
+    /// Names that nothing should have are all reported in the end, and once.
+    @Test func manyStrangeNames() async throws {
+        // All in one page.
+        let bucket = InMemoryObjectStore()
+        for number in 0..<12 {
+            try await bucket.put(remote.root + "ops/v1/x\(number)", .data(Data()))
+        }
+        let discovery = Discovery(
+            remote: RemoteGraph(store: bucket, prefix: "", keys: testKeys()), store: store,
+            options: testOptions(clock))
+        var counts: [Int] = []
+        for _ in 0..<4 {
+            _ = try await discovery.run()
+            counts.append(try await notices(.invalidSegment).count)
+            clock.advance(by: .seconds(86_400))
+        }
+        #expect(counts == [5, 10, 12, 12])
+    }
+
+    /// Before a new device has read the history, it isn't in the directory.
+    @Test func joiningDeviceIsNotListed() async throws {
+        try await announce(testStatus(1))
+        func listed() async throws -> Set<DeviceID> {
+            guard case .found(let version) = try await remote.directory(),
+                case .valid(let directory) = version.content
+            else { throw Stopped() }
+            return directory.devices
+        }
+        try await store.run("INSERT INTO meta VALUES ('maintenance', 'joining')")
+        _ = try await discovery.run()
+        #expect(try await record(1) != nil)
+        #expect(try await listed() == [testDevice(1)])
+        try await store.run("DELETE FROM meta WHERE key = 'maintenance'")
+        _ = try await discovery.run()
+        #expect(try await listed() == [testDevice(1), store.deviceID()])
+    }
+
     func put(_ content: Data, asSegmentAt position: UInt64) async throws {
         var tagger = testKeys().segmentTagger
         tagger.update(content)
@@ -499,6 +567,50 @@ import Testing
         #expect(try await notices(.changesMissing).count == 1)
     }
 
+    /// The directory gets another key just before the listing adds to it.
+    @Test func directoryOfAnotherKeyInAListing() async throws {
+        _ = try await remote.addToDirectory([try await store.deviceID()])
+        _ = try await remote.write(testStatus(2, count: 0), over: nil)
+        let other = GraphKeys(graph: testGraph, key: try .random())
+        let bytes = try other.seal(
+            DeviceDirectory(graph: testGraph, devices: []).encoded(), as: .directory)
+        let key = remote.key(.directory)
+        front.before { [bucket] request, _ in
+            if request == .list { try await bucket.put(key, .data(bytes)) }
+        }
+        await #expect(throws: WrongGraphKey.self) { try await discovery.run() }
+        #expect(await bucket.object(key) == bytes)
+        // It stopped at once.
+        #expect(try await record(2) == nil)
+    }
+
+    /// A newer program's segment comes between the two listings. Then it can't be
+    /// told what is missing.
+    @Test func newerSegmentInTheSecondListing() async throws {
+        let change = try changes(1, 1...1)[0]
+        var status = testStatus(1, count: 0)
+        status.lastIDs = [try LogOperation.read(ByteSource(change)).id!]
+        try await announce(status)
+        let content = Data([0x81]) + CBOR.unsigned(2).encoded()
+        var tagger = testKeys().segmentTagger
+        tagger.update(content)
+        let name = ObjectName.segment(
+            device: testDevice(1), positions: 1...1, tag: tagger.tagPrefix)
+        let object = try testKeys().seal(content, as: name)
+        let listings = Shared(0)
+        front.before { [bucket, remote] request, key in
+            guard request == .list, key == remote.root + "ops/v1/",
+                listings.change({ $0 += 1; return $0 }) == 2
+            else { return }
+            try await bucket.put(remote.key(name), .data(object))
+        }
+        _ = try await discovery.run()
+        #expect(listings.value >= 2)
+        #expect(try await store.hasListed(.newer))
+        #expect(try await notices(.changesMissing) == [])
+        #expect(try await notices(.upgradeNeeded).count == 1)
+    }
+
     @Test func completesTheDirectory() async throws {
         _ = try await remote.addToDirectory([testDevice(1)])
         _ = try await remote.write(testStatus(2, count: 0), over: nil)
@@ -531,8 +643,8 @@ import Testing
         let isNewer = !name.hasPrefix("snapshots")
         #expect(try await discovery.run() == .init())
         #expect(try await notices(.upgradeNeeded).count == (isNewer ? 1 : 0))
-        // Anything may be in there, also the change that the status names.
-        #expect(try await notices(.changesMissing).count == (isNewer ? 0 : 1))
+        // Any change may be in a newer log, also the one that the status names.
+        #expect(try await notices(.changesMissing).count == (name.hasPrefix("ops/") ? 0 : 1))
         try await bucket.delete(remote.root + name)
         clock.advance(by: .seconds(86_400))
         _ = try await discovery.run()

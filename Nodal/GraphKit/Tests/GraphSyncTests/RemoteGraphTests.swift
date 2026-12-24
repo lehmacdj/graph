@@ -328,8 +328,69 @@ func testStatus(
         #expect(await store.object(remote.key(.directory)) == bytes)
     }
 
+    /// It shows that something went wrong, so it stays. A status with another
+    /// key is only junk.
+    @Test func directoryOfAnotherKeyIsLeftAlone() async throws {
+        let other = GraphKeys(graph: testGraph, key: try .random())
+        let key = remote.key(.directory)
+        let directory = DeviceDirectory(graph: testGraph, devices: [testDevice(1)]).encoded()
+        let bytes = try other.seal(directory, as: .directory)
+        try await store.put(key, .data(bytes))
+        let error = WrongGraphKey(object: key, found: other.id, expected: testKeys().id)
+        await #expect(throws: error) { try await remote.directory() }
+        await #expect(throws: error) { try await remote.addToDirectory([testDevice(1)]) }
+        #expect(await store.object(key) == bytes)
+        for part in [key, other.id.hex, testKeys().id.hex, "(wrong-graph-key)"] {
+            #expect("\(error)".contains(part))
+        }
+
+        let status = try other.seal(testStatus(1).encoded(), as: .status(testDevice(1)))
+        try await store.put(remote.key(.status(testDevice(1))), .data(status))
+        guard case .junk = try await self.status(1)?.content else {
+            Issue.record("a status with another key was accepted")
+            return
+        }
+
+        // Read once more before that is believed.
+        let front = HookedStore(store)
+        front.after { [store] request, _ in
+            guard request == .get else { return }
+            try await store.put(key, .data(testKeys().seal(directory, as: .directory)))
+        }
+        let remote = RemoteGraph(
+            store: front, prefix: "p", keys: testKeys(),
+            retries: RetryPolicy(attempts: 2) { _ in })
+        #expect(try await remote.addToDirectory([testDevice(1)]) == [testDevice(1)])
+        #expect(front.gets[key] == 2)
+    }
+
+    /// A bucket that refuses every write, as if others were faster each time.
+    @Test func directoryThatKeepsChanging() async throws {
+        let front = HookedStore(store)
+        let key = remote.key(.directory)
+        let writes = Shared(0), pauses = Shared<[Int]>([])
+        front.before { [store] request, _ in
+            guard request == .put else { return }
+            writes.change { $0 += 1 }
+            if writes.value > 100 { throw Stopped() }
+            try await store.put(key, .data(testKeys().seal(
+                DeviceDirectory(graph: testGraph, devices: []).encoded(), as: .directory)))
+        }
+        let remote = RemoteGraph(
+            store: front, prefix: "p", keys: testKeys(),
+            retries: RetryPolicy(attempts: 4) { attempt in pauses.change { $0.append(attempt) } })
+        await #expect(throws: DirectoryHasChanged.self) {
+            try await remote.addToDirectory([testDevice(1)])
+        }
+        #expect(writes.value == 4)
+        #expect(pauses.value == [1, 2, 3])
+    }
+
     @Test func simultaneousDirectoryAdditions() async throws {
         for _ in 0..<3 { await store.inject(.init(.put, afterApplying: true)) }
+        let remote = RemoteGraph(
+            store: store, prefix: "p", keys: testKeys(),
+            retries: RetryPolicy(attempts: 20) { _ in })
         try await withThrowingTaskGroup(of: Void.self) { group in
             for number in 1...10 {
                 group.addTask {

@@ -32,8 +32,11 @@ import Testing
     }
 
     func uploader(_ store: LogStore, to remote: RemoteGraph? = nil) -> Uploader {
-        Uploader(
-            remote: remote ?? self.remote, store: store, options: testOptions(clock, cache: cache))
+        let remote = remote ?? self.remote
+        let options = testOptions(clock, cache: cache)
+        return Uploader(
+            remote: remote, store: store,
+            discovery: Discovery(remote: remote, store: store, options: options), options: options)
     }
 
     /// Uploads every change of the device, and gives the positions of the
@@ -262,7 +265,7 @@ import Testing
         #expect(await bucket.requestCounts == requests)
     }
 
-    /// The status is gone or junk: the count starts again. One of a newer
+    /// The status is gone or junk: the count goes on after the log. One of a newer
     /// version is left alone.
     @Test func ownStatusThatCannotBeUsed() async throws {
         let store = try makeStore()
@@ -272,11 +275,17 @@ import Testing
         let key = remote.key(.status(device))
         try await bucket.delete(key)
         try await addNode(store)
-        #expect(try await upload(store) == [1...1, 1...1])
-        #expect(try await status(store)?.count == 1)
+        #expect(try await upload(store) == [1...1, 2...2])
+        #expect(try await status(store)?.count == 2)
         try await bucket.put(key, .data(Data("nonsense".utf8)))
         try await addNode(store)
-        #expect(try await upload(store) == [1...1, 1...1, 1...1])
+        #expect(try await upload(store) == [1...1, 2...2, 3...3])
+        let other = GraphKeys(graph: testGraph, key: try .random())
+        let ofOther = try #require(try await status(store)).encoded()
+        try await bucket.put(key, .data(other.seal(ofOther, as: .status(device))))
+        try await addNode(store)
+        #expect(try await upload(store) == [1...1, 2...2, 3...3, 4...4])
+        #expect(try await status(store)?.count == 4)
         let newer = try testKeys().seal(Data([0x82, 0x02, 0xff]), as: .status(device))
         try await bucket.put(key, .data(newer))
         try await addNode(store)
@@ -469,7 +478,13 @@ import Testing
         var options = testOptions(clock, cache: cache)
         options.deviceName = { name.value }
         func puts() async -> Int { await bucket.requestCounts[.put] ?? 0 }
-        var uploader = Uploader(remote: remote, store: store, options: options)
+        func makeUploader(_ options: EngineOptions) -> Uploader {
+            Uploader(
+                remote: remote, store: store,
+                discovery: Discovery(remote: remote, store: store, options: options),
+                options: options)
+        }
+        var uploader = makeUploader(options)
         // The device's id goes into the directory first.
         try await uploader.updateStatus()
         #expect(await bucket.writeLog == [
@@ -480,7 +495,7 @@ import Testing
         // Nothing has changed, also after a restart.
         var before = await puts()
         try await uploader.updateStatus()
-        uploader = Uploader(remote: remote, store: store, options: options)
+        uploader = makeUploader(options)
         try await uploader.updateStatus()
         #expect(await puts() == before)
 
@@ -525,6 +540,28 @@ import Testing
         #expect(try await store.lastIDs(announcing: [1, 2, 3], keeping: [ids[0]]) == [ids[2]])
         // The one in the middle is held back.
         #expect(try await store.lastIDs(announcing: [1, 3], keeping: []) == [ids[0], ids[2]])
+    }
+
+    /// A status has room for so many. Those that this device lacks come first,
+    /// since only they tell others of a loss.
+    @Test func mostLastIDs() async throws {
+        let store = try makeStore()
+        for _ in 0..<3 { try await addNode(store) }
+        // Without the one in the middle, both others are last ones.
+        let newest = try await store.changeID(3)
+        let unknown = (0...LogStore.mostLastIDs).map { number in
+            ChangeID(uncheckedBytes: Data(repeating: 5, count: 12)
+                + withUnsafeBytes(of: UInt32(number).bigEndian) { Data($0) })
+        }
+        let most = try await store.lastIDs(announcing: [1, 3], keeping: Set(unknown))
+        #expect(most == Set(unknown.dropLast()))
+        let room = Set(unknown.dropLast(2))
+        #expect(try await store.lastIDs(announcing: [1, 3], keeping: room) == room.union([newest]))
+
+        var status = testStatus(1)
+        status.lastIDs = most
+        #expect(try testKeys().seal(status.encoded(), as: .status(status.device)).count
+            <= RemoteGraph.recordLimit)
     }
 
     /// A large change whose file can't be written keeps back only itself.

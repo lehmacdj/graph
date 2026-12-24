@@ -9,8 +9,8 @@ import GraphStore
 /// lives as long as its engine runs. What it remembers, such as the versions of
 /// the objects that it read, isn't stored.
 ///
-/// Only for a key that is known to be the graph's (see `KeyFinder`): with
-/// another one, a good directory looks like junk and is written over.
+/// Only for a key that is known to be the graph's (see `KeyFinder`). It throws
+/// `WrongGraphKey` before it reads anything else if the directory has another.
 actor Discovery {
     private let remote: RemoteGraph
     private let store: LogStore
@@ -45,8 +45,11 @@ actor Discovery {
     private var counter: Int64 = 0
     /// When all logs were listed for a complete listing that isn't finished.
     private var listedAll: ContinuousClock.Instant?
-    /// Whether that showed a format that this program doesn't know.
-    private var foundNewerFormat = false
+    /// Whether that showed a format that this program doesn't know, and whether
+    /// that is one of changes.
+    private var newerFormat = (any: false, changes: false)
+    /// Whether the last discovery found this device's status missing or junk.
+    private(set) var hasLostOwnStatus = false
     /// Names in the bucket that nothing should have, as they were reported.
     private var reportedNames: Set<String> = []
 
@@ -61,8 +64,11 @@ actor Discovery {
     func run() async throws -> Report {
         try await store.prepareListings()
         var report = Report()
-        let isListingDue = try await store.syncState().isListingDue
-        var devices = try await readDirectory(&report)
+        let state = try await store.syncState()
+        let isListingDue = state.isListingDue
+        // A new device isn't listed before it has read the history.
+        var devices = try await readDirectory(adding: state.mayUpload ? [state.device] : [], &report)
+        devices.insert(state.device)
         var mustList = isListingDue
             && listedAll.map { options.now() - $0 >= .seconds(86_400) } ?? true
         let isFresh = mustList
@@ -79,6 +85,7 @@ actor Discovery {
         if try await store.syncState().isRetired { return report }
         if mustList {
             do {
+                try await store.retryInvalidSegments()
                 try await listAll()
             } catch {
                 try note(error, of: "the listing of all logs", in: &report)
@@ -92,17 +99,21 @@ actor Discovery {
         return report
     }
 
-    /// One object that fails doesn't stop the others, but a stop does.
+    /// One object that fails doesn't stop the others, but a stop does, and a
+    /// directory with another key.
     private func note(_ error: any Error, of object: String, in report: inout Report) throws {
         try rethrowCancellation(error)
+        if error is WrongGraphKey { throw error }
         report.fail(object, error)
     }
 
     // MARK: Devices
 
     /// - Returns: the devices whose statuses are to be read.
-    private func readDirectory(_ report: inout Report) async throws -> Set<DeviceID> {
-        let known = Set(try await store.devices().map(\.device)).union([try await store.deviceID()])
+    private func readDirectory(
+        adding own: Set<DeviceID>, _ report: inout Report
+    ) async throws -> Set<DeviceID> {
+        let known = Set(try await store.devices().map(\.device)).union(own)
         switch try await remote.directory(unless: directory?.etag) {
         case .unchanged: break
         case .absent: directory = nil
@@ -136,10 +147,13 @@ actor Discovery {
     private func readStatuses(
         _ devices: Set<DeviceID>, all: Bool, _ report: inout Report
     ) async throws {
+        hasLostOwnStatus = false
+        let own = try await store.deviceID()
         let finished = all ? [] : try await store.finishedDevices()
         for device in devices.subtracting(finished).sorted() {
             do {
-                try await readStatus(device)
+                let isUsable = try await readStatus(device)
+                if device == own, !isUsable { hasLostOwnStatus = true }
             } catch {
                 try note(error, of: ObjectName.status(device).path, in: &report)
             }
@@ -147,10 +161,13 @@ actor Discovery {
         }
     }
 
-    private func readStatus(_ device: DeviceID) async throws {
+    /// - Returns: false if it is missing, or found to be junk.
+    private func readStatus(_ device: DeviceID) async throws -> Bool {
         switch try await remote.status(of: device, unless: statuses[device]?.etag) {
-        case .unchanged: return
-        case .absent: statuses[device] = nil
+        case .unchanged: break
+        case .absent:
+            statuses[device] = nil
+            return false
         case .found(let version):
             switch version.content {
             case .valid(let status):
@@ -168,8 +185,10 @@ actor Discovery {
                     .invalidDeviceStatus,
                     "the status of device \(device.hex) in the remote can't be used, so its new "
                         + "changes aren't seen at once: \(reason) (invalid-device-status)")
+                return false
             }
         }
+        return true
     }
 
     // MARK: Logs
@@ -190,26 +209,54 @@ actor Discovery {
         try await store.finishReading(listed)
     }
 
+    /// - Returns: the last position that a segment has, or 0.
+    @discardableResult
     private func list(
         _ device: DeviceID, above position: UInt64, upTo end: UInt64?
-    ) async throws {
+    ) async throws -> UInt64 {
         counter += 1
         let listing = counter
+        var last: UInt64 = 0
         var otherNames: [String] = []
         try await remote.forEachSegmentPage(of: device, above: position) { segments, others in
             try await store.add(segments, listing: listing, upTo: end)
-            otherNames += others.prefix(Self.namesShown)
+            last = max(last, segments.map(\.positions.upperBound).max() ?? 0)
+            otherNames += unreported(others)
         }
         try await store.finishListing(listing, of: device, above: position)
         try await report(otherNames, .invalidSegment)
+        return last
     }
 
-    static let namesShown = 5
+    /// Reads what is new in this device's whole log, where a copy of its database
+    /// may have written. Then a status can replace one that was lost.
+    /// - Returns: the position after which the new status goes on: the last one in
+    ///   the log, or that of the last status that was seen, if it is higher.
+    func readOwnLog() async throws -> UInt64 {
+        try await store.prepareListings()
+        let own = try await store.deviceID()
+        let known = try await store.devices().first { $0.device == own }?.count ?? 0
+        let last = max(known, try await list(own, above: 0, upTo: nil))
+        var report = Report()
+        try await fetchAll(of: own, &report)
+        // What couldn't be fetched is found by the next discovery.
+        let isRead = try await !store.isWaiting(for: own)
+        try await store.finishReading([])
+        try await store.recordReading(of: own, to: isRead ? last : 0)
+        return last
+    }
 
-    /// Reports names that nothing should have, once.
+    /// Of names that nothing should have, those to report now. The next listing
+    /// goes on with others.
+    private func unreported(_ names: [String]) -> [String] {
+        guard reportedNames.count < 1_000 else { return [] }
+        return Array(names.filter { !reportedNames.contains($0) }.prefix(5))
+    }
+
+    /// Reports each once.
     private func report(_ names: [String], _ kind: NoticeKind) async throws {
-        for name in names.prefix(Self.namesShown) where reportedNames.count < 100 {
-            guard reportedNames.insert(name).inserted else { continue }
+        for name in unreported(names) {
+            reportedNames.insert(name)
             try await store.addNotice(
                 kind,
                 "the object \(remote.root)\(name) in the bucket has a name that nothing of this "
@@ -229,10 +276,11 @@ actor Discovery {
 
     /// Fetches everything that waits. A segment that is gone was merged into
     /// another one, so its log is listed again.
-    private func fetchAll(_ report: inout Report) async throws {
+    /// - Parameter device: only what is in its log.
+    private func fetchAll(of device: DeviceID? = nil, _ report: inout Report) async throws {
         let start = options.now()
         for attempt in 0..<30 {
-            let gone = try await fetch(&report)
+            let gone = try await fetch(of: device, &report)
             if gone.isEmpty { return }
             if attempt > 0 {
                 guard options.now() - start < Self.relistingTime else { break }
@@ -254,7 +302,9 @@ actor Discovery {
     /// one after the other.
     /// - Returns: the logs in which some are gone, each with the lowest position
     ///   at which one of them ends.
-    private func fetch(_ report: inout Report) async throws -> [DeviceID: UInt64] {
+    private func fetch(
+        of device: DeviceID?, _ report: inout Report
+    ) async throws -> [DeviceID: UInt64] {
         counter += 1
         let round = counter
         var gone: [DeviceID: UInt64] = [:]
@@ -267,7 +317,7 @@ actor Discovery {
             var (inFlight, memory) = (0, Int64(0))
             while true {
                 while inFlight < options.fetchesInFlight, failuresInARow < Self.failuresInARow {
-                    if next == nil { next = try await store.nextListed(round: round) }
+                    if next == nil { next = try await store.nextListed(round: round, of: device) }
                     guard let segment = next,
                         inFlight == 0 || memory + Self.memory(for: segment) <= Self.memoryLimit
                     else { break }
@@ -329,6 +379,7 @@ actor Discovery {
             {
             case .valid(let lists):
                 try await store.setListedAsRead(segment, lists: lists)
+                try await store.dropNotices(.invalidSegment, about: remote.key(segment.name))
             case .newerVersion:
                 try await store.setListed(segment, .newer)
                 try await store.addNotice(
@@ -346,8 +397,10 @@ actor Discovery {
     private func reportInvalid(_ segment: RemoteSegment, _ reason: String) async throws {
         try await store.addNotice(
             .invalidSegment,
-            "the object \(remote.key(segment.name)) can't be used: \(reason). Delete it in the "
-                + "bucket, then run ge sync repair on every device (invalid-segment)")
+            "the object \(remote.key(segment.name)) can't be used: \(reason). If other "
+                + "devices report it too, delete it in the bucket, then run ge sync repair on every "
+                + "device. If only this one does, its downloads were probably damaged, and nothing "
+                + "should be deleted (invalid-segment)")
     }
 
     // MARK: The complete listing
@@ -355,11 +408,11 @@ actor Discovery {
     /// Lists the statuses, and the formats that the bucket holds.
     /// - Returns: the devices that have a status.
     private func listDevicesAndFormats() async throws -> Set<DeviceID> {
-        foundNewerFormat = false
+        newerFormat = (false, false)
         let folders = try await remote.store.listAll(prefix: remote.root, delimiter: "/")
             .commonPrefixes.map { String($0.dropFirst(remote.root.count)) }
         if !Set(folders).isSubset(of: ["ops/", "blobs/", "devices/", "snapshots/"]) {
-            foundNewerFormat = true
+            newerFormat.any = true
         }
         for folder in ["ops/", "blobs/", "devices/"] {
             let prefix = remote.root + folder
@@ -368,15 +421,19 @@ actor Discovery {
             {
                 let name = version.dropFirst(prefix.count).dropLast()
                 if name.first == "v", let number = Int(name.dropFirst()), number > 1 {
-                    foundNewerFormat = true
+                    newerFormat.any = true
+                    if folder == "ops/" { newerFormat.changes = true }
                 }
             }
         }
-        if foundNewerFormat {
+        if newerFormat.any {
             try await store.addNotice(
                 .upgradeNeeded,
-                "the remote holds data of a newer version of the program. Until this one is "
-                    + "updated, it can't tell whether something is missing (upgrade-needed)")
+                "the remote holds data of a newer version of the program. "
+                    + (newerFormat.changes
+                        ? "Until this one is updated, it can't tell whether something is missing"
+                        : "Update this one to use it")
+                    + " (upgrade-needed)")
         }
         let (devices, otherNames) = try await remote.devicesWithStatus()
         try await report(otherNames, .invalidDeviceStatus)
@@ -396,7 +453,7 @@ actor Discovery {
         var otherNames: [String] = []
         try await remote.forEachSegmentPage(of: nil) { segments, others in
             try await store.add(segments, listing: listing)
-            otherNames += others.prefix(Self.namesShown)
+            otherNames += unreported(others)
         }
         try await store.finishListing(listing)
         listedAll = options.now()
@@ -412,12 +469,10 @@ actor Discovery {
         do {
             if try await store.hasListed(.waiting) { return }
             if !isFresh, try await !listAgain(&report) { return }
-            let hasNewerSegments = try await store.hasListed(.newer)
-            let needsUpgrade = foundNewerFormat || hasNewerSegments
-            var missing = needsUpgrade ? nil : try await store.missingChanges()
+            var missing = try await missingChanges()
             if missing?.isEmpty == false {
                 guard try await listAgain(&report) else { return }
-                missing = try await store.missingChanges()
+                missing = try await missingChanges()
             }
             var found: Set<ContentHash> = []
             for blob in try await store.missingFiles() where try await remote.has(blob) {
@@ -425,12 +480,19 @@ actor Discovery {
             }
             try await store.removeMissingFiles(found)
             try await store.recordListing(
-                missing: missing, needsUpgrade: needsUpgrade || report.needsUpgrade)
+                missing: missing,
+                needsUpgrade: missing == nil || newerFormat.any || report.needsUpgrade)
             listedAll = nil
             report.isListingUnfinished = false
         } catch {
             try note(error, of: "the complete listing", in: &report)
         }
+    }
+
+    /// Nil if that can't be told, since a newer program wrote part of the bucket.
+    private func missingChanges() async throws -> MissingChanges? {
+        let hasNewerSegments = try await store.hasListed(.newer)
+        return newerFormat.changes || hasNewerSegments ? nil : try await store.missingChanges()
     }
 
     /// - Returns: whether everything that it showed has been read.

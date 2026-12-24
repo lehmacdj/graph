@@ -11,17 +11,22 @@ extension RemoteGraph {
     }
 
     /// Uploads a blob, whatever is there under its name.
-    /// - Returns: false if there is no intact file of it here.
-    func upload(_ blob: ContentHash, from blobs: ContentStore, cache: URL) async throws -> Bool {
-        var hasChanged = false
-        while try blobs.isIntact(blob) {
+    /// - Returns: false if there is no intact file of it here. That includes one
+    ///   that changes again and again while it is sealed.
+    /// - Parameter isIntact: for tests, which change the file right after it.
+    func upload(
+        _ blob: ContentHash, from blobs: ContentStore, cache: URL,
+        isIntact: (@Sendable (ContentHash) throws -> Bool)? = nil
+    ) async throws -> Bool {
+        let isIntact = isIntact ?? blobs.isIntact
+        for _ in 1...2 {
+            guard try isIntact(blob) else { return false }
             do {
                 try await putSealed(
                     blobs.url(for: blob), as: .blob(keys.blobTag(blob)), cache: cache)
                 return true
-            } catch SealingError.contentChanged where !hasChanged {
+            } catch SealingError.contentChanged {
                 // Whether that is damage is for another look at the file to say.
-                hasChanged = true
             }
         }
         return false

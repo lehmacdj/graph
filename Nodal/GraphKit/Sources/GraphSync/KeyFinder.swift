@@ -29,14 +29,31 @@ public actor InMemoryGraphKeyStore: GraphKeyStore {
 
 /// Finds the key of a graph (docs/storage-sync-next/encryption.md, Finding the
 /// key). Nothing may be read from the graph's place in the bucket with another
-/// key: everything there would look like junk, and the engine writes a new
-/// directory over a junk one.
-struct KeyFinder {
-    let store: LogStore
-    let keyStore: any GraphKeyStore
-    let bucket: any ObjectStore
-    let prefix: String
-    let retries: RetryPolicy
+/// key: everything there would look like junk.
+actor KeyFinder {
+    private let store: LogStore
+    private let keyStore: any GraphKeyStore
+    private let bucket: any ObjectStore
+    private let prefix: String
+    private let retries: RetryPolicy
+
+    /// If the directory is damaged, any other object says which key is right.
+    /// Each call tries so many in each of these folders, after the last one that
+    /// was tried there.
+    static let objectsPerFolder = 4
+    private static let folders = ["devices/v1/", "ops/v1/", "blobs/v1/"]
+    private var lastTried: [String: String] = [:]
+
+    init(
+        store: LogStore, keyStore: any GraphKeyStore, bucket: any ObjectStore, prefix: String,
+        retries: RetryPolicy
+    ) {
+        self.store = store
+        self.keyStore = keyStore
+        self.bucket = bucket
+        self.prefix = prefix
+        self.retries = retries
+    }
 
     /// The key that has opened an object of the graph, now or when it was
     /// recorded, or the only one if the bucket has nothing of the graph.
@@ -50,52 +67,70 @@ struct KeyFinder {
         if let id = state.key { return try keys(id) }
 
         let root = RemoteGraph.root(of: state.graph, prefix: prefix)
+        // First, since another device may be writing the graph's first objects.
+        let first = try await bucket.list(
+            prefix: root, delimiter: nil, startAfter: nil, continuationToken: nil, maxKeys: 1)
+        if first.objects.isEmpty {
+            let valid = items.keys.compactMap { try? keys($0) }
+            guard valid.count <= 1 else { throw KeyProblem.ambiguous }
+            guard let only = valid.first else {
+                for id in items.keys { _ = try keys(id) }  // names a damaged one
+                throw KeyProblem.needed
+            }
+            try await store.recordKey(only.id)
+            return only
+        }
+        // The directory says which key it is, and no other is tried.
+        if let found = try await open(.directory, at: root, keys) {
+            try await store.recordKey(found.id)
+            return found
+        }
         var lacksKey = false
-        var candidates: [ObjectName] = [.directory]
-        for folder in ["devices/v1/", "ops/v1/", "blobs/v1/", nil] {
-            for name in candidates {
+        for folder in Self.folders {
+            for name in try await candidates(in: folder, at: root) {
                 do {
-                    guard let id = try await open(name, at: root, keys) else { continue }
-                    try await store.recordKey(id.id)
-                    return id
+                    guard let found = try await open(name, at: root, keys) else { continue }
+                    try await store.recordKey(found.id)
+                    return found
                 } catch KeyProblem.needed {
-                    // The directory says which key it is, and no other is tried.
-                    if name == .directory { throw KeyProblem.needed }
                     lacksKey = true
                 }
             }
-            guard let folder else { break }
-            // Any other object does, best a small one.
-            candidates = try await bucket.list(
-                prefix: root + folder, delimiter: nil, startAfter: nil, continuationToken: nil,
-                maxKeys: 100
-            ).objects.sorted { $0.size < $1.size }
-                .compactMap { ObjectName(path: String($0.key.dropFirst(root.count))) }
-                .filter { $0 != .directory }.prefix(3).map(\.self)
         }
-        if lacksKey { throw KeyProblem.needed }
-        let first = try await bucket.list(
-            prefix: root, delimiter: nil, startAfter: nil, continuationToken: nil, maxKeys: 1)
-        guard first.objects.isEmpty else { throw KeyProblem.nothingOpens }
-        let valid = items.keys.compactMap { try? keys($0) }
-        guard valid.count <= 1 else { throw KeyProblem.ambiguous }
-        guard let only = valid.first else {
-            for id in items.keys { _ = try keys(id) }  // names a damaged one
-            throw KeyProblem.needed
+        throw lacksKey ? KeyProblem.needed : KeyProblem.nothingOpens
+    }
+
+    /// The next objects to try in a folder. After the last ones, it begins again.
+    private func candidates(in folder: String, at root: String) async throws -> [ObjectName] {
+        let page = try await bucket.list(
+            prefix: root + folder, delimiter: nil, startAfter: lastTried[folder],
+            continuationToken: nil, maxKeys: 100)
+        var names: [ObjectName] = []
+        for object in page.objects {
+            lastTried[folder] = object.key
+            guard let name = ObjectName(path: String(object.key.dropFirst(root.count))),
+                name != .directory, object.size <= Self.limit(of: name)
+            else { continue }
+            names.append(name)
+            if names.count == Self.objectsPerFolder { return names }
         }
-        try await store.recordKey(only.id)
-        return only
+        if page.nextContinuationToken == nil { lastTried[folder] = nil }
+        return names
+    }
+
+    /// The largest object that is fetched for this.
+    private static func limit(of name: ObjectName) -> Int64 {
+        name.kind == .segment || name.kind == .blob
+            ? RemoteGraph.partSize : RemoteGraph.recordLimit
     }
 
     /// The key of the object, if it opens with it; nil if it is gone or junk.
     private func open(
         _ name: ObjectName, at root: String, _ keys: (KeyID) throws -> GraphKeys
     ) async throws -> GraphKeys? {
-        let limit = name.kind == .segment || name.kind == .blob
-            ? RemoteGraph.partSize : RemoteGraph.recordLimit
         for attempt in 1...2 {
             guard case .object(let object) = try await bucket.get(
-                root + name.path, unless: nil, limit: limit)
+                root + name.path, unless: nil, limit: Self.limit(of: name))
             else { return nil }
             do {
                 let header = try EnvelopeHeader(of: object.data, expecting: name.kind)

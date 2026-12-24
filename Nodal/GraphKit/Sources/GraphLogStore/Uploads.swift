@@ -58,19 +58,21 @@ extension LogStore {
     ///
     /// - Parameter last: the number of the last change that was prepared
     ///   before, or 0.
+    /// - Parameter newest: the number of the last change to take.
     /// - Parameter position: where the segment starts in this device's log.
     /// - Parameter unreadable: blobs whose files can't be read. The changes that
     ///   refer to one of them are kept back.
     /// - Parameter file: where the plaintext goes if it is large. The caller
     ///   deletes it. If it can't be written, only that change is kept back.
     public func nextSegment(
-        after last: Int64 = 0, at position: UInt64, without unreadable: Set<ContentHash> = [], file: URL
+        after last: Int64 = 0, through newest: Int64 = .max, at position: UInt64,
+        without unreadable: Set<ContentHash> = [], file: URL
     ) throws -> (segment: PreparedSegment?, heldBack: [HeldBackChange]) {
         try read {
             var (last, heldBack) = (last, [HeldBackChange]())
             while true {
                 let (segment, first, more) = try nextSegment(
-                    after: last, at: position, without: unreadable, file: file)
+                    after: last, through: newest, at: position, without: unreadable, file: file)
                 heldBack += more
                 if segment != nil || first == nil { return (segment, heldBack) }
                 last = first!
@@ -81,7 +83,8 @@ extension LogStore {
     /// - Returns: also the first change of the segment, which can be there
     ///   without the segment if the file can't be written.
     private func nextSegment(
-        after last: Int64, at position: UInt64, without unreadable: Set<ContentHash>, file: URL
+        after last: Int64, through newest: Int64, at position: UInt64,
+        without unreadable: Set<ContentHash>, file: URL
     ) throws -> (segment: PreparedSegment?, first: Int64?, heldBack: [HeldBackChange]) {
         let own = try tables.deviceID()
         var changes: [(n: Int64, bytes: ByteSource)] = []
@@ -91,9 +94,9 @@ extension LogStore {
         var last = last
         while let row = try db.row(
             """
-            SELECT n, length, device FROM change WHERE not_sent = 1 AND n > ?
+            SELECT n, length, device FROM change WHERE not_sent = 1 AND n > ? AND n <= ?
             ORDER BY n LIMIT 1
-            """, [last])
+            """, [last, newest])
         {
             // A damaged length must not overflow the sum.
             let length = min(max(0, Int(row.int(1))), LogSegment.maximumSize)
@@ -218,7 +221,7 @@ extension LogStore {
         try read {
             let row = try db.row(
                 """
-                SELECT count(*), total(length), max(n) FROM
+                SELECT count(*), CAST(total(length) AS INTEGER), max(n) FROM
                   (SELECT n, length FROM change WHERE not_sent = 1 ORDER BY n DESC LIMIT 100000)
                 """)!
             return UnsentChanges(count: Int(row.int(0)), size: row.int(1), newest: row.int(2))
@@ -227,9 +230,9 @@ extension LogStore {
 
     public func changeID(_ change: Int64) throws -> ChangeID { try read { try tables.id(of: change) } }
 
-    /// More would not fit into a status, which is at most 1 MiB. There is about
-    /// one for each database that ever wrote, and one for each change that waits
-    /// for an update.
+    /// Many more would not fit into a status, which is at most 1 MiB. There is
+    /// about one for each database that ever wrote, and one for each change that
+    /// waits for an update.
     static let mostLastIDs = 50_000
 
     /// The last ids of this device's status: the changes from which every change
@@ -237,14 +240,16 @@ extension LogStore {
     /// holds and the bucket has.
     /// - Parameter announced: changes that the status itself announces.
     /// - Parameter old: the ids in the status that it replaces. Those of changes
-    ///   that this device lacks stay, so that a known loss isn't forgotten.
+    ///   that this device lacks stay, so that a known loss isn't forgotten. They
+    ///   come first if there are more ids than a status may have.
     public func lastIDs(
         announcing announced: [Int64] = [], keeping old: Set<ChangeID>
     ) throws -> Set<ChangeID> {
         try read {
-            var ids = Set(try old.filter {
+            let lacking = try old.filter {
                 try db.row("SELECT 1 FROM change WHERE id = ? AND state <> 0", [$0]) == nil
-            })
+            }
+            var ids = Set(lacking.sorted().prefix(Self.mostLastIDs))
             let numbers = "[\(announced.map(String.init).joined(separator: ","))]"
             let sent = """
                 state <> 0 AND (not_sent = 0 OR n IN (SELECT value FROM json_each(?1)))
@@ -253,12 +258,10 @@ extension LogStore {
                 """
                 SELECT id FROM change WHERE \(sent) AND n NOT IN (
                   SELECT previous FROM change WHERE \(sent) AND previous IS NOT NULL)
-                ORDER BY n DESC LIMIT \(Self.mostLastIDs)
+                ORDER BY n DESC LIMIT \(Self.mostLastIDs - ids.count)
                 """, [numbers]
             ) { row in
-                if ids.count < Self.mostLastIDs, let id = ChangeID(bytes: row.blob(0)) {
-                    ids.insert(id)
-                }
+                if let id = ChangeID(bytes: row.blob(0)) { ids.insert(id) }
             }
             return ids
         }

@@ -138,12 +138,14 @@ extension LogStore {
     /// The next segment to fetch, which this round won't get again: first those
     /// that haven't failed, and of these the ones with the longest ranges, since
     /// they may list others.
-    public func nextListed(round: Int64) throws -> RemoteSegment? {
+    /// - Parameter device: only segments of its log.
+    public func nextListed(round: Int64, of device: DeviceID? = nil) throws -> RemoteSegment? {
         guard let row = try db.row(
             """
-            SELECT device, first, last, tag, size FROM temp.listed WHERE state = 0 AND round < ?
+            SELECT device, first, last, tag, size FROM temp.listed WHERE state = 0 AND round < ?1
+              AND (?2 IS NULL OR device = ?2)
             ORDER BY failures, span DESC LIMIT 1
-            """, [round])
+            """, [round, device.map { SQLValue.blob($0.bytes) } ?? .null])
         else { return nil }
         let segment = RemoteSegment(
             device: DeviceID(uncheckedBytes: row.blob(0)), positions: row.uint(1)...row.uint(2),
@@ -190,6 +192,26 @@ extension LogStore {
             """, segment.key)?.int(0) == 1
         try update(segment, wasJunk ? "state = 2" : "was_junk = 1")
         return wasJunk
+    }
+
+    /// Has the segments that couldn't be used fetched once more each.
+    public func retryInvalidSegments() throws {
+        try db.run("UPDATE temp.listed SET state = 0 WHERE state = 2")
+    }
+
+    /// Whether a segment of the device's log waits.
+    public func isWaiting(for device: DeviceID) throws -> Bool {
+        try db.row(
+            "SELECT 1 FROM temp.listed WHERE state = 0 AND device = ? LIMIT 1", [device]) != nil
+    }
+
+    /// Records how far this device has read a log.
+    public func recordReading(of device: DeviceID, to position: UInt64) async throws {
+        try await transaction(by: .engine) {
+            try db.run(
+                "UPDATE device SET read_to = ? WHERE device = ?", [position, device])
+        }
+        announceChange()
     }
 
     public func hasListed(_ state: ListedState) throws -> Bool {

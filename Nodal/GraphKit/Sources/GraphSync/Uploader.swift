@@ -12,27 +12,32 @@ import GraphStore
 actor Uploader {
     let remote: RemoteGraph
     let store: LogStore
+    private let discovery: Discovery
     private let options: EngineOptions
 
     /// This device's status as it was last read or written.
     private struct OwnStatus {
         /// Nil if there is none.
         var etag: ETag?
-        /// Nil also if it is junk. Its count then starts again from 0.
+        /// Nil also if it is junk.
         var content: DeviceStatus?
+        /// Without a usable status, the last position in the log, so that others
+        /// who had read that far don't miss what comes next.
+        var count: UInt64
     }
 
     /// Nil if it has to be read (again).
     private var own: OwnStatus?
     /// Whether the directory lists this device.
     private var isListed = false
-    /// When the status was last compared with what it would be, and the newest
-    /// change then.
-    private var compared: (at: ContinuousClock.Instant, change: Int64)?
+    /// When the status was last compared with what it would be, and the version
+    /// of the database then.
+    private var compared: (at: ContinuousClock.Instant, version: [Int64])?
 
-    init(remote: RemoteGraph, store: LogStore, options: EngineOptions) {
+    init(remote: RemoteGraph, store: LogStore, discovery: Discovery, options: EngineOptions) {
         self.remote = remote
         self.store = store
+        self.discovery = discovery
         self.options = options
     }
 
@@ -50,18 +55,20 @@ actor Uploader {
     static let segmentsPerStatus = 16
     static let changesPerStatus = 50_000
 
-    /// Uploads every change that isn't sent, and announces them. Whatever stops
+    /// Uploads every change that isn't sent when it begins, and announces them,
+    /// so that it ends also while a program goes on writing. Whatever stops
     /// it in between, the changes are still marked as not sent, and the next
     /// call sends them again after the count that the status has then. What is in
     /// the bucket already stays there, which does no harm.
     func send() async throws -> Report {
-        try await whileStatusChanges { try await sendOnce() }
+        let newest = try await store.unsentChanges().newest
+        return try await whileStatusChanges { try await sendOnce(through: newest) }
     }
 
-    private func sendOnce() async throws -> Report {
+    private func sendOnce(through newest: Int64) async throws -> Report {
         var report = Report()
         guard try await store.syncState().mayUpload else { return report }
-        var position = try await statusToReplace().content?.count ?? 0
+        var position = try await statusToReplace().count
         var last: Int64 = 0
         var unreadable: [ContentHash: String] = [:]
         var heldBack: [String: String] = [:]
@@ -71,7 +78,8 @@ actor Uploader {
         defer { unlink(file.path) }
         while true {
             let (segment, more) = try await store.nextSegment(
-                after: last, at: position + 1, without: Set(unreadable.keys), file: file)
+                after: last, through: newest, at: position + 1, without: Set(unreadable.keys),
+                file: file)
             for change in more {
                 heldBack[change.name] = change.blob.flatMap { unreadable[$0] } ?? change.reason
             }
@@ -111,13 +119,13 @@ actor Uploader {
         _ sent: [SentSegment], _ missing: Set<ContentHash>
     ) async throws -> Int {
         guard try await store.syncState().mayUpload else { return 0 }
-        let old = try await statusToReplace().content
+        let old = try await statusToReplace()
         let changes = sent.flatMap(\.changes)
         var status = try await status(over: old, announcing: changes)
         status.count = sent.last!.segment.positions.upperBound
         try await write(status)
         try await store.recordSent(
-            sent, in: DeviceRecord(status, seen: Date()), after: old?.count ?? 0, missing: missing)
+            sent, in: DeviceRecord(status, seen: Date()), after: old.count, missing: missing)
         return changes.count
     }
 
@@ -145,24 +153,29 @@ actor Uploader {
         guard state.mayUpload else { return }
         let own = try await statusToReplace()
         let isDue = compared.map {
-            options.now() - $0.at >= .seconds(3_600) && $0.change != state.newestChange
+            options.now() - $0.at >= .seconds(3_600) && $0.version != state.version
         } ?? true
         guard isDue || own.content?.name != options.deviceName() else { return }
-        let status = try await status(over: own.content)
+        let status = try await status(over: own)
         if status != own.content {
             try await write(status)
             try await store.record(DeviceRecord(status, seen: Date()))
         }
-        compared = (options.now(), state.newestChange)
+        compared = (options.now(), state.version)
     }
+
+    /// The bucket has lost this device's status, so the next update writes it
+    /// again.
+    func statusIsLost() { (own, compared) = (nil, nil) }
 
     /// What this device's status should be now.
     private func status(
-        over old: DeviceStatus?, announcing changes: [Int64] = []
+        over old: OwnStatus, announcing changes: [Int64] = []
     ) async throws -> DeviceStatus {
         DeviceStatus(
-            graph: remote.graph, device: try await store.deviceID(), count: old?.count ?? 0,
-            lastIDs: try await store.lastIDs(announcing: changes, keeping: old?.lastIDs ?? []),
+            graph: remote.graph, device: try await store.deviceID(), count: old.count,
+            lastIDs: try await store.lastIDs(
+                announcing: changes, keeping: old.content?.lastIDs ?? []),
             name: options.deviceName(), program: options.program)
     }
 
@@ -176,7 +189,7 @@ actor Uploader {
         } else {
             switch try await remote.status(of: device) {
             case .absent, .unchanged:
-                found = OwnStatus()
+                found = OwnStatus(count: try await discovery.readOwnLog())
                 isListed = false  // an older bucket may have been copied back
             case .found(let version):
                 switch version.content {
@@ -185,8 +198,11 @@ actor Uploader {
                     // again.
                     try await store.record(DeviceRecord(status, seen: version.lastModified))
                     if status.retired != nil { throw DeviceIsRetired() }
-                    found = OwnStatus(etag: version.etag, content: status)
-                case .junk: found = OwnStatus(etag: version.etag)
+                    found = OwnStatus(
+                        etag: version.etag, content: status, count: status.count)
+                case .junk:
+                    found = OwnStatus(
+                        etag: version.etag, count: try await discovery.readOwnLog())
                 case .newerVersion(let number): throw NewerRemoteFormat.status(number)
                 }
             }
@@ -210,7 +226,7 @@ actor Uploader {
         guard case .written(let etag) = try await remote.write(status, over: base) else {
             throw StatusHasChanged()
         }
-        own = OwnStatus(etag: etag, content: status)
+        own = OwnStatus(etag: etag, content: status, count: status.count)
     }
 
     /// Begins again from what the status says when a write of it was refused. A

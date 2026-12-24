@@ -54,6 +54,7 @@ public struct RemoteGraph: Sendable {
         }
     }
 
+    /// Throws `WrongGraphKey` if it is sealed with another key.
     public func directory(
         unless known: ETag? = nil
     ) async throws -> RecordReading<DeviceDirectory> {
@@ -61,14 +62,17 @@ public struct RemoteGraph: Sendable {
     }
 
     /// Junk may be damage from transit, so it is fetched a second time, and
-    /// counts as junk only if that is junk too.
+    /// counts as junk only if that is junk too. The same goes for a directory
+    /// that names another key.
     private func read<Record>(
         _ name: ObjectName, unless known: ETag?, _ parse: (Data) -> RecordContent<Record>
     ) async throws -> RecordReading<Record> {
-        let first = try await readOnce(name, unless: known, parse)
-        guard case .found(let version) = first, case .junk = version.content else {
-            return first
-        }
+        do {
+            let first = try await readOnce(name, unless: known, parse)
+            guard case .found(let version) = first, case .junk = version.content else {
+                return first
+            }
+        } catch is WrongGraphKey {}
         try await retries.pause(1)
         return try await readOnce(name, unless: known, parse)
     }
@@ -90,6 +94,8 @@ public struct RemoteGraph: Sendable {
             let content: RecordContent<Record>
             do {
                 content = parse(try keys.open(object.data, as: name))
+            } catch JunkObject.otherKey(let found) where name == .directory {
+                throw WrongGraphKey(object: key(name), found: found, expected: keys.id)
             } catch let junk as JunkObject {
                 content = .junk(reason: junk.description)
             }
@@ -161,8 +167,8 @@ public struct RemoteGraph: Sendable {
 
     /// Makes sure that the directory lists `devices`. If it is missing or junk,
     /// also every device that has a status. Call it only when the first-sync
-    /// gate has cleared, and with a key that is known to be the graph's: with
-    /// another one, a good directory looks like junk and is written over.
+    /// gate has cleared, and with a key that is known to be the graph's. One
+    /// that is sealed with another key is never written over.
     ///
     /// - Returns: the devices that it lists now.
     @discardableResult
@@ -171,6 +177,7 @@ public struct RemoteGraph: Sendable {
     ) async throws -> Set<DeviceID> {
         var wanted = devices
         var hasListed = false
+        var attempt = 0
         while true {
             var directory = DeviceDirectory(graph: graph, devices: [])
             var base: ETag?
@@ -200,6 +207,9 @@ public struct RemoteGraph: Sendable {
             if case .written = try await write(directory, over: base) {
                 return directory.devices
             }
+            attempt += 1
+            guard attempt < retries.attempts else { throw DirectoryHasChanged() }
+            try await retries.pause(attempt)
         }
     }
 
@@ -237,6 +247,34 @@ public struct RetryPolicy: Sendable {
     /// object that come more often than about once a second.
     public static let standard = RetryPolicy(attempts: 5) { attempt in
         try await Task.sleep(for: .seconds(Double(1 << (attempt - 1)) * .random(in: 1...1.5)))
+    }
+}
+
+/// The directory is sealed with another key than the graph's. A graph never has
+/// two keys unless something went wrong, and the directory is the evidence. So
+/// it stays, and nothing is synced until a person has decided.
+public struct WrongGraphKey: Error, Equatable, CustomStringConvertible, LocalizedError {
+    /// The directory's whole key in the bucket.
+    public var object: String
+    public var found: KeyID
+    public var expected: KeyID
+
+    public var description: String {
+        "The list of the graph's devices in the bucket was encrypted with the key \(found.hex), but "
+            + "this device has the key \(expected.hex) for the graph, so it doesn't sync. If you "
+            + "have the other key, you can merge into the graph that is there, with ge sync join "
+            + "--merge. Otherwise delete the object \(object), if you need nothing that is in the "
+            + "bucket (wrong-graph-key)"
+    }
+
+    public var errorDescription: String? { description }
+}
+
+/// Others wrote the directory again and again while this device added to it.
+struct DirectoryHasChanged: Error, CustomStringConvertible {
+    var description: String {
+        "The bucket keeps refusing to replace the list of the graph's devices, as if others were "
+            + "changing it all the time. The engine tries again later (directory-changed)"
     }
 }
 

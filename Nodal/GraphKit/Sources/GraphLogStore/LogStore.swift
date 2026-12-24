@@ -474,6 +474,8 @@ public actor LogStore {
         public var devices: Set<DeviceID> = []
         /// Why some couldn't be settled. The next call tries them again.
         public var errors: [any Error] = []
+        /// Whether all were tried. A locked database ends it early.
+        public var isComplete = true
     }
 
     /// The changes in one state after another, in the order of their numbers. The
@@ -500,6 +502,7 @@ public actor LogStore {
                 if !settled.devices.isEmpty { announceChange() }
             } catch {
                 all.errors.append(error)
+                all.isComplete = false
                 return all
             }
         }

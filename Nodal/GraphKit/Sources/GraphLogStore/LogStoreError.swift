@@ -45,7 +45,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + "space, and the disk has \(Self.size(available)) (not-enough-space)"
         case .positionsUsedUp:
             "This device's log in the bucket is full, so nothing more can be sent under its id. "
-                + "Its status there is probably wrong (positions-used-up)"
+                + "Its status there is probably wrong. ge sync rejoin gives the device a new id "
+                + "(positions-used-up)"
         case .blobTooLarge(let bytes):
             "The data is \(bytes) bytes, and a graph can hold at most "
                 + "\(ContentStore.maximumSize) in one node (blob-too-large)"
