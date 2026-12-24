@@ -400,6 +400,13 @@ spec_logStore = do
     reading g allNodes
       `shouldThrow` \(e :: SomeException) -> "newer-database" `isInfixOf` show e
 
+  it "refuses to write once the clock can't go on" $ inGraph \g -> do
+    executeScript g.database "UPDATE meta SET value = 9223372036854775807 WHERE key = 'hlc_wall'"
+    executeScript g.database "UPDATE meta SET value = 4294967295 WHERE key = 'hlc_counter'"
+    withChange g False (\c -> addNode c n1 Nothing)
+      `shouldThrow` \(e :: SomeException) -> "clock-at-its-end" `isInfixOf` show e
+    reading g (`nodeExists` n1) `shouldReturn` False
+
   it "goes on as usual after a transaction that was refused" $ inGraph \g -> do
     executeScript g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
     withChange g False (\c -> addNode c n1 Nothing)

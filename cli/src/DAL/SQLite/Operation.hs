@@ -37,12 +37,13 @@ data Hlc = Hlc Int64 Int64
   deriving stock (Eq, Ord, Show, Generic)
 
 -- | The timestamp of a local event, given the physical clock, after the
--- given one
-nextHlc :: Int64 -> Hlc -> Hlc
+-- given one. Nothing if there is no later one.
+nextHlc :: Int64 -> Hlc -> Maybe Hlc
 nextHlc now (Hlc wall counter)
-  | now > wall = Hlc now 0
-  | counter >= maxCounter = Hlc (wall + 1) 0
-  | otherwise = Hlc wall (counter + 1)
+  | now > wall = Just (Hlc now 0)
+  | counter < maxCounter = Just (Hlc wall (counter + 1))
+  | wall < maxBound = Just (Hlc (wall + 1) 0)
+  | otherwise = Nothing
 
 maxCounter :: Int64
 maxCounter = 0xffffffff
@@ -78,22 +79,25 @@ nid = \case
 spec_nextHlc :: Spec
 spec_nextHlc = do
   it "takes the physical clock when it is ahead" $
-    nextHlc 10 (Hlc 5 3) `shouldBe` Hlc 10 0
+    nextHlc 10 (Hlc 5 3) `shouldBe` Just (Hlc 10 0)
   it "counts on when the physical clock is behind or the same" do
-    nextHlc 5 (Hlc 5 3) `shouldBe` Hlc 5 4
-    nextHlc 4 (Hlc 5 3) `shouldBe` Hlc 5 4
+    nextHlc 5 (Hlc 5 3) `shouldBe` Just (Hlc 5 4)
+    nextHlc 4 (Hlc 5 3) `shouldBe` Just (Hlc 5 4)
   it "moves the wall clock on when the counter would overflow" $
-    nextHlc 4 (Hlc 5 0xffffffff) `shouldBe` Hlc 6 0
+    nextHlc 4 (Hlc 5 0xffffffff) `shouldBe` Just (Hlc 6 0)
+  it "ends at the largest timestamp instead of starting again in the past" do
+    nextHlc 4 (Hlc maxBound (maxCounter - 1)) `shouldBe` Just (Hlc maxBound maxCounter)
+    nextHlc 4 (Hlc maxBound maxCounter) `shouldBe` Nothing
   let clocks = do
         now <- choose (0, 2000)
         wall <- choose (0, 2000)
         counter <- oneof [choose (0, 5), choose (maxCounter - 2, maxCounter)]
         pure (now, Hlc wall counter)
   it "always moves the clock on, and never behind the physical clock" $
-    forAll clocks \(now, clock@(Hlc _ _)) ->
-      let next@(Hlc wall counter) = nextHlc now clock
-       in next > clock && wall >= now && counter <= maxCounter && counter >= 0
+    forAll clocks \(now, clock) ->
+      flip any (nextHlc now clock) \next@(Hlc wall counter) ->
+        next > clock && wall >= now && counter <= maxCounter && counter >= 0
   it "gives a later timestamp to every later event" $
     forAll (listOf (choose (0, 50))) \nows ->
-      let stamps = drop 1 (scanl (flip nextHlc) (Hlc 0 0) nows)
-       in and (zipWith (<) stamps (drop 1 stamps))
+      let stamps = mapMaybe id (drop 1 (scanl (\clock now -> clock >>= nextHlc now) (Just (Hlc 0 0)) nows))
+       in length stamps == length nows && and (zipWith (<) stamps (drop 1 stamps))

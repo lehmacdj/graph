@@ -123,7 +123,7 @@ test_cborAndClockVectors = do
                   state <- at "state" o >>= clock
                   now <- at "now" o >>= integer
                   expected <- at "result" o >>= clock
-                  pure $ nextHlc (fromInteger now) state @?= expected
+                  pure $ nextHlc (fromInteger now) state @?= Just expected
                 else Nothing
           ]
 

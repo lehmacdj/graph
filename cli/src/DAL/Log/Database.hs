@@ -582,8 +582,8 @@ startChange tx = do
   random <- getRandomBytes 8
   clock <- Hlc <$> metaInteger conn "hlc_wall" <*> metaInteger conn "hlc_counter"
   now <- floor . (* 1000) <$> getPOSIXTime
-  let hlc@(Hlc wall counter) = nextHlc now clock
-      header = Header {isImport = tx.access == Importing, actionCount = 0, ..}
+  hlc@(Hlc wall counter) <- maybe (throwIO clockAtItsEnd) pure (nextHlc now clock)
+  let header = Header {isImport = tx.access == Importing, actionCount = 0, ..}
   number <-
     query
       conn
@@ -602,6 +602,10 @@ startChange tx = do
   pure change
   where
     conn = connection tx
+    clockAtItsEnd =
+      OtherError
+        "this graph's clock is at the latest time that it can hold, so no change can be written\
+        \ after it. Its database is probably damaged (clock-at-its-end)"
 
 -- | What a tag of the tables is in the log, for the change with this number
 logTag :: Connection -> Int64 -> Tag -> IO LogTag
