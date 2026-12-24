@@ -223,6 +223,24 @@ func testStatus(
         }
     }
 
+    /// Junk that isn't even fetched, whatever it holds.
+    @Test func tooLongRecords() async throws {
+        let ids = (0..<70_000).map { DeviceID(uncheckedBytes: Data(count: 13) + [
+            UInt8($0 >> 16), UInt8($0 >> 8 & 0xff), UInt8($0 & 0xff)]) }
+        for (count, isJunk) in [(50_000, false), (70_000, true)] {
+            let directory = DeviceDirectory(graph: testGraph, devices: Set(ids[..<count]))
+            try await store.put(
+                remote.key(.directory),
+                .data(testKeys().seal(directory.encoded(), as: .directory)))
+            guard case .junk(let reason) = try await self.directory() else {
+                #expect(!isJunk)
+                continue
+            }
+            #expect(isJunk)
+            #expect(reason.contains("1 MiB"))
+        }
+    }
+
     /// One damaged download is no reason to replace an object, or to take a
     /// device for one without a status.
     @Test func damageFromTransit() async throws {
@@ -275,10 +293,7 @@ func testStatus(
         let writes = await store.requestCounts[.put]
         #expect(try await remote.addToDirectory([testDevice(1)]) == [testDevice(1)])
         #expect(await store.requestCounts[.put] == writes)
-        // Complete it from the statuses.
-        _ = try await remote.write(testStatus(3), over: nil)
         #expect(try await remote.addToDirectory([testDevice(2)]).count == 2)
-        #expect(try await remote.addToDirectory([], completing: true).count == 3)
     }
 
     @Test func directoryKeepsLaterElements() async throws {

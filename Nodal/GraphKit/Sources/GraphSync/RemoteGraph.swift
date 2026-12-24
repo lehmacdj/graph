@@ -19,7 +19,11 @@ public struct RemoteGraph: Sendable {
         self.store = store
         self.keys = keys
         self.retries = retries
-        root = (prefix.isEmpty ? "" : prefix + "/") + keys.graph.hex + "/"
+        root = Self.root(of: keys.graph, prefix: prefix)
+    }
+
+    static func root(of graph: GraphID, prefix: String) -> String {
+        (prefix.isEmpty ? "" : prefix + "/") + graph.hex + "/"
     }
 
     public var graph: GraphID { keys.graph }
@@ -69,12 +73,19 @@ public struct RemoteGraph: Sendable {
         return try await readOnce(name, unless: known, parse)
     }
 
+    /// A longer status or directory is junk (**permanent**).
+    static let recordLimit: Int64 = 1_024 * 1_024
+
     private func readOnce<Record>(
         _ name: ObjectName, unless known: ETag?, _ parse: (Data) -> RecordContent<Record>
     ) async throws -> RecordReading<Record> {
-        switch try await store.get(key(name), unless: known) {
+        switch try await store.get(key(name), unless: known, limit: Self.recordLimit) {
         case .absent: return .absent
         case .unchanged: return .unchanged
+        case .tooLarge(let info):
+            return .found(Version(
+                content: .junk(reason: "It is larger than 1 MiB (\(info.size) bytes)"),
+                etag: info.etag, lastModified: info.lastModified))
         case .object(let object):
             let content: RecordContent<Record>
             do {
@@ -149,20 +160,21 @@ public struct RemoteGraph: Sendable {
     // MARK: Completing the directory
 
     /// Makes sure that the directory lists `devices`. If it is missing or junk,
-    /// or `completing` is set, also every device that has a status. Call it
-    /// only when the first-sync gate has cleared.
+    /// also every device that has a status. Call it only when the first-sync
+    /// gate has cleared, and with a key that is known to be the graph's: with
+    /// another one, a good directory looks like junk and is written over.
     ///
     /// - Returns: the devices that it lists now.
     @discardableResult
     public func addToDirectory(
-        _ devices: Set<DeviceID>, completing: Bool = false
+        _ devices: Set<DeviceID>
     ) async throws -> Set<DeviceID> {
         var wanted = devices
         var hasListed = false
         while true {
             var directory = DeviceDirectory(graph: graph, devices: [])
             var base: ETag?
-            var mustList = completing
+            var mustList = false
             var isJunk = false
             switch try await self.directory() {
             case .found(let version):
@@ -176,7 +188,7 @@ public struct RemoteGraph: Sendable {
             case .unchanged: preconditionFailure("read without a known version")
             }
             if mustList && !hasListed {
-                wanted.formUnion(try await devicesWithStatus())
+                wanted.formUnion(try await devicesWithStatus().0)
                 hasListed = true
             }
             if !isJunk, directory.devices.isSuperset(of: wanted) {
@@ -191,16 +203,20 @@ public struct RemoteGraph: Sendable {
         }
     }
 
-    /// Every device id that has a status, by listing them.
-    public func devicesWithStatus() async throws -> Set<DeviceID> {
-        let listing = try await store.listAll(prefix: root + "devices/v1/")
-        return Set(listing.objects.compactMap {
-            if case .status(let device) = ObjectName(path: String($0.key.dropFirst(root.count))) {
-                device
-            } else {
-                nil
+    /// Every device id that has a status, by listing them, and the names there
+    /// that are neither one nor the directory's.
+    func devicesWithStatus() async throws -> (Set<DeviceID>, otherNames: [String]) {
+        var devices: Set<DeviceID> = []
+        var otherNames: [String] = []
+        for object in try await store.listAll(prefix: root + "devices/v1/").objects {
+            let path = String(object.key.dropFirst(root.count))
+            switch ObjectName(path: path) {
+            case .status(let device): devices.insert(device)
+            case .directory: break
+            default: otherNames.append(path)
             }
-        })
+        }
+        return (devices, otherNames)
     }
 }
 
@@ -228,12 +244,17 @@ public struct RetryPolicy: Sendable {
 /// one doesn't know.
 public enum NewerRemoteFormat: Error, Equatable, CustomStringConvertible, LocalizedError {
     case directory(UInt64)
+    /// This device's own status.
+    case status(UInt64)
 
     public var description: String {
         switch self {
         case .directory(let version):
             "A newer version of the program changed the synced graph's list of devices "
                 + "(format \(version)). Update this program to go on syncing (upgrade-needed)"
+        case .status(let version):
+            "A newer version of the program wrote this device's status (format \(version)). "
+                + "Update this program to go on syncing (upgrade-needed)"
         }
     }
 

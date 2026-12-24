@@ -78,9 +78,11 @@ extension GraphKey {
 
 /// Text that isn't a key code. It doesn't repeat the text, which may be a
 /// key with one wrong character.
-public struct InvalidKeyCode: Error, Equatable, CustomStringConvertible {
+public struct InvalidKeyCode: Error, Equatable, CustomStringConvertible, LocalizedError {
     public var description: String {
         "This isn't a valid key code: a character is missing or mistyped. A code is "
             + "\"gk1-\" followed by 11 groups of 5 letters and digits (invalid-key-code)"
     }
+
+    public var errorDescription: String? { description }
 }

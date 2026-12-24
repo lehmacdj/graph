@@ -102,6 +102,19 @@ enum SyncStateKey {
     /// One-off diagnostics, kept until a user dismisses them (see
     /// `NoticeKind`).
     static let notices = "notices"
+    static let lastError = "last_error"
+    /// 1 until the engine knows what the bucket lacks, and then 2.
+    static let repair = "repair"
+    static let key = "key_id"
+    static let firstSyncPending = "first_sync_pending"
+    static let mergeRemote = "merge_remote"
+    static let lastListing = "listed_ms"
+    /// Changes, as ranges of their numbers in JSON.
+    static let missingChanges = "missing_changes"
+    /// The missing changes whose notice the user dismissed.
+    static let missingDismissed = "missing_dismissed"
+    /// Blobs, as hashes in JSON.
+    static let missingFiles = "missing_files"
 }
 
 /// The kinds of `sync_state.notices`: one-off diagnostics that `last_error`

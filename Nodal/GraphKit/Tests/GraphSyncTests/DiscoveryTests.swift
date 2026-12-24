@@ -1,24 +1,32 @@
 import Foundation
 import GraphEncryption
-import GraphLogStore
+import GraphLog
 import GraphStore
 import Testing
+@testable import GraphLogStore
 @testable import GraphSync
 
 @Suite struct DiscoveryTests {
-    let bucket = InMemoryObjectStore()
+    let bucket: InMemoryObjectStore
+    /// What the engine sees of it.
+    let front: HookedStore
     let remote: RemoteGraph
     let store: LogStore
     let discovery: Discovery
+    let clock: TimeBox
 
     init() throws {
+        bucket = InMemoryObjectStore(pageSize: 2)
+        front = HookedStore(bucket)
         remote = RemoteGraph(
-            store: bucket, prefix: "", keys: testKeys(),
+            store: front, prefix: "", keys: testKeys(),
             retries: RetryPolicy(attempts: 2) { _ in })
+        let box = TimeBox()
+        clock = box
         store = try LogStore.create(
             at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
-            options: LogStore.Options(now: { 1_760_000_000_000 }))
-        discovery = Discovery(remote: remote, store: store)
+            options: LogStore.Options(now: { box.wall }))
+        discovery = Discovery(remote: remote, store: store, options: testOptions(box))
     }
 
     /// Writes the device's status, over the one that is there, and lists it.
@@ -46,6 +54,25 @@ import Testing
         try await store.notices().filter { $0.hasPrefix(kind.rawValue + ": ") }
     }
 
+    func requests(
+        since before: [InMemoryObjectStore.Request: Int]
+    ) async -> [InMemoryObjectStore.Request: Int] {
+        await bucket.requestCounts.merging(before) { $0 - $1 }.filter { $0.value > 0 }
+    }
+
+    /// Changes of a device that each add a node, and the nodes.
+    func changes(_ device: UInt8, _ counters: ClosedRange<UInt32>) throws -> [Data] {
+        try counters.map { try testOperation(device, $0) }
+    }
+
+    func readTo(_ device: UInt8) async throws -> UInt64? {
+        try await store.readTo(testDevice(device))
+    }
+
+    func holds(_ operation: Data) async throws -> Bool {
+        try await store.change(LogOperation.read(ByteSource(operation)).id!) != nil
+    }
+
     @Test func recordsStatuses() async throws {
         try await announce(testStatus(1, count: 2))
         try await announce(testStatus(2, retired: .init(wall: 5, by: testDevice(1))))
@@ -67,13 +94,12 @@ import Testing
         }
         #expect(directory.devices == [testDevice(1), testDevice(2), own])
 
-        // The directory and three statuses, and nothing is written.
+        // The directory and two statuses, since the log of the retired device
+        // has been read; nothing is listed or written.
         _ = try await discovery.run()
-        let gets = await bucket.requestCounts[.get]!
-        let puts = await bucket.requestCounts[.put]!
+        let before = await bucket.requestCounts
         #expect(try await discovery.run() == .init())
-        #expect(await bucket.requestCounts[.get] == gets + 4)
-        #expect(await bucket.requestCounts[.put] == puts)
+        #expect(await requests(since: before) == [.get: 3])
 
         try await announce(testStatus(1, count: 4))
         #expect(try await discovery.run() == .init())
@@ -99,7 +125,7 @@ import Testing
         let content = Data([0x82]) + CBOR.unsigned(version).encoded() + Data([0xff])
         try await put(content, as: .status(testDevice(1)))
         for _ in 0..<2 {
-            #expect(try await discovery.run().needsUpgrade == [testDevice(1)])
+            #expect(try await discovery.run().needsUpgrade)
         }
         #expect(try await record(1) == nil)
         #expect(try await record(2)?.count == 3)
@@ -107,7 +133,7 @@ import Testing
         try await put(content, as: .directory)
         let object = await bucket.object(remote.key(.directory))
         try await put(testStatus(2, count: 4).encoded(), as: .status(testDevice(2)))
-        #expect(try await discovery.run().directoryNeedsUpgrade)
+        #expect(try await discovery.run().needsUpgrade)
         // The devices that are known are still read, and nothing is replaced.
         #expect(try await record(2)?.count == 4)
         #expect(await bucket.object(remote.key(.directory)) == object)
@@ -117,10 +143,495 @@ import Testing
         try await announce(testStatus(1, count: 1))
         try await announce(testStatus(2, count: 1))
         await bucket.inject(.init(.get, keyPrefix: remote.key(.status(testDevice(1)))))
-        #expect(try await Set(discovery.run().failures.keys) == [testDevice(1)])
+        #expect(try await Set(discovery.run().failures.keys)
+            == [ObjectName.status(testDevice(1)).path])
         #expect(try await record(1) == nil)
         #expect(try await record(2) != nil)
         #expect(try await discovery.run() == .init())
         #expect(try await record(1) != nil)
     }
+
+    // MARK: Logs
+
+    /// A log is listed only when its status shows something new, and only what
+    /// is announced is read from it.
+    @Test func readsWhatIsAnnounced() async throws {
+        _ = try await discovery.run()
+        let all = try changes(1, 1...4)
+        try await remote.putSegment(1, from: 1, Array(all[..<2]))
+        try await remote.putSegment(1, from: 3, [all[2]])
+        let later = try await remote.putSegment(1, from: 4, [all[3]])
+        try await announce(testStatus(1, count: 3))
+        #expect(try await discovery.run() == .init())
+        #expect(try await readTo(1) == 3)
+        #expect(try await holds(all[2]))
+        #expect(try await !holds(all[3]))
+
+        // A status with a new ETag and an old count costs its own request.
+        try await announce(testStatus(1, count: 3))
+        _ = try await discovery.run()
+        try await announce(testStatus(1, count: 3))
+        let before = await bucket.requestCounts
+        _ = try await discovery.run()
+        #expect(await requests(since: before) == [.get: 3])
+
+        try await announce(testStatus(1, count: 4))
+        let again = await bucket.requestCounts
+        _ = try await discovery.run()
+        #expect(try await holds(all[3]))
+        #expect(await requests(since: again) == [.get: 4, .list: 1])
+        #expect(await bucket.object(remote.key(later)) != nil)
+    }
+
+    /// A log whose count is lower than what was read is read again, and what
+    /// was read already isn't fetched.
+    @Test func countThatFalls() async throws {
+        let all = try changes(1, 1...4)
+        try await remote.putSegment(1, from: 1, [all[0]])
+        let second = try await remote.putSegment(1, from: 2, [all[1]])
+        try await announce(testStatus(1, count: 2))
+        _ = try await discovery.run()
+        #expect(try await readTo(1) == 2)
+
+        // An older bucket was copied back, and another database of the device
+        // went on from there.
+        try await bucket.delete(remote.key(second))
+        try await announce(testStatus(1, count: 1))
+        _ = try await discovery.run()
+        #expect(try await readTo(1) == 1)
+        try await remote.putSegment(1, from: 2, [all[2]])
+        try await announce(testStatus(1, count: 2))
+        let before = await bucket.requestCounts
+        _ = try await discovery.run()
+        #expect(try await holds(all[2]))
+        #expect(await requests(since: before) == [.get: 4, .list: 1])
+        #expect(try await readTo(1) == 2)
+    }
+
+    /// The count fell and has risen again, but not to where it was.
+    @Test func countThatFellAndRose() async throws {
+        let all = try changes(1, 1...5)
+        try await remote.putSegment(1, from: 1, Array(all[..<3]))
+        try await announce(testStatus(1, count: 3))
+        _ = try await discovery.run()
+        // This starts at a position that was passed.
+        try await remote.putSegment(1, from: 1, [all[3], all[4]])
+        try await announce(testStatus(1, count: 2))
+        _ = try await discovery.run()
+        #expect(try await holds(all[4]))
+        #expect(try await readTo(1) == 2)
+    }
+
+    /// One bad object doesn't stop the others, nor hold up what was read.
+    @Test func segmentsThatCannotBeUsed() async throws {
+        _ = try await discovery.run()
+        let all = try changes(1, 1...3)
+        let junk = try await remote.putSegment(1, from: 1, [all[0]])
+        try await bucket.put(remote.key(junk), .data(Data("nonsense".utf8)))
+        try await put(Data([0x82, 0x02]), asSegmentAt: 2)
+        try await put(Data([0x81, 0x01]), asSegmentAt: 3)
+        try await remote.putSegment(1, from: 4, [all[1]])
+        try await announce(testStatus(1, count: 4))
+
+        // Junk may be damage from transit, so it counts as a failure first.
+        #expect(try await Array(discovery.run().failures.keys) == [junk.path])
+        #expect(try await holds(all[1]))
+        #expect(try await readTo(1) == 0)
+        #expect(try await notices(.invalidSegment).count == 1)
+        #expect(try await notices(.upgradeNeeded).count == 1)
+        #expect(try await discovery.run() == .init())
+        #expect(try await readTo(1) == 4)
+        let notices = try await notices(.invalidSegment)
+        #expect(notices.count == 2)
+        #expect(notices[1].contains(remote.key(junk)))
+        #expect(notices[1].contains("ge sync repair on every device"))
+        // Each is fetched only once more, however often discovery runs.
+        try await announce(testStatus(1, count: 5))
+        let before = await bucket.requestCounts
+        _ = try await discovery.run()
+        #expect(await requests(since: before) == [.get: 3, .list: 1])
+    }
+
+    func put(_ content: Data, asSegmentAt position: UInt64) async throws {
+        var tagger = testKeys().segmentTagger
+        tagger.update(content)
+        try await put(content, as: .segment(
+            device: testDevice(1), positions: position...position, tag: tagger.tagPrefix))
+    }
+
+    @Test func damageFromTransit() async throws {
+        let all = try changes(1, 1...1)
+        let segment = try await remote.putSegment(1, from: 1, all)
+        try await announce(testStatus(1, count: 1))
+        await bucket.damageDownloads(of: remote.key(segment))
+        #expect(try await discovery.run().failureCount == 1)
+        #expect(try await discovery.run() == .init())
+        #expect(try await holds(all[0]))
+        #expect(try await notices(.invalidSegment) == [])
+    }
+
+    /// The segments that fail come last the next time, so that they never keep
+    /// the others from being fetched.
+    @Test func failuresDoNotBlock() async throws {
+        let all = try changes(1, 1...60)
+        var segments: [ObjectName] = []
+        for (index, change) in all.enumerated() {
+            segments.append(try await remote.putSegment(1, from: UInt64(index + 1), [change]))
+        }
+        try await announce(testStatus(1, count: 60))
+        for segment in segments[..<40] {
+            for _ in 0..<10 { await bucket.inject(.init(.get, keyPrefix: remote.key(segment))) }
+        }
+        // The first gives up after 20 failures, the second meets the other bad
+        // ones, and then the good ones are first.
+        for _ in 0..<3 {
+            let report = try await discovery.run()
+            #expect(report.failureCount >= 20)
+            #expect(report.failures.count <= 5)
+        }
+        for change in all[40...] { #expect(try await holds(change)) }
+        #expect(try await readTo(1) == 0)
+        await bucket.clearFaults()
+        #expect(try await discovery.run() == .init())
+        #expect(try await readTo(1) == 60)
+        for change in all { #expect(try await holds(change)) }
+    }
+
+    /// A later program merges segments and deletes them.
+    @Test func mergedSegments() async throws {
+        let all = try changes(1, 1...3)
+        let first = try await remote.putSegment(1, from: 1, [all[0]])
+        let second = try await remote.putSegment(1, from: 2, [all[1]])
+        let merged = try await putMerged(1, all[..<2] + [], of: [first, second])
+        var status = testStatus(1, count: 2)
+        status.lastIDs = []
+        try await announce(status)
+        // The longest comes first, and what it lists isn't fetched.
+        let sequential = Discovery(
+            remote: remote, store: store, options: testOptions(clock, fetches: 1))
+        #expect(try await sequential.run() == .init())
+        #expect(front.gets[remote.key(first)] == nil)
+        #expect(front.gets[remote.key(merged)] == 1)
+        #expect(try await holds(all[1]))
+
+        // The merged one is gone, so the others count again.
+        try await bucket.delete(remote.key(merged))
+        clock.advance(by: .seconds(86_400))
+        #expect(try await sequential.run() == .init())
+        #expect(front.gets[remote.key(first)] == 1)
+        #expect(try await notices(.changesMissing) == [])
+    }
+
+    func putMerged(
+        _ device: UInt8, _ operations: [Data], of names: [ObjectName]
+    ) async throws -> ObjectName {
+        let lists = names.compactMap { name -> CBOR? in
+            guard case .segment(_, let positions, let tag) = name else { return nil }
+            return .array([
+                .unsigned(positions.lowerBound), .unsigned(positions.upperBound),
+                .bytes(tag.bytes),
+            ])
+        }.sorted { $0.encoded().lexicographicallyPrecedes($1.encoded()) }
+        let content = CBOR.array([
+            .unsigned(1), .bytes(testGraph.bytes), .bytes(testDevice(device).bytes),
+            .unsigned(1), .unsigned(UInt64(operations.count)), .array(lists),
+            .array(operations.map { .bytes($0) }),
+        ]).encoded()
+        var tagger = testKeys().segmentTagger
+        tagger.update(content)
+        let name = ObjectName.segment(
+            device: testDevice(device), positions: 1...UInt64(operations.count),
+            tag: tagger.tagPrefix)
+        try await put(content, as: name)
+        return name
+    }
+
+    /// A listed segment is gone when it is fetched, since it was merged.
+    @Test func segmentsThatAreGone() async throws {
+        _ = try await discovery.run()
+        let all = try changes(1, 1...2)
+        let first = try await remote.putSegment(1, from: 1, [all[0]])
+        try await announce(testStatus(1, count: 1))
+        front.before { [self] request, key in
+            guard request == .get, key == remote.key(first) else { return }
+            front.before(nil)
+            try await bucket.delete(key)
+            _ = try await putMerged(1, all, of: [first])
+        }
+        #expect(try await discovery.run() == .init())
+        #expect(try await holds(all[0]))
+        #expect(try await readTo(1) == 1)
+    }
+
+    /// The listing goes on showing what is gone, so the log is given up for now.
+    @Test func segmentsThatStayGone() async throws {
+        _ = try await discovery.run()
+        let all = try changes(1, 1...1)
+        let lost = try await remote.putSegment(1, from: 1, all)
+        try await announce(testStatus(1, count: 1))
+        try await remote.putSegment(2, from: 1, try changes(2, 1...1))
+        try await announce(testStatus(2, count: 1))
+        front.hide(remote.key(lost))
+        let start = clock.wall
+        #expect(try await discovery.run().failureCount == 1)
+        #expect(clock.wall - start >= 28_000 && clock.wall - start <= 31_000)
+        #expect(try await readTo(1) == 0)
+        #expect(try await readTo(2) == 1)
+        front.hide(nil)
+        #expect(try await discovery.run() == .init())
+        #expect(try await readTo(1) == 1)
+    }
+
+    /// Counts the segments that are fetched at once. They wait until there are
+    /// as many as expected, and then a moment for others.
+    func countFetches(until expected: Int) -> Shared<Int> {
+        let current = Shared(0), most = Shared(0)
+        front.before { request, key in
+            guard request == .get, key.hasSuffix(".seg") else { return }
+            let now = current.change { $0 += 1; return $0 }
+            most.change { $0 = max($0, now) }
+            let end = ContinuousClock.now + .seconds(10)
+            while most.value < expected, .now < end { try await Task.sleep(for: .milliseconds(1)) }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        front.after { request, key in
+            if request == .get, key.hasSuffix(".seg") { current.change { $0 -= 1 } }
+        }
+        return most
+    }
+
+    /// Many are fetched at once, but never more than the limits allow.
+    @Test(arguments: [1, 4]) func fetchesConcurrently(limit: Int) async throws {
+        for (index, change) in try changes(1, 1...20).enumerated() {
+            try await remote.putSegment(1, from: UInt64(index + 1), [change])
+        }
+        let most = countFetches(until: limit)
+        let discovery = Discovery(
+            remote: remote, store: store, options: testOptions(clock, fetches: limit))
+        #expect(try await discovery.run() == .init())
+        #expect(most.value == limit)
+        #expect(try await store.nodes().count == 2)
+    }
+
+    /// Large segments go one by one, however many may be in flight.
+    @Test func memoryIsBounded() async throws {
+        for number in UInt8(1)...10 {
+            let data = Data(repeating: number, count: 4_000_000)
+            try await remote.putSegment(1, from: UInt64(number), [
+                try LogOperation(
+                    device: testDevice(1), timestamp: HLC(wall: 1, counter: UInt32(number)),
+                    actions: [.setData(
+                        NodeID("nnnnnnnnnnn1")!,
+                        .content(hash: ContentHash(of: data), size: 4_000_000, inline: data),
+                        replaces: [])]
+                ).encoded()
+            ])
+        }
+        let most = countFetches(until: 4)
+        let discovery = Discovery(
+            remote: remote, store: store, options: testOptions(clock, fetches: 100))
+        #expect(try await discovery.run() == .init())
+        #expect(most.value == 4)
+        #expect(try await store.dataVersions(of: NodeID("nnnnnnnnnnn1")!).count == 10)
+    }
+
+    // MARK: The complete listing
+
+    /// What a refused upload left, and a log without a status.
+    @Test func segmentsThatNobodyAnnounced() async throws {
+        let all = try changes(1, 1...3)
+        try await remote.putSegment(1, from: 1, [all[0]])
+        try await announce(testStatus(1, count: 1))
+        #expect(try await discovery.run() == .init())
+        try await remote.putSegment(1, from: 1, [all[1]])
+        try await remote.putSegment(9, from: 1, [all[2]])
+        #expect(try await discovery.run() == .init())
+        #expect(try await !holds(all[1]))
+        clock.advance(by: .seconds(86_399))
+        _ = try await discovery.run()
+        #expect(try await !holds(all[1]))
+
+        clock.advance(by: .seconds(1))
+        #expect(try await discovery.run() == .init())
+        #expect(try await holds(all[1]))
+        #expect(try await holds(all[2]))
+        #expect(try await store.syncState().lastListing == clock.wall)
+        let before = await bucket.requestCounts[.list]
+        _ = try await discovery.run()
+        #expect(await bucket.requestCounts[.list] == before)
+    }
+
+    /// A listing that can't read everything goes on at the next discovery,
+    /// without listing everything each time.
+    @Test func unfinishedListing() async throws {
+        let all = try changes(1, 1...2)
+        let segment = try await remote.putSegment(1, from: 1, [all[0]])
+        try await remote.putSegment(1, from: 2, [all[1]])
+        for _ in 0..<2 { await bucket.inject(.init(.get, keyPrefix: remote.key(segment))) }
+        #expect(try await discovery.run().isListingUnfinished)
+        #expect(try await holds(all[1]))
+        #expect(try await store.syncState().lastListing == nil)
+        let before = await bucket.requestCounts
+        #expect(try await discovery.run().isListingUnfinished)
+        #expect(await requests(since: before)[.list] == nil)
+        #expect(try await discovery.run() == .init())
+        #expect(try await store.syncState().lastListing == clock.wall)
+    }
+
+    /// Any step of a listing fails, and nothing is recorded or reported wrongly.
+    @Test(arguments: 0..<9) func listingThatFails(request: Int) async throws {
+        let all = try changes(1, 1...3)
+        for (index, change) in all.enumerated() {
+            try await remote.putSegment(1, from: UInt64(index + 1), [change])
+        }
+        try await announce(testStatus(1, count: 3))
+        let lists = Shared(0)
+        front.before { kind, _ in
+            guard kind == .list, lists.change({ $0 += 1; return $0 }) == request + 1 else { return }
+            throw InMemoryObjectStore.Fault(.list).error
+        }
+        while try await discovery.run().isListingUnfinished {
+            #expect(try await store.syncState().lastListing == nil)
+        }
+        #expect(try await store.syncState().lastListing != nil)
+        for change in all { #expect(try await holds(change)) }
+        // The status names a change that nobody has.
+        #expect(try await notices(.changesMissing).count == 1)
+    }
+
+    @Test func completesTheDirectory() async throws {
+        _ = try await remote.addToDirectory([testDevice(1)])
+        _ = try await remote.write(testStatus(2, count: 0), over: nil)
+        try await bucket.put(remote.root + "devices/v1/x", .data(Data()))
+        try await bucket.put(remote.root + "ops/v1/x", .data(Data()))
+        #expect(try await discovery.run() == .init())
+        #expect(try await record(2) != nil)
+        guard case .found(let version) = try await remote.directory(),
+            case .valid(let directory) = version.content
+        else {
+            Issue.record("no directory")
+            return
+        }
+        #expect(directory.devices.isSuperset(of: [testDevice(1), testDevice(2)]))
+        // The strange names are reported once, and never fetched.
+        #expect(try await notices(.invalidDeviceStatus).count == 1)
+        #expect(try await notices(.invalidSegment).count == 1)
+        try await store.setNotices(.invalidSegment, [])
+        clock.advance(by: .seconds(86_400))
+        _ = try await discovery.run()
+        #expect(try await notices(.invalidSegment) == [])
+        #expect(front.gets[remote.root + "ops/v1/x"] == nil)
+    }
+
+    @Test(arguments: ["keys/v1/a", "ops/v2/a", "devices/v2/a", "snapshots/v9/a"])
+    func newerFormats(name: String) async throws {
+        try await remote.putSegment(1, from: 1, try changes(1, 1...1))
+        try await announce(testStatus(1, count: 1))
+        try await bucket.put(remote.root + name, .data(Data()))
+        let isNewer = !name.hasPrefix("snapshots")
+        #expect(try await discovery.run() == .init())
+        #expect(try await notices(.upgradeNeeded).count == (isNewer ? 1 : 0))
+        // Anything may be in there, also the change that the status names.
+        #expect(try await notices(.changesMissing).count == (isNewer ? 0 : 1))
+        try await bucket.delete(remote.root + name)
+        clock.advance(by: .seconds(86_400))
+        _ = try await discovery.run()
+        #expect(try await notices(.upgradeNeeded) == [])
+        #expect(try await notices(.changesMissing).count == 1)
+    }
+
+    // MARK: What the bucket lacks
+
+    /// A change that this device read and the bucket lost, and one that only a
+    /// status names.
+    @Test func losses() async throws {
+        let all = try changes(1, 1...3)
+        let segment = try await remote.putSegment(1, from: 1, Array(all[..<2]))
+        var status = testStatus(1, count: 2)
+        status.lastIDs = [try LogOperation.read(ByteSource(all[1])).id!]
+        try await announce(status)
+        #expect(try await discovery.run() == .init())
+        #expect(try await notices(.changesMissing) == [])
+
+        try await bucket.delete(remote.key(segment))
+        clock.advance(by: .seconds(86_400))
+        #expect(try await discovery.run() == .init())
+        #expect(try await notices(.changesMissing).count == 1)
+        #expect(try await notices(.changesMissing)[0].contains("lacks 2 changes (Mac: 2)"))
+        #expect(try await notices(.changesMissing)[0].contains("holds 2 of them"))
+        #expect(try await store.syncText("missing_changes") == "[[1,2]]")
+
+        // Dismissed, it comes back only for something else.
+        try await store.setNotices(.changesMissing, [])
+        try await store.run(
+            "INSERT INTO sync_state SELECT 'missing_dismissed', value FROM sync_state "
+                + "WHERE key = 'missing_changes'")
+        clock.advance(by: .seconds(86_400))
+        _ = try await discovery.run()
+        #expect(try await notices(.changesMissing) == [])
+        #expect(try await store.syncText("missing_changes") == "[[1,2]]")
+        status.lastIDs = [try LogOperation.read(ByteSource(all[2])).id!]
+        try await announce(status)
+        clock.advance(by: .seconds(86_400))
+        _ = try await discovery.run()
+        #expect(try await notices(.changesMissing)[0].contains("lacks 3 changes"))
+        #expect(try await notices(.changesMissing)[0].contains("not sent yet"))
+        #expect(try await store.syncText("missing_dismissed") == "[[1,2]]")
+
+        // It is back.
+        try await remote.putSegment(1, from: 1, all)
+        clock.advance(by: .seconds(86_400))
+        _ = try await discovery.run()
+        #expect(try await notices(.changesMissing) == [])
+        #expect(try await store.syncText("missing_changes") == nil)
+        #expect(try await store.syncText("missing_dismissed") == nil)
+    }
+
+    /// The change is uploaded between the listing and the comparison.
+    @Test func uploadInProgress() async throws {
+        let all = try changes(1, 1...1)
+        var status = testStatus(1, count: 0)
+        status.lastIDs = [try LogOperation.read(ByteSource(all[0])).id!]
+        try await announce(status)
+        front.after { [self] request, key in
+            guard request == .list, key == remote.root + "ops/v1/" else { return }
+            front.after(nil)
+            try await remote.putSegment(1, from: 1, all)
+        }
+        #expect(try await discovery.run() == .init())
+        #expect(try await notices(.changesMissing) == [])
+    }
+
+    @Test func nothingIsReportedDuringARepair() async throws {
+        try await announce(testStatus(1))
+        try await store.run("INSERT INTO sync_state VALUES ('repair', 1)")
+        #expect(try await discovery.run() == .init())
+        #expect(try await notices(.changesMissing) == [])
+        #expect(try await store.syncState().lastListing != nil)
+    }
+
+    /// Nothing is read any more, and the retirement stays.
+    @Test func ownRetirement() async throws {
+        let own = try await store.deviceID()
+        var status = testStatus(1, retired: .init(wall: 1_760_000_000_000, by: testDevice(2)))
+        status.device = own
+        try await announce(status)
+        try await store.write { _ = try $0.createNode() }
+        _ = try await discovery.run()
+        #expect(try await store.syncState().isRetired)
+        #expect(try await !store.syncState().maySync)
+        #expect(try await notices(.retired)[0].contains("its 1 changes that weren't sent"))
+        status.retired = nil
+        try await announce(status)
+        _ = try await discovery.run()
+        #expect(try await store.syncState().isRetired)
+    }
+}
+
+extension LogStore {
+    func readTo(_ device: DeviceID) throws -> UInt64? {
+        try db.row("SELECT read_to FROM device WHERE device = ?", [device])?.uint(0)
+    }
+
+    func syncText(_ key: String) throws -> String? { try tables.syncState(key)?.text }
 }

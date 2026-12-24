@@ -7,45 +7,70 @@ import Testing
 @testable import GraphSync
 
 @Suite struct UploaderTests {
-    let bucket = InMemoryObjectStore()
+    let bucket: InMemoryObjectStore
+    /// What the engine sees of it.
+    let front: HookedStore
+    let clock = TimeBox()
     let cache = temporaryGraphDirectory("cache")
 
     init() throws {
+        bucket = InMemoryObjectStore()
+        front = HookedStore(bucket)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
     }
 
     var remote: RemoteGraph {
         RemoteGraph(
-            store: bucket, prefix: "", keys: testKeys(),
+            store: front, prefix: "", keys: testKeys(),
             retries: RetryPolicy(attempts: 3) { _ in })
     }
 
     func makeStore() throws -> LogStore {
         try LogStore.create(
             at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
-            options: LogStore.Options(now: { 1_760_000_000_000 }))
+            options: LogStore.Options(now: { [clock] in clock.wall }))
+    }
+
+    func uploader(_ store: LogStore, to remote: RemoteGraph? = nil) -> Uploader {
+        Uploader(
+            remote: remote ?? self.remote, store: store, options: testOptions(clock, cache: cache))
     }
 
     /// Uploads every change of the device, and gives the positions of the
-    /// segments.
+    /// segments in its log.
     @discardableResult
     func upload(
-        _ store: LogStore, to remote: RemoteGraph? = nil, without unreadable: Set<ContentHash> = []
+        _ store: LogStore, to remote: RemoteGraph? = nil
     ) async throws -> [ClosedRange<UInt64>] {
-        let uploader = Uploader(remote: remote ?? self.remote, store: store, cache: cache)
-        let file = temporaryGraphDirectory("segment")
-        try FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var positions: [ClosedRange<UInt64>] = []
-        var last: Int64 = 0
-        while let segment = try await store.nextSegment(
-            after: last, at: (positions.last?.upperBound ?? 0) + 1, without: unreadable,
-            file: file
-        ).segment {
-            positions.append(try await uploader.upload(segment).positions)
-            last = segment.changes.last!
-        }
-        return positions
+        _ = try await uploader(store, to: remote).send()
+        return try await positions(store)
+    }
+
+    func positions(_ store: LogStore) async throws -> [ClosedRange<UInt64>] {
+        try await remote.segments(of: try await store.deviceID()).segments.map(\.positions)
+    }
+
+    func status(_ store: LogStore) async throws -> DeviceStatus? {
+        guard case .found(let version) = try await remote.status(of: try await store.deviceID()),
+            case .valid(let status) = version.content
+        else { return nil }
+        return status
+    }
+
+    func addNode(_ stores: LogStore...) async throws {
+        for store in stores { try await store.write { _ = try $0.createNode() } }
+    }
+
+    /// Whether everything is sent, and the status says so.
+    func isAnnounced(_ store: LogStore) async throws -> Bool {
+        let device = try await store.deviceID()
+        let row = try await store.devices().first { $0.device == device }
+        let count = try await status(store)?.count
+        return try await store.unsentChanges().count == 0 && row?.count == count
+    }
+
+    func notices(_ store: LogStore, _ kind: NoticeKind) async throws -> [String] {
+        try await store.notices().filter { $0.hasPrefix(kind.rawValue + ": ") }
     }
 
     /// Reads every segment of the device from the bucket.
@@ -53,7 +78,7 @@ import Testing
         _ device: DeviceID, from remote: RemoteGraph? = nil, into store: LogStore
     ) async throws {
         let remote = remote ?? self.remote
-        for segment in try await remote.segments(of: device, above: 0).segments {
+        for segment in try await remote.segments(of: device).segments {
             guard case .opened(let content) = try await remote.fetch(segment, cache: cache) else {
                 Issue.record("\(segment.name.path) was not opened")
                 continue
@@ -80,6 +105,9 @@ import Testing
         }
         try await a.write { _ = try $0.createNode() }
         #expect(try await upload(a) == [1...2, 3...3, 4...4])
+        #expect(try await isAnnounced(a))
+        #expect(try await status(a)?.lastIDs == [a.changeID(4)])
+        #expect(try await a.readTo(a.deviceID()) == 4)
         #expect(await bucket.object(remote.key(.blob(testKeys().blobTag(blob.hash!)))) != nil)
         #expect(try FileManager.default.contentsOfDirectory(atPath: cache.path).isEmpty)
 
@@ -87,20 +115,236 @@ import Testing
         #expect(try await a.nodes().count == 7)
         #expect(try await b.nodes() == a.nodes())
 
-        // The same upload again, as after a crash, leaves the same names.
-        let keys = await bucket.keys
+        // There is nothing left to do.
+        let puts = await bucket.requestCounts[.put]
         try await upload(a)
-        #expect(await bucket.keys == keys)
+        #expect(await bucket.requestCounts[.put] == puts)
     }
 
-    /// Requests fail with an unclear outcome, and the upload goes on.
-    @Test func retriesUnclearWrites() async throws {
+    /// The one before a change comes first, and a blob before the segment that
+    /// names it, and the status after everything that it announces.
+    @Test func order() async throws {
         let store = try makeStore()
-        try await store.write { _ = try $0.createNode() }
-        await bucket.inject(.init(.put, afterApplying: true))
-        #expect(try await upload(store) == [1...1])
-        #expect(await bucket.keys.count == 1)
+        let blob = try store.content(Data(repeating: 1, count: 3_000))
+        try await store.write { try $0.setData(blob, of: try $0.createNode()) }
+        try await upload(store)
+        let own = try await store.deviceID()
+        #expect(await bucket.writeLog.map { String($0.dropFirst(33).prefix(9)) }
+            == ["devices/v", "blobs/v1/", "ops/v1/" + own.hex.prefix(2), "devices/v"])
     }
+
+    /// Each request of an upload fails in turn, before it takes effect and
+    /// after, and the engine is stopped by it. Another one then goes on.
+    @Test(arguments: [false, true]) func stopsAfterEachRequest(afterApplying: Bool) async throws {
+        struct Stopped: Error {}
+        var request = 0
+        var isDone = false
+        while !isDone {
+            let test = try UploaderTests()
+            let (a, b) = (try test.makeStore(), try test.makeStore())
+            let blob = try a.content(Data(repeating: 1, count: 3_000))
+            try await test.addNode(a)
+            try await test.upload(a)
+            try await a.write { try $0.setData(blob, of: try $0.createNode()) }
+            try await test.addNode(a)
+            let count = Shared(0)
+            let stop = request
+            let hook: HookedStore.Hook = { _, _ in
+                if count.change({ $0 += 1; return $0 }) > stop { throw Stopped() }
+            }
+            if afterApplying { test.front.after(hook) } else { test.front.before(hook) }
+            do {
+                _ = try await test.uploader(a).send()
+                isDone = true
+            } catch is Stopped {
+            } catch is Uploader.UploadBlocked {}
+            test.front.before(nil)
+            test.front.after(nil)
+            // Whatever the bucket has now, nothing is taken for sent that the
+            // status doesn't announce.
+            let isSent = try await a.unsentChanges().count == 0
+            let announced = try await test.status(a)?.count
+            #expect(isSent == isDone)
+            #expect(!isSent || announced == 3)
+            try await test.upload(a)
+            #expect(try await test.isAnnounced(a))
+            try await test.download(try await a.deviceID(), into: b)
+            #expect(try await b.nodes() == a.nodes())
+            #expect(try await test.notices(a, .uploadBlocked) == [])
+            request += 1
+        }
+        #expect(request >= 7)
+    }
+
+    /// The status is written, and the database doesn't learn it.
+    @Test func crashBeforeTheChangesAreMarked() async throws {
+        let store = try makeStore()
+        try await addNode(store)
+        try await upload(store)
+        try await addNode(store)
+        front.after { [self] request, key in
+            guard request == .put, key == remote.key(.status(try await store.deviceID())) else {
+                return
+            }
+            front.after(nil)
+            throw CancellationError()
+        }
+        await #expect(throws: CancellationError.self) { try await upload(store) }
+        #expect(try await status(store)?.count == 2)
+        #expect(try await store.unsentChanges().count == 1)
+        // It is sent once more, after the count that the status has.
+        #expect(try await upload(store) == [1...1, 2...2, 3...3])
+        #expect(try await isAnnounced(store))
+    }
+
+    /// The answer to the status write is lost, or it is refused with an error
+    /// that says nothing.
+    @Test(arguments: [false, true]) func unclearStatusWrite(afterApplying: Bool) async throws {
+        let store = try makeStore()
+        try await addNode(store)
+        let uploader = uploader(store)
+        _ = try await uploader.send()
+        try await addNode(store)
+        await bucket.inject(.init(
+            .put, keyPrefix: remote.key(.status(try await store.deviceID())),
+            afterApplying: afterApplying))
+        #expect(try await uploader.send().sent == 1)
+        #expect(try await isAnnounced(store))
+        #expect(try await status(store)?.count == (afterApplying ? 3 : 2))
+    }
+
+    /// A database and its copy have one device id, and write to one log.
+    @Test func copies() async throws {
+        let a = try makeStore()
+        try await addNode(a)
+        let first = uploader(a)
+        _ = try await first.send()
+        let directory = temporaryGraphDirectory("copy")
+        try FileManager.default.createDirectory(
+            at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: a.directory, to: directory)
+        let b = try LogStore(
+            at: directory, options: LogStore.Options(now: { [clock] in clock.wall }))
+        let second = uploader(b)
+        for _ in 0..<3 {
+            try await addNode(a, b)
+            _ = try await first.send()
+            _ = try await second.send()
+        }
+        #expect(try await status(a)?.count == 7)
+        #expect(try await isAnnounced(b))
+        // Each names its own last change, and keeps the one that it lacks.
+        #expect(try await status(b)?.lastIDs.count == 2)
+        let c = try makeStore()
+        try await download(try await a.deviceID(), into: c)
+        #expect(try await c.nodes().count == 8)
+    }
+
+    /// Another device's retirement of this one isn't undone.
+    @Test func retiredMeanwhile() async throws {
+        let store = try makeStore()
+        try await addNode(store)
+        let uploader = uploader(store)
+        _ = try await uploader.send()
+        var retired = try #require(try await status(store))
+        retired.retired = .init(wall: 1_760_000_000_000, by: testDevice(2))
+        let key = remote.key(.status(retired.device))
+        try await bucket.put(
+            key, .data(testKeys().seal(retired.encoded(), as: .status(retired.device))))
+        try await addNode(store)
+        await #expect(throws: DeviceIsRetired.self) { try await uploader.send() }
+        #expect(try await status(store) == retired)
+        #expect(try await store.unsentChanges().count == 1)
+        #expect(try await store.syncState().isRetired)
+        let requests = await bucket.requestCounts
+        #expect(try await uploader.send() == .init())
+        try await uploader.updateStatus()
+        #expect(await bucket.requestCounts == requests)
+    }
+
+    /// The status is gone or junk: the count starts again. One of a newer
+    /// version is left alone.
+    @Test func ownStatusThatCannotBeUsed() async throws {
+        let store = try makeStore()
+        try await addNode(store)
+        try await upload(store)
+        let device = try await store.deviceID()
+        let key = remote.key(.status(device))
+        try await bucket.delete(key)
+        try await addNode(store)
+        #expect(try await upload(store) == [1...1, 1...1])
+        #expect(try await status(store)?.count == 1)
+        try await bucket.put(key, .data(Data("nonsense".utf8)))
+        try await addNode(store)
+        #expect(try await upload(store) == [1...1, 1...1, 1...1])
+        let newer = try testKeys().seal(Data([0x82, 0x02, 0xff]), as: .status(device))
+        try await bucket.put(key, .data(newer))
+        try await addNode(store)
+        await #expect(throws: NewerRemoteFormat.status(2)) { try await upload(store) }
+        #expect(await bucket.object(key) == newer)
+        #expect(try await store.unsentChanges().count == 1)
+    }
+
+    /// The bucket went back to before what this device sent last.
+    @Test func ownCountThatFalls() async throws {
+        let store = try makeStore()
+        try await addNode(store)
+        try await upload(store)
+        let device = try await store.deviceID()
+        let key = remote.key(.status(device))
+        let old = try #require(await bucket.object(key))
+        try await addNode(store)
+        try await addNode(store)
+        try await upload(store)
+        #expect(try await store.readTo(device) == 3)
+        try await bucket.put(key, .data(old))
+        try await addNode(store)
+        try await addNode(store)
+        try await addNode(store)
+        try await upload(store)
+        #expect(try await status(store)?.count == 4)
+        // The positions from 2 to 3 can hold what another database wrote.
+        #expect(try await store.readTo(device) == 0)
+    }
+
+    /// A client asks for a repair while a segment is uploaded: the changes stay
+    /// marked, and nothing is announced.
+    @Test func repairAskedForMeanwhile() async throws {
+        let store = try makeStore()
+        try await addNode(store)
+        front.after { request, key in
+            if request == .put, key.contains("/ops/") {
+                try await store.run("INSERT OR REPLACE INTO sync_state VALUES ('repair', 1)")
+            }
+        }
+        #expect(try await uploader(store).send() == .init())
+        #expect(try await status(store) == nil)
+        #expect(try await store.unsentChanges().count == 1)
+        try await uploader(store).updateStatus()
+        #expect(try await status(store) == nil)
+        front.after(nil)
+        try await store.run("UPDATE sync_state SET value = 2 WHERE key = 'repair'")
+        try await upload(store)
+        #expect(try await isAnnounced(store))
+    }
+
+    /// A long upload becomes visible bit by bit.
+    @Test func announcesInBetween() async throws {
+        let store = try makeStore()
+        for number in 0..<20 {
+            let data = DataContent.inline(Data(repeating: UInt8(number), count: 3 * 1_024 * 1_024))
+            try await store.write { try $0.setData(data, of: try $0.createNode()) }
+        }
+        let puts = Shared(0)
+        let key = remote.key(.status(try await store.deviceID()))
+        front.after { if $0 == .put, $1 == key { puts.change { $0 += 1 } } }
+        #expect(try await uploader(store).send().sent == 20)
+        #expect(puts.value == 2)
+        #expect(try await status(store)?.count == 20)
+        #expect(try await status(store)?.lastIDs.count == 1)
+    }
+
+    // MARK: Changes that are held back
 
     /// Only the change that needs an unreadable file waits.
     @Test func unreadableFiles() async throws {
@@ -111,62 +355,200 @@ import Testing
         }
         let path = store.blobs.url(for: contents[0].hash!).path
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
-        let blocked = try await #require(throws: Uploader.UploadBlocked.self) {
-            try await upload(store)
-        }
-        #expect(blocked.blob == contents[0].hash)
-        #expect(blocked.reason.contains(path))
-        #expect(try await upload(store, without: [blocked.blob]) == [1...1])
+        let uploader = uploader(store)
+        #expect(try await uploader.send() == .init(sent: 1, heldBack: 1))
         #expect(await bucket.object(remote.key(.blob(testKeys().blobTag(contents[1].hash!)))) != nil)
+        let notice = try #require(try await notices(store, .uploadBlocked).first)
+        for part in [try await store.changeID(1).hex, path, "errno 13", "If you delete it"] {
+            #expect(notice.contains(part))
+        }
+        // The status names only what is sent. The held change is known from it
+        // as the one before.
+        #expect(try await status(store)?.lastIDs == [store.changeID(2)])
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
-        #expect(try await upload(store) == [1...2])
+        #expect(try await uploader.send() == .init(sent: 1, heldBack: 0))
+        #expect(try await notices(store, .uploadBlocked) == [])
+        #expect(try await isAnnounced(store))
     }
 
+    /// What the engine can't write itself is no reason to delete a blob, and
+    /// changes without one go on.
+    @Test func missingCacheFolder() async throws {
+        let store = try makeStore()
+        let content = try store.content(Data(repeating: 1, count: 2_000))
+        try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        try await addNode(store)
+        try FileManager.default.removeItem(at: cache)
+        #expect(try await uploader(store).send() == .init(sent: 1, heldBack: 1))
+        let notice = try #require(try await notices(store, .uploadBlocked).first)
+        #expect(!notice.contains("delete"))
+        #expect(notice.contains("errno 2"))
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try await upload(store)
+        #expect(try await isAnnounced(store))
+    }
+
+    /// A damaged row and a change that this program refuses.
+    @Test func changesThatCannotBeSent() async throws {
+        let store = try makeStore()
+        for _ in 0..<4 { try await addNode(store) }
+        try await store.run("UPDATE change SET bytes = zeroblob(length) WHERE n = 1")
+        try await store.run("UPDATE change SET length = 9223372036854775807 WHERE n = 3")
+        #expect(try await uploader(store).send() == .init(sent: 2, heldBack: 2))
+        #expect(try await notices(store, .uploadBlocked).count == 2)
+        #expect(try await notices(store, .uploadBlocked)[0].contains("damaged-change"))
+    }
+
+    /// The bucket refuses one blob and one large change, for good.
+    @Test func refusedObjects() async throws {
+        let refusals = Shared(0)
+        let store = try makeStore()
+        let content = try store.content(Data(repeating: 1, count: 2_000))
+        try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        try await store.write { change in
+            for _ in 0..<3 {
+                let data = DataContent.inline(Data(repeating: 9, count: 2 * 1_024 * 1_024))
+                try change.setData(data, of: try change.createNode())
+            }
+        }
+        try await addNode(store)
+        front.before { request, key in
+            // The large change is the first that is tried after the blob.
+            guard request == .put, !key.contains("/devices/") else { return }
+            if key.contains("/blobs/") || refusals.change({ $0 += 1; return $0 }) == 1 {
+                throw Self.tooLarge
+            }
+        }
+        #expect(try await uploader(store).send() == .init(sent: 1, heldBack: 2))
+        #expect(try await notices(store, .uploadBlocked).allSatisfy { $0.contains("EntityTooLarge") })
+        front.before(nil)
+        try await upload(store)
+        #expect(try await isAnnounced(store))
+    }
+
+    static let tooLarge = ObjectStoreError.http(
+        status: 413, code: "EntityTooLarge", message: nil, request: "PUT")
+
     /// One notice for all, also for changes of other devices, until the bucket
-    /// has the files.
+    /// has the files. It is made again after a restart.
     @Test func missingFiles() async throws {
         let store = try makeStore()
         let contents = try (1...3).map { try store.content(Data(repeating: $0, count: 2_000)) }
         var nodes: [NodeID] = []
-        for content in contents {
+        for (count, content) in zip(1..., contents) {
             nodes.append(try await store.write {
                 let node = try $0.createNode()
                 try $0.setData(content, of: node)
                 return node
             })
             try FileManager.default.removeItem(at: store.blobs.url(for: content.hash!))
-        }
-        try await store.run("UPDATE meta SET value = randomblob(16) WHERE key = 'device_id'")
-        let uploader = Uploader(remote: remote, store: store, cache: cache)
-        let file = temporaryGraphDirectory("segment")
-        let segment = try #require(try await store.nextSegment(at: 1, file: file).segment)
-        for (count, blobs) in [(1, 0..<1), (3, 1..<3)] {
-            var part = segment
-            part.blobs = Set(contents[blobs].map { $0.hash! })
-            _ = try await uploader.upload(part)
-            let notices = try await store.notices()
+            #expect(try await uploader(store).send() == .init(sent: 1, heldBack: 0))
+            let notices = try await notices(store, .fileMissing)
             #expect(notices.count == 1)
-            #expect(notices[0].hasPrefix("file missing: "))
-            #expect(notices[0].contains(count == 1 ? "a file" : "3 files"))
-            for node in nodes[..<count] { #expect(notices[0].contains("@\(node.text)")) }
+            #expect(notices[0].contains(count == 1 ? "a file" : "\(count) files"))
+            for node in nodes { #expect(notices[0].contains("@\(node.text)")) }
         }
-        for content in contents {
+        #expect(try await store.missingFiles() == Set(contents.map { $0.hash! }))
+        for (index, content) in contents.enumerated() {
             let name = ObjectName.blob(testKeys().blobTag(content.hash!))
             try await bucket.put(remote.key(name), .data(Data()))
+            clock.advance(by: .seconds(86_400))
+            #expect(try await Discovery(
+                remote: remote, store: store, options: testOptions(clock)).run() == .init())
+            #expect(try await store.missingFiles().count == 2 - index)
         }
-        try await uploader.checkMissingFiles()
-        #expect(try await store.notices() == [])
+        #expect(try await notices(store, .fileMissing) == [])
+        #expect(try await store.syncText("missing_files") == nil)
     }
 
-    /// What the engine can't write itself is no reason to delete a blob.
-    @Test func missingCacheFolder() async throws {
+    // MARK: The status
+
+    @Test func updatesTheStatus() async throws {
         let store = try makeStore()
-        let content = try store.content(Data(repeating: 1, count: 2_000))
-        try await store.write { try $0.setData(content, of: try $0.createNode()) }
-        try FileManager.default.removeItem(at: cache)
-        await #expect(throws: GraphStoreError.self) { try await upload(store) }
-        #expect(try await store.notices() == [])
-        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        #expect(try await upload(store) == [1...1])
+        let name = Shared("Mac")
+        var options = testOptions(clock, cache: cache)
+        options.deviceName = { name.value }
+        func puts() async -> Int { await bucket.requestCounts[.put] ?? 0 }
+        var uploader = Uploader(remote: remote, store: store, options: options)
+        // The device's id goes into the directory first.
+        try await uploader.updateStatus()
+        #expect(await bucket.writeLog == [
+            remote.key(.directory), remote.key(.status(try await store.deviceID())),
+        ])
+        #expect(try await status(store)?.lastIDs == [])
+
+        // Nothing has changed, also after a restart.
+        var before = await puts()
+        try await uploader.updateStatus()
+        uploader = Uploader(remote: remote, store: store, options: options)
+        try await uploader.updateStatus()
+        #expect(await puts() == before)
+
+        // A received change is announced after an hour.
+        _ = try await store.receive(
+            segment: ByteSource(LogSegment.encode(
+                graph: testGraph, device: testDevice(1), positions: 1...1,
+                operations: [try testOperation(1, 1)])),
+            of: testDevice(1), positions: 1...1, tag: TagPrefix(uncheckedBytes: Data(count: 16)))
+        clock.advance(by: .seconds(3_599))
+        try await uploader.updateStatus()
+        #expect(await puts() == before)
+        clock.advance(by: .seconds(1))
+        try await uploader.updateStatus()
+        #expect(await puts() == before + 1)
+        #expect(try await status(store)?.lastIDs == [store.changeID(1)])
+
+        // A change that isn't sent is never named.
+        before = await puts()
+        try await addNode(store)
+        clock.advance(by: .seconds(3_600))
+        try await uploader.updateStatus()
+        #expect(await puts() == before)
+
+        // A new name at once.
+        name.change { $0 = "Studio" }
+        try await uploader.updateStatus()
+        #expect(await puts() == before + 1)
+        #expect(try await status(store)?.name == "Studio")
+        #expect(try await store.devices().first { $0.name == "Studio" } != nil)
+    }
+
+    /// The ids of changes that this device lacks stay, and those that it has
+    /// but others name go.
+    @Test func lastIDs() async throws {
+        let store = try makeStore()
+        for _ in 0..<3 { try await addNode(store) }
+        let unknown = ChangeID(uncheckedBytes: Data(repeating: 5, count: 16))
+        let ids = try await [1, 2, 3].asyncMap { try await store.changeID($0) }
+        #expect(try await store.lastIDs(keeping: []) == [])
+        #expect(try await store.lastIDs(announcing: [1], keeping: [unknown]) == [ids[0], unknown])
+        #expect(try await store.lastIDs(announcing: [1, 2, 3], keeping: [ids[0]]) == [ids[2]])
+        // The one in the middle is held back.
+        #expect(try await store.lastIDs(announcing: [1, 3], keeping: []) == [ids[0], ids[2]])
+    }
+
+    /// A large change whose file can't be written keeps back only itself.
+    @Test func largeChangeWithoutSpace() async throws {
+        let store = try makeStore()
+        try await store.write { change in
+            for _ in 0..<3 {
+                let data = DataContent.inline(Data(repeating: 9, count: 2 * 1_024 * 1_024))
+                try change.setData(data, of: try change.createNode())
+            }
+        }
+        try await store.write { _ = try $0.createNode() }
+        let (segment, heldBack) = try await store.nextSegment(
+            at: 1, file: cache.appending(path: "missing/file"))
+        #expect(segment?.changes == [2])
+        #expect(heldBack.count == 1)
+        #expect(heldBack[0].reason.contains("errno 2"))
+    }
+}
+
+extension Array {
+    func asyncMap<T>(_ body: (Element) async throws -> T) async rethrows -> [T] {
+        var result: [T] = []
+        for element in self { result.append(try await body(element)) }
+        return result
     }
 }

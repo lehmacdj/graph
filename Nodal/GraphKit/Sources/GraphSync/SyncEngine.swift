@@ -1,0 +1,440 @@
+import Foundation
+import GraphEncryption
+import GraphLogStore
+import GraphStore
+
+/// Syncs one graph with its place in a bucket: finds and applies what is new
+/// there, uploads this device's changes, and keeps its status up to date
+/// (docs/storage-sync-next/discovery-and-upload.md).
+///
+/// `run` does this until `stop`. A test calls `cycle` and `serveWants` itself
+/// instead, one call of each at a time.
+public actor SyncEngine {
+    /// Why a cycle runs.
+    public enum Occasion: Sendable {
+        /// Something may have become due. It does only what is.
+        case due
+        /// The app came to the foreground, or the user asks: nothing waits any
+        /// longer for its time.
+        case now
+        /// The app goes to the background, or the engine is asked to stop: it
+        /// only uploads, but that at once.
+        case flush
+    }
+
+    public enum State: Sendable, Equatable {
+        case syncing
+        /// The graph's key isn't known, so nothing is sent or received.
+        case lacksKey
+        /// The graph isn't synced, or something has to end first that isn't for
+        /// this engine: the first-sync check, a merge or other maintenance.
+        case waiting
+        case retired
+    }
+
+    public struct Cycle: Sendable {
+        public var state = State.waiting
+        /// When something becomes due, if the database doesn't change before.
+        public var next: ContinuousClock.Instant?
+        public var hasDiscovered = false
+        /// How many changes were uploaded and announced.
+        public var sent = 0
+        /// What went wrong, as `sync_state.last_error` says it. The engine tries
+        /// again by itself.
+        public var error: String?
+        /// The devices whose changes waited for an update of this program and
+        /// have now applied, to be shown once.
+        public var updatedDevices: Set<DeviceID> = []
+    }
+
+    /// What needs the graph's key. It is made only by `KeyFinder`'s answer.
+    private struct Parts {
+        let discovery: Discovery
+        let uploader: Uploader
+        let transfers: BlobTransfers
+    }
+
+    private let lock: EngineLock
+    private let store: LogStore
+    private let bucket: any ObjectStore
+    private let prefix: String
+    private let keyStore: any GraphKeyStore
+    private let options: EngineOptions
+
+    private var hasStarted = false
+    private var parts: Parts?
+
+    // MARK: Times
+
+    static let quietTime = Duration.seconds(3)
+    static let longestWait = Duration.seconds(45)
+    static let sizeToUpload: Int64 = 4 * 1_024 * 1_024
+    static let shortestInterval = Duration.seconds(30)
+    static let longestInterval = Duration.seconds(300)
+    static let longestBackoff = Duration.seconds(3_600)
+
+    /// Nil when a discovery is due.
+    private var nextDiscovery: ContinuousClock.Instant?
+    private var interval = SyncEngine.shortestInterval
+    private var changeAtDiscovery: Int64?
+    private var discoveryFailed = false
+
+    /// Unsent changes that no upload has tried, since when, and since when no
+    /// more have come.
+    private var pending: (
+        changes: UnsentChanges, since: ContinuousClock.Instant, last: ContinuousClock.Instant
+    )?
+    /// What the last upload kept back.
+    private var heldBack: UnsentChanges?
+    private var nextHeldBack: ContinuousClock.Instant?
+    /// After a failure, nothing is uploaded before this.
+    private var nextUpload: ContinuousClock.Instant?
+    private var failures = 0
+
+    /// When changes that wait for the clock can apply, in milliseconds.
+    private var changesDue: Int64?
+
+    /// - Parameter lock: that of the graph's directory, held as long as this
+    ///   exists.
+    /// - Parameter prefix: as configured, without a leading or trailing slash;
+    ///   may be empty.
+    public init(
+        store: LogStore, lock: EngineLock, bucket: any ObjectStore, prefix: String,
+        keys: any GraphKeyStore, options: EngineOptions
+    ) {
+        self.store = store
+        self.lock = lock
+        self.bucket = bucket
+        self.prefix = prefix
+        keyStore = keys
+        self.options = options
+    }
+
+    // MARK: One cycle
+
+    /// Does what is due, and says when to call this again. It stops early only
+    /// if its task is cancelled.
+    public func cycle(_ occasion: Occasion = .due) async -> Cycle {
+        var cycle = Cycle()
+        var errors: [any Error] = []
+        do {
+            try await cycleOnce(occasion, &cycle, &errors)
+        } catch {
+            if (try? rethrowCancellation(error)) == nil { return cycle }
+            errors.append(error)
+            cycle.next = cycle.next ?? options.now() + Self.shortestInterval
+        }
+        if !errors.isEmpty {
+            cycle.error = errors.prefix(3).map { "\($0)" }.joined(separator: "; ")
+        }
+        do {
+            try await store.setLastError(cycle.error)
+        } catch {
+            cycle.error = cycle.error ?? "\(error)"
+        }
+        return cycle
+    }
+
+    private func cycleOnce(
+        _ occasion: Occasion, _ cycle: inout Cycle, _ errors: inout [any Error]
+    ) async throws {
+        try await start(&cycle, &errors)
+        var state = try await store.syncState()
+        if state.maintenance == .rebuilding {
+            // Whoever began it held the engine lock, and is gone.
+            try await store.rebuildFromLog()
+            state = try await store.syncState()
+        }
+        if let due = changesDue, due <= state.now { try await applyDueChanges(&errors) }
+        if occasion == .now {
+            (nextDiscovery, nextUpload, nextHeldBack) = (nil, nil, nil)
+            failures = 0
+        }
+        if state.maySync {
+            if parts == nil, occasion == .flush || isDue(nextDiscovery) {
+                try await findKey(&errors)
+            }
+            if let parts {
+                try await sync(parts, occasion, &cycle, &errors)
+                state = try await store.syncState()
+            }
+        }
+        if state.isRetired {
+            cycle.state = .retired
+            errors = [DeviceIsRetired()]
+            return
+        }
+        cycle.next = changesDue.map {
+            options.now() + .milliseconds(max(0, $0.subtractingReportingOverflow(state.now).0))
+        }
+        guard state.maySync else { return }
+        cycle.state = parts == nil ? .lacksKey : .syncing
+        let upload = parts == nil ? nil : uploadTime()
+        cycle.next = [cycle.next, nextDiscovery ?? options.now(), upload].compactMap(\.self).min()
+    }
+
+    private func isDue(_ time: ContinuousClock.Instant?) -> Bool {
+        time.map { $0 <= options.now() } ?? true
+    }
+
+    /// What an engine does once, before anything else.
+    private func start(_ cycle: inout Cycle, _ errors: inout [any Error]) async throws {
+        if hasStarted { return }
+        // Only this engine writes to its cache. Other programs store blobs.
+        for name in try FileManager.default.contentsOfDirectory(atPath: options.cache.path)
+        where ["segment-", "sealed-", "plaintext-"].contains(where: name.hasPrefix) {
+            unlink(options.cache.appending(path: name).path)
+        }
+        store.blobs.deleteTemporaryFiles(olderThan: Date(timeIntervalSinceNow: -86_400))
+        let updated = await store.applyChangesThatWaitedForAnUpdate()
+        cycle.updatedDevices = updated.devices
+        errors += updated.errors
+        try Task.checkCancellation()
+        hasStarted = true
+        try await applyDueChanges(&errors)
+    }
+
+    private func applyDueChanges(_ errors: inout [any Error]) async throws {
+        let settled = await store.applyDueChanges()
+        try Task.checkCancellation()
+        changesDue = settled.due
+        errors += settled.errors
+    }
+
+    /// Before anything is read or written with a key, it must be known to be the
+    /// graph's.
+    private func findKey(_ errors: inout [any Error]) async throws {
+        let finder = KeyFinder(
+            store: store, keyStore: keyStore, bucket: bucket, prefix: prefix,
+            retries: options.retries)
+        do {
+            let remote = RemoteGraph(
+                store: bucket, prefix: prefix, keys: try await finder.find(),
+                retries: options.retries)
+            parts = Parts(
+                discovery: Discovery(remote: remote, store: store, options: options),
+                uploader: Uploader(remote: remote, store: store, options: options),
+                transfers: BlobTransfers(
+                    remote: remote, store: store, cache: options.cache, now: options.now))
+            interval = Self.shortestInterval
+            try await store.setNotices(.keyNeeded, [])
+        } catch {
+            try rethrowCancellation(error)
+            errors.append(error)
+            nextDiscovery = options.now() + interval
+            interval = min(interval * 2, Self.longestInterval)
+            if error as? KeyProblem == .needed {
+                try await store.addNotice(.keyNeeded, "\(error)")
+            }
+        }
+    }
+
+    private func sync(
+        _ parts: Parts, _ occasion: Occasion, _ cycle: inout Cycle, _ errors: inout [any Error]
+    ) async throws {
+        if occasion != .flush, isDue(nextDiscovery) {
+            try await discover(parts, &cycle, &errors)
+        }
+        try await noticeUnsentChanges()
+        let isUploadDue = uploadTime().map { $0 <= options.now() } ?? false
+        if isUploadDue || occasion != .due && (pending != nil || heldBack != nil) {
+            try await upload(parts, &cycle, &errors)
+            if cycle.sent > 0, occasion != .flush { try await discover(parts, &cycle, &errors) }
+        }
+        // An upload that is about to come writes the status too.
+        if occasion != .flush, pending == nil, isDue(nextUpload) {
+            do {
+                try await parts.uploader.updateStatus()
+            } catch {
+                try uploadFailed(error, &errors)
+            }
+        }
+    }
+
+    private func discover(
+        _ parts: Parts, _ cycle: inout Cycle, _ errors: inout [any Error]
+    ) async throws {
+        do {
+            let report = try await parts.discovery.run()
+            errors += report.failures.sorted { $0.key < $1.key }.map(DiscoveryFailure.init)
+            // The bucket can be reached again.
+            if discoveryFailed { (nextUpload, failures) = (nil, 0) }
+            discoveryFailed = false
+            cycle.hasDiscovered = true
+        } catch {
+            try rethrowCancellation(error)
+            errors.append(error)
+            discoveryFailed = true
+        }
+        try await applyDueChanges(&errors)
+        let newest = try await store.syncState().newestChange
+        interval = newest != changeAtDiscovery
+            ? Self.shortestInterval : min(interval * 2, Self.longestInterval)
+        changeAtDiscovery = newest
+        nextDiscovery = options.now() + interval
+    }
+
+    // MARK: When to upload
+
+    private func noticeUnsentChanges() async throws {
+        let unsent = try await store.unsentChanges()
+        let now = options.now()
+        if unsent.count == 0 {
+            (pending, heldBack) = (nil, nil)
+        } else if unsent == heldBack {
+            pending = nil
+        } else if pending?.changes != unsent {
+            pending = (unsent, pending?.since ?? now, now)
+        }
+    }
+
+    /// Nil if there is nothing to upload.
+    private func uploadTime() -> ContinuousClock.Instant? {
+        let time: ContinuousClock.Instant?
+        if let pending {
+            time = pending.changes.size > Self.sizeToUpload
+                ? options.now()
+                : min(pending.last + Self.quietTime, pending.since + Self.longestWait)
+        } else {
+            time = heldBack == nil ? nil : nextHeldBack ?? options.now()
+        }
+        return time.map { max($0, nextUpload ?? $0) }
+    }
+
+    private func upload(
+        _ parts: Parts, _ cycle: inout Cycle, _ errors: inout [any Error]
+    ) async throws {
+        do {
+            let report = try await parts.uploader.send()
+            cycle.sent += report.sent
+            // Changes that came meanwhile wait for their own quiet time.
+            let unsent = try await store.unsentChanges()
+            (pending, heldBack, nextUpload) = (nil, nil, nil)
+            if report.heldBack > 0 {
+                heldBack = unsent.count == report.heldBack ? unsent : nil
+                failures += 1
+                nextHeldBack = options.now() + backoff
+            } else {
+                failures = 0
+            }
+            try await noticeUnsentChanges()
+        } catch {
+            try uploadFailed(error, &errors)
+        }
+    }
+
+    private func uploadFailed(_ error: any Error, _ errors: inout [any Error]) throws {
+        try rethrowCancellation(error)
+        errors.append(error)
+        failures += 1
+        nextUpload = options.now() + backoff
+    }
+
+    /// 30 seconds, doubling up to an hour.
+    private var backoff: Duration {
+        min(.seconds(30 * (1 << min(max(failures, 1) - 1, 7))), Self.longestBackoff)
+    }
+
+    // MARK: Blobs
+
+    /// Downloads the blobs that programs want. It can run beside `cycle`.
+    /// - Returns: when to call this again because of blobs that failed.
+    public func serveWants() async throws -> ContinuousClock.Instant? {
+        guard let parts, try await store.syncState().maySync else { return nil }
+        return try await parts.transfers.serveWants()
+    }
+
+    // MARK: Running
+
+    private let cycleSignals = AsyncStream.makeStream(
+        of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    private let wantSignals = AsyncStream.makeStream(
+        of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    private var nextOccasion = Occasion.now
+    private var isStopping = false
+    private var current: Task<Cycle, Never>?
+
+    /// Syncs until `stop` has uploaded what is left, or the task is cancelled.
+    /// To be called once.
+    public func run() async {
+        let changes = await store.changes()
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { [cycleSignals, wantSignals] in
+                for await _ in changes {
+                    cycleSignals.continuation.yield()
+                    wantSignals.continuation.yield()
+                }
+            }
+            group.addTask { await self.runWants() }
+            await runCycles()
+            group.cancelAll()
+        }
+    }
+
+    /// Makes the next cycle one of this occasion.
+    public func wake(_ occasion: Occasion) {
+        nextOccasion = occasion
+        cycleSignals.continuation.yield()
+    }
+
+    /// Ends `run` after one more upload of what isn't sent. What it was doing is
+    /// cut short.
+    public func stop() {
+        isStopping = true
+        current?.cancel()
+        cycleSignals.continuation.yield()
+    }
+
+    private func runCycles() async {
+        cycleSignals.continuation.yield()
+        var timer: Task<Void, any Error>?
+        defer { timer?.cancel() }
+        for await _ in cycleSignals.stream {
+            timer?.cancel()
+            let isLast = isStopping
+            let occasion = isLast ? .flush : nextOccasion
+            nextOccasion = .due
+            let task = Task { await self.cycle(occasion) }
+            current = task
+            let cycle = await withTaskCancellationHandler {
+                await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            current = nil
+            if isLast { return }
+            wantSignals.continuation.yield()
+            timer = alarm(cycle.next, cycleSignals.continuation)
+        }
+    }
+
+    private func runWants() async {
+        var timer: Task<Void, any Error>?
+        defer { timer?.cancel() }
+        for await _ in wantSignals.stream {
+            timer?.cancel()
+            // What went wrong is recorded with each want. Only the database can
+            // fail here, and it is asked again when it changes.
+            timer = alarm(try? await serveWants(), wantSignals.continuation)
+        }
+    }
+
+    private func alarm(
+        _ time: ContinuousClock.Instant?, _ signal: AsyncStream<Void>.Continuation
+    ) -> Task<Void, any Error>? {
+        guard let time else { return nil }
+        return Task { [options] in
+            try await options.sleep(max(.zero, time - options.now()))
+            signal.yield()
+        }
+    }
+}
+
+/// An object that a discovery couldn't read. The next one tries again.
+private struct DiscoveryFailure: Error, CustomStringConvertible {
+    var description: String
+
+    init(_ object: String, _ reason: String) {
+        description = "Couldn't read \(object) from the bucket: \(reason)"
+    }
+}

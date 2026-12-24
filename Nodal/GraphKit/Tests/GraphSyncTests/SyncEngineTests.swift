@@ -1,0 +1,591 @@
+import Foundation
+import GraphEncryption
+import GraphLog
+import GraphStore
+import Testing
+@testable import GraphLogStore
+@testable import GraphSync
+
+struct Stopped: Error {}
+
+/// A database with an engine, on a clock that several share.
+struct TestDevice {
+    let store: LogStore
+    let engine: SyncEngine
+    let cache: URL
+    /// Counts the transactions, and can stop the program after one.
+    let didCommit: Shared<@Sendable () throws -> Void>
+
+    /// - Parameter directory: an existing graph, or nil for a new one.
+    init(
+        _ bucket: any ObjectStore, _ clock: TimeBox, at directory: URL? = nil,
+        keys: any GraphKeyStore = InMemoryGraphKeyStore(testKeys()), fetches: Int = 1,
+        change: (inout EngineOptions) -> Void = { _ in }
+    ) async throws {
+        cache = temporaryGraphDirectory("cache")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        let hook = Shared<@Sendable () throws -> Void>({})
+        didCommit = hook
+        var options = LogStore.Options(now: { clock.wall })
+        options.didCommit = { try hook.value() }
+        store = try directory.map { try LogStore(at: $0, options: options) }
+            ?? LogStore.create(
+                at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, options: options)
+        var engineOptions = testOptions(clock, cache: cache, fetches: fetches)
+        change(&engineOptions)
+        engine = SyncEngine(
+            store: store, lock: try #require(await EngineLock.tryAcquire(graph: store.directory)),
+            bucket: bucket, prefix: "", keys: keys, options: engineOptions)
+    }
+
+    /// A copy of the database as it is now.
+    func copy() throws -> URL {
+        let copy = temporaryGraphDirectory("copy")
+        try FileManager.default.createDirectory(
+            at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: store.directory, to: copy)
+        return copy
+    }
+
+    func addNode() async throws { try await store.write { _ = try $0.createNode() } }
+}
+
+extension LogStore {
+    /// Everything that the tables of the graph hold, with changes by their ids.
+    func contents() throws -> [String] {
+        try [
+            "SELECT 'edge', hex(id), idx, s, l, o FROM edge JOIN change ON change = n",
+            "SELECT 'node', hex(id), idx, node.n FROM node JOIN change ON change = change.n",
+            """
+            SELECT 'data', hex(id), idx, data.n, hex(hash), size, hex(inline)
+            FROM data JOIN change ON change = change.n
+            """,
+            "SELECT 'time', * FROM node_time",
+            "SELECT 'change', hex(id), state FROM change WHERE state <> 0",
+        ].flatMap { sql in
+            try db.rows(sql).map { $0.values.map { "\($0)" }.joined(separator: " ") }
+        }.sorted()
+    }
+
+    func changeIDs() throws -> Set<Data> {
+        Set(try db.rows("SELECT id FROM change WHERE state <> 0").map { $0.blob(0) })
+    }
+}
+
+@Suite struct SyncEngineTests {
+    let bucket = InMemoryObjectStore(pageSize: 3)
+    let front: HookedStore
+    let clock = TimeBox()
+
+    init() { front = HookedStore(bucket) }
+
+    var directory: String { "\(testGraph.hex)/devices/v1/directory" }
+
+    @Test func syncsTwoDevices() async throws {
+        let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock)
+        let blob = try a.store.content(Data(repeating: 1, count: 3_000))
+        try await a.store.write { try $0.setData(blob, of: try $0.createNode()) }
+        try await b.addNode()
+        for device in [a, b, a] {
+            let cycle = await device.engine.cycle(.now)
+            #expect(cycle.error == nil)
+            #expect(cycle.state == .syncing)
+        }
+        #expect(try await a.store.contents() == b.store.contents())
+        #expect(try await a.store.unsentChanges().count == 0)
+        #expect(try await a.store.notices() == [])
+        try await b.store.want(blob.hash!)
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(b.store.blobs.contains(blob.hash!))
+    }
+
+    // MARK: The key
+
+    /// With a wrong key, a good directory looks like junk, and the engine would
+    /// write a new one over it.
+    @Test func neverUsesAWrongKey() async throws {
+        let first = try await TestDevice(front, clock)
+        try await first.addNode()
+        #expect(await first.engine.cycle(.now).sent == 1)
+        let objects = await bucket.objects()
+        let right = testKeys()
+        let other = GraphKeys(graph: testGraph, key: try .random())
+        let wrongBytes = InMemoryGraphKeyStore()
+        await wrongBytes.set(other.key.bytes, graph: testGraph, id: right.id)
+        for (keys, isRecorded, code) in [
+            (InMemoryGraphKeyStore(other), false, "key-needed"),
+            // The recorded key is needed, whatever else there is.
+            (InMemoryGraphKeyStore(other), true, "key-needed"),
+            (wrongBytes, false, "invalid-key-item"),
+            (wrongBytes, true, "invalid-key-item"),
+        ] {
+            let device = try await TestDevice(front, clock, keys: keys)
+            if isRecorded { try await device.store.recordKey(right.id) }
+            try await device.addNode()
+            for occasion in [SyncEngine.Occasion.now, .flush, .due] {
+                let cycle = await device.engine.cycle(occasion)
+                #expect(cycle.state == .lacksKey)
+                if occasion != .due { #expect(cycle.error?.contains(code) == true) }
+                #expect(!cycle.hasDiscovered)
+                clock.advance(by: .seconds(300))
+            }
+            #expect(await bucket.objects() == objects)
+            #expect(try await device.store.unsentChanges().count == 1)
+            #expect(try await device.store.syncState().key == (isRecorded ? right.id : nil))
+            #expect(try await device.store.notices().contains { $0.hasPrefix("key needed") }
+                == (code == "key-needed"))
+        }
+
+        // Among several, the one that opens the directory is the right one.
+        let device = try await TestDevice(
+            front, clock, keys: InMemoryGraphKeyStore(other, right))
+        #expect(await device.engine.cycle(.now).error == nil)
+        #expect(try await device.store.syncState().key == right.id)
+        #expect(try await device.store.nodes() == first.store.nodes())
+    }
+
+    /// The directory is missing or damaged, and other objects say which key is
+    /// the right one.
+    @Test(arguments: ["devices/", "ops/", "blobs/"]) func keyFromAnyObject(kind: String) async throws {
+        let first = try await TestDevice(front, clock)
+        let blob = try first.store.content(Data(repeating: 1, count: 3_000))
+        try await first.store.write { try $0.setData(blob, of: try $0.createNode()) }
+        _ = await first.engine.cycle(.now)
+        for key in await bucket.keys where !key.contains("/\(kind)") || key == directory {
+            try await bucket.delete(key)
+        }
+        try await bucket.put(directory, .data(Data(repeating: 1, count: 200)))
+        let keys = InMemoryGraphKeyStore(testKeys(), GraphKeys(graph: testGraph, key: try .random()))
+        let device = try await TestDevice(front, clock, keys: keys)
+        #expect(await device.engine.cycle(.now).error == nil)
+        #expect(try await device.store.syncState().key == testKeys().id)
+    }
+
+    @Test func keyOfAnEmptyPlace() async throws {
+        let other = GraphKeys(graph: testGraph, key: try .random())
+        let several = try await TestDevice(
+            front, clock, keys: InMemoryGraphKeyStore(testKeys(), other))
+        #expect(await several.engine.cycle(.now).error?.contains("ambiguous-graph-key") == true)
+        #expect(await bucket.keys == [])
+        let none = try await TestDevice(front, clock, keys: InMemoryGraphKeyStore())
+        #expect(await none.engine.cycle(.now).error?.contains("key-needed") == true)
+        // There is something, but nothing that can be opened.
+        try await bucket.put(directory, .data(Data("nonsense".utf8)))
+        let one = try await TestDevice(front, clock)
+        #expect(await one.engine.cycle(.now).error?.contains("no-usable-object") == true)
+        #expect(await bucket.object(directory) == Data("nonsense".utf8))
+        try await bucket.delete(directory)
+        #expect(await one.engine.cycle(.now).error == nil)
+        #expect(await bucket.object(directory) != nil)
+    }
+
+    /// The Keychain is read again when a discovery falls due.
+    @Test func keyThatArrivesLater() async throws {
+        let keys = InMemoryGraphKeyStore()
+        let device = try await TestDevice(front, clock, keys: keys)
+        try await device.addNode()
+        var cycle = await device.engine.cycle(.now)
+        #expect(cycle.next == clock.now + .seconds(30))
+        await keys.set(testKeys().key.bytes, graph: testGraph, id: testKeys().id)
+        clock.advance(by: .seconds(29))
+        #expect(await device.engine.cycle().state == .lacksKey)
+        clock.advance(by: .seconds(1))
+        cycle = await device.engine.cycle()
+        #expect(cycle.state == .syncing)
+        #expect(cycle.error == nil)
+        #expect(try await device.store.notices() == [])
+    }
+
+    // MARK: When things happen
+
+    /// 30 seconds after a change, and otherwise longer and longer.
+    @Test func discoveryIntervals() async throws {
+        let device = try await TestDevice(front, clock)
+        var gaps: [Duration] = []
+        for number in 0..<8 {
+            if number == 6 { try await device.addNode() }
+            let cycle = await device.engine.cycle(number == 6 ? .flush : .due)
+            #expect(cycle.hasDiscovered == (number != 6))
+            let gap = try #require(cycle.next) - clock.now
+            gaps.append(gap)
+            clock.advance(by: gap)
+        }
+        #expect(gaps == [30, 60, 120, 240, 300, 300, 0, 30].map { .seconds($0) })
+    }
+
+    /// Changes are uploaded when no more have come for 3 seconds, when the
+    /// oldest is 45 seconds old, when they are large, or when asked to.
+    @Test func uploadTimes() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle()
+        try await device.addNode()
+        var cycle = await device.engine.cycle()
+        #expect(cycle.sent == 0)
+        #expect(cycle.next == clock.now + .seconds(3))
+        clock.advance(by: .seconds(3))
+        cycle = await device.engine.cycle()
+        #expect(cycle.sent == 1)
+        // Discovery follows an upload.
+        #expect(cycle.hasDiscovered)
+
+        var waited = 0
+        repeat {
+            try await device.addNode()
+            cycle = await device.engine.cycle()
+            clock.advance(by: .seconds(2))
+            waited += 2
+        } while cycle.sent == 0
+        #expect(waited == 48)
+
+        let data = DataContent.inline(Data(count: 3 * 1_024 * 1_024))
+        for sent in [0, 2] {
+            try await device.store.write { try $0.setData(data, of: try $0.createNode()) }
+            #expect(await device.engine.cycle().sent == sent)
+        }
+        try await device.addNode()
+        cycle = await device.engine.cycle(.flush)
+        #expect(cycle.sent == 1)
+        #expect(!cycle.hasDiscovered)
+    }
+
+    /// A cycle with nothing to do makes no request and no commit. Otherwise the
+    /// engine would wake itself for ever.
+    @Test func restsWhenNothingIsDue() async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.addNode()
+        _ = await device.engine.cycle(.now)
+        let commits = Shared(0)
+        device.didCommit.change { $0 = { commits.change { $0 += 1 } } }
+        let requests = await bucket.requestCounts
+        for _ in 0..<3 { _ = await device.engine.cycle() }
+        #expect(await bucket.requestCounts == requests)
+        #expect(commits.value == 0)
+    }
+
+    /// Failures are retried less and less often, until the bucket answers
+    /// again.
+    @Test func backoff() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        try await device.addNode()
+        _ = await device.engine.cycle()
+        let error = InMemoryObjectStore.Fault(.put).error
+        front.before { request, _ in if request != .get { throw error } }
+        var times: [Duration] = []
+        let start = clock.now
+        while times.count < 5 {
+            let puts = Shared(0)
+            front.before { request, _ in
+                if request != .get { puts.change { $0 += 1 }; throw error }
+            }
+            let cycle = await device.engine.cycle()
+            if puts.value > 0 {
+                times.append(clock.now - start)
+                #expect(cycle.error?.contains("network connection was lost") == true)
+                #expect(try await device.store.syncText("last_error") == cycle.error)
+            }
+            clock.advance(by: max(.zero, try #require(cycle.next) - clock.now))
+        }
+        #expect(times == [3, 33, 93, 213, 453].map { .seconds($0) })
+        front.before(nil)
+        let cycle = await device.engine.cycle(.now)
+        #expect(cycle.sent == 1)
+        #expect(try await device.store.syncText("last_error") == nil)
+    }
+
+    /// Nothing is sent or read while something else has to come first.
+    @Test func waitsForOthers() async throws {
+        for change in [
+            "UPDATE meta SET value = 'local' WHERE key = 'mode'",
+            "INSERT INTO sync_state VALUES ('first_sync_pending', 1)",
+            "INSERT INTO sync_state VALUES ('merge_remote', '{}')",
+            "INSERT INTO meta VALUES ('maintenance', 'migrating')",
+        ] {
+            let device = try await TestDevice(front, clock)
+            try await device.addNode()
+            try await device.store.run(change)
+            #expect(await device.engine.cycle(.now).state == .waiting)
+            #expect(await device.engine.cycle(.flush).sent == 0)
+            #expect(await bucket.requestCounts == [:])
+        }
+        let device = try await TestDevice(front, clock)
+        try await device.addNode()
+        try await device.store.run("INSERT INTO sync_state VALUES ('repair', 1)")
+        // It reads, and sends nothing.
+        #expect(await device.engine.cycle(.now).hasDiscovered)
+        #expect(await device.engine.cycle(.flush).sent == 0)
+        #expect(await bucket.keys == [directory])
+    }
+
+    @Test func retiredDevice() async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.addNode()
+        _ = await device.engine.cycle(.now)
+        let remote = RemoteGraph(store: bucket, prefix: "", keys: testKeys())
+        let id = try await device.store.deviceID()
+        guard case .found(let version) = try await remote.status(of: id),
+            case .valid(var status) = version.content
+        else { throw Stopped() }
+        status.retired = .init(wall: clock.wall, by: testDevice(1))
+        _ = try await remote.write(status, over: version.etag)
+        try await device.addNode()
+        var cycle = await device.engine.cycle(.now)
+        #expect(cycle.state == .retired)
+        #expect(cycle.error?.contains("device-retired") == true)
+        let requests = await bucket.requestCounts
+        cycle = await device.engine.cycle(.now)
+        #expect(cycle.next == nil)
+        #expect(await device.engine.cycle(.flush).state == .retired)
+        #expect(try await device.engine.serveWants() == nil)
+        #expect(await bucket.requestCounts == requests)
+        #expect(try await device.store.unsentChanges().count == 1)
+    }
+
+    /// What a stopped engine left in its cache goes, and what other programs may
+    /// be writing stays.
+    @Test func temporaryFiles() async throws {
+        let device = try await TestDevice(front, clock)
+        let blobs = device.store.blobs.root
+        for name in ["segment-1", "sealed-1", "plaintext-1", "other"] {
+            try Data().write(to: device.cache.appending(path: name))
+        }
+        for name in [".tmp-1", "blob12.tmp", "other"] {
+            for isOld in [true, false] {
+                let url = blobs.appending(path: (isOld ? name : name.replacing("1", with: "9")))
+                try Data().write(to: url)
+                if isOld {
+                    try FileManager.default.setAttributes(
+                        [.modificationDate: Date(timeIntervalSinceNow: -90_000)],
+                        ofItemAtPath: url.path)
+                }
+            }
+        }
+        _ = await device.engine.cycle(.now)
+        let files = FileManager.default
+        #expect(try files.contentsOfDirectory(atPath: device.cache.path) == ["other"])
+        #expect(try Set(files.contentsOfDirectory(atPath: blobs.path))
+            == [".tmp-9", "blob92.tmp", "other"])
+    }
+
+    /// The loop itself, on the real clock.
+    @Test(.timeLimit(.minutes(1))) func runsUntilItIsStopped() async throws {
+        let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock) {
+            $0.now = { .now }
+            $0.sleep = { try await Task.sleep(for: $0) }
+        }
+        try await a.addNode()
+        _ = await a.engine.cycle(.now)
+        let changes = await b.store.changes()
+        let running = Task { await b.engine.run() }
+        for await _ in changes where try await b.store.nodes() == a.store.nodes() { break }
+        // This would wait 3 seconds, but the stop sends it.
+        try await b.addNode()
+        await b.engine.stop()
+        await running.value
+        #expect(try await b.store.unsentChanges().count == 0)
+
+        let cancelled = Task { await a.engine.run() }
+        cancelled.cancel()
+        await cancelled.value
+    }
+
+    // MARK: Interruptions
+
+    /// The engine is stopped after every single request and transaction, also
+    /// between a request and its answer, and another one goes on.
+    @Test func stopsAnywhere() async throws {
+        var step = 0
+        var isDone = false
+        while !isDone {
+            let test = SyncEngineTests()
+            let (front, bucket, clock) = (test.front, test.bucket, test.clock)
+            let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock)
+            for device in [a, b, a] {
+                try await device.addNode()
+                _ = await device.engine.cycle(.now)
+            }
+            let blob = try a.store.content(Data(repeating: 1, count: 3_000))
+            try await a.store.write { try $0.setData(blob, of: try $0.createNode()) }
+            for _ in 0..<2 { try await b.addNode() }
+            _ = await b.engine.cycle(.now)
+            clock.advance(by: .seconds(86_400))
+
+            let events = Shared(0)
+            let last = step
+            let event: @Sendable () throws -> Void = {
+                if events.change({ $0 += 1; return $0 }) > last { throw Stopped() }
+            }
+            front.before { _, _ in try event() }
+            front.after { _, _ in try event() }
+            a.didCommit.change { $0 = event }
+            _ = await a.engine.cycle(.now)
+            isDone = events.value <= step
+            front.before(nil)
+            front.after(nil)
+            let unsent = try await a.store.unsentChanges().count
+            #expect(unsent == (isDone ? 0 : unsent))
+
+            let again = try await TestDevice(front, clock, at: try a.copy())
+            #expect(await again.engine.cycle(.now).error == nil)
+            #expect(try await again.store.unsentChanges().count == 0)
+            #expect(await b.engine.cycle(.now).error == nil)
+            #expect(try await again.store.contents() == b.store.contents())
+            #expect(try await again.store.notices() == [])
+            #expect(try await b.store.nodes().count == 7)
+            #expect(await bucket.object(directory) != nil)
+            step += 1
+        }
+        #expect(step > 40)
+    }
+
+    /// A disk that goes back to an earlier state gets back what it had sent, and
+    /// what it does then is sent too.
+    @Test func restoredDatabase() async throws {
+        let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock)
+        try await a.addNode()
+        _ = await a.engine.cycle(.now)
+        let old = try a.copy()
+        for _ in 0..<3 {
+            try await a.addNode()
+            _ = await a.engine.cycle(.now)
+        }
+        let restored = try await TestDevice(front, clock, at: old)
+        try await restored.addNode()
+        for device in [restored, b, restored] {
+            #expect(await device.engine.cycle(.now).error == nil)
+        }
+        #expect(try await restored.store.nodes().count == 6)
+        #expect(try await b.store.contents() == restored.store.contents())
+        #expect(try await restored.store.notices() == [])
+    }
+
+    // MARK: Many devices, at random
+
+    static let seeds = ProcessInfo.processInfo.environment["SYNC_SEEDS"].flatMap { Int($0) } ?? 40
+
+    /// Edits, cycles, failures of every kind, stops, copies and restored
+    /// databases, in any order. In the end every device has the same tables and
+    /// has sent everything.
+    @Test(arguments: 0..<seeds) func anyOrder(seed: Int) async throws {
+        var random = SplitMix(state: UInt64(seed) &* 0x9e37_79b9 &+ 1)
+        func chance(_ percent: Int) -> Bool { Int.random(in: 0..<100, using: &random) < percent }
+        let faults = Shared((percent: 0, random: SplitMix(state: UInt64(seed) &+ 77)))
+        let hook: HookedStore.Hook = { _, _ in
+            let failure = faults.change { faults -> Int? in
+                guard Int.random(in: 0..<100, using: &faults.random) < faults.percent else {
+                    return nil
+                }
+                return Int.random(in: 0..<3, using: &faults.random)
+            }
+            switch failure {
+            case nil: break
+            case 0: throw InMemoryObjectStore.Fault(.get).error
+            case 1:
+                throw ObjectStoreError.http(
+                    status: 503, code: "SlowDown", message: nil, request: "test")
+            default:
+                throw ObjectStoreError.http(
+                    status: 403, code: "AccessDenied", message: nil, request: "test")
+            }
+        }
+        front.before(hook)
+        front.after(hook)
+        let fetches = chance(50) ? 1 : 8
+        var devices: [TestDevice] = []
+        for _ in 0..<3 { devices.append(try await TestDevice(front, clock, fetches: fetches)) }
+        var old: [URL] = []
+        for _ in 0..<50 {
+            let index = Int.random(in: 0..<devices.count, using: &random)
+            let device = devices[index]
+            switch Int.random(in: 0..<100, using: &random) {
+            case ..<45: try await edit(device.store, &random)
+            case ..<80:
+                faults.change { [percent = chance(50) ? 0 : 15] in $0.percent = percent }
+                if chance(20) {
+                    // The program is stopped after a transaction.
+                    let left = Shared(Int.random(in: 0..<12, using: &random))
+                    device.didCommit.change {
+                        $0 = { if left.change({ $0 -= 1; return $0 }) < 0 { throw Stopped() } }
+                    }
+                    _ = await device.engine.cycle(.now)
+                    devices[index] = try await TestDevice(
+                        front, clock, at: try device.copy(), fetches: fetches)
+                } else {
+                    _ = await device.engine.cycle([.now, .due, .flush].randomElement(using: &random)!)
+                }
+                faults.change { $0.percent = 0 }
+            case ..<90:
+                clock.advance(by: .seconds([1, 5, 40, 86_400].randomElement(using: &random)!))
+            case ..<93: old.append(try device.copy())
+            case ..<96:
+                guard !old.isEmpty else { break }
+                // A disk goes back, perhaps to that of another device, whose id
+                // two databases then share.
+                devices[index] = try await TestDevice(
+                    front, clock, at: old.removeFirst(), fetches: fetches)
+            default:
+                guard devices.count < 5 else { break }
+                devices.append(try await TestDevice(
+                    front, clock, at: try device.copy(), fetches: fetches))
+            }
+        }
+        var written: Set<Data> = []
+        for device in devices { written.formUnion(try await device.store.changeIDs()) }
+        for _ in 0..<3 {
+            for device in devices {
+                let cycle = await device.engine.cycle(.now)
+                #expect(cycle.error == nil)
+            }
+            // The complete listing finds what no status announces.
+            clock.advance(by: .seconds(86_400))
+        }
+        let contents = try await devices[0].store.contents()
+        for device in devices {
+            #expect(try await device.store.contents() == contents)
+            #expect(try await device.store.unsentChanges().count == 0)
+            #expect(try await device.store.changeIDs().isSuperset(of: written))
+            let lasting = try await device.store.notices()
+            #expect(lasting == [])
+        }
+    }
+
+    private func edit(_ store: LogStore, _ random: inout SplitMix) async throws {
+        let nodes = try await store.nodes().sorted { $0.text < $1.text }
+        let some = (0..<3).map { _ in nodes.randomElement(using: &random)! }
+        let kind = Int.random(in: 0..<6, using: &random)
+        let data = Data((0..<(kind == 3 ? 2_000 : 20)).map { _ in
+            UInt8.random(in: 0...255, using: &random)
+        })
+        let content = try store.content(data)
+        try await store.write { change in
+            switch kind {
+            case 0, 1: _ = try change.createNode()
+            case 2: try change.insertEdge(LogEdge(source: some[0], label: some[1], sink: some[2]))
+            case 3, 4: try change.setData(content, of: some[0])
+            default:
+                if some[0] != .origin {
+                    try change.deleteNode(some[0])
+                } else {
+                    _ = try change.createNode()
+                }
+            }
+        }
+    }
+}
+
+struct SplitMix: RandomNumberGenerator, Sendable {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9e37_79b9_7f4a_7c15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        z = (z ^ (z >> 27)) &* 0x94d0_49bb_1331_11eb
+        return z ^ (z >> 31)
+    }
+}
+
+extension InMemoryObjectStore {
+    func objects() -> [String: Data] {
+        Dictionary(uniqueKeysWithValues: keys.map { ($0, object($0)!) })
+    }
+}

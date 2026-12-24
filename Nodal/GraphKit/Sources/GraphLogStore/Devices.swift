@@ -58,8 +58,7 @@ extension LogStore {
             DeviceRecord(
                 device: DeviceID(uncheckedBytes: row.blob(0)), name: row.text(1),
                 program: row.text(2), count: row.uint(3),
-                lastIDs: (try? CBOR.decode(row.blob(4)))?.arrayValue?
-                    .compactMap { $0.bytesValue.flatMap(ChangeID.init(bytes:)) } ?? [],
+                lastIDs: LogTables.ids(row.blob(4)),
                 seen: row.int(5),
                 retired: row[6].int64.map {
                     .init(wall: $0, by: DeviceID(uncheckedBytes: row.blob(7)))
@@ -69,43 +68,91 @@ extension LogStore {
 
     /// Records what a device's status says now. The retirement of this
     /// device's own id is final, whatever the bucket says later.
+    ///
+    /// If the count fell, an older bucket was copied back or another database
+    /// wrote the status, and the log is to be read again from its start.
+    /// Otherwise new changes could take positions that were passed.
     public func record(_ status: DeviceRecord) async throws {
-        try await transaction(by: .engine) {
-            for id in status.lastIDs { _ = try tables.change(id) }
-            let own = try tables.deviceID()
-            let wasRetired = try db.row(
-                "SELECT retired_ms FROM device WHERE device = ?", [status.device])?[0].int64 != nil
-            if wasRetired, status.retired == nil, status.device != own {
-                try tables.addNotice(
-                    .retirementLost,
-                    "the remote shows device \(status.device.hex) as live again, although it was "
-                        + "retired; perhaps an old copy of the remote was copied back. Retire the "
-                        + "device again if it is gone (retirement-lost)")
-            }
-            let keepsRetirement = wasRetired && status.retired == nil && status.device == own
-            try db.run(
-                """
-                INSERT INTO device
-                  (device, name, program, count, last_ids, read_to, seen_ms, retired_ms, retired_by)
-                VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
-                ON CONFLICT (device) DO UPDATE SET
-                  name = excluded.name, program = excluded.program, count = excluded.count,
-                  last_ids = excluded.last_ids, seen_ms = excluded.seen_ms
-                  \(keepsRetirement
-                    ? "" : ", retired_ms = excluded.retired_ms, retired_by = excluded.retired_by")
-                """,
-                [
-                    status.device, status.name, status.program, status.count,
-                    CBOR.array(status.lastIDs.map { .bytes($0.bytes) }).encoded(), status.seen,
-                    status.retired.map { SQLValue.integer($0.wall) } ?? .null,
-                    status.retired.map { SQLValue.blob($0.by.bytes) } ?? .null,
-                ])
-        }
+        try await transaction(by: .engine) { try write(status) }
         announceChange()
     }
 
-    public func addNotice(_ kind: NoticeKind, _ text: String) async throws {
-        try await transaction(by: .engine) { try tables.addNotice(kind, text) }
-        announceChange()
+    func write(_ status: DeviceRecord) throws {
+        for id in status.lastIDs { _ = try tables.change(id) }
+        let own = try tables.deviceID()
+        let wasRetired = try tables.isRetired(status.device)
+        if wasRetired, status.retired == nil, status.device != own {
+            try tables.addNotice(
+                .retirementLost,
+                "the remote shows device \(status.device.hex) as live again, although it was "
+                    + "retired; perhaps an old copy of the remote was copied back. Retire the "
+                    + "device again if it is gone (retirement-lost)")
+        }
+        let keepsRetirement = wasRetired && status.retired == nil && status.device == own
+        try db.run(
+            """
+            INSERT INTO device
+              (device, name, program, count, last_ids, read_to, seen_ms, retired_ms, retired_by)
+            VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
+            ON CONFLICT (device) DO UPDATE SET
+              name = excluded.name, program = excluded.program, count = excluded.count,
+              last_ids = excluded.last_ids, seen_ms = excluded.seen_ms,
+              read_to = CASE WHEN excluded.count < read_to THEN 0 ELSE read_to END
+              \(keepsRetirement
+                ? "" : ", retired_ms = excluded.retired_ms, retired_by = excluded.retired_by")
+            """,
+            [
+                status.device, status.name, status.program, status.count,
+                LogTables.encoded(status.lastIDs), status.seen,
+                status.retired.map { SQLValue.integer($0.wall) } ?? .null,
+                status.retired.map { SQLValue.blob($0.by.bytes) } ?? .null,
+            ])
+        if status.device == own, !wasRetired, let retired = status.retired {
+            let unsent = try db.row("SELECT count(*) FROM change WHERE not_sent = 1")!.int(0)
+            let date = Date(timeIntervalSince1970: Double(retired.wall) / 1_000)
+                .formatted(date: .abbreviated, time: .omitted)
+            try tables.addNotice(
+                .retired,
+                "this device was retired from the graph on \(date) from "
+                    + "\(try tables.label(of: retired.by)); its \(unsent) changes that weren't "
+                    + "sent are kept here until it rejoins (device-retired)")
+        }
+    }
+
+    /// A log that has announced more than this device has read.
+    public struct UnreadLog: Sendable {
+        public var device: DeviceID
+        public var readTo: UInt64
+        public var count: UInt64
+    }
+
+    public func unreadLogs() throws -> [UnreadLog] {
+        try read {
+            try db.rows("SELECT device, read_to, count FROM device WHERE read_to < count").map {
+                UnreadLog(
+                    device: DeviceID(uncheckedBytes: $0.blob(0)), readTo: $0.uint(1),
+                    count: $0.uint(2))
+            }
+        }
+    }
+
+    /// The retired devices whose logs have been read to the end.
+    public func finishedDevices() throws -> Set<DeviceID> {
+        Set(try read {
+            try db.rows(
+                "SELECT device FROM device WHERE retired_ms IS NOT NULL AND read_to = count"
+            ).map { DeviceID(uncheckedBytes: $0.blob(0)) }
+        })
+    }
+}
+
+extension LogTables {
+    static func encoded(_ ids: [ChangeID]) -> Data {
+        CBOR.array(ids.map { .bytes($0.bytes) }).encoded()
+    }
+
+    static func ids(_ encoded: Data) -> [ChangeID] {
+        (try? CBOR.decode(encoded))?.arrayValue?
+            .compactMap { $0.bytesValue.flatMap(ChangeID.init(bytes:)) } ?? []
     }
 }

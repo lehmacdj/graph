@@ -360,26 +360,12 @@ extension LogStore {
             node: node,
             contents: try contents.map {
                 NodeView.Content(
-                    content: $0.content, device: try deviceLabel($0.device),
+                    content: $0.content, device: try tables.label(of: $0.device),
                     written: $0.timestamp)
             },
             versions: try tables.seenVersions(node),
             canSplit: try contents.count { $0.content.hash != nil } > 1
                 && !labelReader.isPlain(node))
-    }
-
-    /// The device's name, which the sync engine learned, with the first digits
-    /// of its id where two have that name.
-    private func deviceLabel(_ device: DeviceID) throws -> String {
-        let names = try db.rows("SELECT device, name FROM device WHERE name IS NOT NULL").map {
-            (device: $0.blob(0), name: $0.text(1).trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        let shortID = String(device.hex.prefix(6))
-        let name = names.first { $0.device == device.bytes }?.name ?? ""
-        let isShared = names.filter { $0.name == name }.count > 1
-        let label = name.isEmpty ? nil : isShared ? "\(name) (\(shortID))" : name
-        guard try device == tables.deviceID() else { return label ?? shortID }
-        return label.map { "\($0) (this device)" } ?? "this device"
     }
 
     /// The label as it is now.

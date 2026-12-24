@@ -89,6 +89,8 @@ public enum ReadResult: Sendable, Equatable {
     /// It is still the version that the reader has.
     case unchanged
     case absent
+    /// It is larger than the reader takes, and wasn't downloaded.
+    case tooLarge(ObjectInfo)
 }
 
 /// The answer to a read of part of an object.
@@ -106,8 +108,10 @@ public protocol ObjectStore: Sendable {
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition
     ) async throws -> WriteResult
-    /// Reads an object, unless it is still the version `known`.
-    func get(_ key: String, unless known: ETag?) async throws -> ReadResult
+    /// Reads an object, unless it is still the version `known`. Of one with
+    /// more bytes than `limit`, if there is a limit, it gives only the size. A
+    /// download that ends early throws.
+    func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult
     /// Reads the bytes `range` (not empty, and within the object) of the
     /// version `etag`.
     func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult
@@ -140,15 +144,35 @@ extension ObjectStore {
         }
     }
 
+    public func get(_ key: String, unless known: ETag?) async throws -> ReadResult {
+        try await get(key, unless: known, limit: nil)
+    }
+
     /// Reads an object; nil if there is none.
     public func get(_ key: String) async throws -> StoredObject? {
         switch try await get(key, unless: nil) {
         case .object(let object): return object
         case .absent: return nil
-        case .unchanged:
+        case .unchanged, .tooLarge:
             throw ObjectStoreError.invalidResponse(
-                "\(key) was reported as unchanged to a reader that has no version of it")
+                "\(key) was refused for a condition that the read did not have")
         }
+    }
+
+    /// Hands on a listing page by page.
+    func forEachPage(
+        prefix: String, delimiter: String? = nil, startAfter: String? = nil,
+        isolation: isolated (any Actor)? = #isolation,
+        _ body: (ListPage) async throws -> Void
+    ) async throws {
+        var token: String?
+        repeat {
+            let page = try await list(
+                prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+                continuationToken: token, maxKeys: nil)
+            try await body(page)
+            token = page.nextContinuationToken
+        } while token != nil
     }
 
     /// Every page of a listing, concatenated.
@@ -157,15 +181,10 @@ extension ObjectStore {
     ) async throws -> (objects: [ObjectInfo], commonPrefixes: [String]) {
         var objects: [ObjectInfo] = []
         var prefixes: [String] = []
-        var token: String?
-        repeat {
-            let page = try await list(
-                prefix: prefix, delimiter: delimiter, startAfter: startAfter,
-                continuationToken: token, maxKeys: nil)
-            objects += page.objects
-            prefixes += page.commonPrefixes
-            token = page.nextContinuationToken
-        } while token != nil
+        try await forEachPage(prefix: prefix, delimiter: delimiter, startAfter: startAfter) {
+            objects += $0.objects
+            prefixes += $0.commonPrefixes
+        }
         return (objects, prefixes)
     }
 }

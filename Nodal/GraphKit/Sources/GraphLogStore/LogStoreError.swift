@@ -16,6 +16,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// A newer program wrote a change that a rebuild has to apply.
     case rebuildNeedsUpgrade(ChangeID)
     case notEnoughSpace(change: Int64, needed: Int64, available: Int64)
+    /// This device's log in the bucket has no position left.
+    case positionsUsedUp
     case blobTooLarge(bytes: UInt64)
     /// No file holds the blob.
     case blobMissing(ContentHash)
@@ -41,6 +43,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .notEnoughSpace(let change, let needed, let available):
             "Applying a change of \(Self.size(change)) needs about \(Self.size(needed)) of free "
                 + "space, and the disk has \(Self.size(available)) (not-enough-space)"
+        case .positionsUsedUp:
+            "This device's log in the bucket is full, so nothing more can be sent under its id. "
+                + "Its status there is probably wrong (positions-used-up)"
         case .blobTooLarge(let bytes):
             "The data is \(bytes) bytes, and a graph can hold at most "
                 + "\(ContentStore.maximumSize) in one node (blob-too-large)"

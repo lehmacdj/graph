@@ -1,0 +1,140 @@
+import Foundation
+import GraphEncryption
+import GraphLog
+import GraphStore
+
+/// What the sync engine goes by, as of one moment.
+public struct SyncState: Sendable {
+    public var graph: GraphID
+    public var device: DeviceID
+    public var mode: LogStore.Mode
+    public var maintenance: Maintenance?
+    /// Whether this device's id is retired, which is final.
+    public var isRetired: Bool
+    /// The bucket is to be repaired, and it isn't known yet what it lacks.
+    public var awaitsRepair: Bool
+    /// The graph's key, once it was found.
+    public var key: KeyID?
+    public var isFirstSyncPending: Bool
+    public var isMergePending: Bool
+    /// When the last complete listing ended, in milliseconds.
+    public var lastListing: Int64?
+    /// By this device's clock, in milliseconds.
+    public var now: Int64
+    /// The largest number that a change has.
+    public var newestChange: Int64
+
+    /// Whether the graph may be looked for in the bucket at all. Otherwise
+    /// something else has to happen first.
+    public var maySync: Bool {
+        mode == .synced && !isRetired && !isFirstSyncPending && !isMergePending
+            && (maintenance == nil || maintenance == .joining)
+    }
+
+    /// Whether this device may send its changes and write its status.
+    public var mayUpload: Bool { maySync && maintenance == nil && !awaitsRepair }
+
+    /// Once a day. A time that is still to come is from a clock that was wrong.
+    public var isListingDue: Bool {
+        lastListing.map { $0 > now || now - $0 >= 86_400_000 } ?? true
+    }
+}
+
+extension LogStore {
+    public func syncState() throws -> SyncState {
+        try read {
+            let device = try tables.deviceID()
+            func isSet(_ key: String) throws -> Bool { try tables.syncState(key)?.int64 == 1 }
+            return SyncState(
+                graph: try tables.graphID(), device: device, mode: try tables.mode(),
+                maintenance: try tables.maintenance(), isRetired: try tables.isRetired(device),
+                awaitsRepair: try isSet(SyncStateKey.repair),
+                key: try tables.syncState(SyncStateKey.key)?.text.flatMap(KeyID.init(hex:)),
+                isFirstSyncPending: try isSet(SyncStateKey.firstSyncPending),
+                isMergePending: try tables.syncState(SyncStateKey.mergeRemote) != nil,
+                lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
+                now: options.now(),
+                newestChange: try db.row("SELECT max(n) FROM change")?.int(0) ?? 0)
+        }
+    }
+
+    /// Records which key the graph's objects are sealed with. Only for one that
+    /// has opened an object, or where there is none.
+    public func recordKey(_ key: KeyID) async throws {
+        try await transaction(by: .engine) {
+            try tables.setSyncState(SyncStateKey.key, key.hex)
+        }
+        announceChange()
+    }
+
+    /// Records what the user is to know of the engine's last pass. Like the next
+    /// function, it writes only if something changes, since the engine wakes
+    /// when the database does.
+    public func setLastError(_ text: String?) async throws {
+        guard try read({ try tables.syncState(SyncStateKey.lastError)?.text }) != text else {
+            return
+        }
+        try await transaction(by: .engine) {
+            if let text {
+                try tables.setSyncState(SyncStateKey.lastError, text)
+            } else {
+                try tables.dropSyncState(SyncStateKey.lastError)
+            }
+        }
+        announceChange()
+    }
+
+    /// Makes these the notices of their kind.
+    public func setNotices(_ kind: NoticeKind, _ texts: [String]) async throws {
+        guard try read({ try tables.notices(kind) }) != texts.map(kind.line) else { return }
+        try await transaction(by: .engine) { try tables.setNotices(kind, texts) }
+        announceChange()
+    }
+
+    public func addNotice(_ kind: NoticeKind, _ text: String) async throws {
+        guard try !read({ try tables.notices(kind) }).contains(kind.line(text)) else { return }
+        try await transaction(by: .engine) { try tables.addNotice(kind, text) }
+        announceChange()
+    }
+}
+
+extension LogTables {
+    func isRetired(_ device: DeviceID) throws -> Bool {
+        try db.row("SELECT retired_ms FROM device WHERE device = ?", [device])?[0].int64 != nil
+    }
+
+    func dropSyncState(_ key: String) throws {
+        try db.run("DELETE FROM sync_state WHERE key = ?", [key])
+    }
+
+    func notices(_ kind: NoticeKind) throws -> [String] {
+        try notices().filter { $0.hasPrefix(kind.line("")) }
+    }
+
+    func setNotices(_ kind: NoticeKind, _ texts: [String]) throws {
+        if try notices(kind) == texts.map(kind.line) { return }
+        try dropNotices(kind)
+        for text in texts { try addNotice(kind, text) }
+    }
+
+    /// The device's name, which the sync engine learned, with the first digits
+    /// of its id where two have that name.
+    func label(of device: DeviceID) throws -> String {
+        let names = try db.rows("SELECT device, name FROM device WHERE name IS NOT NULL").map {
+            (device: $0.blob(0), name: $0.text(1).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let shortID = String(device.hex.prefix(6))
+        let name = names.first { $0.device == device.bytes }?.name ?? ""
+        let isShared = names.filter { $0.name == name }.count > 1
+        let label = name.isEmpty ? nil : isShared ? "\(name) (\(shortID))" : name
+        guard try device == deviceID() else { return label ?? shortID }
+        return label.map { "\($0) (this device)" } ?? "this device"
+    }
+}
+
+extension NoticeKind {
+    /// A notice is one line.
+    func line(_ text: String) -> String {
+        "\(rawValue): " + text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+}

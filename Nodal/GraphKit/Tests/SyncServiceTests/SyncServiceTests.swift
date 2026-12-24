@@ -1,4 +1,5 @@
 import Foundation
+@testable import GraphEncryption
 import GraphStore
 import GraphSync
 import Security
@@ -11,6 +12,21 @@ func temporaryDirectory() -> URL {
         .appending(path: "SyncServiceTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
+}
+
+/// The code of an error is what a user can search for and report.
+@Test func errorsKeepTheirCodes() throws {
+    let graph = GraphID.random()
+    let id = KeyID(uncheckedBytes: Data(count: 16))
+    for (error, code) in [
+        (JunkObject.wrongMagic, "junk, step 1"), (SealingError.contentChanged, "content-changed"),
+        (WrongTransferLength(expected: 2, received: 1), "wrong-transfer-length"),
+        (InvalidKeyItem(graph: graph, id: id), "invalid-key-item"),
+        (InvalidKeyCode(), "invalid-key-code"), (RandomSourceError(status: -50), "OSStatus -50"),
+        (BlobDownloadError.notInRemote, "blob-not-in-remote"),
+    ] as [(any Error, String)] {
+        #expect(describe(error).contains(code))
+    }
 }
 
 @Suite struct ArgumentTests {

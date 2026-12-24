@@ -130,6 +130,39 @@ import Testing
         try await store.put("k", .data(Data("content".utf8)))
         for _ in 0..<3 { server.inject(.cutShort) }
         await #expect(throws: ObjectStoreError.self) { try await store.get("k") }
+        await #expect(throws: ObjectStoreError.self) {
+            try await store.get("k", unless: nil, limit: 100)
+        }
+    }
+
+    @Test func limits() async throws {
+        let server = try await LocalS3Server()
+        let store = server.client()
+        let data = Data(repeating: 5, count: 3_000_000)
+        let etag = try await store.put("k", .data(data))
+        guard case .tooLarge(let info) = try await store.get("k", unless: nil, limit: 2_999_999)
+        else {
+            Issue.record("the object was downloaded")
+            return
+        }
+        #expect(info.size == 3_000_000)
+        #expect(info.etag == etag)
+        guard case .object(let object) = try await store.get("k", unless: nil, limit: 3_000_000)
+        else {
+            Issue.record("the object was refused")
+            return
+        }
+        #expect(object.data == data)
+        #expect(try await store.get("k", unless: etag, limit: 1) == .unchanged)
+        #expect(try await store.get("none", unless: nil, limit: 1) == .absent)
+    }
+
+    /// The engine must tell a stop from a failure.
+    @Test(arguments: [nil, 100] as [Int64?]) func cancellation(limit: Int64?) async throws {
+        let store = try await LocalS3Server().client()
+        let download = Task { try await store.get("k", unless: nil, limit: limit) }
+        download.cancel()
+        await #expect(throws: CancellationError.self) { try await download.value }
     }
 
     @Test func clockSkew() async throws {

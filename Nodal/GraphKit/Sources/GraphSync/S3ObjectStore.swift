@@ -27,13 +27,22 @@ public struct S3ObjectStore: ObjectStore {
 
     public init(
         configuration: S3Configuration, credentials: S3Credentials,
-        session: URLSession = .shared, now: @escaping @Sendable () -> Date = Date.init
+        session: URLSession = S3ObjectStore.session, now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.configuration = configuration
         self.signer = SigV4Signer(credentials: credentials, region: configuration.region)
         self.session = session
         self.now = now
     }
+
+    /// The shared session of the system opens only six connections to a service
+    /// that has no HTTP/2, and requests beyond them would wait.
+    public static let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        configuration.httpMaximumConnectionsPerHost = RemoteGraph.fetchesInFlight + 4
+        return URLSession(configuration: configuration)
+    }()
 
     // MARK: Requests
 
@@ -85,18 +94,35 @@ public struct S3ObjectStore: ObjectStore {
     }
 
     /// Sends a request, a PUT with the `content` whose hash it was signed for.
+    /// - Parameter limit: a body with more bytes isn't downloaded, and nil comes
+    ///   in its place.
     private func send(
-        _ request: URLRequest, content: ObjectContent? = nil,
+        _ request: URLRequest, content: ObjectContent? = nil, limit: Int64,
         describedAs description: String
-    ) async throws -> (Data, HTTPURLResponse) {
-        let data: Data
+    ) async throws -> (Data?, HTTPURLResponse) {
+        var data: Data?
         let response: URLResponse
         do {
-            (data, response) = switch content {
-            case nil: try await session.data(for: request)
-            case .data(let body): try await session.upload(for: request, from: body)
-            case .file(let url): try await session.upload(for: request, fromFile: url)
+            switch content {
+            case nil where limit < .max:
+                let (bytes, start) = try await session.bytes(for: request)
+                response = start
+                data = Data()
+                // The length is unknown (-1) if the service doesn't say it.
+                if response.expectedContentLength > limit { data = nil }
+                if data != nil {
+                    for try await byte in bytes {
+                        data!.append(byte)
+                        if data!.count > limit { data = nil; break }
+                    }
+                }
+                if data == nil { bytes.task.cancel() }
+            case nil: (data, response) = try await session.data(for: request)
+            case .data(let body): (data, response) = try await session.upload(for: request, from: body)
+            case .file(let url): (data, response) = try await session.upload(for: request, fromFile: url)
             }
+        } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
+            throw CancellationError()
         } catch let error as URLError {
             throw ObjectStoreError.transport(
                 code: error.code.rawValue, description: error.localizedDescription,
@@ -111,7 +137,24 @@ public struct S3ObjectStore: ObjectStore {
             let ms = (now().timeIntervalSince1970 - date.timeIntervalSince1970) * 1000
             offset.value.withLock { $0 = Int64(ms.rounded()) }
         }
+        // Otherwise the missing bytes would look like a damaged object.
+        if let data, request.httpMethod == "GET", 200..<300 ~= http.statusCode,
+            http.expectedContentLength >= 0,
+            http.expectedContentLength != data.count
+        {
+            throw ObjectStoreError.invalidResponse(
+                "\(data.count) bytes instead of \(http.expectedContentLength) in the answer to "
+                    + description)
+        }
         return (data, http)
+    }
+
+    private func send(
+        _ request: URLRequest, content: ObjectContent? = nil, describedAs description: String
+    ) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await send(
+            request, content: content, limit: .max, describedAs: description)
+        return (data!, response)  // only a limit leaves it out
     }
 
     private func failure(
@@ -196,12 +239,21 @@ public struct S3ObjectStore: ObjectStore {
         }
     }
 
-    public func get(_ key: String, unless known: ETag?) async throws -> ReadResult {
+    public func get(
+        _ key: String, unless known: ETag?, limit: Int64?
+    ) async throws -> ReadResult {
         let description = "GET \(key)"
         let headers = known.map { [("If-None-Match", $0.rawValue)] } ?? []
-        let (body, response) = try await send(
-            request(method: "GET", key: key, headers: headers), describedAs: description)
+        let (download, response) = try await send(
+            request(method: "GET", key: key, headers: headers), limit: limit ?? .max,
+            describedAs: description)
+        let body = download ?? Data()
         switch response.statusCode {
+        case 200 where download == nil:
+            return .tooLarge(ObjectInfo(
+                key: key, size: max(response.expectedContentLength, limit! + 1),
+                etag: try etag(response, description),
+                lastModified: try lastModified(response, description)))
         case 200:
             return .object(StoredObject(
                 data: body, etag: try etag(response, description),

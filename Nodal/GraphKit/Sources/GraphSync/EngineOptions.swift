@@ -1,0 +1,24 @@
+import Foundation
+
+/// What an engine takes from its surroundings. A test gives a clock and pauses
+/// of its own, and so decides when everything happens.
+public struct EngineOptions: Sendable {
+    /// An existing directory for the engine's temporary files.
+    public var cache: URL
+    /// The name of this device for its status, asked at each discovery.
+    public var deviceName: @Sendable () -> String
+    /// The program and system, only to be shown, such as "graph-syncd 0.4,
+    /// macOS 27.1".
+    public var program: String
+    public var retries = RetryPolicy.standard
+    /// How many segments are fetched at once.
+    public var fetchesInFlight = RemoteGraph.fetchesInFlight
+    public var now: @Sendable () -> ContinuousClock.Instant = { .now }
+    public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    public init(cache: URL, deviceName: @escaping @Sendable () -> String, program: String) {
+        self.cache = cache
+        self.deviceName = deviceName
+        self.program = program
+    }
+}

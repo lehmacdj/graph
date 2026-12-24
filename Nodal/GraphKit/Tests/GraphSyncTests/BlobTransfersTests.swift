@@ -109,12 +109,47 @@ import Testing
         try await store.want(hash)
         let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
         #expect(try await transfers.serveWants() != nil)
-        #expect(try await store.want(for: hash)?.error?.contains("blob-damaged") == true)
+        let error = try #require(try await store.want(for: hash)?.error)
+        for part in ["blob-damaged", key(hash), "delete it in the bucket", "on every device"] {
+            #expect(error.contains(part))
+        }
         #expect(await bucket.requestCounts[.get] == 2)
         #expect(!store.blobs.contains(hash))
         // Nothing is left of the attempts.
         let files = FileManager.default.enumerator(atPath: store.blobs.root.path)
         #expect(files?.allObjects.contains { "\($0)".contains(".tmp-") } == false)
+    }
+
+    /// Somebody is to be told of a failure, and not of a stop.
+    @Test func stoppedDownload() async throws {
+        let store = try makeStore()
+        let hash = try await upload(Data(repeating: 1, count: 2_000))
+        try await store.want(hash)
+        await bucket.inject(.init(.head, error: CancellationError()))
+        let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
+        await #expect(throws: CancellationError.self) { try await transfers.serveWants() }
+        #expect(try await store.want(for: hash)?.error == nil)
+        #expect(try await store.want(for: hash)?.attempts == 0)
+        #expect(try await transfers.serveWants() == nil)
+    }
+
+    /// An object that changes again and again ends the attempt.
+    @Test func replacedDuringEveryDownload() async throws {
+        let store = try makeStore()
+        let content = Data(repeating: 1, count: 2_000)
+        let hash = try await upload(content)
+        let replacing = ReplacingStore(bucket: bucket) {
+            _ = try await self.upload(content)
+        }
+        try await store.want(hash)
+        let transfers = BlobTransfers(
+            remote: RemoteGraph(
+                store: replacing, prefix: "", keys: testKeys(),
+                retries: RetryPolicy(attempts: 3) { _ in }),
+            store: store, cache: cache)
+        #expect(try await transfers.serveWants() != nil)
+        #expect(try await store.want(for: hash)?.error?.contains("again and again") == true)
+        #expect(await bucket.requestCounts[.head] == 3)
     }
 
     @Test func replacesADamagedFile() async throws {
@@ -176,6 +211,33 @@ import Testing
         #expect(await bucket.keys.count == 1)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
         #expect(try await transfers.repairBucket().uploaded == 1)
+    }
+}
+
+/// Runs `before` before each read of a part.
+private struct ReplacingStore: ObjectStore {
+    let bucket: InMemoryObjectStore
+    let before: @Sendable () async throws -> Void
+
+    func put(
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+    ) async throws -> WriteResult { try await bucket.put(key, content, if: condition) }
+    func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
+        try await bucket.get(key, unless: known, limit: limit)
+    }
+    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
+        try await before()
+        return try await bucket.get(key, range: range, of: etag)
+    }
+    func head(_ key: String) async throws -> ObjectInfo? { try await bucket.head(key) }
+    func delete(_ key: String) async throws { try await bucket.delete(key) }
+    func list(
+        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
+        maxKeys: Int?
+    ) async throws -> ListPage {
+        try await bucket.list(
+            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+            continuationToken: continuationToken, maxKeys: maxKeys)
     }
 }
 

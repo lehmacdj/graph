@@ -105,7 +105,9 @@ public enum JunkObject: Error, Equatable {
     }
 }
 
-extension JunkObject: CustomStringConvertible {
+extension JunkObject: CustomStringConvertible, LocalizedError {
+    public var errorDescription: String? { description }
+
     public var description: String {
         let reason = switch self {
         case .tooShort(let length): "it is too short (\(length) bytes)"

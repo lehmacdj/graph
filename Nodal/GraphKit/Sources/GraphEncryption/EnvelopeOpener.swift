@@ -131,7 +131,7 @@ public struct EnvelopeOpener: Sendable {
 
 /// The transfer delivered another number of bytes than the object has. This
 /// says nothing about the stored object, so it isn't junk.
-public struct WrongTransferLength: Error, Equatable, CustomStringConvertible {
+public struct WrongTransferLength: Error, Equatable, CustomStringConvertible, LocalizedError {
     public let expected: Int
     public let received: Int
 
@@ -139,6 +139,8 @@ public struct WrongTransferLength: Error, Equatable, CustomStringConvertible {
         "The download is incomplete or inconsistent: it delivered \(received) of "
             + "\(expected) bytes (wrong-transfer-length)"
     }
+
+    public var errorDescription: String? { description }
 }
 
 extension GraphKeys {

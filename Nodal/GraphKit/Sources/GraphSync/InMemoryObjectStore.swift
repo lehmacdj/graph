@@ -102,10 +102,11 @@ public actor InMemoryObjectStore: ObjectStore {
         }
     }
 
-    public func get(_ key: String, unless known: ETag?) throws -> ReadResult {
+    public func get(_ key: String, unless known: ETag?, limit: Int64?) throws -> ReadResult {
         try perform(.get, key) {
             guard let object = objects[key] else { return .absent }
             if object.etag == known { return .unchanged }
+            if let limit, object.data.count > limit { return .tooLarge(info(key)!) }
             var download = object
             if let left = damagedDownloads[key], left > 0, let last = download.data.popLast() {
                 damagedDownloads[key] = left - 1

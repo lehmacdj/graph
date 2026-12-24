@@ -39,19 +39,16 @@ public struct ContentStore: Sendable {
 
     /// Stores a copy of the file's content, read in pieces.
     public func store(contentsOf file: URL) throws -> DataContent {
-        let fd = try Self.open(file.path, O_RDONLY)
-        defer { close(fd) }
-        return try store { try Self.read(fd, file.path) }
+        let file = try LocalFile(file.path, O_RDONLY)
+        return try store { try file.read(upTo: Self.pieceSize) }
     }
 
     /// The blob's content, checked against its name.
     public func read(_ hash: ContentHash) throws -> Data {
         guard contains(hash) else { throw LogStoreError.blobMissing(hash) }
-        let file = url(for: hash)
-        let fd = try Self.open(file.path, O_RDONLY)
-        defer { close(fd) }
+        let file = try LocalFile(url(for: hash).path, O_RDONLY)
         var content = Data()
-        while case let piece = try Self.read(fd, file.path), !piece.isEmpty {
+        while case let piece = try file.read(upTo: Self.pieceSize), !piece.isEmpty {
             content.append(piece)
         }
         guard ContentHash(of: content) == hash else { throw LogStoreError.blobDamaged(hash) }
@@ -59,14 +56,17 @@ public struct ContentStore: Sendable {
     }
 
     /// Whether the blob's file holds what its name says. One that doesn't
-    /// counts as absent.
+    /// counts as absent. A file or folder that can't be read throws, since the
+    /// content may still be there.
     public func isIntact(_ hash: ContentHash) throws -> Bool {
-        guard contains(hash) else { return false }
-        let file = url(for: hash)
-        let fd = try Self.open(file.path, O_RDONLY)
-        defer { close(fd) }
+        let file: LocalFile
+        do {
+            file = try LocalFile(url(for: hash).path, O_RDONLY)
+        } catch GraphStoreError.fileSystem(_, ENOENT) {
+            return false
+        }
         var hasher = SHA256()
-        while case let piece = try Self.read(fd, file.path), !piece.isEmpty {
+        while case let piece = try file.read(upTo: Self.pieceSize), !piece.isEmpty {
             hasher.update(data: piece)
         }
         return Data(hasher.finalize()) == hash.bytes
@@ -83,6 +83,22 @@ public struct ContentStore: Sendable {
         return try writer.finish()
     }
 
+    /// Deletes the temporary files that nobody has written to since `date`:
+    /// what is left of programs that were stopped. `ge` calls its own
+    /// `blob<number>.tmp`.
+    public func deleteTemporaryFiles(olderThan date: Date) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        for name in names
+        where name.hasPrefix(".tmp-") || name.hasPrefix("blob") && name.hasSuffix(".tmp") {
+            let path = root.appending(path: name).path
+            var status = stat()
+            guard lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+                TimeInterval(status.st_mtimespec.tv_sec) < date.timeIntervalSince1970
+            else { continue }
+            unlink(path)
+        }
+    }
+
     /// Takes content that arrives in pieces.
     public func writer() throws -> Writer { try Writer(self) }
 
@@ -90,8 +106,7 @@ public struct ContentStore: Sendable {
     /// is deleted if that doesn't come.
     public final class Writer {
         private let store: ContentStore
-        private let temporary: URL
-        private let fd: Int32
+        private let temporary: LocalFile
         private var isStored = false
         private var hasher = SHA256()
         public private(set) var size: UInt64 = 0
@@ -99,25 +114,23 @@ public struct ContentStore: Sendable {
         fileprivate init(_ store: ContentStore) throws {
             self.store = store
             try ContentStore.makeDirectory(store.root)
-            temporary = store.root.appending(path: ".tmp-\(UUID().uuidString)")
-            fd = try ContentStore.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL)
+            temporary = try LocalFile(
+                store.root.appending(path: ".tmp-\(UUID().uuidString)").path,
+                O_WRONLY | O_CREAT | O_EXCL)
         }
 
-        deinit {
-            close(fd)
-            if !isStored { unlink(temporary.path) }
-        }
+        deinit { if !isStored { unlink(temporary.path) } }
 
         public func write(_ piece: Data) throws {
             size += UInt64(piece.count)
             hasher.update(data: piece)
-            try ContentStore.write(piece, to: fd, temporary.path)
+            try temporary.write(piece)
         }
 
         /// Gives the file the name of its content, unless there is an intact one
         /// already. When this returns, it is on stable storage. Call it once.
         public func finish() throws -> DataContent {
-            try ContentStore.flush(fd, temporary.path)
+            try temporary.flush()
             let hash = ContentHash(uncheckedBytes: Data(hasher.finalize()))
             let content = DataContent.content(hash: hash, size: size, inline: nil)
             if try store.isIntact(hash) { return content }
@@ -129,9 +142,7 @@ public struct ContentStore: Sendable {
             }
             isStored = true
             for directory in isNew ? [directory, store.root] : [directory] {
-                let fd = try ContentStore.open(directory.path, O_RDONLY)
-                defer { close(fd) }
-                try ContentStore.flush(fd, directory.path)
+                try LocalFile(directory.path, O_RDONLY).flush()
             }
             return content
         }
@@ -147,44 +158,5 @@ public struct ContentStore: Sendable {
             throw GraphStoreError.fileSystem(path: url.path, errno: errno)
         }
         return false
-    }
-
-    private static func open(_ path: String, _ flags: Int32) throws -> Int32 {
-        let fd = Darwin.open(path, flags | O_CLOEXEC, 0o644)
-        guard fd >= 0 else { throw GraphStoreError.fileSystem(path: path, errno: errno) }
-        return fd
-    }
-
-    private static func read(_ fd: Int32, _ path: String) throws -> Data {
-        var piece = Data(count: pieceSize)
-        while true {
-            let count = piece.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
-            if count >= 0 { return piece.prefix(count) }
-            guard errno == EINTR else {
-                throw GraphStoreError.fileSystem(path: path, errno: errno)
-            }
-        }
-    }
-
-    private static func write(_ piece: Data, to fd: Int32, _ path: String) throws {
-        try piece.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let count = Darwin.write(fd, bytes.baseAddress! + offset, bytes.count - offset)
-                if count >= 0 {
-                    offset += count
-                } else if errno != EINTR {
-                    throw GraphStoreError.fileSystem(path: path, errno: errno)
-                }
-            }
-        }
-    }
-
-    /// `F_FULLFSYNC`, since plain `fsync` doesn't reach stable storage on
-    /// Apple platforms; some file systems have only that.
-    private static func flush(_ fd: Int32, _ path: String) throws {
-        guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else {
-            throw GraphStoreError.fileSystem(path: path, errno: errno)
-        }
     }
 }

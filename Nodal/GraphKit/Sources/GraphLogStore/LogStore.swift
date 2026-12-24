@@ -36,6 +36,8 @@ public actor LogStore {
         /// Tests make operations large with less.
         var itemCap = ItemReader.itemCap
         var warningSize = LogOperation.warningSize
+        /// Tests stop a program between two transactions with this.
+        var didCommit: @Sendable () throws -> Void = {}
         /// The free space of the volume of a directory, in bytes, if it says.
         var availableSpace: @Sendable (URL) -> Int64? = Options.volumeSpace
 
@@ -229,7 +231,9 @@ public actor LogStore {
                     isOwnChange
                         ? "PRAGMA synchronous = FULL; PRAGMA fullfsync = 1"
                         : "PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0")
-                return try checkedTransaction(by: writer, body)
+                let result = try checkedTransaction(by: writer, body)
+                try options.didCommit()
+                return result
             } catch GraphStoreError.sqlite(let code, let message, let context)
                 where code & 0xff == 5 /* SQLITE_BUSY */ && context == "BEGIN IMMEDIATE"
             {

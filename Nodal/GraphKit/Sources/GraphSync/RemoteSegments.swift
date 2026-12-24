@@ -2,101 +2,83 @@ import Darwin
 import Foundation
 import GraphEncryption
 import GraphLog
+import GraphLogStore
 import GraphStore
-
-/// A segment in the bucket, as a listing shows it.
-public struct RemoteSegment: Sendable, Hashable {
-    public var device: DeviceID
-    public var positions: ClosedRange<UInt64>
-    public var tag: TagPrefix
-    public var size: Int64
-    public var etag: ETag
-
-    public var name: ObjectName { .segment(device: device, positions: positions, tag: tag) }
-}
 
 /// The plaintext of an opened segment, in memory or in a temporary file that
 /// has no name and goes when this is released.
 public final class SegmentContent: Sendable {
     private enum Storage {
         case data(Data)
-        case file(fd: Int32, path: String, count: Int)
+        case file(LocalFile, count: Int)
     }
 
     private let storage: Storage
 
     init(_ data: Data) { storage = .data(data) }
 
-    /// Takes over the descriptor.
-    fileprivate init(fd: Int32, path: String, count: Int) {
-        storage = .file(fd: fd, path: path, count: count)
-    }
-
-    deinit {
-        if case .file(let fd, _, _) = storage { close(fd) }
-    }
+    fileprivate init(_ file: LocalFile, count: Int) { storage = .file(file, count: count) }
 
     /// The bytes, which can be read as long as the source is held.
     public func source() -> sending ByteSource {
         switch storage {
         case .data(let data): return ByteSource(data)
-        case .file(let fd, let path, let count):
-            return ByteSource(count: count) { [self] range in
-                try withExtendedLifetime(self) {
-                    var bytes = Data(count: range.count)
-                    var done = 0
-                    while done < range.count {
-                        let n = bytes.withUnsafeMutableBytes {
-                            pread(
-                                fd, $0.baseAddress! + done, range.count - done,
-                                off_t(range.lowerBound + done))
-                        }
-                        if n < 0, errno == EINTR { continue }
-                        guard n > 0 else {
-                            throw GraphStoreError.fileSystem(
-                                path: path, errno: n < 0 ? errno : EIO)
-                        }
-                        done += n
+        case .file(let file, let count):
+            return ByteSource(count: count) { range in
+                var bytes = Data(capacity: range.count)
+                while bytes.count < range.count {
+                    let piece = try file.read(
+                        upTo: range.count - bytes.count, at: range.lowerBound + bytes.count)
+                    guard !piece.isEmpty else {
+                        throw GraphStoreError.fileSystem(path: file.path, errno: EIO)
                     }
-                    return bytes
+                    bytes.append(piece)
                 }
+                return bytes
             }
         }
     }
 }
 
 extension RemoteGraph {
-    /// What a device's prefix holds.
-    public struct SegmentListing: Sendable, Equatable {
-        /// In order of name, so by their last position.
-        public var segments: [RemoteSegment] = []
-        /// Names there that no segment has, such as one that starts at
-        /// position 0.
-        public var otherNames: [String] = []
-    }
+    /// How many segments the engine fetches at once. A new device may have to
+    /// fetch very many small ones, so its speed depends on this. How much memory
+    /// they take together has a limit of its own (`Discovery.memoryLimit`).
+    public static let fetchesInFlight = 16
 
-    /// The segments in the device's log whose last position is above
-    /// `position`.
-    public func segments(of device: DeviceID, above position: UInt64) async throws -> SegmentListing {
-        let prefix = "ops/v1/\(device.hex)/"
-        let digits = String(position)
-        // "." sorts after "-" and before every digit, and no object has this
-        // name, so it doesn't matter whether the start is inclusive.
-        let start = prefix + String(repeating: "0", count: 20 - digits.count) + digits + "."
-        var result = SegmentListing()
-        for object in try await store.listAll(
-            prefix: root + prefix, startAfter: root + start
-        ).objects {
-            let path = String(object.key.dropFirst(root.count))
-            if case .segment(device, let positions, let tag) = ObjectName(path: path) {
-                result.segments.append(RemoteSegment(
-                    device: device, positions: positions, tag: tag, size: object.size,
-                    etag: object.etag))
-            } else {
-                result.otherNames.append(path)
-            }
+    /// Hands on the segments in the log of a device, or in every log, page by
+    /// page in the order of their names, with the names there that no segment
+    /// has, such as one that starts at position 0.
+    ///
+    /// - Parameter position: only segments whose last position is above it.
+    func forEachSegmentPage(
+        of device: DeviceID?, above position: UInt64 = 0,
+        isolation: isolated (any Actor)? = #isolation,
+        _ body: (_ segments: [RemoteSegment], _ otherNames: [String]) async throws -> Void
+    ) async throws {
+        var prefix = "ops/v1/"
+        var start: String?
+        if let device {
+            prefix += "\(device.hex)/"
+            let digits = String(position)
+            // "." sorts after "-" and before every digit, and no object has this
+            // name, so it doesn't matter whether the start is inclusive.
+            start = root + prefix + String(repeating: "0", count: 20 - digits.count) + digits + "."
         }
-        return result
+        try await store.forEachPage(prefix: root + prefix, startAfter: start) { page in
+            var segments: [RemoteSegment] = []
+            var otherNames: [String] = []
+            for object in page.objects {
+                let path = String(object.key.dropFirst(root.count))
+                if case .segment(let device, let positions, let tag) = ObjectName(path: path) {
+                    segments.append(RemoteSegment(
+                        device: device, positions: positions, tag: tag, size: object.size))
+                } else {
+                    otherNames.append(path)
+                }
+            }
+            try await body(segments, otherNames)
+        }
     }
 
     public enum SegmentReading: Sendable {
@@ -108,9 +90,8 @@ extension RemoteGraph {
         case junk(JunkObject)
     }
 
-    /// Envelopes over this size are fetched in parts, each of this size, into
-    /// a file.
-    static let partSize: Int64 = 8 * 1_024 * 1_024
+    /// Larger envelopes are fetched in parts, each of this size, into a file.
+    static let partSize: Int64 = 4 * 1_024 * 1_024
 
     /// Downloads and opens a segment. Whether its plaintext is a segment is
     /// for `LogSegment.read` to say.
@@ -130,61 +111,38 @@ extension RemoteGraph {
                 guard let object = try await store.get(key(segment.name)) else { return .absent }
                 return .opened(SegmentContent(try keys.open(object.data, as: segment.name)))
             }
-            return try await fetchInParts(segment, cache: cache, partSize: partSize)
+            // Another writer may put the same segment there again, in another
+            // envelope. The parts must come from one, so begin again then.
+            for attempt in 1...retries.attempts {
+                guard let info = try await store.head(key(segment.name)) else { return .absent }
+                let (reading, file, count) = try await fetchParts(
+                    segment.name, of: info, cache: cache, partSize: partSize)
+                switch reading {
+                case .complete: return .opened(SegmentContent(file, count: count))
+                case .absent: return .absent
+                case .changed: try await retries.pause(attempt)
+                }
+            }
+            throw ObjectStoreError.replacedDuringDownload(segment.name.path)
         } catch let junk as JunkObject {
             return .junk(junk)
         }
     }
 
-    private func fetchInParts(
-        _ segment: RemoteSegment, cache: URL, partSize: Int64
-    ) async throws -> SegmentReading {
-        // Another writer may put the same segment there again, in another
-        // envelope. The parts must come from one, so begin again then.
-        var (etag, size) = (segment.etag, segment.size)
-        for _ in 0..<retries.attempts {
-            switch try await fetchParts(
-                segment.name, size: size, etag: etag, cache: cache, partSize: partSize)
-            {
-            case .bytes(let content): return .opened(content)
-            case .absent: return .absent
-            case .changed:
-                guard let info = try await store.head(key(segment.name)) else { return .absent }
-                (etag, size) = (info.etag, info.size)
-            }
-        }
-        throw ObjectStoreError.invalidResponse(
-            "\(segment.name.path) was replaced again and again while it was downloaded")
-    }
-
-    private enum PartsReading {
-        case bytes(SegmentContent)
-        case changed
-        case absent
-    }
-
     private func fetchParts(
-        _ name: ObjectName, size: Int64, etag: ETag, cache: URL, partSize: Int64
-    ) async throws -> PartsReading {
-        let path = cache.appending(path: "segment-\(UUID().uuidString)").path
-        let fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw GraphStoreError.fileSystem(path: path, errno: errno) }
+        _ name: ObjectName, of info: ObjectInfo, cache: URL, partSize: Int64
+    ) async throws -> (PartsResult, LocalFile, count: Int) {
+        let file = try LocalFile(
+            cache.appending(path: "segment-\(UUID().uuidString)").path,
+            O_RDWR | O_CREAT | O_EXCL)
         // Nothing needs the name any more, so a crash leaves no file behind.
-        unlink(path)
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-        var isKept = false
-        defer { if !isKept { close(fd) } }
+        unlink(file.path)
         var count = 0
-        switch try await readParts(name, size: size, etag: etag, partSize: partSize, write: {
-            try file.write(contentsOf: $0)
+        let result = try await readParts(name, of: info, partSize: partSize) {
+            try file.write($0)
             count += $0.count
-        }) {
-        case .absent: return .absent
-        case .changed: return .changed
-        case .complete: break
         }
-        isKept = true
-        return .bytes(SegmentContent(fd: fd, path: path, count: count))
+        return (result, file, count)
     }
 
     enum PartsResult { case complete, changed, absent }
@@ -192,14 +150,13 @@ extension RemoteGraph {
     /// Downloads one version of an object in parts, and hands on its content
     /// piece by piece. That is valid only once this returns `complete`.
     func readParts(
-        _ name: ObjectName, size: Int64, etag: ETag, partSize: Int64,
-        write: (Data) throws -> Void
+        _ name: ObjectName, of info: ObjectInfo, partSize: Int64, write: (Data) throws -> Void
     ) async throws -> PartsResult {
-        var opener = try EnvelopeOpener(name: name, length: Int(size), keys: keys)
+        var opener = try EnvelopeOpener(name: name, length: Int(info.size), keys: keys)
         var start: Int64 = 0
-        while start < size {
-            let range = start..<min(start + partSize, size)
-            switch try await part(name, range, etag) {
+        while start < info.size {
+            let range = start..<min(start + partSize, info.size)
+            switch try await part(name, range, info.etag) {
             case .changed: return .changed
             case .absent: return .absent
             case .bytes(let bytes): try write(try opener.open(bytes))
@@ -225,5 +182,11 @@ extension RemoteGraph {
                 try await retries.pause(attempt)
             }
         }
+    }
+}
+
+extension ObjectStoreError {
+    static func replacedDuringDownload(_ name: String) -> ObjectStoreError {
+        .invalidResponse("\(name) was replaced again and again while it was downloaded")
     }
 }

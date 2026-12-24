@@ -94,8 +94,7 @@ struct LogTables {
 
     /// Adds a one-off diagnostic, once, and keeps the latest 50.
     func addNotice(_ kind: NoticeKind, _ text: String) throws {
-        let notice = "\(kind.rawValue): "
-            + text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let notice = kind.line(text)
         var notices = try self.notices()
         guard !notices.contains(where: { $0.utf8.elementsEqual(notice.utf8) }) else { return }
         notices.append(notice)

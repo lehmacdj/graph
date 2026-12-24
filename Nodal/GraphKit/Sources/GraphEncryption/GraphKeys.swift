@@ -82,7 +82,7 @@ public struct GraphKeys: Sendable {
 }
 
 /// A stored key item whose bytes aren't the key that its name says.
-public struct InvalidKeyItem: Error, Equatable, CustomStringConvertible {
+public struct InvalidKeyItem: Error, Equatable, CustomStringConvertible, LocalizedError {
     public let graph: GraphID
     public let id: KeyID
 
@@ -90,15 +90,19 @@ public struct InvalidKeyItem: Error, Equatable, CustomStringConvertible {
         "The stored key \(id) of graph \(graph) is damaged: it doesn't hold the key "
             + "that its name says, so it can't be used (invalid-key-item)"
     }
+
+    public var errorDescription: String? { description }
 }
 
 /// The system's random source failed; `status` is its `OSStatus`.
-public struct RandomSourceError: Error, Equatable, CustomStringConvertible {
+public struct RandomSourceError: Error, Equatable, CustomStringConvertible, LocalizedError {
     public let status: Int32
 
     public var description: String {
         "The system couldn't provide random bytes for encryption (OSStatus \(status))"
     }
+
+    public var errorDescription: String? { description }
 }
 
 func randomBytes(_ count: Int) throws(RandomSourceError) -> Data {

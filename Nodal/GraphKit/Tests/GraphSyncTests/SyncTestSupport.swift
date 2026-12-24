@@ -1,7 +1,128 @@
 import Foundation
+import GraphLogStore
+import GraphStore
+import Synchronization
+@testable import GraphSync
+
+extension RemoteGraph {
+    /// Every segment of the device's log above the position.
+    func segments(
+        of device: DeviceID?, above position: UInt64 = 0
+    ) async throws -> (segments: [RemoteSegment], otherNames: [String]) {
+        var all: (segments: [RemoteSegment], otherNames: [String]) = ([], [])
+        try await forEachSegmentPage(of: device, above: position) {
+            all.segments += $0
+            all.otherNames += $1
+        }
+        return all
+    }
+}
 
 func temporaryGraphDirectory(_ name: String = "graph") -> URL {
     FileManager.default.temporaryDirectory
         .appending(path: "GraphSyncTests-\(UUID().uuidString)")
         .appending(path: name)
+}
+
+/// The time of a test, which goes on only when it says so, or when somebody
+/// waits.
+final class TimeBox: Sendable {
+    private let start = ContinuousClock.now
+    private let passed = Mutex<Int64>(0)
+
+    /// In milliseconds.
+    var wall: Int64 { 1_760_000_000_000 + passed.withLock { $0 } }
+    var now: ContinuousClock.Instant { start + .milliseconds(passed.withLock { $0 }) }
+
+    func advance(by duration: Duration) {
+        passed.withLock {
+            $0 += duration.components.seconds * 1_000
+                + duration.components.attoseconds / 1_000_000_000_000_000
+        }
+    }
+}
+
+func testOptions(
+    _ clock: TimeBox, cache: URL = FileManager.default.temporaryDirectory, fetches: Int = 1
+) -> EngineOptions {
+    var options = EngineOptions(cache: cache, deviceName: { "Mac" }, program: "test")
+    options.retries = RetryPolicy(attempts: 2) { _ in }
+    options.fetchesInFlight = fetches
+    options.now = { clock.now }
+    options.sleep = { clock.advance(by: $0) }
+    return options
+}
+
+/// Passes requests on to a bucket, and runs hooks around them.
+final class HookedStore: ObjectStore {
+    typealias Request = InMemoryObjectStore.Request
+    typealias Hook = @Sendable (Request, String) async throws -> Void
+
+    let bucket: InMemoryObjectStore
+    private let hooks = Mutex<(before: Hook?, after: Hook?)>((nil, nil))
+    private let counts = Mutex<[String: Int]>([:])
+    /// Objects that are listed, and gone for every other request.
+    private let hidden = Mutex<Set<String>>([])
+
+    init(_ bucket: InMemoryObjectStore) { self.bucket = bucket }
+
+    /// How often each object was fetched whole.
+    var gets: [String: Int] { counts.withLock { $0 } }
+
+    func before(_ hook: Hook?) { hooks.withLock { $0.before = hook } }
+    func after(_ hook: Hook?) { hooks.withLock { $0.after = hook } }
+    func hide(_ key: String?) { hidden.withLock { $0 = Set([key].compactMap(\.self)) } }
+
+    private func perform<T>(
+        _ request: Request, _ key: String, _ body: () async throws -> T
+    ) async throws -> T {
+        let (before, after) = hooks.withLock { $0 }
+        try await before?(request, key)
+        let result = try await body()
+        try await after?(request, key)
+        return result
+    }
+
+    func put(
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+    ) async throws -> WriteResult {
+        try await perform(.put, key) { try await bucket.put(key, content, if: condition) }
+    }
+    func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
+        counts.withLock { $0[key, default: 0] += 1 }
+        return try await perform(.get, key) {
+            if hidden.withLock({ $0.contains(key) }) { return .absent }
+            return try await bucket.get(key, unless: known, limit: limit)
+        }
+    }
+    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
+        try await perform(.get, key) { try await bucket.get(key, range: range, of: etag) }
+    }
+    func head(_ key: String) async throws -> ObjectInfo? {
+        try await perform(.head, key) { try await bucket.head(key) }
+    }
+    func delete(_ key: String) async throws {
+        try await perform(.delete, key) { try await bucket.delete(key) }
+    }
+    func list(
+        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
+        maxKeys: Int?
+    ) async throws -> ListPage {
+        try await perform(.list, prefix) {
+            try await bucket.list(
+                prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+                continuationToken: continuationToken, maxKeys: maxKeys)
+        }
+    }
+}
+
+/// A value that hooks change.
+final class Shared<Value: Sendable>: Sendable {
+    private let mutex: Mutex<Value>
+    init(_ value: Value) { mutex = Mutex(value) }
+    var value: Value { mutex.withLock { $0 } }
+    @discardableResult
+    func change<T: Sendable>(_ body: @Sendable (inout Value) -> T) -> T {
+        mutex.withLock { body(&$0) }
+    }
 }

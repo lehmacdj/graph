@@ -101,7 +101,7 @@ public struct EnvelopeSealer: ~Copyable {
     }
 }
 
-public enum SealingError: Error, Equatable, CustomStringConvertible {
+public enum SealingError: Error, Equatable, CustomStringConvertible, LocalizedError {
     /// The content has another length than announced, or doesn't belong under
     /// the name.
     case contentChanged
@@ -110,6 +110,8 @@ public enum SealingError: Error, Equatable, CustomStringConvertible {
         "The content doesn't match the name it should be stored under: it is damaged, "
             + "or changed while it was being read. Nothing was stored (content-changed)"
     }
+
+    public var errorDescription: String? { description }
 }
 
 extension GraphKeys {

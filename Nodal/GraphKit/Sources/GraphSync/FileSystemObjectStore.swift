@@ -149,9 +149,12 @@ public struct FileSystemObjectStore: ObjectStore {
         }
     }
 
-    public func get(_ key: String, unless known: ETag?) async throws -> ReadResult {
+    public func get(
+        _ key: String, unless known: ETag?, limit: Int64?
+    ) async throws -> ReadResult {
         try reading(key) { handle, info in
             if info.etag == known { return .unchanged }
+            if let limit, info.size > limit { return .tooLarge(info) }
             return .object(StoredObject(
                 data: try handle.readToEnd() ?? Data(), etag: info.etag,
                 lastModified: info.lastModified))

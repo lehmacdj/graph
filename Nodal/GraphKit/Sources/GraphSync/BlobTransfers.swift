@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import GraphEncryption
 import GraphLog
@@ -12,46 +13,44 @@ extension RemoteGraph {
     /// Uploads a blob, whatever is there under its name.
     /// - Returns: false if there is no intact file of it here.
     func upload(_ blob: ContentHash, from blobs: ContentStore, cache: URL) async throws -> Bool {
-        guard try blobs.isIntact(blob) else { return false }
-        _ = try await putSealed(blobs.url(for: blob), as: .blob(keys.blobTag(blob)), cache: cache)
-        return true
+        var hasChanged = false
+        while try blobs.isIntact(blob) {
+            do {
+                try await putSealed(
+                    blobs.url(for: blob), as: .blob(keys.blobTag(blob)), cache: cache)
+                return true
+            } catch SealingError.contentChanged where !hasChanged {
+                // Whether that is damage is for another look at the file to say.
+                hasChanged = true
+            }
+        }
+        return false
     }
 
     /// Seals a file into another, and uploads that.
-    /// - Returns: the new version, and the length of the envelope.
-    func putSealed(
-        _ file: URL, as name: ObjectName, cache: URL
-    ) async throws -> (ETag, Int) {
+    func putSealed(_ file: URL, as name: ObjectName, cache: URL) async throws {
         let sealed = cache.appending(path: "sealed-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: sealed) }
-        let size = try seal(file, to: sealed, as: name)
-        return (try await put(.file(sealed), as: name), size)
+        defer { unlink(sealed.path) }
+        try seal(file, to: sealed, as: name)
+        try await put(.file(sealed), as: name)
     }
 
-    private func seal(_ file: URL, to sealed: URL, as name: ObjectName) throws -> Int {
-        let input = try FileHandle(forReadingFrom: file)
-        defer { try? input.close() }
-        let length = try input.seekToEnd()
-        try input.seek(toOffset: 0)
-        guard FileManager.default.createFile(atPath: sealed.path, contents: nil) else {
-            throw GraphStoreError.fileSystem(path: sealed.path, errno: errno)
-        }
-        let output = try FileHandle(forWritingTo: sealed)
-        defer { try? output.close() }
-        var sealer = try EnvelopeSealer(name: name, contentLength: Int(length), keys: keys) {
-            try input.read(upToCount: $0) ?? Data()
-        }
-        while let piece = try sealer.next() { try output.write(contentsOf: piece) }
-        return sealer.length
+    private func seal(_ file: URL, to sealed: URL, as name: ObjectName) throws {
+        let input = try LocalFile(file.path, O_RDONLY)
+        let output = try LocalFile(sealed.path, O_WRONLY | O_CREAT | O_EXCL)
+        var sealer = try EnvelopeSealer(
+            name: name, contentLength: try input.size(), keys: keys, read: input.read(upTo:))
+        while let piece = try sealer.next() { try output.write(piece) }
     }
 
     /// Writes an object whose name holds one plaintext, so it may be sent again
     /// when it isn't clear whether it arrived.
-    func put(_ content: ObjectContent, as name: ObjectName) async throws -> ETag {
+    func put(_ content: ObjectContent, as name: ObjectName) async throws {
         var attempt = 0
         while true {
             do {
-                return try await store.put(key(name), content)
+                try await store.put(key(name), content)
+                return
             } catch let error as ObjectStoreError where error.mayHaveWritten {
                 attempt += 1
                 guard attempt < retries.attempts else { throw error }
@@ -104,7 +103,9 @@ public actor BlobTransfers {
                 try await download(want.hash)
                 retries[want.hash] = nil
                 try await store.fulfil(want.hash)
-            } catch let error where !(error is CancellationError) {
+            } catch {
+                // Nobody is to be told of a download that was only stopped.
+                try rethrowCancellation(error)
                 // 30 seconds, doubling up to an hour.
                 let delay = min(30 * (1 << min(want.attempts, 7)), 3_600)
                 retries[want.hash] = now() + .seconds(delay)
@@ -123,24 +124,26 @@ public actor BlobTransfers {
             do {
                 try await downloadOnce(hash)
             } catch let junk as JunkObject {
-                throw BlobDownloadError.damaged(junk.description)
+                throw BlobDownloadError.damaged(
+                    object: remote.key(.blob(remote.keys.blobTag(hash))),
+                    reason: junk.description)
             }
         }
     }
 
     private func downloadOnce(_ hash: ContentHash) async throws {
         let name = ObjectName.blob(remote.keys.blobTag(hash))
-        while true {
+        for attempt in 1...remote.retries.attempts {
             guard let object = try await remote.store.head(remote.key(name)) else {
                 throw BlobDownloadError.notInRemote
             }
             let writer = try store.blobs.writer()
             switch try await remote.readParts(
-                name, size: object.size, etag: object.etag, partSize: RemoteGraph.partSize,
-                write: writer.write)
+                name, of: object, partSize: RemoteGraph.partSize, write: writer.write)
             {
             case .absent: throw BlobDownloadError.notInRemote
-            case .changed: continue  // uploaded again, in another envelope
+            // It was uploaded again, in another envelope.
+            case .changed: try await remote.retries.pause(attempt)
             case .complete:
                 // The name of the object is made from the content's hash, and
                 // was checked.
@@ -148,6 +151,7 @@ public actor BlobTransfers {
                 return
             }
         }
+        throw ObjectStoreError.replacedDuringDownload(remote.key(name))
     }
 
     // MARK: Uploads of what the bucket lacks
@@ -192,18 +196,21 @@ public actor BlobTransfers {
 }
 
 /// Why a wanted blob can't be downloaded.
-public enum BlobDownloadError: Error, Equatable, CustomStringConvertible {
+public enum BlobDownloadError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case notInRemote
-    case damaged(String)
+    case damaged(object: String, reason: String)
 
     public var description: String {
         switch self {
         case .notInRemote:
             return "The remote doesn't have the data. A device that has it can upload it with "
                 + "ge sync repair (blob-not-in-remote)"
-        case .damaged(let reason):
-            return "The stored copy is damaged or was written with a wrong key: \(reason) "
-                + "(blob-damaged)"
+        case .damaged(let object, let reason):
+            return "The stored copy, \(object), is damaged or was written with a wrong key; "
+                + "delete it in the bucket, then run ge sync repair on every device. "
+                + "\(reason) (blob-damaged)"
         }
     }
+
+    public var errorDescription: String? { description }
 }
