@@ -385,7 +385,28 @@ Three mistakes in the repair are found: marking nothing, not looking for files, 
 
 Of five mistakes that were put into this part at `45f81ab3`, four are found: a directory that is created without its condition, any valid directory taken for the own one, no check at all, and an `add` that keeps the device id. The fifth, a join that ends although segments are unread, isn't found by these runs, but by two of the package's own tests.
 
-**Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels, retired devices or changes from a newer program.
+**Merging, moving and retiring** (at `814a6b97`). For a move, the devices begin in another bucket, and each moves at some time. For a merge, some begin with a graph of their own, in another bucket or in the same one, and each merges it into the first graph. Before each step, the device looks at the old bucket, while other devices go on writing there. Every row has failed requests, crashes, other devices acting between two requests, and copies, unless it says otherwise. At the end, every device shows every edit and nothing that was removed, no id whose retirement was reported is live again in the bucket where that happened, and a new device can fetch the data. The rows start at the seeds 600000 to 690000, ten thousand apart, in the order of the table.
+
+| What happens | Runs | Runs that fail |
+|---|---|---|
+| Moves to another bucket, also with cycles in which half of the requests fail | 200 | 0 |
+| Merges from another bucket, the same | 200 | 0 |
+| Merges within one bucket, the same | 200 | 0 |
+| Moves, with edges | 150 | 0 |
+| Merges within one bucket, with edges | 150 | 0 |
+| Moves, with retirements, rejoins and pauses | 200 | 0 |
+| Merges from another bucket, the same | 200 | 0 |
+| Merges within one bucket, the same | 150 | 0 |
+| Retirements, rejoins and pauses, and devices disappear, without failed requests | 200 | 0 |
+| Retirements, rejoins and pauses, with edges, cycles in which half of the requests fail, and databases that go back | 150 | 0 |
+
+- **The last device in the old bucket.** In 11 of the 550 runs with moves or merges and retirements, the last device in the old bucket sent its edits there, retired with nothing left to send, and was erased. No device was left to bring them along. The text now says [what the user can do](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph), and the table is from runs in which this device isn't erased. A new device that joins in the old bucket and then moves or merges does bring the edits and their files, in a test of its own for each.
+- **A removed node can come back** if its device had seen it only through its data, since the change that adds it hadn't arrived. The runs count this as right, as [the rule for removals](storage-sync-next/merge-semantics.md) says. The same holds for edges.
+- **A move followed by a database that goes back** isn't in these runs. A removal can then be only in the old bucket, as the text says of [a backup from before a move](storage-sync-next/rebuilding-and-recovery.md#backups).
+
+Nine mistakes were put into this part, with 60 runs each. Six are found: a look that doesn't wait for the repair or downloads no files, a merge that is resumed without its new configuration, a retired status that is replaced by a live one (1 of 60 runs), changes that count as sent after rejoining, and a command that always says that nothing is unsent. Three aren't: a repair that marks nothing as not sent after a move, a merge that keeps the device id, and a retirement that doesn't wait for the changes, after which the command still says how many aren't sent.
+
+**Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels or changes from a newer program.
 
 ## Commands on two devices at once
 
@@ -492,7 +513,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | Merging and moving a graph lose nothing in the engine | Add both to the [Swift engine with random faults](#the-swift-engine-with-random-faults) when they are implemented. |
+| 1 | Requests to retire or rejoin end with their command in the engine | Run the [Swift engine with random faults](#the-swift-engine-with-random-faults) again when that is implemented. |
 | 3 | Merging segments loses nothing | Only when a later version [merges](storage-sync-next/compaction-and-snapshots.md): run it with losses between listing again and deleting. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
