@@ -288,14 +288,14 @@ A second model follows [which engine takes a request](storage-sync-next/rebuildi
 - **No edit or file is lost.** The bucket can always get every change and file that a database holds, after rejoining if need be.
 - **A retired id stays retired** while its status is there, and a database that has read its retirement never writes a live status under that id. If the bucket loses the status first, a copy that hasn't read it goes on, as [the text says](storage-sync-next/devices-and-the-directory.md#who-writes-a-status).
 
-This needs two rules that the text doesn't state:
+This needs two rules, which the text states:
 
 - **Retiring this device waits for a repair** that is asked for or under way. If it waits only until no change is marked as not sent, the device can retire while the bucket still lacks a file that the repair was about to upload.
 - **Rejoining waits for the first-sync check.** Otherwise the engine creates the directory, loses the answer, and takes a new id. The directory then lists only the old one, and the check stops the device's own first sync with `graph-already-exists`. Nothing is lost, and merging is a way on.
 
 As controls, four mistakes fail: sending an old proposal with a new ETag, rejoining under the old id, clearing the marks of unsent changes, and forgetting the retirement.
 
-**Limits.** Each world has at most two databases, three ids and two losses. With copies, there are at most four edits and requests, and the three steps of an upload before the status are one. A device that is still joining, a paused one, and older copies of the bucket aren't modelled.
+**Limits.** Each world has at most two databases, three ids and two losses. With copies, there are at most four edits and requests, and the three steps of an upload before the status are one. A device that is still joining is modelled beside one other device, not with copies: it writes a status only when it retires itself or has read the history, and goes on reading after a rejoin. Paused devices and older copies of the bucket aren't modelled.
 
 ## Changes and their files
 
@@ -408,13 +408,12 @@ These checks are for the gate [before the format is frozen](storage-sync-next/im
 
 - **The text is enough.** An agent wrote the formats in Python from the specification alone, without seeing code, vectors or generators. Its code agrees with all the [shared vectors](storage-sync-vectors/README.md) of changes, ids, segments, statuses, the directory, envelopes, names, key codes, clocks and label texts in 1,006 of 1,009 comparisons. The other three are objects of another graph, for which it wasn't given the graph id to compare with.
 - **The vectors catch mistakes.** Another agent broke 69 rules of decoding, ids, names and the key code one at a time, and the vectors caught each. They miss a key code reader that knows fewer kinds of white space or accepts other dashes, and one case of the clock: a received time beyond the drift limit but below the own clock.
-- **Long files.** The longest envelope that a test compares has 5 chunks. A file of 312 chunks, sealed by `GraphKit` at `123168b6`, has the same bytes as the Python code's. No vector has more than 255 chunks yet.
+- **Long files.** The longest envelope that a test compares has 5 chunks. A file of 312 chunks, sealed by `GraphKit` at `123168b6`, has the same bytes as the Python code's. The vector `blob-many-chunks` has 17 MB, in more than 255 chunks.
 
-**What no shared vector pins:**
+- **Merging.** `merge.json` holds 47 small sets of changes, with results that were also written by hand, and four random ones of 30 changes. The Swift store at `f18d4f1d` and `ge` give the same edges, node tags, versions, tombstones and times for each, in three orders. The order in which they list versions wasn't compared. Of 13 mistakes that were put into the model one at a time, each makes the generator fail.
+- **System nodes.** `system-nodes.json` is written from the chapter and not from `shared/system-nodes.json`, which both programs read. A new graph of either program has exactly its edges and texts.
 
-- the merge rules: which edges, nodes and data result from a set of changes, their order, the times of nodes, and that an invalid change applies as nothing. Both programs agree with [one model](#checking-both-stores) in random runs, which aren't part of either test suite;
-- the system nodes: both programs read `shared/system-nodes.json`, so a wrong edit of that file changes both, and only the member label is also compared with a constant;
-- the limits of 4 GiB for a segment and 1 MiB for a status or the directory.
+No vector pins the limits of 4 GiB for a segment and 1 MiB for a status or the directory. A test of each reader's length check is enough for them.
 
 Only `GraphKit` implements encryption, statuses, the directory and key codes. `ge` checks those vectors with code that exists only in its tests.
 

@@ -40,9 +40,9 @@ Status = namedtuple("Status", "version retired")
 # want: a request to retire this device, None, "retire" or "force". held: what
 # it held then. asked: what the bucket had lost at the request for a repair.
 # at: the engine's next step. seen: the status it goes by. batch: what it is
-# sending.
+# sending. joining: it hasn't read the whole history yet.
 Database = namedtuple("Database", "id known held unsent repair lacking "
-                      "asked pending want due rejoin at seen batch")
+                      "asked pending joining want due rejoin at seen batch")
 # statuses: (id, Status) pairs. late: writes that may still land.
 # other: what the device that retires others has read.
 World = namedtuple("World", "databases segments files directory statuses "
@@ -53,14 +53,15 @@ NOTHING = frozenset()
 
 def database(id, held, pending):
     return Database(id, False, held, held, 1 if pending else 0, NOTHING,
-                    NOTHING, pending, None, NOTHING, False, "start", None,
-                    NOTHING)
+                    NOTHING, pending, False, None, NOTHING, False, "start",
+                    None, NOTHING)
 
 
 class Model:
     def __init__(self, edits=1, faults=1, ids=3, pending=False,
                  losses=("segment", "file", "status"), late=True, copies=True,
-                 other=True, coarse=False, asks=False, **off):
+                 other=True, coarse=False, asks=False, joining=False,
+                 **off):
         self.rules = dict(reread=True, final=True, new_id=True, marked=True,
                           repaired=True, checked=True)
         assert set(off) <= set(self.rules), off
@@ -76,6 +77,15 @@ class Model:
         self.start = World((database(1, frozenset([1]), pending),), NOTHING,
                            NOTHING, NOTHING, NOTHING, NOTHING, None, NOTHING,
                            1, edits, faults)
+        if joining:
+            # Another device syncs already, and this one joins.
+            one = frozenset([1])
+            first = database(1, one, False)._replace(unsent=NOTHING)
+            joins = database(2, NOTHING, False)._replace(joining=True)
+            self.start = self.start._replace(
+                databases=(first, joins), segments=one, files=one,
+                directory=one, statuses=frozenset([(1, Status(1, False))]),
+                ids=2)
 
     # Statuses
 
@@ -149,15 +159,16 @@ class Model:
             return world._replace(databases=tuple(new))
 
         full = w
-        if d.repair != 1 and not d.known and w.gone - d.asked:
+        if d.repair != 1 and not d.known and not d.joining and (
+                w.gone - d.asked):
             yield "is asked to repair", False, put(
                 repair=1, lacking=NOTHING, asked=w.gone)
         if self.asks and not w.edits:
             if d.known and not d.rejoin and w.ids < self.max_ids:
                 yield "is asked to rejoin", False, put(rejoin=True)
             return
-        if w.edits:
-            c = max(max(x.held) for x in w.databases) + 1
+        if w.edits and not d.joining:
+            c = max(max(x.held, default=0) for x in w.databases) + 1
             yield "edits", True, put(w._replace(edits=w.edits - 1),
                                      held=d.held | {c}, unsent=d.unsent | {c})
         if self.asks:
@@ -237,6 +248,14 @@ class Model:
                     repair=2, unsent=d.held - w.segments,
                     lacking=d.held - w.files)
                 return
+            if d.joining and not d.want:
+                lacks = w.segments - d.held
+                for c in lacks:
+                    yield "reads change %d" % c, False, put(
+                        held=d.held | {c})
+                if not lacks:
+                    yield "has read the history", False, put(joining=False)
+                return
             if not (dict(w.statuses).get(d.id) == Status(1, False)
                     and d.id in w.directory and not d.unsent
                     and not d.repair and not d.want):
@@ -296,6 +315,8 @@ class Model:
         ready = d.want == "force" or d.want == "retire" and not (
             d.unsent - d.batch) and not d.batch and (
                 not self.rules["repaired"] or not d.repair)
+        if d.joining and not ready:
+            raise AssertionError("a live status while it is joining")
         if d.known and not ready and d.id not in dict(w.statuses):
             raise AssertionError("it knows that it is retired")
         after = self.write(w, d.id, d.seen, ready, "its own write")
@@ -346,7 +367,7 @@ class Model:
         that can't rejoin any more, for the bound on ids, doesn't count."""
         return all(
             d.known and w.ids >= self.max_ids or
-            d.held <= w.segments and d.held <= w.files
+            not d.joining and d.held <= w.segments and d.held <= w.files
             for d in w.databases)
 
 
@@ -417,6 +438,12 @@ class Test(unittest.TestCase):
         explore(Model(edits=3, faults=0, other=False, **COPIES))
         explore(Model(edits=2, faults=1, other=False, **COPIES))
         explore(Model(edits=2, faults=0, **COPIES))
+
+    def test_joining(self):
+        options = dict(COPIES, copies=False, joining=True, ids=4)
+        explore(Model(edits=1, faults=1, other=False, **options))
+        explore(Model(edits=2, faults=0, other=False, **options))
+        explore(Model(edits=1, faults=0, **options))
 
     def test_controls(self):
         alone = dict(edits=0, faults=0, **ALONE)
