@@ -34,7 +34,7 @@ The engine records the missing changes in `sync_state.missing_changes`. The user
 
 **A change that its device holds back looks the same.** Its file can't be read, or it fails validation (see Upload), while later changes name it as their previous one. The notice then stays on the other devices, also after repairs, until that change is sent. The device that holds it shows an `upload blocked` notice with the reason. [AGENT CHOICE: held-back-changes]
 
-**A newer format.** While a listed segment has a format version that the engine doesn't know, or there is a newer format directory, any change may be in it. The engine then reports no change as missing, and the `upgrade needed` notice says that the program must be updated before it can tell whether something is missing.
+**A newer format.** While a listed segment has a format version that the engine doesn't know, or there is a newer format directory under `ops/`, any change may be in it. The engine then reports no change as missing, and the `upgrade needed` notice says that the program must be updated before it can tell whether something is missing.
 
 **During a repair,** nothing is reported until the repair has marked what the bucket lacks (see Rebuilding and recovery: The repair).
 
