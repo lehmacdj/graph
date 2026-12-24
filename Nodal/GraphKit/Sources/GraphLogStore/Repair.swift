@@ -59,6 +59,8 @@ extension LogStore {
             else { return }
             try announceLongWrite()
             try tables.forgetBucket(for: remote)
+            // It is about the old bucket.
+            try tables.dropSyncState(SyncStateKey.lastError)
         }
         announceChange()
     }

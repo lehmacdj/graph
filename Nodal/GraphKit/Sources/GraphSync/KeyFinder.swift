@@ -76,9 +76,9 @@ actor KeyFinder {
         let first = try await bucket.list(
             prefix: root, delimiter: nil, startAfter: nil, continuationToken: nil, maxKeys: 1)
         if first.objects.isEmpty {
-            guard let only = try GraphKeys.only(among: items, of: state.graph) else {
-                throw KeyProblem.needed
-            }
+            let valid = try GraphKeys.valid(among: items, of: state.graph)
+            guard valid.count <= 1 else { throw KeyProblem.ambiguous }
+            guard let only = valid.first else { throw KeyProblem.needed }
             try await store.recordKey(only.id)
             return only
         }
@@ -149,21 +149,20 @@ actor KeyFinder {
 }
 
 extension GraphKeys {
-    /// The key of a graph that has nothing in the bucket which would tell it. Nil
-    /// if none is stored. Throws if there are several, or only damaged items.
-    static func only(among items: [KeyID: Data], of graph: GraphID) throws -> GraphKeys? {
+    /// The keys that are stored for a graph, in the order of their ids. Throws if
+    /// there are only damaged items.
+    static func valid(among items: [KeyID: Data], of graph: GraphID) throws -> [GraphKeys] {
         var valid: [GraphKeys] = []
         var damaged: InvalidKeyItem?
-        for (id, item) in items {
+        for (id, item) in items.sorted(by: { $0.key < $1.key }) {
             do {
                 valid.append(try GraphKeys(graph: graph, storedKey: item, id: id))
             } catch {
                 damaged = error
             }
         }
-        guard valid.count <= 1 else { throw KeyProblem.ambiguous }
         if valid.isEmpty, let damaged { throw damaged }
-        return valid.first
+        return valid
     }
 }
 

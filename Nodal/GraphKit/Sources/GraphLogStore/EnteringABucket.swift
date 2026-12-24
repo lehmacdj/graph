@@ -58,10 +58,10 @@ extension LogTables {
 
 /// How far a new device has read the graph's history.
 public struct HistoryProgress: Sendable, Equatable, CustomStringConvertible {
-    /// Segments that are done.
+    /// How many segments it has read.
     public var read: Int
-    /// Those and the ones that are known to be left. It grows while the bucket is
-    /// listed. Nil if only the program that runs the engine knows it.
+    /// How many the bucket has, also those that can't be used. Nil until the
+    /// engine has listed them.
     public var total: Int?
 
     public var description: String {
@@ -79,17 +79,33 @@ extension LogStore {
     public func historyProgress() throws -> HistoryProgress? {
         try read {
             guard try tables.maintenance() == .joining else { return nil }
-            func count(_ rows: String) throws -> Int {
-                Int(try db.row("SELECT count(*) FROM \(rows)")!.int(0))
-            }
-            let read = try count("main.segment")
-            guard try count("temp.sqlite_schema WHERE name = 'listed'") > 0 else {
-                return HistoryProgress(read: read)
-            }
-            // Those that can't be used are done too.
-            let done = read + (try count("temp.listed WHERE state IN (2, 3)"))
-            return HistoryProgress(
-                read: done, total: done + (try count("temp.listed WHERE state = 0")))
+            let read = try tables.readSegments()
+            // A merged segment counts as those that it lists once it is read.
+            let total = try tables.syncState(SyncStateKey.joiningTotal)?.int64
+                .map { max(Int($0), read) }
+            return HistoryProgress(read: read, total: total)
         }
+    }
+
+    /// Records for `historyProgress` how many segments there are, if this is a new
+    /// device that still reads the history. For the moment after a listing.
+    public func recordJoiningTotal() async throws {
+        let total: Int64? = try read {
+            guard try tables.maintenance() == .joining else { return nil }
+            let unread = try db.row("SELECT count(*) FROM temp.listed WHERE state <> 1")!.int(0)
+            let total = Int64(try tables.readSegments()) + unread
+            return try tables.syncState(SyncStateKey.joiningTotal)?.int64 == total ? nil : total
+        }
+        guard let total else { return }
+        try await transaction(by: .engine) {
+            try tables.setSyncState(SyncStateKey.joiningTotal, total)
+        }
+        announceChange()
+    }
+}
+
+extension LogTables {
+    fileprivate func readSegments() throws -> Int {
+        Int(try db.row("SELECT count(*) FROM main.segment")!.int(0))
     }
 }

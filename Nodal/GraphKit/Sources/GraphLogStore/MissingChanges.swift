@@ -105,7 +105,10 @@ extension LogStore {
     /// The same, as part of a transaction.
     func setListing(missing: MissingChanges?, needsUpgrade: Bool) throws {
         try tables.setSyncState(SyncStateKey.lastListing, options.now())
-        if try tables.maintenance() == .joining { try tables.setMaintenance(nil) }
+        if try tables.maintenance() == .joining {
+            try tables.setMaintenance(nil)
+            try tables.dropSyncState(SyncStateKey.joiningTotal)
+        }
         if !needsUpgrade, try !tables.hasChangesThatWaitForAnUpdate() {
             try tables.dropNotices(.upgradeNeeded)
         }

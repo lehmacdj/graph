@@ -250,6 +250,7 @@ actor Discovery {
         if try await store.finishListing(listing, of: device, above: position) {
             hasLostSegments = true
         }
+        try await store.recordJoiningTotal()
         try await report(otherNames, .invalidSegment)
     }
 
@@ -506,6 +507,7 @@ actor Discovery {
             otherNames += unreported(others)
         }
         if try await store.finishListing(listing) { hasLostSegments = true }
+        try await store.recordJoiningTotal()
         listedAll = options.now()
         for key in gone { try await store.dropNotices(.invalidSegment, about: "\(key) ") }
         try await report(otherNames, .invalidSegment)

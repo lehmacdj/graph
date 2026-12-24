@@ -23,6 +23,8 @@ public struct SyncState: Sendable {
     public var key: KeyID?
     public var isFirstSyncPending: Bool
     public var isMergePending: Bool
+    /// What the user is to know of the engine's last pass.
+    public var lastError: String?
     /// When the last complete listing ended, in milliseconds.
     public var lastListing: Int64?
     /// By this device's clock, in milliseconds.
@@ -67,6 +69,7 @@ extension LogStore {
                 key: try tables.syncState(SyncStateKey.key)?.text.flatMap(KeyID.init(hex:)),
                 isFirstSyncPending: try isSet(SyncStateKey.firstSyncPending),
                 isMergePending: try tables.syncState(SyncStateKey.mergeRemote) != nil,
+                lastError: try tables.syncState(SyncStateKey.lastError)?.text,
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
                 now: options.now(),
                 newestChange: try db.row("SELECT max(n) FROM change")?.int(0) ?? 0,

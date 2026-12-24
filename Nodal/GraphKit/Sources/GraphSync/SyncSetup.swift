@@ -78,11 +78,12 @@ public struct SyncSetup: Sendable {
 
     /// The key that is stored for the graph, such as by a device that has added
     /// another copy of it, or a new one. It is stored before anything can be sealed
-    /// with it. If the program stops then, the next call finds it.
+    /// with it. If the program stops then, the next call finds it. Two copies can
+    /// each have stored one so. Then every device takes the same of them, and if
+    /// the bucket has something sealed with the other, the first-sync check stops.
     private func keyToSeal(_ graph: GraphID) async throws -> KeyID {
-        if let only = try GraphKeys.only(among: try await keys.items(of: graph), of: graph) {
-            return only.id
-        }
+        let stored = try GraphKeys.valid(among: try await keys.items(of: graph), of: graph)
+        if let first = stored.first { return first.id }
         let new = GraphKeys(graph: graph, key: try .random())
         try await add(new)
         return new.id
@@ -109,26 +110,39 @@ public struct SyncSetup: Sendable {
         _ graph: GraphID, at directory: URL, in bucket: any ObjectStore, code: String? = nil,
         options: LogStore.Options = LogStore.Options()
     ) async throws -> LogStore {
-        guard try LogStore.isFree(directory) else {
-            guard LogStore.isGraph(directory) else {
-                throw SyncSetupError.directoryNotEmpty(directory)
-            }
-            let store = try LogStore(at: directory, options: options)
-            let state = try await store.syncState()
-            if state.maintenance == .joining, state.graph == graph, state.remote == remote {
-                return store
-            }
-            throw SyncSetupError.mergeNeeded(directory, graph)
+        if let store = try await unfinishedJoin(of: graph, at: directory, options) {
+            if code != nil { _ = try await find(graph, in: bucket, code: code) }
+            return store
         }
         let key = try await find(graph, in: bucket, code: code)
         do {
             return try LogStore.create(
                 at: directory, mode: .synced, graph: graph, remote: remote, key: key,
                 isJoining: true, options: options)
-        } catch GraphStoreError.alreadyExists {
-            // Another program was faster.
+        } catch let error as GraphStoreError {
+            // Another program was faster, perhaps with the same join.
+            guard case .alreadyExists = error,
+                let store = try await unfinishedJoin(of: graph, at: directory, options)
+            else { throw error }
+            return store
+        }
+    }
+
+    /// The join of this graph from this bucket that hasn't ended, or nil if the
+    /// directory is free. Throws if it holds anything else.
+    private func unfinishedJoin(
+        of graph: GraphID, at directory: URL, _ options: LogStore.Options
+    ) async throws -> LogStore? {
+        if try LogStore.isFree(directory) { return nil }
+        guard LogStore.isGraph(directory) else {
+            throw SyncSetupError.directoryNotEmpty(directory)
+        }
+        let store = try LogStore(at: directory, options: options)
+        let state = try await store.syncState()
+        guard state.maintenance == .joining, state.graph == graph, state.remote == remote else {
             throw SyncSetupError.mergeNeeded(directory, graph)
         }
+        return store
     }
 
     /// Makes sure that the graph is in the bucket and that this device has its key,
@@ -152,7 +166,9 @@ public struct SyncSetup: Sendable {
             default: throw error
             }
         }
-        if let given { try await add(given) }
+        if let given, try await keys.items(of: graph)[given.id] != given.key.bytes {
+            try await add(given)
+        }
         return found
     }
 

@@ -295,7 +295,6 @@ extension LogStore {
             if uses.change({ $0 += 1; return $0 }) > 2 { throw Full() }
         }
         for (keys, planted, code) in [
-            (InMemoryGraphKeyStore(testKeys(), other), nil, "ambiguous-graph-key"),
             (damaged, nil, "invalid-key-item"),
             (isFull, nil, "no room"),
             (refusesNew, nil, "key-not-stored"),
@@ -336,6 +335,60 @@ extension LogStore {
         _ = try await setup(keys).add(a.store, to: front)
         #expect(try await a.store.syncState().key == testKeys().id)
         #expect(await keys.items(of: testGraph).count == 2)
+    }
+
+    /// Two copies stored a key each and stopped before their local step. Then
+    /// iCloud Keychain brings both keys to both, and both take the same.
+    @Test func severalUnusedKeys() async throws {
+        let original = try await device(try await local(), InMemoryGraphKeyStore())
+        let shared = InMemoryGraphKeyStore()
+        var copies: [TestDevice] = []
+        for _ in 0..<2 {
+            let own = InMemoryGraphKeyStore()
+            let copy = try await device(try original.copy(), own)
+            try await copy.store.run(
+                """
+                CREATE TRIGGER stop BEFORE INSERT ON sync_state
+                BEGIN SELECT RAISE(ABORT, 'stopped (test)'); END
+                """)
+            await #expect(throws: (any Error).self) {
+                try await setup(own).add(copy.store, to: front)
+            }
+            try await copy.store.run("DROP TRIGGER stop")
+            #expect(try await copy.store.mode() == .local)
+            for (id, item) in await own.items(of: testGraph) {
+                await shared.set(item, graph: testGraph, id: id)
+            }
+            copies.append(try await device(try copy.copy(), shared))
+        }
+        // A third key makes it unlikely that any order gives the smallest.
+        await shared.add(testKeys())
+        let ids = await shared.items(of: testGraph).keys.sorted()
+        #expect(ids.count == 3)
+        for copy in copies {
+            #expect(try await setup(shared).add(copy.store, to: front) == .switched(couldNotLook: nil))
+            #expect(try await copy.store.syncState().key == ids[0])
+        }
+        #expect(await shared.items(of: testGraph).count == 3)
+        #expect(try await copies[0].engine.completeCycle().error == nil)
+        #expect(try await keyIDs() == [ids[0]])
+        _ = await copies[1].engine.cycle(.now)
+        try await expectStopped(copies[1], shared)
+        try await expectEqual([copies[0], try await joined(shared)])
+    }
+
+    /// The other of two keys was used in the bucket. The check stops the graph.
+    @Test func otherKeyWasUsed() async throws {
+        let keys = InMemoryGraphKeyStore(testKeys(), GraphKeys(graph: testGraph, key: try .random()))
+        let ids = await keys.items(of: testGraph).keys.sorted()
+        let used = GraphKeys(
+            graph: testGraph, key: GraphKey(bytes: await keys.items(of: testGraph)[ids[1]]!)!)
+        let theirs = DeviceDirectory(graph: testGraph, devices: [testDevice(1)])
+        try await bucket.put(directory, .data(try used.seal(theirs.encoded(), as: .directory)))
+        let a = try await device(try await local(), keys)
+        _ = try await setup(keys).add(a.store, to: nil)
+        #expect(await a.engine.cycle(.now).error?.contains(ids[1].hex) == true)
+        try await expectStopped(a, keys)
     }
 
     /// The key is written nowhere but into its store.
@@ -493,6 +546,91 @@ extension LogStore {
             try await expectEqual([again, try await joined(keys)])
             for key in await bucket.keys { try await bucket.delete(key) }
         }
+    }
+
+    /// A copy that the check has stopped, since another one was added before.
+    func stopped() async throws -> (TestDevice, InMemoryGraphKeyStore) {
+        let keys = InMemoryGraphKeyStore(testKeys())
+        let original = try await device(try await local(), keys)
+        let copy = try await device(try original.copy(), keys)
+        _ = try await setup(keys).add(copy.store, to: nil)
+        _ = try await setup(keys).add(original.store, to: front)
+        #expect(try await original.engine.completeCycle().error == nil)
+        #expect(await copy.engine.cycle(.now).error?.contains("graph-already-exists") == true)
+        return (copy, keys)
+    }
+
+    /// The reason stays while a new engine has no answer of its own: it is flushed
+    /// first, or stopped while it looks, or has no network. An answer replaces it.
+    @Test func reasonStays() async throws {
+        let (copy, keys) = try await stopped()
+        let reason = try #require(try await copy.store.syncText("last_error"))
+
+        let flushed = try await device(try copy.copy(), keys)
+        #expect(await flushed.engine.cycle(.flush).error == reason)
+        #expect(try await flushed.store.syncText("last_error") == reason)
+
+        let cut = try await device(try copy.copy(), keys)
+        front.before { [engine = cut.engine] request, _ in
+            if request == .list { await engine.stop() }
+        }
+        await cut.engine.run()
+        #expect(try await cut.store.syncText("last_error") == reason)
+
+        let offline = try await device(try copy.copy(), keys)
+        front.before { _, _ in throw InMemoryObjectStore.Fault(.list).error }
+        for _ in 0..<2 {
+            #expect(await offline.engine.cycle(.now).error == reason)
+            #expect(try await offline.store.syncText("last_error") == reason)
+        }
+        front.before(nil)
+
+        // Another answer.
+        let newer = try testKeys().seal(CBOR.array([.unsigned(2)]).encoded(), as: .directory)
+        try await bucket.put(directory, .data(newer))
+        let outdated = try await device(try copy.copy(), keys)
+        #expect(await outdated.engine.cycle(.now).error?.contains("upgrade-needed") == true)
+        #expect(
+            try await outdated.store.syncText("last_error")?.contains("upgrade-needed") == true)
+
+        // The configuration names another bucket.
+        let changed = try await device(try copy.copy(), keys, otherRemote)
+        #expect(await changed.engine.cycle(.now).error?.contains("remote-changed") == true)
+
+        // The check passes.
+        let again = try await device(try copy.copy(), keys)
+        for key in await bucket.keys { try await bucket.delete(key) }
+        #expect(await again.engine.cycle(.now).error == nil)
+        #expect(try await again.store.syncText("last_error") == nil)
+    }
+
+    /// It is about a bucket that the graph has left.
+    @Test func reasonGoesWithTheBucket() async throws {
+        let (copy, keys) = try await stopped()
+        let moved = try await device(try copy.copy(), keys, otherRemote)
+        try await moved.store.requestRepair(of: otherRemote)
+        #expect(await moved.engine.cycle(.flush).error == nil)
+        #expect(try await moved.store.syncText("last_error") == nil)
+        #expect(try await moved.store.syncState().isFirstSyncPending)
+    }
+
+    /// The key arrives, and then the check finds the place taken.
+    @Test func keyNoticeGoes() async throws {
+        let keys = InMemoryGraphKeyStore(testKeys())
+        let original = try await device(try await local(), keys)
+        let added = try await device(try original.copy(), keys)
+        _ = try await setup(keys).add(added.store, to: nil)
+        // The directory is copied to a device that doesn't have the key yet.
+        let late = InMemoryGraphKeyStore()
+        let copy = try await device(try added.copy(), late)
+        #expect(await copy.engine.cycle(.now).error?.contains("key-needed") == true)
+        #expect(try await copy.store.notices().contains { $0.contains("key-needed") })
+        _ = try await setup(keys).add(original.store, to: front)
+        #expect(try await original.engine.completeCycle().error == nil)
+        await late.add(testKeys())
+        clock.advance(by: .seconds(30))
+        #expect(await copy.engine.cycle().error?.contains("graph-already-exists") == true)
+        #expect(try await copy.store.notices() == [])
     }
 
     /// Graphs under one prefix have nothing to do with each other.

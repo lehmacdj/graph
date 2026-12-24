@@ -76,9 +76,8 @@ import Testing
             + "The graph is incomplete until this is done.")
         #expect("\(HistoryProgress(read: 12_400, total: 72_926))"
             .hasPrefix("Reading the history: 12,400 of 72,926 segments."))
-        // Another program sees how many are read.
-        #expect(try await LogStore(at: b.store.directory).historyProgress()
-            == HistoryProgress(read: 2))
+        // Another program sees the same.
+        #expect(try await LogStore(at: b.store.directory).historyProgress() == progress)
         #expect(try await b.store.nodes().count == 3)
         try await expectNoWrites(b.store)
         // It isn't one of the graph's devices yet.
@@ -97,6 +96,7 @@ import Testing
         let again = front.gets.filter { $0.key.contains("/ops/v1/") }
         #expect(again.values.reduce(0, +) - fetched.values.reduce(0, +) == 3)
         #expect(try await c.store.historyProgress() == nil)
+        #expect(try await c.store.count("sync_state WHERE key = 'joining_total'") == 0)
         guard case .found(let status) = try await remote.status(of: id),
             case .valid(let content) = status.content
         else { throw Stopped() }
@@ -114,6 +114,40 @@ import Testing
         #expect(try await b.store.historyProgress() == nil)
         try await b.addNode()
         try await test.expectEqual([b, a])
+    }
+
+    /// The total also has the segments that no status announces.
+    @Test func totalWithoutStatuses() async throws {
+        let a = try await first()
+        try await bucket.delete(
+            "\(testGraph.hex)/\(ObjectName.status(try await a.store.deviceID()).path)")
+        let b = try await join()
+        failSegments(after: 2)
+        _ = await b.engine.cycle(.now)
+        #expect(try await b.store.historyProgress() == HistoryProgress(read: 2, total: 5))
+    }
+
+    /// Another device goes on sending while the join is held up.
+    @Test func totalGrows() async throws {
+        let a = try await first()
+        let b = try await join()
+        failSegments(after: 2)
+        _ = await b.engine.cycle(.now)
+        #expect(try await b.store.historyProgress() == HistoryProgress(read: 2, total: 5))
+        front.before(nil)
+        for _ in 0..<4 {
+            try await a.addNode()
+            _ = try await a.engine.completeCycle()
+        }
+        failSegments(after: 0)
+        _ = await b.engine.cycle(.now)
+        #expect(try await b.store.historyProgress() == HistoryProgress(read: 2, total: 9))
+        // One that lists others stands for them, and can bring more than were listed.
+        try await b.store.run("UPDATE sync_state SET value = 1 WHERE key = 'joining_total'")
+        #expect(try await b.store.historyProgress() == HistoryProgress(read: 2, total: 2))
+        front.before(nil)
+        #expect(await b.engine.cycle(.now).error == nil)
+        try await test.expectEqual([a, b])
     }
 
     /// Progress is told as the segments come.
@@ -320,6 +354,61 @@ import Testing
         let b = try await test.device(store.directory, empty)
         #expect(await b.engine.cycle(.now).error == nil)
         try await b.addNode()
+        try await test.expectEqual([b, a])
+    }
+
+    /// An unfinished join was copied to a device without the key. A code is checked
+    /// there like that of a new join, and gives it the key.
+    @Test func codeForAnUnfinishedJoin() async throws {
+        let a = try await first(1)
+        let begun = try await join()
+        let empty = InMemoryGraphKeyStore()
+        let directory = try begun.copy()
+        let settings = try await LogStore(at: directory).settings()
+        for (code, expected) in [
+            (try GraphKey.random().code, "wrong-graph-key"), ("gk1-x", "invalid-key-code"),
+        ] {
+            await #expect {
+                _ = try await test.setup(empty).join(
+                    testGraph, at: directory, in: front, code: code)
+            } throws: { "\($0)".contains(expected) }
+        }
+        #expect(await empty.items(of: testGraph) == [:])
+        #expect(try await LogStore(at: directory).settings() == settings)
+
+        let adds = Shared(0)
+        let counting = HookedKeyStore(keys: empty) { adds.change { $0 += 1 } }
+        for uses in [4, 6] {
+            // The second time, the key is there and isn't stored again.
+            _ = try await test.setup(counting).join(
+                testGraph, at: directory, in: front, code: testKeys().key.code)
+            #expect(adds.value == uses)
+        }
+        #expect(await empty.items(of: testGraph) == [testKeys().id: testKeys().key.bytes])
+        let b = try await test.device(directory, empty)
+        #expect(await b.engine.cycle(.now).error == nil)
+        try await test.expectEqual([b, a])
+    }
+
+    /// Two programs begin the same join, and the slower one goes on with it. If the
+    /// other one's is of another bucket, it doesn't.
+    @Test(arguments: [false, true]) func joinedTwiceAtOnce(isOther: Bool) async throws {
+        let a = try await first(1)
+        let directory = temporaryGraphDirectory()
+        front.after { [test, bucket, keys] request, _ in
+            guard request == .get, !LogStore.isGraph(directory) else { return }
+            _ = try await test.setup(keys, isOther ? otherRemote : testRemote).join(
+                testGraph, at: directory, in: bucket)
+        }
+        if isOther {
+            await #expect { _ = try await join(at: directory) } throws: {
+                "\($0)".contains("merge-needed")
+            }
+            return
+        }
+        let b = try await join(at: directory)
+        front.after(nil)
+        #expect(await b.engine.cycle(.now).error == nil)
         try await test.expectEqual([b, a])
     }
 

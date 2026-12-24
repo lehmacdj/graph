@@ -110,8 +110,10 @@ public struct GraphAlreadyExists: Error, Equatable, CustomStringConvertible, Loc
                 + "writes the list again. Otherwise delete the objects if you don't need them, or "
                 + elsewhere
         }
-        return "\(text). Nothing of this copy was sent (graph-already-exists)"
+        return "\(text). Nothing of this copy was sent \(Self.code)"
     }
+
+    static let code = "(graph-already-exists)"
 
     public var errorDescription: String? { description }
 }

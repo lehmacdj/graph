@@ -175,11 +175,22 @@ public actor SyncEngine {
         let errors = Work.allCases.flatMap { problems[$0]?.prefix(3) ?? [] }
         if !errors.isEmpty { cycle.error = errors.map { "\($0)" }.joined(separator: "; ") }
         do {
+            if cycle.state != .remoteChanged, let reason = try await earlierRefusal() {
+                cycle.error = reason
+            }
             try await store.setLastError(cycle.error)
         } catch {
             cycle.error = cycle.error ?? "\(error)"
         }
         return cycle
+    }
+
+    /// Why an engine before this one stopped the first sync. That stands until this
+    /// one has an answer of its own, which can take long without a network.
+    private func earlierRefusal() async throws -> String? {
+        let state = try await store.syncState()
+        guard state.isFirstSyncPending, !isPlaceTaken else { return nil }
+        return state.lastError.flatMap { $0.contains(GraphAlreadyExists.code) ? $0 : nil }
     }
 
     private func cycleOnce(_ occasion: Occasion, _ cycle: inout Cycle) async throws {
@@ -342,9 +353,10 @@ public actor SyncEngine {
         isReceiving = true
         defer { isReceiving = false }
         do {
+            let keys = try await keyFinder.find()
+            try await store.setNotices(.keyNeeded, [])
             let remote = RemoteGraph(
-                store: bucket, prefix: self.remote.prefix, keys: try await keyFinder.find(),
-                retries: options.retries)
+                store: bucket, prefix: self.remote.prefix, keys: keys, retries: options.retries)
             try await makeFirstSyncCheck(remote)
             let discovery = Discovery(remote: remote, store: store, options: options)
             let files = FileUploads(remote: remote, store: store, options: options) {
@@ -363,7 +375,6 @@ public actor SyncEngine {
                 repair: BucketRepair(remote: remote, store: store, files: files))
             interval = Self.shortestInterval
             problems[.discovery] = nil
-            try await store.setNotices(.keyNeeded, [])
         } catch {
             try rethrowCancellation(error)
             problems[.discovery] = [error]
