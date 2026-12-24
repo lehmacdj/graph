@@ -29,7 +29,6 @@ import DAL.SQLite.Database
     Tag (..),
     catchingDatabaseErrors,
     databaseFailure,
-    metaCount,
   )
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text.Normalize qualified as Normalize
@@ -68,9 +67,8 @@ runGraphEditingSQLite ::
 runGraphEditingSQLite g access action = do
   writes <- getGraphWrites
   created <- newIORef (0 :: Int)
-  -- what the transaction itself fails with (checking the database's
-  -- identity, finishing the operation) is the command's error, as what
-  -- its steps fail with is
+  -- what the transaction itself fails with (beginning, finishing the
+  -- operation) is the command's error, as what its steps fail with is
   (`catch` (throwError . databaseFailure))
     . (`catch` \(e :: UserError) -> throwError e)
     $ withTransaction g access (changingGraphFile writes) \tx -> do
@@ -112,23 +110,16 @@ runGraphEditingSQLite g access action = do
               GetDataContents n -> db (Versions.dataContents tx n)
               GetSeenVersions n -> db do
                 versions <- Store.dataVersions conn n
-                let tags = [(device, i, j) | Tag device i j <- map (.tag) versions]
-                SeenVersions tags <$> metaCount conn "tag_generation"
+                pure (SeenVersions [(change, i) | Tag change i <- map (.tag) versions])
               ReadContent n digest ->
                 db (Versions.versionContent tx n digest >>= Versions.bytesOf tx n)
               ContentsHere n -> db (Versions.contentsHere tx n)
               CopyContent n digest target -> db do
                 checkData target
                 Versions.versionContent tx n digest >>= Store.setData tx target
-              WriteDataOver n seen bytes -> db do
+              WriteDataOver n (SeenVersions seen) bytes -> db do
                 checkData n
-                generation <- metaCount conn "tag_generation"
-                when (generation /= seen.generation) . throwIO . OtherError $
-                  "the graph was rebuilt after you opened the data of "
-                    <> tshow n
-                    <> ", so ge can't tell any more which versions your edit"
-                    <> " replaces; open it again to edit it (versions-renamed)"
-                let tags = [Tag device i j | (device, i, j) <- seen.tags]
+                let tags = map (uncurry Tag) seen
                 maybe
                   (Store.setDataReplacing tx n tags Deleted)
                   (Store.setBytesReplacing tx n tags)

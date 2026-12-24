@@ -286,6 +286,9 @@ spec_cbor = do
     roundTrips (CMap (mapFromList [(CUInt 0, CUInt 1), (CUInt 300, CArray [CNull, CText "é", CBytes "\0"])]))
     roundTrips (CUInt maxBound)
     roundTrips (CMap (mapFromList [(CText "a", CSimple 21), (CUInt 1000, CTag 1 (CNegative 0))]))
+    -- what a tag means doesn't matter, so a bignum may be small, padded or no
+    -- number at all
+    traverse_ roundTrips [CTag 2 (CBytes "\1"), CTag 3 (CBytes "\0\1"), CTag 2 (CText "a")]
   it "orders map keys by the bytes of their encodings" $
     encodeCBOR (CMap (mapFromList [(CText "a", CUInt 1), (CUInt 1000, CUInt 2)]))
       `shouldBe` "\xa2\x19\x03\xe8\x02\x61\x61\x01"

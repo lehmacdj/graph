@@ -11,7 +11,7 @@ extension LogStore {
     /// The types of each of these nodes that has one, in code point order. A
     /// type whose text isn't on this device is left out.
     public func types(of nodes: Set<NodeID>) throws -> [NodeID: [MediaType]] {
-        try db.readTransaction { try labelReader.types(of: nodes) }
+        try read { try labelReader.types(of: nodes) }
     }
 }
 

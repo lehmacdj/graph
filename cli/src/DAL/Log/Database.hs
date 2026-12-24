@@ -1,13 +1,15 @@
 -- | The database of a graph of the design to build
 -- (docs/storage-sync-next/local-database.md): creating and opening it, and
--- its transactions. It holds the graph's log, in which every change is one
--- operation, and the tables that are made from the log.
+-- its transactions. It holds the graph's log, which is its set of changes, each
+-- one operation, and the tables that are made from the log. The tables name a
+-- change by the number that it has in this database, and the log by its id.
 --
 -- The CLI is a client: only the sync engine applies other devices' changes.
 module DAL.Log.Database
   ( -- * The database
     LogGraph (..),
     createLogGraph,
+    creationWasInterrupted,
     openLogGraph,
     closeLogGraph,
     withLogGraph,
@@ -40,7 +42,7 @@ module DAL.Log.Database
   )
 where
 
-import Control.Concurrent (ThreadId, myThreadId)
+import Control.Concurrent (ThreadId, myThreadId, threadDelay)
 import Crypto.Random (getRandomBytes)
 import DAL.Log.Blobs (blobPath, blobsDirectory, readBlob)
 import DAL.Log.Items (itemCap)
@@ -48,8 +50,6 @@ import DAL.Log.Operation
 import DAL.SQLite.ChangeNotification (postChange)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (nextHlc)
-import Data.Aeson (encode)
-import Data.ByteArray.Encoding (Base (Base16), convertToBase)
 import Data.ByteString.Lazy qualified as L
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Database.SQLite3 (SQLError (..))
@@ -57,7 +57,7 @@ import Database.SQLite3 qualified as Direct
 import Error.UserError
 import Models.NID
 import MyPrelude
-import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.Directory (createDirectoryIfMissing, doesFileExist, listDirectory)
 import System.Flock
 import System.IO.Unsafe (unsafeInterleaveIO)
 import System.Posix.IO
@@ -83,7 +83,7 @@ data LogGraph = LogGraph
     rowSize :: Int,
     -- | in a dry run, what says what an action would change: transactions
     -- then change nothing, and print that instead
-    dryRun :: Maybe (Transaction -> Action -> IO Text),
+    dryRun :: Maybe (Transaction -> Action Tag -> IO Text),
     -- | held while a transaction is in progress
     lock :: MVar (),
     -- | the transaction in progress, and the thread that runs it, which may
@@ -91,46 +91,48 @@ data LogGraph = LogGraph
     current :: IORef (Maybe (ThreadId, Transaction)),
     -- | the blobs that this program found stored, which it doesn't read again
     -- to know that they are
-    storedBlobs :: IORef (Set ByteString),
-    -- | whether the copy marker was found to be the database's own
-    isKnownNotToBeACopy :: IORef Bool
+    storedBlobs :: IORef (Set ByteString)
   }
 
--- | The version of the schema ('schema'), @PRAGMA user_version@. The
--- prototype's is 1.
+-- | The version of the schema ('schema'), @PRAGMA user_version@. Versions 1 and
+-- 2 are those of prototypes.
 schemaVersion :: Int64
-schemaVersion = 2
+schemaVersion = 3
 
--- | Version 2 of the schema, as docs/storage-sync-next/local-database.md has
+-- | Version 3 of the schema, as docs/storage-sync-next/local-database.md has
 -- it, without its comments (a test compares the two)
 schema :: Text
 schema =
   [rq|CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
-CREATE TABLE op (
-  device BLOB NOT NULL, seq INTEGER NOT NULL,
+CREATE TABLE change (
+  n INTEGER PRIMARY KEY,
+  id BLOB UNIQUE,
+  state INTEGER NOT NULL,
+  not_sent INTEGER NOT NULL,
+  previous INTEGER,
+  device BLOB,
   hlc_wall INTEGER, hlc_counter INTEGER,
-  length INTEGER NOT NULL,
-  bytes BLOB,
-  PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
-CREATE TABLE op_chunk (
-  device BLOB NOT NULL,
-  seq INTEGER NOT NULL,
-  n INTEGER NOT NULL,
+  length INTEGER,
+  bytes BLOB
+) STRICT;
+CREATE INDEX change_open ON change (state) WHERE state IN (1, 2);
+CREATE INDEX change_not_sent ON change (n) WHERE not_sent = 1;
+CREATE TABLE change_part (
+  change INTEGER NOT NULL,
+  part INTEGER NOT NULL,
   bytes BLOB NOT NULL,
-  PRIMARY KEY (device, seq, n)) STRICT, WITHOUT ROWID;
-CREATE TABLE version_vector (
-  device BLOB PRIMARY KEY, seq INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+  PRIMARY KEY (change, part)) STRICT, WITHOUT ROWID;
 CREATE TABLE edge (
-  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  change INTEGER NOT NULL, idx INTEGER NOT NULL,
   s TEXT NOT NULL, l TEXT NOT NULL, o TEXT NOT NULL,
-  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+  PRIMARY KEY (change, idx)) STRICT, WITHOUT ROWID;
 CREATE INDEX edge_slo ON edge (s, l, o);
 CREATE INDEX edge_los ON edge (l, o, s);
 CREATE INDEX edge_ols ON edge (o, l, s);
 CREATE TABLE node (
-  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  change INTEGER NOT NULL, idx INTEGER NOT NULL,
   n TEXT NOT NULL,
-  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+  PRIMARY KEY (change, idx)) STRICT, WITHOUT ROWID;
 CREATE INDEX node_n ON node (n);
 CREATE TABLE node_time (
   n TEXT PRIMARY KEY,
@@ -138,34 +140,33 @@ CREATE TABLE node_time (
   modified_wall INTEGER, modified_counter INTEGER
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE tombstone (
-  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
-  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+  change INTEGER NOT NULL, idx INTEGER NOT NULL,
+  PRIMARY KEY (change, idx)) STRICT, WITHOUT ROWID;
 CREATE TABLE data (
-  device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+  change INTEGER NOT NULL, idx INTEGER NOT NULL,
   n TEXT NOT NULL,
   hash BLOB,
   size INTEGER,
   inline BLOB,
-  hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
-  PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+  PRIMARY KEY (change, idx)) STRICT, WITHOUT ROWID;
 CREATE INDEX data_n ON data (n, hash);
 CREATE INDEX data_hash ON data (hash);
-CREATE TABLE deferred (
-  device BLOB NOT NULL, seq INTEGER NOT NULL,
-  length INTEGER NOT NULL,
-  bytes BLOB,
-  reason TEXT NOT NULL,
-  hlc_wall INTEGER, hlc_counter INTEGER,
-  PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
-CREATE TABLE deferred_chunk (
-  device BLOB NOT NULL, seq INTEGER NOT NULL, n INTEGER NOT NULL,
-  bytes BLOB NOT NULL,
-  PRIMARY KEY (device, seq, n)) STRICT, WITHOUT ROWID;
+CREATE TABLE segment (
+  n INTEGER PRIMARY KEY,
+  device BLOB NOT NULL,
+  first INTEGER NOT NULL, last INTEGER NOT NULL,
+  tag BLOB NOT NULL,
+  listed_in INTEGER,
+  UNIQUE (device, last, first, tag)) STRICT;
+CREATE TABLE segment_change (
+  segment INTEGER NOT NULL, change INTEGER NOT NULL,
+  PRIMARY KEY (segment, change)) STRICT, WITHOUT ROWID;
 CREATE TABLE device (
   device BLOB PRIMARY KEY,
   name TEXT, program TEXT,
-  head INTEGER NOT NULL,
-  vector BLOB,
+  count INTEGER NOT NULL,
+  last_ids BLOB,
+  read_to INTEGER NOT NULL,
   seen_ms INTEGER,
   retired_ms INTEGER, retired_by BLOB,
   retire_requested_ms INTEGER,
@@ -181,18 +182,26 @@ CREATE TABLE blob_want (
 CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 |]
 
--- | Create a local graph in this directory, which must not have a database.
--- It has no nodes but the origin.
+-- | Create a local graph in this directory, which must not have one. It has no
+-- nodes but the origin.
+--
+-- If this is interrupted, it leaves a database without tables, and the next
+-- creation goes on with that. If several programs create a graph here at once,
+-- the first to get the write lock does, and the others fail.
 createLogGraph :: FilePath -> IO ()
-createLogGraph dir = do
+createLogGraph dir = handle (throwIO . databaseFailure) do
   createDirectoryIfMissing True (blobsDirectory dir)
-  whenM (isSQLiteGraph dir) . throwIO . OtherError $
-    "there is a SQLite graph at " <> pack dir <> " already (graph-exists)"
   graphId :: ByteString <- getRandomBytes 16
   deviceId :: ByteString <- getRandomBytes 16
-  bracket (Direct.open (pack (dir </> databaseFileName))) Direct.close \conn -> do
-    marker <- currentCopyMarker dir
-    executeScript conn "PRAGMA journal_mode = WAL; BEGIN IMMEDIATE"
+  bracket (openDatabase dir) Direct.close \conn -> do
+    let checkUnfinished =
+          unlessM (isUnfinished conn) . throwIO . OtherError $
+            "there is a SQLite graph at " <> pack dir <> " already (graph-exists)"
+    -- once before anything is written, and once under the lock
+    checkUnfinished
+    useWAL conn (100 :: Int)
+    executeScript conn "BEGIN IMMEDIATE"
+    checkUnfinished
     executeScript conn schema
     executeScript conn $ "PRAGMA user_version = " <> tshow schemaVersion
     for_
@@ -201,42 +210,62 @@ createLogGraph dir = do
         ("mode", SQLText "local"),
         ("hlc_wall", SQLInteger 0),
         ("hlc_counter", SQLInteger 0),
-        ("next_seq", SQLInteger 1),
-        ("maintenance", SQLNull),
-        ("copy_marker", SQLBlob marker),
         ("pin_all", SQLInteger 0)
       ]
       (uncurry (setMetaValue conn))
     executeScript conn "COMMIT"
+  where
+    -- SQLite's busy timeout doesn't count for this, which fails at once while
+    -- another program does the same, so this tries again for 5 seconds
+    useWAL conn attempts =
+      executeScript conn "PRAGMA journal_mode = WAL" `catch` \(e :: SQLError) ->
+        if e.sqlError == Direct.ErrorBusy && attempts > 0
+          then threadDelay 50000 >> useWAL conn (attempts - 1)
+          else throwIO e
+
+-- | Whether all that is in this directory is what an interrupted
+-- 'createLogGraph' leaves
+creationWasInterrupted :: FilePath -> IO Bool
+creationWasInterrupted dir =
+  isSQLiteGraph dir >>= \case
+    False -> pure False
+    True ->
+      onlyItsFiles >>= \case
+        False -> pure False
+        True ->
+          bracket (openDatabase dir) Direct.close isUnfinished
+            `catch` \(_ :: SQLError) -> pure False
+  where
+    onlyItsFiles = do
+      others <- filter (not . isItsFile) <$> listDirectory dir
+      case others of
+        [] -> pure True
+        [name] | dir </> name == blobsDirectory dir -> null <$> listDirectory (dir </> name)
+        _ -> pure False
+    isItsFile name = name `elem` map (databaseFileName <>) ["", "-wal", "-shm", "-journal"]
 
 -- | Open the graph in this directory, which has a database. This writes
 -- nothing. The action is run when a write has to wait for another program's
 -- large change.
 openLogGraph :: IO () -> FilePath -> IO LogGraph
 openLogGraph onLongWait directory = do
-  database <-
-    Direct.open (pack (directory </> databaseFileName))
-      `catch` (throwIO . databaseFailure)
+  database <- openDatabase directory `catch` (throwIO . databaseFailure)
   flip onException (Direct.close database) . handle (throwIO . databaseFailure) $ do
-    -- every commit is on stable storage before the command returns (only
-    -- plain fsync would not get it there on Apple platforms), and so are
-    -- checkpoints; the WAL shrinks again after a long transaction
-    executeScript database $
-      "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;"
-        <> " PRAGMA synchronous = FULL; PRAGMA fullfsync = 1;"
-        <> " PRAGMA checkpoint_fullfsync = 1;"
-        <> " PRAGMA journal_size_limit = 67108864"
+    whenM (isUnfinished database) . throwIO . OtherError $
+      "there is no graph at "
+        <> pack directory
+        <> ": creating one there was interrupted, or is still going on"
+        <> " (no-graph-directory); `ge --new --sqlite` goes on with it"
     version <- query database "PRAGMA user_version" []
-    when (version == [[SQLInteger 1]]) . throwIO . OtherError $
+    when (version `elem` [[[SQLInteger 1]], [[SQLInteger 2]]]) . throwIO . OtherError $
       "the graph at "
         <> pack directory
-        <> " was made by the prototype of synced graphs, whose format is no"
+        <> " was made by a prototype of SQLite graphs, whose format is no"
         <> " longer used (prototype-database)"
     checkVersion schemaVersion database
     lock <- newMVar ()
     current <- newIORef Nothing
     storedBlobs <- newIORef mempty
-    isKnownNotToBeACopy <- newIORef False
     pure LogGraph {rowSize = itemCap, dryRun = Nothing, onLargeChange = pure (), ..}
 
 closeLogGraph :: LogGraph -> IO ()
@@ -269,10 +298,21 @@ data Transaction = Transaction
     longWrite :: IORef (Maybe Fd)
   }
 
--- | What a transaction has changed so far
+-- | The change that a transaction writes. Its row is in the database, without
+-- an id, and has all but what is known only at the end.
+data Change = Change
+  { -- | what the tables name it by
+    number :: Int64,
+    -- | 'actionCount' says how many actions it has so far
+    header :: Header,
+    actionsHash :: ActionsHash
+  }
+
+-- | What a transaction has changed so far. A transaction inside it that fails
+-- puts back what this was before it.
 data Pending = Pending
-  { -- | the operation, once it has an action; 'actionCount' says how many
-    operation :: Maybe Header,
+  { -- | the change, once the first action needs its number
+    change :: Maybe Change,
     -- | the bytes of the actions' encodings
     size :: Int64,
     -- | the encodings that aren't in a row yet, the last one first, and
@@ -284,7 +324,7 @@ data Pending = Pending
     -- | the nodes whose data it set or deleted
     dataChanges :: Set NID,
     -- | in a dry run, the actions, the last one first
-    actions :: [Action],
+    actions :: [Action Tag],
     -- | the content that it refers to and that isn't stored ('BlobsNotStored')
     blobs :: Map ByteString ByteString
   }
@@ -349,8 +389,6 @@ withTransaction g access committing action = withRunInIO \run -> do
       (result, wouldChange, changed) <- mask \restore -> do
         takeMVar g.lock
         flip finally (putMVar g.lock ()) do
-          when (access /= Reading && isNothing g.dryRun) $
-            restore (takeNewIdentityIfCopied g)
           tx <- Transaction g access <$> newIORef nothingYet <*> newIORef Nothing
           flip finally (readIORef tx.longWrite >>= traverse_ closeFd) do
             if access == Reading
@@ -369,8 +407,9 @@ withTransaction g access committing action = withRunInIO \run -> do
                 Nothing -> do
                   unless (null p.blobs) $ throwIO (BlobsNotStored p.blobs)
                   changed <- finish tx
-                  (if changed then committing else id) $
-                    executeScript conn "COMMIT"
+                  if changed
+                    then committing (executeScript conn "COMMIT")
+                    else executeScript conn "ROLLBACK"
                   pure (result, [], changed)
       traverse_ say wouldChange
       when changed postChange
@@ -460,25 +499,41 @@ openLongWriteLockFile dir =
 withLongWriteLockFile :: FilePath -> (Fd -> IO a) -> IO a
 withLongWriteLockFile dir = bracket (openLongWriteLockFile dir) closeFd
 
--- | Add an action to the transaction's operation. It is given its tag and its
--- time, with which the caller applies it to the tables.
-record :: Transaction -> Action -> IO (Tag, Hlc)
-record tx action = do
+-- | Add an action to the transaction's change. It becomes several if its list
+-- of tags is too long for one. Each is given with its tag and its time, with
+-- which the caller applies it to the tables.
+record :: Transaction -> Action Tag -> IO [(Tag, Hlc, Action Tag)]
+record tx whole = do
   when (tx.access == Reading) . throwIO . OtherError $
     "a change was made in a transaction that only reads; this is a bug in ge"
       <> " (change-in-reading-transaction: "
-      <> tshow action
+      <> tshow whole
       <> ")"
-  encoded <- either (throwIO . limitFailure) pure (encodeAction action)
+  change <- ownChange tx
+  named <- for whole \tag -> (tag,) <$> logTag (connection tx) change.number tag
+  traverse (recordOne tx) (divideAction snd named)
+
+-- | Add an action that fits, whose tags are given as the tables and as the log
+-- have them
+recordOne :: Transaction -> Action (Tag, LogTag) -> IO (Tag, Hlc, Action Tag)
+recordOne tx named = do
+  (encoded, hashed) <- either (throwIO . limitFailure) pure (encodeAction (snd <$> named))
+  change <- ownChange tx
   before <- readIORef tx.pending
-  header <- maybe (startOperation tx) pure before.operation
-  let size = before.size + fromIntegral (length encoded)
+  let action = fst <$> named
+      header = change.header
+      size = before.size + fromIntegral (length encoded)
   when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
   when (before.size <= largeChangeSize && size > largeChangeSize) tx.graph.onLargeChange
-  when (before.buffered + length encoded > tx.graph.rowSize) $ writeRow tx header
+  when (before.buffered + length encoded > tx.graph.rowSize) $ writeRow tx change.number
   modifyIORef' tx.pending \p ->
     p
-      { operation = Just header {actionCount = header.actionCount + 1},
+      { change =
+          Just
+            change
+              { header = header {actionCount = header.actionCount + 1},
+                actionsHash = hashAction change.actionsHash hashed
+              },
         size,
         buffer = encoded : p.buffer,
         buffered = p.buffered + length encoded,
@@ -487,27 +542,54 @@ record tx action = do
           _ -> p.dataChanges,
         actions = if isDryRun tx then action : p.actions else []
       }
-  pure
-    ( Tag header.device header.seqNumber (fromIntegral header.actionCount),
-      header.hlc
-    )
+  pure (Tag change.number (fromIntegral header.actionCount), header.hlc, action)
 
-startOperation :: Transaction -> IO Header
-startOperation tx = do
+-- | The transaction's change, which it gets now if it has none
+ownChange :: Transaction -> IO Change
+ownChange tx = readIORef tx.pending >>= maybe (startChange tx) pure . (.change)
+
+-- | Give the transaction a change, whose row says that it is applied: what it
+-- kills of its own needs no tombstone
+startChange :: Transaction -> IO Change
+startChange tx = do
   device <- ownDevice conn
-  seqNumber <- metaInteger conn "next_seq"
+  previousNumber <- optionalMetaInteger conn "previous"
+  previous <- traverse (idOfChange conn) previousNumber
+  random <- getRandomBytes 8
   clock <- Hlc <$> metaInteger conn "hlc_wall" <*> metaInteger conn "hlc_counter"
   now <- floor . (* 1000) <$> getPOSIXTime
-  pure
-    Header
-      { device,
-        seqNumber,
-        hlc = nextHlc now clock,
-        isImport = tx.access == Importing,
-        actionCount = 0
-      }
+  let hlc@(Hlc wall counter) = nextHlc now clock
+      header = Header {isImport = tx.access == Importing, actionCount = 0, ..}
+  number <-
+    query
+      conn
+      "INSERT INTO change (state, not_sent, previous, device, hlc_wall, hlc_counter)\
+      \ VALUES (3, 1, ?, ?, ?, ?) RETURNING n"
+      [ maybe SQLNull SQLInteger previousNumber,
+        SQLBlob device,
+        SQLInteger wall,
+        SQLInteger counter
+      ]
+      >>= \case
+        [[SQLInteger n]] -> pure n
+        other -> throwIO . invalidDatabase $ "a new change has the number " <> tshow other
+  let change = Change {number, header, actionsHash = noActionsHash}
+  modifyIORef' tx.pending \p -> p {change = Just change}
+  pure change
   where
     conn = connection tx
+
+-- | What a tag of the tables is in the log, for the change with this number
+logTag :: Connection -> Int64 -> Tag -> IO LogTag
+logTag conn own (Tag number index)
+  | number == own = pure (OwnTag index)
+  | otherwise = (`TagOf` index) <$> idOfChange conn number
+
+idOfChange :: Connection -> Int64 -> IO ByteString
+idOfChange conn number =
+  query conn "SELECT id FROM change WHERE n = ?" [SQLInteger number] >>= \case
+    [[SQLBlob name]] -> pure name
+    _ -> throwIO . invalidDatabase $ "its change " <> tshow number <> " has no id"
 
 limitFailure :: LimitError -> UserError
 limitFailure =
@@ -527,8 +609,8 @@ limitFailure =
 
 -- | Move the actions in the buffer to a row. Row 0 is for what comes before
 -- the actions, which has their number.
-writeRow :: Transaction -> Header -> IO ()
-writeRow tx header = do
+writeRow :: Transaction -> Int64 -> IO ()
+writeRow tx number = do
   p <- readIORef tx.pending
   unless (null p.buffer) do
     -- the change is large
@@ -537,98 +619,99 @@ writeRow tx header = do
       -- (only waiting writers may hold it, for an instant)
       waitForLock Exclusive fd `onException` closeFd fd
       writeIORef tx.longWrite (Just fd)
-    storeRow (connection tx) header (p.rows + 1) (concat (reverse p.buffer))
+    storeRow (connection tx) number (p.rows + 1) (concat (reverse p.buffer))
     writeIORef tx.pending p {buffer = [], buffered = 0, rows = p.rows + 1}
 
-storeRow :: Connection -> Header -> Int64 -> ByteString -> IO ()
-storeRow conn header n bytes =
+storeRow :: Connection -> Int64 -> Int64 -> ByteString -> IO ()
+storeRow conn number part bytes =
   execute
     conn
-    "INSERT INTO op_chunk (device, seq, n, bytes) VALUES (?, ?, ?, ?)"
-    [SQLBlob header.device, SQLInteger header.seqNumber, SQLInteger n, SQLBlob bytes]
+    "INSERT INTO change_part (change, part, bytes) VALUES (?, ?, ?)"
+    [SQLInteger number, SQLInteger part, SQLBlob bytes]
 
--- | Write the transaction's operation, if it has one; whether it has
+-- | Complete the transaction's change, if it has an action; whether it has
 finish :: Transaction -> IO Bool
 finish tx = do
   p <- readIORef tx.pending
-  for_ p.operation \header -> do
+  let written = do
+        change <- p.change
+        change <$ guard (change.header.actionCount > 0)
+  for_ written \Change {number, header, actionsHash} -> do
     let Hlc wall counter = header.hlc
         (before, after) = encodeAroundActions header
+        name = changeId header actionsHash
         size = p.size + fromIntegral (length before + length after)
         fits = size <= fromIntegral tx.graph.rowSize
     when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
     unless fits do
-      writeRow tx header
+      writeRow tx number
       actionRows <- (.rows) <$> readIORef tx.pending
-      storeRow conn header 0 before
-      unless (null after) $ storeRow conn header (actionRows + 1) after
+      storeRow conn number 0 before
+      storeRow conn number (actionRows + 1) after
     execute
       conn
-      "INSERT INTO op (device, seq, hlc_wall, hlc_counter, length, bytes)\
-      \ VALUES (?, ?, ?, ?, ?, ?)"
-      [ SQLBlob header.device,
-        SQLInteger header.seqNumber,
-        SQLInteger wall,
-        SQLInteger counter,
+      "UPDATE change SET id = ?, length = ?, bytes = ? WHERE n = ?"
+      [ SQLBlob name,
         SQLInteger size,
         if fits
           then SQLBlob (before <> concat (reverse p.buffer) <> after)
-          else SQLNull
+          else SQLNull,
+        SQLInteger number
       ]
-    -- a change that readers would refuse must not get into the log
+    -- a change that readers would refuse, or name otherwise, must not get into
+    -- the log
     verdict <-
-      storedOperation conn header.device header.seqNumber
-        >>= evaluate . maybe (NoIdentity "it isn't there") checkOperation
-    when (verdict /= Valid header) . throwIO . OtherError $
+      storedOperation conn number
+        >>= evaluate . maybe (NoId "it isn't there") checkOperation
+    when (verdict /= Valid name header) . throwIO . OtherError $
       "ge encoded this change wrongly, so it wasn't saved; this is a bug"
         <> " (wrote-invalid-change: "
         <> tshow verdict
         <> ")"
-    setMetaInteger conn "next_seq" (header.seqNumber + 1)
+    setMetaInteger conn "previous" number
     setMetaInteger conn "hlc_wall" wall
     setMetaInteger conn "hlc_counter" counter
-    advanceOwnVersion conn header.device header.seqNumber
-  pure (isJust p.operation)
+  pure (isJust written)
   where
     conn = connection tx
 
--- | The bytes of an operation in the log. A large one is read as it is
--- needed, which must be before the transaction ends.
-storedOperation :: Connection -> ByteString -> Int64 -> IO (Maybe LByteString)
-storedOperation conn device seqNumber =
-  query conn "SELECT length, bytes FROM op WHERE device = ? AND seq = ?" key >>= \case
+-- | The bytes of the change with this number, unless it is only named here. A
+-- large one is read as it is needed, which must be before the transaction ends.
+storedOperation :: Connection -> Int64 -> IO (Maybe LByteString)
+storedOperation conn number =
+  query conn "SELECT length, bytes FROM change WHERE n = ?" [SQLInteger number] >>= \case
     [] -> pure Nothing
+    [[SQLNull, SQLNull]] -> pure Nothing
     [[SQLInteger size, SQLBlob bytes]]
       | fromIntegral (length bytes) == size -> pure (Just (L.fromStrict bytes))
     [[SQLInteger size, SQLNull]] ->
       query
         conn
-        "SELECT n, length(bytes) FROM op_chunk WHERE device = ? AND seq = ? ORDER BY n"
-        key
+        "SELECT part, length(bytes) FROM change_part WHERE change = ? ORDER BY part"
+        [SQLInteger number]
         >>= \rows -> do
-          chunks <- for rows \case
-            [SQLInteger n, SQLInteger chunkSize] -> pure (n, chunkSize)
+          parts <- for rows \case
+            [SQLInteger part, SQLInteger partSize] -> pure (part, partSize)
             _ -> damaged
-          when (sum (map snd chunks) /= size) damaged
-          Just . L.fromChunks <$> readChunks (map fst chunks)
+          when (sum (map snd parts) /= size) damaged
+          Just . L.fromChunks <$> readParts (map fst parts)
     _ -> damaged
   where
-    key = [SQLBlob device, SQLInteger seqNumber]
-    readChunks = \case
+    readParts = \case
       [] -> pure []
-      n : ns -> unsafeInterleaveIO do
+      part : later -> unsafeInterleaveIO do
         chunk <-
           query
             conn
-            "SELECT bytes FROM op_chunk WHERE device = ? AND seq = ? AND n = ?"
-            (key <> [SQLInteger n])
+            "SELECT bytes FROM change_part WHERE change = ? AND part = ?"
+            [SQLInteger number, SQLInteger part]
             >>= \case
               [[SQLBlob bytes]] -> pure bytes
               _ -> damaged
-        (chunk :) <$> readChunks ns
+        (chunk :) <$> readParts later
     damaged :: IO a
     damaged =
-      throwIO . invalidDatabase $ "its change " <> tshow seqNumber <> " is incomplete"
+      throwIO . invalidDatabase $ "its change " <> tshow number <> " is incomplete"
 
 -- * Blobs that a transaction needs
 
@@ -671,65 +754,3 @@ instance Exception BlobsNotStored where
       <> " before it runs again (blobs-not-stored: "
       <> show (length blobs)
       <> " blobs)"
-
--- * Copies
-
--- | Give a database that was copied, restored or moved to another volume a
--- new device id before it writes: two databases must never write under one
--- id (docs/storage-sync-next/copies-and-device-identity.md)
-takeNewIdentityIfCopied :: LogGraph -> IO ()
-takeNewIdentityIfCopied g =
-  unlessM (readIORef g.isKnownNotToBeACopy) do
-    marker <- currentCopyMarker g.directory
-    let isCopy = (/= SQLBlob marker) <$> metaValue conn "copy_marker"
-    whenM isCopy . writing g . whenM isCopy $ takeNewIdentity conn marker
-    writeIORef g.isKnownNotToBeACopy True
-  where
-    conn = g.database
-
--- | The old id's operations stay, as history that both copies share. In a
--- synced graph, those that weren't announced keep their id and wait under it
--- for the sync engine to send them.
-takeNewIdentity :: Connection -> ByteString -> IO ()
-takeNewIdentity conn marker = do
-  old <- ownDevice conn
-  mode <- graphMode conn
-  when (mode == Synced) do
-    uploaded <- fromMaybe 0 <$> syncInteger conn "uploaded_seq"
-    query
-      conn
-      "SELECT max(seq) FROM op WHERE device = ? AND seq > ?"
-      [SQLBlob old, SQLInteger uploaded]
-      >>= \case
-        [[SQLInteger final]] -> recordDeviceSeq conn "waiting_ids" old final
-        _ -> pure ()
-    when (uploaded > 0) $ recordDeviceSeq conn "former_ids" old uploaded
-  new :: ByteString <- getRandomBytes 16
-  setMetaValue conn "device_id" (SQLBlob new)
-  setMetaValue conn "copy_marker" (SQLBlob marker)
-  setMetaInteger conn "next_seq" 1
-  executeScript conn $
-    "UPDATE sync_state SET value = 0 WHERE key IN ('uploaded_seq', 'cut_seq');"
-      <> " DELETE FROM sync_state"
-      <> " WHERE key IN ('uploaded_key', 'uploaded_etag')"
-
--- | Record a seq of a device in a value of the sync state that holds seqs by
--- device, as a JSON object with the devices in hex
-recordDeviceSeq :: Connection -> Text -> ByteString -> Int64 -> IO ()
-recordDeviceSeq conn key device seqNumber = do
-  recorded :: Map Text Int64 <-
-    query conn "SELECT value FROM sync_state WHERE key = ?" [SQLText key] >>= \case
-      [[SQLText json]] -> eitherDecodeStrict (encodeUtf8 json) `onLeft` const damaged
-      [[SQLNull]] -> pure mempty
-      [] -> pure mempty
-      _ -> damaged
-  let hex = decodeUtf8 (convertToBase Base16 device :: ByteString)
-      json = decodeUtf8 . toStrict . encode $ insertMap hex seqNumber recorded
-  execute
-    conn
-    "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)"
-    [SQLText key, SQLText json]
-  where
-    damaged =
-      throwIO . invalidDatabase $
-        "its sync state " <> key <> " can't be read (damaged-sync-state)"

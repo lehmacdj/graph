@@ -1,6 +1,6 @@
--- | The shared test vectors of the design to build,
--- docs/storage-sync-vectors/operations.json: the CLI must encode and decode
--- operations and segments byte for byte as GraphKit does.
+-- | The shared test vectors of the design to build, in
+-- docs/storage-sync-vectors: the CLI must encode, decode and name operations,
+-- and read segments, exactly as GraphKit does.
 module DAL.Log.VectorsSpec where
 
 import DAL.Log.Items
@@ -8,7 +8,7 @@ import DAL.Log.Labels (toNFC)
 import DAL.Log.Operation
 import DAL.Log.Segment
 import DAL.SQLite.CBOR (decodeCBOR, encodeCBOR)
-import DAL.SQLite.Operation (Hlc (..), Tag (..), nextHlc)
+import DAL.SQLite.Operation (Hlc (..), nextHlc)
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap (KeyMap)
@@ -22,7 +22,7 @@ import MyPrelude hiding (at, bool)
 import Numeric (readHex, showHex)
 import Utils.Testing
 
--- | Every vector, as a test
+-- | Operations and segments, docs/storage-sync-vectors/operations.json
 test_logVectors :: IO TestTree
 test_logVectors = do
   let vectorsFile = "../docs/storage-sync-vectors/operations.json"
@@ -40,6 +40,56 @@ test_logVectors = do
           [ pure (testCase "item cap" (toInteger itemCap @?= cap)),
             group vectors "operations" operationVector,
             group vectors "segments" (segmentVector graph)
+          ]
+
+spec_newerSegment :: Spec
+spec_newerSegment = do
+  let verdictOn = readSegment (replicate 16 1) (SegmentName (replicate 16 2) 1 1)
+  it "reads only the version of a segment of another version" do
+    verdictOn "\x82\x02\xff" `shouldBe` NewerSegment 2
+    verdictOn "\x81\x00" `shouldBe` NewerSegment 0
+    verdictOn "\x82\x1b\xff\xff\xff\xff\xff\xff\xff\xff" `shouldBe` NewerSegment maxBound
+  it "takes a version only in its shortest form, in an array of a definite length" $
+    for_ ["\x82\x18\x02\xff", "\x98\x02\x02\xff", "\x9f\x02\xff", "\x80", "\x82\x20\x00", ""] \bytes ->
+      verdictOn bytes `shouldSatisfy` \case InvalidSegment _ -> True; _ -> False
+
+-- | The ids of changes, docs/storage-sync-vectors/change-ids.json
+test_changeIdVectors :: IO TestTree
+test_changeIdVectors = do
+  let vectorsFile = "../docs/storage-sync-vectors/change-ids.json"
+      group vectors key toTest = do
+        found <- at key vectors >>= list >>= traverse object
+        testGroup (unpack key) <$> for found \o ->
+          testCase <$> (unpack <$> (at "name" o >>= text)) <*> (at "change" o >>= hex >>= toTest o)
+      idOf = verdictId . checkOperation
+  readFile vectorsFile
+    >>= either (fail . ((vectorsFile <> ": ") <>)) pure . \json -> do
+      vectors <- eitherDecodeStrict json >>= object
+      testGroup "change id vectors"
+        <$> sequence
+          [ group vectors "changeIds" \o change -> do
+              expected <- at "id" o >>= hex
+              pure do
+                idOf (L.fromStrict change) @?= Just expected
+                -- also where the bytes come in chunks
+                idOf (L.fromChunks (map singleton (unpack change))) @?= Just expected
+                -- and as a writer computes it
+                for_ (snd (decodeOperation (L.fromStrict change))) \op ->
+                  encodeOperation op @?= Right (expected, L.fromStrict change),
+            group vectors "noId" \_ change ->
+              pure $ idOf (L.fromStrict change) @?= Nothing,
+            do
+              segment <- at "changesOfASegment" vectors >>= object
+              items <- at "items" segment >>= hex
+              ids <- at "ids" segment >>= list >>= traverse optionalHex
+              let device = replicate 16 1
+                  graph = replicate 16 2
+                  name = SegmentName device 1 1
+                  -- the same segment with these changes
+                  bytes = L.dropEnd 1 (encodeSegment graph name [] []) <> L.fromStrict items
+              pure . testCase "changesOfASegment" $ case readSegment graph name bytes of
+                ValidSegment [] changes -> map (verdictId . fst) changes @?= ids
+                other -> assertFailure (show other)
           ]
 
 -- | The deterministic CBOR and the clock,
@@ -83,41 +133,26 @@ operationVector :: JSONObject -> Reading Assertion
 operationVector o = do
   (bytes, checkBytes) <- vectorBytes o
   outcome <- at "outcome" o >>= text
+  name <- traverse hex (optionalAt "id" o)
   let verdict = checkOperation bytes
-      identified = (,) <$> (at "device" o >>= hex) <*> (at "seq" o >>= int64)
       unexpected = assertFailure ("expected " <> unpack outcome <> ", got " <> show verdict)
-  (checkBytes >>) <$> case (outcome, optionalAt "operation" o) of
+  ((checkBytes >> (verdictId verdict @?= name)) >>) <$> case (outcome, optionalAt "operation" o) of
     ("valid", Just structured) -> do
       op <- operation structured
       pure do
-        decodeOperation bytes
-          @?= ( Valid
-                  Header
-                    { device = op.device,
-                      seqNumber = op.seqNumber,
-                      hlc = op.hlc,
-                      isImport = op.isImport,
-                      actionCount = length op.actions
-                    },
-                Just op
-              )
-        encodeOperation op @?= Right bytes
+        snd (decodeOperation bytes) @?= Just op
+        second Just <$> (swap <$> encodeOperation op) @?= Right (bytes, name)
     ("waits", _) -> do
-      expected <- identified
       version <- at "version" o >>= integer
-      pure do
-        verdictId verdict @?= Just expected
-        case verdict of
-          Waits _ _ (UnknownVersion v) -> toInteger v @?= version
-          Waits {} -> version @?= 1
-          _ -> unexpected
-    ("invalid", _) -> do
-      expected <- identified
       pure case verdict of
-        Invalid device seqNumber _ -> (device, seqNumber) @?= expected
+        Waits _ (UnknownVersion v) -> toInteger v @?= version
+        Waits {} -> version @?= 1
         _ -> unexpected
-    ("no-identity", _) -> pure case verdict of
-      NoIdentity _ -> pure ()
+    ("invalid", _) -> pure case verdict of
+      Invalid _ _ -> pure ()
+      _ -> unexpected
+    ("no-id", _) -> pure case verdict of
+      NoId _ -> pure ()
       _ -> unexpected
     _ -> Left ("an unknown outcome: " <> unpack outcome)
 
@@ -125,21 +160,26 @@ segmentVector :: ByteString -> JSONObject -> Reading Assertion
 segmentVector graph o = do
   (bytes, checkBytes) <- vectorBytes o
   outcome <- at "outcome" o >>= text
-  device <- at "device" o >>= hex
-  start <- at "seqStart" o >>= integer
-  end <- at "seqEnd" o >>= integer
-  let verdict = readSegment graph device (fromInteger start, fromInteger end) bytes
+  name <-
+    SegmentName <$> (at "device" o >>= hex) <*> (at "first" o >>= int64) <*> (at "last" o >>= int64)
+  let verdict = readSegment graph name bytes
       unexpected = assertFailure ("expected " <> unpack outcome <> ", got " <> show verdict)
   (checkBytes >>) <$> case outcome of
     "valid" -> do
+      held <-
+        at "lists" o >>= list >>= traverse \v ->
+          list v >>= \case
+            [start, end, tag] -> HeldSegment <$> int64 start <*> int64 end <*> hex tag
+            other -> Left ("not a segment: " <> show other)
       expected <-
         at "operations" o >>= list >>= traverse \v -> do
           op <- object v
-          (,) <$> (at "length" op >>= int64) <*> (at "sha256" op >>= hex)
+          (,,) <$> (at "length" op >>= int64) <*> (at "sha256" op >>= hex) <*> (at "id" op >>= optionalHex)
       pure case verdict of
-        ValidSegment operations -> do
-          [(L.length op, contentHash (toStrict op)) | (_, op) <- operations] @?= expected
-          encodeSegment graph device (fromInteger start) (map snd operations) @?= bytes
+        ValidSegment held' operations -> do
+          held' @?= held
+          [(L.length op, contentHash (toStrict op), verdictId v) | (v, op) <- operations] @?= expected
+          encodeSegment graph name held (map snd operations) @?= bytes
         _ -> unexpected
     "invalid" -> pure case verdict of
       InvalidSegment _ -> pure ()
@@ -201,13 +241,14 @@ operation :: Value -> Reading Operation
 operation v = do
   o <- object v
   device <- at "device" o >>= hex
-  seqNumber <- at "seq" o >>= int64
+  previous <- at "previous" o >>= optionalHex
+  random <- at "random" o >>= hex
   hlc <- Hlc <$> (at "wall" o >>= int64) <*> (at "counter" o >>= int64)
   isImport <- at "import" o >>= bool
   actions <- at "actions" o >>= list >>= traverse (object >=> action)
   pure Operation {..}
 
-action :: JSONObject -> Reading Action
+action :: JSONObject -> Reading (Action LogTag)
 action o =
   at "kind" o >>= integer >>= \case
     1 -> AddEdge <$> edge
@@ -224,10 +265,9 @@ action o =
     nid key = unsafeNID <$> (at key o >>= text)
     edge = Edge <$> nid "source" <*> nid "label" <*> nid "sink"
     tags key = at key o >>= list >>= traverse tag
-    tag =
-      list >=> \case
-        [d, s, i] -> Tag <$> hex d <*> int64 s <*> int64 i
-        other -> Left ("not a tag: " <> show other)
+    tag = \case
+      Array a | [change, i] <- toList a -> TagOf <$> hex change <*> int64 i
+      i -> OwnTag <$> int64 i
     content =
       at "hash" o >>= \case
         Null -> Right Deleted
@@ -283,6 +323,11 @@ int64 v = do
 
 hex :: Value -> Reading ByteString
 hex = text >=> convertFromBase Base16 . encodeUtf8
+
+optionalHex :: Value -> Reading (Maybe ByteString)
+optionalHex = \case
+  Null -> Right Nothing
+  v -> Just <$> hex v
 
 clock :: Value -> Reading Hlc
 clock =

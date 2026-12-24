@@ -63,7 +63,7 @@ spec_importNodeFiles = do
       for_ [n 11, n 12, n 13, importDatesNID, fileHashesNID] \m ->
         nodeExists conn m `shouldReturn` False
       -- one operation
-      length <$> query conn "SELECT seq FROM op" [] `shouldReturn` 1
+      length <$> query conn "SELECT n FROM change" [] `shouldReturn` 1
       into <- edgesOf conn AsSink (n 2)
       -- the notes, the tag, the type and the URL, whose schemes are one
       length into `shouldBe` 4

@@ -81,7 +81,9 @@ data Place = AsSource | AsLabel | AsSink
 data DataVersion = DataVersion
   { tag :: Tag,
     content :: Content,
-    hlc :: Hlc
+    -- | when it was written, and by which device
+    hlc :: Hlc,
+    device :: ByteString
   }
   deriving stock (Eq, Show, Generic)
 
@@ -226,18 +228,21 @@ edgeExists conn e = not . null <$> edgeTags conn e
 
 edgeTags :: Connection -> Edge NID -> IO [Tag]
 edgeTags conn e =
-  query conn "SELECT device, seq, idx FROM edge WHERE s = ? AND l = ? AND o = ?" (edgeRow e)
+  query conn "SELECT change, idx FROM edge WHERE s = ? AND l = ? AND o = ?" (edgeRow e)
     >>= traverse tagFromValues
 
+-- | The current versions of the node's data, in the order of their changes, which
+-- is the same on every device
 dataVersions :: Connection -> NID -> IO [DataVersion]
 dataVersions conn n =
   query
     conn
-    "SELECT hash, size, inline, hlc_wall, hlc_counter, device, seq, idx\
-    \ FROM data WHERE n = ? ORDER BY device, seq, idx"
+    "SELECT d.hash, d.size, d.inline, c.hlc_wall, c.hlc_counter, c.device, d.change, d.idx\
+    \ FROM data d JOIN change c ON c.n = d.change\
+    \ WHERE d.n = ? ORDER BY c.hlc_wall, c.hlc_counter, c.id, d.idx"
     [nidValue n]
     >>= traverse \case
-      digest : size : inline : SQLInteger wall : SQLInteger counter : tagRow -> do
+      digest : size : inline : SQLInteger wall : SQLInteger counter : SQLBlob device : tagRow -> do
         tag <- tagFromValues tagRow
         content <- case (digest, size, inline) of
           (SQLNull, _, _) -> pure Deleted
@@ -299,22 +304,22 @@ contentBytes tx = \case
 -- * Changing
 
 -- | Add an action to the change and apply it to the tables
-act :: Transaction -> Action -> IO ()
-act tx whole = for_ (divideAction whole) \action -> do
-  (tag, hlc) <- record tx action
-  applyAction (connection tx) (isImporting tx) tag hlc action
+act :: Transaction -> Action Tag -> IO ()
+act tx whole =
+  record tx whole >>= traverse_ \(tag, hlc, action) ->
+    applyAction (connection tx) (isImporting tx) tag hlc action
 
 -- | Apply an action with this tag, of an operation with this time (which may
 -- be an import), to the tables, as every device applies it
-applyAction :: Connection -> Bool -> Tag -> Hlc -> Action -> IO ()
-applyAction conn isImport tag hlc@(Hlc wall counter) action = do
+applyAction :: Connection -> Bool -> Tag -> Hlc -> Action Tag -> IO ()
+applyAction conn isImport tag hlc action = do
   let insert table columns values =
         unlessM isKilled $
           execute
             conn
             ( "INSERT INTO "
                 <> table
-                <> " (device, seq, idx, "
+                <> " (change, idx, "
                 <> columns
                 <> ") VALUES ("
                 <> intercalate ", " ("?" <$ (tagValues tag <> values))
@@ -341,31 +346,32 @@ applyAction conn isImport tag hlc@(Hlc wall counter) action = do
       touch n Nothing time
     SetData n content replaces -> do
       traverse_ kill replaces
-      insert "data" "n, hash, size, inline, hlc_wall, hlc_counter" $
+      insert "data" "n, hash, size, inline" $
         [nidValue n]
           <> case content of
             Deleted -> [SQLNull, SQLNull, SQLNull]
             Content digest size inline ->
               [SQLBlob digest, SQLInteger size, maybe SQLNull SQLBlob inline]
-          <> [SQLInteger wall, SQLInteger counter]
       touch n Nothing time
   where
     isKilled =
       not . null
         <$> query
           conn
-          "SELECT 1 FROM tombstone WHERE device = ? AND seq = ? AND idx = ?"
+          "SELECT 1 FROM tombstone WHERE change = ? AND idx = ?"
           (tagValues tag)
-    -- wherever the tag is
+    -- wherever the tag is. One of a change that isn't applied yet leaves a
+    -- tombstone, which keeps it from being added later.
     kill killed = do
       for_ ["edge", "node", "data"] \table ->
         execute
           conn
-          ("DELETE FROM " <> table <> " WHERE device = ? AND seq = ? AND idx = ?")
+          ("DELETE FROM " <> table <> " WHERE change = ? AND idx = ?")
           (tagValues killed)
       execute
         conn
-        "INSERT OR IGNORE INTO tombstone (device, seq, idx) VALUES (?, ?, ?)"
+        "INSERT OR IGNORE INTO tombstone (change, idx) SELECT ?1, ?2\
+        \ WHERE NOT EXISTS (SELECT 1 FROM change WHERE n = ?1 AND state IN (3, 4))"
         (tagValues killed)
     -- move the creation time back and the modification time on, as far as
     -- these say; the node gets a row also when they say nothing
@@ -378,9 +384,9 @@ applyAction conn isImport tag hlc@(Hlc wall counter) action = do
               { created = earlier (old >>= (.created)),
                 modified = later (old >>= (.modified))
               }
-      when (old /= Just new) $
-        execute conn "INSERT OR REPLACE INTO node_time VALUES (?, ?, ?, ?, ?)" $
-          nidValue n : concatMap timeValues [new.created, new.modified]
+      when (old /= Just new)
+        $ execute conn "INSERT OR REPLACE INTO node_time VALUES (?, ?, ?, ?, ?)"
+        $ nidValue n : concatMap timeValues [new.created, new.modified]
     timeValues = \case
       Nothing -> [SQLNull, SQLNull]
       Just (Hlc w k) -> [SQLInteger w, SQLInteger k]
@@ -436,7 +442,7 @@ deleteNode tx n = whenM (nodeExists conn n) do
 removeNodeTags :: Transaction -> NID -> IO ()
 removeNodeTags tx n = do
   tags <-
-    query (connection tx) "SELECT device, seq, idx FROM node WHERE n = ?" [nidValue n]
+    query (connection tx) "SELECT change, idx FROM node WHERE n = ?" [nidValue n]
       >>= traverse tagFromValues
   unless (null tags) $ act tx (RemoveNode n tags)
 

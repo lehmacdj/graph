@@ -11,12 +11,16 @@ import Testing
 
     func operation(_ actions: [LogAction]) -> LogOperation {
         LogOperation(
-            id: OperationID(device: device, seq: 1), timestamp: HLC(wall: 1, counter: 0),
+            device: device, previous: ChangeID(hex: device.hex), timestamp: HLC(wall: 1, counter: 0),
             actions: actions)
     }
 
     func tags(_ count: Int) -> [ActionTag] {
-        (0..<count).map { ActionTag(device: device, seq: UInt64($0 * 40), index: 0) }
+        (0..<count).map { n in
+            var id = Data(count: 15)
+            id.append(UInt8(n))
+            return .other(ChangeID(bytes: id)!, UInt64(n * 40))
+        }
     }
 
     /// Every place where an item can cross the end of a small window.
@@ -25,7 +29,7 @@ import Testing
             .addNode(node, created: HLC(wall: -5, counter: 6), fileModified: -7),
             .setData(node, .inline(Data("hello".utf8)), replaces: tags(3)),
             .addEdge(LogEdge(source: .origin, label: node, sink: node)),
-            .removeNode(node, removed: tags(2)),
+            .removeNode(node, removed: [.own(0), .own(1)] + tags(2)),
         ]
         let encoded = try operation(actions).encoded()
         let largest = actions.map { $0.cbor.encoded().count }.max()!
@@ -133,8 +137,8 @@ import Testing
         }
         let verdict = try LogSegment.read(
             source, graph: OperationVectors.shared.graph.keys.graph,
-            device: DeviceID(hex: vector.device)!, seqs: vector.seqStart...vector.seqEnd)
-        #expect(verdict == .valid)
+            device: DeviceID(hex: vector.device)!, positions: vector.first...vector.last)
+        #expect(verdict == .valid(lists: []))
         #expect(largestRead <= ItemReader.itemCap)
     }
 }

@@ -9,27 +9,13 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case prototypeDatabase
     /// The store was opened only to read.
     case readOnly
-    /// A value of `sync_state` isn't what the program writes there.
-    case damagedSyncState(key: String)
     /// A change that this program encoded isn't valid: a bug in it.
     case wroteInvalidChange(reason: String)
-    /// The versions that a change is to replace were read before a rebuild or a
-    /// new device id, after which their tags may name other writes.
-    case versionsRenamed
-    /// The database got a new device id while the engine worked under the old
-    /// one. The engine begins again.
-    case identityChanged
-    /// The stored bytes of an operation are incomplete.
-    case damagedOperation(device: DeviceID, seq: UInt64)
-    /// Only a recovery applies operations of the database's own device id.
-    case ownOperationReceived(seq: UInt64)
-    /// Only a graph that isn't synced is rebuilt from its log by itself.
-    case rebuildNeedsLocalGraph
-    /// The log lacks an operation that the tables were made from.
-    case incompleteLog(device: DeviceID, seq: UInt64)
-    /// A newer program wrote an operation that a rebuild has to apply.
-    case rebuildNeedsUpgrade(device: DeviceID, seq: UInt64)
-    case tooLittleSpace(change: Int64, needed: Int64, available: Int64)
+    /// The stored bytes of a change are incomplete, or don't give its id.
+    case damagedChange(String)
+    /// A newer program wrote a change that a rebuild has to apply.
+    case rebuildNeedsUpgrade(ChangeID)
+    case notEnoughSpace(change: Int64, needed: Int64, available: Int64)
     case blobTooLarge(bytes: UInt64)
     /// No file holds the blob.
     case blobMissing(ContentHash)
@@ -39,39 +25,22 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     public var description: String {
         switch self {
         case .prototypeDatabase:
-            "This graph was made by the prototype of synced graphs, whose format the "
-                + "program no longer uses (prototype-database)"
+            "This graph was made by an early test version of the program, whose format it no "
+                + "longer uses (prototype-database)"
         case .readOnly:
             "The graph was opened only to read (read-only)"
-        case .damagedSyncState(let key):
-            "The database is damaged: its sync state \(key) can't be read (damaged-sync-state)"
         case .wroteInvalidChange(let reason):
             "The program encoded this change wrongly, so it wasn't saved: \(reason). "
                 + "This is a bug (wrote-invalid-change)"
-        case .versionsRenamed:
-            "The graph was rebuilt after you opened this data, so the program can't tell any more "
-                + "which versions your change replaces. Nothing was changed; look at the data "
-                + "again, and then repeat the change (versions-renamed)"
-        case .identityChanged:
-            "The graph took a new device id during a sync, which begins again (identity-changed)"
-        case .damagedOperation(let device, let seq):
-            "The database is damaged: change \(seq) of device \(device.hex) is incomplete "
-                + "(damaged-operation)"
-        case .ownOperationReceived(let seq):
-            "Change \(seq) came from the remote under this database's own device id "
-                + "(own-operation-received)"
-        case .rebuildNeedsLocalGraph:
-            "This graph is synced, and only a graph that isn't can be rebuilt here "
-                + "(rebuild-needs-local-graph)"
-        case .incompleteLog(let device, let seq):
-            "The graph can't be rebuilt from its log, which lacks change \(seq) of device "
-                + "\(device.hex) (incomplete-log)"
-        case .rebuildNeedsUpgrade(let device, let seq):
-            "The graph can't be rebuilt by this version: a newer one wrote change \(seq) of "
-                + "device \(device.hex). Update the program (upgrade-needed)"
-        case .tooLittleSpace(let change, let needed, let available):
+        case .damagedChange(let change):
+            "The database is damaged: the change \(change) in its log can't be read "
+                + "(damaged-change)"
+        case .rebuildNeedsUpgrade(let change):
+            "The graph can't be rebuilt by this version: a newer one wrote the change "
+                + "\(change.hex). Update the program (upgrade-needed)"
+        case .notEnoughSpace(let change, let needed, let available):
             "Applying a change of \(Self.size(change)) needs about \(Self.size(needed)) of free "
-                + "space, and the disk has \(Self.size(available)) (too-little-space)"
+                + "space, and the disk has \(Self.size(available)) (not-enough-space)"
         case .blobTooLarge(let bytes):
             "The data is \(bytes) bytes, and a graph can hold at most "
                 + "\(ContentStore.maximumSize) in one node (blob-too-large)"

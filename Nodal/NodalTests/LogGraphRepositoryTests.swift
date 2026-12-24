@@ -23,7 +23,7 @@ private typealias NID = Nodal.NID
     private let a = NID.random()
     private let b = NID.random()
     // the Keychain, which has the real identifier, needs a signed app
-    let options = LogStore.Options(machineID: { Data(repeating: 7, count: 16) })
+    let options = LogStore.Options()
 
     init() async throws {
         let directory = FileManager.default.temporaryDirectory
@@ -113,7 +113,7 @@ private typealias NID = Nodal.NID
         }
     }
 
-    private let seenNothing = SeenVersions(tags: [], generation: 0)
+    private let seenNothing = SeenVersions(tags: [])
 
     /// The versions as a screen shows them.
     private func conflict(_ recorder: Recorder<Node<NoAugmentation>>, _ count: Int) async throws -> DataConflict {
@@ -215,7 +215,7 @@ private typealias NID = Nodal.NID
         }
         let (a, b, c) = (version(1_000_000_000), version(1_000_000_010), version(1_000_100_000))
         let conflict = DataConflict(
-            node: self.a, versions: [a, b, c], seen: SeenVersions(tags: [], generation: 0), canKeepAll: false)
+            node: self.a, versions: [a, b, c], seen: SeenVersions(tags: []), canKeepAll: false)
         func time(_ version: DataConflict.Version, now: TimeInterval) -> String {
             conflict.time(of: version, now: Date(timeIntervalSince1970: now), calendar: calendar)
         }
@@ -390,7 +390,7 @@ private typealias NID = Nodal.NID
         defer { sqlite3_close(db) }
         let path = store.directory.appending(path: LogStore.databaseFileName).path
         try #require(sqlite3_open(path, &db) == SQLITE_OK)
-        let sql = "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
+        let sql = "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
         try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
         let vm = GraphRepositoryNodeVM(nid: created, graphRepository: repository)
         await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) { try await vm.forceRemove() }

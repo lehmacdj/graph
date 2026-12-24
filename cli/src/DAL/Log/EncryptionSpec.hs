@@ -1,8 +1,9 @@
 -- | The shared test vectors of the encryption of synced graphs,
 -- docs/storage-sync-vectors/encryption.json, checked by an implementation of
--- docs/storage-sync-next/encryption.md of its own. Nothing but these tests uses
--- it: the CLI never talks to object storage, nor reads a key. It is here so that
--- the format is known to be described well enough to be built twice, and it
+-- docs/storage-sync-next/encryption.md, and of the statuses and the directory
+-- in devices-and-the-directory.md, of its own. Nothing but these tests uses
+-- it: the CLI never talks to object storage, nor reads a key. It is here so
+-- that the format is known to be described well enough to be built twice, and it
 -- holds whole objects in memory.
 module DAL.Log.EncryptionSpec where
 
@@ -15,6 +16,7 @@ import DAL.Log.Operation (contentHash)
 import DAL.Log.Segment
 import DAL.Log.VectorsSpec
 import DAL.SQLite.CBOR
+import DAL.SQLite.Operation (bytesOf, int63, wallTime)
 import Data.Aeson (Value (..))
 import Data.Bits (countLeadingZeros, finiteBitSize, shiftL, shiftR, (.&.), (.|.))
 import Data.ByteArray qualified as BA
@@ -53,7 +55,7 @@ derivedFrom graph key =
 authenticate :: ByteString -> ByteString -> ByteString
 authenticate key bytes = BA.convert (hmac key bytes :: HMAC SHA256)
 
-data Kind = SegmentKind | BlobKind | StatusKind | DirectoryKind | SnapshotKind
+data Kind = SegmentKind | BlobKind | StatusKind | DirectoryKind
   deriving stock (Eq, Show, Generic)
 
 kindByte :: Kind -> Word8
@@ -62,7 +64,6 @@ kindByte = \case
   BlobKind -> 2
   StatusKind -> 5
   DirectoryKind -> 6
-  SnapshotKind -> 7
 
 -- | The tag of a content, or of a blob given its hash
 tagOf :: Keys -> Kind -> ByteString -> ByteString
@@ -146,10 +147,12 @@ open keys name object = do
       (content, padding) = B.splitAt (fromIntegral size) (B.drop 8 framed)
   check 5 $ padded >= 8 && size <= padded - 8 && padded == padme (size + 8) && B.all (== 0) padding
   check 6 $ case (kind, parts) of
-    (SegmentKind, [_, _, _, file]) -> file `endsWithTag` ".seg" $ content
-    (SnapshotKind, [_, _, file]) -> file `endsWithTag` ".snap" $ content
+    (SegmentKind, _) ->
+      (snd <$> segmentNamed name) == Just (B.take 16 (tagOf keys kind content))
     (BlobKind, [_, _, tag]) -> tag == hexOf (tagOf keys BlobKind (contentHash content))
-    (_, [_, _, device]) -> namesItself device content
+    (StatusKind, [_, _, device]) ->
+      either (const False) (\d -> readStatus keys.graph d content /= Junk) (hex (String device))
+    (DirectoryKind, _) -> readDirectory keys.graph content /= Junk
     _ -> False
   pure content
   where
@@ -159,19 +162,128 @@ open keys name object = do
       ["devices", _, "directory"] -> DirectoryKind
       "devices" : _ -> StatusKind
       "ops" : _ -> SegmentKind
-      "snapshots" : _ -> SnapshotKind
       _ -> BlobKind
-    endsWithTag file extension content =
-      ("-" <> hexOf (B.take 16 (tagOf keys kind content)) <> extension) `T.isSuffixOf` file
-    -- a later version may have moved the ids
-    namesItself device content = case decodeCBOR content of
-      Right (CArray (CUInt 1 : CBytes graph : rest)) ->
-        graph == keys.graph && case (kind, rest) of
-          (StatusKind, CBytes d : _) -> hexOf d == device
-          (StatusKind, _) -> False
-          _ -> True
-      Right (CArray (CUInt _ : _)) -> True
-      _ -> False
+
+-- | What the name of a segment says, and its tag prefix, if it is exactly as the
+-- layout has it (object-storage.md) and its positions are some that a segment has
+segmentNamed :: Text -> Maybe (SegmentName, ByteString)
+segmentNamed name = case T.splitOn "/" name of
+  [_, _, device, file] | [end, start, tag] <- T.splitOn "-" file -> do
+    (firstPosition, lastPosition) <- (,) <$> readMay start <*> readMay end :: Maybe (Integer, Integer)
+    guard (0 < firstPosition && firstPosition <= lastPosition && lastPosition < 2 ^ (63 :: Int))
+    device <- idOf device
+    tag <- idOf =<< T.stripSuffix ".seg" tag
+    let written =
+          "ops/v1/" <> hexOf device <> "/" <> position lastPosition <> "-" <> position firstPosition
+    guard (name == written <> "-" <> hexOf tag <> ".seg")
+    pure (SegmentName device (fromInteger firstPosition) (fromInteger lastPosition), tag)
+  _ -> Nothing
+  where
+    idOf t = either (const Nothing) Just (hex (String t)) >>= \b -> b <$ guard (length b == 16)
+    position = T.justifyRight 20 '0' . tshow
+
+-- * Statuses and the directory
+
+-- | What a reader makes of a status or the directory
+data ObjectVerdict a
+  = ValidObject a
+  | -- | a newer program wrote it: an upgrade is needed
+    NewerObject
+  | Junk
+  deriving stock (Eq, Show, Generic)
+
+data Status = Status
+  { device :: ByteString,
+    count :: Int64,
+    lastIds :: [ByteString],
+    name :: Text,
+    program :: Text,
+    -- | when it was retired, and by which device
+    retired :: Maybe (Int64, ByteString),
+    -- | the elements that this version doesn't know
+    later :: [CBOR]
+  }
+  deriving stock (Eq, Show, Generic)
+
+-- | Its devices, and the elements that this version doesn't know
+data Directory = Directory [ByteString] [CBOR]
+  deriving stock (Eq, Show, Generic)
+
+-- | The version comes first: nothing else of an object of another version is
+-- looked at. Given what reads the elements after it.
+readObject :: ([CBOR] -> Either Text a) -> ByteString -> ObjectVerdict a
+readObject decode content = case decodeHead content of
+  Right (4, count, rest)
+    | count > 0,
+      Right (0, version, _) <- decodeHead rest ->
+        if version /= 1
+          then NewerObject
+          else either (const Junk) ValidObject do
+            decodeCBOR content >>= \case
+              CArray (_ : elements) -> decode elements
+              _ -> Left "it is not an array"
+  _ -> Junk
+
+readStatus :: ByteString -> ByteString -> ByteString -> ObjectVerdict Status
+readStatus graph device = readObject \case
+  g : d : count : ids : name : program : retired : later -> do
+    checkGraph graph g
+    unless (d == CBytes device) $ Left "it is another device's"
+    Status device
+      <$> int63 count
+      <*> ascending ids
+      <*> textOf name
+      <*> textOf program
+      <*> retirement retired
+      <*> pure later
+  _ -> Left "it has too few elements"
+  where
+    textOf = \case
+      CText t | '\0' `notElem` t -> Right t
+      _ -> Left "it is not text without U+0000"
+    retirement = \case
+      CNull -> Right Nothing
+      CArray [wall, by] -> Just <$> ((,) <$> wallTime wall <*> bytesOf 16 by)
+      _ -> Left "it is not a retirement"
+
+readDirectory :: ByteString -> ByteString -> ObjectVerdict Directory
+readDirectory graph = readObject \case
+  g : devices : later -> checkGraph graph g >> (`Directory` later) <$> ascending devices
+  _ -> Left "it has too few elements"
+
+checkGraph :: ByteString -> CBOR -> Either Text ()
+checkGraph graph found = unless (found == CBytes graph) $ Left "it is another graph's"
+
+-- | Ids in order, each once
+ascending :: CBOR -> Either Text [ByteString]
+ascending = \case
+  CArray items -> do
+    ids <- traverse (bytesOf 16) items
+    unless (and (zipWith (<) ids (drop 1 ids))) $ Left "they are not in order, each once"
+    pure ids
+  _ -> Left "it is not an array"
+
+encodeStatus :: ByteString -> Status -> ByteString
+encodeStatus graph s =
+  encodeCBOR . CArray $
+    [ CUInt 1,
+      CBytes graph,
+      CBytes s.device,
+      CUInt (fromIntegral s.count),
+      CArray (map CBytes s.lastIds),
+      CText s.name,
+      CText s.program,
+      maybe CNull (\(wall, by) -> CArray [signed wall, CBytes by]) s.retired
+    ]
+      <> s.later
+  where
+    signed n
+      | n < 0 = CNegative (fromIntegral (-1 - n))
+      | otherwise = CUInt (fromIntegral n)
+
+encodeDirectory :: ByteString -> Directory -> ByteString
+encodeDirectory graph (Directory devices later) =
+  encodeCBOR . CArray $ [CUInt 1, CBytes graph, CArray (map CBytes devices)] <> later
 
 hexOf :: ByteString -> Text
 hexOf = decodeUtf8 . convertToBase Base16
@@ -193,7 +305,10 @@ bytesToInteger = B.foldl' (\n b -> n `shiftL` 8 .|. toInteger b) 0
 
 readKeyCode :: Text -> Maybe ByteString
 readKeyCode code = do
-  digits <- T.stripPrefix "gk1" (T.map mapped (T.filter (`notElem` ("- \t\r\n" :: String)) (toLower code)))
+  let spelled = T.filter (\c -> c /= '-' && not (isWhiteSpace c)) code
+  -- (the lower case of some other letters is ASCII)
+  guard (all (< '\x80') spelled)
+  digits <- T.stripPrefix "gk1" (T.map mapped (toLower spelled))
   guard (length digits == 55)
   values <- traverse (\c -> toInteger <$> T.findIndex (== c) keyAlphabet) (unpack digits :: String)
   let bits = foldl' (\n v -> n `shiftL` 5 .|. v) 0 values
@@ -207,6 +322,14 @@ readKeyCode code = do
       'l' -> '1'
       'o' -> '0'
       c -> c
+
+-- | Whether the character has the property White_Space of Unicode (which
+-- 'isSpace' and the general category don't say)
+isWhiteSpace :: Char -> Bool
+isWhiteSpace c =
+  (c >= '\t' && c <= '\r')
+    || (c >= '\x2000' && c <= '\x200a')
+    || c `elem` (" \x85\xa0\x1680\x2028\x2029\x202f\x205f\x3000" :: String)
 
 -- * The vectors
 
@@ -230,6 +353,15 @@ test_encryptionVectors = do
     contentTags <- at "contentTags" names >>= list >>= traverse (object >=> contentTag keys)
     blobTags <-
       at "blobTags" names >>= list >>= traverse (object >=> \o -> tagged keys BlobKind <$> (at "hash" o >>= hex) <*> (at "tag" o >>= hex))
+    segmentNames <- at "segmentNames" names >>= list >>= traverse (object >=> segmentName)
+    statuses <-
+      at "statuses" vectors >>= list >>= traverse \v -> do
+        o <- object v
+        device <- at "device" o >>= hex
+        objectVector (readStatus keys.graph device) (encodeStatus keys.graph) "status" status o
+    directories <-
+      at "directories" vectors >>= list >>= traverse \v ->
+        object v >>= objectVector (readDirectory keys.graph) (encodeDirectory keys.graph) "directory" directory
     codes <- at "keyCodes" vectors >>= object >>= keyCodeVectors
     pure $
       testGroup
@@ -241,6 +373,9 @@ test_encryptionVectors = do
           testCase "names" (sequence_ (contentTags <> blobTags)),
           testGroup "envelopes" [testCase (unpack name) t | (name, _, t) <- sealed],
           testGroup "refused" refused,
+          testGroup "names of segments" (segmentNames <> [otherNames]),
+          testGroup "statuses" (statuses <> [newerStatus keys]),
+          testGroup "directories" directories,
           testGroup "key codes" codes
         ]
   where
@@ -257,7 +392,7 @@ test_encryptionVectors = do
 kindNumbered :: Value -> Reading Kind
 kindNumbered v = do
   number <- integer v
-  find ((== number) . toInteger . kindByte) [SegmentKind, BlobKind, StatusKind, DirectoryKind, SnapshotKind]
+  find ((== number) . toInteger . kindByte) [SegmentKind, BlobKind, StatusKind, DirectoryKind]
     `onNothing` Left ("an unknown kind: " <> show number)
 
 -- | The name of the vector, its envelope as sealed here, and its test
@@ -292,8 +427,8 @@ refusedVector keys objects o = do
       step <- at "step" o >>= integer
       pure (either (Just . toInteger) (const Nothing) opened @?= Just step)
     "invalid-segment" -> do
-      (device, range) <- segmentNamed objectName `onNothing` Left "not the name of a segment"
-      pure case readSegment keys.graph device range . L.fromStrict <$> opened of
+      (segment, _) <- segmentNamed objectName `onNothing` Left "not the name of a segment"
+      pure case readSegment keys.graph segment . L.fromStrict <$> opened of
         Right (InvalidSegment _) -> pure ()
         other -> assertFailure ("expected an invalid segment, got " <> show other)
     _ -> Left ("an unknown outcome: " <> unpack outcome)
@@ -306,11 +441,103 @@ refusedVector keys objects o = do
         offset <- at "offset" p >>= integer
         size <- at "length" p >>= integer
         pure (B.take (fromInteger size) (B.drop (fromInteger offset) whole))
-    segmentNamed name = case T.splitOn "/" name of
-      [_, _, device, file] | [end, start, _] <- T.splitOn "-" file -> do
-        bytes <- either (const Nothing) Just (hex (String device))
-        (bytes,) <$> ((,) <$> readMay start <*> readMay end)
-      _ -> Nothing
+
+-- | Names under @ops/v1/@ of another shape than a segment's
+otherNames :: TestTree
+otherNames = testCase "of another shape" do
+  let name device end start tag suffix =
+        "ops/v1/" <> device <> "/" <> end <> "-" <> start <> "-" <> tag <> suffix
+      hexDigits = T.replicate 16 "ab"
+      one = T.replicate 19 "0" <> "1"
+  segmentNamed (name hexDigits one one hexDigits ".seg") @?= Just (SegmentName (B.replicate 16 0xab) 1 1, B.replicate 16 0xab)
+  for_
+    [ name (toUpper hexDigits) one one hexDigits ".seg",
+      name hexDigits one one (toUpper hexDigits) ".seg",
+      name hexDigits "1" one hexDigits ".seg",
+      name hexDigits one ("0" <> one) hexDigits ".seg",
+      name hexDigits one ("+" <> T.drop 1 one) hexDigits ".seg",
+      name (T.drop 2 hexDigits) one one hexDigits ".seg",
+      name hexDigits one one (T.drop 2 hexDigits) ".seg",
+      name hexDigits one one hexDigits "",
+      name hexDigits one one hexDigits ".snap",
+      "ops/v1/" <> hexDigits
+    ]
+    \n -> (n, segmentNamed n) @?= (n, Nothing)
+
+-- | The version comes before everything after it, but must be written shortest
+newerStatus :: Keys -> TestTree
+newerStatus keys = testCase "only the version of a newer one is read" do
+  let verdictOn = readStatus keys.graph (B.replicate 16 1)
+  verdictOn "\x82\x02\xff" @?= NewerObject
+  verdictOn "\x82\x1b\xff\xff\xff\xff\xff\xff\xff\xff" @?= NewerObject
+  for_ ["\x82\x18\x02\xff", "\x98\x02\x02\xff", "\x9f\x02\xff", "\x80", "\x82\x20\x00", "\x82\x01\xff", ""] \bytes ->
+    (bytes, verdictOn bytes) @?= (bytes, Junk)
+
+segmentName :: JSONObject -> Reading TestTree
+segmentName o = do
+  name <- at "name" o >>= text
+  found <- segmentNamed <$> (at "objectName" o >>= text)
+  testCase (unpack name)
+    <$> ( at "outcome" o >>= text >>= \case
+            "valid" -> do
+              segment <-
+                SegmentName
+                  <$> (at "device" o >>= hex)
+                  <*> (at "first" o >>= int64)
+                  <*> (at "last" o >>= int64)
+              tag <- at "tagPrefix" o >>= hex
+              pure (found @?= Just (segment, tag))
+            "invalid" -> pure (found @?= Nothing)
+            outcome -> Left ("an unknown outcome: " <> unpack outcome)
+        )
+
+-- | The test of a status or a directory, given what reads and writes one, and
+-- the field with its structured form and what reads that
+objectVector ::
+  (Eq a, Show a) =>
+  (ByteString -> ObjectVerdict a) ->
+  (a -> ByteString) ->
+  Text ->
+  (JSONObject -> Reading a) ->
+  JSONObject ->
+  Reading TestTree
+objectVector readBytes encoded field structured o = do
+  name <- at "name" o >>= text
+  bytes <- at "cbor" o >>= hex
+  testCase (unpack name)
+    <$> ( at "outcome" o >>= text >>= \case
+            "valid" -> do
+              expected <- at field o >>= object >>= structured
+              pure do
+                readBytes bytes @?= ValidObject expected
+                encoded expected @?= bytes
+            "invalid" -> pure (readBytes bytes @?= Junk)
+            "newer-version" -> pure (readBytes bytes @?= NewerObject)
+            outcome -> Left ("an unknown outcome: " <> unpack outcome)
+        )
+
+status :: JSONObject -> Reading Status
+status o =
+  Status
+    <$> (at "device" o >>= hex)
+    <*> (at "count" o >>= int64)
+    <*> (at "lastIds" o >>= list >>= traverse hex)
+    <*> (at "name" o >>= text)
+    <*> (at "program" o >>= text)
+    <*> ( at "retired" o >>= \case
+            Null -> Right Nothing
+            v ->
+              list v >>= \case
+                [wall, by] -> Just <$> ((,) <$> int64 wall <*> hex by)
+                other -> Left ("not a retirement: " <> show other)
+        )
+    <*> laterElements o
+
+directory :: JSONObject -> Reading Directory
+directory o = Directory <$> (at "devices" o >>= list >>= traverse hex) <*> laterElements o
+
+laterElements :: JSONObject -> Reading [CBOR]
+laterElements = at "later" >=> list >=> traverse (hex >=> first unpack . decodeCBOR)
 
 keyCodeVectors :: JSONObject -> Reading [TestTree]
 keyCodeVectors o = do

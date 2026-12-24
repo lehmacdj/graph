@@ -15,12 +15,12 @@ func testDevice(_ number: UInt8) -> DeviceID {
 }
 
 func testStatus(
-    _ device: UInt8, head: UInt64 = 0, retired: DeviceStatus.Retirement? = nil,
+    _ device: UInt8, count: UInt64 = 0, retired: DeviceStatus.Retirement? = nil,
     laterElements: [CBOR] = []
 ) -> DeviceStatus {
     DeviceStatus(
-        graph: testGraph, device: testDevice(device), head: head,
-        vector: [testDevice(2): 5, testDevice(1): 3], name: "Mac", program: "test",
+        graph: testGraph, device: testDevice(device), count: count,
+        lastIDs: [ChangeID(uncheckedBytes: Data(repeating: 3, count: 16))], name: "Mac", program: "test",
         retired: retired, laterElements: laterElements)
 }
 
@@ -28,80 +28,89 @@ func testStatus(
     /// The contents in docs/storage-sync-vectors/encryption.json.
     struct Vectors: Decodable {
         struct Graph: Decodable { let id: String }
-        struct Envelope: Decodable {
-            struct Content: Decodable { let hex: String? }
-            let name, objectName: String
-            let content: Content
+        struct Status: Decodable, CustomTestStringConvertible {
+            struct Content: Decodable {
+                struct Retirement: Decodable {
+                    let wall: Int64
+                    let by: DeviceID
+
+                    init(from decoder: any Decoder) throws {
+                        var pair = try decoder.unkeyedContainer()
+                        wall = try pair.decode(Int64.self)
+                        by = DeviceID(hex: try pair.decode(String.self))!
+                    }
+                }
+                let device, name, program: String
+                let count: UInt64
+                let lastIds, later: [String]
+                let retired: Retirement?
+            }
+            let name, outcome, device, cbor: String
+            let status: Content?
+
+            var testDescription: String { name }
+        }
+        struct Directory: Decodable, CustomTestStringConvertible {
+            struct Content: Decodable { let devices, later: [String] }
+            let name, outcome, cbor: String
+            let directory: Content?
+
+            var testDescription: String { name }
         }
         let graph: Graph
-        let envelopes: [Envelope]
+        let statuses: [Status]
+        let directories: [Directory]
 
-        static func load() throws -> Vectors {
+        static let shared: Vectors = {
             var url = URL(filePath: #filePath)
             for _ in 0..<5 { url.deleteLastPathComponent() }
             url.append(path: "docs/storage-sync-vectors/encryption.json")
-            return try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
-        }
+            return try! JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
+        }()
+    }
 
-        func content(_ name: String) throws -> (name: ObjectName, bytes: Data) {
-            let envelope = try #require(envelopes.first { $0.name == name })
-            return (
-                try #require(ObjectName(path: envelope.objectName)),
-                try #require(envelope.content.hex.flatMap(Data.init(hex:))))
+    let vectorGraph = GraphID(hex: Vectors.shared.graph.id)!
+
+    @Test(arguments: Vectors.shared.statuses) func statusVectors(_ vector: Vectors.Status) throws {
+        let bytes = try #require(Data(hex: vector.cbor))
+        let device = try #require(DeviceID(hex: vector.device))
+        switch (vector.outcome, DeviceStatus.read(bytes, graph: vectorGraph, device: device)) {
+        case ("valid", .valid(let status)):
+            let content = try #require(vector.status)
+            #expect(status == DeviceStatus(
+                graph: vectorGraph, device: try #require(DeviceID(hex: content.device)),
+                count: content.count, lastIDs: Set(content.lastIds.map { ChangeID(hex: $0)! }),
+                name: content.name, program: content.program,
+                retired: content.retired.map { .init(wall: $0.wall, by: $0.by) },
+                laterElements: try content.later.map { try CBOR.decode(Data(hex: $0)!) }))
+            #expect(status.encoded() == bytes)
+        case ("newer-version", .newerVersion), ("invalid", .junk): break
+        case (_, let result): Issue.record("expected \(vector.outcome), got \(result)")
         }
     }
 
-    @Test(arguments: ["status", "status-retired"]) func statusVectors(name: String) throws {
-        let vectors = try Vectors.load()
-        let graph = try #require(GraphID(hex: vectors.graph.id))
-        let (object, bytes) = try vectors.content(name)
-        guard case .status(let device) = object,
-            case .valid(let status) = DeviceStatus.read(bytes, graph: graph, device: device)
-        else {
-            Issue.record("the status was not read")
-            return
+    @Test(arguments: Vectors.shared.directories)
+    func directoryVectors(_ vector: Vectors.Directory) throws {
+        let bytes = try #require(Data(hex: vector.cbor))
+        switch (vector.outcome, DeviceDirectory.read(bytes, graph: vectorGraph)) {
+        case ("valid", .valid(let directory)):
+            let content = try #require(vector.directory)
+            #expect(directory == DeviceDirectory(
+                graph: vectorGraph, devices: Set(content.devices.map { DeviceID(hex: $0)! }),
+                laterElements: try content.later.map { try CBOR.decode(Data(hex: $0)!) }))
+            #expect(directory.encoded() == bytes)
+        case ("newer-version", .newerVersion), ("invalid", .junk): break
+        case (_, let result): Issue.record("expected \(vector.outcome), got \(result)")
         }
-        #expect(status.encoded() == bytes)
-        #expect((status.retired != nil) == (name == "status-retired"))
-        #expect(status.vector[device] == status.head)
-    }
-
-    @Test(arguments: ["directory-one-device", "directory-later-element"])
-    func directoryVectors(name: String) throws {
-        let vectors = try Vectors.load()
-        let graph = try #require(GraphID(hex: vectors.graph.id))
-        let bytes = try vectors.content(name).bytes
-        guard case .valid(let directory) = DeviceDirectory.read(bytes, graph: graph) else {
-            Issue.record("the directory was not read")
-            return
-        }
-        #expect(directory.encoded() == bytes)
-        #expect(directory.laterElements.count == (name == "directory-one-device" ? 0 : 1))
-    }
-
-    @Test func newerVersions() throws {
-        let vectors = try Vectors.load()
-        let graph = try #require(GraphID(hex: vectors.graph.id))
-        let status = try vectors.content("status-newer-version").bytes
-        let directory = try vectors.content("directory-newer-version").bytes
-        #expect(DeviceStatus.read(status, graph: graph, device: testDevice(1)) == .newerVersion(2))
-        #expect(DeviceDirectory.read(directory, graph: graph) == .newerVersion(2))
     }
 
     /// Replaces one element of a valid status.
     @Test(arguments: [
         (0, CBOR.text("1")), (1, .bytes(Data(repeating: 8, count: 16))),
         (2, .bytes(testDevice(9).bytes)), (3, .integer(-1)), (3, .unsigned(1 << 63)),
-        (4, .null), (4, .array([.array([.bytes(testDevice(1).bytes), .unsigned(0)])])),
-        (4, .array([.array([.bytes(testDevice(1).bytes), .unsigned(1 << 63)])])),
-        (4, .array([
-            .array([.bytes(testDevice(2).bytes), .unsigned(1)]),
-            .array([.bytes(testDevice(1).bytes), .unsigned(1)]),
-        ])),
-        (4, .array([
-            .array([.bytes(testDevice(1).bytes), .unsigned(1)]),
-            .array([.bytes(testDevice(1).bytes), .unsigned(2)]),
-        ])),
+        (4, .null), (4, .array([.bytes(Data([1]))])),
+        (4, .array([.bytes(testDevice(2).bytes), .bytes(testDevice(1).bytes)])),
+        (4, .array([.bytes(testDevice(1).bytes), .bytes(testDevice(1).bytes)])),
         (5, .text("a\u{0}b")), (5, .bytes(Data())), (6, .text("\u{0}")),
         (7, .array([.unsigned(1)])),
         (7, .array([.unsigned(1 << 63), .bytes(testDevice(1).bytes)])),
@@ -139,7 +148,7 @@ func testStatus(
 
     @Test func laterElementsSurvive() throws {
         let later: [CBOR] = [.anyMap([.init(key: .text("k"), value: .true)]), .float16(0x3c00)]
-        let status = testStatus(1, head: 4, laterElements: later)
+        let status = testStatus(1, count: 4, laterElements: later)
         guard case .valid(var read) = DeviceStatus.read(
             status.encoded(), graph: testGraph, device: testDevice(1))
         else {
@@ -183,7 +192,7 @@ func testStatus(
 
     @Test func statuses() async throws {
         #expect(try await remote.status(of: testDevice(1)) == .absent)
-        let first = testStatus(1, head: 1)
+        let first = testStatus(1, count: 1)
         guard case .written(let etag) = try await remote.write(first, over: nil) else {
             Issue.record("the create was refused")
             return
@@ -193,7 +202,7 @@ func testStatus(
         #expect(try await status(1)?.etag == etag)
         #expect(try await remote.status(of: testDevice(1), unless: etag) == .unchanged)
         #expect(try await remote.write(first, over: nil) == .changed)
-        let second = testStatus(1, head: 2)
+        let second = testStatus(1, count: 2)
         guard case .written = try await remote.write(second, over: etag) else {
             Issue.record("the replacement was refused")
             return
@@ -240,9 +249,9 @@ func testStatus(
         #expect(await store.requestCounts[.put] == 2)
 
         await store.inject(.init(.put, afterApplying: true))
-        #expect(try await remote.write(testStatus(1, head: 1), over: etag) == .changed)
+        #expect(try await remote.write(testStatus(1, count: 1), over: etag) == .changed)
         #expect(await store.requestCounts[.put] == 3)
-        #expect(try await status(1)?.content == .valid(testStatus(1, head: 1)))
+        #expect(try await status(1)?.content == .valid(testStatus(1, count: 1)))
     }
 
     @Test func failuresThatDoNotEnd() async throws {

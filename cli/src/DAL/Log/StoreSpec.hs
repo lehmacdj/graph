@@ -4,7 +4,7 @@ import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
-import DAL.Log.ReplaySpec (logGivesTables)
+import DAL.Log.ReplaySpec (applyStored, logGivesTables)
 import DAL.Log.Store
 import DAL.Log.Versions
 import DAL.SQLite.Database
@@ -14,10 +14,10 @@ import DAL.SQLite.Database
     databaseFileName,
     execute,
     executeScript,
+    openDatabase,
     ownDevice,
     query,
   )
-import Data.ByteArray.Encoding (Base (Base16), convertToBase)
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Database.SQLite3 qualified as Direct
@@ -41,22 +41,47 @@ spec_logStore = do
     withChange g False \c -> do
       insertEdge c (Edge n1 n2 n3)
       setData c n1 (inlineContent "hi")
-    (device, op) <- lastOperation g 1
+    (added, op) <- operationOf g 1
     op.actions
       `shouldBe` [ AddNode n1 Nothing Nothing,
                    AddNode n3 Nothing Nothing,
                    AddEdge (Edge n1 n2 n3),
                    SetData n1 (inlineContent "hi") []
                  ]
-    op.device `shouldBe` device
+    ownDevice g.database `shouldReturn` op.device
+    op.previous `shouldBe` Nothing
     reading g allNodes `shouldReturn` setFromList [nilNID, n1, n2, n3]
     withChange g False \c -> removeEdge c (Edge n1 n2 n3)
     -- the label was there only as a label
     reading g allNodes `shouldReturn` setFromList [nilNID, n1, n3]
-    (_, removal) <- lastOperation g 2
-    removal.actions `shouldBe` [RemoveEdge (Edge n1 n2 n3) [Tag device 1 2]]
+    (removed, removal) <- operationOf g 2
+    removal.actions `shouldBe` [RemoveEdge (Edge n1 n2 n3) [TagOf added 2]]
+    removal.previous `shouldBe` Just added
     removal.hlc `shouldSatisfy` (> op.hlc)
-    rows g "SELECT seq FROM version_vector" `shouldReturn` [[SQLInteger 2]]
+    rows g "SELECT n, id, state, not_sent, previous, device, hlc_wall, hlc_counter FROM change"
+      `shouldReturn` [ [SQLInteger n, SQLBlob name, SQLInteger 3, SQLInteger 1, previous, SQLBlob o.device, SQLInteger wall, SQLInteger counter]
+                     | (n, name, previous, o) <- [(1, added, SQLNull, op), (2, removed, SQLInteger 1, removal)],
+                       let Hlc wall counter = o.hlc
+                     ]
+
+  it "names what the same change created by its index, and leaves no tombstone" $
+    inGraph \g -> do
+      withChange g False \c -> do
+        insertEdge c (Edge nilNID n2 n3)
+        setData c n1 (inlineContent "1")
+        setData c n1 (inlineContent "2")
+        removeEdge c (Edge nilNID n2 n3)
+      (_, op) <- operationOf g 1
+      op.actions
+        `shouldBe` [ AddNode n3 Nothing Nothing,
+                     AddEdge (Edge nilNID n2 n3),
+                     AddNode n1 Nothing Nothing,
+                     SetData n1 (inlineContent "1") [],
+                     SetData n1 (inlineContent "2") [OwnTag 3],
+                     RemoveEdge (Edge nilNID n2 n3) [OwnTag 1]
+                   ]
+      reading g allEdges `shouldReturn` mempty
+      rows g "SELECT * FROM tombstone" `shouldReturn` []
 
   it "writes nothing when nothing changes, or when the change fails" $ inGraph \g -> do
     withChange g False \c -> insertEdge c (Edge n1 n2 n3)
@@ -68,7 +93,7 @@ spec_logStore = do
       deleteNode c (smallNID 9)
     withChange g False (\c -> deleteNode c n1 >> void (fail "no"))
       `shouldThrow` \(_ :: IOException) -> True
-    rows g "SELECT seq FROM op" `shouldReturn` [[SQLInteger 1]]
+    rows g "SELECT n FROM change" `shouldReturn` [[SQLInteger 1]]
     reading g allEdges `shouldReturn` setFromList [Edge n1 n2 n3]
     -- an add that the user asks for is written again
     withChange g False \c -> insertEdge c (Edge n1 n2 n3)
@@ -93,7 +118,7 @@ spec_logStore = do
     -- a version that deletes it is enough
     withChange g False \c -> addNode c n1 Nothing
     withChange g False (`deleteNode` n1)
-    (_, op) <- lastOperation g 4
+    (_, op) <- operationOf g 4
     [() | SetData {} <- op.actions] `shouldBe` []
 
   it "has versions that saw nothing of each other in conflict" $ inGraph \g -> do
@@ -119,7 +144,7 @@ spec_logStore = do
       addNode c n2 Nothing
       -- later than the import, so it counts as the import's time
       addNode c n3 (Just (Hlc maxBound 0))
-    (_, op) <- lastOperation g 1
+    (_, op) <- operationOf g 1
     op.isImport `shouldBe` True
     reading g (`nodeTimes` n1)
       `shouldReturn` Just (NodeTimes (Just (Hlc 1000 0)) (Just (Hlc 1000 0)))
@@ -127,7 +152,7 @@ spec_logStore = do
     reading g (`nodeTimes` n3)
       `shouldReturn` Just (NodeTimes (Just op.hlc) (Just op.hlc))
     withChange g False \c -> insertEdge c (Edge n1 n2 n3)
-    (_, edit) <- lastOperation g 2
+    (_, edit) <- operationOf g 2
     reading g (`nodeTimes` n1)
       `shouldReturn` Just (NodeTimes (Just (Hlc 1000 0)) (Just edit.hlc))
     -- a label isn't touched
@@ -138,10 +163,10 @@ spec_logStore = do
           addNode c n1 (Just (Hlc 1 0))
           for_ [n1, n2, n3] \n -> setData c n (inlineContent (replicate 400 7))
     withChange g {rowSize = 500} True actions
-    rows g "SELECT bytes FROM op" `shouldReturn` [[SQLNull]]
-    rows g "SELECT count(*) > 3, max(length(bytes)) <= 500 FROM op_chunk"
+    rows g "SELECT bytes FROM change" `shouldReturn` [[SQLNull]]
+    rows g "SELECT count(*) > 3, max(length(bytes)) <= 500 FROM change_part"
       `shouldReturn` [[SQLInteger 1, SQLInteger 1]]
-    (_, op) <- lastOperation g 1
+    (_, op) <- operationOf g 1
     length op.actions `shouldBe` 6
     (withChange g False \c -> setData c n1 (inlineContent (replicate itemCap 0)))
       `shouldThrow` \(e :: SomeException) -> "action-too-large" `isInfixOf` show e
@@ -170,13 +195,23 @@ spec_logStore = do
       withChange g False (\inner -> addNode inner n2 Nothing >> void (fail "no"))
         `catch` \(_ :: IOException) -> pure ()
       withChange g False \inner -> setData inner n3 (inlineContent "3")
-    (_, op) <- lastOperation g 1
+    (_, op) <- operationOf g 1
     op.actions
       `shouldBe` [ AddNode n1 Nothing Nothing,
                    AddNode n3 Nothing Nothing,
                    SetData n3 (inlineContent "3") []
                  ]
-    rows g "SELECT count(*) FROM op" `shouldReturn` [[SQLInteger 1]]
+    rows g "SELECT count(*) FROM change" `shouldReturn` [[SQLInteger 1]]
+
+  it "begins the change again after an inner transaction that began it failed" $
+    inGraph \g -> do
+      let failing outer =
+            withChange g False (\inner -> addNode inner n2 Nothing >> void (fail "no"))
+              `catch` \(_ :: IOException) -> addNode outer n1 Nothing
+      withChange g False failing
+      (_, op) <- operationOf g 1
+      op.actions `shouldBe` [AddNode n1 Nothing Nothing]
+      reading g allNodes `shouldReturn` setFromList [nilNID, n1]
 
   it "undoes the rows of a large change that an inner transaction wrote" $
     inGraph \g' -> do
@@ -187,7 +222,7 @@ spec_logStore = do
         withChange g False (\inner -> traverse_ (large inner) [n2, n3] >> void (fail "no"))
           `catch` \(_ :: IOException) -> pure ()
         large c n2
-      (_, op) <- lastOperation g 1
+      (_, op) <- operationOf g 1
       [n | SetData n _ _ <- op.actions] `shouldBe` [n1, n2]
 
   it "changes nothing in a transaction that only reads" $ inGraph \g ->
@@ -204,7 +239,7 @@ spec_logStore = do
       setBytes c n1 big
       nodeBytes c n1 `shouldReturn` Just big
     length <$> readIORef described `shouldReturn` 2
-    rows g "SELECT * FROM op" `shouldReturn` []
+    rows g "SELECT * FROM change" `shouldReturn` []
     reading g (`nodeExists` n1) `shouldReturn` False
     readBlob g.directory (contentHash big) `shouldReturn` Nothing
 
@@ -213,63 +248,140 @@ spec_logStore = do
         write = withChange g False \c -> setBytes c n1 big
     try write >>= \case
       Left (BlobsNotStored blobs) -> do
-        rows g "SELECT * FROM op" `shouldReturn` []
+        rows g "SELECT * FROM change" `shouldReturn` []
         for_ blobs (storeBlob g.directory . L.fromStrict)
       Right () -> expectationFailure "it was written"
     write
     withTransaction g Reading id (`nodeBytes` n1) `shouldReturn` Just big
 
-  it "gives a copy a new device id, and keeps the shared history" $ inGraph \g -> do
+  it "gives the changes of two copies different ids" $ inGraph \g -> do
     withChange g False \c -> addNode c n1 Nothing
+    (shared, _) <- operationOf g 1
     executeScript g.database "PRAGMA wal_checkpoint(TRUNCATE)"
-    old <- ownDevice g.database
     let dir = g.directory </> "copy"
+        edit graph = withChange graph False \c -> addNode c n2 Nothing
     createDirectory dir
     copyFile (g.directory </> databaseFileName) (dir </> databaseFileName)
     withLogGraph (pure ()) dir \copy -> do
-      ownDevice copy.database `shouldReturn` old
-      withChange copy False \c -> addNode c n2 Nothing
-      new <- ownDevice copy.database
-      new `shouldNotBe` old
-      versions <- rows copy "SELECT device, seq FROM version_vector"
-      versions
-        `shouldMatchList` [[SQLBlob old, SQLInteger 1], [SQLBlob new, SQLInteger 1]]
+      traverse_ edit [g, copy]
+      (name, op) <- operationOf g 2
+      (name', op') <- operationOf copy 2
+      name `shouldNotBe` name'
+      op.random `shouldNotBe` op'.random
+      (op.device, op.previous) `shouldBe` (op'.device, Just shared)
+      op'.previous `shouldBe` Just shared
 
-  it "keeps what waits in a copy of a synced graph under the old id" $ inGraph \g -> do
-    for_ [n1, n3] \n -> withChange g False \c -> addNode c n Nothing
-    old <- ownDevice g.database
-    executeScript g.database $
-      "UPDATE meta SET value = 'synced' WHERE key = 'mode';"
-        <> " UPDATE meta SET value = zeroblob(24) WHERE key = 'copy_marker'"
-    withLogGraph (pure ()) g.directory \copy -> do
-      execute copy.database "INSERT INTO sync_state VALUES ('waiting_ids', '{')" []
-      withChange copy False (\c -> addNode c n2 Nothing)
-        `shouldThrow` \(e :: SomeException) -> "damaged-sync-state" `isInfixOf` show e
-      ownDevice copy.database `shouldReturn` old
-      executeScript copy.database $
-        "DELETE FROM sync_state; INSERT INTO sync_state VALUES ('uploaded_seq', 1)"
-      withChange copy False \c -> addNode c n2 Nothing
-      new <- ownDevice copy.database
-      versions <- rows copy "SELECT device, seq FROM version_vector"
-      versions
-        `shouldMatchList` [[SQLBlob old, SQLInteger 2], [SQLBlob new, SQLInteger 1]]
-      let seqOfOld n =
-            SQLText ("{\"" <> decodeUtf8 (convertToBase Base16 old :: ByteString) <> "\":" <> n <> "}")
-      rows copy "SELECT key, value FROM sync_state ORDER BY key"
-        `shouldReturn` [ [SQLText "former_ids", seqOfOld "1"],
-                         [SQLText "uploaded_seq", SQLInteger 0],
-                         [SQLText "waiting_ids", seqOfOld "2"]
-                       ]
+  it "uses a graph that has changes in every state" $ inGraph \g -> do
+    withChange g False \c -> setData c n1 (inlineContent "own")
+    let later = operationBy (replicate 16 7) (Hlc maxBound 0) [AddNode n2 Nothing Nothing, SetData n1 (inlineContent "later") []]
+        (laterId, laterBytes) = encoded later
+        -- of format version 2, and with a device that is one byte short
+        newer = "\xa3\x00\x02\x05\x80\x07\x48\&12345678"
+        invalid = snd (encoded (operationBy (replicate 15 7) (Hlc maxBound 0) []))
+        named = replicate 16 9 :: ByteString
+        store state name bytes =
+          execute
+            g.database
+            "INSERT INTO change (id, state, not_sent, length, bytes) VALUES (?, ?, 0, ?, ?)"
+            [SQLBlob name, SQLInteger state, SQLInteger (fromIntegral (length bytes)), SQLBlob bytes]
+        idOf = fromMaybe "" . verdictId . checkOperation
+    execute g.database "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)" [SQLBlob named]
+    store 1 laterId (toStrict laterBytes)
+    execute
+      g.database
+      "UPDATE change SET device = ?, hlc_wall = ?, hlc_counter = 0 WHERE id = ?"
+      [SQLBlob (replicate 16 7), SQLInteger maxBound, SQLBlob laterId]
+    store 2 (idOf newer) (toStrict newer)
+    store 4 (idOf invalid) (toStrict invalid)
+    reading g allNodes `shouldReturn` setFromList [nilNID, n1]
+    reading g (`nodeData` n1) `shouldReturn` HasData (inlineContent "own")
+    reading g (`storedOperation` 2) `shouldReturn` Nothing
+    -- killing tags of the one that is only named and of the later one
+    withChange g False \c ->
+      setDataReplacing c n1 [Tag 1 1, Tag 2 0, Tag 3 1] (inlineContent "new")
+    (own, _) <- operationOf g 1
+    (_, op) <- operationOf g 6
+    op.previous `shouldBe` Just own
+    [sort tags | SetData _ _ tags <- op.actions]
+      `shouldBe` [sort [TagOf own 1, TagOf named 0, TagOf laterId 1]]
+    rows g "SELECT * FROM tombstone"
+      `shouldReturn` [[SQLInteger 2, SQLInteger 0], [SQLInteger 3, SQLInteger 1]]
+    -- the later one adds only what wasn't killed
+    applyStored g.database 3
+    reading g allNodes `shouldReturn` setFromList [nilNID, n1, n2]
+    reading g (`nodeData` n1) `shouldReturn` HasData (inlineContent "new")
+    rows g "SELECT * FROM tombstone" `shouldReturn` [[SQLInteger 2, SQLInteger 0]]
+    -- an invalid one never adds anything, so killing its tag leaves nothing
+    withChange g False \c ->
+      setDataReplacing c n1 [Tag 6 (fromIntegral (length op.actions) - 1), Tag 5 0] (inlineContent "newer")
+    rows g "SELECT * FROM tombstone" `shouldReturn` [[SQLInteger 2, SQLInteger 0]]
 
-  it "refuses databases of the prototype and of newer programs" $
-    for_ [(1 :: Int, "prototype-database"), (3, "newer-database")] \(version, code) ->
+  it "orders versions by time, then by id, then by index" $ inGraph \g -> do
+    let version wall contents =
+          encoded $ operationBy (replicate 16 7) (Hlc wall 0) [SetData n1 (inlineContent c) [] | c <- contents]
+        sameTime = sortOn fst [version 5 ["a", "b"], version 5 ["c", "d"]]
+        contentsOf (_, bytes) = [c | SetData _ (Content _ _ (Just c)) _ <- operationActions bytes]
+        early = version 4 ["e"]
+    -- stored in another order than theirs
+    for_ (reverse sameTime <> [early]) \(name, bytes) -> do
+      [[SQLInteger n]] <-
+        query
+          g.database
+          "INSERT INTO change (id, state, not_sent, device, hlc_wall, hlc_counter, length, bytes)\
+          \ VALUES (?, 1, 0, ?, ?, 0, ?, ?) RETURNING n"
+          [ SQLBlob name,
+            SQLBlob (replicate 16 7),
+            SQLInteger (if name == fst early then 4 else 5),
+            SQLInteger (L.length bytes),
+            SQLBlob (toStrict bytes)
+          ]
+      applyStored g.database n
+    versions <- reading g (`dataVersions` n1)
+    map (.content) versions
+      `shouldBe` map inlineContent (concatMap contentsOf (early : sameTime))
+    ordNub (map (.device) versions) `shouldBe` [replicate 16 7]
+
+  it "creates a graph once, when several programs do it at once" $
+    for_ [1 .. 20 :: Int] \_ -> withSystemTempDirectory "log-store" \dir -> do
+      results <- replicateConcurrently 8 (try (createLogGraph dir))
+      [e | Left (e :: SomeException) <- results, not ("(graph-exists)" `isInfixOf` show e)]
+        `shouldSatisfy` null
+      length [() | Right () <- results] `shouldBe` 1
+      withLogGraph (pure ()) dir \g -> withChange g False \c -> addNode c n1 Nothing
+
+  it "goes on with a creation that was interrupted" $
+    for_ ["", "PRAGMA journal_mode = WAL", "PRAGMA journal_mode = WAL; BEGIN IMMEDIATE; CREATE TABLE meta (key)"] \before ->
+      withSystemTempDirectory "log-store" \dir -> do
+        bracket (Direct.open (pack (dir </> databaseFileName))) Direct.close (`executeScript` before)
+        openLogGraph (pure ()) dir
+          `shouldThrow` \(e :: SomeException) -> "no-graph-directory" `isInfixOf` show e
+        creationWasInterrupted dir `shouldReturn` True
+        createLogGraph dir
+        creationWasInterrupted dir `shouldReturn` False
+        withLogGraph (pure ()) dir \g -> do
+          withChange g False \c -> addNode c n1 Nothing
+          -- and never replaces it
+          createLogGraph dir
+            `shouldThrow` \(e :: SomeException) -> "graph-exists" `isInfixOf` show e
+          reading g (`nodeExists` n1) `shouldReturn` True
+
+  it "sets on every connection what makes commits durable" $
+    withSystemTempDirectory "log-store" \dir ->
+      bracket (openDatabase dir) Direct.close \conn -> do
+        settings <-
+          for ["busy_timeout", "synchronous", "fullfsync", "checkpoint_fullfsync", "journal_size_limit"] \name ->
+            query conn ("PRAGMA " <> name) []
+        concat settings `shouldBe` map (pure . SQLInteger) [5000, 2, 1, 1, 67108864]
+
+  it "refuses databases of the prototypes and of newer programs" $
+    for_ [(1 :: Int, "prototype-database"), (2, "prototype-database"), (4, "newer-database")] \(version, code) ->
       inGraph \g -> do
         executeScript g.database ("PRAGMA user_version = " <> tshow version)
         openLogGraph (pure ()) g.directory
           `shouldThrow` \(e :: SomeException) -> code `isInfixOf` show e
 
   it "refuses to write once a newer program has raised the version" $ inGraph \g -> do
-    executeScript g.database "PRAGMA user_version = 3"
+    executeScript g.database "PRAGMA user_version = 4"
     withChange g False (\c -> addNode c n1 Nothing)
       `shouldThrow` \(e :: SomeException) -> "newer-database" `isInfixOf` show e
   where
@@ -284,13 +396,23 @@ spec_logStore = do
     withChange g isImport = withTransaction g (if isImport then Importing else Writing) id
     reading g action = withTransaction g Reading id (action . connection)
     rows g sql = query g.database sql []
-    act' c action = do
-      (tag, hlc) <- record c action
-      applyAction (connection c) False tag hlc action
-    lastOperation g s = reading g \conn -> do
-      device <- ownDevice conn
-      storedOperation conn device s >>= \case
+    act' c action =
+      record c action >>= traverse_ \(tag, hlc, part) ->
+        applyAction (connection c) False tag hlc part
+    operationBy device hlc actions =
+      Operation
+        { device,
+          previous = Nothing,
+          hlc,
+          isImport = False,
+          actions,
+          random = replicate 8 0
+        }
+    encoded = either (error . show) id . encodeOperation
+    -- the change with this number, and its id
+    operationOf g n = reading g \conn ->
+      storedOperation conn n >>= \case
         Just bytes -> case decodeOperation (L.fromStrict (toStrict bytes)) of
-          (_, Just op) -> pure (device, op)
+          (Valid name _, Just op) -> pure (name, op)
           (verdict, _) -> fail (show verdict)
         Nothing -> fail "no operation"

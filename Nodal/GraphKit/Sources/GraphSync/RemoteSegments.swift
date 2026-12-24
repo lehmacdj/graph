@@ -7,12 +7,12 @@ import GraphStore
 /// A segment in the bucket, as a listing shows it.
 public struct RemoteSegment: Sendable, Hashable {
     public var device: DeviceID
-    public var seqs: ClosedRange<UInt64>
+    public var positions: ClosedRange<UInt64>
     public var tag: TagPrefix
     public var size: Int64
     public var etag: ETag
 
-    public var name: ObjectName { .segment(device: device, seqs: seqs, tag: tag) }
+    public var name: ObjectName { .segment(device: device, positions: positions, tag: tag) }
 }
 
 /// The plaintext of an opened segment, in memory or in a temporary file that
@@ -68,16 +68,18 @@ public final class SegmentContent: Sendable {
 extension RemoteGraph {
     /// What a device's prefix holds.
     public struct SegmentListing: Sendable, Equatable {
-        /// In order of name, so by their last seq.
+        /// In order of name, so by their last position.
         public var segments: [RemoteSegment] = []
-        /// Names there that no segment has, such as one that starts at seq 0.
+        /// Names there that no segment has, such as one that starts at
+        /// position 0.
         public var otherNames: [String] = []
     }
 
-    /// The segments of the device whose last seq is above `seq`.
-    public func segments(of device: DeviceID, above seq: UInt64) async throws -> SegmentListing {
+    /// The segments in the device's log whose last position is above
+    /// `position`.
+    public func segments(of device: DeviceID, above position: UInt64) async throws -> SegmentListing {
         let prefix = "ops/v1/\(device.hex)/"
-        let digits = String(seq)
+        let digits = String(position)
         // "." sorts after "-" and before every digit, and no object has this
         // name, so it doesn't matter whether the start is inclusive.
         let start = prefix + String(repeating: "0", count: 20 - digits.count) + digits + "."
@@ -86,9 +88,10 @@ extension RemoteGraph {
             prefix: root + prefix, startAfter: root + start
         ).objects {
             let path = String(object.key.dropFirst(root.count))
-            if case .segment(device, let seqs, let tag) = ObjectName(path: path) {
+            if case .segment(device, let positions, let tag) = ObjectName(path: path) {
                 result.segments.append(RemoteSegment(
-                    device: device, seqs: seqs, tag: tag, size: object.size, etag: object.etag))
+                    device: device, positions: positions, tag: tag, size: object.size,
+                    etag: object.etag))
             } else {
                 result.otherNames.append(path)
             }
@@ -103,35 +106,6 @@ extension RemoteGraph {
         /// One download was junk. That may be damage from transit, so only a
         /// second one says that the object is.
         case junk(JunkObject)
-    }
-
-    public enum CheckedSegment: Sendable {
-        case valid(SegmentContent)
-        /// It is gone, for example because it was merged into another.
-        case absent
-        case junk(String)
-        case newerVersion
-    }
-
-    /// Downloads a segment, a second time if the first is junk, and checks it.
-    func openChecked(_ segment: RemoteSegment, cache: URL) async throws -> CheckedSegment {
-        var reading = try await fetch(segment, cache: cache)
-        if case .junk = reading {
-            try await retries.pause(1)
-            reading = try await fetch(segment, cache: cache)
-        }
-        switch reading {
-        case .absent: return .absent
-        case .junk(let junk): return .junk(junk.description)
-        case .opened(let content):
-            switch try LogSegment.read(
-                content.source(), graph: graph, device: segment.device, seqs: segment.seqs)
-            {
-            case .invalid(let reason): return .junk(reason)
-            case .newerVersion: return .newerVersion
-            case .valid: return .valid(content)
-            }
-        }
     }
 
     /// Envelopes over this size are fetched in parts, each of this size, into

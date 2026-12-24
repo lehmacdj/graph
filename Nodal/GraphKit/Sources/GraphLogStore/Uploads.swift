@@ -12,109 +12,93 @@ public struct PreparedSegment: Sendable {
     }
 
     public var device: DeviceID
-    public var seqs: ClosedRange<UInt64>
+    public var positions: ClosedRange<UInt64>
     public var content: Content
-    /// The blobs that its operations refer to, which come first.
+    /// The numbers of the changes that it holds.
+    public var changes: [Int64]
+    /// The blobs that its changes refer to, which come first.
     public var blobs: Set<ContentHash>
+}
+
+/// A change that isn't uploaded now.
+public struct HeldBackChange: Error, Equatable {
+    /// Its id, or its number if that is damaged.
+    public var name: String
+    public var reason: String
 }
 
 /// What the sync engine reads from the log to upload it
 /// (docs/storage-sync-next/discovery-and-upload.md, Upload).
 extension LogStore {
-    /// Records a cut after everything that this device has written, and makes
-    /// all of it durable, so that it may be uploaded.
-    @discardableResult
-    public func recordCut() async throws -> UInt64 {
-        try await transaction(isOwnChange: true) {
-            let last = try tables.nextSeq() - 1
-            try tables.setSyncState(SyncStateKey.cutSeq, last)
-            return last
-        }
-    }
-
-    public enum NextSegment: Sendable {
-        case segment(PreparedSegment)
-        /// The operation is malformed, so neither it nor any after it may be
-        /// uploaded.
-        case malformed(seq: UInt64, reason: String)
-        /// This database doesn't hold the operation.
-        case missing(seq: UInt64)
-    }
-
-    /// The next segment of a device's operations.
+    /// The next segment of the changes that aren't sent, in the order of their
+    /// numbers, and those among them that are kept back.
     ///
-    /// - Parameter isHistory: whether they are already part of the log
-    ///   elsewhere, or were announced. They are then cut like merged segments,
-    ///   where that is possible.
+    /// - Parameter last: the number of the last change that was prepared
+    ///   before, or 0.
+    /// - Parameter position: where the segment starts in this device's log.
+    /// - Parameter unreadable: blobs whose files can't be read. The changes that
+    ///   refer to one of them are kept back.
     /// - Parameter file: where the plaintext goes if it is large. The caller
     ///   deletes it.
     public func nextSegment(
-        of device: DeviceID, from start: UInt64, through end: UInt64, isHistory: Bool = false,
-        file: URL
-    ) throws -> NextSegment {
-        try db.readTransaction {
-            // A block that is larger than the most that is read here is made of
-            // operations of less than one byte.
-            let sizes = try db.rows(
+        after last: Int64 = 0, at position: UInt64, without unreadable: Set<ContentHash> = [], file: URL
+    ) throws -> (segment: PreparedSegment?, heldBack: [HeldBackChange]) {
+        try read {
+            let own = try tables.deviceID()
+            var changes: [(n: Int64, bytes: ByteSource)] = []
+            var heldBack: [HeldBackChange] = []
+            var blobs: Set<ContentHash> = []
+            var size = 128  // more than any header
+            var last = last
+            while let row = try db.row(
                 """
-                SELECT seq, length FROM op WHERE device = ? AND seq BETWEEN ? AND ?
-                ORDER BY seq LIMIT 65536
-                """, [device, start, end]
-            ).map { (seq: $0.uint(0), length: Int($0.int(1))) }
-            guard sizes.first?.seq == start else { return .missing(seq: start) }
-            var plainSizes: [Int] = []  // of the first 1, 2, ... operations
-            var total = 64  // more than any header
-            for (index, size) in sizes.enumerated() {
-                guard size.seq == start + UInt64(index) else { break }
-                total += LogSegment.operationHeader(length: size.length).count + size.length
-                if index > 0, total > LogSegment.writtenSize { break }
-                plainSizes.append(total)
+                SELECT n, length, device FROM change WHERE not_sent = 1 AND n > ?
+                ORDER BY n LIMIT 1
+                """, [last])
+            {
+                let length = max(0, Int(row.int(1)))
+                size += LogSegment.operationHeader(length: length).count + length
+                if !changes.isEmpty, size > LogSegment.writtenSize { break }
+                last = row.int(0)
+                let named: Set<ContentHash>
+                let bytes: ByteSource
+                do {
+                    (bytes, named) = try readForUpload(
+                        last, isOwn: row.blob(2) == own.bytes, without: unreadable)
+                } catch let change as HeldBackChange {
+                    heldBack.append(change)
+                    size -= LogSegment.operationHeader(length: length).count + length
+                    continue
+                }
+                blobs.formUnion(named)
+                changes.append((last, bytes))
             }
-            let count = Self.segmentCount(
-                from: start, available: plainSizes.count, isHistory: isHistory)
-            return try prepare(device, start, count, isLarge: plainSizes[0] > LogSegment.writtenSize, file)
+            guard !changes.isEmpty else { return (nil, heldBack) }
+            let positions = position...(position + UInt64(changes.count) - 1)
+            let header = LogSegment.header(
+                graph: try tables.graphID(), device: own, positions: positions,
+                count: changes.count)
+            return (
+                PreparedSegment(
+                    device: own, positions: positions,
+                    content: try content(header, changes.map(\.bytes), file),
+                    changes: changes.map(\.n), blobs: blobs),
+                heldBack
+            )
         }
     }
 
-    /// How many of the next operations, of which this many fit, make one
-    /// segment. It never holds both seq 16n and seq 16n + 1, unless it is a
-    /// whole block of a compactor's.
-    static func segmentCount(from start: UInt64, available: Int, isHistory: Bool) -> Int {
-        var count = min(available, 16 - Int((start - 1) % 16))
-        var block = 256
-        while isHistory, block <= available, (start - 1) % UInt64(block) == 0 {
-            count = block
-            block *= 16
-        }
-        return count
-    }
-
-    private func prepare(
-        _ device: DeviceID, _ start: UInt64, _ count: Int, isLarge: Bool, _ file: URL
-    ) throws -> NextSegment {
-        var blobs: Set<ContentHash> = []
-        var operations: [ByteSource] = []
-        for seq in start..<(start + UInt64(count)) {
-            let id = OperationID(device: device, seq: seq)
-            guard let bytes = try tables.operation(id, in: .op) else { return .missing(seq: seq) }
-            let (named, reason) = try Self.checkOwn(bytes, id)
-            if let reason {
-                if operations.isEmpty { return .malformed(seq: seq, reason: reason) }
-                break  // what comes before it can go
-            }
-            blobs.formUnion(named)
-            operations.append(bytes)
-        }
-        let seqs = start...(start + UInt64(operations.count) - 1)
-        let header = LogSegment.header(graph: try tables.graphID(), device: device, seqs: seqs)
-        guard isLarge else {
+    /// In memory, or in the file if a change is too large to share a segment.
+    private func content(
+        _ header: Data, _ changes: [ByteSource], _ file: URL
+    ) throws -> PreparedSegment.Content {
+        guard changes[0].count > LogSegment.writtenSize else {
             var content = header
-            for operation in operations {
-                content.append(LogSegment.operationHeader(length: operation.count))
-                content.append(try operation.read(0..<operation.count))
+            for bytes in changes {
+                content.append(LogSegment.operationHeader(length: bytes.count))
+                content.append(try bytes.read(0..<bytes.count))
             }
-            return .segment(PreparedSegment(
-                device: device, seqs: seqs, content: .data(content), blobs: blobs))
+            return .data(content)
         }
         guard FileManager.default.createFile(atPath: file.path, contents: header) else {
             throw GraphStoreError.fileSystem(path: file.path, errno: errno)
@@ -122,110 +106,106 @@ extension LogStore {
         let handle = try FileHandle(forWritingTo: file)
         defer { try? handle.close() }
         try handle.seekToEnd()
-        try handle.write(contentsOf: LogSegment.operationHeader(length: operations[0].count))
-        for from in stride(from: 0, to: operations[0].count, by: Self.batchSize) {
-            let to = min(from + Self.batchSize, operations[0].count)
-            try handle.write(contentsOf: try operations[0].read(from..<to))
-        }
-        return .segment(PreparedSegment(
-            device: device, seqs: seqs, content: .file(file), blobs: blobs))
-    }
-
-    /// The blobs that an operation refers to, and why it may not be uploaded, if
-    /// it is malformed.
-    static func checkOwn(
-        _ bytes: ByteSource, _ id: OperationID
-    ) throws -> (blobs: [ContentHash], reason: String?) {
-        var named: [ContentHash] = []
-        let verdict = try LogOperation.read(bytes) { _, action in
-            if case .setData(_, .content(let hash, _, inline: nil), _) = action {
-                named.append(hash)
+        for bytes in changes {
+            try handle.write(contentsOf: LogSegment.operationHeader(length: bytes.count))
+            for from in stride(from: 0, to: bytes.count, by: Self.batchSize) {
+                let to = min(from + Self.batchSize, bytes.count)
+                try handle.write(contentsOf: try bytes.read(from..<to))
             }
         }
-        switch verdict {
-        case .valid(let header):
-            return (named, header.id == id ? nil : "it has another change's id")
-        case .waits: return (named, "a newer program wrote it")
-        case .invalid(_, let why), .noIdentity(let why): return (named, why)
-        }
+        return .file(file)
     }
 
-    // MARK: Changes that wait under an earlier id
-
-    /// The changes that wait under an earlier id of this device, or nil if none
-    /// do. The database holds all of them.
-    public func waitingChanges(of device: DeviceID) throws -> ClosedRange<UInt64>? {
-        try db.readTransaction { try tables.waitingChanges(of: device) }
-    }
-
-    /// The seqs in the range whose operations the log holds.
-    public func heldSeqs(
-        _ seqs: ClosedRange<UInt64>, of device: DeviceID
-    ) throws -> [ClosedRange<UInt64>] {
-        try db.rows(
-            """
-            SELECT min(seq), max(seq) FROM (
-              SELECT seq, seq - row_number() OVER (ORDER BY seq) AS run
-              FROM op WHERE device = ? AND seq BETWEEN ? AND ?)
-            GROUP BY run ORDER BY 1
-            """, [device, seqs.lowerBound, seqs.upperBound]
-        ).map { $0.uint(0)...$0.uint(1) }
-    }
-
-    /// The blobs that these operations refer to.
-    public func blobs(
-        namedBy seqs: ClosedRange<UInt64>, of device: DeviceID
-    ) throws -> Set<ContentHash> {
+    /// A change of the log, with the blobs that it refers to. Throws a
+    /// `HeldBackChange` if it can't be uploaded.
+    private func readForUpload(
+        _ change: Int64, isOwn: Bool = false, without unreadable: Set<ContentHash> = []
+    ) throws -> (ByteSource, Set<ContentHash>) {
         var blobs: Set<ContentHash> = []
-        for seq in seqs {
-            let id = OperationID(device: device, seq: seq)
-            guard let bytes = try tables.operation(id, in: .op) else { continue }
-            blobs.formUnion(try Self.checkOwn(bytes, id).blobs)
+        let (bytes, verdict): (ByteSource, OperationVerdict)
+        do {
+            (bytes, verdict) = try readChange(change) { _, action in
+                if case .setData(_, .content(let hash, _, inline: nil), _) = action {
+                    blobs.insert(hash)
+                }
+            }
+        } catch let error as LogStoreError {
+            guard case .damagedChange(let name) = error else { throw error }
+            throw HeldBackChange(name: name, reason: error.description)
         }
-        return blobs
+        if isOwn, let reason = verdict.problem {
+            throw HeldBackChange(name: verdict.id!.hex, reason: reason)
+        }
+        if let blob = blobs.intersection(unreadable).min() {
+            throw HeldBackChange(
+                name: verdict.id!.hex,
+                reason: "the file of its data \(blob.hex) can't be read (unreadable-blob)")
+        }
+        return (bytes, blobs)
     }
 
-    /// Records that the changes that waited under an earlier id are announced
-    /// there through `seq`.
-    public func recordSent(_ seq: UInt64, of device: DeviceID) async throws {
-        try await transaction {
-            var waiting = try tables.deviceSeqs(SyncStateKey.waitingIDs)
-            guard waiting[device] == seq else { return }
-            waiting[device] = nil
-            try tables.setDeviceSeqs(SyncStateKey.waitingIDs, waiting)
-            var former = try tables.deviceSeqs(SyncStateKey.formerIDs)
-            former[device] = max(former[device] ?? 0, seq)
-            try tables.setDeviceSeqs(SyncStateKey.formerIDs, former)
+    /// The blobs that some of the changes in the log refer to, the damaged ones
+    /// among these changes, and where to go on: call it with 0 first, and then
+    /// with `next` until that is nil.
+    public func blobsInLog(
+        after last: Int64
+    ) throws -> (blobs: Set<ContentHash>, damaged: [HeldBackChange], next: Int64?) {
+        try read {
+            let changes = try db.rows(
+                "SELECT n FROM change WHERE n > ? AND length IS NOT NULL ORDER BY n LIMIT 1000",
+                [last]
+            ).map { $0.int(0) }
+            var blobs: Set<ContentHash> = []
+            var damaged: [HeldBackChange] = []
+            for change in changes {
+                do {
+                    blobs.formUnion(try readForUpload(change).1)
+                } catch let change as HeldBackChange {
+                    damaged.append(change)
+                }
+            }
+            return (blobs, damaged, changes.last)
         }
     }
 
-    /// Whether the log holds every operation of the device in the range.
-    public func logHolds(_ seqs: ClosedRange<UInt64>, of device: DeviceID) throws -> Bool {
-        try db.row(
-            "SELECT count(*) FROM op WHERE device = ? AND seq BETWEEN ? AND ?",
-            [device, seqs.lowerBound, seqs.upperBound])!.uint(0) == UInt64(seqs.count)
-    }
-
-    /// Drops the notices of a kind that describes a state, once that is over.
-    public func dropNotices(_ kind: NoticeKind, starting text: String = "") async throws {
-        let prefix = kind.rawValue + ": " + text
-        guard try tables.notices().contains(where: { $0.hasPrefix(prefix) }) else { return }
-        try await transaction {
-            let rest = try tables.notices().filter { !$0.hasPrefix(prefix) }
-            try tables.setSyncState(SyncStateKey.notices, rest.joined(separator: "\n"))
+    /// Says which files neither this device nor the bucket has, in one notice
+    /// for all of them. Without any, the notice goes.
+    public func noteMissingFiles(_ blobs: Set<ContentHash>) async throws {
+        try await transaction(by: .engine) {
+            try tables.dropNotices(.fileMissing)
+            if blobs.isEmpty { return }
+            var nodes: Set<NodeID> = []
+            for blob in blobs.sorted() where nodes.count < 4 {
+                for row in try db.rows(
+                    "SELECT DISTINCT n FROM data WHERE hash = ? ORDER BY n LIMIT 4", [blob])
+                {
+                    nodes.insert(NodeID(row.text(0))!)
+                }
+            }
+            let shown = nodes.sorted { $0.text < $1.text }.map { "@\($0.text)" }
+            var place = ""
+            if !shown.isEmpty {
+                place = " (of \(shown.prefix(3).joined(separator: ", "))"
+                    + "\(shown.count > 3 ? " and others" : ""))"
+            }
+            let files = blobs.count == 1 ? "a file" : "\(blobs.count) files"
+            try tables.addNotice(
+                .fileMissing,
+                "this device doesn't have \(files) that changes name\(place), and the remote "
+                    + "lacks \(blobs.count == 1 ? "it" : "them"). Running ge sync repair on the "
+                    + "other devices brings back what one of them has (file-missing)")
         }
         announceChange()
     }
 }
 
-extension LogTables {
-    func waitingChanges(of device: DeviceID) throws -> ClosedRange<UInt64>? {
-        guard let last = try deviceSeqs(SyncStateKey.waitingIDs)[device] else { return nil }
-        let announced = try deviceSeqs(SyncStateKey.formerIDs)[device] ?? 0
-        guard let first = try db.row(
-            "SELECT min(seq) FROM op WHERE device = ? AND seq > ?", [device, announced])?[0].uint64,
-            first <= last
-        else { return nil }
-        return first...last
+extension OperationVerdict {
+    /// Why a change of this device may not be uploaded.
+    fileprivate var problem: String? {
+        switch self {
+        case .valid: nil
+        case .waits: "a newer program wrote it"
+        case .invalid(_, _, let reason), .noID(let reason): reason
+        }
     }
 }

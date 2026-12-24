@@ -3,7 +3,6 @@
 -- (docs/storage-sync-next/data-conflicts-in-use.md)
 module Graph.Versions
   ( DataContent (..),
-    DataTag,
     SeenVersions (..),
     versionName,
     contentNamed,
@@ -37,17 +36,10 @@ data DataContent = DataContent
   }
   deriving stock (Eq, Show, Generic)
 
--- | What names one write of a node's data: a device, and where in its log
-type DataTag = (ByteString, Int64, Int64)
-
 -- | The writes that a node's data was from when a user saw it, for a later
--- transaction to replace
-data SeenVersions = SeenVersions
-  { tags :: [DataTag],
-    -- | the graph's @tag_generation@ then. Once that has risen, a tag may name
-    -- another write, and replacing them is refused.
-    generation :: Int64
-  }
+-- transaction to replace: for each the number that its change has in the
+-- database, which never changes, and its place in the change
+newtype SeenVersions = SeenVersions [(Int64, Int64)]
   deriving stock (Eq, Show, Generic)
 
 hex :: DataContent -> Maybe Text

@@ -6,21 +6,34 @@ import Synchronization
 import Testing
 @testable import GraphLogStore
 
-/// A directory for the graphs of one test, which go when it ends.
+/// A directory for the graphs of one test, which go when it ends, unless it has
+/// a name and `GRAPHS_TO_KEEP` is the path of a directory: then it is a new one
+/// in there and stays.
 final class Scratch: Sendable {
-    let root = FileManager.default.temporaryDirectory
-        .appending(path: "GraphLogStoreTests-\(UUID().uuidString)")
+    let root: URL
+    private let isKept: Bool
     let time = Mutex<Int64>(1_760_000_000_000)
 
-    init() throws {
+    init(_ name: String? = nil) throws {
+        let kept = ProcessInfo.processInfo.environment["GRAPHS_TO_KEEP"]
+        if let name, let kept {
+            root = URL(filePath: kept).appending(path: name)
+            isKept = true
+        } else {
+            root = FileManager.default.temporaryDirectory
+                .appending(path: "GraphLogStoreTests-\(UUID().uuidString)")
+            isKept = false
+        }
+        guard !FileManager.default.fileExists(atPath: root.path) else {
+            throw GraphStoreError.alreadyExists(root)
+        }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
-    deinit { try? FileManager.default.removeItem(at: root) }
+    deinit { if !isKept { try? FileManager.default.removeItem(at: root) } }
 
     var options: LogStore.Options {
-        LogStore.Options(
-            now: { self.time.withLock { $0 } }, machineID: { Data(repeating: 7, count: 16) })
+        LogStore.Options(now: { self.time.withLock { $0 } })
     }
 
     func advance(_ ms: Int64) { time.withLock { $0 += ms } }
@@ -49,23 +62,24 @@ func edge(_ source: Int, _ label: Int, _ sink: Int) -> LogEdge {
 }
 
 extension LogStore {
-    /// The rows of the tables that are a function of the applied operations,
-    /// with the tombstones that a device may not forget.
+    /// The rows of the tables that are a function of the changes, with ids in
+    /// place of the numbers, which differ between databases.
     func state() throws -> [String] {
         try [
-            "edge", "node", "data", "node_time", "version_vector",
             """
-            tombstone WHERE seq > coalesce(
-              (SELECT v.seq FROM version_vector v WHERE v.device = tombstone.device), 0)
+            SELECT 'change', hex(c.id), c.state, hex(p.id), hex(c.device), c.hlc_wall,
+              c.hlc_counter, c.length
+            FROM change c LEFT JOIN change p ON p.n = c.previous
             """,
-        ].flatMap { table in
-            try db.rows("SELECT * FROM \(table)").map { "\(table.prefix(9)): \($0.values)" }.sorted()
-        }
-    }
-
-    func syncState() throws -> [String: SQLValue] {
-        Dictionary(uniqueKeysWithValues: try db.rows("SELECT key, value FROM sync_state")
-            .map { ($0.text(0), $0[1]) })
+            "SELECT 'edge', hex(id), idx, s, l, o FROM edge JOIN change c ON c.n = change",
+            "SELECT 'node', hex(id), idx, node.n FROM node JOIN change c ON c.n = change",
+            """
+            SELECT 'data', hex(id), idx, data.n, hex(hash), size, hex(inline)
+            FROM data JOIN change c ON c.n = change
+            """,
+            "SELECT 'tombstone', hex(id), idx FROM tombstone JOIN change c ON c.n = change",
+            "SELECT 'node_time', * FROM node_time",
+        ].flatMap { query in try db.rows(query).map { "\($0.values)" }.sorted() }
     }
 
     func count(_ from: String) throws -> Int64 {
@@ -74,79 +88,98 @@ extension LogStore {
 
     /// Checks that the log gives back the tables, which are damaged first.
     func expectRebuilds(_ location: SourceLocation = #_sourceLocation) async throws {
-        let before = try state() + allTombstones()
+        let before = try state()
         try run(
             """
             UPDATE edge SET o = s; DELETE FROM node; DELETE FROM tombstone; DELETE FROM data;
             UPDATE node_time SET modified_wall = 1
             """)
         try await rebuildFromLog()
-        #expect(try state() + allTombstones() == before, sourceLocation: location)
+        #expect(try state() == before, sourceLocation: location)
         #expect(try maintenance() == nil, sourceLocation: location)
-        #expect(try count("sync_state WHERE key LIKE 'rebuild%'") == 0, sourceLocation: location)
-    }
-
-    private func allTombstones() throws -> [String] {
-        try db.rows("SELECT * FROM tombstone").map { "\($0.values)" }
     }
 
     func run(_ sql: String) throws { try db.execute(sql) }
 
     func column(_ sql: String) throws -> [SQLValue] { try db.rows(sql).map { $0[0] } }
 
-    /// Delivers these operations, which the device has announced through
-    /// `head`, or through the last of them.
+    func rows(_ sql: String) throws -> [[SQLValue]] { try db.rows(sql).map(\.values) }
+
+    /// Delivers a segment of these changes.
     @discardableResult
     func receive(
-        _ operations: [Data], from device: DeviceID, at start: UInt64, head: UInt64? = nil
+        _ changes: [Data], from device: DeviceID = otherDevice, at first: UInt64 = 1,
+        listing: [LogSegment.Listed] = []
     ) async throws -> LogSegment.Verdict {
-        let end = start + UInt64(operations.count) - 1
-        try await setHead(head ?? end, of: device)
-        let segment = LogSegment.encode(
-            graph: try graphID(), device: device, start: start, operations: operations)
-        return try await receive(segment: ByteSource(segment), of: device, seqs: start...end)
-    }
-
-    /// Delivers every operation that the other store wrote.
-    func receiveAll(from other: LogStore) async throws {
-        let device = try await other.deviceID()
-        let operations = try await other.ownOperations()
-        if operations.isEmpty { return }
-        try await receive(operations, from: device, at: 1)
-        try await applyWaitingChanges()
-    }
-
-    func ownOperations() throws -> [Data] {
-        let device = try deviceID()
-        var operations: [Data] = []
-        while let bytes = try operation(
-            OperationID(device: device, seq: UInt64(operations.count + 1)))
-        {
-            operations.append(bytes)
+        let positions = first...(first + UInt64(max(changes.count, 1)) - 1)
+        var segment = LogSegment.encode(
+            graph: try graphID(), device: device, positions: positions, operations: changes)
+        if !listing.isEmpty {
+            var items = try CBOR.decode(segment).arrayValue!
+            items[5] = .array(listing.map {
+                .array([
+                    .unsigned($0.positions.lowerBound), .unsigned($0.positions.upperBound),
+                    .bytes($0.tag.bytes),
+                ])
+            })
+            segment = CBOR.array(items).encoded()
         }
-        return operations
+        return try await receive(
+            segment: ByteSource(segment), of: device, positions: positions, tag: testTag(segment))
     }
+
+    /// Delivers every change that the other store wrote.
+    func receiveAll(from other: LogStore) async throws {
+        let changes = try await other.ownChanges()
+        if !changes.isEmpty {
+            try await receive(changes, from: try await other.deviceID())
+        }
+    }
+
+    /// The changes of this device, in the order in which it wrote them.
+    func ownChanges() throws -> [Data] {
+        try db.rows("SELECT n FROM change WHERE device = ? ORDER BY n", [try deviceID()]).map {
+            let bytes = try tables.bytes(of: $0.int(0))!
+            return try bytes.read(0..<bytes.count)
+        }
+    }
+
+    func states() throws -> [Int64] {
+        try column("SELECT state FROM change ORDER BY n").map { $0.int64! }
+    }
+}
+
+/// Not the tag that a key would give.
+func testTag(_ segment: Data) -> TagPrefix {
+    TagPrefix(uncheckedBytes: Data(ContentHash(of: segment).bytes.prefix(16)))
+}
+
+func testDevice(_ number: UInt8) -> DeviceID {
+    DeviceID(uncheckedBytes: Data(repeating: number, count: 16))
 }
 
 let otherDevice = DeviceID(hex: "ffeeddccbbaa99887766554433221100")!
 
-/// An operation of `otherDevice`.
+/// An operation of a device.
 func operation(
-    _ seq: UInt64, wall: Int64 = 1_760_000_000_000, counter: UInt32 = 0, isImport: Bool = false,
-    _ actions: [LogAction]
+    device: DeviceID = otherDevice, wall: Int64 = 1_760_000_000_000, counter: UInt32 = 0,
+    previous: ChangeID? = nil, isImport: Bool = false, _ actions: [LogAction]
 ) throws -> Data {
     try LogOperation(
-        id: OperationID(device: otherDevice, seq: seq),
-        timestamp: HLC(wall: wall, counter: counter), isImport: isImport, actions: actions
+        device: device, previous: previous, timestamp: HLC(wall: wall, counter: counter),
+        isImport: isImport, actions: actions
     ).encoded()
 }
 
 /// An operation with other CBOR than version 1 allows or knows.
-func rawOperation(_ seq: UInt64, _ changes: [UInt64: CBOR]) -> Data {
+func rawOperation(_ changes: [UInt64: CBOR]) -> Data {
     CBOR.map(
         [
-            0: .unsigned(1), 1: .bytes(otherDevice.bytes), 2: .unsigned(seq),
+            0: .unsigned(1), 1: .bytes(otherDevice.bytes),
             3: .unsigned(1_760_000_000_000), 4: .unsigned(0), 5: .array([]),
+            7: .bytes(ChangeRandom.random().bytes),
         ].merging(changes) { $1 }
     ).encoded()
 }
+
+func id(_ change: Data) -> ChangeID { LogOperation.decode(change).verdict.id! }

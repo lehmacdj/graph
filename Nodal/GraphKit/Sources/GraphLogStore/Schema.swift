@@ -1,35 +1,39 @@
-/// Schema version 2 of docs/storage-sync-next/local-database.md, without its
+/// Schema version 3 of docs/storage-sync-next/local-database.md, without its
 /// comments (a test compares the two).
 enum LogSchema {
-    static let version: Int64 = 2
+    static let version: Int64 = 3
 
-    static let v1 = """
+    static let sql = """
         CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
-        CREATE TABLE op (
-          device BLOB NOT NULL, seq INTEGER NOT NULL,
+        CREATE TABLE change (
+          n INTEGER PRIMARY KEY,
+          id BLOB UNIQUE,
+          state INTEGER NOT NULL,
+          not_sent INTEGER NOT NULL,
+          previous INTEGER,
+          device BLOB,
           hlc_wall INTEGER, hlc_counter INTEGER,
-          length INTEGER NOT NULL,
-          bytes BLOB,
-          PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
-        CREATE TABLE op_chunk (
-          device BLOB NOT NULL,
-          seq INTEGER NOT NULL,
-          n INTEGER NOT NULL,
+          length INTEGER,
+          bytes BLOB
+        ) STRICT;
+        CREATE INDEX change_open ON change (state) WHERE state IN (1, 2);
+        CREATE INDEX change_not_sent ON change (n) WHERE not_sent = 1;
+        CREATE TABLE change_part (
+          change INTEGER NOT NULL,
+          part INTEGER NOT NULL,
           bytes BLOB NOT NULL,
-          PRIMARY KEY (device, seq, n)) STRICT, WITHOUT ROWID;
-        CREATE TABLE version_vector (
-          device BLOB PRIMARY KEY, seq INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+          PRIMARY KEY (change, part)) STRICT, WITHOUT ROWID;
         CREATE TABLE edge (
-          device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+          change INTEGER NOT NULL, idx INTEGER NOT NULL,
           s TEXT NOT NULL, l TEXT NOT NULL, o TEXT NOT NULL,
-          PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+          PRIMARY KEY (change, idx)) STRICT, WITHOUT ROWID;
         CREATE INDEX edge_slo ON edge (s, l, o);
         CREATE INDEX edge_los ON edge (l, o, s);
         CREATE INDEX edge_ols ON edge (o, l, s);
         CREATE TABLE node (
-          device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+          change INTEGER NOT NULL, idx INTEGER NOT NULL,
           n TEXT NOT NULL,
-          PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+          PRIMARY KEY (change, idx)) STRICT, WITHOUT ROWID;
         CREATE INDEX node_n ON node (n);
         CREATE TABLE node_time (
           n TEXT PRIMARY KEY,
@@ -37,34 +41,33 @@ enum LogSchema {
           modified_wall INTEGER, modified_counter INTEGER
         ) STRICT, WITHOUT ROWID;
         CREATE TABLE tombstone (
-          device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
-          PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+          change INTEGER NOT NULL, idx INTEGER NOT NULL,
+          PRIMARY KEY (change, idx)) STRICT, WITHOUT ROWID;
         CREATE TABLE data (
-          device BLOB NOT NULL, seq INTEGER NOT NULL, idx INTEGER NOT NULL,
+          change INTEGER NOT NULL, idx INTEGER NOT NULL,
           n TEXT NOT NULL,
           hash BLOB,
           size INTEGER,
           inline BLOB,
-          hlc_wall INTEGER NOT NULL, hlc_counter INTEGER NOT NULL,
-          PRIMARY KEY (device, seq, idx)) STRICT, WITHOUT ROWID;
+          PRIMARY KEY (change, idx)) STRICT, WITHOUT ROWID;
         CREATE INDEX data_n ON data (n, hash);
         CREATE INDEX data_hash ON data (hash);
-        CREATE TABLE deferred (
-          device BLOB NOT NULL, seq INTEGER NOT NULL,
-          length INTEGER NOT NULL,
-          bytes BLOB,
-          reason TEXT NOT NULL,
-          hlc_wall INTEGER, hlc_counter INTEGER,
-          PRIMARY KEY (device, seq)) STRICT, WITHOUT ROWID;
-        CREATE TABLE deferred_chunk (
-          device BLOB NOT NULL, seq INTEGER NOT NULL, n INTEGER NOT NULL,
-          bytes BLOB NOT NULL,
-          PRIMARY KEY (device, seq, n)) STRICT, WITHOUT ROWID;
+        CREATE TABLE segment (
+          n INTEGER PRIMARY KEY,
+          device BLOB NOT NULL,
+          first INTEGER NOT NULL, last INTEGER NOT NULL,
+          tag BLOB NOT NULL,
+          listed_in INTEGER,
+          UNIQUE (device, last, first, tag)) STRICT;
+        CREATE TABLE segment_change (
+          segment INTEGER NOT NULL, change INTEGER NOT NULL,
+          PRIMARY KEY (segment, change)) STRICT, WITHOUT ROWID;
         CREATE TABLE device (
           device BLOB PRIMARY KEY,
           name TEXT, program TEXT,
-          head INTEGER NOT NULL,
-          vector BLOB,
+          count INTEGER NOT NULL,
+          last_ids BLOB,
+          read_to INTEGER NOT NULL,
           seen_ms INTEGER,
           retired_ms INTEGER, retired_by BLOB,
           retire_requested_ms INTEGER,
@@ -81,28 +84,21 @@ enum LogSchema {
         """
 }
 
+/// Values of `change.state`.
+enum ChangeState: Int64 {
+    /// Something names the change, and this device doesn't hold it.
+    case named = 0
+    /// It is to be applied, such as when the clock gets there.
+    case pending = 1
+    /// It waits for an update of the program.
+    case waiting = 2
+    case applied = 3
+    /// It is applied as nothing.
+    case invalid = 4
+}
+
 /// Keys of `sync_state`.
 enum SyncStateKey {
-    static let uploadedSeq = "uploaded_seq"
-    static let cutSeq = "cut_seq"
-    /// The name of the segment that ends at `uploaded_seq`, and its ETag.
-    static let uploadedKey = "uploaded_key"
-    static let uploadedETag = "uploaded_etag"
-    /// JSON: earlier ids of this device in hex, each with the last seq of its
-    /// changes that wait to be announced.
-    static let waitingIDs = "waiting_ids"
-    /// JSON: earlier ids of this device in hex, each with the last seq that it
-    /// had announced under them. Nothing deletes an entry.
-    static let formerIDs = "former_ids"
-    /// What an unfinished rebuild is made from: `log`, `snapshot` or `remote`.
-    static let rebuildSource = "rebuild_source"
-    /// 1 if an unfinished rebuild has emptied the tables and only has to apply
-    /// changes.
-    static let rebuildReady = "rebuild_ready"
-    /// 1 while the engine looks for blobs that the bucket lacks.
-    static let blobRepair = "blob_repair"
-    static let lastError = "last_error"
-    static let invalidOperations = "invalid_ops"
     /// One-off diagnostics, kept until a user dismisses them (see
     /// `NoticeKind`).
     static let notices = "notices"
@@ -111,17 +107,20 @@ enum SyncStateKey {
 /// The kinds of `sync_state.notices`: one-off diagnostics that `last_error`
 /// would lose. Each notice is one line, `<kind>: <text>`.
 public enum NoticeKind: String, Sendable {
+    /// The bucket lacks changes that something names.
+    case changesMissing = "changes missing"
+    /// Neither this device nor the bucket has files that changes name.
+    case fileMissing = "file missing"
     case upgradeNeeded = "upgrade needed"
-    case invalidOperation = "invalid operation"
+    case invalidChange = "invalid change"
     case invalidSegment = "invalid segment"
     case invalidDeviceStatus = "invalid device status"
-    case copyDiverged = "copy diverged"
     /// It stays until the uploads go on.
     case uploadBlocked = "upload blocked"
-    case dataLost = "data lost before upload"
-    case remoteRepaired = "remote repaired"
-    /// The bucket lost changes that this device no longer holds.
-    case changesLost = "changes lost"
+    case retired = "retired"
     /// The bucket shows a device as live that this one had seen retired.
     case retirementLost = "retirement lost"
+    /// The last repair couldn't read changes that waited for an update.
+    case repairAgain = "repair again"
+    case keyNeeded = "key needed"
 }

@@ -88,6 +88,21 @@
       "description": "Tag 1 (epoch time)."
     },
     {
+      "name": "text-around-surrogates",
+      "cbor": "66ed9fbfee8080",
+      "description": "U+D7FF and U+E000."
+    },
+    {
+      "name": "text-largest",
+      "cbor": "67efbfbff48fbfbf",
+      "description": "U+FFFF and U+10FFFF."
+    },
+    {
+      "name": "text-shortest-forms",
+      "cbor": "69c280e0a080f0908080",
+      "description": "The smallest characters of two, three and four bytes."
+    },
+    {
       "name": "uint64-max",
       "cbor": "1bffffffffffffffff",
       "description": "2^64-1."
@@ -238,6 +253,66 @@
       "name": "invalid-utf8",
       "cbor": "62c328",
       "description": "Text that is not UTF-8."
+    },
+    {
+      "name": "utf8-overlong-2",
+      "cbor": "62c0af",
+      "description": "U+002F in two bytes."
+    },
+    {
+      "name": "utf8-overlong-3",
+      "cbor": "63e080af",
+      "description": "U+002F in three bytes."
+    },
+    {
+      "name": "utf8-overlong-4",
+      "cbor": "64f08080af",
+      "description": "U+002F in four bytes."
+    },
+    {
+      "name": "utf8-overlong-nul",
+      "cbor": "62c080",
+      "description": "U+0000 in two bytes."
+    },
+    {
+      "name": "utf8-overlong-highest",
+      "cbor": "63e09fbf",
+      "description": "U+07FF in three bytes."
+    },
+    {
+      "name": "utf8-surrogate-first",
+      "cbor": "63eda080",
+      "description": "The surrogate U+D800."
+    },
+    {
+      "name": "utf8-surrogate-last",
+      "cbor": "63edbfbf",
+      "description": "The surrogate U+DFFF."
+    },
+    {
+      "name": "utf8-surrogate-pair",
+      "cbor": "66eda081edb080",
+      "description": "U+10400 as a pair of surrogates of three bytes each."
+    },
+    {
+      "name": "utf8-above-largest",
+      "cbor": "64f4908080",
+      "description": "U+110000, above the largest."
+    },
+    {
+      "name": "utf8-lone-continuation",
+      "cbor": "6180",
+      "description": "A continuation byte alone."
+    },
+    {
+      "name": "utf8-cut",
+      "cbor": "62e282",
+      "description": "The first two bytes of U+20AC."
+    },
+    {
+      "name": "utf8-split",
+      "cbor": "8261c361a9",
+      "description": "Two texts that are UTF-8 only when joined."
     },
     {
       "name": "depth-17",

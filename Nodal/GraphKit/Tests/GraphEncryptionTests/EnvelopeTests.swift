@@ -134,17 +134,6 @@ import Testing
         #expect(throws: JunkObject.self) { try keys.open(sealed + [0], as: name) }
     }
 
-    @Test func snapshotUnderAnotherTag() throws {
-        var tagger = keys.snapshotTagger
-        tagger.update(Data("state".utf8))
-        let sealed = try keys.seal(
-            Data("state".utf8), as: .snapshot(total: 1, tag: tagger.tagPrefix))
-        let other = TagPrefix(uncheckedBytes: Data(count: 16))
-        #expect(throws: JunkObject.contentDoesNotMatchName) {
-            try keys.open(sealed, as: .snapshot(total: 1, tag: other))
-        }
-    }
-
     /// Seals a record as another program might, without the sealer's checks,
     /// and opens it.
     func openRecord(_ record: CBOR, as name: ObjectName) throws -> Data {
@@ -230,8 +219,8 @@ import Testing
         let segments = "ops/v1/\(device.hex)/"
         #expect(ObjectName(path: "\(segments)\(zero)2-\(zero)1-\(tag).seg") != nil)
         for path in [
-            "\(segments)\(zero)2-\(zero)0-\(tag).seg",  // seqs start at 1
-            "\(segments)\(zero)1-\(zero)2-\(tag).seg",  // the end comes first
+            "\(segments)\(zero)2-\(zero)0-\(tag).seg",  // positions start at 1
+            "\(segments)\(zero)1-\(zero)2-\(tag).seg",  // the last comes first
             "\(segments)2-1-\(tag).seg",
             "\(segments)\(zero)2-\(zero)1-\(tag.uppercased()).seg",
             "\(segments)\(zero)2-\(zero)1-\(tag).snap",
@@ -242,7 +231,7 @@ import Testing
             "devices/v1/\(device.hex.uppercased())",
             "devices/v1/Directory",
             "devices/v2/directory",
-            "snapshots/v1/1-\(tag).snap",
+            "snapshots/v1/\(zero)1-\(tag).snap",
             "/devices/v1/directory",
             "",
         ] {

@@ -21,7 +21,6 @@ struct NameCheck {
         self.keys = keys
         state = switch name {
         case .segment(_, _, let tag): .tag(keys.segmentTagger, tag)
-        case .snapshot(_, let tag): .tag(keys.snapshotTagger, tag)
         case .blob(let tag): .blob(SHA256(), tag)
         case .status(let device): .record(start: Data(), device: device)
         case .directory: .record(start: Data(), device: nil)

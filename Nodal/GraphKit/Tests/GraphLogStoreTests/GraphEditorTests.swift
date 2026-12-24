@@ -32,9 +32,9 @@ import Testing
 
     @Test func systemNodes() async throws {
         #expect(SystemNodes.fixedIDs.isSubset(of: try await store.nodes()))
-        #expect(try await store.ownOperations().count == 1)
+        #expect(try await store.ownChanges().count == 1)
         try await store.ensureSystemNodes()
-        #expect(try await store.ownOperations().count == 1)
+        #expect(try await store.ownChanges().count == 1)
         #expect(try await store.label(SystemNodes.member).shownText == ".")
         #expect(
             try await outgoing(SystemNodes.labels) == [
@@ -265,23 +265,17 @@ import Testing
             try graph.insertEdge(from: SystemNodes.labels, .text("key"), to: node(2))
         }
         for text in texts.prefix(2) {
-            _ = try await store.write { try $0.setData(text, of: node(2), replacingTags: []) }
+            _ = try await store.write { try $0.setData(text, of: node(2), replacing: SeenVersions(tags: [])) }
         }
         let seen = try await store.view(of: node(2))
         let conflict = try #require(seen.conflict)
         #expect(conflict.contents.map(\.content) == Array(texts.prefix(2)))
         #expect(conflict.canSplit)
         // arrives after the user saw the others
-        _ = try await store.write { try $0.setData(texts[2], of: node(2), replacingTags: []) }
+        _ = try await store.write { try $0.setData(texts[2], of: node(2), replacing: SeenVersions(tags: [])) }
         try await store.edit { try $0.split(node(2), replacing: conflict.versions) }
         let left = try await store.view(of: node(2)).conflict?.contents.map(\.content)
         #expect(Set(left ?? []) == [texts[0], texts[2]])
-        // tags that may have come to name other writes
-        var older = conflict.versions
-        older.generation += 1
-        await #expect(throws: LogStoreError.versionsRenamed) {
-            try await store.edit { [older] in try $0.split(node(2), replacing: older) }
-        }
         // the versions that the user saw aren't there any more
         await #expect(throws: GraphEditError.nothingToSplit(node(2))) {
             try await store.edit { try $0.split(node(2), replacing: conflict.versions) }
@@ -302,7 +296,7 @@ import Testing
         }
         for text in ["a", "b"] {
             _ = try await store.write {
-                try $0.setData(.inline(Data(text.utf8)), of: node(2), replacingTags: [])
+                try $0.setData(.inline(Data(text.utf8)), of: node(2), replacing: SeenVersions(tags: []))
             }
         }
         #expect(try await store.label(node(1)).isNameInConflict)
@@ -316,7 +310,7 @@ import Testing
         try await store.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(2)) }
         let label = try await plainLabels("a")[0]
         await #expect(throws: GraphEditError.splitPlainLabel(label)) {
-            try await store.edit { try $0.split(label, replacing: SeenVersions(tags: [], generation: 0)) }
+            try await store.edit { try $0.split(label, replacing: SeenVersions(tags: [])) }
         }
     }
 

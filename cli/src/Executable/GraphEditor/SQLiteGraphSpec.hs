@@ -18,7 +18,6 @@ import DAL.SQLite.Database
     SQLData (..),
     execute,
     executeScript,
-    ownDevice,
     query,
   )
 import Data.ByteString qualified as B
@@ -153,6 +152,24 @@ spec_sqliteGraph = do
         (failed, _, reason) <- geNew (["--import-node-files", source, dir, "-e", "nid"] <> more)
         failed `shouldBe` 1
         decodeUtf8 reason `shouldSatisfy` (("(" <> refusal <> ")" :: Text) `isInfixOf`)
+  it "goes on with an interrupted creation, which is no graph" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        create = geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    createDirectory dir
+    writeFile (dir </> "graph.sqlite3") ("" :: ByteString)
+    (code, _, err) <- ge dir ["-e", "nid"]
+    code `shouldBe` 1
+    decodeUtf8 err `shouldSatisfy` (("(no-graph-directory)" :: Text) `isInfixOf`)
+    -- not if there is anything else
+    writeFile (dir </> "file") ("x" :: ByteString)
+    (refused, _, reason) <- create
+    refused `shouldBe` 1
+    decodeUtf8 reason `shouldSatisfy` (("(no-graph-directory)" :: Text) `isInfixOf`)
+    removeFile (dir </> "file")
+    (created, _, _) <- create
+    created `shouldBe` 0
+    (found, out, _) <- ge dir ["-e", "ls a"]
+    (found, "a" `B.isInfixOf` out) `shouldBe` (0, True)
   it "refuses --new --sqlite where something is" $ inScratch \scratch -> do
     writeFile (scratch </> "file") ("x" :: ByteString)
     (code, _, err) <- geNew ["--new", "--sqlite", scratch, "-e", "nid"]
@@ -328,12 +345,12 @@ spec_sqliteGraph = do
               putMVar respond ()
               waitExitCode p `shouldReturn` ExitSuccess
       (map snd <$> dataIn dir) `shouldReturn` [fetched]
-  let -- the sync service begins to rebuild the graph from the remote
+  let -- the sync service begins to rebuild the graph
       maintaining :: Connection -> IO ()
       maintaining connection =
         execute
           connection
-          "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
+          "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
           []
       inMaintenance :: ByteString -> Bool
       inMaintenance =
@@ -379,9 +396,8 @@ spec_sqliteGraph = do
           (milliseconds t, times >>= (.created)) `shouldBe` (1500, Just (Hlc 1500 0))
         (times >>= (.modified)) `shouldSatisfy` (> (times >>= (.created)))
         -- the date at which the file was modified is only in the log
-        device <- ownDevice conn
-        [[SQLInteger next]] <- query conn "SELECT value FROM meta WHERE key = 'next_seq'" []
-        actions <- maybe [] operationActions <$> storedOperation conn device (next - 1)
+        [[SQLInteger latest]] <- query conn "SELECT max(n) FROM change" []
+        actions <- maybe [] operationActions <$> storedOperation conn latest
         [modified | AddNode n' _ modified <- actions, n' == n] `shouldBe` [Just 1500]
         -- the folders have one too
         length [() | AddNode _ _ (Just _) <- actions] `shouldBe` 3
@@ -495,9 +511,9 @@ spec_sqliteGraph = do
       -- with none of the system nodes, which opening it doesn't add then
       createLogGraph dir
       withLogGraph (pure ()) dir \g ->
-        execute g.database "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'" []
+        execute g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')" []
       let incomplete =
-            "warning: the sync service is rebuilding the graph from the remote,"
+            "warning: the sync service is rebuilding the graph,"
               <> " so what is read of it may be incomplete, and changes are"
               <> " refused until it is done (graph-in-maintenance: rebuilding)\n"
       ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", incomplete)
@@ -551,32 +567,23 @@ spec_sqliteGraph = do
     (code, _, _) <- editing "sh -c 'echo again > $0; exit 1'"
     code `shouldBe` 1
     snd <$> dataOfA `shouldReturn` "again"
-  it "keeps the edit when the graph is rebuilt while the editor runs" $
+  it "sets the data that vi edited also when the graph is rebuilt meanwhile" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
-          dataHome = scratch </> "data"
           editor = scratch </> "editor"
       _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
-      _ <- ge dir ["-e", "at a vi"]
+      _ <- geWith [("EDITOR", "sh -c 'echo before > $0'")] dir ["-e", "at a vi"]
       writeFile editor . encodeUtf8 . unlines $
         [ "#!/bin/sh" :: Text,
           "echo edited > \"$1\"",
           "sqlite3 '" <> pack (dir </> "graph.sqlite3") <> "' \\",
-          "  \"INSERT INTO meta VALUES ('tag_generation', 1)\""
+          "  \"CREATE TEMP TABLE replayed AS SELECT * FROM data; DELETE FROM data;"
+            <> " INSERT INTO data SELECT * FROM replayed ORDER BY change DESC\""
         ]
       setFileMode editor 0o755
-      (code, _, err) <-
-        geWith
-          [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)]
-          dir
-          ["-e", "at a vi"]
-      code `shouldBe` 1
-      decodeUtf8 err
-        `shouldSatisfy` \e ->
-          all (`isInfixOf` e) ["(versions-renamed)" :: Text, "(vi-edit-kept)"]
-      [file] <- listDirectory (dataHome </> "ge" </> "unsaved")
-      readFile (dataHome </> "ge" </> "unsaved" </> file)
-        `shouldReturn` ("edited" :: ByteString)
+      geWith [("EDITOR", editor)] dir ["-e", "at a vi"] `shouldReturn` (0, "", "")
+      -- it replaces the version that the editor began with
+      map snd <$> dataIn dir `shouldReturn` ["edited"]
   it "keeps what the editor saved when vi can't set it, and says where" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -589,7 +596,7 @@ spec_sqliteGraph = do
         [ "#!/bin/sh" :: Text,
           "echo edited > \"$1\"",
           "sqlite3 '" <> pack (dir </> "graph.sqlite3") <> "' \\",
-          "  \"UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'\""
+          "  \"INSERT INTO meta VALUES ('maintenance', 'rebuilding')\""
         ]
       setFileMode editor 0o755
       (code, out, err) <-
@@ -698,7 +705,7 @@ spec_changesOfCommands = do
       operationCount dir =
         withLogGraph (pure ()) dir (operationCount' . (.database))
       operationCount' conn =
-        query conn "SELECT value - 1 FROM meta WHERE key = 'next_seq'" []
+        query conn "SELECT count(*) FROM change" []
       -- run ge, which must succeed, giving the actions that it took, but for
       -- those that create plain labels
       actionsOf dir command = do
@@ -707,11 +714,10 @@ spec_changesOfCommands = do
         (command, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
         withLogGraph (pure ()) dir \g -> withTransaction g Reading id \tx -> do
           let conn = connection tx
-          device <- ownDevice conn
           [[SQLInteger after]] <- operationCount' conn
           taken <-
             concat <$> for [before + 1 .. after] \n ->
-              maybe [] operationActions <$> storedOperation conn device n
+              maybe [] operationActions <$> storedOperation conn n
           let named = traverse \l -> labelAsTyped . Label l <$> labelInfo tx l
           fmap concat . for taken $ \case
             AddEdge e
@@ -1016,7 +1022,7 @@ spec_labelsInCommands = do
           `shouldSatisfy` (("(label-text-missing); it is being fetched\n" :: Text) `isInfixOf`)
       -- also when nothing can be written
       withLogGraph (pure ()) dir \g ->
-        execute g.database "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'" []
+        execute g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')" []
       (code', _, note''') <- ge dir "ls"
       code' `shouldBe` 0
       decodeUtf8 note'''
@@ -1160,11 +1166,11 @@ spec_mergingInCommands = do
     out `shouldSatisfy` isInfixOf "copies 10,003 edges (about 1 MB to sync)"
     -- before a question that no answer to would help
     withLogGraph (pure ()) dir \g ->
-      executeScript g.database "UPDATE meta SET value = 'rebuilding' WHERE key = 'maintenance'"
+      executeScript g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
     (_, unasked, refusal) <- printed <$> ge dir "mg a b"
     (unasked, "graph-in-maintenance" `isInfixOf` refusal) `shouldBe` ("", True)
     withLogGraph (pure ()) dir \g ->
-      executeScript g.database "UPDATE meta SET value = NULL WHERE key = 'maintenance'"
+      executeScript g.database "DELETE FROM meta WHERE key = 'maintenance'"
     -- and not in a transaction, which would hold up other programs
     servingHttp "fetched" \port -> do
       (_, unasked', refusal') <-

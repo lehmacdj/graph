@@ -20,10 +20,11 @@ public struct DeviceStatus: Sendable, Equatable {
 
     public var graph: GraphID
     public var device: DeviceID
-    /// The seq through which the device's operations are announced.
-    public var head: UInt64
-    /// The last seq of each device that the device has applied, from 1.
-    public var vector: [DeviceID: UInt64]
+    /// How many positions of the device's log are announced.
+    public var count: UInt64
+    /// The changes from which every change leads back, through what each names
+    /// as its previous one, that the device holds and the bucket has.
+    public var lastIDs: Set<ChangeID>
     public var name: String
     /// The program and system that wrote it, only to be shown.
     public var program: String
@@ -33,60 +34,26 @@ public struct DeviceStatus: Sendable, Equatable {
     public var laterElements: [CBOR]
 
     public init(
-        graph: GraphID, device: DeviceID, head: UInt64, vector: [DeviceID: UInt64],
+        graph: GraphID, device: DeviceID, count: UInt64, lastIDs: Set<ChangeID>,
         name: String, program: String, retired: Retirement? = nil, laterElements: [CBOR] = []
     ) {
         self.graph = graph
         self.device = device
-        self.head = head
-        self.vector = vector
+        self.count = count
+        self.lastIDs = lastIDs
         self.name = name
         self.program = program
         self.retired = retired
         self.laterElements = laterElements
     }
 
-    /// The version vector as the status holds it.
-    public var encodedVector: Data { vectorItem.encoded() }
-
-    private var vectorItem: CBOR {
-        .array(vector.sorted { $0.key < $1.key }.map {
-            .array([.bytes($0.key.bytes), .unsigned($0.value)])
-        })
-    }
-
     public func encoded() -> Data {
         CBOR.array([
             .unsigned(Self.formatVersion), .bytes(graph.bytes), .bytes(device.bytes),
-            .unsigned(head), vectorItem, .text(name), .text(program),
+            .unsigned(count), .array(lastIDs.sorted().map { .bytes($0.bytes) }), .text(name),
+            .text(program),
             retired.map { .array([.integer($0.wall), .bytes($0.by.bytes)]) } ?? .null,
         ] + laterElements).encoded()
-    }
-
-    /// Reads what `encodedVector` gives, or nil if this isn't one.
-    static func vector(encoded: Data) -> [DeviceID: UInt64]? {
-        guard let item = try? CBOR.decode(encoded) else { return nil }
-        return try? readVector(item)
-    }
-
-    private static func readVector(_ item: CBOR) throws(InvalidRecord) -> [DeviceID: UInt64] {
-        guard let entries = item.arrayValue else {
-            throw InvalidRecord("It has no version vector")
-        }
-        var vector: [DeviceID: UInt64] = [:]
-        var last: DeviceID?
-        for entry in entries {
-            guard let pair = entry.arrayValue, pair.count == 2,
-                let device = pair[0].bytesValue.flatMap(DeviceID.init(bytes:)),
-                let seq = pair[1].int64Value, seq >= 1
-            else { throw InvalidRecord("An entry of its version vector is malformed") }
-            if let last, last >= device {
-                throw InvalidRecord("Its version vector isn't sorted")
-            }
-            last = device
-            vector[device] = UInt64(seq)
-        }
-        return vector
     }
 
     /// Reads the content of the status that is stored under `device`'s name.
@@ -101,10 +68,10 @@ public struct DeviceStatus: Sendable, Equatable {
             guard items[2].bytesValue == device.bytes else {
                 throw InvalidRecord("It belongs to another device")
             }
-            guard let head = items[3].int64Value, head >= 0 else {
-                throw InvalidRecord("Its head isn't a seq")
+            guard let count = items[3].naturalValue else {
+                throw InvalidRecord("Its number of positions is malformed")
             }
-            let vector = try readVector(items[4])
+            let lastIDs: [ChangeID] = try readIDs(items[4], "ids of its last changes")
             guard let name = items[5].textValue, let program = items[6].textValue,
                 !name.utf8.contains(0), !program.utf8.contains(0)
             else { throw InvalidRecord("Its device name or program isn't a text") }
@@ -117,7 +84,7 @@ public struct DeviceStatus: Sendable, Equatable {
                 retired = Retirement(wall: wall, by: by)
             }
             return DeviceStatus(
-                graph: graph, device: device, head: UInt64(head), vector: vector, name: name,
+                graph: graph, device: device, count: count, lastIDs: Set(lastIDs), name: name,
                 program: program, retired: retired, laterElements: Array(items.dropFirst(8)))
         }
     }
@@ -154,19 +121,7 @@ public struct DeviceDirectory: Sendable, Equatable {
             guard items[1].bytesValue == graph.bytes else {
                 throw InvalidRecord("It belongs to another graph")
             }
-            guard let entries = items[2].arrayValue else {
-                throw InvalidRecord("It has no list of devices")
-            }
-            var devices: [DeviceID] = []
-            for entry in entries {
-                guard let device = entry.bytesValue.flatMap(DeviceID.init(bytes:)) else {
-                    throw InvalidRecord("It lists something that isn't a device id")
-                }
-                if let last = devices.last, last >= device {
-                    throw InvalidRecord("Its devices aren't sorted")
-                }
-                devices.append(device)
-            }
+            let devices: [DeviceID] = try readIDs(items[2], "devices")
             return DeviceDirectory(
                 graph: graph, devices: Set(devices), laterElements: Array(items.dropFirst(3)))
         }
@@ -205,6 +160,24 @@ public enum RecordContent<Record: Sendable & Equatable>: Sendable, Equatable {
             return .junk(reason: "It is malformed: \(error)")
         }
     }
+}
+
+/// Reads a list of ids, which must be in order, each once.
+private func readIDs<ID: FixedBytesIdentifier>(
+    _ item: CBOR, _ what: String
+) throws(InvalidRecord) -> [ID] {
+    guard let entries = item.arrayValue else { throw InvalidRecord("It has no list of \(what)") }
+    var ids: [ID] = []
+    for entry in entries {
+        guard let id = entry.bytesValue.flatMap(ID.init(bytes:)) else {
+            throw InvalidRecord("Its list of \(what) has something else in it")
+        }
+        if let last = ids.last, last >= id {
+            throw InvalidRecord("Its list of \(what) isn't sorted")
+        }
+        ids.append(id)
+    }
+    return ids
 }
 
 private struct InvalidRecord: Error {

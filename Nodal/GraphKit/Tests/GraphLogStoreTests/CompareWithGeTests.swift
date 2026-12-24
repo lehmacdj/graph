@@ -9,7 +9,8 @@ import Testing
 /// of a graph, and compares the graphs, and what each program reads in a graph
 /// that both have written. It runs only if `GE` is the path of a `ge` (and
 /// outside of a sandbox): `GE=$(cd ../../cli && stack exec which ge) swift test
-/// --filter CompareWithGe`.
+/// --filter CompareWithGe`. With `GRAPHS_TO_KEEP`, it leaves its graphs in that
+/// directory, those of each seed in one of their own.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["GE"] != nil))
 struct CompareWithGeTests {
     /// `GE_SEEDS` asks for more than usual.
@@ -168,11 +169,25 @@ private struct Contents: Equatable {
     }
 }
 
+extension LogStore {
+    /// Computes the id of every change, whichever program wrote it.
+    /// `ge` has no command that does this for the changes written here.
+    fileprivate func expectIDs() throws {
+        for row in try db.rows("SELECT n FROM change") {
+            let (_, verdict) = try readChange(row.int(0))
+            guard case .valid = verdict else {
+                Issue.record("a change isn't valid: \(verdict)")
+                continue
+            }
+        }
+    }
+}
+
 private final class Comparison {
     private static let texts = ["a", "b", "by", "cafe\u{301}", "x y", "Z", "name", "tags", ""]
 
     private var random: Seeded
-    private let scratch: URL
+    private let scratch: Scratch
     /// Two graphs with the same contents.
     private let stores: [LogStore]
     /// The ids in the second graph of the nodes that edits created, by those
@@ -184,10 +199,8 @@ private final class Comparison {
 
     init(seed: UInt64) async throws {
         random = Seeded(state: seed)
-        scratch = FileManager.default.temporaryDirectory
-            .appending(path: "CompareWithGe-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        let first = scratch.appending(path: "first")
+        scratch = try Scratch("compare-with-ge-\(seed)")
+        let first = scratch.root.appending(path: "first")
         // `ge` makes some of it, with two nodes that are merged, and the rest is made here
         for command in ["mk n0", "mk n1", "mk n2", "mk n3", "mk s0", "mk s1", "mk s2"] {
             let (output, succeeded) = try ge(command, first, creating: command == "mk n0")
@@ -209,7 +222,7 @@ private final class Comparison {
             let (output, _) = try ge("mg @\(nodes[a]!) @\(nodes[b]!)", first)
             log.append(output)
         }
-        let second = scratch.appending(path: "second")
+        let second = scratch.root.appending(path: "second")
         try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
         try await store.run(
             "VACUUM INTO '\(second.appending(path: LogStore.databaseFileName).path)'")
@@ -219,8 +232,6 @@ private final class Comparison {
         try await copy.run("PRAGMA journal_mode = WAL")
         stores = [store, copy]
     }
-
-    deinit { try? FileManager.default.removeItem(at: scratch) }
 
     private func fail(_ message: String) {
         hasFailed = true
@@ -241,7 +252,10 @@ private final class Comparison {
             let (output, _) = try ge(command, stores[0].directory)
             log.append("ge in 0: \(command)\n  \(output)")
         }
-        for store in stores { try await store.expectRebuilds() }
+        for store in stores {
+            try await store.expectIDs()
+            try await store.expectRebuilds()
+        }
     }
 
     /// Puts data in conflict in both graphs, as another device would.
@@ -253,7 +267,7 @@ private final class Comparison {
         log.append("in both: \(content) to @\(node), replacing nothing")
         for (store, node) in zip(stores, [node, inSecond[node] ?? node]) {
             // a change writes no data that the node has already
-            _ = try await store.write { try $0.setData(content, of: node, replacingTags: []) }
+            _ = try await store.write { try $0.setData(content, of: node, replacing: SeenVersions(tags: [])) }
         }
     }
 

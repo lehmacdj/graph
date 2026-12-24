@@ -188,10 +188,9 @@ public struct GraphEditor {
     /// among those that the user saw stays
     /// (docs/storage-sync-next/commands-that-rearrange-facts.md, `split`).
     public func split(_ node: NodeID, replacing seen: SeenVersions) throws {
-        let tags = try change.tags(of: seen)
         if try reader.isPlain(node) { throw GraphEditError.splitPlainLabel(node) }
         let contents = DataVersion.contents(
-            of: try change.dataVersions(of: node).filter { tags.contains($0.tag) }
+            of: try change.dataVersions(of: node).filter { seen.tags.contains($0.tag) }
         ).map(\.content).filter { $0.hash != nil }
         // Also if another program resolved the conflict since the user saw it.
         guard contents.count > 1 else { throw GraphEditError.nothingToSplit(node) }
@@ -313,7 +312,7 @@ extension LogStore {
     /// Makes sure that the graph has every system node. Programs call it when
     /// they create or open a graph that they may write.
     public func ensureSystemNodes() async throws {
-        let isComplete = try db.readTransaction {
+        let isComplete = try read {
             try SystemNodes.edges.allSatisfy { try !tables.edgeTags($0).isEmpty }
                 && SystemNodes.hierarchyLabels.values.allSatisfy {
                     try labelReader.isPlain($0) && !tables.dataVersions($0).isEmpty
@@ -327,7 +326,7 @@ extension LogStore {
 
     /// The node as it is now. One that doesn't exist has nothing.
     public func view(of node: NodeID) throws -> NodeView {
-        try db.readTransaction {
+        try read {
             let reader = labelReader
             var labels: [NodeID: GraphLabel] = [:]
             func label(_ id: NodeID) throws -> GraphLabel {
@@ -361,7 +360,7 @@ extension LogStore {
             node: node,
             contents: try contents.map {
                 NodeView.Content(
-                    content: $0.content, device: try deviceLabel($0.tag.device),
+                    content: $0.content, device: try deviceLabel($0.device),
                     written: $0.timestamp)
             },
             versions: try tables.seenVersions(node),
@@ -385,6 +384,6 @@ extension LogStore {
 
     /// The label as it is now.
     public func label(_ node: NodeID) throws -> GraphLabel {
-        try db.readTransaction { try labelReader.label(node) }
+        try read { try labelReader.label(node) }
     }
 }

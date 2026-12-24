@@ -16,16 +16,30 @@ public struct NodeTimes: Hashable, Sendable {
     public var modified: HLC?
 }
 
+/// Names what one action created, in this database: the number of the action's
+/// change, and its index in there. It never comes to mean anything else.
+public struct LocalTag: Hashable, Sendable {
+    /// `change.n`
+    public var change: Int64
+    public var index: UInt64
+
+    public init(change: Int64, index: UInt64) {
+        self.change = change
+        self.index = index
+    }
+}
+
 /// A current version of a node's data: one set-data that nothing replaced.
 public struct DataVersion: Hashable, Sendable {
-    public var tag: ActionTag
+    public var tag: LocalTag
     public var content: DataContent
     public var timestamp: HLC
+    /// Who wrote it.
+    public var device: DeviceID
 
-    /// The first version with each of the different contents, the earliest
-    /// first.
+    /// The first version with each of the different contents. `versions` are in
+    /// the order of `LogTables.dataVersions`, the earliest first.
     static func contents(of versions: [DataVersion]) -> [DataVersion] {
-        let versions = versions.sorted { ($0.timestamp, $0.tag) < ($1.timestamp, $1.tag) }
         var seen: Set<ContentHash?> = []
         return versions.filter { seen.insert($0.content.hash).inserted }.map { first in
             // Only one of two versions with the same content may carry it.
@@ -33,23 +47,18 @@ public struct DataVersion: Hashable, Sendable {
                 guard case .content(let hash, _, .some) = $0.content else { return false }
                 return hash == first.content.hash
             }
-            return DataVersion(
-                tag: first.tag, content: (carrier ?? first).content, timestamp: first.timestamp)
+            var version = first
+            version.content = (carrier ?? first).content
+            return version
         }
     }
 }
 
 /// Versions of a node's data that a user saw, for a later change to replace.
 public struct SeenVersions: Hashable, Sendable {
-    public var tags: [ActionTag]
-    /// `meta.tag_generation` when they were read. Once that has risen, a tag
-    /// may name another write, and the change is refused.
-    public var generation: UInt64
+    public var tags: [LocalTag]
 
-    public init(tags: [ActionTag], generation: UInt64) {
-        self.tags = tags
-        self.generation = generation
-    }
+    public init(tags: [LocalTag]) { self.tags = tags }
 }
 
 /// What the current versions of a node's data amount to

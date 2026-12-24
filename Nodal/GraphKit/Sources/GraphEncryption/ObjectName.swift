@@ -2,14 +2,13 @@ import CryptoKit
 import Foundation
 import GraphStore
 
-/// What an envelope holds, as numbered in its header. 3, 4 and 8 are
-/// reserved, and so is 9; later kinds start at 10.
+/// What an envelope holds, as numbered in its header. 3, 4 and 7 to 9 are
+/// reserved; later kinds start at 10.
 public enum ObjectKind: UInt8, Sendable, CaseIterable {
     case segment = 1
     case blob = 2
     case status = 5
     case directory = 6
-    case snapshot = 7
 }
 
 /// The SHA-256 hash of a blob's content.
@@ -41,15 +40,15 @@ public struct BlobTag: FixedBytesIdentifier {
     public init(uncheckedBytes: Data) { bytes = uncheckedBytes }
 }
 
-/// The part of a segment's or snapshot's content tag that its name carries.
+/// The part of a segment's content tag that its name carries.
 public struct TagPrefix: FixedBytesIdentifier {
     public static let byteCount = 16
     public let bytes: Data
     public init(uncheckedBytes: Data) { bytes = uncheckedBytes }
 }
 
-/// Computes the tag in the name of a segment or snapshot from its plaintext,
-/// piece by piece.
+/// Computes the tag in the name of a segment from its plaintext, piece by
+/// piece.
 public struct ContentTagger: Sendable {
     private var hmac: HMAC<SHA256>
 
@@ -72,7 +71,6 @@ extension GraphKeys {
     // There is no tagger for blobs: they share a domain byte with their
     // content tags, which is safe only while no blob is named by one.
     public var segmentTagger: ContentTagger { ContentTagger(kind: .segment, keys: self) }
-    public var snapshotTagger: ContentTagger { ContentTagger(kind: .snapshot, keys: self) }
 
     public func blobTag(_ hash: ContentHash) -> BlobTag {
         var hmac = HMAC<SHA256>(key: nameKey)
@@ -85,13 +83,12 @@ extension GraphKeys {
 /// The name of an object under `<prefix>/<graph id hex>/`
 /// (docs/storage-sync-next/object-storage.md, Layout).
 public enum ObjectName: Hashable, Sendable {
-    /// `seqs` starts at 1 or above.
-    case segment(device: DeviceID, seqs: ClosedRange<UInt64>, tag: TagPrefix)
+    /// `positions` are those that it takes in the log of the device, from 1
+    /// and below 2^63.
+    case segment(device: DeviceID, positions: ClosedRange<UInt64>, tag: TagPrefix)
     case blob(BlobTag)
     case status(DeviceID)
     case directory
-    /// `total` is the sum of the seqs in the snapshot's version vector.
-    case snapshot(total: UInt64, tag: TagPrefix)
 
     public var kind: ObjectKind {
         switch self {
@@ -99,25 +96,22 @@ public enum ObjectName: Hashable, Sendable {
         case .blob: .blob
         case .status: .status
         case .directory: .directory
-        case .snapshot: .snapshot
         }
     }
 
     public var path: String {
         switch self {
-        case .segment(let device, let seqs, let tag):
-            "ops/v1/\(device.hex)/\(Self.padded(seqs.upperBound))-"
-                + "\(Self.padded(seqs.lowerBound))-\(tag.hex).seg"
+        case .segment(let device, let positions, let tag):
+            "ops/v1/\(device.hex)/\(Self.padded(positions.upperBound))-"
+                + "\(Self.padded(positions.lowerBound))-\(tag.hex).seg"
         case .blob(let tag): "blobs/v1/\(tag.hex)"
         case .status(let device): "devices/v1/\(device.hex)"
         case .directory: "devices/v1/directory"
-        case .snapshot(let total, let tag):
-            "snapshots/v1/\(Self.padded(total))-\(tag.hex).snap"
         }
     }
 
     /// Nil for a path that names no object of format version 1, such as a
-    /// segment name whose seq start is 0 or above its seq end.
+    /// segment name whose first position is 0 or above its last.
     public init?(path: String) {
         guard let name = Self.parse(path), name.path == path else { return nil }
         self = name
@@ -132,20 +126,16 @@ public enum ObjectName: Hashable, Sendable {
         switch (parts.first, parts.count) {
         case ("ops", 4):
             guard let device = DeviceID(hex: String(parts[2])), fields.count == 3,
-                let end = UInt64(fields[0]), let start = UInt64(fields[1]),
-                start >= 1, start <= end, let tag = TagPrefix(hex: String(fields[2]))
+                let last = UInt64(fields[0]), let first = UInt64(fields[1]),
+                first >= 1, first <= last, last <= UInt64(Int64.max),
+                let tag = TagPrefix(hex: String(fields[2]))
             else { return nil }
-            return .segment(device: device, seqs: start...end, tag: tag)
+            return .segment(device: device, positions: first...last, tag: tag)
         case ("blobs", 3):
             return BlobTag(hex: String(file)).map(ObjectName.blob)
         case ("devices", 3):
             if file == "directory" { return .directory }
             return DeviceID(hex: String(file)).map(ObjectName.status)
-        case ("snapshots", 3):
-            guard fields.count == 2, let total = UInt64(fields[0]),
-                let tag = TagPrefix(hex: String(fields[1]))
-            else { return nil }
-            return .snapshot(total: total, tag: tag)
         default:
             return nil
         }

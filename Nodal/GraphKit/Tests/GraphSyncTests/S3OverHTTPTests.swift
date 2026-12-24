@@ -157,19 +157,22 @@ import Testing
         let server = try await LocalS3Server(pageSize: 2)
         let tests = try UploaderTests()
         let (a, b) = (try tests.makeStore(), try tests.makeStore())
-        try await tests.write(a, 20)
-        try await tests.write(b, 3)
-        for store in [a, b, a] {
+        for store in [a, a, a, b, b] { try await store.write { _ = try $0.createNode() } }
+        let remote = RemoteGraph(
+            store: server.client(), prefix: "", keys: testKeys(),
+            retries: RetryPolicy(attempts: 3) { _ in })
+        for (store, other) in [(a, b), (b, a)] {
             server.inject(.answer(.error(503, "SlowDown")), .drop(afterApplying: true))
             // A read that fails ends the pass, and the engine starts another.
             while true {
                 do {
-                    try await tests.sync(store, server.client())
+                    try await tests.upload(store, to: remote)
+                    try await tests.download(try await store.deviceID(), from: remote, into: other)
                     break
                 } catch is ObjectStoreError {}
             }
         }
-        #expect(try await a.nodes().count == 24)
+        #expect(try await a.nodes().count == 6)
         #expect(try await a.nodes() == b.nodes())
     }
 }

@@ -28,6 +28,7 @@ extension Int64: SQLBindable { package var sqlValue: SQLValue { .integer(self) }
 extension Int: SQLBindable { package var sqlValue: SQLValue { .integer(Int64(self)) } }
 extension UInt64: SQLBindable { package var sqlValue: SQLValue { .uint(self) } }
 extension DeviceID: SQLBindable { package var sqlValue: SQLValue { .blob(bytes) } }
+extension ChangeID: SQLBindable { package var sqlValue: SQLValue { .blob(bytes) } }
 extension GraphID: SQLBindable { package var sqlValue: SQLValue { .blob(bytes) } }
 
 /// One row of a result.
@@ -201,6 +202,23 @@ package final class SQLiteConnection {
             throw error
         }
     }
+
+    /// Runs `body` within a transaction. If it throws, only its own writes are
+    /// undone, unless SQLite had to end the whole transaction (see
+    /// `isInTransaction`).
+    package func savepoint<T>(_ body: () throws -> T) throws -> T {
+        try execute("SAVEPOINT part")
+        do {
+            let result = try body()
+            try execute("RELEASE part")
+            return result
+        } catch {
+            try? execute("ROLLBACK TO part; RELEASE part")
+            throw error
+        }
+    }
+
+    package var isInTransaction: Bool { sqlite3_get_autocommit(handle) == 0 }
 
     /// A read transaction, for a consistent snapshot across several queries.
     package func readTransaction<T>(_ body: () throws -> T) throws -> T {

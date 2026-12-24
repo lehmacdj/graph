@@ -143,7 +143,7 @@ spec_logLabels = do
     reading g action = withTransaction g Reading id (action . connection)
     info g n = withTransaction g Reading id (`labelInfo` n)
     operations g = reading g \conn ->
-      query conn "SELECT count(*) FROM op" [] >>= \case
+      query conn "SELECT count(*) FROM change" [] >>= \case
         [[SQLInteger count]] -> pure count
         other -> fail (show other)
 

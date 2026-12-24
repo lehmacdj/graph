@@ -152,12 +152,12 @@ public actor BlobTransfers {
 
     // MARK: Uploads of what the bucket lacks
 
-    /// If it was asked for, uploads every blob that the graph refers to, that
-    /// this device holds, and that the bucket lacks.
-    /// - Returns: how many it uploaded.
+    /// Uploads every blob that a change refers to, that this device holds, and
+    /// that the bucket lacks.
+    /// - Returns: how many it uploaded, and the changes that are damaged, so
+    ///   that it can't tell what they refer to.
     @discardableResult
-    public func repairBucket() async throws -> Int {
-        guard try await store.needsBlobRepair() else { return 0 }
+    public func repairBucket() async throws -> (uploaded: Int, damaged: [HeldBackChange]) {
         let prefix = remote.root + "blobs/v1/"
         var present: Set<String> = []
         for object in try await remote.store.listAll(prefix: prefix).objects {
@@ -165,10 +165,14 @@ public actor BlobTransfers {
         }
         var checked: Set<ContentHash> = []
         var count = 0
+        var damaged: [HeldBackChange] = []
         var failure: (any Error)?
-        var blobs = try await store.blobsOfVersions()
-        var last: OperationID?
-        while true {
+        var last: Int64? = 0
+        while let first = last {
+            let blobs: Set<ContentHash>
+            let more: [HeldBackChange]
+            (blobs, more, last) = try await store.blobsInLog(after: first)
+            damaged += more
             for blob in blobs.subtracting(checked).sorted() {
                 try Task.checkCancellation()
                 checked.insert(blob)
@@ -181,12 +185,9 @@ public actor BlobTransfers {
                     failure = error  // one file can't be read; go on with the others
                 }
             }
-            (blobs, last) = try await store.blobsInLog(after: last)
-            if last == nil { break }
         }
         if let failure { throw failure }
-        try await store.setNeedsBlobRepair(false)
-        return count
+        return (count, damaged)
     }
 }
 
@@ -199,7 +200,7 @@ public enum BlobDownloadError: Error, Equatable, CustomStringConvertible {
         switch self {
         case .notInRemote:
             return "The remote doesn't have the data. A device that has it can upload it with "
-                + "ge sync repair-blobs (blob-not-in-remote)"
+                + "ge sync repair (blob-not-in-remote)"
         case .damaged(let reason):
             return "The stored copy is damaged or was written with a wrong key: \(reason) "
                 + "(blob-damaged)"

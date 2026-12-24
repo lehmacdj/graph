@@ -452,6 +452,11 @@ extension CBOR {
     public var unsignedValue: UInt64? {
         if case .unsigned(let v) = self { v } else { nil }
     }
+    /// An unsigned integer below 2^63, as every one of the format is, so that
+    /// it fits SQLite's signed 64-bit integers.
+    public var naturalValue: UInt64? {
+        unsignedValue.flatMap { Int64(exactly: $0) == nil ? nil : $0 }
+    }
     public static func integer(_ value: Int64) -> CBOR {
         value < 0 ? .negative(UInt64(~value)) : .unsigned(UInt64(value))
     }
@@ -472,7 +477,6 @@ extension CBOR {
     public var arrayValue: [CBOR]? {
         if case .array(let v) = self { v } else { nil }
     }
-    /// The entries of a map whose keys are all unsigned integers.
     /// The value under an unsigned key of a map (of either kind).
     public func entry(_ key: UInt64) -> CBOR? {
         switch self {
@@ -499,9 +503,6 @@ extension CBOR {
         }
     }
 
-    public var mapValue: [UInt64: CBOR]? {
-        if case .map(let v) = self { v } else { nil }
-    }
     public var isNull: Bool {
         if case .null = self { true } else { false }
     }

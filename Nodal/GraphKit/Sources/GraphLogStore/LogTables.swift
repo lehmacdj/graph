@@ -10,12 +10,6 @@ extension NodeID: SQLBindable {
     package var sqlValue: SQLValue { .text(text) }
 }
 
-/// Where whole operations are stored: the log, and those that wait.
-enum OperationTable: String {
-    case op, deferred
-    var chunks: String { rawValue + "_chunk" }
-}
-
 /// SQL on the tables, inside a transaction of the caller. Local changes and
 /// received ones are applied by the same code, so the tables mean the same
 /// however they were written.
@@ -49,21 +43,15 @@ struct LogTables {
     func mode() throws -> LogStore.Mode {
         try meta("mode") { $0.text.flatMap(LogStore.Mode.init) }
     }
-    func nextSeq() throws -> UInt64 { try meta("next_seq") { $0.uint64 } }
-
-    /// Rises whenever tags may have come to name other writes.
-    func tagGeneration() throws -> UInt64 {
-        try db.row("SELECT value FROM meta WHERE key = 'tag_generation'")?[0].uint64 ?? 0
-    }
-
-    func raiseTagGeneration() throws {
-        try setMeta("tag_generation", try tagGeneration() + 1)
+    /// The change that this database wrote last.
+    func previous() throws -> Int64? {
+        try db.row("SELECT value FROM meta WHERE key = 'previous'")?[0].int64
     }
 
     /// The versions of the node's data as this transaction sees them, for a
     /// later one to replace.
     func seenVersions(_ node: NodeID) throws -> SeenVersions {
-        SeenVersions(tags: try dataVersions(node).map(\.tag), generation: try tagGeneration())
+        SeenVersions(tags: try dataVersions(node).map(\.tag))
     }
 
     func clock() throws -> HLC {
@@ -78,11 +66,21 @@ struct LogTables {
     }
 
     func maintenance() throws -> Maintenance? {
-        guard let text = try meta("maintenance").text else { return nil }
-        guard let maintenance = Maintenance(rawValue: text) else {
-            throw GraphStoreError.unknownMaintenance(text)
+        guard let row = try db.row("SELECT value FROM meta WHERE key = 'maintenance'") else {
+            return nil
+        }
+        guard let maintenance = row[0].text.flatMap(Maintenance.init) else {
+            throw GraphStoreError.unknownMaintenance(row[0].text ?? "\(row[0])")
         }
         return maintenance
+    }
+
+    func setMaintenance(_ maintenance: Maintenance?) throws {
+        if let maintenance {
+            try setMeta("maintenance", maintenance.rawValue)
+        } else {
+            try db.run("DELETE FROM meta WHERE key = 'maintenance'")
+        }
     }
 
     func syncState(_ key: String) throws -> SQLValue? {
@@ -92,38 +90,6 @@ struct LogTables {
     func setSyncState(_ key: String, _ value: any SQLBindable) throws {
         try db.run(
             "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)", [key, value.sqlValue])
-    }
-
-    /// Seqs by device, as `waiting_ids` and `former_ids` hold them.
-    func deviceSeqs(_ key: String) throws -> [DeviceID: UInt64] {
-        guard let value = try syncState(key), value != .null else { return [:] }
-        guard let text = value.text,
-            let seqs = try? JSONDecoder().decode([String: UInt64].self, from: Data(text.utf8))
-        else { throw LogStoreError.damagedSyncState(key: key) }
-        var result: [DeviceID: UInt64] = [:]
-        for (hex, seq) in seqs {
-            guard let device = DeviceID(hex: hex) else {
-                throw LogStoreError.damagedSyncState(key: key)
-            }
-            result[device] = seq
-        }
-        return result
-    }
-
-    func setDeviceSeqs(_ key: String, _ seqs: [DeviceID: UInt64]) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let json = try encoder.encode(
-            Dictionary(uniqueKeysWithValues: seqs.map { ($0.key.hex, $0.value) }))
-        try setSyncState(key, String(decoding: json, as: UTF8.self))
-    }
-
-    func uploadedSeq() throws -> UInt64 { try syncState(SyncStateKey.uploadedSeq)?.uint64 ?? 0 }
-
-    func countInvalidOperation() throws {
-        try setSyncState(
-            SyncStateKey.invalidOperations,
-            (try syncState(SyncStateKey.invalidOperations)?.int64 ?? 0) + 1)
     }
 
     /// Adds a one-off diagnostic, once, and keeps the latest 50.
@@ -136,73 +102,68 @@ struct LogTables {
         try setSyncState(SyncStateKey.notices, notices.suffix(50).joined(separator: "\n"))
     }
 
+    func dropNotices(_ kind: NoticeKind) throws {
+        let kept = try notices().filter { !$0.hasPrefix(kind.rawValue + ": ") }
+        try setSyncState(SyncStateKey.notices, kept.joined(separator: "\n"))
+    }
+
     func notices() throws -> [String] {
         (try syncState(SyncStateKey.notices)?.text ?? "").split(separator: "\n").map(String.init)
     }
 
-    // MARK: Devices
+    // MARK: The log
 
-    /// The last seq of the device that was applied, 0 if none was.
-    func appliedSeq(_ device: DeviceID) throws -> UInt64 {
-        try db.row("SELECT seq FROM version_vector WHERE device = ?", [device])?.uint(0) ?? 0
-    }
-
-    func setAppliedSeq(_ device: DeviceID, _ seq: UInt64) throws {
-        guard seq > 0 else {
-            try db.run("DELETE FROM version_vector WHERE device = ?", [device])
-            return
+    /// The number and state of the change with this id. One that the database
+    /// doesn't know gets a row that only names it.
+    func change(_ id: ChangeID) throws -> (n: Int64, state: ChangeState) {
+        if let row = try db.row("SELECT n, state FROM change WHERE id = ?", [id]) {
+            guard let state = ChangeState(rawValue: row.int(1)) else {
+                throw LogStoreError.damagedChange(id.hex)
+            }
+            return (row.int(0), state)
         }
-        try db.run(
-            "INSERT OR REPLACE INTO version_vector (device, seq) VALUES (?, ?)", [device, seq])
+        let row = try db.row(
+            "INSERT INTO change (id, state, not_sent) VALUES (?, ?, 0) RETURNING n",
+            [id, ChangeState.named.rawValue])!
+        return (row.int(0), .named)
     }
 
-    /// The seq that the device announced last, as far as this one has read.
-    func head(_ device: DeviceID) throws -> UInt64 {
-        try db.row("SELECT head FROM device WHERE device = ?", [device])?.uint(0) ?? 0
+    func id(of change: Int64) throws -> ChangeID {
+        guard let id = try db.row("SELECT id FROM change WHERE n = ?", [change])?[0].blob
+            .flatMap(ChangeID.init(bytes:))
+        else { throw LogStoreError.damagedChange("\(change)") }
+        return id
     }
 
-    /// Whether the head of the operation's device lets it apply. No head
-    /// limits the operations of a local graph.
-    func isAnnounced(_ id: OperationID) throws -> Bool {
-        try mode() == .local || head(id.device) >= id.seq
-    }
-
-    // MARK: Stored operations
-
-    /// The bytes of a stored operation. Reading them needs the transaction to
-    /// go on.
-    func operation(_ id: OperationID, in table: OperationTable) throws -> ByteSource? {
-        let key: [any SQLBindable] = [id.device, id.seq]
-        guard let row = try db.row(
-            "SELECT length, bytes FROM \(table.rawValue) WHERE device = ? AND seq = ?", key)
+    /// The bytes of a stored change. Reading them needs the transaction to go
+    /// on.
+    func bytes(of change: Int64) throws -> ByteSource? {
+        guard let row = try db.row("SELECT length, bytes, id FROM change WHERE n = ?", [change]),
+            let length = row[0].int64.map(Int.init)
         else { return nil }
-        let damaged = LogStoreError.damagedOperation(device: id.device, seq: id.seq)
-        let length = Int(row.int(0))
+        let damaged = LogStoreError.damagedChange(
+            row[2].blob.flatMap(ChangeID.init(bytes:))?.hex ?? "\(change)")
         if let bytes = row[1].blob {
             guard bytes.count == length else { throw damaged }
             return ByteSource(bytes)
         }
-        var chunks: [(n: Int64, range: Range<Int>)] = []
+        var parts: [(part: Int64, range: Range<Int>)] = []
         var end = 0
-        for chunk in try db.rows(
-            "SELECT n, length(bytes) FROM \(table.chunks) WHERE device = ? AND seq = ? ORDER BY n",
-            key)
+        for row in try db.rows(
+            "SELECT part, length(bytes) FROM change_part WHERE change = ? ORDER BY part", [change])
         {
-            chunks.append((chunk.int(0), end..<(end + Int(chunk.int(1)))))
-            end = chunks.last!.range.upperBound
+            parts.append((row.int(0), end..<(end + Int(row.int(1)))))
+            end = parts.last!.range.upperBound
         }
         guard end == length else { throw damaged }
-        return ByteSource(count: length) { [chunks, db] range in
+        return ByteSource(count: length) { [parts, db] range in
             var bytes = Data(capacity: range.count)
-            for (n, chunk) in chunks {
-                let part = chunk.clamped(to: range)
-                if part.isEmpty { continue }
+            for (part, place) in parts {
+                let wanted = place.clamped(to: range)
+                if wanted.isEmpty { continue }
                 let row = try db.row(
-                    """
-                    SELECT substr(bytes, ?, ?) FROM \(table.chunks)
-                    WHERE device = ? AND seq = ? AND n = ?
-                    """,
-                    [part.lowerBound - chunk.lowerBound + 1, part.count] + key + [n])
+                    "SELECT substr(bytes, ?, ?) FROM change_part WHERE change = ? AND part = ?",
+                    [wanted.lowerBound - place.lowerBound + 1, wanted.count, change, part])
                 bytes.append(row?.blob(0) ?? Data())
             }
             guard bytes.count == range.count else { throw damaged }
@@ -210,141 +171,89 @@ struct LogTables {
         }
     }
 
-    func storeChunk(
-        _ bytes: Data, n: Int64, of id: OperationID, in table: OperationTable
-    ) throws {
-        try db.run(
-            "INSERT INTO \(table.chunks) (device, seq, n, bytes) VALUES (?, ?, ?, ?)",
-            [id.device, id.seq, n, bytes])
-    }
-
-    /// Stores the row of an operation. Without `bytes`, they are in chunks.
-    /// `timestamp` is nil unless the operation is valid, and only an
-    /// operation in `deferred` has a reason.
-    func storeRow(
-        of id: OperationID, in table: OperationTable, timestamp: HLC?, length: Int, bytes: Data?,
-        reason: String? = nil
-    ) throws {
-        var columns: [(String, any SQLBindable)] = [
-            ("device", id.device), ("seq", id.seq),
-            ("hlc_wall", timestamp.map { SQLValue.integer($0.wall) } ?? .null),
-            ("hlc_counter", timestamp.map { SQLValue.uint(UInt64($0.counter)) } ?? .null),
-            ("length", length), ("bytes", bytes.map(SQLValue.blob) ?? .null),
-        ]
-        if let reason { columns.append(("reason", reason)) }
-        let names = columns.map(\.0).joined(separator: ", ")
-        let places = columns.map { _ in "?" }.joined(separator: ", ")
-        try db.run(
-            "INSERT INTO \(table.rawValue) (\(names)) VALUES (\(places))", columns.map(\.1))
-    }
-
-    /// Stores a whole operation in place of the one with its id, if any.
-    func store(
-        _ source: ByteSource, of id: OperationID, in table: OperationTable, timestamp: HLC?,
-        reason: String? = nil
-    ) throws {
-        try deleteOperation(id, in: table)
+    /// Stores the bytes of a change that was only named.
+    func store(_ source: ByteSource, of change: Int64) throws {
         let fits = source.count <= itemCap
         if !fits {
-            for (n, start) in stride(from: 0, to: source.count, by: itemCap).enumerated() {
-                try storeChunk(
-                    try source.read(start..<min(start + itemCap, source.count)), n: Int64(n),
-                    of: id, in: table)
+            for (part, start) in stride(from: 0, to: source.count, by: itemCap).enumerated() {
+                try storePart(
+                    try source.read(start..<min(start + itemCap, source.count)), Int64(part),
+                    of: change)
             }
         }
-        try storeRow(
-            of: id, in: table, timestamp: timestamp, length: source.count,
-            bytes: fits ? try source.read(0..<source.count) : nil, reason: reason)
+        try db.run(
+            "UPDATE change SET length = ?, bytes = ? WHERE n = ?",
+            [
+                source.count, fits ? SQLValue.blob(try source.read(0..<source.count)) : .null,
+                change,
+            ])
     }
 
-    func deleteOperation(_ id: OperationID, in table: OperationTable) throws {
-        for name in [table.rawValue, table.chunks] {
-            try db.run("DELETE FROM \(name) WHERE device = ? AND seq = ?", [id.device, id.seq])
-        }
+    func storePart(_ bytes: Data, _ part: Int64, of change: Int64) throws {
+        try db.run(
+            "INSERT INTO change_part (change, part, bytes) VALUES (?, ?, ?)", [change, part, bytes])
     }
 
-    // MARK: Applying
-
-    /// Applies one action, tagged `tag`, of a valid operation.
-    func apply(
-        _ action: LogAction, tag: ActionTag, timestamp: HLC, isImport: Bool
+    /// Records what became of a change, with what a valid one says. An applied
+    /// one, also one that applies as nothing, needs no tombstones any more.
+    func setState(
+        _ state: ChangeState, of change: Int64, _ header: OperationHeader? = nil,
+        device: DeviceID? = nil
     ) throws {
-        let key: [any SQLBindable] = [tag.device, tag.seq, tag.index]
-        // The time of a change that isn't an import counts for its nodes.
-        let time = isImport ? nil : timestamp
-        switch action {
-        case .addEdge(let edge):
-            if try !isKilled(tag) {
-                try db.run(
-                    "INSERT INTO edge (device, seq, idx, s, l, o) VALUES (?, ?, ?, ?, ?, ?)",
-                    key + [edge.source, edge.label, edge.sink])
-            }
-            try touch(edge.source, modified: time)
-            try touch(edge.sink, modified: time)
-        case .removeEdge(let edge, let removed):
-            try kill(removed)
-            try touch(edge.source, modified: time)
-            try touch(edge.sink, modified: time)
-        case .addNode(let node, let created, _):
-            if try !isKilled(tag) {
-                try db.run(
-                    "INSERT INTO node (device, seq, idx, n) VALUES (?, ?, ?, ?)", key + [node])
-            }
-            let created = created.map { min($0, timestamp) }
-            try touch(node, created: created ?? time, modified: time ?? created)
-        case .removeNode(let node, let removed):
-            try kill(removed)
-            try touch(node, modified: time)
-        case .setData(let node, let content, let replaces):
-            // In this order, which matters only to a version that replaces
-            // itself.
-            try kill(replaces)
-            if try !isKilled(tag) {
-                var columns: [SQLValue] = [.null, .null, .null]
-                if case .content(let hash, let size, let inline) = content {
-                    columns = [hash.sqlValue, .uint(size), inline.map(SQLValue.blob) ?? .null]
-                }
-                try db.run(
-                    """
-                    INSERT INTO data
-                      (device, seq, idx, n, hash, size, inline, hlc_wall, hlc_counter)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    key + [node] + columns + [timestamp.wall, UInt64(timestamp.counter)])
-            }
-            try touch(node, modified: time)
+        try db.run(
+            """
+            UPDATE change SET state = ?, previous = ?, device = ?, hlc_wall = ?, hlc_counter = ?
+            WHERE n = ?
+            """,
+            [
+                state.rawValue,
+                try (header?.previous).map { SQLValue.integer(try self.change($0).n) } ?? .null,
+                (header?.device ?? device).map { SQLValue.blob($0.bytes) } ?? .null,
+                (header?.timestamp).map { SQLValue.integer($0.wall) } ?? .null,
+                (header?.timestamp).map { SQLValue.uint(UInt64($0.counter)) } ?? .null,
+                change,
+            ])
+        if state == .applied || state == .invalid {
+            try db.run("DELETE FROM tombstone WHERE change = ?", [change])
         }
     }
 
-    private func isKilled(_ tag: ActionTag) throws -> Bool {
-        try db.row(
-            "SELECT 1 FROM tombstone WHERE device = ? AND seq = ? AND idx = ?",
-            [tag.device, tag.seq, tag.index]) != nil
-    }
-
-    /// Kills each tag wherever it is, also one whose add hasn't arrived.
-    private func kill(_ tags: [ActionTag]) throws {
-        for tag in tags {
-            let key: [any SQLBindable] = [tag.device, tag.seq, tag.index]
-            for table in ["edge", "node", "data"] {
-                try db.run("DELETE FROM \(table) WHERE device = ? AND seq = ? AND idx = ?", key)
-            }
-            try db.run("INSERT OR IGNORE INTO tombstone (device, seq, idx) VALUES (?, ?, ?)", key)
+    /// Records that this device has read a segment, and with it those that it
+    /// lists.
+    func recordRead(
+        _ segment: LogSegment.Listed, of device: DeviceID, listing lists: [LogSegment.Listed],
+        changes: [Int64]
+    ) throws {
+        func record(_ segment: LogSegment.Listed, listedIn: Int64?) throws -> Int64 {
+            let row = try db.row(
+                """
+                INSERT INTO segment (device, first, last, tag, listed_in) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (device, last, first, tag) DO UPDATE SET
+                  listed_in = CASE WHEN excluded.listed_in IS NULL THEN NULL ELSE listed_in END
+                RETURNING n
+                """,
+                [
+                    device, segment.positions.lowerBound, segment.positions.upperBound,
+                    segment.tag.bytes, listedIn.map(SQLValue.integer) ?? .null,
+                ])!
+            return row.int(0)
+        }
+        let n = try record(segment, listedIn: nil)
+        for listed in lists where listed != segment { _ = try record(listed, listedIn: n) }
+        for change in changes {
+            try db.run(
+                "INSERT OR IGNORE INTO segment_change (segment, change) VALUES (?, ?)", [n, change])
         }
     }
 
-    /// Moves the node's creation time back and its modification time on, as
-    /// far as these times say. The node gets a row also when they say nothing.
-    private func touch(_ node: NodeID, created: HLC? = nil, modified: HLC?) throws {
-        let old = try times(node)
-        let new = NodeTimes(
-            created: [old?.created, created].compactMap(\.self).min(),
-            modified: [old?.modified, modified].compactMap(\.self).max())
-        if new == old { return }
-        let columns = [new.created, new.modified].flatMap { time -> [SQLValue] in
-            time.map { [.integer($0.wall), .integer(Int64($0.counter))] } ?? [.null, .null]
+    /// What a list of tags calls these, in the change with this number.
+    func names(of tags: [LocalTag], in change: Int64?) throws -> [ActionTag] {
+        var last: (change: Int64, id: ChangeID)?
+        return try tags.map { tag in
+            if tag.change == change { return .own(tag.index) }
+            if last?.change != tag.change { last = (tag.change, try id(of: tag.change)) }
+            return .other(last!.id, tag.index)
         }
-        try db.run("INSERT OR REPLACE INTO node_time VALUES (?, ?, ?, ?, ?)", [node] + columns)
     }
 
     // MARK: Reading the graph
@@ -377,14 +286,14 @@ struct LogTables {
             """, [node])?.int(0) == 1
     }
 
-    func edgeTags(_ edge: LogEdge) throws -> [ActionTag] {
+    func edgeTags(_ edge: LogEdge) throws -> [LocalTag] {
         try db.rows(
-            "SELECT device, seq, idx FROM edge WHERE s = ? AND l = ? AND o = ?",
+            "SELECT change, idx FROM edge WHERE s = ? AND l = ? AND o = ?",
             [edge.source, edge.label, edge.sink]).map(Self.tag)
     }
 
-    func nodeTags(_ node: NodeID) throws -> [ActionTag] {
-        try db.rows("SELECT device, seq, idx FROM node WHERE n = ?", [node]).map(Self.tag)
+    func nodeTags(_ node: NodeID) throws -> [LocalTag] {
+        try db.rows("SELECT change, idx FROM node WHERE n = ?", [node]).map(Self.tag)
     }
 
     /// The edges in which the node has this place.
@@ -394,27 +303,30 @@ struct LogTables {
         ).map(Self.edge)
     }
 
+    /// In the order of the changes, which is the same on every device
+    /// (**permanent**).
     func dataVersions(_ node: NodeID) throws -> [DataVersion] {
         try db.rows(
             """
-            SELECT device, seq, idx, hash, size, inline, hlc_wall, hlc_counter
-            FROM data WHERE n = ? ORDER BY device, seq, idx
+            SELECT change, idx, hash, size, inline, hlc_wall, hlc_counter, device
+            FROM data JOIN change ON change.n = data.change
+            WHERE data.n = ? ORDER BY hlc_wall, hlc_counter, id, idx
             """, [node]
         ).map { row in
-            let hash = row[3].blob.flatMap(ContentHash.init(bytes:))
+            let hash = row[2].blob.flatMap(ContentHash.init(bytes:))
             return DataVersion(
                 tag: Self.tag(row),
                 content: hash.map {
-                    .content(hash: $0, size: row.uint(4), inline: row[5].blob)
+                    .content(hash: $0, size: row.uint(3), inline: row[4].blob)
                 } ?? .deleted,
                 timestamp: HLC(
-                    wall: row.int(6), counter: UInt32(truncatingIfNeeded: row.uint(7))))
+                    wall: row.int(5), counter: UInt32(truncatingIfNeeded: row.uint(6))),
+                device: DeviceID(uncheckedBytes: row.blob(7)))
         }
     }
 
-    static func tag(_ row: SQLRow) -> ActionTag {
-        ActionTag(
-            device: DeviceID(uncheckedBytes: row.blob(0)), seq: row.uint(1), index: row.uint(2))
+    static func tag(_ row: SQLRow) -> LocalTag {
+        LocalTag(change: row.int(0), index: row.uint(1))
     }
 
     static func edge(_ row: SQLRow) -> LogEdge {

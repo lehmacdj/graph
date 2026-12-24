@@ -1,9 +1,10 @@
 -- | Operations of the design to build (docs/storage-sync-next/operations.md,
--- format version 1): one change of a device
+-- format version 1): the encoding of one change, and the id that names it
 module DAL.Log.Operation
   ( -- * Operations
     Operation (..),
     Action (..),
+    LogTag (..),
     Content (..),
     inlineContent,
     contentHash,
@@ -12,6 +13,10 @@ module DAL.Log.Operation
     encodeOperation,
     encodeAction,
     encodeAroundActions,
+    ActionsHash,
+    noActionsHash,
+    hashAction,
+    changeId,
     LimitError (..),
     maximumWrittenSize,
     divideAction,
@@ -30,18 +35,23 @@ module DAL.Log.Operation
   )
 where
 
-import Crypto.Hash (SHA256 (..), hashWith)
+import Crypto.Hash
+  ( Context,
+    SHA256 (..),
+    hashFinalize,
+    hashInit,
+    hashUpdate,
+    hashWith,
+  )
 import DAL.Log.Items
 import DAL.SQLite.CBOR
 import DAL.SQLite.Operation
   ( Hlc (..),
-    Tag (..),
-    deviceId,
+    bytesOf,
     int63,
     maxCounter,
     nid,
-    sequenceNumber,
-    uint,
+    wallTime,
   )
 import Data.ByteArray qualified as ByteArray
 import Data.ByteString.Builder qualified as Builder
@@ -55,31 +65,44 @@ import Utils.Testing.External
 
 data Operation = Operation
   { device :: ByteString,
-    seqNumber :: Int64,
+    -- | the id of the change that the same database wrote before
+    previous :: Maybe ByteString,
     hlc :: Hlc,
     -- | whether this is an import of node files, whose timestamp counts for no
     -- node's times
     isImport :: Bool,
-    actions :: [Action]
+    actions :: [Action LogTag],
+    -- | 8 bytes that keep equal edits apart
+    random :: ByteString
   }
   deriving stock (Eq, Show, Generic)
 
--- | One entry of an operation. Lists of tags are encoded in order, each tag
--- once, whatever their order here.
-data Action
+-- | What names what an action created, in the lists of an operation. These are
+-- ordered as their encodings are, which is the order of a list.
+data LogTag
+  = -- | the action of the same change with this index, an earlier one
+    OwnTag Int64
+  | -- | the change with this id, and the action's index in it
+    TagOf ByteString Int64
+  deriving stock (Eq, Ord, Show, Generic)
+
+-- | One entry of an operation, with its tags as the log ('LogTag') or the
+-- tables ("DAL.SQLite.Operation") have them. Lists of tags are encoded in
+-- order, each tag once, whatever their order here.
+data Action tag
   = -- | the label is a node too
     AddEdge (Edge NID)
   | -- | with the tags of the edge that it removes
-    RemoveEdge (Edge NID) [Tag]
+    RemoveEdge (Edge NID) [tag]
   | -- | with the node's creation time, if it is older than the operation, and
     -- the wall time at which the file or folder that it is imported from was
     -- modified, which counts for nothing
     AddNode NID (Maybe Hlc) (Maybe Int64)
   | -- | with the node's tags that it removes
-    RemoveNode NID [Tag]
+    RemoveNode NID [tag]
   | -- | with the tags of the data versions that it replaces
-    SetData NID Content [Tag]
-  deriving stock (Eq, Show, Generic)
+    SetData NID Content [tag]
+  deriving stock (Eq, Show, Generic, Functor, Foldable, Traversable)
 
 -- | What a data version holds
 data Content
@@ -113,47 +136,100 @@ data LimitError
 maximumWrittenSize :: Int64
 maximumWrittenSize = 512 * 1024 * 1024
 
--- | The deterministic encoding
-encodeOperation :: Operation -> Either LimitError LByteString
+-- | The id and the deterministic encoding
+encodeOperation :: Operation -> Either LimitError (ByteString, LByteString)
 encodeOperation op = do
   actions <- traverse encodeAction op.actions
-  let (before, after) = encodeAroundActions Header {actionCount = length op.actions, ..}
-      encoded = L.fromChunks ([before] <> actions <> [after])
+  let header = Header {actionCount = length op.actions, ..}
+      (before, after) = encodeAroundActions header
+      encoded = L.fromChunks ([before] <> map fst actions <> [after])
       size = L.length encoded
   when (size > maximumWrittenSize) $ Left (ChangeTooLarge size)
-  pure encoded
+  pure (changeId header (foldl' hashAction noActionsHash (map snd actions)), encoded)
   where
-    Operation {device, seqNumber, hlc, isImport} = op
+    Operation {device, previous, hlc, isImport, random} = op
 
--- | The encoding of an action, which must fit within the item cap
-encodeAction :: Action -> Either LimitError ByteString
+-- | The encoding of an action, which must fit within the item cap, and the
+-- bytes that 'hashAction' takes for it
+encodeAction :: Action LogTag -> Either LimitError (ByteString, ByteString)
 encodeAction action
   | length encoded > itemCap = Left (ActionTooLarge (length encoded))
-  | otherwise = Right encoded
+  | otherwise = Right (encoded, hashedBytes item encoded)
   where
-    encoded = encodeCBOR (actionCBOR action)
+    item = actionCBOR action
+    encoded = encodeCBOR item
 
 -- | What an encoded operation has before and after its actions
 encodeAroundActions :: Header -> (ByteString, ByteString)
 encodeAroundActions h =
-  ( build $
-      encodeHead 5 (if h.isImport then 7 else 6)
-        <> field 0 (CUInt 1)
-        <> field 1 (CBytes h.device)
-        <> field 2 (int h.seqNumber)
-        <> field 3 (int wall)
-        <> field 4 (int counter)
-        <> cbor (CUInt 5)
-        <> encodeHead 4 (fromIntegral h.actionCount),
-    build (if h.isImport then field 6 cborTrue else mempty)
+  (built (before <> encodeHead 4 (fromIntegral h.actionCount)), built after)
+  where
+    (before, after) = aroundActions h
+
+-- | The fields before the actions with the actions' key, and those after them
+aroundActions :: Header -> (Builder.Builder, Builder.Builder)
+aroundActions h =
+  ( encodeHead 5 (6 + count (isJust h.previous) + count h.isImport)
+      <> field 0 (CUInt 1)
+      <> field 1 (CBytes h.device)
+      <> foldMap (field 2 . CBytes) h.previous
+      <> field 3 (int wall)
+      <> field 4 (int counter)
+      <> cbor (CUInt 5),
+    (if h.isImport then field 6 cborTrue else mempty)
+      <> field 7 (CBytes h.random)
   )
   where
     Hlc wall counter = h.hlc
-    build = toStrict . Builder.toLazyByteString
+    count isThere = if isThere then 1 else 0
     cbor = Builder.byteString . encodeCBOR
     field key value = cbor (CUInt key) <> cbor value
 
-actionCBOR :: Action -> CBOR
+built :: Builder.Builder -> ByteString
+built = toStrict . Builder.toLazyByteString
+
+-- * Ids
+
+-- | The hash of the actions so far. It is a value like any other, so one that
+-- was kept goes on from where it was.
+newtype ActionsHash = ActionsHash (Context SHA256)
+
+noActionsHash :: ActionsHash
+noActionsHash = ActionsHash hashInit
+
+-- | The hash with one more action, given the bytes that count for it
+hashAction :: ActionsHash -> ByteString -> ActionsHash
+hashAction (ActionsHash context) = ActionsHash . hashUpdate context
+
+-- | The bytes that count for an action in the id, given the action and its
+-- encoding: the encoding, but with the hash of the content that a set-data
+-- carries in place of the content. This is so in every format version, for
+-- whatever has the kind 5 and bytes under key 4.
+hashedBytes :: CBOR -> ByteString -> ByteString
+hashedBytes item encoded = case item of
+  CMap fields
+    | lookup (CUInt 0) fields == Just (CUInt 5),
+      Just (CBytes content) <- lookup (CUInt 4) fields ->
+        encodeCBOR . CMap $ insertMap (CUInt 4) (CBytes (contentHash content)) fields
+  _ -> encoded
+
+-- | What stands for the actions in the map that the id is the hash of
+encodedActionsHash :: ActionsHash -> ByteString
+encodedActionsHash (ActionsHash context) =
+  encodeCBOR (CBytes (ByteArray.convert (hashFinalize context)))
+
+-- | The id of the operation with these actions
+changeId :: Header -> ActionsHash -> ByteString
+changeId h actionsHash =
+  idOfHash . hashUpdate hashInit . built $
+    before <> Builder.byteString (encodedActionsHash actionsHash) <> after
+  where
+    (before, after) = aroundActions h
+
+idOfHash :: Context SHA256 -> ByteString
+idOfHash = take 16 . ByteArray.convert . hashFinalize
+
+actionCBOR :: Action LogTag -> CBOR
 actionCBOR =
   CMap . mapFromList . map (first CUInt) . \case
     AddEdge e -> (0, CUInt 1) : edge e
@@ -171,43 +247,40 @@ actionCBOR =
   where
     edge e = [(1, node e.source), (2, node e.transition), (3, node e.sink)]
     node = CText . nidRepresentation
-    list = CArray . map tagCBOR . inOrder
+    list = CArray . map tagCBOR . inOrder id
 
-tagCBOR :: Tag -> CBOR
-tagCBOR (Tag d s i) = CArray [CBytes d, int s, int i]
+tagCBOR :: LogTag -> CBOR
+tagCBOR = \case
+  OwnTag i -> int i
+  TagOf change i -> CArray [CBytes change, int i]
 
-inOrder :: [Tag] -> [Tag]
-inOrder tags = toList (setFromList tags :: Set Tag)
+-- | The tags in the order of a list, each once, given what each is in the log
+inOrder :: forall tag. (tag -> LogTag) -> [tag] -> [tag]
+inOrder inLog tags = toList (mapFromList [(inLog t, t) | t <- tags] :: Map LogTag tag)
 
 int :: Int64 -> CBOR
 int n
   | n < 0 = CNegative (fromIntegral (-1 - n))
   | otherwise = CUInt (fromIntegral n)
 
--- | A wall time, the only kind of integer that can be negative
-wallTime :: CBOR -> Either Text Int64
-wallTime = \case
-  CNegative n
-    | n <= fromIntegral (maxBound :: Int64) -> Right (-1 - fromIntegral n)
-    | otherwise -> Left "it is below -2^63"
-  v -> int63 v
-
 cborTrue :: CBOR
 cborTrue = CSimple 21
 
 -- | The same change as actions that fit within the item cap: a removal whose
 -- list is too long becomes several removals of disjoint runs of its tags.
--- Divide actions before counting on their indexes in the operation.
-divideAction :: Action -> [Action]
+-- Divide actions before counting on their indexes in the operation. The first
+-- argument gives what a tag is in the log.
+divideAction :: (tag -> LogTag) -> Action tag -> [Action tag]
 divideAction = divideActionWithin itemCap
 
-divideActionWithin :: Int -> Action -> [Action]
-divideActionWithin cap = \case
+divideActionWithin :: forall tag. Int -> (tag -> LogTag) -> Action tag -> [Action tag]
+divideActionWithin cap inLog = \case
   RemoveEdge e removed -> RemoveEdge e <$> runs (RemoveEdge e []) removed
   RemoveNode n removed -> RemoveNode n <$> runs (RemoveNode n []) removed
   action -> [action]
   where
-    runs empty tags = go [] 0 (inOrder tags)
+    runs :: Action LogTag -> [tag] -> [[tag]]
+    runs empty tags = go [] 0 (inOrder inLog tags)
       where
         -- an empty list has a head of 1 byte, and no list's is over 5
         room = cap - (length (encodeCBOR (actionCBOR empty)) + 4)
@@ -216,48 +289,50 @@ divideActionWithin cap = \case
           | size + tagSize > room, not (null run) = reverse run : go [t] tagSize ts
           | otherwise = go (t : run) (size + tagSize) ts
           where
-            tagSize = length (encodeCBOR (tagCBOR t))
+            tagSize = length (encodeCBOR (tagCBOR (inLog t)))
 
 -- * Reading
 
 -- | What a reader makes of the bytes of an operation
 -- (docs/storage-sync-next/unknown-and-invalid-operations.md)
 data Verdict
-  = Valid Header
-  | -- | a newer program wrote the operation of this device and seq: it waits
-    -- whole for an upgrade, and so do the later ones of its device
-    Waits ByteString Int64 UnknownPart
-  | -- | the operation of this device and seq applies as nothing, and why
-    Invalid ByteString Int64 Text
-  | -- | the segment that holds it is invalid, and why
-    NoIdentity Text
+  = -- | the operation with this id
+    Valid ByteString Header
+  | -- | a newer program wrote the operation with this id: it waits whole for an
+    -- upgrade
+    Waits ByteString UnknownPart
+  | -- | the operation with this id applies as nothing, and why
+    Invalid ByteString Text
+  | -- | nothing names it, so a reader skips it, and why
+    NoId Text
   deriving stock (Eq, Show, Generic)
 
 -- | What a valid operation says besides its actions
 data Header = Header
   { device :: ByteString,
-    seqNumber :: Int64,
+    previous :: Maybe ByteString,
     hlc :: Hlc,
     isImport :: Bool,
+    random :: ByteString,
     actionCount :: Int
   }
   deriving stock (Eq, Show, Generic)
 
 -- | The first part of an operation that this version doesn't know
 data UnknownPart
-  = UnknownVersion Word64
+  = UnknownVersion Int64
   | UnknownKind Int64
   | -- | a key of the operation, or of the action with this index
     UnknownKey CBOR (Maybe Int)
   deriving stock (Eq, Show, Generic)
 
--- | The device and seq of the operation, if they can be read
-verdictId :: Verdict -> Maybe (ByteString, Int64)
+-- | The id of the operation, if it has one
+verdictId :: Verdict -> Maybe ByteString
 verdictId = \case
-  Valid h -> Just (h.device, h.seqNumber)
-  Waits device seqNumber _ -> Just (device, seqNumber)
-  Invalid device seqNumber _ -> Just (device, seqNumber)
-  NoIdentity _ -> Nothing
+  Valid name _ -> Just name
+  Waits name _ -> Just name
+  Invalid name _ -> Just name
+  NoId _ -> Nothing
 
 -- | What the bytes are. Large operations are read one item at a time.
 checkOperation :: LByteString -> Verdict
@@ -265,21 +340,21 @@ checkOperation = scanVerdict . scan itemCap
 
 -- | The actions of an operation that 'checkOperation' found valid, read one
 -- after another as they are needed
-operationActions :: LByteString -> [Action]
+operationActions :: LByteString -> [Action LogTag]
 operationActions = scanActions . scan itemCap
 
 -- | What the bytes are, with the operation if it is valid. For operations
 -- that are small enough to hold in memory.
 decodeOperation :: LByteString -> (Verdict, Maybe Operation)
 decodeOperation bytes = case checkOperation bytes of
-  verdict@(Valid Header {..}) ->
+  verdict@(Valid _ Header {..}) ->
     (verdict, Just Operation {actions = operationActions bytes, ..})
   verdict -> (verdict, Nothing)
 
 -- | The actions that are valid by themselves, and then the verdict on the
 -- whole, produced as the bytes are read
 data Scan
-  = Scanned Action ~Scan
+  = Scanned (Action LogTag) ~Scan
   | Finished Verdict
 
 scanVerdict :: Scan -> Verdict
@@ -287,7 +362,7 @@ scanVerdict = \case
   Scanned _ later -> scanVerdict later
   Finished verdict -> verdict
 
-scanActions :: Scan -> [Action]
+scanActions :: Scan -> [Action LogTag]
 scanActions = \case
   Scanned action later -> action : scanActions later
   Finished _ -> []
@@ -297,6 +372,8 @@ data Found = Found
   { -- | the values of the known keys, without the actions
     values :: Map Word64 CBOR,
     actionCount :: Maybe Int,
+    -- | of what the id hashes, up to where it has been read
+    hashed :: Context SHA256,
     unknown :: Maybe UnknownPart,
     problem :: Maybe Text
   }
@@ -304,54 +381,68 @@ data Found = Found
 scan :: Int -> LByteString -> Scan
 scan cap bytes =
   orMalformed (takeHead 5 (input cap bytes)) \case
-    Nothing -> Finished (NoIdentity "it is not a map")
+    Nothing -> Finished (NoId "it is not a map")
     Just (count, afterHead) ->
-      entries count Nothing (Found mempty Nothing Nothing Nothing) afterHead
+      let nothing = Found mempty Nothing hashInit Nothing Nothing
+       in entries count Nothing (hashingHead 5 count nothing) afterHead
   where
     orMalformed :: Either Text a -> (a -> Scan) -> Scan
-    orMalformed result continue = either (Finished . NoIdentity) continue result
+    orMalformed result continue = either (Finished . NoId) continue result
+
+    hashing :: ByteString -> Found -> Found
+    hashing encoding found = found {hashed = hashUpdate found.hashed encoding}
+    hashingHead :: Word8 -> Word64 -> Found -> Found
+    hashingHead major count = hashing (built (encodeHead major count))
 
     entries :: Word64 -> Maybe ByteString -> Found -> Input -> Scan
     entries 0 _ found i
       | atEnd i = Finished (verdictOf found)
-      | otherwise = Finished (NoIdentity "there are bytes after its end")
+      | otherwise = Finished (NoId "there are bytes after its end")
     entries count previous found i =
       orMalformed (takeItemWithEncoding 1 i) \((key, encoding), afterKey) ->
         if maybe False (>= encoding) previous
-          then Finished (NoIdentity "its keys are not in order, each once")
-          else value key found afterKey (entries (count - 1) (Just encoding))
+          then Finished (NoId "its keys are not in order, each once")
+          else value key (hashing encoding found) afterKey (entries (count - 1) (Just encoding))
 
     -- the head of an array isn't part of an item, and its elements are
     value :: CBOR -> Found -> Input -> (Found -> Input -> Scan) -> Scan
     value key found i continue =
       orMalformed (takeHead 4 i) \case
         Just (count, afterHead)
-          | key == CUInt 5 -> actions count 0 found' afterHead
-          | otherwise -> elements count afterHead
+          | key == CUInt 5 -> actions count 0 noActionsHash found afterHead
+          | otherwise -> elements count (hashingHead 4 count found') afterHead
         Nothing ->
-          orMalformed (takeItem 1 i) \(v, after) -> continue (withValue v) after
+          orMalformed (takeItemWithEncoding 1 i) \((v, encoding), after) ->
+            continue (withValue v (hashing encoding found')) after
       where
         found'
           | known = found
           | otherwise = found {unknown = found.unknown <|> Just (UnknownKey key Nothing)}
         known = case key of
-          CUInt k -> k <= 6
+          CUInt k -> k <= 7
           _ -> False
-        withValue v = case key of
-          CUInt k | known -> found' {values = insertMap k v found'.values}
-          _ -> found'
+        withValue v f = case key of
+          CUInt k | known -> f {values = insertMap k v f.values}
+          _ -> f
         -- (no known field but the actions is an array, so what is in it
         -- doesn't matter)
-        elements :: Word64 -> Input -> Scan
-        elements 0 after = continue (withValue (CArray [])) after
-        elements count after =
-          orMalformed (takeItem 2 after) \(_, after') -> elements (count - 1) after'
-        actions :: Word64 -> Int -> Found -> Input -> Scan
-        actions 0 position f after = continue f {actionCount = Just position} after
-        actions count position f after =
-          orMalformed (takeItem 2 after) \(element, after') ->
-            let next f' = actions (count - 1) (position + 1) f' after'
-             in case readAction element of
+        elements :: Word64 -> Found -> Input -> Scan
+        elements 0 f after = continue (withValue (CArray []) f) after
+        elements count !f after =
+          orMalformed (takeItemWithEncoding 2 after) \((_, encoding), after') ->
+            elements (count - 1) (hashing encoding f) after'
+        -- (the hash is taken as the actions are read, so that it doesn't hold
+        -- on to them)
+        actions :: Word64 -> Int -> ActionsHash -> Found -> Input -> Scan
+        actions 0 position actionsHash f after =
+          continue
+            (hashing (encodedActionsHash actionsHash) f {actionCount = Just position})
+            after
+        actions count position !actionsHash !f after =
+          orMalformed (takeItemWithEncoding 2 after) \((element, encoding), after') ->
+            let hash' = hashAction actionsHash (hashedBytes element encoding)
+                next f' = actions (count - 1) (position + 1) hash' f' after'
+             in case readAction position element of
                   Right action -> Scanned action (next f)
                   Left (Unknown part) ->
                     next f {unknown = f.unknown <|> Just (part (Just position))}
@@ -360,24 +451,30 @@ scan cap bytes =
 
 -- | (in the order of the table in unknown-and-invalid-operations.md)
 verdictOf :: Found -> Verdict
-verdictOf found = either NoIdentity id do
-  version <- field 0 "format version" uint
-  device <- field 1 "device" deviceId
-  seqNumber <- field 2 "seq" sequenceNumber
-  let newer
+verdictOf found = either NoId id do
+  -- what an operation of every version has
+  version <- field 0 "format version" int63
+  actionCount <-
+    found.actionCount `onNothing` Left "its actions are missing or not an array"
+  random <- field 7 "random bytes" (bytesOf 8)
+  let name = idOfHash found.hashed
+      newer
         | version /= 1 = Just (UnknownVersion version)
         | otherwise = found.unknown
   pure case newer of
-    Just part -> Waits device seqNumber part
-    Nothing -> either (Invalid device seqNumber) Valid do
+    Just part -> Waits name part
+    Nothing -> either (Invalid name) (Valid name) do
+      device <- field 1 "device" (bytesOf 16)
+      previous <-
+        if 2 `member` found.values
+          then Just <$> field 2 "previous change" (bytesOf 16)
+          else pure Nothing
       hlc <- Hlc <$> field 3 "wall time" wallTime <*> field 4 "counter" counter32
       isImport <- case lookup 6 found.values of
         Nothing -> Right False
         Just v
           | v == cborTrue -> Right True
           | otherwise -> Left "its import flag is not true"
-      actionCount <-
-        found.actionCount `onNothing` Left "its actions are missing or not an array"
       traverse_ Left found.problem
       pure Header {..}
   where
@@ -397,8 +494,9 @@ data ActionProblem
     Unknown (Maybe Int -> UnknownPart)
   | Malformed Text
 
-readAction :: CBOR -> Either ActionProblem Action
-readAction = \case
+-- | The action with this index in its operation
+readAction :: Int -> CBOR -> Either ActionProblem (Action LogTag)
+readAction position = \case
   CMap fields -> do
     let field :: Word64 -> (CBOR -> Either Text a) -> Either ActionProblem a
         field key decode = case lookup (CUInt key) fields of
@@ -424,14 +522,14 @@ readAction = \case
       Right kind -> Right kind
     case kind of
       1 -> onlyKeys [0 .. 3] >> AddEdge <$> edge
-      2 -> onlyKeys [0 .. 4] >> RemoveEdge <$> edge <*> field 4 tagList
+      2 -> onlyKeys [0 .. 4] >> RemoveEdge <$> edge <*> field 4 (tagList position)
       3 ->
         onlyKeys [0, 1, 5, 6]
           >> AddNode
             <$> field 1 nid
             <*> optional 5 time
             <*> optional 6 wallTime
-      4 -> onlyKeys [0, 1, 4] >> RemoveNode <$> field 1 nid <*> field 4 tagList
+      4 -> onlyKeys [0, 1, 4] >> RemoveNode <$> field 1 nid <*> field 4 (tagList position)
       5 -> do
         onlyKeys [0 .. 5]
         content <-
@@ -444,7 +542,7 @@ readAction = \case
               size <- field 3 int63
               inline <- optional 4 (contentOf digest size)
               pure (Content digest size inline)
-        SetData <$> field 1 nid <*> pure content <*> field 5 tagList
+        SetData <$> field 1 nid <*> pure content <*> field 5 (tagList position)
       _ -> Left (Unknown (const (UnknownKind kind)))
   _ -> Left (Malformed "is not a map")
   where
@@ -461,13 +559,19 @@ readAction = \case
       CArray [wall, counter] -> Hlc <$> wallTime wall <*> counter32 counter
       _ -> Left "it is not a wall time and a counter"
 
--- | A list of tags, which must be in order, each once
-tagList :: CBOR -> Either Text [Tag]
-tagList = \case
+-- | A list of tags, which must be in order, each once, in the action with this
+-- index
+tagList :: Int -> CBOR -> Either Text [LogTag]
+tagList position = \case
   CArray values -> do
     tags <- for values \case
-      CArray [d, s, i] -> Tag <$> deviceId d <*> int63 s <*> int63 i
-      _ -> Left "a tag is not a device, a seq and an index"
+      CArray [change, i] -> TagOf <$> bytesOf 16 change <*> int63 i
+      own@(CUInt _) -> do
+        i <- int63 own
+        when (i >= fromIntegral position) $
+          Left "a tag of the same change is not that of an earlier action"
+        pure (OwnTag i)
+      _ -> Left "a tag is neither a change and an index nor an index"
     unless (and (zipWith (<) tags (drop 1 tags))) $
       Left "the tags are not in order, each once"
     pure tags
@@ -478,46 +582,67 @@ spec_logOperation = do
   let device = replicate 16 0xab
       n1 = smallNID 1
       n2 = smallNID 2
-      tags count = [Tag device (40 * s) 0 | s <- [0 .. count - 1]]
-      operation = Operation device 3 (Hlc (-1000) 2) False
+      tags count = [TagOf device (40 * i) | i <- [0 .. count - 1]]
+      operation actions =
+        Operation
+          { device,
+            previous = Just (replicate 16 0xcd),
+            hlc = Hlc (-1000) 2,
+            isImport = False,
+            actions,
+            random = replicate 8 0xef
+          }
       encoded op = either (error . show) id (encodeOperation op)
       everyKind =
         [ AddNode n1 (Just (Hlc (-5) 6)) (Just (-7)),
           SetData n1 (inlineContent "hello") (tags 3),
           AddEdge (Edge nilNID n1 n2),
-          RemoveEdge (Edge nilNID n1 n2) (tags 1),
+          RemoveEdge (Edge nilNID n1 n2) (OwnTag 0 : OwnTag 2 : tags 1),
           SetData n2 Deleted [],
           RemoveNode n2 (tags 2)
         ]
   it "gives the same result wherever a window ends" do
-    let bytes = encoded (operation everyKind)
+    let op = operation everyKind
+        (name, bytes) = encoded op
         largest = maximumEx (map (length . encodeCBOR . actionCBOR) everyKind)
+        header = Header device op.previous op.hlc False op.random 6
     for_ [largest .. fromIntegral (L.length bytes) + 1] \cap -> do
       let scanned = scan cap bytes
-      scanVerdict scanned `shouldBe` Valid (Header device 3 (Hlc (-1000) 2) False 6)
+      scanVerdict scanned `shouldBe` Valid name header
       scanActions scanned `shouldBe` everyKind
       -- also where the bytes come in chunks
-      let chunked = L.fromChunks (map (toStrict . L.singleton) (L.unpack bytes))
-      scanActions (scan cap chunked) `shouldBe` everyKind
+      let chunked = scan cap (L.fromChunks (map (toStrict . L.singleton) (L.unpack bytes)))
+      scanVerdict chunked `shouldBe` Valid name header
+      scanActions chunked `shouldBe` everyKind
     scanVerdict (scan (largest - 1) bytes)
-      `shouldSatisfy` \case NoIdentity _ -> True; _ -> False
+      `shouldSatisfy` \case NoId _ -> True; _ -> False
   it "gives every cut a verdict" do
-    let bytes = encoded (operation everyKind)
+    let (_, bytes) = encoded (operation everyKind)
     for_ [0 .. L.length bytes - 1] \size ->
       verdictId (checkOperation (L.take size bytes)) `shouldBe` Nothing
-  it "writes lists of tags in order, each tag once" $
-    operationActions (encoded (operation [RemoveNode n1 (reverse (tags 5) <> tags 3)]))
-      `shouldBe` [RemoveNode n1 (tags 5)]
+  it "writes lists of tags in order, each tag once" do
+    let own = [OwnTag 2, OwnTag 24, OwnTag 300]
+        actions = replicate 301 (AddNode n1 Nothing Nothing)
+        removing listed = operation (actions <> [RemoveNode n1 listed])
+    lastMay (operationActions (snd (encoded (removing (reverse (own <> tags 5) <> tags 3)))))
+      `shouldBe` Just (RemoveNode n1 (own <> tags 5))
+  it "takes a tag of the same change only of an earlier action" $
+    for_ [(0, True), (1, False), (2, False)] \(i, isValid) -> do
+      let op = operation [AddNode n1 Nothing Nothing, RemoveNode n1 [OwnTag i]]
+      (i, checkOperation (snd (encoded op))) `shouldSatisfy` \case
+        (_, Valid _ _) -> isValid
+        (_, Invalid _ _) -> not isValid
+        _ -> False
   it "divides a removal whose list is too long" do
     let cap = 500
-        parts = divideActionWithin cap (RemoveNode n1 (reverse (tags 100)))
+        parts = divideActionWithin cap id (RemoveNode n1 (reverse (tags 100)))
         removed = [ts | RemoveNode _ ts <- parts]
     length parts `shouldSatisfy` (> 1)
     parts `shouldSatisfy` all ((<= cap) . length . encodeCBOR . actionCBOR)
     removed `shouldSatisfy` all (isJust . unsnoc)
     concat removed `shouldBe` tags 100
-    divideAction (RemoveNode n1 (tags 100)) `shouldBe` [RemoveNode n1 (tags 100)]
-    divideAction (RemoveNode n1 []) `shouldBe` [RemoveNode n1 []]
+    divideAction id (RemoveNode n1 (tags 100)) `shouldBe` [RemoveNode n1 (tags 100)]
+    divideAction id (RemoveNode n1 []) `shouldBe` [RemoveNode n1 []]
   it "refuses an action over the item cap" $
     encodeOperation (operation [SetData n1 (inlineContent (replicate itemCap 0)) []])
       `shouldSatisfy` \case Left (ActionTooLarge _) -> True; _ -> False

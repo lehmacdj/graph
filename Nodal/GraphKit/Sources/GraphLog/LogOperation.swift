@@ -61,19 +61,27 @@ public enum LogAction: Hashable, Sendable {
 public struct LogOperation: Hashable, Sendable {
     public static let formatVersion: UInt64 = 1
 
-    public var id: OperationID
+    /// Who wrote it, only to be shown.
+    public var device: DeviceID
+    /// The change that the same database wrote before this one, by which a
+    /// loss is noticed.
+    public var previous: ChangeID?
     public var timestamp: HLC
     /// Whether this is an import of node files, whose timestamp counts for no
     /// node's times.
     public var isImport: Bool
+    public var random: ChangeRandom
     public var actions: [LogAction]
 
     public init(
-        id: OperationID, timestamp: HLC, isImport: Bool = false, actions: [LogAction]
+        device: DeviceID, previous: ChangeID? = nil, timestamp: HLC, isImport: Bool = false,
+        random: ChangeRandom = .random(), actions: [LogAction]
     ) {
-        self.id = id
+        self.device = device
+        self.previous = previous
         self.timestamp = timestamp
         self.isImport = isImport
+        self.random = random
         self.actions = actions
     }
 }
@@ -111,10 +119,11 @@ extension LogOperation {
     /// The deterministic encoding.
     public func encoded() throws(OperationLimitError) -> Data {
         let around = OperationHeader(
-            id: id, timestamp: timestamp, isImport: isImport, actionCount: actions.count
+            device: device, previous: previous, timestamp: timestamp, isImport: isImport,
+            random: random, actionCount: actions.count
         ).encodedAroundActions
-        var out = around.before
-        for action in actions { out.append(try action.encoded()) }
+        var out = around.before + around.count
+        for action in actions { out.append(try action.encoded().encoding) }
         out.append(around.after)
         guard out.count <= Self.maximumWrittenSize else {
             throw .changeTooLarge(size: out.count)
@@ -125,12 +134,13 @@ extension LogOperation {
 
 extension LogAction {
     /// The encoding of the action, which fits within the item cap.
-    package func encoded() throws(OperationLimitError) -> Data {
-        let encoded = cbor.encoded()
-        guard encoded.count <= ItemReader.itemCap else {
-            throw .actionTooLarge(size: encoded.count)
+    package func encoded() throws(OperationLimitError) -> (item: CBOR, encoding: Data) {
+        let item = cbor
+        let encoding = item.encoded()
+        guard encoding.count <= ItemReader.itemCap else {
+            throw .actionTooLarge(size: encoding.count)
         }
-        return encoded
+        return (item, encoding)
     }
 
     var cbor: CBOR {
@@ -199,8 +209,4 @@ extension LogAction {
         }
         return runs.map(removal)
     }
-}
-
-extension ActionTag {
-    fileprivate var cbor: CBOR { .array([.bytes(device.bytes), .unsigned(seq), .unsigned(index)]) }
 }

@@ -12,23 +12,53 @@ import Testing
     func operation(_ vector: OperationVector) throws {
         let bytes = try vector.bytes()
         let (verdict, decoded) = LogOperation.decode(bytes)
-        #expect(verdict.id == vector.id)
+        #expect(verdict.id?.hex == vector.id)
         switch (vector.outcome, verdict) {
-        case ("valid", .valid(let header)):
+        case ("valid", .valid(let id, let header)):
             let operation = try #require(vector.operation).operation
             #expect(decoded == operation)
             #expect(header.actionCount == operation.actions.count)
             #expect(try operation.encoded() == bytes)
+            // as a writer computes it
+            var hasher = ActionsHasher()
+            for action in operation.actions {
+                let (item, encoding) = try action.encoded()
+                hasher.add(item, encoding: encoding)
+            }
+            #expect(header.id(hasher) == id)
         case ("waits", .waits(_, .formatVersion(let version))):
             #expect(version == vector.version)
             #expect(version != 1)
         case ("waits", .waits):
             #expect(vector.version == 1)
-        case ("invalid", .invalid), ("no-identity", .noIdentity):
+        case ("invalid", .invalid), ("no-id", .noID):
             break
         default:
             Issue.record("expected \(vector.outcome), got \(verdict)")
         }
+    }
+
+    /// Every vector in change-ids.json.
+    @Test(arguments: ChangeIDVectors.shared.changeIds + ChangeIDVectors.shared.noId)
+    func changeID(_ vector: ChangeIDVectors.Change) throws {
+        let bytes = try #require(Data(hex: vector.change))
+        let verdict = LogOperation.decode(bytes).verdict
+        #expect(verdict.id?.hex == vector.id)
+        // whatever part of it a reader has in memory
+        for itemCap in [bytes.count, bytes.count + 1] {
+            #expect(try LogOperation.read(ByteSource(bytes), itemCap: itemCap) == verdict)
+        }
+    }
+
+    @Test func changeIDsOfASegment() throws {
+        let vector = ChangeIDVectors.shared.changesOfASegment
+        let changes = try #require(CBOR.decode(Data(hex: vector.items)!).arrayValue)
+            .map { try #require($0.bytesValue) }
+        let segment = LogSegment.encode(
+            graph: OperationVectors.shared.graph.keys.graph, device: .random(),
+            positions: 1...4, operations: changes)
+        #expect(segment.suffix(Data(hex: vector.items)!.count) == Data(hex: vector.items))
+        #expect(changes.map { LogOperation.decode($0).verdict.id?.hex } == vector.ids)
     }
 
     @Test(arguments: OperationVectors.shared.segments)
@@ -36,25 +66,34 @@ import Testing
         let content = try vector.bytes()
         let keys = OperationVectors.shared.graph.keys
         let name = try #require(ObjectName(path: vector.objectName))
-        guard case .segment(let device, let seqs, _) = name else {
+        guard case .segment(let device, let positions, _) = name else {
             Issue.record("not a segment name")
             return
         }
         #expect(device.hex == vector.device)
-        #expect(seqs == vector.seqStart...vector.seqEnd)
+        #expect(positions == vector.first...vector.last)
 
         var operations: [Data] = []
+        var ids: [ChangeID?] = []
         let verdict = try LogSegment.read(
-            ByteSource(content), graph: keys.graph, device: device, seqs: seqs
-        ) { _, bytes in operations.append(try bytes.read(0..<bytes.count)) }
+            ByteSource(content), graph: keys.graph, device: device, positions: positions
+        ) { verdict, bytes in
+            ids.append(verdict.id)
+            operations.append(try bytes.read(0..<bytes.count))
+        }
         switch (vector.outcome, verdict) {
-        case ("valid", .valid):
-            #expect(vector.operations == operations.map {
-                SegmentVector.Operation(length: $0.count, sha256: ContentHash(of: $0).hex)
+        case ("valid", .valid(let lists)):
+            #expect(vector.operations == zip(operations, ids).map {
+                SegmentVector.Operation(
+                    length: $0.count, sha256: ContentHash(of: $0).hex, id: $1?.hex)
             })
-            #expect(LogSegment.encode(
-                graph: keys.graph, device: device, start: seqs.lowerBound,
-                operations: operations) == content)
+            #expect(lists == vector.lists?.map(\.listed))
+            // No writer lists others.
+            if lists.isEmpty {
+                #expect(LogSegment.encode(
+                    graph: keys.graph, device: device, positions: positions,
+                    operations: operations) == content)
+            }
         case ("invalid", .invalid), ("newer-version", .newerVersion):
             break
         default:

@@ -26,11 +26,8 @@ import Testing
 
     @Test func tags() throws {
         for vector in vectors.names.contentTags {
-            var tagger = switch try #require(ObjectKind(rawValue: vector.kind)) {
-            case .segment: keys.segmentTagger
-            case .snapshot: keys.snapshotTagger
-            default: throw JunkObject.wrongMagic  // no other kind has one
-            }
+            #expect(vector.kind == ObjectKind.segment.rawValue)  // no other kind has one
+            var tagger = keys.segmentTagger
             let content = try #require(Data(hex: vector.content))
             for byte in content { tagger.update([byte]) }
             #expect(tagger.contentTag.hexString == vector.tag)
@@ -39,6 +36,20 @@ import Testing
             let hash = try #require(ContentHash(hex: vector.hash))
             #expect(keys.blobTag(hash).hex == vector.tag)
         }
+    }
+
+    @Test(arguments: vectors.names.segmentNames)
+    func segmentName(_ vector: EncryptionVectors.Names.SegmentName) throws {
+        let name = ObjectName(path: vector.objectName)
+        guard vector.outcome == "valid" else {
+            #expect(name == nil)
+            return
+        }
+        #expect(name == .segment(
+            device: try #require(DeviceID(hex: vector.device!)),
+            positions: vector.first!...vector.last!,
+            tag: try #require(TagPrefix(hex: vector.tagPrefix!))))
+        #expect(name?.path == vector.objectName)
     }
 
     @Test(arguments: vectors.envelopes)
@@ -66,14 +77,10 @@ import Testing
         let content = vector.content.bytes
         let computed: ObjectName
         switch try #require(ObjectName(path: vector.objectName)) {
-        case .segment(let device, let seqs, _):
+        case .segment(let device, let positions, _):
             var tagger = keys.segmentTagger
             tagger.update(content)
-            computed = .segment(device: device, seqs: seqs, tag: tagger.tagPrefix)
-        case .snapshot(let total, _):
-            var tagger = keys.snapshotTagger
-            tagger.update(content)
-            computed = .snapshot(total: total, tag: tagger.tagPrefix)
+            computed = .segment(device: device, positions: positions, tag: tagger.tagPrefix)
         case .blob: computed = .blob(keys.blobTag(ContentHash(of: content)))
         case .status(let device): computed = .status(device)
         case .directory: computed = .directory
@@ -95,13 +102,13 @@ import Testing
             #expect(inPieces?.step == vector.step)
         case "invalid-segment":
             // The envelope is good, and the segment inside is another one.
-            guard case .segment(let device, let seqs, _) = name else {
+            guard case .segment(let device, let positions, _) = name else {
                 Issue.record("not a segment name")
                 return
             }
             let verdict = try LogSegment.read(
                 ByteSource(keys.open(object, as: name)), graph: keys.graph, device: device,
-                seqs: seqs)
+                positions: positions)
             #expect(verdict == .invalid(reason: "Its name gives another device or range"))
         default:
             Issue.record("unknown outcome \(vector.outcome)")

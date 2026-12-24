@@ -20,7 +20,15 @@ struct EncryptionVectors: Decodable {
         struct BlobTag: Decodable {
             let hash, tag: String
         }
+        struct SegmentName: Decodable, CustomTestStringConvertible {
+            let name, outcome, objectName: String
+            let device, tagPrefix: String?
+            let first, last: UInt64?
+
+            var testDescription: String { name }
+        }
         let contentTags: [ContentTag]
+        let segmentNames: [SegmentName]
         let blobTags: [BlobTag]
     }
     struct Content: Decodable {

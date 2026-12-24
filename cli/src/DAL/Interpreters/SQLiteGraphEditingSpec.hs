@@ -91,7 +91,7 @@ refusedWith g action code = do
 -- | How many operations the log has
 operations :: LogGraph -> IO Int
 operations g =
-  query g.database "SELECT count(*) FROM op" [] >>= \case
+  query g.database "SELECT count(*) FROM change" [] >>= \case
     [[SQLInteger n]] -> pure (fromIntegral n)
     other -> fail (show other)
 

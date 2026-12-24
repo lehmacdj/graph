@@ -5,52 +5,78 @@ import GraphStore
 /// What a reader makes of the bytes of an operation
 /// (docs/storage-sync-next/unknown-and-invalid-operations.md).
 public enum OperationVerdict: Equatable, Sendable {
-    case valid(OperationHeader)
-    /// A newer program wrote it. It waits whole for an upgrade, and so do the
-    /// later operations of its device.
-    case waits(OperationID, UnknownPart)
-    /// It applies as nothing.
-    case invalid(OperationID, reason: String)
-    /// Its segment is invalid.
-    case noIdentity(reason: String)
+    case valid(ChangeID, OperationHeader)
+    /// A newer program wrote it. It waits whole for an upgrade.
+    case waits(ChangeID, UnknownPart)
+    /// It applies as nothing. It has its device if key 1 is one.
+    case invalid(ChangeID, device: DeviceID?, reason: String)
+    /// Nothing can name it, so it is skipped.
+    case noID(reason: String)
 
-    public var id: OperationID? {
+    public var id: ChangeID? {
         switch self {
-        case .valid(let header): header.id
-        case .waits(let id, _), .invalid(let id, _): id
-        case .noIdentity: nil
+        case .valid(let id, _), .waits(let id, _), .invalid(let id, _, _): id
+        case .noID: nil
         }
     }
 }
 
 /// What a valid operation says besides its actions.
 public struct OperationHeader: Equatable, Sendable {
-    public var id: OperationID
+    public var device: DeviceID
+    public var previous: ChangeID?
     public var timestamp: HLC
     public var isImport: Bool
+    public var random: ChangeRandom
     public var actionCount: Int
 
-    package init(id: OperationID, timestamp: HLC, isImport: Bool, actionCount: Int) {
-        self.id = id
+    package init(
+        device: DeviceID, previous: ChangeID?, timestamp: HLC, isImport: Bool,
+        random: ChangeRandom, actionCount: Int
+    ) {
+        self.device = device
+        self.previous = previous
         self.timestamp = timestamp
         self.isImport = isImport
+        self.random = random
         self.actionCount = actionCount
     }
 
-    /// What an encoded operation has before and after its actions.
-    package var encodedAroundActions: (before: Data, after: Data) {
-        var out: [UInt8] = []
-        CBOR.appendHead(major: 5, argument: isImport ? 7 : 6, to: &out)
+    /// What an encoded operation has before the array of its actions, the head
+    /// of that array, and what comes after the actions.
+    package var encodedAroundActions: (before: Data, count: Data, after: Data) {
+        var before: [UInt8] = []
+        let keys = 6 + (previous == nil ? 0 : 1) + (isImport ? 1 : 0)
+        CBOR.appendHead(major: 5, argument: UInt64(keys), to: &before)
         for (key, value) in [
-            CBOR.unsigned(LogOperation.formatVersion), .bytes(id.device.bytes), .unsigned(id.seq),
-            .integer(timestamp.wall), .unsigned(UInt64(timestamp.counter)),
-        ].enumerated() {
-            CBOR.unsigned(UInt64(key)).encode(into: &out)
-            value.encode(into: &out)
+            (0, CBOR.unsigned(LogOperation.formatVersion)), (1, .bytes(device.bytes)),
+            (2, previous.map { .bytes($0.bytes) }), (3, .integer(timestamp.wall)),
+            (4, .unsigned(UInt64(timestamp.counter))),
+        ] as [(UInt64, CBOR?)] {
+            guard let value else { continue }
+            CBOR.unsigned(key).encode(into: &before)
+            value.encode(into: &before)
         }
-        CBOR.unsigned(5).encode(into: &out)
-        CBOR.appendHead(major: 4, argument: UInt64(actionCount), to: &out)
-        return (Data(out), isImport ? CBOR.unsigned(6).encoded() + CBOR.true.encoded() : Data())
+        CBOR.unsigned(5).encode(into: &before)
+        var count: [UInt8] = []
+        CBOR.appendHead(major: 4, argument: UInt64(actionCount), to: &count)
+        var after: [UInt8] = []
+        if isImport {
+            CBOR.unsigned(6).encode(into: &after)
+            CBOR.true.encode(into: &after)
+        }
+        CBOR.unsigned(7).encode(into: &after)
+        CBOR.bytes(random.bytes).encode(into: &after)
+        return (Data(before), Data(count), Data(after))
+    }
+
+    /// The id of the operation with this header and the actions that were
+    /// hashed.
+    package func id(_ actions: ActionsHasher) -> ChangeID {
+        let around = encodedAroundActions
+        var map = ContentHasher()
+        for part in [around.before, actions.item, around.after] { map.update(part) }
+        return ChangeID(of: map)
     }
 }
 
@@ -84,7 +110,7 @@ extension LogOperation {
         do {
             try reader.readMap(onAction: onAction)
         } catch let error as MalformedBytes {
-            return .noIdentity(reason: error.reason)
+            return .noID(reason: error.reason)
         }
         return reader.verdict
     }
@@ -95,20 +121,23 @@ extension LogOperation {
         var actions: [LogAction] = []
         // Neither the source nor the closure throws.
         let verdict = try! read(ByteSource(bytes)) { actions.append($1) }
-        guard case .valid(let header) = verdict else { return (verdict, nil) }
+        guard case .valid(_, let header) = verdict else { return (verdict, nil) }
         return (
             verdict,
             LogOperation(
-                id: header.id, timestamp: header.timestamp, isImport: header.isImport,
-                actions: actions)
+                device: header.device, previous: header.previous, timestamp: header.timestamp,
+                isImport: header.isImport, random: header.random, actions: actions)
         )
     }
 }
 
-/// Reads an operation's map and collects what decides its verdict.
+/// Reads an operation's map, collects what decides its verdict, and hashes it
+/// for the id.
 private struct OperationReader {
     private var items: ItemReader
-    /// The values of keys 0 to 6 that aren't arrays.
+    /// Hashes the map, with the hash of its actions in place of the actions.
+    private var hasher = ContentHasher()
+    /// The values of keys 0 to 7 that aren't arrays.
     private var fields: [UInt64: CBOR] = [:]
     private var actionCount: Int?
     private var unknown: UnknownPart?
@@ -121,6 +150,7 @@ private struct OperationReader {
         guard let count = try items.countHead(5, bytesPerElement: 2) else {
             throw MalformedBytes(reason: "It isn't a map")
         }
+        hashHead(5, count)
         var previousKey: Data?
         for _ in 0..<count {
             let (key, encoding) = try items.itemWithEncoding(depth: 1)
@@ -128,37 +158,48 @@ private struct OperationReader {
                 throw MalformedBytes(reason: "Its keys aren't in order, each once")
             }
             previousKey = encoding
+            hasher.update(encoding)
             try readValue(of: key, onAction: onAction)
         }
         try items.checkEnd()
     }
 
+    private mutating func hashHead(_ major: UInt8, _ count: Int) {
+        var head: [UInt8] = []
+        CBOR.appendHead(major: major, argument: UInt64(count), to: &head)
+        hasher.update(head)
+    }
+
     private mutating func readValue(
         of key: CBOR, onAction: (Int, LogAction) throws -> Void
     ) throws {
-        let known = key.unsignedValue.flatMap { $0 <= 6 ? $0 : nil }
+        let known = key.unsignedValue.flatMap { $0 <= 7 ? $0 : nil }
         if known == nil { unknown = unknown ?? .key(key, action: nil) }
         // The head of an array isn't part of an item, and its elements are.
         guard let count = try items.countHead(4, bytesPerElement: 1) else {
-            let value = try items.item(depth: 1)
+            let (value, encoding) = try items.itemWithEncoding(depth: 1)
+            hasher.update(encoding)
             if let known { fields[known] = value }
             return
         }
+        guard known == 5 else {
+            hashHead(4, count)
+            for _ in 0..<count { hasher.update(try items.itemWithEncoding(depth: 2).encoding) }
+            if let known { fields[known] = .array([]) }  // no other field is an array
+            return
+        }
+        var actions = ActionsHasher()
         for index in 0..<count {
-            let element = try items.item(depth: 2)
-            if known == 5, let action = readAction(element, at: index) {
-                try onAction(index, action)
-            }
+            let (element, encoding) = try items.itemWithEncoding(depth: 2)
+            actions.add(element, encoding: encoding)
+            if let action = readAction(element, at: index) { try onAction(index, action) }
         }
-        if known == 5 {
-            actionCount = count
-        } else if let known {
-            fields[known] = .array([])  // no other field is an array
-        }
+        hasher.update(actions.item)
+        actionCount = count
     }
 
     private mutating func readAction(_ element: CBOR, at index: Int) -> LogAction? {
-        var fields = FieldReader(element)
+        var fields = FieldReader(element, at: index)
         let action = fields.action()
         if let part = fields.unknown {
             unknown = unknown ?? (part.kind.map(UnknownPart.actionKind)
@@ -174,40 +215,50 @@ private struct OperationReader {
     /// After `readMap`. The order of the checks is that of the table in
     /// unknown-and-invalid-operations.md.
     var verdict: OperationVerdict {
-        guard let version = fields[0]?.unsignedValue,
-            let device = fields[1]?.bytesValue.flatMap(DeviceID.init(bytes:)),
-            let seq = fields[2]?.unsignedValue, seq >= 1, seq < OperationID.integerLimit
+        guard let version = fields[0]?.naturalValue, let actionCount,
+            let random = fields[7]?.bytesValue.flatMap(ChangeRandom.init(bytes:))
         else {
-            return .noIdentity(reason: "Its format version, device and seq can't be read")
+            return .noID(reason: "It lacks a format version, actions or random bytes")
         }
-        let id = OperationID(device: device, seq: seq)
+        let id = ChangeID(of: hasher)
         if version != LogOperation.formatVersion { return .waits(id, .formatVersion(version)) }
         if let unknown { return .waits(id, unknown) }
+        let device = fields[1]?.bytesValue.flatMap(DeviceID.init(bytes:))
+        func invalid(_ reason: String) -> OperationVerdict {
+            .invalid(id, device: device, reason: reason)
+        }
+        guard let device else { return invalid("Its device is missing or malformed") }
+        let previous = fields[2]?.bytesValue.flatMap(ChangeID.init(bytes:))
+        guard fields[2] == nil || previous != nil else {
+            return invalid("The id of the change before it is malformed")
+        }
         guard let wall = fields[3]?.int64Value,
             let counter = fields[4]?.unsignedValue.flatMap(UInt32.init(exactly:))
-        else { return .invalid(id, reason: "Its clock is missing or malformed") }
+        else { return invalid("Its clock is missing or malformed") }
         guard fields[6] == nil || fields[6] == .true else {
-            return .invalid(id, reason: "Its import flag isn't true")
+            return invalid("Its import flag isn't true")
         }
-        guard let actionCount else {
-            return .invalid(id, reason: "Its actions are missing or not an array")
-        }
-        if let problem { return .invalid(id, reason: problem) }
+        if let problem { return invalid(problem) }
         return .valid(
+            id,
             OperationHeader(
-                id: id, timestamp: HLC(wall: wall, counter: counter),
-                isImport: fields[6] != nil, actionCount: actionCount))
+                device: device, previous: previous,
+                timestamp: HLC(wall: wall, counter: counter), isImport: fields[6] != nil,
+                random: random, actionCount: actionCount))
     }
 }
 
 /// Reads the fields of one action.
 private struct FieldReader {
+    /// Of the action in its operation.
+    private let index: Int
     private var entries: [(key: CBOR, value: CBOR)] = []
     private(set) var problem: String?
     /// The kind or the first key that this version doesn't know.
     private(set) var unknown: (kind: UInt64?, key: CBOR?)?
 
-    init(_ element: CBOR) {
+    init(_ element: CBOR, at index: Int) {
+        self.index = index
         switch element {
         case .map(let fields):
             entries = fields.map { (.unsigned($0.key), $0.value) }
@@ -221,7 +272,7 @@ private struct FieldReader {
     /// Nil if the action is malformed or not fully known.
     mutating func action() -> LogAction? {
         if problem != nil { return nil }
-        guard let kind = field(0)?.unsignedValue, kind < OperationID.integerLimit else {
+        guard let kind = field(0)?.naturalValue else {
             // No later version can give it a kind, but a later key still
             // makes the operation wait. Only keys that no action has count.
             findUnknownKey(known: [0, 1, 2, 3, 4, 5, 6])
@@ -284,10 +335,6 @@ private struct FieldReader {
         if let key { unknown = (nil, key) }
     }
 
-    private func integer(_ value: CBOR) -> UInt64? {
-        value.unsignedValue.flatMap { $0 < OperationID.integerLimit ? $0 : nil }
-    }
-
     private mutating func node(_ key: UInt64) -> NodeID? {
         field(key)?.textValue.flatMap(NodeID.init) ?? fail("key \(key) isn't a node id")
     }
@@ -305,11 +352,20 @@ private struct FieldReader {
         var tags: [ActionTag] = []
         tags.reserveCapacity(items.count)
         for item in items {
-            guard let parts = item.arrayValue, parts.count == 3,
-                let device = parts[0].bytesValue.flatMap(DeviceID.init(bytes:)),
-                let seq = integer(parts[1]), let index = integer(parts[2])
-            else { return fail("key \(key) has a malformed tag") }
-            let tag = ActionTag(device: device, seq: seq, index: index)
+            let tag: ActionTag
+            if let own = item.naturalValue {
+                guard own < UInt64(index) else {
+                    return fail("key \(key) has a tag of this action or a later one")
+                }
+                tag = .own(own)
+            } else if let parts = item.arrayValue, parts.count == 2,
+                let change = parts[0].bytesValue.flatMap(ChangeID.init(bytes:)),
+                let index = parts[1].naturalValue
+            {
+                tag = .other(change, index)
+            } else {
+                return fail("key \(key) has a malformed tag")
+            }
             if let last = tags.last, !(last < tag) {
                 return fail("the tags of key \(key) aren't in order, each once")
             }
@@ -330,7 +386,7 @@ private struct FieldReader {
         guard let hash = value.bytesValue.flatMap(ContentHash.init(bytes:)) else {
             return fail("its content hash is malformed")
         }
-        guard let size = size.flatMap(integer) else {
+        guard let size = size?.naturalValue else {
             return fail("its size is missing or malformed")
         }
         guard let inline else { return .content(hash: hash, size: size, inline: nil) }

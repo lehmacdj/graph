@@ -6,14 +6,10 @@ import Testing
 @testable import GraphSync
 
 /// The operation of a device that adds a node.
-func testOperation(_ device: UInt8, _ seq: UInt64, node: Int = 1) throws -> Data {
-    let digits = String(node)
-    return try LogOperation(
-        id: OperationID(device: testDevice(device), seq: seq),
-        timestamp: HLC(wall: 1_760_000_000_000, counter: UInt32(seq)),
-        actions: [
-            .addNode(NodeID(String(repeating: "n", count: 12 - digits.count) + digits)!, created: nil)
-        ]
+func testOperation(_ device: UInt8, _ counter: UInt32) throws -> Data {
+    try LogOperation(
+        device: testDevice(device), timestamp: HLC(wall: 1_760_000_000_000, counter: counter),
+        actions: [.addNode(NodeID("nnnnnnnnnnn1")!, created: nil)]
     ).encoded()
 }
 
@@ -23,13 +19,13 @@ extension RemoteGraph {
     func putSegment(
         _ device: UInt8, from start: UInt64, _ operations: [Data]
     ) async throws -> ObjectName {
+        let positions = start...(start + UInt64(operations.count) - 1)
         let content = LogSegment.encode(
-            graph: graph, device: testDevice(device), start: start, operations: operations)
+            graph: graph, device: testDevice(device), positions: positions, operations: operations)
         var tagger = keys.segmentTagger
         tagger.update(content)
         let name = ObjectName.segment(
-            device: testDevice(device), seqs: start...(start + UInt64(operations.count) - 1),
-            tag: tagger.tagPrefix)
+            device: testDevice(device), positions: positions, tag: tagger.tagPrefix)
         try await store.put(key(name), .data(keys.seal(content, as: name)))
         return name
     }
@@ -80,7 +76,8 @@ extension RemoteGraph {
         }
         let content = try #require(try bytes(try await fetch()))
         #expect(try LogSegment.read(
-            ByteSource(content), graph: testGraph, device: testDevice(1), seqs: 1...40) == .valid)
+            ByteSource(content), graph: testGraph, device: testDevice(1), positions: 1...40)
+            == .valid(lists: []))
 
         // Written again, as a retried upload does, in another envelope.
         try await store.put(

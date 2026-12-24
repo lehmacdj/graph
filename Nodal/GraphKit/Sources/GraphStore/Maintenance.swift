@@ -1,10 +1,9 @@
 /// Values of `meta.maintenance`: while one is set, clients refuse to write.
 public enum Maintenance: String, Sendable, Equatable {
-    /// The engine rebuilds the materialized tables from the remote.
+    /// A new device reads the history from the bucket.
+    case joining
+    /// The tables are made again from the log.
     case rebuilding
-    /// A binary migrates the schema.
+    /// A program migrates the schema.
     case migrating
-    /// The database takes a new device id (a copy, or joining a re-seeded
-    /// remote).
-    case newIdentity = "new-identity"
 }

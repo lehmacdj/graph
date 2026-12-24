@@ -7,10 +7,9 @@ module DAL.SQLite.Operation
     maxCounter,
 
     -- * Fields of operations
-    uint,
     int63,
-    sequenceNumber,
-    deviceId,
+    wallTime,
+    bytesOf,
     nid,
 
     -- * Tests
@@ -25,11 +24,11 @@ import MyPrelude
 import Utils.Base62 (isBase62Char)
 import Utils.Testing.External
 
--- | What identifies an add action: the operation's device and sequence
--- number, and the action's index in it. Tags are ordered as removed tags
--- are listed: by the device's bytes, then the sequence number, then the
--- index.
-data Tag = Tag ByteString Int64 Int64
+-- | What names what an action created, in the tables of a database: the
+-- number that the change has there ("DAL.Log.Database"), and the action's index
+-- in it. The number never changes, so a tag can be kept for a later
+-- transaction.
+data Tag = Tag Int64 Int64
   deriving stock (Eq, Ord, Show, Generic)
 
 -- | A timestamp of the hybrid logical clock: milliseconds since the epoch,
@@ -48,28 +47,27 @@ nextHlc now (Hlc wall counter)
 maxCounter :: Int64
 maxCounter = 0xffffffff
 
-uint :: CBOR -> Either Text Word64
-uint = \case
-  CUInt n -> Right n
-  _ -> Left "it is not an unsigned integer"
-
 -- | An unsigned integer below 2^63, which SQLite's integers hold
 int63 :: CBOR -> Either Text Int64
-int63 v = do
-  n <- uint v
-  when (n > fromIntegral (maxBound :: Int64)) $ Left "it is not below 2^63"
-  pure (fromIntegral n)
+int63 = \case
+  CUInt n
+    | n > fromIntegral (maxBound :: Int64) -> Left "it is not below 2^63"
+    | otherwise -> Right (fromIntegral n)
+  _ -> Left "it is not an unsigned integer"
 
-sequenceNumber :: CBOR -> Either Text Int64
-sequenceNumber v = do
-  n <- int63 v
-  when (n == 0) $ Left "it is 0, and seqs start at 1"
-  pure n
+-- | A wall time, the only kind of integer that can be negative
+wallTime :: CBOR -> Either Text Int64
+wallTime = \case
+  CNegative n
+    | n <= fromIntegral (maxBound :: Int64) -> Right (-1 - fromIntegral n)
+    | otherwise -> Left "it is below -2^63"
+  v -> int63 v
 
-deviceId :: CBOR -> Either Text ByteString
-deviceId = \case
-  CBytes d | length d == 16 -> Right d
-  _ -> Left "it is not 16 bytes"
+-- | This many bytes
+bytesOf :: Int -> CBOR -> Either Text ByteString
+bytesOf size = \case
+  CBytes b | length b == size -> Right b
+  _ -> Left ("it is not " <> tshow size <> " bytes")
 
 nid :: CBOR -> Either Text NID
 nid = \case

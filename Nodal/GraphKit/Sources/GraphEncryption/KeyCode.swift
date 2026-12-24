@@ -33,21 +33,20 @@ extension GraphKey {
         return "gk1-" + groups.joined(separator: "-")
     }
 
-    /// Reads a code in either case, ignoring spaces, tabs, line breaks and
-    /// hyphens, and taking `i` and `l` for `1` and `o` for `0`, also in the
-    /// prefix. The prefix is required.
+    /// Reads a code in either case, ignoring hyphens and every character with
+    /// the Unicode property White_Space, and taking `i` and `l` for `1` and `o`
+    /// for `0`, also in the prefix. The prefix is required.
     public init(code: String) throws(InvalidKeyCode) {
         var characters: [UInt8] = []
-        for byte in code.utf8 {
-            switch byte {
-            case UInt8(ascii: " "), UInt8(ascii: "-"), UInt8(ascii: "\t"), UInt8(ascii: "\n"),
-                UInt8(ascii: "\r"):
-                continue
-            case UInt8(ascii: "i"), UInt8(ascii: "I"), UInt8(ascii: "l"), UInt8(ascii: "L"):
-                characters.append(UInt8(ascii: "1"))
-            case UInt8(ascii: "o"), UInt8(ascii: "O"): characters.append(UInt8(ascii: "0"))
-            case UInt8(ascii: "A")...UInt8(ascii: "Z"): characters.append(byte | 0x20)
-            default: characters.append(byte)
+        for scalar in code.unicodeScalars where !scalar.properties.isWhitespace {
+            // Only ASCII letters have two cases here.
+            guard scalar.isASCII else { throw InvalidKeyCode() }
+            switch scalar {
+            case "-": continue
+            case "i", "I", "l", "L": characters.append(UInt8(ascii: "1"))
+            case "o", "O": characters.append(UInt8(ascii: "0"))
+            case "A"..."Z": characters.append(UInt8(scalar.value) | 0x20)
+            default: characters.append(UInt8(scalar.value))
             }
         }
         guard characters.starts(with: Self.prefix),

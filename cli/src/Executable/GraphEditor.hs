@@ -265,7 +265,7 @@ incompleteWhileMaintained what =
   OtherError $
     "warning: "
       <> ( if what == "rebuilding"
-             then "the sync service is rebuilding the graph from the remote"
+             then "the sync service is rebuilding the graph"
              else "the sync service is changing the graph (" <> what <> ")"
          )
       <> ", so what is read of it may be incomplete, and changes are refused"
@@ -387,20 +387,21 @@ graphDirInitialization graphDir options = do
       \ <command> is reserved for syncing (graph-named-sync)"
   graphDirExists <- doesDirectoryExist graphDir
   isSQLite <- isSQLiteGraph graphDir
+  canGoOn <- creationWasInterrupted graphDir
   if
     | Just source <- options.importNodeFiles ->
         cleaningUpAtSignal (importNodeFiles source graphDir)
           `catch` \(e :: UserError) -> failWith (show e)
-    | isSQLite -> pure ()
+    | isSQLite && not (canGoOn && options.createNew && options.sqlite) -> pure ()
     | options.createNew && options.sqlite -> do
         isEmpty <-
           if graphDirExists then null <$> listDirectory graphDir else pure True
-        unless isEmpty . failWith $
+        unless (isEmpty || canGoOn) . failWith $
           "there is something at "
             <> graphDir
             <> " already (target-exists): --new --sqlite creates a SQLite"
             <> " graph only where nothing is"
-        createLogGraph graphDir
+        createLogGraph graphDir `catch` \(e :: UserError) -> failWith (show e)
         -- (a dry run creates the graph too)
         withLogGraph (pure ()) graphDir \g ->
           withTransaction g Writing id ensureSystemNodes

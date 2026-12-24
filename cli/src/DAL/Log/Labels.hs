@@ -224,7 +224,7 @@ descriptions :: [(NID, Text)]
 descriptions = mapMaybe (.description) systemNodes
 
 -- | What a dry run says of an action that it would take
-describeAction :: Transaction -> Action -> IO Text
+describeAction :: Transaction -> Action tag -> IO Text
 describeAction tx = \case
   AddEdge e -> ("would add the edge " <>) <$> describeEdge e
   RemoveEdge e _ -> ("would remove the edge " <>) <$> describeEdge e

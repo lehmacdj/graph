@@ -5,18 +5,23 @@ import GraphStore
 
 /// The edits of one change (docs/storage-sync-next/writing-and-applying-changes.md,
 /// Writing a change). Each edit is applied at once, so that later ones see
-/// it, and becomes actions of the change's one operation.
+/// it.
 ///
 /// An add that the user asks for (`insertEdge`, `addNode`) always adds, with
 /// a fresh tag. The other edits write nothing when they would change nothing.
 public final class LogTransaction {
     private let tables: LogTables
-    private let id: OperationID
+    private let device: DeviceID
+    /// The change that this database wrote before.
+    private let previous: Int64?
     private let timestamp: HLC
     private let isImport: Bool
     /// Announces a long write to waiting writers.
     private let becameLarge: () throws -> Void
 
+    /// Nil until something changes.
+    private var applier: ChangeApplier?
+    private var hasher = ActionsHasher()
     private var actionCount = 0
     /// Encoded actions that aren't in a row yet, and the rows written.
     private var buffer = Data()
@@ -32,7 +37,8 @@ public final class LogTransaction {
         warningSize: Int, warnOfSize: @escaping () -> Void
     ) throws {
         self.tables = tables
-        id = OperationID(device: try tables.deviceID(), seq: try tables.nextSeq())
+        device = try tables.deviceID()
+        previous = try tables.previous()
         timestamp = try tables.clock().localEvent(now: now)
         self.isImport = isImport
         self.becameLarge = becameLarge
@@ -40,70 +46,94 @@ public final class LogTransaction {
         self.warnOfSize = warnOfSize
     }
 
-    // MARK: Writing the operation
+    // MARK: Writing the change
+
+    /// Inserts the change's row, which `finish` completes. It has its place in
+    /// the order of the changes already, for what reads the tables before.
+    private func begin() throws -> ChangeApplier {
+        let row = try tables.db.row(
+            """
+            INSERT INTO change (state, not_sent, previous, device, hlc_wall, hlc_counter)
+            VALUES (?, 1, ?, ?, ?, ?) RETURNING n
+            """,
+            [
+                ChangeState.applied.rawValue, previous.map(SQLValue.integer) ?? .null, device,
+                timestamp.wall, UInt64(timestamp.counter),
+            ])!
+        return try ChangeApplier(
+            row.int(0), timestamp: timestamp, isImport: isImport, tables: tables)
+    }
 
     private func record(_ action: LogAction) throws {
-        for action in action.divided() {
-            let encoded = try action.encoded()
+        // One that can't be encoded must leave nothing, not even an empty change.
+        let parts = try action.divided().map { ($0, try $0.encoded()) }
+        var applier = try self.applier ?? begin()
+        defer { self.applier = applier }
+        for (action, (item, encoding)) in parts {
             let wasLarge = encodedSize > warningSize
-            encodedSize += encoded.count
+            encodedSize += encoding.count
             if !wasLarge, encodedSize > warningSize { warnOfSize() }
             guard encodedSize <= LogOperation.maximumWrittenSize else {
                 throw OperationLimitError.changeTooLarge(size: encodedSize)
             }
-            if buffer.count + encoded.count > tables.itemCap { try writeRow() }
-            buffer.append(encoded)
-            let tag = ActionTag(device: id.device, seq: id.seq, index: UInt64(actionCount))
-            try tables.apply(action, tag: tag, timestamp: timestamp, isImport: isImport)
+            if buffer.count + encoding.count > tables.itemCap { try writeRow(of: applier.change) }
+            buffer.append(encoding)
+            hasher.add(item, encoding: encoding)
+            try applier.apply(action, index: UInt64(actionCount))
             actionCount += 1
         }
     }
 
     /// Moves the buffered actions to a row. Row 0 is for what comes before
     /// the actions, which has their number.
-    private func writeRow() throws {
+    private func writeRow(of change: Int64) throws {
         if buffer.isEmpty { return }
         if rows == 0 { try becameLarge() }
         rows += 1
-        try tables.storeChunk(buffer, n: rows, of: id, in: .op)
+        try tables.storePart(buffer, rows, of: change)
         buffer = Data()
     }
 
-    /// Writes the operation, unless the change changed nothing. Returns
-    /// whether it did.
+    /// Completes the change, unless it changed nothing. Returns whether it did.
     func finish() throws -> Bool {
-        guard actionCount > 0 else { return false }
+        guard let change = applier?.change else { return false }
         let header = OperationHeader(
-            id: id, timestamp: timestamp, isImport: isImport, actionCount: actionCount)
-        let (before, after) = header.encodedAroundActions
-        let length = before.count + encodedSize + after.count
+            device: device, previous: try previous.map(tables.id), timestamp: timestamp,
+            isImport: isImport, random: .random(), actionCount: actionCount)
+        let around = header.encodedAroundActions
+        let length = around.before.count + around.count.count + encodedSize + around.after.count
         guard length <= LogOperation.maximumWrittenSize else {
             throw OperationLimitError.changeTooLarge(size: length)
         }
         let fits = length <= tables.itemCap
         if !fits {
-            try writeRow()
-            try tables.storeChunk(before, n: 0, of: id, in: .op)
-            if !after.isEmpty { try tables.storeChunk(after, n: rows + 1, of: id, in: .op) }
+            try writeRow(of: change)
+            try tables.storePart(around.before + around.count, 0, of: change)
+            try tables.storePart(around.after, rows + 1, of: change)
         }
-        try tables.storeRow(
-            of: id, in: .op, timestamp: timestamp, length: length,
-            bytes: fits ? before + buffer + after : nil)
+        let id = header.id(hasher)
+        try tables.db.run(
+            "UPDATE change SET id = ?, length = ?, bytes = ? WHERE n = ?",
+            [
+                id, length,
+                fits ? SQLValue.blob(around.before + around.count + buffer + around.after) : .null,
+                change,
+            ])
 
         // A change that readers would refuse must not get into the log.
-        let verdict = try LogOperation.read(
-            try tables.operation(id, in: .op)!, itemCap: ItemReader.itemCap)
-        guard verdict == .valid(header) else {
+        let verdict = try LogOperation.read(try tables.bytes(of: change)!)
+        guard verdict == .valid(id, header) else {
             throw LogStoreError.wroteInvalidChange(reason: "\(verdict)")
         }
 
         try tables.setClock(timestamp)
-        try tables.setMeta("next_seq", id.seq + 1)
-        // Otherwise a rebuild has yet to download own operations before it.
-        if try tables.appliedSeq(id.device) == id.seq - 1 {
-            try tables.setAppliedSeq(id.device, id.seq)
-        }
+        try tables.setMeta("previous", change)
         return true
+    }
+
+    /// The names of these tags in this change.
+    private func names(of tags: [LocalTag]) throws -> [ActionTag] {
+        try tables.names(of: tags, in: applier?.change)
     }
 
     // MARK: Reading, with this change's edits
@@ -146,7 +176,7 @@ public final class LogTransaction {
     public func removeEdge(_ edge: LogEdge) throws -> Bool {
         let tags = try tables.edgeTags(edge)
         if tags.isEmpty { return false }
-        try record(.removeEdge(edge, removed: tags))
+        try record(.removeEdge(edge, removed: try names(of: tags)))
         return true
     }
 
@@ -185,10 +215,10 @@ public final class LogTransaction {
             for edge in try edges(place, node) { try removeEdge(edge) }
         }
         let tags = try tables.nodeTags(node)
-        if !tags.isEmpty { try record(.removeNode(node, removed: tags)) }
+        if !tags.isEmpty { try record(.removeNode(node, removed: try names(of: tags))) }
         let versions = try dataVersions(of: node)
         if versions.contains(where: { $0.content.hash != nil }) {
-            try record(.setData(node, .deleted, replaces: versions.map(\.tag)))
+            try record(.setData(node, .deleted, replaces: try names(of: versions.map(\.tag))))
         }
         return true
     }
@@ -207,21 +237,6 @@ public final class LogTransaction {
     public func setData(
         _ content: DataContent, of node: NodeID, replacing seen: SeenVersions? = nil
     ) throws -> Bool {
-        try setData(content, of: node, replacingTags: try seen.map(tags))
-    }
-
-    /// The tags of versions that were read before this change began.
-    func tags(of seen: SeenVersions) throws -> [ActionTag] {
-        guard try tables.tagGeneration() == seen.generation else {
-            throw LogStoreError.versionsRenamed
-        }
-        return seen.tags
-    }
-
-    @discardableResult
-    func setData(
-        _ content: DataContent, of node: NodeID, replacingTags seen: [ActionTag]?
-    ) throws -> Bool {
         let versions = try dataVersions(of: node)
         switch NodeData(versions) {
         case .none where content.hash == nil: return false
@@ -229,7 +244,9 @@ public final class LogTransaction {
         default: break
         }
         if content.hash != nil { try ensureNode(node) }
-        try record(.setData(node, content, replaces: seen ?? versions.map(\.tag)))
+        try record(
+            .setData(
+                node, content, replaces: try names(of: seen?.tags ?? versions.map(\.tag))))
         return true
     }
 }

@@ -24,8 +24,7 @@ import Testing
     func makeStore(_ now: @escaping @Sendable () -> Int64 = { 1_760_000_000_000 }) throws -> LogStore {
         try LogStore.create(
             at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
-            options: LogStore.Options(
-                now: now, machineID: { Data(repeating: 7, count: 16) }))
+            options: LogStore.Options(now: now))
     }
 
     func key(_ hash: ContentHash) -> String { remote.key(.blob(testKeys().blobTag(hash))) }
@@ -138,44 +137,48 @@ import Testing
         }
         let node = try await store.write { [contents] in
             let node = try $0.createNode()
-            try $0.setData(contents[0], of: node, replacingTags: [])
+            try $0.setData(contents[0], of: node, replacing: SeenVersions(tags: []))
             return node
         }
         try await store.write { [contents] in
             try $0.setData(contents[1], of: node)
-            try $0.setData(contents[2], of: try $0.createNode(), replacingTags: [])
+            try $0.setData(contents[2], of: try $0.createNode(), replacing: SeenVersions(tags: []))
         }
         let unused = try store.content(Data(repeating: 9, count: 2_000))
         _ = try await upload(Data(repeating: 2, count: 2_000))
         let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
-        #expect(try await transfers.repairBucket() == 0)
-        try await store.setNeedsBlobRepair(true)
-        #expect(try await transfers.repairBucket() == 2)
+        // A damaged change doesn't hold up the others.
+        try await store.write { _ = try $0.createNode() }
+        try await store.run("UPDATE change SET bytes = zeroblob(length) WHERE n = 3")
+        let repaired = try await transfers.repairBucket()
+        #expect(repaired.uploaded == 2)
+        #expect(repaired.damaged.count == 1)
         for content in contents { #expect(await bucket.object(key(content.hash!)) != nil) }
         #expect(await bucket.object(key(unused.hash!)) == nil)
-        #expect(try await store.needsBlobRepair() == false)
+        #expect(try await transfers.repairBucket().uploaded == 0)
         #expect(await bucket.requestCounts[.head] == nil)
     }
 
-    /// A file that can't be read doesn't hold up the others, and the repair
-    /// isn't done yet.
+    /// A file that can't be read doesn't hold up the others.
     @Test func goesOnAfterAnUnreadableFile() async throws {
         let store = try makeStore()
         let contents = try [1, 2].map { try store.content(Data(repeating: $0, count: 2_000)) }
         for content in contents {
             try await store.write {
-                try $0.setData(content, of: try $0.createNode(), replacingTags: [])
+                try $0.setData(content, of: try $0.createNode(), replacing: SeenVersions(tags: []))
             }
         }
         let first = contents.map { $0.hash! }.min()!
         let path = store.blobs.url(for: first).path
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
-        try await store.setNeedsBlobRepair(true)
         let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
         await #expect(throws: GraphStoreError.self) { try await transfers.repairBucket() }
         #expect(await bucket.keys.count == 1)
-        #expect(try await store.needsBlobRepair())
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
-        #expect(try await transfers.repairBucket() == 1)
+        #expect(try await transfers.repairBucket().uploaded == 1)
     }
+}
+
+extension LogStore {
+    func run(_ sql: String) throws { try db.execute(sql) }
 }

@@ -67,15 +67,14 @@ versionContent tx n digest =
 -- not in conflict has one, or none.
 dataContents :: Transaction -> NID -> IO [DataContent]
 dataContents tx n = do
-  versions <- sortOn (\v -> (v.hlc, v.tag)) <$> dataVersions conn n
+  versions <- dataVersions conn n
   let firsts = foldl' (\seen v -> if any (same v) seen then seen else seen <> [v]) [] versions
       same v w = contentDigest v.content == contentDigest w.content
   for firsts \v -> do
-    let Tag device _ _ = v.tag
-        Hlc wall _ = v.hlc
+    let Hlc wall _ = v.hlc
     -- one version of a content may have it inline and another not
     bytes <- versionContent tx n (contentDigest v.content) >>= contentBytes tx
-    label <- deviceLabel conn device
+    label <- deviceLabel conn v.device
     pure
       DataContent
         { hash = contentDigest v.content,

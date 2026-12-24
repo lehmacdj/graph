@@ -1,14 +1,12 @@
-{-# LANGUAGE CPP #-}
-
 -- | What "DAL.Log.Database" builds on: statements, the values that every
 -- database of a graph has, and what the errors of SQLite are to the user.
 module DAL.SQLite.Database
   ( -- * The database
     databaseFileName,
     isSQLiteGraph,
-    currentCopyMarker,
+    openDatabase,
+    isUnfinished,
     ownDevice,
-    advanceOwnVersion,
     checkVersion,
     checkWritable,
 
@@ -17,12 +15,10 @@ module DAL.SQLite.Database
     graphMode,
     graphMaintenance,
     inMaintenance,
-    metaValue,
-    metaCount,
     metaInteger,
+    optionalMetaInteger,
     setMetaValue,
     setMetaInteger,
-    syncInteger,
 
     -- * Tags and clocks
     Tag (..),
@@ -45,8 +41,6 @@ module DAL.SQLite.Database
 where
 
 import DAL.SQLite.Operation (Hlc (..), Tag (..))
-import Data.ByteString qualified as B
-import Data.ByteString.Builder (toLazyByteString, word64BE)
 import Database.SQLite3
   ( SQLData (..),
     SQLError (..),
@@ -55,22 +49,42 @@ import Database.SQLite3
 import Database.SQLite3 qualified as Direct
 import Error.Interrupt (fromExceptionVia)
 import Error.UserError
-import Foreign.C.Types (CInt (..))
-import Foreign.Marshal.Alloc (allocaBytes)
-import Foreign.Marshal.Utils (fillBytes)
-import Foreign.Ptr (Ptr, castPtr)
 import MyPrelude
 import System.Directory (doesFileExist)
-import System.Posix.Files (fileID, getFileStatus)
 
 -- | The name of the database in the directory of a SQLite graph
 databaseFileName :: FilePath
 databaseFileName = "graph.sqlite3"
 
--- | Whether the directory is a SQLite graph: it has a database. Any other
--- directory is a graph of node files.
+-- | Whether the directory is a SQLite graph: it has a database, though maybe an
+-- unfinished one ('isUnfinished'). Any other directory is a graph of node files.
 isSQLiteGraph :: FilePath -> IO Bool
 isSQLiteGraph dir = doesFileExist (dir </> databaseFileName)
+
+-- | A connection to the database of the graph in this directory, with what
+-- every connection sets: every commit is on stable storage before the command
+-- returns (only plain fsync would not get it there on Apple platforms), and so
+-- are checkpoints; the WAL shrinks again after a long transaction
+openDatabase :: FilePath -> IO Connection
+openDatabase dir = do
+  conn <- Direct.open (pack (dir </> databaseFileName))
+  flip onException (Direct.close conn) . executeScript conn $
+    "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;"
+      <> " PRAGMA synchronous = FULL; PRAGMA fullfsync = 1;"
+      <> " PRAGMA checkpoint_fullfsync = 1;"
+      <> " PRAGMA journal_size_limit = 67108864"
+  pure conn
+
+-- | Whether the database is one whose creation was interrupted, or is still
+-- going on, which counts as no graph
+isUnfinished :: Connection -> IO Bool
+isUnfinished conn =
+  not . null
+    <$> query
+      conn
+      "SELECT 1 FROM pragma_user_version WHERE user_version = 0\
+      \ AND NOT EXISTS (SELECT 1 FROM sqlite_schema)"
+      []
 
 -- | A connection to a database
 type Connection = Direct.Database
@@ -111,8 +125,8 @@ checkVersion known conn =
               <> "); use a newer ge (newer-database)"
     _ -> throwIO (invalidDatabase "it has no schema of a graph")
 
--- | Whether the graph is synced (docs/storage-sync-next/local-database.md): whether
--- every operation is kept for the sync engine to upload
+-- | Whether a sync engine syncs the graph
+-- (docs/storage-sync-next/local-database.md)
 data Mode = Local | Synced
   deriving stock (Eq, Show, Generic)
 
@@ -124,14 +138,12 @@ graphMode conn =
     other -> throwIO . invalidDatabase $ "its mode is " <> tshow other
 
 -- | The maintenance in progress (@meta.maintenance@), if any: the sync
--- engine rebuilds the database, migrates it or gives it a new identity. A
--- database without the row (made before it existed) has none.
+-- engine rebuilds the database, migrates it or gives it a new identity. There
+-- is no row when there is none.
 graphMaintenance :: Connection -> IO (Maybe Text)
 graphMaintenance conn =
-  query conn "SELECT value FROM meta WHERE key = 'maintenance'" [] >>= \case
-    [] -> pure Nothing
-    [[SQLNull]] -> pure Nothing
-    [[SQLText what]] -> pure (Just what)
+  optionalMetaValue conn "maintenance" >>= traverse \case
+    SQLText what -> pure what
     other -> throwIO . invalidDatabase $ "its maintenance is " <> tshow other
 
 -- | Refuse to write while the sync engine maintains the database
@@ -171,56 +183,27 @@ ownDevice conn =
     SQLBlob bytes | length bytes == 16 -> pure bytes
     _ -> throwIO (invalidDatabase "its device id is not 16 bytes")
 
--- | What @meta.copy_marker@ holds for the database in this directory, which
--- is there: the 16 bytes of the machine's id
--- (@gethostuuid()@ on macOS; none elsewhere, which is 16 zero bytes) and the
--- inode number of @graph.sqlite3@, 8 bytes big-endian. A database whose
--- marker differs was copied, restored or moved.
-currentCopyMarker :: FilePath -> IO ByteString
-currentCopyMarker dir = do
-  machine <- machineId
-  inode <- fileID <$> getFileStatus (dir </> databaseFileName)
-  pure $ machine <> toStrict (toLazyByteString (word64BE (fromIntegral inode)))
-
--- | The machine's id: 16 bytes
-machineId :: IO ByteString
-#if defined(darwin_HOST_OS)
-machineId = allocaBytes 16 \uuid -> allocaBytes 16 \noLimit -> do
-  -- a timeout of zero waits for as long as the id takes (it is there once
-  -- the system is up); GraphKit asks the same way
-  fillBytes noLimit 0 16
-  result <- c_gethostuuid uuid noLimit
-  if result == 0
-    then B.packCStringLen (castPtr uuid, 16)
-    else pure (B.replicate 16 0)
-
-foreign import capi unsafe "unistd.h gethostuuid"
-  c_gethostuuid :: Ptr Word8 -> Ptr () -> IO CInt
-#else
-machineId = pure (B.replicate 16 0)
-#endif
-
 metaValue :: Connection -> Text -> IO SQLData
 metaValue conn key =
-  query conn "SELECT value FROM meta WHERE key = ?" [SQLText key] >>= \case
-    [[value]] -> pure value
-    _ -> throwIO . invalidDatabase $ "it has no " <> key
+  optionalMetaValue conn key
+    >>= maybe (throwIO . invalidDatabase $ "it has no " <> key) pure
 
--- | A value of @meta@ that counts from 0 and may be absent
-metaCount :: Connection -> Text -> IO Int64
-metaCount conn key =
-  query conn "SELECT value FROM meta WHERE key = ?" [SQLText key] <&> \case
-    [[SQLInteger i]] -> i
-    _ -> 0
+optionalMetaValue :: Connection -> Text -> IO (Maybe SQLData)
+optionalMetaValue conn key =
+  headMay . concat <$> query conn "SELECT value FROM meta WHERE key = ?" [SQLText key]
 
 metaInteger :: Connection -> Text -> IO Int64
-metaInteger conn key =
-  metaValue conn key >>= \case
-    SQLInteger i -> pure i
-    _ -> throwIO . invalidDatabase $ "its " <> key <> " is not an integer"
+metaInteger conn key = metaValue conn key >>= integerOf key
 
--- | Set a value of @meta@, also one that a database made before it existed
--- lacks
+optionalMetaInteger :: Connection -> Text -> IO (Maybe Int64)
+optionalMetaInteger conn key = optionalMetaValue conn key >>= traverse (integerOf key)
+
+integerOf :: Text -> SQLData -> IO Int64
+integerOf key = \case
+  SQLInteger i -> pure i
+  _ -> throwIO . invalidDatabase $ "its " <> key <> " is not an integer"
+
+-- | Set a value of @meta@, also one that isn't there
 setMetaValue :: Connection -> Text -> SQLData -> IO ()
 setMetaValue conn key value =
   execute conn "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)" [SQLText key, value]
@@ -228,41 +211,14 @@ setMetaValue conn key value =
 setMetaInteger :: Connection -> Text -> Int64 -> IO ()
 setMetaInteger conn key = setMetaValue conn key . SQLInteger
 
--- | An integer of the sync engine's state, if it has recorded one
-syncInteger :: Connection -> Text -> IO (Maybe Int64)
-syncInteger conn key =
-  query conn "SELECT value FROM sync_state WHERE key = ?" [SQLText key] >>= \case
-    [[SQLInteger i]] -> pure (Just i)
-    [[SQLNull]] -> pure Nothing
-    [] -> pure Nothing
-    _ -> throwIO . invalidDatabase $ "its sync state " <> key <> " is not an integer"
-
 -- | A tag as a row of the database holds it
 tagValues :: Tag -> [SQLData]
-tagValues (Tag device seqNumber position) =
-  [SQLBlob device, SQLInteger seqNumber, SQLInteger position]
+tagValues (Tag change position) = [SQLInteger change, SQLInteger position]
 
 tagFromValues :: [SQLData] -> IO Tag
 tagFromValues = \case
-  [SQLBlob device, SQLInteger seqNumber, SQLInteger position] ->
-    pure (Tag device seqNumber position)
+  [SQLInteger change, SQLInteger position] -> pure (Tag change position)
   other -> throwIO . invalidDatabase $ "it has an invalid tag " <> tshow other
-
--- | Count the device's operation with this seq in the version vector, if
--- the one before it is counted there: always, but while a rebuild has yet
--- to download the device's earlier operations, which this must not hide.
-advanceOwnVersion :: Connection -> ByteString -> Int64 -> IO ()
-advanceOwnVersion conn device seqNumber = do
-  counted <-
-    query conn "SELECT seq FROM version_vector WHERE device = ?" [SQLBlob device]
-      <&> \case
-        [[SQLInteger s]] -> s
-        _ -> 0
-  when (counted == seqNumber - 1) $
-    execute
-      conn
-      "INSERT OR REPLACE INTO version_vector (device, seq) VALUES (?, ?)"
-      [SQLBlob device, SQLInteger seqNumber]
 
 -- | What a failure of SQLite is to the user: what it means, with SQLite's
 -- own code and message.

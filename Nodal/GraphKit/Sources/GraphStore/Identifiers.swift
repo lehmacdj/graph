@@ -36,7 +36,7 @@ extension FixedBytesIdentifier {
     }
 }
 
-/// 16 random bytes generated once per database copy (**permanent**).
+/// 16 random bytes generated for each new database (**permanent**).
 public struct DeviceID: FixedBytesIdentifier {
     public static let byteCount = 16
     public let bytes: Data
@@ -50,52 +50,51 @@ public struct GraphID: FixedBytesIdentifier {
     public init(uncheckedBytes: Data) { bytes = uncheckedBytes }
 }
 
-/// Identifies one add action: `[device, seq, index]`, the index being the
-/// action's position in its operation's action array.
-public struct ActionTag: Hashable, Sendable, Comparable, CustomStringConvertible {
-    public var device: DeviceID
-    public var seq: UInt64
-    public var index: UInt64
+/// Names a change: the start of a hash of its bytes (**permanent**).
+public struct ChangeID: FixedBytesIdentifier {
+    public static let byteCount = 16
+    public let bytes: Data
+    public init(uncheckedBytes: Data) { bytes = uncheckedBytes }
+}
 
-    public init(device: DeviceID, seq: UInt64, index: UInt64) {
-        self.device = device
-        self.seq = seq
-        self.index = index
-    }
+/// The random bytes of a change, which keep two edits apart that are the same
+/// otherwise (**permanent**).
+public struct ChangeRandom: FixedBytesIdentifier {
+    public static let byteCount = 8
+    public let bytes: Data
+    public init(uncheckedBytes: Data) { bytes = uncheckedBytes }
+}
 
+/// Names what one action created, as a list of tags in a change has it: the
+/// action's change, and its index in there.
+public enum ActionTag: Hashable, Sendable, Comparable, CustomStringConvertible {
+    /// An earlier action of the change that has the list.
+    case own(UInt64)
+    case other(ChangeID, UInt64)
+
+    /// The order of the encodings (**permanent**).
     public static func < (lhs: ActionTag, rhs: ActionTag) -> Bool {
-        (lhs.device, lhs.seq, lhs.index) < (rhs.device, rhs.seq, rhs.index)
+        switch (lhs, rhs) {
+        case (.own(let a), .own(let b)): a < b
+        case (.own, .other): true
+        case (.other, .own): false
+        case (.other(let a, let i), .other(let b, let j)): (a, i) < (b, j)
+        }
     }
 
-    public var description: String { "\(device.hex)/\(seq)/\(index)" }
-}
-
-extension ActionTag {
     public var cbor: CBOR {
-        .array([.bytes(device.bytes), .unsigned(seq), .unsigned(index)])
-    }
-}
-
-public struct OperationID: Hashable, Sendable, Comparable, CustomStringConvertible {
-    public var device: DeviceID
-    public var seq: UInt64
-
-    public init(device: DeviceID, seq: UInt64) {
-        self.device = device
-        self.seq = seq
+        switch self {
+        case .own(let index): .unsigned(index)
+        case .other(let change, let index): .array([.bytes(change.bytes), .unsigned(index)])
+        }
     }
 
-    public static func < (lhs: OperationID, rhs: OperationID) -> Bool {
-        (lhs.device, lhs.seq) < (rhs.device, rhs.seq)
+    public var description: String {
+        switch self {
+        case .own(let index): "\(index)"
+        case .other(let change, let index): "\(change.hex)/\(index)"
+        }
     }
-
-    public var description: String { "\(device.hex)#\(seq)" }
-}
-
-extension OperationID {
-    /// Every unsigned integer of an operation is below 2^63, so that it fits
-    /// SQLite's signed 64-bit integers.
-    public static let integerLimit: UInt64 = 1 << 63
 }
 
 /// Node identifiers (NIDs): 12 base62 characters.
