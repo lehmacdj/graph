@@ -68,9 +68,8 @@ extension RemoteGraph {
     }
 }
 
-/// Downloads the blobs that clients want, and uploads those that the bucket
-/// lacks when asked to (docs/storage-sync-next/blobs.md). It runs beside
-/// discovery and the uploads of changes, which never wait for it.
+/// Downloads the blobs that clients want (docs/storage-sync-next/blobs.md). It
+/// runs beside discovery and the uploads of changes, which never wait for it.
 public actor BlobTransfers {
     private let remote: RemoteGraph
     private let store: LogStore
@@ -160,46 +159,6 @@ public actor BlobTransfers {
             }
         }
         throw ObjectStoreError.replacedDuringDownload(remote.key(name))
-    }
-
-    // MARK: Uploads of what the bucket lacks
-
-    /// Uploads every blob that a change refers to, that this device holds, and
-    /// that the bucket lacks.
-    /// - Returns: how many it uploaded, and the changes that are damaged, so
-    ///   that it can't tell what they refer to.
-    @discardableResult
-    public func repairBucket() async throws -> (uploaded: Int, damaged: [HeldBackChange]) {
-        let prefix = remote.root + "blobs/v1/"
-        var present: Set<String> = []
-        for object in try await remote.store.listAll(prefix: prefix).objects {
-            present.insert(object.key)
-        }
-        var checked: Set<ContentHash> = []
-        var count = 0
-        var damaged: [HeldBackChange] = []
-        var failure: (any Error)?
-        var last: Int64? = 0
-        while let first = last {
-            let blobs: Set<ContentHash>
-            let more: [HeldBackChange]
-            (blobs, more, last) = try await store.blobsInLog(after: first)
-            damaged += more
-            for blob in blobs.subtracting(checked).sorted() {
-                try Task.checkCancellation()
-                checked.insert(blob)
-                guard store.blobs.contains(blob),
-                    !present.contains(remote.key(.blob(remote.keys.blobTag(blob))))
-                else { continue }
-                do {
-                    if try await remote.upload(blob, from: store.blobs, cache: cache) { count += 1 }
-                } catch let error as GraphStoreError {
-                    failure = error  // one file can't be read; go on with the others
-                }
-            }
-        }
-        if let failure { throw failure }
-        return (count, damaged)
     }
 }
 

@@ -23,6 +23,10 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case blobMissing(ContentHash)
     /// The file of a blob doesn't hold what its name says.
     case blobDamaged(ContentHash)
+    /// The graph is only on this device.
+    case notSynced
+    /// This device was retired from the graph.
+    case retiredDevice
 
     public var description: String {
         switch self {
@@ -54,6 +58,12 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
             "The data \(hash.hex) isn't on this device (blob-missing)"
         case .blobDamaged(let hash):
             "The file of the data \(hash.hex) is damaged (blob-damaged)"
+        case .notSynced:
+            "The graph isn't synced, so it has no bucket to repair. ge sync add syncs it "
+                + "(not-synced)"
+        case .retiredDevice:
+            "This device was retired from the graph, so it no longer syncs. It can rejoin as a new "
+                + "device with ge sync rejoin (device-retired)"
         }
     }
 

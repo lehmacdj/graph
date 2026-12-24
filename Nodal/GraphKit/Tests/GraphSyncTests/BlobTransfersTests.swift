@@ -163,38 +163,6 @@ import Testing
         #expect(try store.blobs.read(hash) == content)
     }
 
-    @Test func uploadsWhatTheBucketLacks() async throws {
-        let store = try makeStore()
-        var contents: [DataContent] = []
-        // The first version is replaced, and only the log names it.
-        for byte in UInt8(1)...3 {
-            contents.append(try store.content(Data(repeating: byte, count: 2_000)))
-        }
-        let node = try await store.write { [contents] in
-            let node = try $0.createNode()
-            try $0.setData(contents[0], of: node, replacing: SeenVersions(tags: []))
-            return node
-        }
-        try await store.write { [contents] in
-            try $0.setData(contents[1], of: node)
-            try $0.setData(contents[2], of: try $0.createNode(), replacing: SeenVersions(tags: []))
-        }
-        let unused = try store.content(Data(repeating: 9, count: 2_000))
-        _ = try await upload(Data(repeating: 2, count: 2_000))
-        let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
-        // A damaged change doesn't hold up the others.
-        try await store.write { _ = try $0.createNode() }
-        try await store.run("UPDATE change SET bytes = zeroblob(length) WHERE n = 3")
-        let repaired = try await transfers.repairBucket()
-        #expect(repaired.uploaded == 2)
-        #expect(repaired.damaged.count == 1)
-        for content in contents { #expect(await bucket.object(key(content.hash!)) != nil) }
-        #expect(await bucket.object(key(unused.hash!)) == nil)
-        #expect(try await transfers.repairBucket().uploaded == 0)
-        #expect(await bucket.requestCounts[.head] == nil)
-    }
-
-    /// A file that can't be read doesn't hold up the others.
     /// A file that changes each time between the look at it and its sealing
     /// counts as absent, so that it doesn't hold back the changes that name it.
     @Test func changesWhileItIsSealed() async throws {
@@ -208,24 +176,6 @@ import Testing
         })
         #expect(looks.value == 2)
         #expect(await bucket.keys == [])
-    }
-
-    @Test func goesOnAfterAnUnreadableFile() async throws {
-        let store = try makeStore()
-        let contents = try [1, 2].map { try store.content(Data(repeating: $0, count: 2_000)) }
-        for content in contents {
-            try await store.write {
-                try $0.setData(content, of: try $0.createNode(), replacing: SeenVersions(tags: []))
-            }
-        }
-        let first = contents.map { $0.hash! }.min()!
-        let path = store.blobs.url(for: first).path
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
-        let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
-        await #expect(throws: GraphStoreError.self) { try await transfers.repairBucket() }
-        #expect(await bucket.keys.count == 1)
-        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
-        #expect(try await transfers.repairBucket().uploaded == 1)
     }
 }
 

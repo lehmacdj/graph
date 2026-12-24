@@ -200,7 +200,7 @@ import Testing
             remote: RemoteGraph(
                 store: front, prefix: "", keys: testKeys(),
                 retries: RetryPolicy(attempts: 1) { _ in }),
-            blobs: store.blobs, options: options)
+            store: store, options: options)
     }
 
     /// Of large files, one at a time, and small ones pass them.
@@ -213,7 +213,7 @@ import Testing
             let data = Data(repeating: UInt8(number), count: size)
             let hash = try #require(try device.store.content(data).hash)
             if number <= 2 { large.insert(blobKey(hash)) }
-            await uploads.add(Int64(number), waitingFor: [hash])
+            try await uploads.add(Int64(number), waitingFor: [hash])
         }
         let inFlight = Shared<[String]>([]), order = Shared<[String]>([])
         let most = Shared((all: 0, large: 0))
@@ -256,7 +256,7 @@ import Testing
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let hash = try #require(try device.store.content(Data(repeating: 1, count: 3_000)).hash)
-        await uploads.add(1, waitingFor: [hash])
+        try await uploads.add(1, waitingFor: [hash])
         let (started, signal) = AsyncStream.makeStream(of: Void.self)
         front.before { request, _ in
             guard request == .put else { return }

@@ -79,6 +79,8 @@ public actor LogStore {
 
     /// Held during a long write transaction.
     private var longWriteLock: LongWriteLock?
+    /// Whether `temp.listed_blob` holds a finished listing.
+    var hasBlobListing = false
 
     // MARK: Creating and opening
 
@@ -91,9 +93,11 @@ public actor LogStore {
 
     /// Creates a graph in a directory that has none. It goes on with a database
     /// that an interrupted creation left without tables, if nothing else is there.
+    /// - Parameter remote: what a synced graph syncs with. Without one, the engine
+    ///   waits until the user asks for a repair.
     public static func create(
         at directory: URL, mode: Mode = .local, graph: GraphID = .random(),
-        options: Options = Options()
+        remote: SyncRemote? = nil, options: Options = Options()
     ) throws -> LogStore {
         guard try !isGraph(directory) || hasOnlyDatabase(directory) else {
             throw GraphStoreError.alreadyExists(directory)
@@ -118,9 +122,9 @@ public actor LogStore {
                 ("graph_id", graph), ("device_id", DeviceID.random()), ("mode", mode.rawValue),
                 ("hlc_wall", 0), ("hlc_counter", 0), ("pin_all", 0),
             ]
-            for (key, value) in settings {
-                try LogTables(db: db, itemCap: options.itemCap).setMeta(key, value)
-            }
+            let tables = LogTables(db: db, itemCap: options.itemCap)
+            for (key, value) in settings { try tables.setMeta(key, value) }
+            if let remote { try tables.setRemote(SyncStateKey.remote, remote) }
             try db.execute("PRAGMA user_version = \(LogSchema.version)")
         }
         return try LogStore(at: directory, options: options)
@@ -218,17 +222,17 @@ public actor LogStore {
     /// Runs `body` in a write transaction. A writer that finds the database
     /// locked fails after 5 seconds, unless a long write is running, which it
     /// waits for.
-    /// - Parameter isOwnChange: whether it writes a change of this device,
-    ///   which must be on stable storage when this returns. Everything else
-    ///   can be received or made again.
+    /// - Parameter isFlushed: whether it must be on stable storage when this
+    ///   returns, as a change of this device, or what something outside the
+    ///   database relies on. Everything else can be received or made again.
     func transaction<T>(
-        by writer: Writer = .client, isOwnChange: Bool = false, _ body: () throws -> T
+        by writer: Writer = .client, isFlushed: Bool = false, _ body: () throws -> T
     ) async throws -> T {
         guard !isReadOnly else { throw LogStoreError.readOnly }
         while true {
             do {
                 try db.execute(
-                    isOwnChange
+                    isFlushed
                         ? "PRAGMA synchronous = FULL; PRAGMA fullfsync = 1"
                         : "PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0")
                 let result = try checkedTransaction(by: writer, body)
@@ -271,7 +275,7 @@ public actor LogStore {
     public func write<T: Sendable>(
         isImport: Bool = false, _ body: @Sendable (LogTransaction) throws -> T
     ) async throws -> T {
-        let (result, changed) = try await transaction(isOwnChange: true) {
+        let (result, changed) = try await transaction(isFlushed: true) {
             let change = try LogTransaction(
                 tables: tables, now: options.now(), isImport: isImport,
                 becameLarge: announceLongWrite,

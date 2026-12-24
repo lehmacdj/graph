@@ -178,7 +178,7 @@ extension LogStore {
 
     /// A change of the log, with the blobs that it refers to. Throws a
     /// `HeldBackChange` if it can't be uploaded.
-    private func readForUpload(
+    func readForUpload(
         _ change: Int64, isOwn: Bool = false
     ) throws -> (ByteSource, Set<ContentHash>) {
         var blobs: Set<ContentHash> = []
@@ -197,30 +197,6 @@ extension LogStore {
             throw HeldBackChange(name: verdict.id!.hex, reason: reason, change: change)
         }
         return (bytes, blobs)
-    }
-
-    /// The blobs that some of the changes in the log refer to, the damaged ones
-    /// among these changes, and where to go on: call it with 0 first, and then
-    /// with `next` until that is nil.
-    public func blobsInLog(
-        after last: Int64
-    ) throws -> (blobs: Set<ContentHash>, damaged: [HeldBackChange], next: Int64?) {
-        try read {
-            let changes = try db.rows(
-                "SELECT n FROM change WHERE n > ? AND length IS NOT NULL ORDER BY n LIMIT 1000",
-                [last]
-            ).map { $0.int(0) }
-            var blobs: Set<ContentHash> = []
-            var damaged: [HeldBackChange] = []
-            for change in changes {
-                do {
-                    blobs.formUnion(try readForUpload(change).1)
-                } catch let change as HeldBackChange {
-                    damaged.append(change)
-                }
-            }
-            return (blobs, damaged, changes.last)
-        }
     }
 
     /// How far `unsentChanges` counts.

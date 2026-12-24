@@ -9,10 +9,12 @@ import GraphStore
 /// and takes a change into a segment only once all its files are settled.
 ///
 /// It lives only in memory: after a restart, each file is looked for in the
-/// bucket again.
+/// bucket again. During a repair, it goes by the listing of the bucket's files,
+/// and also uploads those that `BucketRepair` finds missing.
 actor FileUploads {
     private let remote: RemoteGraph
-    private let blobs: ContentStore
+    private let store: LogStore
+    private var blobs: ContentStore { store.blobs }
     private let options: EngineOptions
     /// Called whenever a file has been settled or has failed.
     private let onProgress: @Sendable () -> Void
@@ -23,6 +25,8 @@ actor FileUploads {
         var changes: Set<Int64> = []
         /// The first of them. Files are uploaded in this order.
         var first: Int64
+        /// Whether the repair waits for it, also if no unsent change names it.
+        var isOfRepair = false
         var outcome: Outcome?
         var upload: Task<Void, Never>?
         var failure: Failure?
@@ -50,16 +54,20 @@ actor FileUploads {
     /// Grows whenever a file is settled, or fails for a new reason that the user
     /// is to be told.
     private(set) var progress = 0
+    /// How many files were uploaded.
+    private(set) var uploaded = 0
+    /// Files of the repair that neither the bucket nor this device has.
+    private(set) var missingOfRepair: Set<ContentHash> = []
     /// Files that the bucket has got since `takeArrived` was called.
     private var arrived: Set<ContentHash> = []
     private var isStopped = false
 
     init(
-        remote: RemoteGraph, blobs: ContentStore, options: EngineOptions,
+        remote: RemoteGraph, store: LogStore, options: EngineOptions,
         onProgress: @escaping @Sendable () -> Void = {}
     ) {
         self.remote = remote
-        self.blobs = blobs
+        self.store = store
         self.options = options
         self.onProgress = onProgress
     }
@@ -97,14 +105,21 @@ actor FileUploads {
     }
 
     /// A change that can be sent once these are settled.
-    func add(_ change: Int64, waitingFor hashes: Set<ContentHash>) {
+    func add(_ change: Int64, waitingFor hashes: Set<ContentHash>) async throws {
         for hash in hashes {
+            let isListed = try await store.hasListedBlob(tag(hash)) == true
             var file = files[hash] ?? File(size: size(of: hash), first: change)
             file.changes.insert(change)
             file.first = min(file.first, change)
+            if isListed, file.isWaiting {
+                file.outcome = .inBucket
+                progress += 1
+            }
             files[hash] = file
         }
     }
+
+    private func tag(_ hash: ContentHash) -> BlobTag { remote.keys.blobTag(hash) }
 
     /// Looks here once more for files that were missing.
     /// - Returns: those that are here now, or can't be read. They are uploaded like
@@ -126,6 +141,58 @@ actor FileUploads {
     /// They go into a segment now. If that isn't sent, they are looked for again.
     func forget(_ hashes: Set<ContentHash>) {
         for hash in hashes where files[hash]?.outcome != nil { files[hash] = nil }
+    }
+
+    // MARK: For the repair
+
+    /// Forgets which files the bucket has, since it may have lost them.
+    func beginAgain() async {
+        await cancelAll()
+        for (hash, file) in files {
+            var file = file
+            file.outcome = nil
+            file.isOfRepair = false
+            files[hash] = file.changes.isEmpty ? nil : file
+        }
+        missingOfRepair = []
+    }
+
+    func endRepair() { missingOfRepair = [] }
+
+    /// A file that a change names and that the bucket lacks.
+    func addForRepair(_ hash: ContentHash, of change: Int64) {
+        var file = files[hash] ?? File(size: size(of: hash), first: change)
+        file.first = min(file.first, change)
+        file.isOfRepair = true
+        files[hash] = file
+        settleRepair(of: hash)
+    }
+
+    private func settleRepair(of hash: ContentHash) {
+        guard let file = files[hash], file.isOfRepair, let outcome = file.outcome else { return }
+        if outcome == .missing { missingOfRepair.insert(hash) }
+        files[hash]?.isOfRepair = false
+        // The listing knows it now.
+        if file.changes.isEmpty { files[hash] = nil }
+    }
+
+    /// How many files the repair waits for.
+    var countOfRepair: Int { files.values.count(where: \.isOfRepair) }
+
+    /// Files of the repair that can't be uploaded, each with a change that names
+    /// it.
+    var blockedOfRepair: [ContentHash: Int64] {
+        files.filter { $0.value.isOfRepair && $0.value.failure?.isTemporary == false }
+            .mapValues(\.first)
+    }
+
+    /// The repair no longer waits for these. The changes that name them do.
+    func leaveToChanges(_ blocked: [ContentHash: Int64]) {
+        for (hash, change) in blocked where files[hash]?.isOfRepair == true {
+            files[hash]?.isOfRepair = false
+            files[hash]?.changes.insert(change)
+            progress += 1
+        }
     }
 
     // MARK: For the engine
@@ -190,7 +257,8 @@ actor FileUploads {
     private static func isBefore(
         _ one: (key: ContentHash, value: File), _ other: (key: ContentHash, value: File)
     ) -> Bool {
-        (one.value.first, one.key.hex) < (other.value.first, other.key.hex)
+        one.value.first == other.value.first
+            ? one.key.hex < other.key.hex : one.value.first < other.value.first
     }
 
     /// Waits for all in flight.
@@ -253,7 +321,10 @@ actor FileUploads {
 
     private func finish(_ hash: ContentHash, _ result: Result<Outcome, any Error>) {
         guard var file = files[hash] else { return }
-        defer { files[hash] = file }
+        defer {
+            files[hash] = file
+            settleRepair(of: hash)
+        }
         file.upload = nil
         switch result {
         case .success(let outcome):
@@ -276,9 +347,17 @@ actor FileUploads {
     }
 
     private func upload(_ hash: ContentHash) async throws -> Outcome {
-        if try await remote.has(hash) { return .inBucket }
-        return try await remote.upload(hash, from: blobs, cache: options.cache)
-            ? .inBucket : .missing
+        let isListed = try await store.hasListedBlob(tag(hash))
+        if isListed == true { return .inBucket }
+        if isListed == nil, try await remote.has(hash) { return .inBucket }
+        if try await remote.upload(hash, from: blobs, cache: options.cache) {
+            uploaded += 1
+            try await store.addUploadedBlob(tag(hash))
+            return .inBucket
+        }
+        // Another device may have uploaded it since the listing.
+        if isListed == false, try await remote.has(hash) { return .inBucket }
+        return .missing
     }
 
     private func failure(of hash: ContentHash, _ error: any Error) -> Failure {

@@ -11,8 +11,12 @@ public struct SyncState: Sendable {
     public var maintenance: Maintenance?
     /// Whether this device's id is retired, which is final.
     public var isRetired: Bool
-    /// The bucket is to be repaired, and it isn't known yet what it lacks.
-    public var awaitsRepair: Bool
+    /// Nil if no repair of the bucket is asked for or going on.
+    public var repair: RepairStage?
+    /// The bucket that the repair was asked for.
+    public var repairRemote: SyncRemote?
+    /// The bucket that this database syncs with. Nil if none was recorded.
+    public var remote: SyncRemote?
     /// The graph's key, once it was found.
     public var key: KeyID?
     public var isFirstSyncPending: Bool
@@ -35,7 +39,7 @@ public struct SyncState: Sendable {
     }
 
     /// Whether this device may send its changes and write its status.
-    public var mayUpload: Bool { maySync && maintenance == nil && !awaitsRepair }
+    public var mayUpload: Bool { maySync && maintenance == nil && repair != .reading }
 
     /// Once a day. A time that is still to come is from a clock that was wrong.
     public var isListingDue: Bool {
@@ -51,7 +55,9 @@ extension LogStore {
             return SyncState(
                 graph: try tables.graphID(), device: device, mode: try tables.mode(),
                 maintenance: try tables.maintenance(), isRetired: try tables.isRetired(device),
-                awaitsRepair: try isSet(SyncStateKey.repair),
+                repair: try tables.repairStage(),
+                repairRemote: try tables.remote(SyncStateKey.repairRemote),
+                remote: try tables.remote(SyncStateKey.remote),
                 key: try tables.syncState(SyncStateKey.key)?.text.flatMap(KeyID.init(hex:)),
                 isFirstSyncPending: try isSet(SyncStateKey.firstSyncPending),
                 isMergePending: try tables.syncState(SyncStateKey.mergeRemote) != nil,

@@ -70,12 +70,12 @@ extension LogStore {
     public func recordListing(missing: MissingChanges?, needsUpgrade: Bool) async throws {
         try await transaction(by: .engine) {
             try tables.setSyncState(SyncStateKey.lastListing, options.now())
-            let isWaiting = try db.row(
-                "SELECT 1 FROM change WHERE state = 2 AND state IN (1, 2) LIMIT 1") != nil
-            if !needsUpgrade, !isWaiting { try tables.dropNotices(.upgradeNeeded) }
+            if !needsUpgrade, try !tables.hasChangesThatWaitForAnUpdate() {
+                try tables.dropNotices(.upgradeNeeded)
+            }
             // A repair is about to find out, and nothing is said until then.
             guard let missing, !missing.isEmpty,
-                try tables.syncState(SyncStateKey.repair)?.int64 != 1
+                try tables.repairStage() != .reading
             else {
                 try tables.dropSyncState(SyncStateKey.missingChanges)
                 try tables.dropNotices(.changesMissing)
@@ -92,15 +92,21 @@ extension LogStore {
         announceChange()
     }
 
+    /// How many each device wrote, such as "MacBook: 3, iPhone: 1".
+    public func writers(of missing: MissingChanges) throws -> String {
+        let writers = try read {
+            try missing.writers.sorted { $0.value > $1.value }.map { writer, count in
+                "\(try writer.map(tables.label(of:)) ?? "a device that isn't known"): \(count)"
+            }
+        }
+        return writers.prefix(5).joined(separator: ", ") + (writers.count > 5 ? ", …" : "")
+    }
+
     private func text(_ missing: MissingChanges) throws -> String {
         let repair = "ge sync repair '\(directory.path)'"
-        let writers = try missing.writers.sorted { $0.value > $1.value }.map { writer, count in
-            "\(try writer.map(tables.label(of:)) ?? "a device that isn't known"): \(count)"
-        }
-        let shown = writers.prefix(5).joined(separator: ", ") + (writers.count > 5 ? ", …" : "")
         let changes = missing.count == 1 ? "1 change" : "\(missing.count) changes"
-        var text = "The bucket lacks \(changes) (\(shown)); this device holds \(missing.held) of "
-            + "them. "
+        var text = "The bucket lacks \(changes) (\(try writers(of: missing))); this device holds "
+            + "\(missing.held) of them. "
         if missing.held > 0 {
             text += "Run \(repair) on this device, then on every other device and on backups"
         } else {

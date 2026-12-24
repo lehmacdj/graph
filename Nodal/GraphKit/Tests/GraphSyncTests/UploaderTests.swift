@@ -36,7 +36,7 @@ import Testing
         let options = testOptions(clock, cache: cache)
         return Uploader(
             remote: remote, store: store,
-            files: FileUploads(remote: remote, blobs: store.blobs, options: options),
+            files: FileUploads(remote: remote, store: store, options: options),
             discovery: Discovery(remote: remote, store: store, options: options), options: options)
     }
 
@@ -484,7 +484,7 @@ import Testing
         func makeUploader(_ options: EngineOptions) -> Uploader {
             Uploader(
                 remote: remote, store: store,
-                files: FileUploads(remote: remote, blobs: store.blobs, options: options),
+                files: FileUploads(remote: remote, store: store, options: options),
                 discovery: Discovery(remote: remote, store: store, options: options),
                 options: options)
         }

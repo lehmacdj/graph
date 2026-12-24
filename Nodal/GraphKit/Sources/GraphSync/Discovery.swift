@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GraphEncryption
 import GraphLog
@@ -45,6 +46,8 @@ actor Discovery {
     private var counter: Int64 = 0
     /// When all logs were listed for a complete listing that isn't finished.
     private var listedAll: ContinuousClock.Instant?
+    /// A hash of the names of the segments that it showed.
+    private var listed: SHA256Digest?
     /// Whether that showed a format that this program doesn't know, and whether
     /// that is one of changes.
     private var newerFormat = (any: false, changes: false)
@@ -63,15 +66,17 @@ actor Discovery {
 
     /// Reads the directory, the statuses, and what they announce. Once a day it
     /// also lists and reads everything.
-    func run() async throws -> Report {
+    /// - Parameter isRepair: whether to do the first stage of a repair: it lists
+    ///   and reads everything now, and marks what the bucket lacks.
+    func run(isRepair: Bool = false) async throws -> Report {
         try await store.prepareListings()
         var report = Report()
         let state = try await store.syncState()
-        let isListingDue = state.isListingDue
+        let isListingDue = state.isListingDue || isRepair
         // A new device isn't listed before it has read the history.
         var devices = try await readDirectory(adding: state.mayUpload ? [state.device] : [], &report)
         devices.insert(state.device)
-        var mustList = isListingDue
+        var mustList = isRepair || isListingDue
             && listedAll.map { options.now() - $0 >= .seconds(86_400) } ?? true
         let isFresh = mustList
         if mustList {
@@ -96,7 +101,9 @@ actor Discovery {
         try await readLogs(&report)
         if isListingDue {
             report.isListingUnfinished = true
-            if listedAll != nil { try await finishListing(isFresh: isFresh, &report) }
+            if listedAll != nil {
+                try await finishListing(isFresh: isFresh, isRepair: isRepair, &report)
+            }
         }
         return report
     }
@@ -484,12 +491,14 @@ actor Discovery {
     /// status announces.
     private func listAll() async throws {
         listedAll = nil
+        var hasher = SHA256()
         counter += 1
         let listing = counter
         var otherNames: [String] = []
         var gone = try await reportedKeys()
         try await remote.forEachSegmentPage(of: nil) { segments, others in
             try await store.add(segments, listing: listing)
+            for segment in segments { hasher.update(data: Data(segment.name.path.utf8)) }
             if !gone.isEmpty {
                 gone.subtract(segments.map { remote.key($0.name) })
                 gone.subtract(others.map { remote.root + $0 })
@@ -498,6 +507,7 @@ actor Discovery {
         }
         try await store.finishListing(listing)
         listedAll = options.now()
+        listed = hasher.finalize()
         for key in gone { try await store.dropNotices(.invalidSegment, about: "\(key) ") }
         try await report(otherNames, .invalidSegment)
     }
@@ -507,23 +517,36 @@ actor Discovery {
     /// upload in progress doesn't count.
     /// - Parameter isFresh: whether everything was listed in this discovery.
     ///   Otherwise the listing doesn't know what was uploaded since.
-    private func finishListing(isFresh: Bool, _ report: inout Report) async throws {
+    /// - Parameter isRepair: whether to mark what the bucket lacks as not sent.
+    private func finishListing(
+        isFresh: Bool, isRepair: Bool, _ report: inout Report
+    ) async throws {
         do {
-            if try await store.hasListed(.waiting) { return }
-            if !isFresh, try await !listAgain(&report) { return }
-            var missing = try await missingChanges()
-            if missing?.isEmpty == false {
-                guard try await listAgain(&report) else { return }
-                missing = try await missingChanges()
+            if isRepair {
+                guard try await listUntilNothingChanges(&report) else { return }
+                try await store.markWhatTheBucketLacks()
+            } else {
+                if try await store.hasListed(.waiting) { return }
+                if !isFresh, try await !listAgain(&report) { return }
             }
-            let lacking = try await store.missingFiles()
-            var found: Set<ContentHash> = []
-            for blob in lacking where try await remote.has(blob) { found.insert(blob) }
-            try await store.removeMissingFiles(found)
+            var missing = try await missingChanges()
+            var lacking: Set<ContentHash> = []
+            // The repair has just listed twice, and looks for the files itself.
+            if !isRepair {
+                if missing?.isEmpty == false {
+                    guard try await listAgain(&report) else { return }
+                    missing = try await missingChanges()
+                }
+                lacking = try await store.missingFiles()
+                var found: Set<ContentHash> = []
+                for blob in lacking where try await remote.has(blob) { found.insert(blob) }
+                try await store.removeMissingFiles(found)
+                lacking.subtract(found)
+            }
             try await store.recordListing(
                 missing: missing,
                 needsUpgrade: missing == nil || newerFormat.any || report.needsUpgrade)
-            missingFiles = lacking.subtracting(found)
+            missingFiles = lacking
             listedAll = nil
             report.isListingUnfinished = false
         } catch {
@@ -532,9 +555,24 @@ actor Discovery {
     }
 
     /// Nil if that can't be told, since a newer program wrote part of the bucket.
-    private func missingChanges() async throws -> MissingChanges? {
+    func missingChanges() async throws -> MissingChanges? {
         let hasNewerSegments = try await store.hasListed(.newer)
         return newerFormat.changes || hasNewerSegments ? nil : try await store.missingChanges()
+    }
+
+    /// Lists and reads until two listings in a row are the same. An object that
+    /// was junk is also fetched a second time by this.
+    /// - Returns: whether everything that they showed has been read.
+    private func listUntilNothingChanges(_ report: inout Report) async throws -> Bool {
+        var last: SHA256Digest?
+        var isRead = false
+        while last != listed {
+            last = listed
+            isRead = try await listAgain(&report)
+        }
+        // Then what failed at first succeeded later.
+        if isRead { report.failures = report.failures.filter { !$0.key.hasPrefix("ops/v1/") } }
+        return isRead
     }
 
     /// - Returns: whether everything that it showed has been read.

@@ -123,7 +123,7 @@ import Testing
         await #expect(throws: newer) { try await store.notices() }
         await #expect(throws: newer) { try await store.devices() }
         await #expect(throws: newer) { try await store.wants() }
-        await #expect(throws: newer) { try await store.blobsInLog(after: 0) }
+        await #expect(throws: newer) { try await store.filesInLog(after: 0, through: 9) }
     }
 
     @Test func connectionSettings() throws {
@@ -983,9 +983,11 @@ import Testing
         #expect(segment?.changes == [4, 5])
         #expect(heldBack.map(\.name) == Array(names[0..<3]))
         #expect(heldBack.allSatisfy { $0.reason.contains("(damaged-change)") })
-        let read = try await store.blobsInLog(after: 0)
-        #expect(read.blobs == [blob.hash!])
-        #expect(read.damaged == heldBack)
+        let read = try await store.filesInLog(after: 0, through: 5)
+        #expect(read.files == [blob.hash!: 5])
+        #expect(read.damaged == heldBack.map(\.change))
+        #expect(read.next == 5)
+        #expect(try await store.filesInLog(after: 5, through: 5).next == nil)
 
         // Nor do those wait that don't need a file which isn't uploaded yet.
         let (rest, waiting) = try await store.nextSegment(
@@ -998,6 +1000,12 @@ import Testing
             after: 3, at: 1, skipping: [5], settled: [], file: file)
         #expect(skipped.segment?.changes == [4])
         #expect(skipped.heldBack == [])
+
+        // The tables still say what a damaged change names, if it is current.
+        try await store.run("UPDATE change SET bytes = zeroblob(length) WHERE n = 5")
+        let damaged = try await store.filesInLog(after: 4, through: 5)
+        #expect(damaged.files == [blob.hash!: 5])
+        #expect(damaged.damaged == [5])
     }
 
     /// Pages that SQLite itself can't read hold up only their change.

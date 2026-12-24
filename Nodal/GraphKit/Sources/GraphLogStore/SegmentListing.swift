@@ -62,6 +62,12 @@ extension LogStore {
             """)
     }
 
+    /// Forgets what the engine before this one has listed.
+    public func forgetListings() throws {
+        try db.execute("DROP TABLE IF EXISTS temp.listed")
+        try endBlobListing()
+    }
+
     private static let isRead = """
         EXISTS (SELECT 1 FROM main.segment s WHERE s.device = listed.device
           AND s.last = listed.last AND s.first = listed.first AND s.tag = listed.tag)

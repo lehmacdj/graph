@@ -34,6 +34,8 @@ actor Uploader {
     /// When the status was last compared with what it would be, and the version
     /// of the database then.
     private var compared: (at: ContinuousClock.Instant, version: [Int64])?
+    /// The changes that the last upload kept back, each with a notice.
+    private(set) var heldBack: Set<Int64> = []
 
     /// A change that couldn't be sent. Whatever else is sent meanwhile, it isn't
     /// tried before its own time.
@@ -96,6 +98,9 @@ actor Uploader {
         }
     }
 
+    /// What a repair finds in the bucket may have settled them.
+    func forgetFailures() { (failed, heldBack) = ([:], []) }
+
     private func keepBack(_ change: Int64, _ name: String, _ reason: String) {
         // 30 seconds, doubling up to an hour.
         let failures = failed[change]?.failures ?? 0
@@ -130,7 +135,7 @@ actor Uploader {
                     heldBack.insert(change.change)
                 } else {
                     waiting.insert(change.change)
-                    await files.add(change.change, waitingFor: change.blobs)
+                    try await files.add(change.change, waitingFor: change.blobs)
                 }
             }
             guard let segment else { break }
@@ -176,6 +181,7 @@ actor Uploader {
             reasons[try await store.changeID(change).hex] = reason
         }
         try await setNotices(reasons)
+        self.heldBack = heldBack.union(known.blocked.keys)
         return report
     }
 
@@ -211,20 +217,22 @@ actor Uploader {
 
     /// Writes the status if it isn't what it should be: when the engine starts,
     /// when the name has changed, and at most once an hour if the last ids have.
-    func updateStatus() async throws {
-        try await whileStatusChanges { try await updateStatusOnce() }
+    /// - Parameter always: writes it also if nothing changes, as at the end of a
+    ///   repair.
+    func updateStatus(always: Bool = false) async throws {
+        try await whileStatusChanges { try await updateStatusOnce(always: always) }
     }
 
-    private func updateStatusOnce() async throws {
+    private func updateStatusOnce(always: Bool) async throws {
         let state = try await store.syncState()
         guard state.mayUpload else { return }
         let own = try await statusToReplace()
         let isDue = compared.map {
             options.now() - $0.at >= .seconds(3_600) && $0.version != state.version
         } ?? true
-        guard isDue || own.content?.name != options.deviceName() else { return }
+        guard always || isDue || own.content?.name != options.deviceName() else { return }
         let status = try await status(over: own)
-        if status != own.content {
+        if always || status != own.content {
             try await write(status)
             try await store.record(DeviceRecord(status, seen: Date()))
         }

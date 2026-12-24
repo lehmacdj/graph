@@ -105,6 +105,12 @@ enum SyncStateKey {
     static let lastError = "last_error"
     /// 1 until the engine knows what the bucket lacks, and then 2.
     static let repair = "repair"
+    /// The bucket that the user's request is for (see `SyncRemote`).
+    static let repairRemote = "repair_remote"
+    /// 1 if a repair couldn't tell which files some changes need.
+    static let repairUnread = "repair_unread"
+    /// The bucket that this database syncs with.
+    static let remote = "remote"
     static let key = "key_id"
     static let firstSyncPending = "first_sync_pending"
     static let mergeRemote = "merge_remote"

@@ -8,6 +8,8 @@ import Testing
 
 struct Stopped: Error {}
 
+let testRemote = SyncRemote(endpoint: "https://storage.example", bucket: "test", prefix: "")
+
 /// A database with an engine, on a clock that several share.
 struct TestDevice {
     let store: LogStore
@@ -17,8 +19,10 @@ struct TestDevice {
     let didCommit: Shared<@Sendable () throws -> Void>
 
     /// - Parameter directory: an existing graph, or nil for a new one.
+    /// - Parameter remote: what the configuration calls the bucket.
     init(
         _ bucket: any ObjectStore, _ clock: TimeBox, at directory: URL? = nil,
+        remote: SyncRemote = testRemote,
         keys: any GraphKeyStore = InMemoryGraphKeyStore(testKeys()), fetches: Int = 1,
         change: (inout EngineOptions) -> Void = { _ in }
     ) async throws {
@@ -30,12 +34,13 @@ struct TestDevice {
         options.didCommit = { try hook.value() }
         store = try directory.map { try LogStore(at: $0, options: options) }
             ?? LogStore.create(
-                at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, options: options)
+                at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, remote: remote,
+                options: options)
         var engineOptions = testOptions(clock, cache: cache, fetches: fetches)
         change(&engineOptions)
         engine = SyncEngine(
             store: store, lock: try #require(await EngineLock.tryAcquire(graph: store.directory)),
-            bucket: bucket, prefix: "", keys: keys, options: engineOptions)
+            bucket: bucket, remote: remote, keys: keys, options: engineOptions)
     }
 
     /// A copy of the database as it is now.
@@ -383,6 +388,7 @@ extension LogStore {
         try await device.store.run(reason == "repair"
             ? "INSERT INTO sync_state VALUES ('repair', 1)"
             : "INSERT INTO meta VALUES ('maintenance', 'joining')")
+        failListings()
         for _ in 0..<4 {
             let next = try #require(await device.engine.cycle().next)
             #expect(next - clock.now >= .seconds(30))
@@ -391,7 +397,17 @@ extension LogStore {
         try await device.store.run(reason == "repair"
             ? "UPDATE sync_state SET value = 2 WHERE key = 'repair'"
             : "DELETE FROM meta WHERE key = 'maintenance'")
+        front.before(nil)
         #expect(await device.engine.cycle().sent == count)
+    }
+
+    /// Then a repair can't find out what the bucket lacks.
+    func failListings() {
+        front.before { request, key in
+            if request == .list, key.hasSuffix("/ops/v1/") {
+                throw InMemoryObjectStore.Fault(.list).error
+            }
+        }
     }
 
     /// An upload ends although a program goes on writing, and what it wrote
@@ -679,6 +695,7 @@ extension LogStore {
         let device = try await TestDevice(front, clock)
         try await device.addNode()
         try await device.store.run("INSERT INTO sync_state VALUES ('repair', 1)")
+        failListings()
         // It reads, and sends nothing.
         #expect(await device.engine.cycle(.now).hasDiscovered)
         #expect(await device.engine.cycle(.flush).sent == 0)
@@ -950,7 +967,7 @@ extension LogStore {
         }
     }
 
-    private func edit(_ store: LogStore, _ random: inout SplitMix) async throws {
+    func edit(_ store: LogStore, _ random: inout SplitMix) async throws {
         let nodes = try await store.nodes().sorted { $0.text < $1.text }
         let some = (0..<3).map { _ in nodes.randomElement(using: &random)! }
         let kind = Int.random(in: 0..<6, using: &random)
