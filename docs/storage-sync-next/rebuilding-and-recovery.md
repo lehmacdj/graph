@@ -73,7 +73,9 @@ Moving a graph to another bucket or provider is a change of its configuration an
 2. On one device, the owner runs `ge sync repair <dir>` with the remote options of the new bucket, or changes the object storage settings in the app. The engine looks at the old bucket once more, as below. The program shows what the look found and both buckets, and asks whether to go on. Then it changes the configuration entry and asks for the repair of the new bucket (see [Running a recovery](#running-a-recovery)). The graph id, the key and the device id stay the same. [AGENT CHOICE: look-before-leaving]
 3. The owner resumes each other device and does the same there.
 
-If the entry was changed by hand or with `ge sync add`, the old bucket isn't looked at any more. `ge sync repair <dir>` then names both buckets, says that what this device hasn't read or sent in the old one doesn't come along, and asks before it goes on. [AGENT CHOICE: look-before-leaving]
+If the entry was changed by hand or with `ge sync add`, the old bucket isn't looked at any more. `ge sync repair <dir>` then names both buckets, says that what this device hasn't read or sent in the old one doesn't come along, and asks before it goes on. The text also says how to look there after all: configure the old bucket again with `ge sync add`, and then move with `ge sync repair` and the new remote options. [AGENT CHOICE: look-before-leaving]
+
+**The old bucket is worth keeping** until every device has moved and has synced with the new one. Until then, it can hold the only copy of an edit.
 
 The order doesn't matter for safety. A device that isn't paused goes on syncing the old bucket until its entry changes, and its repair then brings along what it holds.
 
@@ -97,6 +99,7 @@ The names of the other devices come back as each of them syncs with the new buck
 
 - **Copying by hand.** The user first closes the programs that use the graph and runs `ge sync pause` if it syncs, since a copy of a database in use can be damaged. Then they copy the whole directory. [AGENT CHOICE: directory-copies]
 - **Using one.** A backup that is put back, or opened in another place, syncs like the original, and both can go on at once (see Copies and device identity). The user names the directory to the sync service with `ge sync add`, if it isn't configured there. For a graph that is synced already, as a backup of a synced graph is, that only writes the configuration entry, and isn't refused. [AGENT CHOICE: directory-copies]
+- **A backup from before a move** knows only the old bucket. What the device sent there after the backup was made, and before it moved, may be nowhere else, a deletion included. So the user first lets the backup sync with the old bucket, and then moves it, as [Moving a graph](#moving-a-graph) says for an entry that was changed first. If they go on without that, or if the old bucket is gone, such edits are missing without a notice, unless something in the new bucket names them.
 - **Repairing the bucket with one.** `ge sync repair` on the backup uploads what the bucket lacks and the backup holds, files included. It also works if no device is left, as long as the graph's key is. A backup only reads and adds, so running it can't undo a newer edit.
 
 Version 1 has no log exports. The [implementation plan](implementation-plan.md#left-for-later) lists them among the later features.
@@ -122,7 +125,7 @@ A rebuild and a merge change the tables or the graph id, so the program that run
 
 The local step of a move asks for the repair of the new bucket, which is flushed, and only then changes the configuration entry, still paused. So if the request is refused, the entry is as it was. If the program stops between the two, or the entry can't be written, the entry still names the old bucket. Once the graph is resumed, its engine repairs that one, which is harmless (see [Moving a graph](#moving-a-graph)). The graph hasn't moved, and the user can start the move again. [AGENT CHOICE: look-before-leaving]
 
-**A move that no engine has begun.** Until an engine has forgotten the old bucket, `sync_state.remote` still names it, while the entry and the request name the new one. Another move or a merge is then refused with `move-pending`, which says that the sync service has to run first. It needs no network for that, so a mistyped bucket doesn't get in the way: once the engine has begun, the graph can move on or back. [AGENT CHOICE: look-before-leaving]
+**A move that no engine has begun.** Until an engine has forgotten the old bucket, `sync_state.remote` still names it, while the entry and the request name the new one. Another move, a merge, and requests to retire a device or to rejoin are then refused with `move-pending`, which says that the sync service has to run first. It needs no network for that, so a mistyped bucket doesn't get in the way: once the engine has begun, the graph can move on or back. [AGENT CHOICE: look-before-leaving]
 
 1. **Check.** No other maintenance may be in progress (`graph-in-maintenance`). For a merge or a move, the target must be listable with the stored credentials. Both refuse on a paused graph and say to resume it first. [AGENT CHOICE: one-pause-flag]
 2. **Let go of the graph.** On a Mac, the program sets `paused` on the graph's configuration entry, saves it, and posts the configuration notification. `graph-syncd` then flushes and stops that graph's engine, while other graphs go on syncing. The iOS app stops its embedded engine.
