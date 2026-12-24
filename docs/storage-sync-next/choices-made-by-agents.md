@@ -689,6 +689,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Blobs](blobs.md)
 
+## files-beside-changes
+
+- **Chosen:** Files are uploaded beside the engine's other work, and changes that need none of them are sent meanwhile.
+- **Instead of:** Sending strictly in the order of writing. One video on a slow connection would then hold up every other edit, and what comes from other devices, for hours.
+- **Why:** Changes apply in any order. Another device may see a note before the photo that was added earlier. If it makes its daily listing during a long upload, it can report a change as "missing or not sent yet", until the next listing after it arrives.
+- **Checked:** By a simulation with an upload of two hours, for the strict order.
+- **To change it later:** Change the engine. Nothing is stored.
+- **Details:** [Blobs](blobs.md), [Upload](discovery-and-upload.md#upload)
+
 ## held-back-changes
 
 - **Chosen:** A change that its device holds back alone, because its file can't be read or it fails validation, doesn't hold back the others. Other devices then report it as "missing or not sent yet". The device that holds it shows why.
