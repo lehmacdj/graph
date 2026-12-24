@@ -94,7 +94,7 @@ ge sync: the bucket already holds graph 5e0c…, so another copy of it was added
   ge sync join --merge ~/Graphs/main 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
 ```
 
-`add` looks with one listing of `<prefix>/<graph id hex>/`. If it can't look, because the bucket can't be reached there are no credentials yet, or the provider refuses them, it goes on and prints the reason, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: first-sync-pending] The same merge command then works.
+`add` looks with one listing of `<prefix>/<graph id hex>/`. If it can't look, because the bucket can't be reached, there are no credentials yet, or the provider refuses them, it goes on and prints the reason, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: first-sync-pending] The same merge command then works.
 
 A graph that is synced already isn't refused, for example a backup, or the same directory added again after a crash. `add` then changes only the configuration. If that names another bucket than the one that the graph synced with, nothing is sent until the user runs `ge sync repair` (see Rebuilding and recovery: Moving a graph). [AGENT CHOICE: remote-changed]
 
