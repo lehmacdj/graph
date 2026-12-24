@@ -695,7 +695,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) Counting from the highest name in the listing. Anyone with a credential for the bucket could then put junk under the highest possible position, and the device could never upload again under its id. (b) Counting from 0. Other devices that had read further would miss new edits until their next complete listing, once the count had grown past what they had read.
 - **Why:** One listing in a rare case, against edits that come up to a day late.
 - **Limit:** A status that was put back to an older version has the same effect as a lost one, but the rule doesn't cover it. It is rarer, and the complete listing finds what was missed.
-- **Checked:** A test of the engine showed that a planted name stops a device for good if names count. In a model (`verification/test_change_sets.py`), counting from the listing broke nothing. Without any daily listing, 66 of 1,000 runs with a lost status still ended with a device that missed a change, instead of 953.
+- **Checked:** A test of the engine showed that a planted name stops a device for good if names count. In a model (`verification/test_change_sets.py`), this rule broke nothing in 1,000 runs with planted names, failing downloads, copies and restored disks. If every name counted, a device was blocked for good in 886 of them. Without any daily listing, 66 of 1,000 runs with a lost status still ended with a device that missed a change, instead of 953.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Writing the status](discovery-and-upload.md#writing-the-status)
 
