@@ -132,12 +132,10 @@ An end-to-end script runs `ge` and `graph-syncd` together as several devices. Th
 
 - [key delivery](../storage-sync-verification.md#who-created-the-directory) while an active engine still lacks its graph key, with discovery falling due and no foreground event; [AGENT CHOICE: keychain-recheck]
 - two copies of a local graph racing `ge sync add` into one empty prefix, with one key and with two, including a crash before the create, a lost response after it, and a restart of the losing copy. One goes on, the other stops with `graph-already-exists`, and `ge sync join --merge` then works on it; [AGENT CHOICE: first-sync-pending]
-- a lost response to the create, followed by a look before and after another device joined: before, the creator goes on; after, it stops and can merge;
+- a lost response to the create, followed by a look before and after another device joined: the creator goes on in both cases;
 - `ge sync add` without a network on a copy whose original was added before, which stops at the first-sync check;
 - `ge sync add` a second time on the same directory, and on a backup of a synced graph, which change only the configuration;
-- a graph and its copy, both edited, where the second `ge sync add` refuses and changes nothing, and the merge brings every edit to both, whichever was added first;
-- a first sync whose create succeeded but whose answer was lost, while another device joins before the first one looks again: the first one goes on;
-- repairing an emptied bucket with the graph's key, and replacing a key by moving to a new graph with `ge sync join --merge`;
+- a graph and its copy, both edited, where the second `ge sync add` refuses and changes nothing, and the merge brings every edit to both, whichever was added first;- repairing an emptied bucket with the graph's key, and replacing a key by moving to a new graph with `ge sync join --merge`;
 - a Keychain item whose 32 bytes do not derive its account's key id, refused with `invalid-key-item`; [AGENT CHOICE: local-key-lookup]
 - a check that no object in the bucket contains a known label, node id, device name or blob hash in the clear.
 

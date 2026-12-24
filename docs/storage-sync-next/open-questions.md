@@ -42,16 +42,21 @@ These could change at any time too, but the owner has said they want to think ab
 
 - **Question:** Should `*` become the spelling that creates or names a child as a member? Both `*` and `.` stay for now.
 - **The text assumes:** Both spellings stay, and only `.` constructs a member.
+- **Recommendation:** Keep both. `*` means "any edge" in every query, and `mk` refuses it today where it would have to create one. If it created a membership, `mk x/*` would write something where the user may have meant an edge that exists. The main tradeoff is that you read members with `*` and write them with `.`.
+- **Changing it later:** Nothing in the format. Since `mk` refuses the form now, giving it a meaning later changes no command that works.
 - **Details:** [decision log, System labels and system nodes](../storage-sync-decisions.md#system-labels-and-system-nodes)
 
 ### hierarchy-shape
 
 - **Question:** What should the hierarchy of system nodes look like once the parts that carry meaning are designed?
 - **The text assumes:** Today's shape: `system-nodes` links directly to each system node, apart from two nested cases. The migration writes this shape into history, so a later redesign changes it with new changes to the graph, and the old shape stays in the history.
+- **Recommendation:** Keep today's shape for version 1. Programs find system nodes by their ids, so a new shape breaks nothing in them. The main tradeoff is that paths typed or saved with the old names need the new ones after a redesign.
 - **Details:** [decision log, System labels and system nodes](../storage-sync-decisions.md#system-labels-and-system-nodes)
 
 ### hierarchy-root-token
 
 - **Question:** Which token does `ge` use for the root of the hierarchy of system nodes? It must not read as the start of an id, a label or the current node.
 - **The text assumes:** nothing; system nodes are written by their ids until it is chosen
+- **Recommendation:** `$`, as in `$/labels/author`. The path parser gives it no meaning today, and a label with it must be quoted, so nothing that works changes. The main tradeoff is one more sign to know.
+- **Changing it later:** Nothing in the format, only what you type.
 - **Details:** [review question 20](../storage-sync-drafts/review-findings-questions.md#20-how-ge-names-a-system-node)
