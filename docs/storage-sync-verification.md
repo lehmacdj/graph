@@ -11,8 +11,8 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 | Area | Evidence |
 |---|---|
 | Recovery | [Moving a graph](#moving-a-graph-while-programs-stop), [chunks](#moving-chunked-rows) |
-| Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [the Swift engine with random faults](#the-swift-engine-with-random-faults), [renumbering](#renumbering-a-pending-add) |
-| Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [whole engines](#whole-engines-against-one-bucket), [blobs](#blobs-with-whole-engines), [power failures](#power-failures), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
+| Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [the Swift engine with random faults](#the-swift-engine-with-random-faults), [power failures](#power-failures) |
+| Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [whole engines](#whole-engines-against-one-bucket), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
@@ -33,29 +33,6 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 Two storage transactions illustrate moving a waiting row and keeping covered history. The first admits only the next seq after the other checks have succeeded. The second transfers all deferred rows covered by a two-device snapshot, including through a gap, leaving later rows and a third writer alone. Neither assumes the snapshot supplies missing operation bytes. Interrupting each SQL step before commit and rolling back restored the original rows and vector. Retrying succeeded and repeating the transfer made no further change. An existing history row made the plain insert fail and roll back. The test assumes a separate comparison would be needed there.
 
 The tests use one in-memory connection, separate from the prototypes. They don't decode CBOR, validate clocks, apply a graph, test WAL durability or simulate loss of power. Long values are compared by size and SHA-256.
-
-## Renumbering a pending add
-
-**Proved in Lean at `ca6e007c`.** [Tags.lean](../verification/lean/Tags.lean) gives sufficient conditions for renumbering pending operations. Replaying the new log gives the renamed live tags and tombstones if both conditions hold.
-
-- Distinct tags anywhere in the history still have distinct images. Include tags that appear only in removal or replaces lists.
-- The renaming fixes every tag mentioned by the operations whose bytes stay unchanged. In the pending operations it renames both creations and references.
-
-This is a theorem about membership in a complete finite history. It assumes a deterministic tag mapping. It says nothing about time ordering, unknown actions, changes still to arrive, or whether the old identity can publish the same operations later.
-
-**Counterexample even without an announcement.** [The format](storage-sync-next/operations.md#tags-and-lists-of-tags) admits references to absent tags. Consider a synthetic, valid removal from R naming `(D, 1, 0)` before D creates that tag. [Remove-edge](storage-sync-next/merge-semantics.md#edges) and [remove-node writers](storage-sync-next/commands-that-rearrange-facts.md#rmnf) name tags they saw. The example tests the reader on a fabricated input. A normal writer would need to have seen that tag elsewhere, as can happen with two databases using one id.
-
-1. D applies the removal, then writes a pending add of node N at that tag. The [tombstone](storage-sync-next/writing-and-applying-changes.md#tombstones) keeps N dead. D has never uploaded the add.
-2. D takes a new identity E. It renumbers the add and moves the tombstone to `(E, 1, 0)`. N stays dead locally.
-3. A fresh reader applies R's unchanged removal and the renumbered add. R kills only the old tag. N is live. The Swift test (`TagReplayTests.swift`) reproduces exactly this difference. `fixed_kill_misses_moved_add` proves it in the tag model.
-
-**Which live tags can diverge immediately?** Assume every moved tag is a pending creation, nothing fixed adds it, no fixed operation mentions its destination, and the mapping is injective on the history. `replay_rename_moved_iff` proves an exact test for the live set. For every moved tag that's dead before the change, some pending operation must kill it. If no pending one does, only a fixed operation can have killed it, and the moved add escapes. Check this from pending operations and tombstones, provided none of those tombstones are missing. [Local pruning](storage-sync-next/writing-and-applying-changes.md#tombstones) protects unannounced own tags. This test concerns tags, even when another tag keeps the same fact visible.
-
-**What about later delivery?** Suppose D both adds the tag and removes it locally. R's removal list can be empty or also name this tag. Both histories give the same pending operations and live and dead sets. The moved tag stays dead in both. After renumbering, replay kills the old tag only in the second history. The old id's vector entry drops to `uploaded_seq`, so this matters if a later operation adds the old tag. `cannot_move_from_sets` and `old_add` prove that no function of the sets with this fixed pending log can reproduce both results. Keeping the foreign removal or a record of which pending tags it killed would distinguish this pair.
-
-`originalAddAfterRenumbering` exercises the later case with real store writes. A second store receives the original add and may remove it too. After renumbering, a fresh reader and the copy agree the node is gone. Delivering just the original add brings it back on the copy. If the second store removed it, the node stays gone on the fresh reader. Without that second removal both bring it back. The test drives delivery directly. It makes no assumption that the engine would schedule that history.
-
-The immediate case affects devices even with a complete log. Late delivery creates an additional problem for devices that discarded the fixed operations.
 
 ## Merge semantics
 
@@ -165,47 +142,7 @@ Respecting a recorded retirement stops the writer. Ignoring it can revive the id
 
 ## Whole engines against one bucket
 
-[test_protocol.py](../verification/test_protocol.py) runs the rules together, where the other checks isolate one each. Two to four devices edit, upload, discover, rebuild, take new ids, rejoin and restore against one bucket, while others compact it and build snapshots. Any engine can stop at any request or local transaction and start again. A write can fail, lose its reply, or land long after its engine gave up on it. At the end every device restarts, every device with the full log runs a restore if the bucket lost anything, and one more device joins. All of them must then show exactly the facts that were added and not removed.
-
-In the tables of runs from here on, "as the text says" means the specification at `177dd93c`: a device renumbers its pending changes when it takes a new id, flushes edits only before an upload, and lets a restore count only what the restoring device holds. The specification has since adopted the three rules, and changes behind a lost one wait. A restore still needs a complete log or an export.
-
-With no loss, copy or retirement, 24,000 runs as the text says passed. No device took itself for a copy. The other rows also cover 24,000 runs each.
-
-| Faults | Rule for a new id | Runs that failed |
-|---|---|---|
-| Retirement and rebuilds | Split at `uploaded_seq`, as the text says | 37, with an edit that exists twice |
-| The same | Split at the old id's head if that is higher | 0 |
-| Loss of segments and statuses | As the text says | 14, the same way |
-| The same | Split at the old id's head, then retire the old id | 4, the same way |
-| The same | Retire the old id, then split at its head | 0 |
-| Copied or restored databases, all caught by the copy marker | As the text says | 3,325, the same way |
-| The same | Pending changes keep their id | 0 |
-
-**Where an edit gets two ids.** One way starts with a status write whose reply is lost. The device recorded nothing, its head is up, and someone retires it. On rejoining it gives the announced edit a second id. It then removes the edit, but the removal names only the new tag. Everyone who had read the old id still shows the edit. A stop between the write and recording it has the same effect. This is the first case of a rejoin that renumbers.
-
-**Splitting before the head is fixed.** A device that lost changes it no longer holds goes on under a new id. Its last status write can still be on its way. If that lands after the split, it announces the changes under the old id as well. Retiring the old id first makes the late write fail. Now the changes wait under the old id, so a late write does no harm.
-
-**Statuses that come back too low.** This needs a status to be lost while the restoring device was behind, and the owner of that status to be retired. The changes above the restored head then stay in the bucket, and nobody may read them. With every fault but copies, 24,000 runs gave these results. All of them retire the old id first and split at its head.
-
-| Rules added | Runs that failed |
-|---|---|
-| A restore also counts what the bucket holds up to the last head it read | 5 |
-| A retired device [raises its own head](storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device) to what it had recorded as announced | 37 |
-| Both | 0 |
-
-These counts let every device with the full log restore at the end. If only the first one does, both rules together still fail in some runs. In the one examined, a retired device had rejoined and alone still held the lost change.
-
-**Changes that wait.** Some changes wait on some devices, as they do [for the clock or an upgrade](storage-sync-next/writing-and-applying-changes.md#applying-a-change), and the same device's later changes wait behind them. With rebuilds and retirement, 24,000 runs passed. With every fault but copies and both rules above, one failed. A device had lost a change that it no longer held, and its status was lost too. It therefore had nothing to retire and renumbered at once, and a restore then announced the same changes under the old id.
-
-**The rarest failures.** With both rules, 3 of 120,000 longer runs failed. Each needed at least two faults together.
-
-- A restore wrote a head inside a segment of the bucket. This also happens without damage to the segments, when a change waits on the restoring device and the change before it doesn't. Making a segment end at the new head fixed one of the two runs. In the other, readers then got the change, but one device had already applied a later one that the restored head no longer covers.
-- A device's status was lost, and the write that would create it again was delayed. The device then found that it lacked a lost change. It had no status to retire, so it renumbered its pending changes, and the delayed write announced them under the old id too. Creating a retired status with head 0 first makes the delayed write fail.
-- A status write whose reply was lost, then the loss of that status, a restore from a device that was behind, and a retirement. No remaining record shows that the change was announced. Neither fix helps.
-
-With pending changes that keep their id, 1 of 119,540 runs with waiting changes and power failures failed, and none of 110,339 runs without losses. If databases are copied too, about 1 run in 5,000 with losses fails.
-
-**Limits.** These are random runs, so a pass is not a proof. Timestamps, keys, the directory and paging are left out. [Blobs](#blobs-with-whole-engines) and operations that a program can't use have runs of their own. Blocks hold powers of 4. The bucket never loses the only copy of a segment, and it loses a retired status only if the restoring device has read it. Without that last limit, a restore can bring the status back as live and too low after the device has rejoined, and an announced edit stays hidden. A review ran that case, and neither added rule covers it. Except where it is stated, the runs use an older rebuild, which ignores rows kept of other devices and begins again after an interruption. They also let a retired device finish its rebuild before it rejoins, which the text leaves open.
+[test_protocol.py](../verification/test_protocol.py) runs whole engines of the design with positions: they edit, upload, rebuild, take new ids, rejoin and restore, while others compact. It stays as the base of the [runs with blobs](#blobs-with-whole-engines). Each edit needed one lasting id: renumbering waiting changes failed in 3,325 of 24,000 runs with copied databases, and keeping their ids in none. Losses together with copies still failed in about 1 run in 5,000. [Changes named by their hashes](#changes-named-by-their-hashes) have no failure of either kind.
 
 ### Blobs with whole engines
 
@@ -231,66 +168,21 @@ With pending changes that keep their id, 1 of 119,540 runs with waiting changes 
 
 **Limits.** Junk, blob files that can't be read, sizes, wants and old copies of the bucket are left out. A device checks and evicts in one step. The bucket loses only blobs that some device holds at that time.
 
-### Power failures
-
-The database [doesn't flush every commit](storage-sync-next/local-database.md#durability), so a power failure can undo the last ones. In these runs a failure puts one device back to some earlier commit since its last flush. Edits that were undone and that nobody else had received don't count. There were about two failures per run.
-
-| Situation | When commits are flushed | Runs that failed |
-|---|---|---|
-| Rebuilds | Before an upload, as the text says | 0 of 24,000 |
-| Rebuilds and retirement | The same | 0 of 24,000 |
-| Every fault but copies, with the two rules for low statuses | The same | 0 of 24,000 |
-| No other fault | Never | 10,283 of 24,000 |
-| Copies, and pending changes keep their id | Before an upload | 32 of 24,000 |
-| The same | [Also after every edit](storage-sync-next/local-database.md#durability) | 0 of 24,000 |
-| Copies, and renumbering | Before an upload | 3,426 of 24,000 |
-| The same | Also after every edit | 3,509 of 24,000 |
-
-So the flush before an upload is needed, and it is enough for a database that nobody copies. In the runs with losses, the bucket loses only what the first device holds in stable storage. Otherwise the bucket and the device could lose the same change, and no rule helps.
-
-A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms with `FULL` and `fullfsync`, at the median of 300 on a MacBook with an M5 Max, SQLite 3.54.1. The slowest took 6 ms.
-
 ### Leaving a bucket, exports and lost changes
 
-Two agents ran these rules with the engines above. The counts are the second agent's, with other seeds. The scripts aren't in the repository, and none of them model files, keys or real listings.
-
-| Runs | Without the rule | With it |
-|---|---|---|
-| Merges that upload waiting changes, with and without a loss in the old bucket: target graphs that lack edits | 139 of 6,000 | 0 of 6,000 |
-| A [last look at the old bucket](storage-sync-next/choices-made-by-agents.md#look-before-leaving): merges of synced graphs with unsent changes, and with announced ones never read | 206 and 99 of 566 | 0 and 0 |
-| A new graph from an export with waiting changes: graphs that lack edits if those aren't uploaded | 202 of 492 | 0 of 492 |
-| Compaction that lists again before each deletion, with a merged segment and its parts deleted during a pass and then restored: history missing | 7 of 868 | 0 of 810 |
-
-**A gap that nobody can fill.** A Mac has applied a foreign device's 1 to 5, 6 is lost, and 7 to 10 wait. After its merge, the target's head for that device stands at 5. The Mac, a device of the target and one that joins later show the same, also after rebuilds. When a second Mac that holds 6 merges too, the head rises to 10 and all of them show everything.
-
-**Changes made in the old graph after the merge.** A new device joined the old graph and was merged as well. None of 1,519 such runs failed.
-
-**An export while a phone is left.** Without other faults, the phone's later edits waited behind a gap in 331 of 404 runs, since it had announced more than the export held.
-
-**An announcement confirmed only in part.** Uploading again and taking a new id gave the same result with losses alone and with restored disks alone, 0 of 1,200 each. With both faults, 13 and 12 of 4,000 failed. In the run that differs, uploading again loses an announced edit.
-
-**Going on without a lost change.** One announced segment was deleted from the bucket and from every log, in 587 runs without other faults. Then the user gave up on it, either by renumbering what waits or by filling the lost seqs with empty changes.
-
-| Afterwards | Nothing | Renumber | Fill |
-|---|---|---|---|
-| Devices differ | 569 | 510 | 346 |
-| If all then rebuild from the bucket, a fact that some device showed is gone | 550 | 485 | 258 |
-| If all then rebuild, a device stays read-only | 587 | 175 | 0 |
-| Changes in the bucket that some device can't apply | 575 | 575 | 0 |
-
-The rebuilds make these worst cases, not rates. Filling was run from a device with the full log.
+Before a device leaves its bucket in a merge, it [looks at it once more](storage-sync-next/choices-made-by-agents.md#look-before-leaving). Without that, 206 of 566 merges of synced graphs with unsent changes lacked edits in the target, and so did 99 of 566 with announced changes that the device had never read. With it, none did. Two agents ran this with the engines above. The counts are the second agent's, and the scripts aren't in the repository. Files, keys and real listings aren't modelled.
 
 ## Changes named by their hashes
 
-**The specification doesn't say this yet.** The owner has approved the direction. A tag names a place in a device's log, and two databases can put different edits into one place. A removal can then hide an edit that its writer never saw. In the whole engines, 246 announced removals did that in 20,000 runs with copies that nothing noticed. (The script that counted them isn't in the repository.) Here a change is named by a hash of its bytes, so that a log is a set of changes and nothing is ever renumbered. The docstring of [test_change_sets.py](../verification/test_change_sets.py) states the rules.
+In the earlier design, a tag names a place in a device's log, and two databases can put different edits into one place. A removal can then hide an edit that its writer never saw. In the whole engines, 246 announced removals did that in 20,000 runs with copies that nothing noticed. (The script that counted them isn't in the repository.) Now a change is named by a hash of its bytes, so that a log is a set of changes and nothing is ever renumbered. The docstring of [test_change_sets.py](../verification/test_change_sets.py) states the rules.
 
 The runs check that devices end with the same changes and the right facts, and that no step of a program destroys the last copy of a change. Each count is out of 20,000 runs. Repeat them with `python3 verification/test_change_sets.py 20000`.
 
 | With a bucket that keeps everything | Runs that fail |
 |---|---|
-| Copies that nothing notices, disks that go back, power failures, late writes, retiring, joining, changes that wait, segments with something unreadable in them | 0 |
-| Without the daily listing of all names | 1,087 |
-| A reader skips a whole segment if one change in it has no id | 5,142 |
+| Copies that nothing notices, disks that go back, power failures, late writes, retiring, joining, edits on a device that hasn't read everything yet, merging a synced graph, changes that wait, segments with something unreadable in them | 0 |
+| Without the daily listing of all names | 1,233 |
+| A reader skips a whole segment if one change in it has no id | 4,765 |
 
 - **The daily listing** is needed because a refused upload leaves its segment behind. A reader that goes by positions can take it for the announced one, or never see it.
 - **Random bytes** in each change are needed. Without them, the same edit made again after a restored disk can get the id of the first one, if the device's clock state is ahead of the time. A removal of the first then hides the second. The test repeats this by hand.
@@ -299,17 +191,19 @@ The runs check that devices end with the same changes and the right facts, and t
 
 | Loss | Joins that lacked something | The joining device didn't notice |
 |---|---|---|
-| Segments | 19,978 | 0 |
-| Segments, with copies | 17,290 | 12 |
-| The same, if a status names only what its device sent | 17,290 | 51 |
-| The same, if it goes by missing positions alone | 17,290 | 661 |
+| Segments | 19,994 | 0 |
+| Segments, with copies | 17,558 | 6 |
+| The same, if a status names only what its device sent | 17,558 | 43 |
+| The same, if it goes by missing positions alone | 17,558 | 555 |
 | Statuses | 0 | – |
-| An older copy of the bucket came back | 17,906 | 2,572 |
-| The bucket was emptied | 19,083 | 3,390 |
+| An older copy of the bucket came back | 18,107 | 2,699 |
+| The bucket was emptied | 19,350 | 3,608 |
 
 It notices when a change or a status names a change that it can't find. Sometimes nothing in the bucket names it, as when the devices that hold it haven't written a status since. Then only those devices can tell.
 
-**Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 722 of 6,000 runs. If it waits, none do. No edit is lost either way.
+**Editing while joining.** New devices edit before they have read the whole log, 13,565 times in the runs of the first row. Nothing is lost and all devices agree, so joining read-only only protects the user from [editing without seeing what is there](storage-sync-next/open-questions.md#editing-while-joining).
+
+**Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 2,426 of 20,000 runs. If it waits, none do. No edit is lost either way.
 
 **Later features.** Version 1 merges no segments, deletes nothing and has no snapshots. The same runs with them:
 
@@ -318,8 +212,8 @@ It notices when a change or a status names a change that it can't find. Sometime
 | Merging, with or without deleting | 0 |
 | The same, with losses and one round of repairs | 0 |
 | Snapshots | 0 |
-| Snapshots that may cover changes that their builder hasn't sent | 265 |
-| Snapshots, with losses and one round of repairs | 123 |
+| Snapshots that may cover changes that their builder hasn't sent | 220 |
+| Snapshots, with losses and one round of repairs | 86 |
 
 - With snapshots, a device that joined from one shows edits whose bytes it hasn't received yet, and then the last bytes are lost.
 - With merging that deletes, a second model needed a second round of repairs in 13 of 60,000 runs. A merge deletes a segment after the one that replaces it was lost. (That model isn't in the repository.) These runs stop the merges that began before the repair, so they don't reach it.
@@ -339,6 +233,19 @@ It notices when a change or a status names a change that it can't find. Sometime
 In the third row a merged segment lists the names of all segments that it holds, about 3 MB for the year, so that a reader counts them as read. A block isn't merged again if one of its segments already holds the others. Otherwise each pass writes a new segment.
 
 **Limits.** At most 12 devices and backups, and about 170 steps before the end. Changes hold no real bytes. The [vectors for change ids](storage-sync-vectors/README.md#change-ids) check the hash and the encoding. The daily listing always runs at the end.
+
+### Power failures
+
+In the runs above, an edit is flushed only before it is uploaded. A failure undoes an edit that a copy of the database may already hold. The same runs without any flush can also undo what was sent, back to several edits earlier:
+
+| Faults, without any flush | Edits undone after they were sent | Runs that fail |
+|---|---|---|
+| All faults of the first table | 3,677 | 0 of 20,000 |
+| Power failures alone | 38,991 | 0 of 20,000 |
+
+So devices agree whatever is undone: the device finds its own changes in the bucket and reads them again. In the design with positions, 32 of 24,000 runs failed unless every edit was flushed. What the [flush of every edit](storage-sync-next/local-database.md#durability) still gives is that an edit survives which the user saw succeed. An undone edit that nobody else holds is lost, and these runs don't count it. Flushing files, the configuration and a new device id isn't modelled.
+
+A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms with `FULL` and `fullfsync`, at the median of 300 on a MacBook with an M5 Max, SQLite 3.54.1. The slowest took 6 ms.
 
 ## Two copies that sync for the first time
 
@@ -495,7 +402,7 @@ python3 verification/stores/compare.py receive 5000
 python3 verification/stores/compare.py together 700
 ```
 
-To repeat the prototype checks, check out `809106c0` in a workspace of its own, on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the [specific discrepancy](#renumbering-a-pending-add) shown above. In `GraphSyncTests` expect one known issue in the `true` case of listingAcrossACompaction.
+To repeat the prototype checks, check out `809106c0` in a workspace of its own, on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the specific discrepancy that this design no longer has: a removal that arrives before an edit gets its second id. In `GraphSyncTests` expect one known issue in the `true` case of listingAcrossACompaction.
 
 ```sh
 (cd cli && stack test --ta '-p SyncSpec')

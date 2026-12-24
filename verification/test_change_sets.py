@@ -9,6 +9,7 @@ hashes).
   the name is a number of its own. A removal names changes.
 - A device keeps the set of changes that it has applied, and every change's
   bytes. Nothing is ever renumbered.
+- A new device may edit before it has read everything.
 - A segment's name says which positions of its log it fills, and a hash of
   its content. The status says how many positions are announced. Positions
   only serve to find segments. Two segments can fill the same one.
@@ -50,6 +51,8 @@ Options
             it holds. A reader starts with the largest segments, and counts
             the listed ones as read. Nothing merges a block in which one
             segment holds all the others
+  flush     edits are flushed before an upload. Off: never, so that a power
+            failure can also undo what was sent, and what came after it
   previous  changes and statuses name what comes before. Off: a joining
             device notices a loss by missing positions alone
 
@@ -79,8 +82,9 @@ Segment = namedtuple("Segment", "log first last ids holds junk",
 Status = namedtuple("Status", "version last_ids retired count")
 Snapshot = namedtuple("Snapshot", "version applied facts dead missing")
 OPTIONS = dict(daily=True, random=True, alone=True, all_held=True,
-               previous=True, quiet=True, merge=False, holds=False, delete=True,
-               contents=True, snapshots=False, tombstones=True, sent=True)
+               previous=True, quiet=True, flush=True, merge=False, holds=False,
+               delete=True, contents=True, snapshots=False, tombstones=True,
+               sent=True)
 TRUSTED = "copy", "disk", "power", "junk", "union"
 LOSSES = "segment", "status", "bucket", "wipe", "gone"
 
@@ -96,6 +100,7 @@ class Device:
         self.position, self.read = {}, set()
         self.missing = set()    # Named by others, and never received
         self.gap, self.must_repair = False, False
+        self.joining = False    # It hasn't read everything once
         self.clock = 0, 0       # A time, and a counter within it
 
     def become(self, other):
@@ -188,7 +193,10 @@ class Run:
 
     def edit(self, d):
         rng = self.rng
-        self.before[d] = d.copy()
+        if self.options["flush"] or d not in self.before or \
+                rng.random() < 0.3:
+            self.before[d] = d.copy()
+        self.seen["edits while joining"] += d.joining
         removes = tuple(i for i in sorted(d.facts) if rng.random() < 0.3)[:2] \
             if rng.random() < 0.5 else ()
         self.make(d, not removes or rng.random() < 0.4, removes,
@@ -229,7 +237,8 @@ class Run:
                 return
             send = sorted(d.unsent)     # As they were written
             ids = frozenset(send[:self.rng.randint(1, len(send))])
-            self.before.pop(d, None)
+            if self.options["flush"]:
+                self.before.pop(d, None)
             self.blobs |= {self.changes[i].blob for i in ids} & d.blobs
             yield
             status, log = d.status, d.id
@@ -249,6 +258,9 @@ class Run:
             if done:
                 d.status = new
                 d.unsent -= ids
+                d.read.add(self.name(segment))
+                if d.position.get(log, 0) == first - 1:
+                    d.position[log] = last
                 return
             self.seen["refused statuses"] += 1
             d.status = self.statuses.get(log)
@@ -318,6 +330,7 @@ class Run:
                 reached = count     # Everything that was listed is read.
             d.position[log] = max(d.position.get(log, 0), reached)
             yield
+        d.joining &= not (everything and whole)
         if everything and whole and not set(self.faults) & set(LOSSES) and \
                 d.missing - self.bucket():
             self.bad.add("a false report of a loss")
@@ -443,6 +456,7 @@ class Run:
                 new.applied, new.facts = set(s.applied), set(s.facts)
                 new.dead, new.missing = set(s.dead), set(s.missing)
                 self.seen["joined from a snapshot"] += 1
+            new.joining = True
             self.devices.append(new)
         elif kind == "id":
             self.stop(d)
@@ -458,9 +472,13 @@ class Run:
         if kind == "copy" and len(self.devices) < 8:
             self.devices.append(d.copy())
         elif kind == "power" and d in self.before and len(self.devices) < 8:
-            self.devices.append(d.copy())
+            if self.options["flush"] or rng.random() < 0.5:
+                self.devices.append(d.copy())
             self.stop(d)
-            d.become(self.before.pop(d))
+            old = self.before.pop(d)
+            self.seen["edits undone after they were sent"] += bool(
+                (set(d.log) - set(old.log)) & self.bucket())
+            d.become(old)
             self.seen["edits undone that a copy holds"] += 1
         elif kind == "disk":
             self.stop(d)
@@ -672,9 +690,13 @@ CASES = [
     ("no faults", (), {}),
     ("bucket keeps everything", TRUSTED, {}),
     ("CONTROL no daily listing", TRUSTED, dict(daily=False)),
-    ("CONTROL a segment is read whole or not at all", TRUSTED,
-     dict(alone=False)),
+    # A device that merges would repeat its repair for ever here.
+    ("CONTROL a segment is read whole or not at all",
+     ("copy", "disk", "power", "junk"), dict(alone=False)),
     ("CONTROL a merge syncs before its repair", TRUSTED, dict(quiet=False)),
+    ("no flush before an upload", TRUSTED, dict(flush=False)),
+    ("no flush before an upload, power failures alone", ("power",),
+     dict(flush=False)),
     ("repair, lost segments", ("segment", "gone"), REPAIR),
     ("repair, lost segments and copies", ("segment", "gone", "copy"), REPAIR),
     ("repair, the same, statuses name what the device sent",
@@ -706,8 +728,9 @@ class ChangeSets(unittest.TestCase):
     def test_a_bucket_that_keeps_everything(self):
         failed, kinds, first, seen = survey(400, TRUSTED)
         self.assertEqual((failed, first), (0, []), kinds)
+        self.assertEqual(survey(400, TRUSTED, flush=False)[0], 0)
         for reached in "late writes", "refused statuses", \
-                "edits undone that a copy holds":
+                "edits undone that a copy holds", "edits while joining":
             self.assertGreater(seen[reached], 0, reached)
 
     def test_one_round_of_repairs(self):
