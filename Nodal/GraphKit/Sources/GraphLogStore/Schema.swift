@@ -130,6 +130,8 @@ enum SyncStateKey {
     static let missingDismissed = "missing_dismissed"
     /// Blobs, as hashes in JSON.
     static let missingFiles = "missing_files"
+    /// This clock minus the object storage's, in milliseconds.
+    static let clockOffset = "clock_offset_ms"
 }
 
 /// The kinds of `sync_state.notices`: one-off diagnostics that `last_error`
@@ -150,5 +152,7 @@ public enum NoticeKind: String, Sendable {
     case retirementLost = "retirement lost"
     /// The last repair couldn't read changes that waited for an update.
     case repairAgain = "repair again"
+    /// Changes that waited for an update of this program have applied.
+    case appliedAfterUpdate = "applied after update"
     case keyNeeded = "key needed"
 }

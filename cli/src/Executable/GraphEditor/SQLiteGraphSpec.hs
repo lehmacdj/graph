@@ -44,7 +44,7 @@ import Network.Socket.ByteString qualified as Socket
 import System.Directory
 import System.Directory.CreationDate (creationDate)
 import System.Environment (getEnvironment)
-import System.FilePath (takeBaseName)
+import System.FilePath (takeBaseName, takeDirectory)
 import System.Flock
 import System.Posix.Files (setFileMode)
 import System.Posix.IO
@@ -144,10 +144,69 @@ spec_sqliteGraph = do
       code `shouldBe` 1
       decodeUtf8 err `shouldSatisfy` (("(prototype-database)" :: Text) `isInfixOf`)
       readFile (dir </> "graph.sqlite3") `shouldReturn` before
-  it "refuses ge sync, which has no sync service" $ inScratch \scratch -> do
-    (code, _, err) <- geNew ["sync", "status", scratch]
-    code `shouldBe` 1
-    decodeUtf8 err `shouldSatisfy` (("(sync-not-available)" :: Text) `isInfixOf`)
+  describe "ge sync" do
+    let geSync variables command = inScratch \scratch -> do
+          let environment = ("HOME", scratch) : variables scratch
+          (code, out, err) <- geWith environment "sync" command
+          pure (scratch, code, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
+        script = "#!/bin/sh\necho \"$0|$GREETING|$PWD|$#|$2\"\ncat\necho oops >&2\nexit 7\n"
+        program path = do
+          createDirectoryIfMissing True (takeDirectory path)
+          writeFile path (script :: ByteString)
+          setFileMode path 0o755
+        linkIn scratch = scratch </> "Library/Application Support/graph-syncd/program"
+        turnOn = "open the Nodal app and turn the sync service on in a graph's sync settings\n"
+        -- in a directory that has the program, and a link to it if asked for
+        inPlace test = inScratch \scratch -> do
+          path <- (</> "App.app/graph-syncd") <$> canonicalizePath scratch
+          program path
+          createDirectoryIfMissing True (takeDirectory (linkIn scratch))
+          () <- test scratch path
+          pure ()
+        ran path (code, out, err) = do
+          (code, err) `shouldBe` (7, "oops\n")
+          here <- getCurrentDirectory
+          (decodeUtf8 out :: Text) `shouldBe` pack (path <> "|hello|" <> here <> "|3|a b\n")
+        arguments = ["status", "a b", ""]
+        greeting = ("GREETING", "hello")
+    it "runs the program that GRAPH_SYNCD names, or else the link's" $
+      inPlace \scratch path -> do
+        geWith [greeting, ("HOME", "/none"), ("GRAPH_SYNCD", path)] "sync" arguments >>= ran path
+        createFileLink path (linkIn scratch)
+        geWith [greeting, ("HOME", scratch)] "sync" arguments >>= ran path
+    it "gives the program the name ge sync" $
+      -- a script doesn't see it
+      geWith [("GRAPH_SYNCD", "/bin/sh")] "sync" ["-c", "echo $0"]
+        `shouldReturn` (0, "ge sync\n", "")
+    it "says where it looked" do
+      (_, code, out, err) <- geSync (const []) ["help"]
+      (code, out) `shouldBe` (1, "")
+      err
+        `shouldBe` "ge sync: the sync service, graph-syncd, isn't installed on this Mac\
+                   \ (sync-service-not-found): "
+        <> turnOn
+      (scratch, code', _, err') <- geSync (\s -> [("GRAPH_SYNCD", s </> "gone")]) ["help"]
+      code' `shouldBe` 1
+      err'
+        `shouldBe` "ge sync: there is no graph-syncd at "
+        <> pack (scratch </> "gone")
+        <> ", which GRAPH_SYNCD names (sync-service-not-found)\n"
+      inPlace \home path -> do
+        createFileLink (path <> "-gone") (linkIn home)
+        (code'', _, err'') <- geWith [("HOME", home)] "sync" []
+        code'' `shouldBe` 1
+        decodeUtf8 err''
+          `shouldBe` "ge sync: the sync service, graph-syncd, isn't at "
+          <> pack (path <> "-gone")
+          <> ", where "
+          <> pack (linkIn home)
+          <> " leads (sync-service-not-found): "
+          <> turnOn
+      inPlace \_ path -> do
+        setFileMode path 0o644
+        (code'', _, err'') <- geWith [("GRAPH_SYNCD", path)] "sync" []
+        code'' `shouldBe` 1
+        decodeUtf8 err'' `shouldSatisfy` (("(sync-service-not-started)" :: Text) `isInfixOf`)
   it "imports node files with --import-node-files, and goes on with the graph" $
     inScratch \scratch -> do
       let (source, dir) = (scratch </> "source.g", scratch </> "g")
@@ -1166,6 +1225,66 @@ spec_labelsInCommands = do
       code' `shouldBe` 0
       decodeUtf8 note'''
         `shouldSatisfy` (("(label-text-missing)\n" :: Text) `isInfixOf`)
+  it "warns of what the sync service recorded, on a synced graph" $
+    withAuthors \dir _ -> do
+      let set key value = withLogGraph (pure ()) dir \g ->
+            execute g.database "INSERT OR REPLACE INTO sync_state VALUES (?, ?)" [SQLText key, value]
+          opening = ge dir "nid" <&> \(code, _, err) -> (code, lines (decodeUtf8 err :: Text))
+          command name = "`ge sync " <> name <> " " <> pack dir <> "`"
+          notRunning n =
+            "warning: the sync service isn't syncing this graph; "
+              <> n
+              <> " to be sent. "
+              <> command "status"
+              <> " says more (sync-service-not-running)"
+      set "last_error" (SQLText "no network (offline)")
+      opening `shouldReturn` (0, [])
+      withLogGraph (pure ()) dir \g -> do
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+        execute g.database "DELETE FROM sync_state" []
+        execute g.database "UPDATE change SET not_sent = n = 1" []
+      opening `shouldReturn` (0, [notRunning "1 change waits"])
+      withLogGraph (pure ()) dir \g -> execute g.database "UPDATE change SET not_sent = 0" []
+      opening `shouldReturn` (0, [notRunning "0 changes wait"])
+      withLogGraph (pure ()) dir \g ->
+        execute
+          g.database
+          "INSERT INTO device (device, count, read_to, retired_ms) \
+          \SELECT value, 0, 0, 5 FROM meta WHERE key = 'device_id'"
+          []
+      opening
+        `shouldReturn` ( 0,
+                         [ "warning: this device is retired from the graph, so changes made here\
+                           \ reach no other device; "
+                             <> command "rejoin"
+                             <> " makes it a new device (device-retired)"
+                         ]
+                       )
+      asEngine dir do
+        set "clock_offset_ms" (SQLInteger 30000)
+        opening `shouldReturn` (0, [])
+        set "clock_offset_ms" (SQLInteger 45900)
+        set "last_error" (SQLText "no network (offline)")
+        set "notices" (SQLText "file missing: x (a)\ninvalid change: y (b)")
+        opening
+          `shouldReturn` ( 0,
+                           [ "warning: this device's clock is 45 s ahead of the object storage's, so\
+                             \ other devices apply its changes later by about that much (clock-offset)",
+                             "warning: syncing the graph failed: no network (offline) (sync-error)",
+                             "warning: file missing: x (a). "
+                               <> command "dismiss"
+                               <> " dismisses the notices (sync-notice)",
+                             "warning: invalid change: y (b); 0 changes are invalid (invalid-changes). "
+                               <> command "dismiss"
+                               <> " dismisses the notices (sync-notice)"
+                           ]
+                         )
+        set "clock_offset_ms" (SQLInteger (-31000))
+        opening >>= \(_, warnings) ->
+          take 1 warnings
+            `shouldBe` [ "warning: this device's clock is 31 s behind the object storage's, so it\
+                         \ applies other devices' changes later by about that much (clock-offset)"
+                       ]
   it "waits for data that the sync service downloads" $
     withAuthors \dir _ -> do
       let content = replicate 3000 120 :: ByteString

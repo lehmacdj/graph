@@ -180,6 +180,9 @@ public actor SyncEngine {
                 cycle.error = reason
             }
             try await store.setLastError(cycle.error)
+            if let offset = await bucket.clockOffset() {
+                try await store.recordClockOffset(offset)
+            }
         } catch {
             cycle.error = cycle.error ?? "\(error)"
         }
@@ -349,6 +352,14 @@ public actor SyncEngine {
     private func applyChangesThatWaitedForAnUpdate(_ cycle: inout Cycle) async throws {
         let updated = await store.applyChangesThatWaitedForAnUpdate()
         cycle.updatedDevices = updated.devices
+        if !updated.devices.isEmpty {
+            var labels: [String] = []
+            for device in updated.devices { labels.append(try await store.label(of: device)) }
+            try await store.addNotice(
+                .appliedAfterUpdate,
+                "changes that waited for an update of this program are applied now. They came from "
+                    + "\(labels.sorted().joined(separator: ", ")) (applied-after-update)")
+        }
         problems[.updating] = updated.errors
         try Task.checkCancellation()
         try await store.noticeUnreadRepair()

@@ -602,6 +602,11 @@ extension LogStore {
         #expect(cycle.error == nil)
         #expect(cycle.updatedDevices == [try await device.store.deviceID()])
         #expect(try await device.store.nodes().count == 2)
+        // It stays until the user dismisses it.
+        _ = await device.engine.cycle(.now)
+        let notices = try await device.store.notices().filter { $0.hasPrefix("applied after update") }
+        #expect(notices.count == 1)
+        #expect(notices.first?.contains("this device") == true)
     }
 
     /// The time of a change that waits for the clock is known after a rebuild

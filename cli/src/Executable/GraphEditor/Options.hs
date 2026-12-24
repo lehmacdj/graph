@@ -99,6 +99,7 @@ optionsPI =
     ( fullDesc
         <> progDesc "Manipulate information graphs."
         <> header "ge - graph editor"
+        <> footer "ge sync <command> sets up syncing on this Mac; ge sync help lists the commands."
     )
 
 withOptions :: (Options -> IO a) -> IO a

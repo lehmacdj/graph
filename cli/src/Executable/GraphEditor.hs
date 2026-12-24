@@ -15,6 +15,7 @@ import DAL.FileSystemOperations.MetadataWriteDiff
   )
 import DAL.Log.Database
 import DAL.Log.Labels (describeAction, ensureSystemNodes, lacksSystemNodes)
+import DAL.Log.SyncWarnings (syncWarnings)
 import DAL.RawGraph
 import DAL.SQLite.Database
   ( catchingDatabaseErrors,
@@ -40,6 +41,7 @@ import Error.Warn
 import Executable.GraphEditor.Completion
 import Executable.GraphEditor.GoldenSpec (geEnvironment)
 import Executable.GraphEditor.Options
+import Executable.GraphEditor.Sync (runSync)
 import Foreign (Ptr, allocaBytes, castPtr, peek)
 import Foreign.C.Error (throwErrnoIfMinus1_)
 import Foreign.C.Types (CInt (..), CULong (..))
@@ -553,16 +555,11 @@ foreign import capi unsafe "sys/ioctl.h ioctl"
 
 foreign import capi unsafe "sys/ioctl.h value TIOCSCTTY" c_TIOCSCTTY :: CULong
 
--- | @ge@ with its options. @ge sync@, which sets up syncing, is refused until
--- the new design of syncing (docs/storage-sync-next.md) is built.
+-- | @ge@ with its options, or @ge sync@
 geMain :: IO ()
 geMain =
   Environment.getArgs >>= \case
-    "sync" : _ -> do
-      eputStr
-        "this version of ge can't sync graphs: the first design of syncing was\
-        \ removed, and its replacement isn't finished (sync-not-available)"
-      exitWith (ExitFailure 1)
+    "sync" : arguments -> runSync arguments
     _ -> withOptions geWith
 
 -- | @ge@ with its options.
@@ -587,7 +584,11 @@ geWith options = do
   isSQLite <- isSQLiteGraph graphDir
   let openStore
         | isSQLite = do
-            (withDryRun <$> openLogGraph sayWaiting graphDir)
+            ( do
+                g <- openLogGraph sayWaiting graphDir
+                syncWarnings g >>= traverse_ (eputStr . ("warning: " <>) . unpack)
+                pure (withDryRun g)
+              )
               `catch` \(e :: UserError) -> do
                 eputStr (show e)
                 exitWith (ExitFailure 1)

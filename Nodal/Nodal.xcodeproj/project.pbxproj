@@ -105,6 +105,7 @@
 		03F38392308A00000000A1F1 /* Broadcast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A1F0 /* Broadcast.swift */; };
 		03F3839030890000000000A4 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A2 /* SyncService */; };
 		03F3839030890000000000A5 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A3 /* GraphStore */; };
+		03F3839030890000000000F7 /* GraphLogStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000F6 /* GraphLogStore */; };
 		03F38390308900000000B1 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B2 /* GraphStore */; };
 		03F38392308A00000000B1 /* GraphLogStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38392308A00000000B2 /* GraphLogStore */; };
 		03F38390308900000000B3 /* GraphSync in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B4 /* GraphSync */; };
@@ -322,6 +323,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				03F3839030890000000000A5 /* GraphStore in Frameworks */,
+				03F3839030890000000000F7 /* GraphLogStore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -717,6 +719,7 @@
 			name = "graph-syncdTests";
 			packageProductDependencies = (
 				03F3839030890000000000A3 /* GraphStore */,
+				03F3839030890000000000F6 /* GraphLogStore */,
 			);
 			productName = "graph-syncdTests";
 			productReference = 03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */;
@@ -1517,6 +1520,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
 			productName = GraphStore;
+		};
+		03F3839030890000000000F6 /* GraphLogStore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
+			productName = GraphLogStore;
 		};
 		03F38390308900000000B2 /* GraphStore */ = {
 			isa = XCSwiftPackageProductDependency;

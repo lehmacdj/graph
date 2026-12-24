@@ -55,6 +55,7 @@ library
       DAL.Log.Segment
       DAL.Log.Store
       DAL.Log.StoreSpec
+      DAL.Log.SyncWarnings
       DAL.Log.Unreached
       DAL.Log.VectorsSpec
       DAL.Log.Versions
@@ -85,6 +86,7 @@ library
       Executable.GraphEditor.Options
       Executable.GraphEditor.SQLiteGraphSpec
       Executable.GraphEditor.SQLiteTypesSpec
+      Executable.GraphEditor.Sync
       Graph.AppInterpreters
       Graph.Augmentation
       Graph.Command

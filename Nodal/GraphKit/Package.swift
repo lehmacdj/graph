@@ -35,7 +35,7 @@ let package = Package(
         ),
         .target(
             name: "SyncService",
-            dependencies: ["GraphStore", "GraphSync"]
+            dependencies: ["GraphSync", "GraphLogStore", "GraphEncryption", "GraphStore"]
         ),
         .testTarget(
             name: "GraphStoreTests",
@@ -63,7 +63,10 @@ let package = Package(
         ),
         .testTarget(
             name: "SyncServiceTests",
-            dependencies: ["SyncService", "GraphSync", "GraphStore"]
+            dependencies: [
+                "SyncService", "GraphSync", "GraphLogStore", "GraphLog", "GraphEncryption",
+                "GraphStore",
+            ]
         ),
     ],
     swiftLanguageModes: [.v6]

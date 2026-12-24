@@ -1,0 +1,546 @@
+import Foundation
+import GraphEncryption
+import GraphLogStore
+import GraphStore
+import GraphSync
+@testable import SyncService
+import Synchronization
+import Testing
+
+/// A Mac with a configuration, keys and credentials of its own. Several share a bucket.
+private final class Mac: Sendable {
+    let root = temporaryDirectory()
+    let bucketURL: URL
+    let keys: InMemoryGraphKeyStore
+    let credentials = InMemoryCredentialStore()
+    private let printed = Mutex("")
+    private let answers = Mutex<[String]>([])
+    /// A test can change how the commands and the service behave.
+    let adjust: @Sendable (inout ServiceContext) -> Void
+
+    init(
+        bucketOf other: Mac? = nil, keys: InMemoryGraphKeyStore? = nil,
+        adjust: @escaping @Sendable (inout ServiceContext) -> Void = { _ in }
+    ) {
+        bucketURL = other?.bucketURL ?? root.appending(path: "remote", directoryHint: .isDirectory)
+        self.keys = keys ?? other?.keys ?? InMemoryGraphKeyStore()
+        self.adjust = adjust
+    }
+
+    var remote: [String] {
+        ["--endpoint", bucketURL.absoluteString, "--bucket", "b", "--prefix", "p"]
+    }
+    var configuration: ConfigurationFile {
+        ConfigurationFile(url: root.appending(path: "support/config.json"))
+    }
+    var place: SyncRemote {
+        SyncRemote(endpoint: bucketURL.absoluteString, bucket: "b", prefix: "p")
+    }
+
+    var context: ServiceContext {
+        var context = ServiceContext(configuration: configuration, workingDirectory: root)
+        context.programName = "ge sync"
+        (context.keys, context.credentials) = (keys, credentials)
+        context.output = { [self] line in printed.withLock { $0 += line + "\n" } }
+        context.errorOutput = context.output
+        context.readLine = { [self] _ in answers.withLock { $0.isEmpty ? "" : $0.removeFirst() } }
+        context.readSecret = context.readLine
+        adjust(&context)
+        return context
+    }
+
+    /// Runs a command, and gives its status and what it printed.
+    func run(_ words: [String], answers: [String]? = nil) async throws -> (status: Int32, text: String) {
+        var context = context
+        let text = Mutex("")
+        context.output = { line in text.withLock { $0 += line + "\n" } }
+        context.errorOutput = context.output
+        if let answers {
+            self.answers.withLock { $0 = answers }
+            context.isInteractive = true
+        }
+        let command = try Invocation.parse(words, programName: "ge sync").command
+        return (await GraphSyncd.execute(command, context), text.withLock { $0 })
+    }
+
+    /// What the service said.
+    var log: String { printed.withLock { $0 } }
+
+    func path(_ name: String) -> String { absolutePath(name, relativeTo: root) }
+    func store(_ name: String) throws -> LogStore {
+        try LogStore(at: URL(filePath: path(name), directoryHint: .isDirectory))
+    }
+    func create(_ name: String) async throws -> LogStore {
+        let store = try LogStore.create(at: root.appending(path: name, directoryHint: .isDirectory))
+        try await store.write { _ = try $0.createNode() }
+        return store
+    }
+
+    /// Runs the service for a while.
+    func whileServing<T: Sendable>(_ body: () async throws -> T) async throws -> T {
+        let (ends, end) = AsyncStream.makeStream(of: Void.self)
+        let service = Task { [context] in try await ServiceRunner(context: context).run(until: ends) }
+        let result: Result<T, any Error>
+        do {
+            result = .success(try await body())
+        } catch {
+            result = .failure(error)
+        }
+        end.yield()
+        try await service.value
+        return try result.get()
+    }
+}
+
+/// Waits until this holds. The engines look for changes of others when the configuration
+/// changes, so this says that it did.
+private func eventually(
+    _ comment: Comment? = nil, within time: Duration = .seconds(30),
+    sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async throws -> Bool
+) async throws {
+    let end = ContinuousClock.now + time
+    while ContinuousClock.now < end {
+        if try await condition() { return }
+        DarwinNotification.post(ConfigurationFile.changedNotification)
+        try await Task.sleep(for: .milliseconds(200))
+    }
+    #expect(try await condition(), comment, sourceLocation: sourceLocation)
+}
+
+@Suite struct SyncCommandTests {
+    // MARK: Adding
+
+    @Test func addsALocalGraph() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let graph = try await store.graphID().hex
+        let (status, text) = try await mac.run(["add", "g"] + mac.remote)
+        #expect(status == 0)
+        #expect(text == """
+            Switched \(mac.path("g")) from local to synced
+            If every copy of the graph's key is lost, nobody can read the bucket any more. The \
+            Nodal app can show the key as a code to save
+            Syncing \(mac.path("g")) (graph \(graph)) with \(mac.place)
+            On another device: ge sync join <dir> \(graph) --endpoint \(mac.bucketURL.absoluteString) \
+            --bucket b --prefix p
+
+            """)
+        #expect(try await store.mode() == .synced)
+        #expect(await mac.keys.items(of: try GraphID(hex: graph)!).count == 1)
+        #expect(try mac.configuration.load().graphs.map(\.directory) == [mac.path("g")])
+        // Again, it needs no options, and keeps a pause.
+        #expect(try await mac.run(["pause", "g"]).status == 0)
+        let again = try await mac.run(["add", "g"])
+        #expect(again.status == 0)
+        #expect(!again.text.contains("Switched"))
+        #expect(again.text.contains("(graph-paused)"))
+        #expect(try mac.configuration.load().graphs.first?.isPaused == true)
+    }
+
+    @Test func addRefuses() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        try FileManager.default.createDirectory(
+            at: mac.root.appending(path: "files"), withIntermediateDirectories: true)
+        for (words, codes) in [
+            (["add", "gone"] + mac.remote, ["(no-graph-directory)", "ge --new --sqlite", "ge sync join"]),
+            (["add", "files"] + mac.remote, ["(not-a-sqlite-graph)", "ge --import-node-files"]),
+            (["add", "g"], ["(needs-remote)"]),
+            (["add", "g", "--endpoint", "ftp://x", "--bucket", "b", "--prefix", "p"],
+             ["(invalid-endpoint)"]),
+        ] {
+            let (status, text) = try await mac.run(words)
+            #expect(status == 1)
+            #expect(text.hasPrefix("ge sync: "))
+            for code in codes { #expect(text.contains(code)) }
+        }
+        #expect(try await store.mode() == .local)
+        #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
+    }
+
+    /// The Keychain isn't built, and without a file for the keys nothing changes.
+    @Test func nowhereToStoreKeys() async throws {
+        let mac = Mac { ($0.keys, $0.credentials) = (nil, nil) }
+        let store = try await mac.create("g")
+        let id = GraphID.random().hex
+        for words in [["add", "g"], ["join", "new", id]] {
+            let (status, text) = try await mac.run(words + mac.remote)
+            #expect(status == 1)
+            #expect(text.contains("(keychain-not-built)"))
+        }
+        let set = try await mac.run(["set-credentials", "--access-key-id", "AK"], answers: ["secret"])
+        #expect(set.status == 1)
+        #expect(set.text.contains("(keychain-not-built)"))
+        #expect(try await store.mode() == .local)
+        #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
+        #expect(!FileManager.default.fileExists(atPath: mac.path("new")))
+        // Launchd would start it again after a failure.
+        #expect(try await mac.run(["run"]).status == 0)
+        #expect(try await mac.run(["status"]).text.contains("(keychain-not-built)"))
+    }
+
+    /// Another copy of the graph was added first.
+    @Test func addsNoSecondCopy() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let store = try await mac.create("g")
+        try FileManager.default.copyItem(atPath: mac.path("g"), toPath: other.path("copy"))
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        let (status, text) = try await other.run(["add", "copy"] + mac.remote)
+        #expect(status == 1)
+        #expect(text.contains("(graph-already-exists)"))
+        #expect(text.contains("ge sync join --merge '\(other.path("copy"))' "))
+        #expect(try await other.store("copy").mode() == .local)
+        #expect(!FileManager.default.fileExists(atPath: other.configuration.url.path))
+    }
+
+    // MARK: Credentials
+
+    @Test func credentials() async throws {
+        let bucket = InMemoryObjectStore()
+        let mac = Mac { $0.bucket = { _, credentials in
+            _ = try credentials()
+            return bucket
+        } }
+        let remote = ["--endpoint", "https://e.example", "--bucket", "b", "--prefix", "p"]
+        for name in ["one", "two"] { _ = try await mac.create(name) }
+        let first = try await mac.run(["add", "one"] + remote)
+        #expect(first.status == 0)
+        #expect(first.text.contains("warning: No object storage credentials are stored on this Mac"))
+        #expect(first.text.contains("(no-credentials)"))
+        let second = try await mac.run(["add", "two"] + remote, answers: ["AK", "s3cr3t"])
+        #expect(second.status == 0)
+        #expect(second.text.contains("""
+            No object storage credentials are stored on this Mac yet.
+            Stored the credentials for AK in the Keychain
+
+            """))
+        #expect(mac.credentials.load() == S3Credentials(accessKeyID: "AK", secretAccessKey: "s3cr3t"))
+        #expect(!second.text.contains("s3cr3t"))
+        let status = try await mac.run(["status"]).text
+        #expect(status.contains("Credentials: stored for AK\n"))
+        #expect(!status.contains("s3cr3t"))
+
+        #expect(try await mac.run(["set-credentials"]).text.contains("(access-key-id-needed)"))
+        #expect(try await mac.run(["set-credentials"], answers: [""]).text
+            .contains("(empty-access-key-id)"))
+        #expect(try await mac.run(["set-credentials"], answers: ["A", ""]).text
+            .contains("(empty-secret)"))
+    }
+
+    /// The service has no credentials at first, and gets others later. It also records how far
+    /// the clock is off.
+    @Test func newCredentialsReachTheService() async throws {
+        let bucket = InMemoryObjectStore()
+        await bucket.setSimulatedClockOffset(90_000)
+        let used = Mutex<[String]>([])
+        let mac = Mac { $0.bucket = { _, credentials in
+            let id = try credentials().accessKeyID
+            used.withLock { $0.append(id) }
+            return bucket
+        } }
+        let store = try await mac.create("g")
+        let remote = ["--endpoint", "https://e.example", "--bucket", "b", "--prefix", "p"]
+        #expect(try await mac.run(["add", "g"] + remote).status == 0)
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("(no-credentials)") }
+            _ = try await mac.run(["set-credentials", "--access-key-id", "ONE"], answers: ["x"])
+            try await eventually { try await store.unsentChanges().count == 0 }
+            _ = try await mac.run(["set-credentials", "--access-key-id", "TWO"], answers: ["y"])
+            try await eventually { used.withLock { $0.last } == "TWO" }
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+        }
+        #expect(try await mac.run(["status"]).text
+            .contains("clock: 90 s ahead of the object storage's (clock-offset)"))
+    }
+
+    // MARK: Joining, and the rest with a service
+
+    @Test func joinRefuses() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac, keys: InMemoryGraphKeyStore())
+        let store = try await mac.create("g")
+        let graph = try await store.graphID().hex
+        let nothing = try await other.run(["join", "new", graph] + mac.remote)
+        #expect(nothing.status == 1)
+        #expect(nothing.text.contains("(graph-not-found)"))
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        #expect(try await other.run(["join", "new", graph] + mac.remote).text
+            .contains("(key-not-here)"))
+        #expect(try await other.run(["join", "new", graph]).text.contains("(needs-remote)"))
+        #expect(!FileManager.default.fileExists(atPath: other.path("new")))
+        #expect(!FileManager.default.fileExists(atPath: other.configuration.url.path))
+        #expect(try await mac.run(["join", "g", graph] + mac.remote).text.contains("(merge-needed)"))
+        #expect(try await mac.run(["join", ".", graph] + mac.remote).text
+            .contains("(directory-not-empty)"))
+    }
+
+    @Test func twoMacsSync() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let store = try await mac.create("g")
+        let graph = try await store.graphID().hex
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+            // Without a service there, the command ends, and the join goes on later.
+            let join = try await other.run(["join", "g", graph] + mac.remote)
+            #expect(join.status == 0)
+            #expect(join.text.contains("Created \(other.path("g")) as a new device of graph"))
+            #expect(join.text.contains("(sync-service-not-running)"))
+            #expect(try await other.run(["repair", "g"]).text.contains("(graph-in-maintenance"))
+            try await other.whileServing {
+                let again = try await other.run(["join", "g", graph])
+                #expect(again.status == 0)
+                #expect(again.text.contains("is complete"))
+                let copy = try other.store("g")
+                #expect(try await copy.nodes() == store.nodes())
+                try await copy.write { _ = try $0.createNode() }
+                try await eventually { try await copy.nodes() == store.nodes() }
+
+                let repair = try await mac.run(["repair", "g"])
+                #expect(repair.status == 0)
+                #expect(repair.text.contains("The bucket lacked nothing that this device holds."))
+                try await eventually {
+                    try await mac.run(["status"]).text.components(separatedBy: "up to date").count == 2
+                }
+                let status = try await mac.run(["status", "g"])
+                #expect(status.status == 0)
+                for line in [
+                    "remote: \(mac.place)", "graph id: \(graph)", "engine: running", "log: 2 changes, ",
+                    "the bucket lacked nothing on ", " (this device): synced ", "everything is sent",
+                ] { #expect(status.text.contains(line), "\(status.text)") }
+
+                try await pauseAndRebuild(mac, store)
+            }
+        }
+        #expect(try !EngineLock.isHeld(graph: store.directory))
+        let status = try await mac.run(["status"]).text
+        #expect(status.contains("engine: not running"))
+        #expect(try await mac.run(["repair", "g"]).status == 0)
+        #expect(try await store.syncState().repair != nil)
+    }
+
+    private func pauseAndRebuild(_ mac: Mac, _ store: LogStore) async throws {
+        let pause = try await mac.run(["pause", "g"])
+        #expect(pause.status == 0)
+        #expect(try !EngineLock.isHeld(graph: store.directory))
+        #expect(try await mac.run(["pause", "g"]).text.contains("is paused already, since 20"))
+        #expect(try await mac.run(["status"]).text.contains("paused since 20"))
+        let repair = try await mac.run(["repair", "g"])
+        #expect(repair.status == 1)
+        #expect(repair.text.contains("(graph-paused)"))
+        // A rebuild leaves the pause of the user alone.
+        let paused = try await mac.run(["rebuild", "g"])
+        #expect(paused.status == 0)
+        #expect(paused.text.contains("still paused"))
+        #expect(try mac.configuration.load().graphs.first?.isPaused == true)
+        #expect(try await mac.run(["resume", "g"]).text == "Resumed syncing \(mac.path("g"))\n")
+        #expect(try await mac.run(["resume", "g"]).text.contains("isn't paused"))
+        try await eventually { try EngineLock.isHeld(graph: store.directory) }
+
+        let nodes = try await store.nodes()
+        let rebuild = try await mac.run(["rebuild", "g"])
+        #expect(rebuild.status == 0)
+        #expect(rebuild.text.hasSuffix("Rebuilt \(mac.path("g"))\n"))
+        #expect(try await store.nodes() == nodes)
+        #expect(try mac.configuration.load().graphs.first?.isPaused == false)
+        try await eventually { try EngineLock.isHeld(graph: store.directory) }
+    }
+
+    @Test func rebuildsALocalGraph() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let nodes = try await store.nodes()
+        #expect(try await mac.run(["rebuild", "g"]).status == 0)
+        #expect(try await store.nodes() == nodes)
+        #expect(try !EngineLock.isHeld(graph: store.directory))
+        #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
+    }
+
+    /// The service doesn't let go of the graph, so the entry is as it was.
+    @Test func rebuildGivesUp() async throws {
+        let mac = Mac { $0.lockPatience = .milliseconds(200) }
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
+        let (status, text) = try await mac.run(["rebuild", "g"])
+        #expect(status == 1)
+        #expect(text.contains("Waiting for the sync service to stop syncing \(mac.path("g"))…"))
+        #expect(text.contains("(sync-service-busy)"))
+        #expect(try mac.configuration.load().graphs.first?.isPaused == false)
+        #expect(try await mac.run(["pause", "g"]).status == 1)
+        #expect(try mac.configuration.load().graphs.first?.isPaused == true)
+        withExtendedLifetime(lock) {}
+    }
+
+    // MARK: Another bucket
+
+    @Test func repairAsksAboutAnotherBucket() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        let new = Array(mac.remote.dropLast()) + ["new"]
+        #expect(try await mac.run(["repair", "g"] + new).text.contains("(not-built)"))
+        let add = try await mac.run(["add", "g"] + new)
+        #expect(add.status == 0)
+        #expect(add.text.contains("(remote-changed)"))
+        #expect(add.text.contains("ge sync repair with the new remote options"))
+        let refused = try await mac.run(["repair", "g"])
+        #expect(refused.status == 1)
+        for part in [
+            "syncs with \(mac.place), and its configuration names",
+            "ge sync add \(shellQuoted(mac.path("g"))) \(mac.remote.joined(separator: " "))\n",
+            "ge sync repair \(shellQuoted(mac.path("g"))) \(new.joined(separator: " "))\n",
+            "(needs-confirmation)",
+        ] { #expect(refused.text.contains(part), "\(refused.text)") }
+        let declined = try await mac.run(["repair", "g"], answers: ["n"])
+        #expect(declined.status == 1)
+        #expect(declined.text.hasSuffix("Nothing was changed (declined)\n"))
+        #expect(try await store.syncState().repairRemote?.prefix != "new")
+        try await mac.whileServing {
+            let agreed = try await mac.run(["repair", "g", "--yes"])
+            #expect(agreed.status == 0, "\(agreed.text)")
+        }
+        #expect(try await store.syncState().remote?.prefix == "new")
+    }
+
+    /// An error of the engine that stays ends the wait.
+    @Test func repairStopsWaiting() async throws {
+        let bucket = InMemoryObjectStore()
+        let mac = Mac {
+            $0.bucket = { _, _ in bucket }
+            $0.patience = .milliseconds(500)
+        }
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+            for request in [InMemoryObjectStore.Request.list, .get, .put, .head] {
+                for _ in 0..<200 { await bucket.inject(.init(request)) }
+            }
+            let (status, text) = try await mac.run(["repair", "g"])
+            #expect(status == 1)
+            #expect(text.contains("(stopped-waiting)"))
+            await bucket.clearFaults()
+        }
+    }
+
+    // MARK: Status and notices
+
+    @Test func statusOfSeveral() async throws {
+        let mac = Mac()
+        #expect(try await mac.run(["status"]).text == """
+            Sync service: not installed (the Nodal app installs it)
+            Credentials: none (ge sync set-credentials stores them)
+            Configuration: \(mac.configuration.url.path)
+            No graphs are configured. ge sync add <dir> syncs one
+
+            """)
+        _ = try await mac.create("local")
+        let local = try await mac.run(["status", "local"])
+        #expect(local.status == 0)
+        #expect(local.text.contains("not configured (ge sync add "))
+        #expect(local.text.contains("  local, not synced\n"))
+        _ = try await mac.create("g")
+        _ = try await mac.create("old")
+        for name in ["g", "old"] { _ = try await mac.run(["add", name] + mac.remote) }
+        _ = try await mac.run(["pause", "old"])
+        // Only the test removes a graph, and only its own.
+        try FileManager.default.moveItem(
+            atPath: mac.path("old"), toPath: mac.path("moved"))
+        let (status, text) = try await mac.run(["status"])
+        #expect(status == 0)
+        #expect(text.contains("the directory is gone, so there is nothing to sync"))
+        #expect(text.contains("  not sent: 1 change\n"))
+        #expect(text.contains("  engine: not running\n"))
+        _ = try FileManager.default.moveItem(atPath: mac.path("g"), toPath: mac.path("moved-g"))
+        let broken = try await mac.run(["status"])
+        #expect(broken.status == 1)
+        #expect(broken.text.contains("  error: There is nothing at "))
+    }
+
+    @Test func dismisses() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        #expect(try await mac.run(["dismiss", "g"]).text == "\(mac.path("g")) has no notices\n")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await store.addNotice(.fileMissing, "a file is missing (file-missing)")
+        #expect(try await mac.run(["status"]).text
+            .contains("notice: file missing: a file is missing (file-missing)"))
+        #expect(try await mac.run(["dismiss", "g"]).text
+            == "Dismissed 1 notice of \(mac.path("g"))\n")
+        #expect(try await store.notices().isEmpty)
+    }
+
+    @Test func notBuiltYet() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        for words in [
+            ["retire", "g"], ["rejoin", "g"], ["all-files", "g", "on"],
+            ["join", "--merge", "g", GraphID.random().hex],
+        ] {
+            let (status, text) = try await mac.run(words)
+            #expect(status == 1)
+            #expect(text.contains("isn't built yet in this version (not-built)"))
+        }
+        #expect(try await store.mode() == .local)
+    }
+
+    // MARK: The service
+
+    /// A paused entry whose directory is gone is no problem, and a broken file changes nothing.
+    @Test func serviceFollowsTheConfiguration() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        try mac.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: mac.path("gone"),
+                ConfiguredGraph(
+                    remote: RemoteOptions(endpoint: "file:///x", bucket: "b", prefix: "p"),
+                    pausedSince: .now)))
+        }
+        try await mac.whileServing {
+            _ = try await mac.run(["add", "g"] + mac.remote)
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+            #expect(!mac.log.contains("gone"))
+            let good = try Data(contentsOf: mac.configuration.url)
+            try Data("{".utf8).write(to: mac.configuration.url)
+            try await eventually { mac.log.contains("The graphs go on as they were: ") }
+            #expect(try EngineLock.isHeld(graph: store.directory))
+            // The entry goes.
+            try good.write(to: mac.configuration.url)
+            try mac.configuration.change { $0.graphs.removeAll { $0.directory == mac.path("g") } }
+            try await eventually { try !EngineLock.isHeld(graph: store.directory) }
+            // One that isn't paused is tried again, and says so once.
+            _ = try await mac.run(["add", "g"] + mac.remote)
+            try mac.configuration.change { $0.graphs[0].pausedSince = nil }
+            try await eventually { mac.log.contains("Can't sync \(mac.path("gone"))") }
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+        }
+        #expect(mac.log.components(separatedBy: "Can't sync").count == 2)
+        #expect(mac.log.hasSuffix("Stopped\n"))
+    }
+
+    /// Nothing starts for a merge whose configuration isn't changed yet.
+    @Test func serviceLeavesAPendingMerge() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        let state = try await store.syncState()
+        let target = RemoteOptions(endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "q")
+        try await store.merge(into: .random(), at: target, key: state.key!, from: state)
+        #expect(try await mac.run(["add", "g"] + mac.remote).text.contains("(merge-pending)"))
+        #expect(try await mac.run(["rebuild", "g"]).text.contains("(merge-pending)"))
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("(merge-pending)") }
+            #expect(try !EngineLock.isHeld(graph: store.directory))
+            #expect(try await mac.run(["resume", "g"]).status == 0)
+            #expect(try mac.configuration.load().graphs.first?.remote == target)
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+        }
+    }
+}

@@ -1,7 +1,7 @@
 import Foundation
 
 /// The service's launchd agent, which the Mac Catalyst build of Nodal embeds
-/// and registers (docs/storage-sync.md at 809106c0, Installing the service).
+/// and registers (docs/storage-sync-next/processes-on-one-device.md, The macOS service).
 public enum LaunchAgent {
     public static let label = "io.github.lehmacdj.graph-syncd"
     public static let plistName = "\(label).plist"
@@ -82,7 +82,7 @@ public enum ProgramLink {
     }
 
     public static var defaultURL: URL {
-        url(besideConfiguration: ServiceConfiguration.defaultURL)
+        url(besideConfiguration: ConfigurationFile.defaultURL)
     }
 
     /// The link's target; nil if there is no link.

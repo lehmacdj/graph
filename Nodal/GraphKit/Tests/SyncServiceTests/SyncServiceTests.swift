@@ -50,17 +50,28 @@ func temporaryDirectory() -> URL {
         regional.region = "eu"
         #expect(try Invocation.parse(["add", "g", "--region=eu"] + remoteWords).command
             == .add(directory: "g", remote: regional))
-        #expect(try Invocation.parse(["remove", "g"]).command == .remove(directory: "g"))
+        // The names of objects begin with the prefix and one slash.
+        #expect(try Invocation.parse(
+            ["add", "g", "--endpoint", "e", "--bucket", "b", "--prefix", "/a/b/"]).command
+            == .add(directory: "g", remote: RemoteOptions(endpoint: "e", bucket: "b", prefix: "a/b")))
         let graph = GraphID.random()
         #expect(try Invocation.parse(["join", "g", graph.hex.uppercased()] + remoteWords)
-            .command == .join(directory: "g", graphID: graph, remote: remote, merge: false))
-        #expect(try Invocation.parse(["join", "--merge", "g", graph.hex]).command
-            == .join(directory: "g", graphID: graph, remote: nil, merge: true))
+            .command == .join(directory: "g", graphID: graph, remote: remote))
+        #expect(try Invocation.parse(["join", "--merge", "g", graph.hex, "--yes"]).command
+            == .join(directory: "g", graphID: graph, remote: nil, merge: true, isAgreed: true))
         #expect(try Invocation.parse(["rebuild", "g"]).command == .rebuild(directory: "g"))
-        #expect(try Invocation.parse(["reseed", "g"]).command
-            == .reseed(directory: "g", remote: nil))
-        #expect(try Invocation.parse(["reseed", "g"] + remoteWords).command
-            == .reseed(directory: "g", remote: remote))
+        #expect(try Invocation.parse(["repair", "g"]).command == .repair(directory: "g"))
+        #expect(try Invocation.parse(["repair", "g", "--yes"] + remoteWords).command
+            == .repair(directory: "g", remote: remote, isAgreed: true))
+        #expect(try Invocation.parse(["pause", "g"]).command == .pause(directory: "g"))
+        #expect(try Invocation.parse(["resume", "g"]).command == .resume(directory: "g"))
+        #expect(try Invocation.parse(["retire", "g"]).command
+            == .retire(directory: "g", device: nil, isForced: false))
+        #expect(try Invocation.parse(["retire", "g", "12ab", "--force"]).command
+            == .retire(directory: "g", device: "12ab", isForced: true))
+        #expect(try Invocation.parse(["rejoin", "g"]).command == .rejoin(directory: "g"))
+        #expect(try Invocation.parse(["all-files", "g", "on"]).command
+            == .allFiles(directory: "g", isOn: true))
         #expect(try Invocation.parse(["set-credentials", "--access-key-id", "AK"]).command
             == .setCredentials(accessKeyID: "AK"))
         #expect(try Invocation.parse(["set-credentials"]).command
@@ -75,9 +86,10 @@ func temporaryDirectory() -> URL {
     @Test func generalOptions() throws {
         #expect(try Invocation.parse([
             "add", "g", "--config", "/c.json", "--no-launchctl", "--credentials-file", "/k.json",
+            "--keys-file", "/g.json",
         ]) == Invocation(
             command: .add(directory: "g", remote: nil), configPath: "/c.json",
-            skipLaunchctl: true, credentialsPath: "/k.json"))
+            skipLaunchctl: true, credentialsPath: "/k.json", keysPath: "/g.json"))
         #expect(ProgramLink.defaultURL.path(percentEncoded: false).hasSuffix(
             "Library/Application Support/graph-syncd/program"))
     }
@@ -95,7 +107,7 @@ func temporaryDirectory() -> URL {
         #expect(message([], name: "ge sync") == "usage: ge sync <command> [options]")
         #expect(message(["frobnicate"]) == "Unknown command frobnicate")
         #expect(message(["run", "extra"]) == "run takes no arguments")
-        #expect(message(["remove"]) == "remove takes <dir>")
+        #expect(message(["pause"]) == "pause takes <dir>")
         #expect(message(["status", "a", "b"]) == "status takes [<dir>]")
         #expect(message(["add", "g", "--endpoint", "e", "--bucket", "b"])
             == "add needs --prefix with the other remote options")
@@ -108,9 +120,13 @@ func temporaryDirectory() -> URL {
             == "--config is given twice")
         #expect(message(["join", "g", "xyz"])
             == "join needs a graph id of 32 hexadecimal digits, not xyz")
-        // install and uninstall are gone: the service comes with the app.
-        #expect(message(["install"]) == "Unknown command install")
-        #expect(message(["uninstall"]) == "Unknown command uninstall")
+        #expect(message(["join", "g", GraphID.random().hex, "--yes"])
+            == "join takes --yes only with --merge")
+        #expect(message(["all-files", "g", "maybe"]) == "all-files needs on or off, not maybe")
+        // They are gone with the first design.
+        for command in ["install", "uninstall", "remove", "reseed"] {
+            #expect(message([command, "g"]) == "Unknown command \(command)")
+        }
     }
 
     @Test func programNames() {
@@ -119,62 +135,83 @@ func temporaryDirectory() -> URL {
             == "graph-syncd")
         #expect(Invocation.programName(argv0: nil) == "graph-syncd")
         let help = Invocation.usage("ge sync")
-        #expect(help.contains("  reseed <dir>"))
-        #expect(!help.contains("run"))
-        #expect(!help.contains("print-plist"))
-        #expect(!help.contains("--config"))
-        #expect(!help.contains("install"))
+        #expect(help.contains("  repair <dir>"))
+        for hidden in ["  run", "print-plist", "--config", "s-file ", "--no-launchctl"] {
+            #expect(!help.contains(hidden))
+        }
     }
 }
 
 @Suite struct ConfigurationTests {
-    @Test func loadSaveAddRemove() throws {
-        let url = temporaryDirectory().appending(path: "nested/config.json")
-        var configuration = try ServiceConfiguration.load(from: url)
-        #expect(configuration.graphs.isEmpty)
-        let a = GraphConfiguration(
-            directory: "/g/a", endpoint: "https://e", bucket: "b", region: "auto", prefix: "p")
-        var b = a
-        b.directory = "/g/b"
-        configuration.add(a)
-        configuration.add(b.with(paused: true))
+    let file = ConfigurationFile(url: temporaryDirectory().appending(path: "nested/config.json"))
+    let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p")
+
+    @Test func changesAreRead() throws {
+        #expect(try file.load().graphs.isEmpty)
+        let a = GraphConfiguration(directory: "/g/a", ConfiguredGraph(remote: remote))
+        // The file has whole seconds.
+        let b = GraphConfiguration(
+            directory: "/g/b",
+            ConfiguredGraph(remote: remote, pausedSince: Date(timeIntervalSince1970: 1_800_000_000.7)))
+        try file.change {
+            $0.set(a)
+            $0.set(b)
+        }
         var a2 = a
         a2.bucket = "other"
-        configuration.add(a2)
-        #expect(configuration.graphs == [b.with(paused: true), a2])
-        try configuration.save(to: url)
-        #expect(try ServiceConfiguration.load(from: url) == configuration)
-        let text = try String(contentsOf: url, encoding: .utf8)
-        #expect(text.contains("\"directory\" : \"/g/b\""))
+        try file.change { $0.set(a2) }
+        #expect(try file.load().graphs == [a2, b])
+        let text = try String(contentsOf: file.url, encoding: .utf8)
+        #expect(text.contains(#""directory" : "/g/b""#))
         // Only a paused entry says so.
-        #expect(text.components(separatedBy: "\"paused\" : true").count == 2)
-        #expect(!text.contains("false"))
-        let removed = configuration.remove(directory: "/g/b")
-        let removedAgain = configuration.remove(directory: "/g/b")
-        #expect(removed && !removedAgain)
-        #expect(configuration.graphs == [a2])
+        #expect(text.components(separatedBy: #""pausedSince" : "2027-01-15T08:00:00Z""#).count == 2)
+        #expect(text.components(separatedBy: "paused").count == 2)
     }
 
-    @Test func olderFilesAreNotPaused() throws {
-        let url = temporaryDirectory().appending(path: "config.json")
-        try Data("""
-            {"graphs": [{"directory": "/g", "endpoint": "file:///r", "bucket": "b",
-              "region": "auto", "prefix": "p"}]}
-            """.utf8).write(to: url)
-        #expect(try ServiceConfiguration.load(from: url).graphs.map(\.paused) == [false])
+    /// Several programs that change it at once lose nothing.
+    @Test func changesAtOnce() async throws {
+        await withThrowingTaskGroup(of: Void.self) { group in
+            for i in 0..<40 {
+                group.addTask { [remote] in
+                    // Another value has another lock, as another program does.
+                    try ConfigurationFile(url: file.url).change {
+                        $0.set(GraphConfiguration(
+                            directory: "/g/\(i)", ConfiguredGraph(remote: remote)))
+                    }
+                }
+            }
+        }
+        #expect(Set(try file.load().graphs.map(\.directory)).count == 40)
     }
 
-    @Test func unreadableConfiguration() throws {
+    /// An entry that was read isn't written over once another program has changed it.
+    @Test func entriesAreCompared() async throws {
+        let one = file.entry(directory: "/g"), other = file.entry(directory: "/g")
+        #expect(try await one.read() == nil)
+        try await other.write(ConfiguredGraph(remote: remote))
+        await #expect(throws: ServiceError.configurationChanged("/g")) {
+            try await one.write(ConfiguredGraph(remote: remote, pausedSince: .now))
+        }
+        #expect(try await one.read() == ConfiguredGraph(remote: remote))
+        try await one.write(ConfiguredGraph(remote: remote, pausedSince: .now))
+        try await one.write(ConfiguredGraph(remote: remote))
+        #expect(try await other.read()?.isPaused == false)
+    }
+
+    @Test func brokenFile() throws {
         let url = temporaryDirectory().appending(path: "config.json")
         try Data("{\"graphs\": [{\"directory\": 1}]}".utf8).write(to: url)
         #expect {
-            _ = try ServiceConfiguration.load(from: url)
+            _ = try ConfigurationFile(url: url).load()
         } throws: { error in
             let text = (error as? ServiceError)?.description ?? ""
-            return text.hasPrefix("Can't use the configuration \(url.path): ")
+            return text.hasPrefix("Can't use the file \(url.path): ")
                 && text.contains("invalid JSON: graphs.0.directory: ")
-                && text.hasSuffix("(NSCocoaErrorDomain 4864)")
+                && text.hasSuffix("(NSCocoaErrorDomain 4864) (unusable-file)")
         }
+        // It is the user's to mend, and nothing writes over it.
+        #expect(throws: ServiceError.self) { try ConfigurationFile(url: url).change { _ in } }
+        #expect(try String(contentsOf: url, encoding: .utf8).contains(": 1}"))
     }
 
     @Test func paths() {
@@ -187,9 +224,7 @@ func temporaryDirectory() -> URL {
     }
 
     @Test func objectStores() throws {
-        var graph = GraphConfiguration(
-            directory: "/g", endpoint: "file:///tmp/remote", bucket: "b", region: "auto",
-            prefix: "p")
+        var graph = RemoteOptions(endpoint: "file:///tmp/remote", bucket: "b", prefix: "p")
         #expect(!graph.needsCredentials)
         let files = try graph.objectStore { throw ServiceError.noCredentials }
         #expect((files as? FileSystemObjectStore)?.directory.path == "/tmp/remote/b")
@@ -239,6 +274,21 @@ func temporaryDirectory() -> URL {
         try store.delete()
         try store.delete()
         #expect(try store.load() == nil)
+    }
+
+    @Test func fileOfKeys() throws {
+        let url = temporaryDirectory().appending(path: "keys.json")
+        let store = FileGraphKeyStore(url: url), graph = GraphID.random()
+        let one = GraphKeys(graph: graph, key: try .random())
+        let other = GraphKeys(graph: graph, key: try .random())
+        #expect(try store.items(of: graph).isEmpty)
+        try store.add(one)
+        try store.add(other)
+        try store.add(GraphKeys(graph: .random(), key: try .random()))
+        #expect(try FileGraphKeyStore(url: url).items(of: graph)
+            == [one.id: one.key.bytes, other.id: other.key.bytes])
+        let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]
+        #expect(mode as? Int == 0o600)
     }
 
     @Test func sharedItem() {
@@ -313,14 +363,5 @@ final class FakeLaunchctl: Launchctl {
         #expect(ProgramLink.target(link) != nil)
         try ProgramLink.remove(link, ifInside: app)
         #expect(ProgramLink.target(link) == nil)
-    }
-}
-
-@Suite struct StubTests {
-    /// Launchd restarts the service only after it failed, so `run` succeeds.
-    @Test func nothingSyncs() {
-        #expect(GraphSyncd.main(["graph-syncd", "run"]) == 0)
-        #expect(GraphSyncd.main(["ge sync", "add", "g"]) == 1)
-        #expect(GraphSyncd.notAvailable.hasSuffix("(sync-not-available)"))
     }
 }

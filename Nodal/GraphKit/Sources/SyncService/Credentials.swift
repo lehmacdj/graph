@@ -1,4 +1,6 @@
 import Foundation
+import GraphEncryption
+import GraphStore
 import GraphSync
 import Security
 import Synchronization
@@ -17,7 +19,7 @@ public protocol CredentialStore: Sendable {
 }
 
 /// Credentials as one generic password in the data protection keychain
-/// (docs/storage-sync.md at 809106c0, Credentials): the service
+/// (docs/storage-sync-next/commands-and-configuration.md, Credentials): the service
 /// `io.github.lehmacdj.graph-syncd`, the access key id as the account and
 /// the secret as the data, accessible after the first unlock on this device
 /// only, in the access group that Nodal (iOS and Mac Catalyst) and
@@ -109,63 +111,36 @@ public struct KeychainCredentialStore: CredentialStore {
     }
 }
 
-/// Credentials in a JSON file, for tests and scripts that must not touch the
-/// Keychain (`--credentials-file <file>`); the file is made readable by its
-/// owner only.
+/// Credentials in a JSON file that only its owner can read, for tests and for builds that
+/// are run directly (`--credentials-file <file>`).
 public struct FileCredentialStore: CredentialStore {
-    public var url: URL
-
-    public init(url: URL) {
-        self.url = url
-    }
-
-    private struct Stored: Codable {
+    private struct Stored: Codable, Equatable {
         var accessKeyID: String
         var secretAccessKey: String
     }
 
+    private let file: LockedFile<Stored?>
+
+    public init(url: URL) {
+        file = LockedFile(url: url, empty: nil, mode: 0o600)
+    }
+
     public func load() throws -> S3Credentials? {
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return nil
-        } catch {
-            throw ServiceError.configuration(path: url.path, reason: describe(error))
-        }
-        do {
-            let stored = try JSONDecoder().decode(Stored.self, from: data)
-            return S3Credentials(accessKeyID: stored.accessKeyID, secretAccessKey: stored.secretAccessKey)
-        } catch {
-            throw ServiceError.configuration(path: url.path, reason: describe(error))
+        try file.load().map {
+            S3Credentials(accessKeyID: $0.accessKeyID, secretAccessKey: $0.secretAccessKey)
         }
     }
 
     public func accessKeyID() throws -> String? { try load()?.accessKeyID }
 
     public func save(_ credentials: S3Credentials) throws {
-        do {
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(Stored(
-                accessKeyID: credentials.accessKeyID,
-                secretAccessKey: credentials.secretAccessKey))
-            try data.write(to: url, options: .atomic)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600], ofItemAtPath: url.path)
-        } catch {
-            throw ServiceError.configuration(path: url.path, reason: describe(error))
+        try file.change {
+            $0 = Stored(
+                accessKeyID: credentials.accessKeyID, secretAccessKey: credentials.secretAccessKey)
         }
     }
 
-    public func delete() throws {
-        do {
-            try FileManager.default.removeItem(at: url)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-        } catch {
-            throw ServiceError.configuration(path: url.path, reason: describe(error))
-        }
-    }
+    public func delete() throws { try file.change { $0 = nil } }
 }
 
 /// Credentials in memory, for tests.
@@ -180,4 +155,26 @@ public final class InMemoryCredentialStore: CredentialStore {
     public func accessKeyID() -> String? { stored.withLock { $0?.accessKeyID } }
     public func save(_ credentials: S3Credentials) { stored.withLock { $0 = credentials } }
     public func delete() { stored.withLock { $0 = nil } }
+}
+
+/// The keys of graphs in a JSON file that only its owner can read, for tests and for builds
+/// that are run directly (`--keys-file <file>`).
+struct FileGraphKeyStore: GraphKeyStore {
+    /// By the graph's id and the key's, in hexadecimal.
+    private let file: LockedFile<[String: [String: Data]]>
+
+    init(url: URL) {
+        file = LockedFile(url: url, empty: [:], mode: 0o600)
+    }
+
+    func items(of graph: GraphID) throws -> [KeyID: Data] {
+        let items = try file.load()[graph.hex] ?? [:]
+        return Dictionary(
+            items.compactMap { id, key in KeyID(hex: id).map { ($0, key) } },
+            uniquingKeysWith: { first, _ in first })
+    }
+
+    func add(_ keys: GraphKeys) throws {
+        try file.change { $0[keys.graph.hex, default: [:]][keys.id.hex] = keys.key.bytes }
+    }
 }

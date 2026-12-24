@@ -758,7 +758,7 @@ extension LogStore {
         #expect(try await updated.store.notices().contains { $0.contains("(repair-again)") })
         #expect(try await updated.store.count("sync_state WHERE key = 'repair_unread'") == 0)
         #expect(try await repair(updated).waiting == 0)
-        #expect(try await updated.store.notices() == [])
+        #expect(try await !updated.store.notices().contains { $0.contains("(repair-again)") })
         #expect(await bucket.object(blobKey(hash)) != nil)
     }
 

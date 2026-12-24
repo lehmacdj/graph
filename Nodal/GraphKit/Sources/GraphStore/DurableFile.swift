@@ -9,9 +9,10 @@ public enum DurableFile {
     /// destination's, and its parent's if that was just created) so that the
     /// rename is durable too.
     public static func write(
-        _ content: Data, via temporary: URL, to destination: URL, flushing directories: [URL]
+        _ content: Data, via temporary: URL, to destination: URL, flushing directories: [URL],
+        mode: mode_t = 0o644
     ) throws(GraphStoreError) {
-        let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
+        let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
         guard fd >= 0 else { throw .fileSystem(path: temporary.path, errno: errno) }
         var failure: Int32?
         content.withUnsafeBytes { buffer in

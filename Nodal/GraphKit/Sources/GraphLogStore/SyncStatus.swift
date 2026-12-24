@@ -1,0 +1,133 @@
+import Foundation
+import GraphEncryption
+import GraphLog
+import GraphStore
+
+/// What a person is shown of a graph's syncing, beside `SyncState`, by what the
+/// database holds (docs/storage-sync-next/commands-and-configuration.md, status).
+public struct SyncStatus: Sendable, Equatable {
+    /// How many changes aren't sent, up to `LogStore.mostUnsentCounted`.
+    public var unsent = 0
+    /// How many of them name a file, which is sent before the change.
+    public var unsentWithFiles = 0
+    /// How many wait until the clock gets to their time.
+    public var waitingForTime = 0
+    public var waitingForUpdate = 0
+    public var invalid = 0
+    /// What the last complete listing showed as missing in the bucket.
+    public var missing = MissingChanges()
+    /// How many segments of the bucket this device has read.
+    public var segmentsRead = 0
+    public var isLongWriteRunning = false
+    /// How many changes the log holds, and their bytes.
+    public var changes = 0
+    public var logSize: Int64 = 0
+    /// How far this device's clock is ahead of the object storage's, in milliseconds.
+    /// Nil if it isn't known.
+    public var clockOffset: Int64?
+    /// This device first, then the others, and those that are retired last.
+    public var devices: [Device] = []
+
+    public struct Device: Sendable, Equatable {
+        public var record: DeviceRecord
+        public var label: String
+        public var isOwn: Bool
+        /// Whether it has every change that this device knows to be in the bucket.
+        public var isUpToDate: Bool
+        /// The label of the device that retired it.
+        public var retiredBy: String?
+    }
+}
+
+extension LogStore {
+    public func syncStatus() throws -> SyncStatus {
+        let devices = try devices()
+        let own = try deviceID()
+        let ownIDs = devices.first { $0.device == own }?.lastIDs ?? []
+        let expected = try lastIDs(keeping: Set(ownIDs))
+        let unsent = try unsentChanges().count
+        return try read {
+            func count(_ sql: String, with values: [any SQLBindable] = []) throws -> Int {
+                Int(try db.row("SELECT count(*) FROM \(sql)", values)!.int(0))
+            }
+            func count(_ state: ChangeState) throws -> Int {
+                try count("change WHERE state = ?", with: [state.rawValue])
+            }
+            let log = try db.row(
+                "SELECT count(*), CAST(total(length) AS INTEGER) FROM change WHERE state <> 0")!
+            let rows = try devices.map { record in
+                SyncStatus.Device(
+                    record: record, label: try tables.label(of: record.device),
+                    isOwn: record.device == own,
+                    isUpToDate: try leads(from: Set(record.lastIDs), to: expected),
+                    retiredBy: try record.retired.map { try tables.label(of: $0.by) })
+            }
+            return SyncStatus(
+                unsent: unsent,
+                unsentWithFiles: try count(
+                    """
+                    (SELECT DISTINCT change FROM data WHERE hash IS NOT NULL AND inline IS NULL
+                     AND change IN (SELECT n FROM change WHERE not_sent = 1))
+                    """),
+                waitingForTime: try count("change WHERE state = 1 AND state IN (1, 2)"),
+                waitingForUpdate: try count("change WHERE state = 2 AND state IN (1, 2)"),
+                invalid: try count(.invalid), missing: try recordedMissingChanges(),
+                segmentsRead: try count("main.segment"),
+                isLongWriteRunning: try LongWriteLock.isHeld(in: directory),
+                changes: Int(log.int(0)), logSize: log.int(1),
+                clockOffset: try tables.syncState(SyncStateKey.clockOffset)?.int64,
+                devices: rows.sorted {
+                    func rank(_ device: SyncStatus.Device) -> Int {
+                        device.record.retired != nil ? 2 : device.isOwn ? 0 : 1
+                    }
+                    return (rank($0), -$0.record.seen) < (rank($1), -$1.record.seen)
+                })
+        }
+    }
+
+    /// Whether following the previous ids from the last ids of a device's status gets
+    /// to all of these.
+    private func leads(from ids: Set<ChangeID>, to expected: Set<ChangeID>) throws -> Bool {
+        func numbers(_ ids: Set<ChangeID>) throws -> [Int64] {
+            try ids.compactMap { try db.row("SELECT n FROM change WHERE id = ?", [$0])?.int(0) }
+        }
+        var left = Set(try numbers(expected.subtracting(ids)))
+        if left.isEmpty { return true }
+        let starts = try numbers(ids).map(String.init).joined(separator: ",")
+        try db.forEach(
+            """
+            WITH RECURSIVE known (n) AS (
+              SELECT value FROM json_each(?)
+              UNION SELECT previous FROM change JOIN known USING (n) WHERE previous IS NOT NULL)
+            SELECT n FROM known
+            """, ["[\(starts)]"]
+        ) { left.remove($0.int(0)) }
+        return left.isEmpty
+    }
+
+    /// Dismisses every notice. Changes that were missing in the bucket until now get no
+    /// notice again.
+    /// - Returns: how many notices there were.
+    public func dismissNotices() async throws -> Int {
+        let count = try await transaction(by: .request) {
+            let count = try tables.notices().count
+            try tables.dropSyncState(SyncStateKey.notices)
+            let missing = try tables.ranges(SyncStateKey.missingChanges)
+            if !missing.isEmpty { try tables.setRanges(SyncStateKey.missingDismissed, missing) }
+            return count
+        }
+        announceChange()
+        return count
+    }
+
+    /// Records how far this device's clock is ahead of the object storage's, whose times
+    /// have no more than whole seconds. So it leaves small differences alone.
+    public func recordClockOffset(_ offset: Int64) async throws {
+        let old = try read { try tables.syncState(SyncStateKey.clockOffset)?.int64 }
+        if let old, abs(old - offset) < 5_000 { return }
+        try await transaction(by: .engine) {
+            try tables.setSyncState(SyncStateKey.clockOffset, offset)
+        }
+        announceChange()
+    }
+}

@@ -5,6 +5,7 @@
 module DAL.Log.Wants
   ( fetchBlob,
     wantIfFree,
+    engineRuns,
 
     -- * Tests
     asEngine,

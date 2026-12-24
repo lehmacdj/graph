@@ -1,34 +1,34 @@
 import Foundation
 import GraphStore
 
-extension RemoteOptions {
-    /// The configuration entry of the graph in `directory` with this remote.
-    public func configuration(directory: String) -> GraphConfiguration {
-        GraphConfiguration(
-            directory: directory, endpoint: endpoint, bucket: bucket, region: region,
-            prefix: prefix)
-    }
-}
-
-/// A parsed `graph-syncd` command line (docs/storage-sync.md at 809106c0, Sync
-/// configuration). `ge sync <command>` runs the same parser.
+/// A parsed `graph-syncd` command line 
+/// (docs/storage-sync-next/commands-and-configuration.md, `ge sync`). `ge sync
+/// <command>` runs the same parser.
 public struct Invocation: Sendable, Equatable {
     public enum Command: Sendable, Equatable {
         case help
         /// Without an id, asked for on a terminal.
         case setCredentials(accessKeyID: String?)
-        /// Without a remote, the configured one (resuming a paused entry).
+        /// Without a remote, the configured one.
         case add(directory: String, remote: RemoteOptions?)
-        case remove(directory: String)
-        /// Makes the directory a device of this graph; `merge` is needed when
+        /// Makes the directory a device of this graph. `merge` is needed when
         /// it holds a graph already.
-        case join(directory: String, graphID: GraphID, remote: RemoteOptions?, merge: Bool)
+        case join(
+            directory: String, graphID: GraphID, remote: RemoteOptions?, merge: Bool = false,
+            isAgreed: Bool = false)
         /// Every configured graph, or this one only.
         case status(directory: String?)
         /// Dismisses the notices of the graph in this directory.
         case dismiss(directory: String)
+        /// With the remote of another bucket, moves the graph there.
+        case repair(directory: String, remote: RemoteOptions? = nil, isAgreed: Bool = false)
         case rebuild(directory: String)
-        case reseed(directory: String, remote: RemoteOptions?)
+        /// Without a device, retires this one.
+        case retire(directory: String, device: String?, isForced: Bool)
+        case rejoin(directory: String)
+        case pause(directory: String)
+        case resume(directory: String)
+        case allFiles(directory: String, isOn: Bool)
         /// For launchd and tests, not in the help.
         case run
         case printPlist(bundleProgram: String?)
@@ -45,16 +45,20 @@ public struct Invocation: Sendable, Equatable {
     /// `--credentials-file <file>`: credentials in this file instead of the
     /// Keychain, for tests and scripts.
     public var credentialsPath: String?
+    /// `--keys-file <file>`: the same for the keys of graphs.
+    public var keysPath: String?
 
     public init(
         command: Command, programName: String = Invocation.defaultName,
-        configPath: String? = nil, skipLaunchctl: Bool = false, credentialsPath: String? = nil
+        configPath: String? = nil, skipLaunchctl: Bool = false, credentialsPath: String? = nil,
+        keysPath: String? = nil
     ) {
         self.command = command
         self.programName = programName
         self.configPath = configPath
         self.skipLaunchctl = skipLaunchctl
         self.credentialsPath = credentialsPath
+        self.keysPath = keysPath
     }
 
     public static let defaultName = "graph-syncd"
@@ -77,25 +81,34 @@ public struct Invocation: Sendable, Equatable {
           set-credentials [--access-key-id <id>]
                   store the object storage credentials in the Keychain; the secret
                   access key is asked for on a terminal, or read from standard input
-          add <dir> [--endpoint <url> --bucket <name> --prefix <prefix> [--region <region>]]
-                  sync the graph in <dir>, switching a local graph to synced; without
-                  the remote options, resume a configured graph
-          remove <dir>
-                  stop syncing the graph in <dir>
-          join <dir> <graph id> [--endpoint … --bucket … --prefix … [--region …]] [--merge]
-                  make <dir> a device of that graph: a new directory downloads it, and
-                  with --merge a graph already in <dir> is merged into it
+          add <dir> [<remote options>]
+                  sync the graph in <dir>, switching a local graph to synced; the remote
+                  options can be left out if the graph is configured already
+          join <dir> <graph id> [<remote options>]
+                  make <dir>, which is missing or empty, a new device of that graph
+          join --merge <dir> <graph id> [<remote options>] [--yes]
+                  merge the graph in <dir> into that graph (not built yet)
           status [<dir>]
                   show the sync service, the credentials and each graph's sync state
           dismiss <dir>
-                  dismiss the notices status shows for the graph in <dir>
+                  dismiss the notices that status shows for the graph in <dir>
+          pause <dir>, resume <dir>
+                  stop syncing the graph in <dir> on this device, and start it again
+          repair <dir> [<remote options>] [--yes]
+                  put back into the bucket what this device holds and the bucket lacks;
+                  the remote options of another bucket move the graph (not built yet)
           rebuild <dir>
-                  download the graph in <dir> again from its remote, keeping its own
-                  changes that aren't uploaded
-          reseed <dir> [--endpoint … --bucket … --prefix … [--region …]]
-                  upload the graph in <dir> under a new graph id, for a remote that was
-                  lost; history before now is not kept
+                  compute the graph in <dir> again from its log, without the network
+          retire <dir> [<device>] [--force]
+                  take another device, or this one, out of the graph (not built yet)
+          rejoin <dir>
+                  let a retired device sync again, as a new one (not built yet)
+          all-files <dir> on|off
+                  keep every file on this device, or stop doing so (not built yet)
           help    show this
+
+        remote options:
+          --endpoint <url> --bucket <name> --prefix <prefix> [--region <region>]
         """
     }
 
@@ -112,20 +125,30 @@ public struct Invocation: Sendable, Equatable {
         "help": Spec(),
         "set-credentials": Spec(options: ["--access-key-id"]),
         "add": Spec(positionals: ["<dir>"], options: remote),
-        "remove": Spec(positionals: ["<dir>"]),
-        "join": Spec(positionals: ["<dir>", "<graph id>"], options: remote, flags: ["--merge"]),
+        "join": Spec(
+            positionals: ["<dir>", "<graph id>"], options: remote, flags: ["--merge", "--yes"]),
         "status": Spec(optionalPositionals: ["<dir>"]),
         "dismiss": Spec(positionals: ["<dir>"]),
+        "repair": Spec(positionals: ["<dir>"], options: remote, flags: ["--yes"]),
         "rebuild": Spec(positionals: ["<dir>"]),
-        "reseed": Spec(positionals: ["<dir>"], options: remote),
+        "retire": Spec(
+            positionals: ["<dir>"], optionalPositionals: ["<device>"], flags: ["--force"]),
+        "rejoin": Spec(positionals: ["<dir>"]),
+        "pause": Spec(positionals: ["<dir>"]),
+        "resume": Spec(positionals: ["<dir>"]),
+        "all-files": Spec(positionals: ["<dir>", "on|off"]),
         "run": Spec(),
         "print-plist": Spec(options: ["--bundle-program"]),
     ]
 
     /// Options every command takes, for tests; not in the help.
-    private static let generalOptions: Set<String> = ["--config", "--credentials-file"]
+    private static let generalOptions: Set<String> = [
+        "--config", "--credentials-file", "--keys-file",
+    ]
     private static let generalFlags: Set<String> = ["--no-launchctl"]
-    private static let allFlags: Set<String> = generalFlags.union(["--merge"])
+    private static let allFlags: Set<String> = generalFlags.union([
+        "--merge", "--yes", "--force",
+    ])
 
     /// Parses arguments (without the program name). Options may come
     /// anywhere.
@@ -190,22 +213,38 @@ public struct Invocation: Sendable, Equatable {
             parsed = .setCredentials(accessKeyID: options["--access-key-id"])
         case "add":
             parsed = .add(directory: positionals[0], remote: try remoteOptions(options, command))
-        case "remove": parsed = .remove(directory: positionals[0])
         case "join":
             let hex = positionals[1].lowercased()
             guard let id = GraphID(hex: hex) else {
                 throw .usage(
                     "join needs a graph id of 32 hexadecimal digits, not \(positionals[1])")
             }
+            if flags.contains("--yes"), !flags.contains("--merge") {
+                throw .usage("join takes --yes only with --merge\n\n\(usage)")
+            }
             parsed = .join(
                 directory: positionals[0], graphID: id,
-                remote: try remoteOptions(options, command), merge: flags.contains("--merge"))
+                remote: try remoteOptions(options, command), merge: flags.contains("--merge"),
+                isAgreed: flags.contains("--yes"))
         case "status": parsed = .status(directory: positionals.first)
         case "dismiss": parsed = .dismiss(directory: positionals[0])
+        case "repair":
+            parsed = .repair(
+                directory: positionals[0], remote: try remoteOptions(options, command),
+                isAgreed: flags.contains("--yes"))
         case "rebuild": parsed = .rebuild(directory: positionals[0])
-        case "reseed":
-            parsed = .reseed(
-                directory: positionals[0], remote: try remoteOptions(options, command))
+        case "retire":
+            parsed = .retire(
+                directory: positionals[0], device: positionals.dropFirst().first,
+                isForced: flags.contains("--force"))
+        case "rejoin": parsed = .rejoin(directory: positionals[0])
+        case "pause": parsed = .pause(directory: positionals[0])
+        case "resume": parsed = .resume(directory: positionals[0])
+        case "all-files":
+            guard ["on", "off"].contains(positionals[1]) else {
+                throw .usage("all-files needs on or off, not \(positionals[1])")
+            }
+            parsed = .allFiles(directory: positionals[0], isOn: positionals[1] == "on")
         case "run": parsed = .run
         case "print-plist": parsed = .printPlist(bundleProgram: options["--bundle-program"])
         default: parsed = .help
@@ -213,7 +252,7 @@ public struct Invocation: Sendable, Equatable {
         return Invocation(
             command: parsed, programName: name, configPath: options["--config"],
             skipLaunchctl: flags.contains("--no-launchctl"),
-            credentialsPath: options["--credentials-file"])
+            credentialsPath: options["--credentials-file"], keysPath: options["--keys-file"])
     }
 
     /// The remote options: none, or at least the endpoint, bucket and
@@ -225,8 +264,10 @@ public struct Invocation: Sendable, Equatable {
         for option in ["--endpoint", "--bucket", "--prefix"] where options[option] == nil {
             throw .usage("\(command) needs \(option) with the other remote options")
         }
+        // The names of objects put one after the prefix.
+        let prefix = options["--prefix"]!.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         return RemoteOptions(
-            endpoint: options["--endpoint"]!, bucket: options["--bucket"]!,
-            prefix: options["--prefix"]!, region: options["--region"] ?? "auto")
+            endpoint: options["--endpoint"]!, bucket: options["--bucket"]!, prefix: prefix,
+            region: options["--region"] ?? "auto")
     }
 }

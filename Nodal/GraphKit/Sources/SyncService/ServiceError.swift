@@ -1,13 +1,17 @@
 import Foundation
-import GraphStore
 import Security
 
 public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedError {
     /// The command line could not be parsed; the message says why.
     case usage(String)
+    case notBuilt(String)
     case invalidEndpoint(String)
-    case configuration(path: String, reason: String)
-    case graphNotConfigured(String)
+    /// The configuration, or a file of keys or credentials.
+    case file(path: String, reason: String)
+    /// Another program changed the entry of a graph while this one was about to.
+    case configurationChanged(String)
+    /// There is no `--credentials-file` or `--keys-file`.
+    case keychainNotBuilt
     case noCredentials
     case emptySecret
     case emptyAccessKeyID
@@ -18,73 +22,103 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case keychain(operation: String, status: OSStatus)
     /// `launchctl` exited with `status`; `output` is what it printed.
     case launchctl(arguments: [String], status: Int32, output: String)
-    case executableNotFound
     /// A directory that holds no SQLite graph (a graph of node files).
     case notASQLiteGraph(String)
     /// Nothing at the path.
     case noGraphDirectory(String)
-    /// `add` of a graph that is not configured, without remote options.
+    /// A graph that is not configured, without remote options.
     case needsRemote(String)
-    case alreadyThatGraph(directory: String, graphID: GraphID)
-    /// Rebuilding or re-seeding a local graph.
-    case notSynced(String)
-    /// The sync service did not let go of a graph in time for a recovery.
-    case syncServiceBusy(directory: String, seconds: Double)
+    /// There is no terminal to ask on.
+    case needsConfirmation
+    case declined
+    /// The sync service did not let go of a graph in time.
+    case serviceBusy(String, isPaused: Bool)
+    /// A rebuild couldn't let the graph sync again. It is done if there is no failure.
+    case stillPaused(String, failure: String?, reason: String)
+    /// The engine gets no further.
+    case stoppedWaiting(problem: String)
+    /// The user interrupted the command. This says what goes on.
+    case interrupted(String)
     case programLink(path: String, reason: String)
 
     public var description: String {
         switch self {
         case .usage(let message):
             return message
+        case .notBuilt(let what):
+            return "\(what) isn't built yet in this version (not-built)"
         case .invalidEndpoint(let endpoint):
             return "The endpoint \(endpoint) is neither an https: URL of object storage nor "
                 + "a file: URL of a directory (invalid-endpoint)"
-        case .configuration(let path, let reason):
-            return "Can't use the configuration \(path): \(reason)"
-        case .graphNotConfigured(let directory):
-            return "The sync service doesn't sync \(directory) (graph-not-configured); "
-                + "ge sync add \(directory) syncs it"
+        case .file(let path, let reason):
+            return "Can't use the file \(path): \(reason) (unusable-file)"
+        case .configurationChanged(let directory):
+            return "Another program changed the configuration of \(directory) at the same moment. "
+                + "Try again (configuration-changed)"
+        case .keychainNotBuilt:
+            return "This version can't store keys and credentials in the Keychain yet, so nothing "
+                + "was changed (keychain-not-built)"
         case .noCredentials:
-            return "No object storage credentials are stored on this Mac (no-credentials); "
-                + "ge sync set-credentials stores them"
+            return "No object storage credentials are stored on this Mac. ge sync set-credentials "
+                + "stores them (no-credentials)"
         case .emptySecret:
             return "No secret access key was given (empty-secret)"
         case .emptyAccessKeyID:
             return "No access key id was given (empty-access-key-id)"
         case .accessKeyIDNeeded:
             return "set-credentials needs --access-key-id <id> when standard input isn't a "
-                + "terminal; the secret access key is then read from standard input"
+                + "terminal; the secret access key is then read from standard input "
+                + "(access-key-id-needed)"
         case .keychain(let operation, let status):
             return Self.keychainDescription(operation: operation, status: status)
         case .launchctl(let arguments, let status, let output):
             let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
             return "launchctl \(arguments.joined(separator: " ")) failed with exit status "
                 + "\(status)" + (trimmed.isEmpty ? "" : ": \(trimmed)")
-        case .executableNotFound:
-            return "Can't find the path of the graph-syncd executable"
         case .notASQLiteGraph(let directory):
-            return "\(directory) is not a SQLite graph: it has no graph.sqlite3 "
-                + "(not-a-sqlite-graph); for a graph of node files, ge --import-node-files "
-                + "\(directory) <new dir> makes a SQLite graph of it"
+            return "\(directory) is not a SQLite graph: it has no graph.sqlite3. For a graph of "
+                + "node files, ge --import-node-files \(shellQuoted(directory)) <new dir> makes a "
+                + "SQLite graph of it (not-a-sqlite-graph)"
         case .noGraphDirectory(let directory):
-            return "There is nothing at \(directory) (no-graph-directory); ge --new --sqlite "
-                + "\(directory) creates a graph, and ge sync join \(directory) <graph id> makes "
-                + "it a device of a synced graph"
+            let word = shellQuoted(directory)
+            return "There is nothing at \(directory). ge --new --sqlite \(word) creates a graph, "
+                + "and ge sync join \(word) <graph id> makes it a device of a synced graph "
+                + "(no-graph-directory)"
         case .needsRemote(let directory):
-            return "The sync service doesn't sync \(directory) yet, so this needs --endpoint, "
-                + "--bucket and --prefix (needs-remote)"
-        case .alreadyThatGraph(let directory, let graph):
-            return "\(directory) is graph \(graph.hex) already (already-that-graph)"
-        case .notSynced(let directory):
-            return "\(directory) is a local graph, not synced (not-synced); ge sync add "
-                + "\(directory) syncs it"
-        case .syncServiceBusy(let directory, let seconds):
-            let shown = seconds.formatted(.number.precision(.fractionLength(0...1)))
-            return "The sync service didn't stop syncing \(directory) within \(shown) s "
-                + "(sync-service-busy); nothing was changed: try again, and ge sync status "
-                + "says what it is doing"
+            return "\(directory) isn't configured yet, so this needs --endpoint, --bucket and "
+                + "--prefix (needs-remote)"
+        case .needsConfirmation:
+            return "This needs an answer to the question above: run it on a terminal, or give --yes "
+                + "to agree. Nothing was changed (needs-confirmation)"
+        case .declined:
+            return "Nothing was changed (declined)"
+        case .serviceBusy(let directory, let isPaused):
+            return "The sync service didn't stop syncing \(directory) within 60 seconds"
+                + (isPaused
+                    ? ". The graph is paused, and it stops when it can"
+                    : ", so nothing was changed. Try again")
+                + ". ge sync status says what it is doing (sync-service-busy)"
+        case .stillPaused(let directory, let failure, let reason):
+            return (failure.map { "The graph wasn't rebuilt: \($0). It" }
+                ?? "The graph was rebuilt, but it")
+                + " is still paused, since that couldn't be changed: \(reason). ge sync resume "
+                + "\(shellQuoted(directory)) starts it again (still-paused)"
+        case .stoppedWaiting(let problem):
+            return "Nothing has got on for a while, so this command stopped waiting. The sync "
+                + "service goes on trying (stopped-waiting): \(problem)"
+        case .interrupted(let what):
+            return "Interrupted. \(what) (interrupted)"
         case .programLink(let path, let reason):
             return "Can't update the link to the sync service \(path): \(reason)"
+        }
+    }
+
+    /// Of a command that fails with this.
+    var exitStatus: Int32 {
+        switch self {
+        case .usage: EX_USAGE
+        case .interrupted: 130
+        default: 1
         }
     }
 

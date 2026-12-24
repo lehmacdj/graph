@@ -1,8 +1,10 @@
 import Foundation
+import GraphLogStore
 import GraphStore
 import GraphSync
 
-/// Where one graph syncs (docs/storage-sync.md at 809106c0, Sync configuration).
+/// One graph of the configuration
+/// (docs/storage-sync-next/commands-and-configuration.md, Sync configuration).
 public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// The graph directory, absolute.
     public var directory: String
@@ -13,92 +15,62 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// `auto` for R2.
     public var region: String
     public var prefix: String
-    /// Set by a recovery while it runs (docs/storage-sync.md at 809106c0, Running a
-    /// recovery): the service doesn't sync a paused graph. Absent in the
-    /// file when false, and older files read as not paused.
-    public var paused: Bool
+    /// Since when no engine syncs the graph. Absent if it isn't paused.
+    public var pausedSince: Date?
 
-    public init(
-        directory: String, endpoint: String, bucket: String, region: String, prefix: String,
-        paused: Bool = false
-    ) {
+    public init(directory: String, _ graph: ConfiguredGraph) {
         self.directory = directory
-        self.endpoint = endpoint
-        self.bucket = bucket
-        self.region = region
-        self.prefix = prefix
-        self.paused = paused
+        endpoint = graph.remote.endpoint
+        bucket = graph.remote.bucket
+        region = graph.remote.region
+        prefix = graph.remote.prefix
+        // The file has whole seconds.
+        pausedSince = graph.pausedSince.map {
+            Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down))
+        }
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case directory, endpoint, bucket, region, prefix, paused
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        directory = try container.decode(String.self, forKey: .directory)
-        endpoint = try container.decode(String.self, forKey: .endpoint)
-        bucket = try container.decode(String.self, forKey: .bucket)
-        region = try container.decode(String.self, forKey: .region)
-        prefix = try container.decode(String.self, forKey: .prefix)
-        paused = try container.decodeIfPresent(Bool.self, forKey: .paused) ?? false
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(directory, forKey: .directory)
-        try container.encode(endpoint, forKey: .endpoint)
-        try container.encode(bucket, forKey: .bucket)
-        try container.encode(region, forKey: .region)
-        try container.encode(prefix, forKey: .prefix)
-        if paused { try container.encode(true, forKey: .paused) }
-    }
-
-    /// The remote, for messages.
-    public var remoteDescription: String {
-        "\(endpoint) bucket \(bucket) prefix \(prefix)"
-            + (region == "auto" ? "" : " region \(region)")
-    }
-
-    /// The same entry, paused or not.
-    public func with(paused: Bool) -> GraphConfiguration {
-        var copy = self
-        copy.paused = paused
-        return copy
-    }
-
-    /// The command-line options naming this remote.
-    public var remoteOptions: RemoteOptions {
+    public var remote: RemoteOptions {
         RemoteOptions(endpoint: endpoint, bucket: bucket, prefix: prefix, region: region)
     }
 
-    public var directoryURL: URL { URL(filePath: directory, directoryHint: .isDirectory) }
+    /// What a recovery reads of it.
+    public var graph: ConfiguredGraph { ConfiguredGraph(remote: remote, pausedSince: pausedSince) }
 
+    public var isPaused: Bool { pausedSince != nil }
+}
+
+extension RemoteOptions {
     /// Whether the endpoint needs credentials (it is not a local directory).
-    public var needsCredentials: Bool { !(URL(string: endpoint)?.isFileURL ?? false) }
+    var needsCredentials: Bool { !(URL(string: endpoint)?.isFileURL ?? false) }
 
-    /// The object store this configuration names. `credentials` is called
-    /// only for endpoints that need them.
+    func checkEndpoint() throws {
+        guard let scheme = URL(string: endpoint)?.scheme?.lowercased(),
+            ["https", "http", "file"].contains(scheme)
+        else { throw ServiceError.invalidEndpoint(endpoint) }
+    }
+
+    /// The bucket that this names. `credentials` is called only if it needs them.
     public func objectStore(
         credentials: () throws -> S3Credentials
     ) throws -> any ObjectStore {
-        guard let url = URL(string: endpoint), let scheme = url.scheme?.lowercased() else {
-            throw ServiceError.invalidEndpoint(endpoint)
-        }
-        switch scheme {
-        case "file":
-            return FileSystemObjectStore(directory: url.appending(path: bucket))
-        case "https", "http":
-            return S3ObjectStore(
-                configuration: S3Configuration(endpoint: url, bucket: bucket, region: region),
-                credentials: try credentials())
-        default:
-            throw ServiceError.invalidEndpoint(endpoint)
-        }
+        try checkEndpoint()
+        let url = URL(string: endpoint)!
+        if !needsCredentials { return FileSystemObjectStore(directory: url.appending(path: bucket)) }
+        return S3ObjectStore(
+            configuration: S3Configuration(endpoint: url, bucket: bucket, region: region),
+            credentials: try credentials())
+    }
+
+    /// The options that name it on a command line.
+    var arguments: String {
+        var words = ["--endpoint", endpoint, "--bucket", bucket, "--prefix", prefix]
+        if region != "auto" { words += ["--region", region] }
+        return words.map(shellQuoted).joined(separator: " ")
     }
 }
 
-/// The service's configuration file: the graphs it syncs.
+/// The service's configuration: the graphs that it syncs.
 public struct ServiceConfiguration: Codable, Sendable, Equatable {
     public var graphs: [GraphConfiguration]
 
@@ -106,6 +78,23 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         self.graphs = graphs
     }
 
+    /// The entry of the graph in `directory`.
+    public func graph(directory: String) -> GraphConfiguration? {
+        graphs.first { $0.directory == directory }
+    }
+
+    /// Adds an entry, or replaces the one of the same directory.
+    public mutating func set(_ graph: GraphConfiguration) {
+        if let i = graphs.firstIndex(where: { $0.directory == graph.directory }) {
+            graphs[i] = graph
+        } else {
+            graphs.append(graph)
+        }
+    }
+}
+
+/// The file that holds the configuration.
+public struct ConfigurationFile: Sendable {
     /// The Darwin notification that every program posts after changing the
     /// configuration or the credentials; the service then reads both again.
     public static let changedNotification = "io.github.lehmacdj.graph-syncd.configuration-changed"
@@ -115,51 +104,58 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         URL.applicationSupportDirectory.appending(path: "graph-syncd/config.json")
     }
 
-    /// The configuration at `url`; empty if there is no file.
-    public static func load(from url: URL) throws -> ServiceConfiguration {
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return ServiceConfiguration()
-        } catch {
-            throw ServiceError.configuration(path: url.path, reason: describe(error))
+    public let url: URL
+    private var file: LockedFile<ServiceConfiguration> {
+        LockedFile(url: url, empty: ServiceConfiguration())
+    }
+
+    public init(url: URL = defaultURL) {
+        self.url = url
+    }
+
+    /// Empty if there is no file.
+    public func load() throws -> ServiceConfiguration { try file.load() }
+
+    /// Changes what the file holds now, and tells the service.
+    public func change(_ body: (inout ServiceConfiguration) throws -> Void) throws {
+        try file.change(body)
+        DarwinNotification.post(Self.changedNotification)
+    }
+
+    /// The entry of the graph in this directory, for one command.
+    public func entry(directory: String) -> any GraphEntry {
+        FileGraphEntry(file: self, directory: directory)
+    }
+}
+
+/// Recoveries read an entry and write it whole later. So this refuses to write over what
+/// another program has written since it last read or wrote the entry.
+private actor FileGraphEntry: GraphEntry {
+    private let file: ConfigurationFile
+    private let directory: String
+    /// Nil before the first use.
+    private var known: GraphConfiguration??
+
+    init(file: ConfigurationFile, directory: String) {
+        self.file = file
+        self.directory = directory
+    }
+
+    func read() throws -> ConfiguredGraph? {
+        let entry = try file.load().graph(directory: directory)
+        known = .some(entry)
+        return entry?.graph
+    }
+
+    func write(_ entry: ConfiguredGraph) throws {
+        let new = GraphConfiguration(directory: directory, entry)
+        try file.change {
+            if let known, known != $0.graph(directory: directory) {
+                throw ServiceError.configurationChanged(directory)
+            }
+            $0.set(new)
         }
-        do {
-            return try JSONDecoder().decode(ServiceConfiguration.self, from: data)
-        } catch {
-            throw ServiceError.configuration(path: url.path, reason: describe(error))
-        }
-    }
-
-    public func save(to url: URL) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        do {
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try encoder.encode(self).write(to: url, options: .atomic)
-        } catch {
-            throw ServiceError.configuration(path: url.path, reason: describe(error))
-        }
-    }
-
-    /// Adds a graph, replacing an earlier entry for the same directory.
-    public mutating func add(_ graph: GraphConfiguration) {
-        graphs.removeAll { $0.directory == graph.directory }
-        graphs.append(graph)
-    }
-
-    /// The entry of the graph in `directory`.
-    public func graph(directory: String) -> GraphConfiguration? {
-        graphs.first { $0.directory == directory }
-    }
-
-    /// Removes the graph in `directory`; false if it was not configured.
-    public mutating func remove(directory: String) -> Bool {
-        let before = graphs.count
-        graphs.removeAll { $0.directory == directory }
-        return graphs.count != before
+        known = .some(new)
     }
 }
 
