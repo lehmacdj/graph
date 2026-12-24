@@ -137,7 +137,7 @@ Searches that walk backwards from a node, such as the one that finds its tags, d
 
 ### Naming system nodes in `ge`
 
-`ge` has two directives for system nodes: `%system-nodes` stands for the root of the hierarchy, and `%origin` for the origin. Each means the same as the node's id written with `@`, in every path and in both kinds of graphs. Any other system node is an ordinary path from the root: `mk %system-nodes/labels/author/@S` indexes `S`. The names are the edges of the hierarchy itself, so the parser needs no table of them, and the paths follow the hierarchy if it changes. `#t` stays as the shorthand for a tag node. A system node can also always be written by its id. These documents write `@labels` and the like for the node, which `ge` doesn't read.
+`ge` has two directives for system nodes: `%system-nodes` stands for the root of the hierarchy, and `%origin` for the origin. Each means the same as the node's id written with `@`, in every path and in both kinds of graphs. Where `ge` takes only an id and not a path, as in `!{@…}`, a directive is a parse error. Any other system node is an ordinary path from the root: `mk %system-nodes/labels/author/@S` indexes `S`. The names are the edges of the hierarchy itself, so the parser needs no table of them, and the paths follow the hierarchy if it changes. `#t` stays as the shorthand for a tag node. A system node can also always be written by its id. These documents write `@labels` and the like for the node, which `ge` doesn't read.
 
 ## Membership, tags, descriptions and lists
 
