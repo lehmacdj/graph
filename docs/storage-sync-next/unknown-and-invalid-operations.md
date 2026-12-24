@@ -35,7 +35,7 @@ Two consequences are accepted. A later edit can show before the one that waits. 
 **What the user sees:**
 
 - While changes wait, `ge sync status` and the app show "N changes wait for an update", as one count, since the program can't read which device wrote them, and the engine records an `upgrade needed` notice.
-- After the upgrade, they show once which devices' changes then applied. There is no list of affected nodes.
+- After the upgrade, the engine adds an `applied after update` notice, which says which devices' changes then applied. It stays until the user dismisses it. There is no list of affected nodes.
 
 **What later readers may change.** Waiting is the conservative rule, and a later program may relax it without a format change:
 

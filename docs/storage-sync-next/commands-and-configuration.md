@@ -79,11 +79,15 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 | `all-files <dir> on\|off` | keeps every file on this device, or stops doing so (see Settings in the app) [AGENT CHOICE: pinning-commands] |
 | `help` | lists the commands |
 
-`run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` (credentials from a file instead of the Keychain) and `--no-launchctl`.
+`run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` and `--keys-file <file>` (credentials and graph keys from a file instead of the Keychain) and `--no-launchctl`. With them, messages name the file and not the Keychain.
 
 `ge blob gc`, a later command that deletes unused blobs, is a `ge` command and not a `ge sync` command (see Blobs).
 
-Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`. The repair and the recovery commands wait for the outcome and show progress. Interrupting one stops only the waiting. If no engine runs, the command says that the work finishes when the sync service runs (`sync-service-not-running`).
+Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`. The repair and the recovery commands wait for the outcome and show progress. Interrupting one stops only the waiting, and it says that the work goes on. If no engine runs, the command says that the work finishes when the sync service runs (`sync-service-not-running`). Retiring and rejoining are different: they end with their command.
+
+**Exit statuses:** 0 if the work is done, or finishes later without the command; 64 (`EX_USAGE`) for a mistake in the arguments; 130 if the command was interrupted; and 1 for everything else, also if the user answers a question with no.
+
+**Questions.** `--yes` answers the question of a merge or a move, also the one that `ge sync repair` asks when the entry already names another bucket. Without a terminal and without `--yes`, these commands refuse with `needs-confirmation` and change nothing.
 
 **`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`.
 
@@ -136,7 +140,7 @@ For each graph, it shows:
 - `paused since <date>` for a paused graph, and the retirement and `ge sync rejoin` for a retired one;
 - how many changes aren't sent, how many wait for their time, how many are invalid, and whether a long write is running;
 - a repair or a join in progress, with how many segments are read;
-- how many changes wait for an update, and once after the upgrade, which devices' changes have then been applied;
+- how many changes wait for an update;
 - how many changes the bucket lacks, how many of them this device holds, when this was last checked, and `ge sync repair` (see Discovery and upload: What the bucket lacks);
 - the clock offset;
 - its notices;
@@ -180,7 +184,7 @@ Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Ma
 `graph-syncd` keeps its configuration in `~/Library/Application Support/graph-syncd/config.json`, outside the graphs. It is a list of graph directories, each with:
 
 - an endpoint URL, a bucket, a region (`auto` for R2), and a prefix (see Object storage);
-- one `paused` flag, with the date since which the graph is paused. `ge sync pause` sets it.
+- one `paused` flag, with the date since which the graph is paused (`pausedSince`, in ISO 8601, absent while it isn't paused). `ge sync pause` sets it. An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
 
 An endpoint may also be a `file:` URL of a local directory that holds buckets. It behaves like object storage, conditional writes included. Tests use it to sync processes on one machine without a network. On iOS, the app keeps its object storage settings in its user defaults.
 
