@@ -25,7 +25,7 @@
 
 **Warnings when `ge` opens a synced graph:**
 
-- No engine runs, so changes aren't uploaded. The warning says how many are waiting, also if there are none, and names `ge sync status` (`sync-service-not-running`). If the device is retired, it says so instead, and names `ge sync rejoin <dir>`. If the graph is paused, it says since when, and names `ge sync resume <dir>`. With an engine running, the notice says that the device is retired.
+- No engine runs, so changes aren't uploaded. The warning says how many are waiting, also if there are none, and names `ge sync status` (`sync-service-not-running`). If the device is retired, it says so instead, and names `ge sync rejoin <dir>`. If the graph is paused, it says since when, and names `ge sync resume <dir>`. If the configuration has no entry for the graph, it names `ge sync add <dir>`. For these two, `ge` reads the service's configuration file (see Sync configuration), only when no engine runs, and never writes it. It compares directories with symbolic links resolved. If it can't read the file, it gives the ordinary warning. The database doesn't record a pause, since the two could then disagree. With an engine running, the notice says that the device is retired.
 - This device's clock differs from the object storage's by more than half of `maxDrift`. If it is ahead, the warning says that other devices will apply this device's changes later by about that much. If it is behind, it says that this device applies the changes of others later (`clock-offset`).
 - The engine recorded an error (`sync-error`).
 - There are notices, each with `ge sync dismiss <dir>` as the way to dismiss them (`sync-notice`). A notice of an invalid change also says how many there are (`invalid-changes`).
