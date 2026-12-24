@@ -208,7 +208,7 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 
 **Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
 
-- The kinds are `changes missing`, `data lost before upload`, `upgrade needed`, `invalid change`, `invalid segment`, `invalid device status`, `upload blocked`, `retired`, `retirement lost`, `repair again` and `key needed`. Other chapters describe further notices without naming their kinds.
+- The kinds are `changes missing`, `file missing`, `upgrade needed`, `invalid change`, `invalid segment`, `invalid device status`, `upload blocked`, `retired`, `retirement lost`, `repair again` and `key needed`. Other chapters describe further notices without naming their kinds.
 - The engine adds each notice once and keeps the latest 50.
 - It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.
 

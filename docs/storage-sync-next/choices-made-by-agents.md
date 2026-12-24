@@ -654,6 +654,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Until the format is frozen, change the text and the vectors. Afterwards it needs a new format version. The owner can still decide otherwise before that.
 - **Details:** [Tags and lists of tags](operations.md#tags-and-lists-of-tags), [How readers check a segment](object-storage.md#how-readers-check-a-segment)
 
+## missing-file-notice
+
+- **Chosen:** When a device sends a change whose file neither it nor the bucket has, it says so, whoever wrote the change. The text names the repair on the other devices, and the notice goes when the file turns up.
+- **Instead of:** Only for changes with the device's own id. After `ge sync add`, a merge or a copy, the database has a new id, and its earlier changes would go without a word. Or holding such changes back, which stops edits because of a file that may be gone for good.
+- **Why:** A file that is missing everywhere must not go unnoticed. "Lost" would be wrong, since another device may have it.
+- **Checked:** A model of every state of one file with up to two faults (`verification/test_files_of_changes.py`). With the rule, no case is left without a notice.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [Blobs](blobs.md)
+
 ## held-back-changes
 
 - **Chosen:** A change that its device holds back alone, because its file can't be read or it fails validation, doesn't hold back the others. Other devices then report it as "missing or not sent yet". The device that holds it shows why.
