@@ -86,6 +86,7 @@ The order doesn't matter for safety. A device that isn't paused goes on syncing 
 - marks every change that the database holds as not sent, since the new bucket may lack it;
 - deletes the rows of `segment`, `segment_change` and `device`. Of the row of the device's own id it keeps the retirement, if that id stays;
 - deletes `listed_ms`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`. `missing_files` stays, since the new bucket lacks these files too unless a complete listing shows them;
+- drops requests to retire or rejoin, which were made for the old bucket;
 - deletes `last_error`, and in a merge also the `retired` notice, since the device id is new;
 - records the new bucket in `remote`, and sets `repair = 1`.
 

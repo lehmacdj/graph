@@ -12,6 +12,7 @@ A request to retire a device or to rejoin is carried out only while the program 
 - **The write begins.** In the transaction of that check, the engine records in `sync_state.retiring` the device whose status it is about to write, since it can't take the write back. It deletes the key once it knows from the status how the write ended, also after a restart. A rejoin needs no such note, as its check and the new id are one transaction.
 - **A request that is gone.** If a waiting program finds its request gone and not carried out, it fails with `request-dropped`, which says to try again. That happens when a second command for the same device was interrupted, since both share one request, or when the computer slept and the engine looked first.
 - An engine that is stopping, or whose graph is paused, carries out no request.
+- **A move or a merge comes first.** Forgetting the old bucket drops every request that was made for it, and a command that still waits says to look again (`look-again`).
 
 ## Retiring another device
 

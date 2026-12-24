@@ -674,7 +674,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## missing-file-notice
 
-- **Chosen:** When a device sends a change whose file neither it nor the bucket has, it says so, whoever wrote the change. The text names the repair on the other devices, and the notice goes when the file turns up.
+- **Chosen:** When a device sends a change whose file neither it nor the bucket has, it says so, whoever wrote the change. The text names the repair on the other devices, and the notice goes when the file turns up. It also covers a wanted file that the bucket turns out to lack.
+- **Limit:** If the bucket has lost a file that came from another device, and nobody here has wanted it, nothing says so. If the user happens to store the same content here again, only a repair uploads it, and retiring this device doesn't name it.
 - **Instead of:** Only for changes with the device's own id. After `ge sync add`, a merge or a copy, the database has a new id, and its earlier changes would go without a word. Or holding such changes back, which stops edits because of a file that may be gone for good.
 - **Why:** A file that is missing everywhere must not go unnoticed. "Lost" would be wrong, since another device may have it.
 - **Checked:** A model of every state of one file with up to two faults (`verification/test_files_of_changes.py`). With the rule, no case is left without a notice.
