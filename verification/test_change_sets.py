@@ -64,6 +64,8 @@ Options
             first. Off: from 0
   known     that count is at least the last one that the device has known
             for its own log
+  opened    only the segments that the device has read count for the last
+            position. Off: every name does
 
 Faults
   copy    a copy of a database that nothing notices
@@ -71,6 +73,9 @@ Faults
   power   a copy holds an edit that a power failure then undoes
   segment, status   the bucket loses one
   log     the bucket loses a status and the end of its log
+  plant   somebody without the key puts junk under the highest position of a
+          log, and deletes its status
+  fetch   a segment can't be fetched for the moment
   bucket  an older copy of the bucket replaces it
   wipe    the bucket is empty
   gone    a device disappears for good
@@ -97,12 +102,14 @@ OPTIONS = dict(daily=True, random=True, alone=True, all_held=True,
                previous=True, quiet=True, flush=True, formats=True,
                merge=False, holds=False, delete=True, contents=True,
                snapshots=False, tombstones=True, sent=True, restore=True,
-               onward=True, known=True)
+               onward=True, known=True, opened=True)
 TRUSTED = "copy", "disk", "power", "junk", "union"
 LOSSES = "segment", "status", "bucket", "wipe", "gone"
 
 
 NEWER = 2       # As the junk of a segment: it has a newer format
+PLANTED = 3     # Or: it doesn't open with the graph's key
+HIGHEST = 2 ** 63 - 1
 
 
 class Device:
@@ -135,7 +142,8 @@ class Device:
                          i not in self.applied}
 
     def reads(self, segment):
-        return segment.junk != NEWER or self.version == 2
+        return segment.junk != PLANTED and (
+            segment.junk != NEWER or self.version == 2)
 
     def waits(self, change):
         return change.version > self.version or change.ahead and self.behind
@@ -193,6 +201,13 @@ class Run:
             return None
         result = land()
         return None if r < 0.06 else result
+
+    def fails(self):
+        if self.calm or "fetch" not in self.faults or \
+                self.rng.random() > 0.1:
+            return False
+        self.seen["failed fetches"] += 1
+        return True
 
     def name(self, segment):
         """The real name holds a hash of the content."""
@@ -259,14 +274,16 @@ class Run:
         names = yield from self.listing(d.id)
         for s in self.in_order(names):
             yield
-            if s not in self.segments:
+            if self.name(s) in d.read or not d.reads(s):
+                continue
+            if s not in self.segments or self.fails():
                 return None
-            if d.reads(s) and self.name(s) not in d.read:
-                for i in sorted(s.ids):
-                    d.receive(self.changes[i])
-                d.read |= {self.name(s)} | s.holds
+            for i in sorted(s.ids):
+                d.receive(self.changes[i])
+            d.read |= {self.name(s)} | s.holds
         self.seen["own logs read again"] += bool(names)
-        return max([s.last for s in names] + [
+        return max([s.last for s in names if self.name(s) in d.read or
+                    not self.options["opened"]] + [
             d.count.get(d.id, 0) if self.options["known"] else 0])
 
     def restore(self, d):
@@ -302,6 +319,10 @@ class Run:
             if count is None:
                 return
             first = count + 1
+            if count + len(ids) > HIGHEST:
+                self.bad.add("a device can't upload any more")
+                d.unsent = set()
+                return
             last = first + len(ids) - 1
             segment = Segment(log, first, last, ids, junk="junk" in
                               self.faults and self.rng.random() < 0.04)
@@ -375,7 +396,8 @@ class Run:
                 yield
                 if s.last > count and not everything:
                     continue
-                if s not in self.segments:
+                if s not in self.segments or self.name(s) not in d.read \
+                        and self.fails():
                     whole = False
                     continue
                 got.append(s)
@@ -400,7 +422,7 @@ class Run:
             d.position[log] = max(d.position.get(log, 0), reached)
             yield
         d.joining &= not (everything and whole)
-        losses = {*LOSSES, "log"}
+        losses = {*LOSSES, "log", "plant"}
         if everything and whole and not set(self.faults) & losses and \
                 not (unread and self.options["formats"]) and \
                 d.missing - (self.bucket() - unread):
@@ -563,6 +585,11 @@ class Run:
             self.segments.discard(rng.choice(self.in_order(self.segments)))
         elif kind == "status" and self.statuses:
             del self.statuses[rng.choice(sorted(self.statuses))]
+        elif kind == "plant" and self.statuses:
+            log = rng.choice(sorted(self.statuses))
+            del self.statuses[log]
+            self.segments.add(Segment(log, HIGHEST, HIGHEST, frozenset(),
+                                      junk=PLANTED))
         elif kind == "log" and self.statuses:
             log = rng.choice(sorted(self.statuses))
             del self.statuses[log]
@@ -817,6 +844,13 @@ CASES = [
         ("from the listing", dict(known=False)), ("from both", {}))
 ] + [
     ("lost statuses", TRUSTED + ("status",), {}),
+    ("lost statuses, failed fetches, a newer format", TRUSTED + (
+        "status", "fetch", "format"), {}),
+    ("planted names", TRUSTED + ("plant", "fetch"), {}),
+    ("CONTROL planted names count", TRUSTED + ("plant", "fetch"),
+     dict(opened=False)),
+    ("repair, everything, with planted names",
+     TRUSTED + LOSSES + ("log", "plant", "fetch", "format"), REPAIR),
     ("repair, everything, with lost ends of logs",
      TRUSTED + LOSSES + ("log",), REPAIR),
     ("LATER merging that deletes", TRUSTED, MERGE),

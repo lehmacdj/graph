@@ -184,26 +184,27 @@ The runs check that devices end with the same changes and the right facts, and t
 | Loss | Joins that lacked something | The joining device didn't notice |
 |---|---|---|
 | Segments | 19,985 | 0 |
-| Segments, with copies | 17,427 | 19 |
-| The same, if a status names only what its device sent | 17,427 | 70 |
-| The same, if it goes by missing positions alone | 17,427 | 283 |
+| Segments, with copies | 17,424 | 19 |
+| The same, if a status names only what its device sent | 17,424 | 71 |
+| The same, if it goes by missing positions alone | 17,424 | 286 |
 | Statuses | 0 | – |
 | An older copy of the bucket came back | 17,660 | 2,652 |
 | The bucket was emptied | 18,918 | 3,050 |
 
 It notices when a change or a status names a change that it can't find. Sometimes nothing in the bucket names it, as when the devices that hold it haven't written a status since. Then only those devices can tell.
 
-**A lost status.** A device writes its status again at once if it is missing or junk. The new count [goes on](storage-sync-next/choices-made-by-agents.md#count-after-lost-status) from the end of the device's log, or from the count that it last knew if that is higher. With the daily listing, no run fails, whatever the new count is. The count decides how many changes wait for that listing. These are the runs out of 20,000, without any daily listing, in which some device misses a change at the end, counting only logs that still have a writer:
+**A lost status.** A device writes its status again at once if it is missing or junk. The new count [goes on](storage-sync-next/choices-made-by-agents.md#count-after-lost-status) from the last position among the segments of its log that it has read, or from the count that it last knew if that is higher. With the daily listing, no run fails, whatever the new count is. The count decides how many changes wait for that listing. These are the runs out of 20,000, without any daily listing, in which some device misses a change at the end, counting only logs that still have a writer:
 
 | The bucket loses | New count from 0 | From the end of the log | From the higher of both |
 |---|---|---|---|
 | Statuses | 19,093 | 815 | 815 |
 | Statuses, with copies | 17,896 | 465 | 465 |
-| Statuses, each with the end of its log | 16,011 | 6,569 | 719 |
-| The same, with copies | 16,393 | 7,680 | 4,230 |
-| Everything, with copies | 9,603 | 7,439 | 3,178 |
-| What is newer than an older copy of it, with copies | 7,424 | 6,505 | 5,015 |
+| Statuses, each with the end of its log | 16,011 | 6,568 | 717 |
+| The same, with copies | 16,393 | 7,642 | 4,226 |
+| Everything, with copies | 9,603 | 7,427 | 3,179 |
+| What is newer than an older copy of it, with copies | 7,424 | 6,503 | 5,015 |
 
+- **Names don't count.** Somebody with a credential for the bucket, but without the key, can delete a status and put junk under the highest position that a name can have. If the count went on from any name, a device could never upload again in 17,702 of 20,000 runs. As it is, none fails, also when segments can't be fetched for a while.
 - One cause of the rest is a late write: a device's first status arrives after the loss, and its count is too low.
 - Nobody writes a new status for a log whose device has retired or taken another id. In the first row, 4,859 more runs miss only changes of such logs.
 
@@ -221,7 +222,7 @@ It notices when a change or a status names a change that it can't find. Sometime
 | The same, with losses and one round of repairs | 0 |
 | Snapshots | 0 |
 | Snapshots that may cover changes that their builder hasn't sent | 207 |
-| Snapshots, with losses and one round of repairs | 65 |
+| Snapshots, with losses and one round of repairs | 68 |
 
 - With snapshots, a device that joined from one shows edits whose bytes it hasn't received yet, and then the last bytes are lost.
 - With merging that deletes, a second model needed a second round of repairs in 13 of 60,000 runs. A merge deletes a segment after the one that replaces it was lost. (That model isn't in the repository.) These runs stop the merges that began before the repair, so they don't reach it.
