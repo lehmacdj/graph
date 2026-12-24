@@ -53,7 +53,7 @@ The service comes only with the app, and there is no standalone installation. `g
 
 The user picks a graph's directory in the Mac app once, and the app keeps a security-scoped bookmark. The service is a separate program and doesn't share that bookmark. macOS protects Documents, Desktop, iCloud Drive and some other folders from programs the user hasn't approved. Graphs on a Mac therefore live outside these folders, for example in `~/Graphs`, where `ge`, the service and the app can all reach them.
 
-**Configuration changes.** The service keeps running even if no graphs are configured. Before it first reads its configuration and credentials, it registers for the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. Programs that change either one post this notification after the change. The service combines bursts of notifications. It reads both again and then:
+**Configuration changes.** The service keeps running even if no graphs are configured. Before it first reads its configuration and credentials, it registers for the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. Programs that change either one post this notification after the change. It also watches the configuration file itself. [AGENT CHOICE: configuration-watched] The service combines bursts of notifications. It reads both again and then:
 
 - flushes and stops the engine of an entry that was removed, paused or changed;
 - starts the engine of an entry that is new, changed or no longer paused, which waits for that graph's lock;
@@ -61,7 +61,9 @@ The user picks a graph's directory in the Mac app once, and the app keeps a secu
 
 An engine doesn't start while its database holds a merge's pending `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
 
-The service stops on request after it uploads its pending changes. The fields of the configuration and the Keychain item for credentials are in Commands and configuration.
+The service stops on request after it uploads its pending changes. That last upload, and the one before an engine stops for a pause, has at most 15 seconds, since launchd ends a service that takes longer than 20. A second request to stop doesn't cut it short. What isn't sent by then stays marked as not sent. [AGENT CHOICE: last-upload-limit]
+
+The service creates nothing in a directory that holds no graph, not even the lock file. The fields of the configuration and the Keychain item for credentials are in Commands and configuration.
 
 ## The iOS app
 

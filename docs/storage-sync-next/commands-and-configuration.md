@@ -187,6 +187,7 @@ Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Ma
 
 `graph-syncd` keeps its configuration in `~/Library/Application Support/graph-syncd/config.json`, outside the graphs. It is a list of graph directories, each with:
 
+- the directory's path, with symbolic links resolved and spelled as the file system has it. Two paths name the same graph if they lead to the same directory, whatever their links and capitals, and one directory has only one entry;
 - an endpoint URL, a bucket, a region (`auto` for R2), and a prefix (see Object storage);
 - one `paused` flag, with the date since which the graph is paused (`pausedSince`, in ISO 8601, absent while it isn't paused). `ge sync pause` sets it. An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
 
@@ -194,10 +195,11 @@ An endpoint may also be a `file:` URL of a local directory that holds buckets. I
 
 A recovery uses the same `paused` flag (see Rebuilding and recovery: Running a recovery). Before `ge sync resume` clears the flag, it writes a merge's pending `merge_remote` into the entry, creating the entry if there is none, and then deletes `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
 
-**Reloading.** Whoever changes the configuration or the credentials then posts the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. The service registers for it before it first reads either, then reads both when it starts and after each notification. It handles a burst of notifications together. It loses nothing if it misses one, because it reads both when it starts. Then it makes its engines match:
+**Reloading.** Whoever changes the configuration or the credentials then posts the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. The service registers for it before it first reads either, then reads both when it starts and after each notification. It handles a burst of notifications together. It also watches the configuration file for changes, which the system reports, and handles them in the same way. So it notices an edit by hand, and a program that was killed before it posted. [AGENT CHOICE: configuration-watched] Then it makes its engines match:
 
 - If an entry is gone, paused or changed, it stops its engine, after flushing it.
 - If an entry is new, changed or no longer paused, it starts an engine, which waits for the graph's lock.
+- If the directory at an entry's path isn't the one that its engine has open, for example after the user moved it away and joined again, it stops that engine and starts one for the directory that is there. `join` posts the notification when the graph is there.
 - If the credentials changed, it restarts each engine whose endpoint needs them.
 
 An engine doesn't start while its database holds a merge's pending `merge_remote`, whatever the entry says. [AGENT CHOICE: merge-configuration-crash] The service keeps running when nothing is configured. No command restarts it through launchd. A program that runs a rebuild or a merge pauses only that graph, while the others go on syncing.

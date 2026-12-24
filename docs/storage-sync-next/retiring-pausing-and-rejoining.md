@@ -65,4 +65,6 @@ A device that isn't retired can do the same, for example to tell a copy from its
 
 `ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again. The device keeps its id, its place in the graph and its key. Its changes wait in its database. When it resumes, it catches up like any device that was away.
 
+**What `pause` says is true when it ends.** The command sets the flag, waits for the engine lock as a recovery does, and reads the entry again while it holds the lock. If a rebuild or a merge has cleared the flag meanwhile, it sets it again. Only then does it say that the graph is paused. If it doesn't get the lock in time, it fails with `sync-service-busy`, says that something may still be syncing, and the flag stays set. A backup by hand relies on this (see Rebuilding and recovery: Backups). In the same way, a recovery decides under the lock whether the graph was paused by the user, and leaves it paused only then. [AGENT CHOICE: one-pause-flag]
+
 A paused engine neither uploads nor downloads. `ge sync status` and the sync page show "paused since <date>". The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while. A merge uses the same pause (see Rebuilding and recovery: Running a recovery).

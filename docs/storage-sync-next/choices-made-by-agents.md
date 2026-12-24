@@ -803,3 +803,19 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The mark only helps the user to find devices that they may want to retire. Nothing else depends on it.
 - **To change it later:** Change the number.
 - **Details:** [`ge sync`](commands-and-configuration.md#ge-sync), [Retiring, pausing and rejoining](retiring-pausing-and-rejoining.md)
+
+## configuration-watched
+
+- **Chosen:** The service watches its configuration file, besides listening for the notification that programs post after a change.
+- **Instead of:** Only the notification. A program that is killed between writing and posting then leaves an engine running on a paused graph, and an edit by hand goes unnoticed until a restart. Or reading the file at intervals, which wakes the Mac for nothing.
+- **Why:** The system reports the change, whoever made it. The notification stays for the credentials, which aren't in a file.
+- **To change it later:** Change the service.
+- **Details:** [Sync configuration](commands-and-configuration.md#sync-configuration)
+
+## last-upload-limit
+
+- **Chosen:** An engine that stops spends at most 15 seconds on its last upload.
+- **Instead of:** No limit, with which a bucket that never answers keeps the service from stopping, until launchd kills it. Or no last upload, with which other devices wait for the newest edits until the graph syncs again.
+- **Why:** Nothing is lost, since what isn't sent stays marked.
+- **To change it later:** Change the number.
+- **Details:** [The macOS service](processes-on-one-device.md#the-macos-service)
