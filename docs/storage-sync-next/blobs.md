@@ -70,7 +70,7 @@ Every row has at least one bit set. A blob that is neither pinned nor wanted has
 2. It upserts the row with `pinned = pinned | 4`, sets `wanted_at`, clears `error`, and sets `attempts` to 0. It then posts the notification. Wanting a blob again this way is also how a client retries after an error.
 3. It checks the state once, and then after each notification, until the blob file exists, the row records an error, or 30 seconds have passed. `ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager.
 
-- If no engine is running, the client fails at once: "can't download the data: the sync service isn't running" (`sync-service-not-running`).
+- If no engine is running, the client fails at once: "can't download the data: the sync service isn't running" (`sync-service-not-running`). The want stays, so the next engine that runs downloads the blob.
 - If the engine stops while the client waits, the client waits for the hand-over time (see Processes on one device). If the blob still hasn't come and no engine holds the lock, it fails: "the sync service stopped before it downloaded it" (`sync-service-stopped`). If another engine holds the lock, the client goes on waiting for it.
 - A timeout or a recorded error fails with a readable message that keeps the underlying error.
 - Wanting is a write, so clients can't want blobs while `maintenance` is set.

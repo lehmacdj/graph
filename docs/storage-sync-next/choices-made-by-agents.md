@@ -378,7 +378,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## import-origin-data
 
-- **Chosen:** An import of a node-file graph refuses if the origin has data, before it writes anything, and asks the user to move the data to another node first.
+- **Chosen:** An import of a node-file graph refuses if the origin or another system node whose data can't be changed has data, before it writes anything, and asks the user to move the data to another node first.
 - **Instead of:** (a) Dropping the data with a warning, which loses it. (b) Moving it to a new node, which needs a rule for where that node goes. (c) Importing it anyway, which leaves data that no program lets the user edit.
 - **Why:** The origin can't have data (owner, 2026-12-23), and refusing loses nothing. The owner's graph has none (looked up on 2026-12-23: no data file beside the origin's metadata).
 - **To change it later:** Change the import. Nothing in the format changes.

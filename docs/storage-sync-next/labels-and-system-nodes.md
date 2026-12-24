@@ -93,7 +93,7 @@ System nodes are ordinary nodes with fixed ids. Each program has a table of them
 
 A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file graphs keep both for as long as they can be edited.
 
-**Creating them.** Every program makes sure that the system nodes, the hierarchy and the index entries (see System labels) exist: when it creates or opens a graph that it may write. These writes only make sure that something exists, so they write nothing that is already there. Opening a graph only to read it, or during maintenance, writes nothing. `ge` looks for missing parts in a transaction that only reads, and adds them in a transaction of its own. A system node that was deleted is therefore repaired the next time a program opens the graph to write it. `ge` never deletes a system node with `rmnf`, and never merges one away.
+**Creating them.** Every program makes sure that the system nodes, the hierarchy and the index entries (see System labels) exist: when it creates or opens a graph that it may write. These writes only make sure that something exists, so they write nothing that is already there. During maintenance, and when a program only looks at a graph without offering edits, such as a comparison or a dry run, opening writes nothing. `ge` offers edits, so it does this also if the command that follows only reads. `ge` looks for missing parts in a transaction that only reads, and adds them in a transaction of its own. A system node that was deleted is therefore repaired the next time a program opens the graph to write it. `ge` never deletes a system node with `rmnf`, and never merges one away.
 
 **Programs refer to system nodes by id only.** No program finds a system node or a system label by its name or by a label's text, except where it looks up what the user typed. A text in the hierarchy therefore only decides what the user types and sees. Node files have no ids for labels, so there the texts stay (see Imports, types and migration: Node-file graphs until the migration).
 
@@ -103,7 +103,7 @@ A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file g
 - **Two labels with one text.** If the user gives `description` the text `name`, a construction with `name` is refused as ambiguous until one of them is changed.
 - **Programs never overwrite such a text.** When a program ensures a hierarchy label, it creates the node and its membership, and it sets the text only if the node has no current version. [AGENT CHOICE: hierarchy-texts] The text that a program has for a fixed id never changes between its versions: a new text gets a new id. [AGENT CHOICE: hierarchy-texts]
 
-An import of a node-file graph whose origin has data refuses before it writes anything, and asks the user to move the data to another node first. [AGENT CHOICE: import-origin-data]
+An import of a node-file graph refuses before it writes anything if one of these nodes has data, the origin included, and asks the user to move the data to another node first. [AGENT CHOICE: import-origin-data]
 
 ### System labels
 

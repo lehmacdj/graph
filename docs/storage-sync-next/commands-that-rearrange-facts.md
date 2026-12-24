@@ -169,8 +169,6 @@ Some edges stay on the original only and are not copied: `merged-into` edges in 
 $ ge -e 'cd notes; split'
 @1 keeps ^3fa2c1 (Devins-MacBook-Pro (this device), Oct 28 14:03)
 @New1 has ^9b07e2 (iPhone, Oct 28 14:05)
-+ 0 -notes-> New1
-+ New1 -description-> 7
 ```
 
 **Concurrent edits.** An edge that another device adds to the node stays on that node only. An edge it removes stays on the new node, whose copy has its own tag. An edit of the node's data is in conflict with the version that `split` kept. Two devices that split the same conflict each make their own new nodes. The duplicates are accepted, nothing is lost, and the user can merge them.
@@ -182,12 +180,12 @@ $ ge -e 'cd notes; split'
 - **`sd ^3fa2c1`** sets the data to that version of the current node, and **`sd ^deleted`** removes the data.
 - **`sd p`** sets the data to that of the one node that `p` reaches. It is refused if that node has no data, so that a mistyped path can't remove data. Removing data is always explicit, with `sd ^deleted`.
 - **`swd p`** exchanges the data of the current node with that of the one node that `p` reaches. Either node may have none, and then the other one is left with a deletion.
-- Each writes the hash, the size and any inline content, so neither reads a blob nor needs a download. The set-data replaces every version that the writer saw. The argument of `sd` may later accept other sources, such as a file.
+- Each writes the hash, the size and any inline content, so neither needs a download. A blob that is on the device is read only for the warning about types below. The set-data replaces every version that the writer saw. The argument of `sd` may later accept other sources, such as a file.
 - Setting the value that a node already has writes nothing, unless its data is in conflict. Then every write resolves the conflict. `sd` can't know which versions the user saw in an earlier list, so on a conflict it prints each content that it replaces, with its device and time. A version that arrived in between then shows. Each has one line, such as `replaced ^7692c3 (this device, Dec 23 2026 19:00:00)`. [AGENT CHOICE: sd-output]
 
 After `sd`, `swd`, `vi` or a resolved conflict, a node keeps the types it had (see Imports, types and migration: Reading types). [AGENT CHOICE: types-after-data-changes]
 
-**`ge` warns when a change of data changes the type.** After a command that sets a node's data, it finds the type of the old and of the new content. If they differ, and the node has types but not the new one, it prints a warning that names the node, the stored types and the new type, and the two commands that correct it: the `tag` for the new type and the removal of the old member edge. [AGENT CHOICE: type-change-warning] So a type set by hand causes no warning as long as the content stays of one kind. If the old content isn't on the device, the new type is compared with the stored ones alone. A dry run warns too. The warning changes neither the exit code nor the data. [AGENT CHOICE: type-change-warning]
+**`ge` warns when a change of data changes the type.** After a command that sets a node's data, it finds the type of the old and of the new content. If they differ, and the node has types but not the new one, it prints a warning that names the node, the stored types and the new type, and the two commands that correct it: the `tag` for the new type and the removal of the old member edge. [AGENT CHOICE: type-change-warning] So a type set by hand causes no warning as long as the content stays of one kind. It reads both contents before the write transaction. If the old content isn't on the device, or the node had no data, the new type is compared with the stored ones alone. If the new content isn't on the device, there is no warning. A dry run warns too. The warning changes neither the exit code nor the data. [AGENT CHOICE: type-change-warning]
 
 ## `rmnf`
 

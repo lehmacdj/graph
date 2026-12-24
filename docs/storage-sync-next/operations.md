@@ -15,7 +15,7 @@ One command is one change, and so is one user action in the app. Commands that r
 
 - Each command of a `;` sequence is its own change.
 - `at p cmd` runs `cmd` at each target of `p`, as a change of its own for each target.
-- A URL import belongs to the change of the command that names the URL. Inside `at`, each target's import belongs to that target's change. So a failed command leaves nothing in the log. The downloaded blob may stay in the local blob store, with no change that names it.
+- A URL import belongs to the change of the command that names the URL. Inside `at`, each target's import belongs to that target's change. A URL in the path of `at` itself is imported in a change of its own, before the targets are run. So a failed command leaves nothing in the log. The downloaded blob may stay in the local blob store, with no change that names it.
 
 ## Encoding
 
