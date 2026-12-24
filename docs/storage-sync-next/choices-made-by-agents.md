@@ -654,6 +654,23 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Until the format is frozen, change the text and the vectors. Afterwards it needs a new format version. The owner can still decide otherwise before that.
 - **Details:** [Tags and lists of tags](operations.md#tags-and-lists-of-tags), [How readers check a segment](object-storage.md#how-readers-check-a-segment)
 
+## directory-of-another-key
+
+- **Chosen:** An engine that finds the graph's directory sealed with another key stops and names both keys.
+- **Instead of:** Replacing it as junk. That would hide that two devices use different keys for one graph, and the other device would replace it in turn.
+- **Why:** It should never happen, so stopping costs nothing in ordinary use, and a person has to look. Someone with only the bucket's credential could cause the stop, but they could delete everything as well.
+- **Checked:** Two agents, by reading.
+- **To change it later:** Change the engine. Nothing is stored.
+- **Details:** [The directory](devices-and-the-directory.md#the-directory)
+
+## status-id-limit
+
+- **Chosen:** A status names at most 50,000 last ids, first those that its device doesn't hold.
+- **Instead of:** No limit, with which a status could grow past 1 MiB and be junk for every reader. Or refusing to write a status, which stops the device's syncing.
+- **Why:** There is about one id for each database. More come only from changes that wait for an update. The ids only serve to notice losses.
+- **To change it later:** Change the writer.
+- **Details:** [The status object](devices-and-the-directory.md#the-status-object)
+
 ## interrupted-rebuild
 
 - **Chosen:** If a newer program's rebuild was interrupted and an older one can't read all the changes, the older one doesn't finish it. The graph stays read-only until the newer program does.
