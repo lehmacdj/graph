@@ -75,7 +75,7 @@ Moving a graph to another bucket or provider is a change of its configuration an
 
 If the entry was changed by hand or with `ge sync add`, the old bucket isn't looked at any more. `ge sync repair <dir>` then names both buckets, says that what this device hasn't read or sent in the old one doesn't come along, and asks before it goes on. The text also says how to look there after all: configure the old bucket again with `ge sync add`, and then move with `ge sync repair` and the new remote options. [AGENT CHOICE: look-before-leaving]
 
-**The old bucket is worth keeping** until every device has moved and has synced with the new one. Until then, it can hold the only copy of an edit.
+**The old bucket is worth keeping** until every device has moved and has synced with the new one. Until then, it can hold the only copy of an edit. That includes a device that is to be retired: it can't know that the others have moved, so it sends its last edits to the old bucket. It should move first and retire then. If it was retired and erased in the old bucket, its edits can still be fetched: a new device joins the graph there with `ge sync join`, reads everything, and moves.
 
 The order doesn't matter for safety. A device that isn't paused goes on syncing the old bucket until its entry changes, and its repair then brings along what it holds.
 
