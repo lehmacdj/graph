@@ -30,6 +30,8 @@ A reader ignores the elements after those it knows, so a later version may appen
 **Checks.** A reader uses a status only if all of these hold:
 
 - the envelope opens as kind 5;
+- the plaintext is in the encoding of Operations: Encoding, with nothing after the array, and has at least the eight elements above, each of its type; [AGENT CHOICE: validity-details]
+- a retirement has exactly its two elements; [AGENT CHOICE: validity-details]
 - element 1 is the bucket's graph id, and element 2 is the device its name gives;
 - every other integer is below 2^63, and the wall time of a retirement, which is signed, is at least -2^63;
 - the last ids are sorted, have no duplicates and are 16 bytes each;
@@ -64,7 +66,8 @@ The device ids are ascending by their bytes, without duplicates. An empty list i
 
 - **Later elements.** A reader ignores the elements after those it knows, and every program that rewrites the directory keeps them **(permanent)**. A rebuilt directory loses them, so a later version may put there only what is safe to lose. A changed meaning goes to `devices/v2/`.
 - **An unknown version.** If the first element is a uint other than `1`, the engine reports that an upgrade is needed, never writes the object, and goes on with the devices it already knows. A device that hasn't added its own id to the directory before then writes no status and uploads nothing until it is upgraded, and joining and rejoining refuse with the same report.
-- **Junk.** A directory that fails any other check, including one that names another graph id, is read once more, as a status is, and is junk if it fails again. So a damaged download doesn't make an engine replace a good directory, which would drop its later elements.
+- **Checks.** The envelope opens as kind 6. The plaintext is in the encoding of Operations: Encoding, with nothing after the array, and has at least the three elements above, each of its type. It names the bucket's graph id. The device ids are 16 bytes each, sorted and without duplicates. Later elements have to pass only the checks that every CBOR object must pass. [AGENT CHOICE: validity-details]
+- **Junk.** A directory that fails one of these checks is read once more, as a status is, and is junk if it fails again. So a damaged download doesn't make an engine replace a good directory, which would drop its later elements.
 - **Another key.** If the header names another key than the graph's, the engine doesn't replace the directory. It stops with `wrong-graph-key`, and names both key ids. One graph never has two keys unless something went wrong, and the directory is the evidence. The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if nothing in the bucket is needed. [AGENT CHOICE: directory-of-another-key]
 - **Retirements** are not recorded in it. Only the status says that a device is retired.
 
@@ -83,6 +86,8 @@ A device's name is element 5 of its status. It is not stored in changes, so a re
 
 - **macOS:** the hostname, not the computer name. The engine checks it when it starts and at each discovery, so a rename is announced soon. All programs on a Mac share the database and its device id, so they share the name. If two databases share a device id, the name is that of the last one to write the status.
 - **iOS and iPadOS:** the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`. Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad"). It is kept in the app's defaults, one per device and not per graph. If the entitlement is granted, the field stays as an override.
+
+Before a program writes a name into a status, it removes every U+0000 and cuts the name to at most 255 bytes of UTF-8, after a whole character. Otherwise every reader could call the status junk. [AGENT CHOICE: device-name-length]
 
 **Labels.** The **short id** of a device is the first six hex digits of its device id.
 

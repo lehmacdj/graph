@@ -16,11 +16,13 @@ Nothing else changes for the other devices. The retired device's log stays in th
 
 ## Retiring this device
 
-`ge sync retire <dir>` without a device, or "Retire this device" on the sync page, takes the device out of the graph for good. First the engine uploads and announces everything that isn't sent, which needs the network. The command waits and shows progress. If it cannot upload, it says how many changes are not uploaded yet, and the device is not retired. Otherwise the engine writes its own status with element 7 set to `[now, own device]`, and the device is then retired, as below.
+`ge sync retire <dir>` without a device, or "Retire this device" on the sync page, takes the device out of the graph for good. First the engine uploads and announces everything that isn't sent, which needs the network. It also finishes a repair that is asked for or under way. Otherwise the bucket could still lack a file that the repair was about to upload, and the file would be gone if the user then erased the device. The command waits and shows progress. If it cannot upload, it says how many changes are not uploaded yet, or that the repair hasn't ended, and the device is not retired. Otherwise the engine writes its own status with element 7 set to `[now, own device]`, and the device is then retired, as below.
 
-`ge sync retire <dir> --force` skips the upload. The changes not yet uploaded stay only in this database, and the directory stays a readable graph. A later rejoin uploads the changes. `--force` still requires the status write. [AGENT CHOICE: retire-force-needs-bucket] If the write definitely fails, the command refuses and names `ge sync pause` and retiring this device from another one. [AGENT CHOICE: retire-force-needs-bucket]
+`ge sync retire <dir> --force` skips the upload. The changes not yet uploaded stay only in this database, and the directory stays a readable graph. A later rejoin uploads the changes. While `sync_state.repair` is 1, no status may be written, so `--force` waits until the repair has marked what the bucket lacks. `--force` still requires the status write. [AGENT CHOICE: retire-force-needs-bucket] If the write definitely fails, the command refuses and names `ge sync pause` and retiring this device from another one. [AGENT CHOICE: retire-force-needs-bucket]
 
 A [lost response](../storage-sync-verification.md#retrying-a-conditional-write) can leave the device retired without telling the command. The command [reads the status again](object-storage.md#conditional-writes) before retrying. [AGENT CHOICE: conditional-write-failures] If the command cannot confirm the outcome, it says “Couldn't confirm whether this device was retired. Check its status after reconnecting.” [AGENT CHOICE: retire-force-needs-bucket]
+
+**An edit made meanwhile.** Another program can write a change between the last upload and the retirement. It stays in this database as not sent. If there are such changes, with or without `--force`, the command ends by saying how many, and that they are lost if this device is erased before it rejoins. [AGENT CHOICE: retiring-while-joining-or-paused]
 
 ## A retired device
 
@@ -37,6 +39,12 @@ A retired device rejoins only when the user asks: `ge sync rejoin <dir>`, or "Re
 The engine gives the database a new random device id in one transaction, and flushes it. It then syncs like any device: it writes the new id into the directory, creates its status, and uploads what isn't sent. The graph, its changes and their ids stay as they are. The old id keeps its status, and both show the same name, so their short ids tell them apart.
 
 A device that isn't retired can do the same, for example to tell a copy from its original (see Copies and device identity). Its old id then stays live until the user retires it. [AGENT CHOICE: former-device-ids]
+
+**A first sync comes first.** While `sync_state.first_sync_pending` is set, a request to rejoin waits until the first-sync check has ended. Otherwise the device could have created the directory under its old id without having learned so. The check would then find a directory that doesn't list the new id, and stop the device with `graph-already-exists`.
+
+**While the device is still joining,** it can be retired and can rejoin like any other. A retired one keeps the incomplete graph that it has, and after a rejoin it goes on reading the history. [AGENT CHOICE: retiring-while-joining-or-paused]
+
+**On a paused graph,** retiring this device, retiring another one, and rejoining all refuse, and name `ge sync resume`, as the repair does. [AGENT CHOICE: retiring-while-joining-or-paused]
 
 ## Pausing
 

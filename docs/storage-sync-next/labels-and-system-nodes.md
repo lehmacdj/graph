@@ -127,7 +127,7 @@ An import of a node-file graph refuses before it writes anything if one of these
 
 ### The hierarchy
 
-`system-nodes` links directly to each other system node, with an edge labelled by its name. There are four exceptions: `system-edges` links to the system labels, `historical-special-nodes` links to `sequence-ids`, `import-urls` links to the scheme nodes, and the hierarchy's own plain labels have only their membership edges.
+`system-nodes` links directly to each other system node, with an edge labelled by its name. There are five exceptions: `system-edges` links to the system labels, `historical-special-nodes` links to `sequence-ids`, `import-urls` links to the scheme nodes, the member label links to its description with `description`, and the hierarchy's own plain labels have only their membership edges.
 
 The labels of these edges are plain labels with hard-coded ids. They count as system nodes, so they can't be deleted or merged away, but their texts can be edited. Each has its membership edge and its text. Their texts include `mime-types`, `file-extensions` and `https`.
 
@@ -143,7 +143,7 @@ Searches that walk backwards from a node, such as the one that finds its tags, d
 
 The **member label** says that a node is in something. Every writer writes it, and readers of SQLite graphs count only the member label as membership, so `x/.` finds every member. Other edges out of a tag node, a list node or a type node say something about that node itself, for example its description. If this is too strict in practice, readers may go back to counting other labels later, since a named edge can also mean containment, as a file name does in a directory.
 
-- **Tags.** `@tags -t-> T` links to the tag node `T`, and `T -.-> x` tags `x`. A tag's name is the label of the first edge, normally a plain label. Tag nodes of one name are read as one tag, and a writer uses the first by node id in code point order. `tag #t x` creates what is missing, then adds the member edge to `T` as `mk` would. The app trims white space from the start and end of tag names, and normalizes them to NFC. The app has no separate flow for removing a tag: deleting the member edge is enough.
+- **Tags.** `@tags -t-> T` links to the tag node `T`, and `T -.-> x` tags `x`. A tag's name is the label of the first edge, normally a plain label. Tag nodes of one name are read as one tag, and a writer uses the first by node id in code point order. `tag #t x` creates what is missing, then adds the member edge to `T` as `mk` would. The app trims white space from the start and end of tag names, and normalizes them to NFC. `ge` normalizes them too, but keeps white space that the user typed inside quotes. The app has no separate flow for removing a tag: deleting the member edge is enough.
 - **Descriptions.** `desc` links the current node to a new node that holds the text, with the system label `description`.
 - **Favorite and worse.** The app puts a child of a node in a **list node**, which the node links to with `favorites` or `worse`. It adds the member edge from the list node to the child as an explicit add. If there are several list nodes, it uses the first by node id in code point order. If there is none, it creates one with a random id. Taking a child out removes its member edges from every list node of that list. The list nodes are shown as ordinary child rows. A child must be a child of the parent before it is put in a list. Callers do this only for a child, and only debug builds assert it, because another device may remove the link at that moment.
 

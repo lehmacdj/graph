@@ -2,7 +2,7 @@
 
 This is the specification of the storage backend that keeps a graph's metadata in SQLite, its file contents in a content-addressed store, and several devices in step through S3-compatible object storage. It is the one place that says what to build.
 
-The local store is built: `ge` and Nodal can create and edit SQLite graphs with it, and graphs of node files stay the default. Syncing isn't built. This design replaces a prototype, whose specification is only in the history (`git show 809106c0:docs/storage-sync.md`). The prototype was removed from both implementations (the Haskell CLI in `cli/` and the Swift package in `Nodal/GraphKit/`; commit 809106c0 is the last one with its syncing). They refuse its databases. No real data was synced through the prototype. The format is not frozen: until it is, every operation is test data.
+The local store is built: `ge` and Nodal can create and edit SQLite graphs with it, and graphs of node files stay the default. The sync engine is partly built in `Nodal/GraphKit/`, but no program runs it yet, so nothing syncs. This design replaces a prototype, whose specification is only in the history (`git show 809106c0:docs/storage-sync.md`). The prototype was removed from both implementations (the Haskell CLI in `cli/` and the Swift package in `Nodal/GraphKit/`; commit 809106c0 is the last one with its syncing). They refuse its databases. No real data was synced through the prototype. The format is not frozen: until it is, every operation is test data.
 
 ## How to read this document
 
