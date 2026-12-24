@@ -691,10 +691,10 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## count-after-lost-status
 
-- **Chosen:** A device whose own status is gone lists its own log, reads what is new there, and goes on counting from the last position that it found.
+- **Chosen:** A device whose own status is gone lists its own log, reads what is new there, and goes on counting from the last position that it found, or from the last count that it knew, if that is higher.
 - **Instead of:** Counting from 0. Other devices that had read further would miss new edits until their next complete listing, once the count had grown past what they had read.
 - **Why:** One listing in a rare case, against edits that come up to a day late.
-- **Checked:** By reading. A model run is asked for.
+- **Checked:** In a model (`verification/test_change_sets.py`), it broke nothing. Without any daily listing, 66 of 1,000 runs with a lost status still ended with a device that missed a change, instead of 953.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Writing the status](discovery-and-upload.md#writing-the-status)
 
