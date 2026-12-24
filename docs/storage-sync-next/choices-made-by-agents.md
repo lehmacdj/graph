@@ -766,8 +766,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## retiring-while-joining-or-paused
 
-- **Chosen:** Retiring and rejoining refuse on a paused graph and name `ge sync resume`. Resuming drops a request that wasn't carried out before the pause. A device that is still joining can retire itself and rejoin. After retiring this device, the command says how many changes weren't sent.
-- **Instead of:** Keeping the request until the graph is resumed, so that a device could retire long after the user asked. Or refusing on a joining device, which would leave its id live although nobody uses it.
+- **Chosen:** Retiring and rejoining refuse on a paused graph and name `ge sync resume`. A device that is still joining can retire itself and rejoin. After retiring this device, the command says how many changes weren't sent, and what else may be only here.
+- **Instead of:** Refusing on a joining device, which would leave its id live although nobody uses it.
 - **Why:** The repair already refuses on a paused graph. A joining device has written nothing, so nothing of its own can be lost. The user may erase a device right after retiring it, so the count belongs in the command's answer.
 - **Checked:** Two agents. A joining device was checked in a [model](../storage-sync-verification.md#retiring-and-rejoining), a paused one only by reading.
 - **To change it later:** Change the commands. Nothing in the format changes.
@@ -784,3 +784,13 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** In 1 of 1,450 random runs with many failed requests, and in a test with two devices and one failed download. Tried for nodes, not for edges.
 - **To change it later:** Holding back segments is a change of the engine only. A new field needs a new format version once the format is frozen.
 - **Details:** [Deleting a node](merge-semantics.md#deleting-a-node)
+
+## requests-expire
+
+- **Chosen:** A request to retire a device or to rejoin holds a time, which the program that asked renews every 10 seconds while it waits. The engine carries out only one that is at most a minute old.
+- **Instead of:** A request that stays until an engine sees it, with which a device could retire days after the command was stopped. Or dropping requests whenever a pause ends, which every way of ending a pause has to do, and which doesn't cover a command that was killed.
+- **Why:** The user who asked is still there and learns what happened. One rule covers interrupted commands, pauses and requests that are taken back. A repair still outlives its command, since it only adds what is missing.
+- **Limit:** If the program is killed within a minute before the engine gets to the request, it is still carried out. If the clock is changed while it waits, it can have to be asked again.
+- **Checked:** One agent, by reading, after two others found the case.
+- **To change it later:** Change the programs and the engine. Nothing in the format changes.
+- **Details:** [Requests end with their command](retiring-pausing-and-rejoining.md#requests-end-with-their-command)

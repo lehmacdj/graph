@@ -151,8 +151,9 @@ CREATE TABLE device (               -- what the bucket says about each device
                                     --   has read its log
   seen_ms INTEGER,                  -- LastModified of its status
   retired_ms INTEGER, retired_by BLOB,  -- NULL while not retired
-  retire_requested_ms INTEGER,      -- a client asked to retire it (the
-                                    --   engine clears it)
+  retire_requested_ms INTEGER,      -- when a client that asked to retire it
+                                    --   last said that it waits (the engine
+                                    --   clears it)
   retire_error TEXT                 -- why the last request failed,
                                     --   readable with the code
 ) STRICT, WITHOUT ROWID;
@@ -181,13 +182,13 @@ Notes on the tables:
 - **Node times.** The tables cache each node's creation and modification times, so that listings need no history. `node_time` holds them, one row per node, with no index for searching by date until such searches are designed. [AGENT CHOICE: node-times-table] Its values use the shape of the add-node time field, `(wall, counter)`. It keeps a row for every node that an applied action touched, whether or not the node still exists.
 - **Large changes.** A change larger than the item cap (see Operations: Limits) has `bytes` NULL, and its bytes in `change_part` rows of at most the item cap each, which are written in the transaction that writes its row. A program may divide the bytes into rows as it likes, and every reader joins rows of any size (see the [comparison of both stores](../storage-sync-verification.md#checking-both-stores)). Every BLOB value in the database is at most the item cap.
 - **Segments.** A row of `segment` means that the device has read this segment, or one that lists it. It is written in the transaction that stores the last of the segment's changes. An invalid segment, and one of an unknown format version, gets no row. When a complete listing no longer holds a segment, its row goes, with its `segment_change` rows and the rows of the segments that it lists, which are then read themselves if they are still listed.
-- **Devices.** The engine owns every column of `device` except the request column. It fills the table at each discovery from the statuses it reads, including its own row. A client writes `retire_requested_ms`, in the device's own row to retire this device. It clears it when it resumes a paused graph, and before it asks anew to retire this device. The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table.
+- **Devices.** The engine owns every column of `device` except the request column. It fills the table at each discovery from the statuses it reads, including its own row. A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting (see Retiring, pausing and rejoining: Requests end with their command). The engine clears it and records the result, or `retire_error`. Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later (see Devices and the directory). `ge` can't read the bucket, so it takes every device's name from this table.
 
 Engine caches are not part of the schema. Examples are the retry schedules and ETags. Losing one costs only work.
 
 ### Sync state
 
-`sync_state` belongs to the engine. Clients only read it, apart from deleting `notices` and writing `missing_dismissed`, when the user dismisses them, setting `rejoin_requested` or deleting it when a paused graph is resumed, and setting `repair` with `repair_remote`, which also deletes `repair_report`.
+`sync_state` belongs to the engine. Clients only read it, apart from deleting `notices` and writing `missing_dismissed`, when the user dismisses them, setting, renewing and deleting `rejoin_requested`, and setting `repair` with `repair_remote`, which also deletes `repair_report`.
 
 | Key | Value |
 |---|---|
@@ -198,12 +199,12 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | `remote` | TEXT: the endpoint, bucket and prefix that this database syncs with, as JSON. The step that joins, merges, switches to synced or moves writes it [AGENT CHOICE: remote-changed] |
 | `repair_unread` | INTEGER 1: a repair met changes that wait for an update, so the user is asked for another one after it |
 | `missing_changes` | TEXT: the changes that the last complete listing showed as missing, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent. Absent if there are none. `ge sync status` takes its numbers from it: this device holds those that aren't in state 0 |
-| `missing_files` | TEXT: the hashes of the files that the `file missing` notice covers, as a JSON array of lowercase hex. The engine adds one when it sends a change whose file neither it nor the bucket has, and removes one once the bucket has it, which it checks at each complete listing. It uploads one that this device holds by then. The notice is made from it [AGENT CHOICE: missing-file-notice] |
+| `missing_files` | TEXT: the hashes of the files that the `file missing` notice covers, as a JSON array of lowercase hex. The engine adds one when it sends a change whose file neither it nor the bucket has, and removes one once the bucket has it, which it checks at each complete listing. At each discovery, and before this device retires, it looks whether it holds one of them by now, and uploads it. The notice is made from it [AGENT CHOICE: missing-file-notice] |
 | `missing_dismissed` | TEXT: the missing changes whose notice the user dismissed, in the same form. The client that dismisses the notice copies `missing_changes` here. After each complete listing, the engine takes out those that are no longer missing, and deletes the key when none is left [AGENT CHOICE: dismissing-loss-notices] |
 | `last_error` | TEXT: readable, with the raw code |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `notices` | TEXT: see below |
-| `rejoin_requested` | INTEGER 1: a client asked a retired device to rejoin |
+| `rejoin_requested` | INTEGER: the time in ms at which a client that asked this device to rejoin last said that it waits [AGENT CHOICE: requests-expire] |
 | `merge_remote` | TEXT: the target's remote options, as JSON, between a merge's local step and the change of the configuration entry (see Rebuilding and recovery: Merging graphs) [AGENT CHOICE: merge-configuration-crash] |
 | `joining_total` | INTEGER: the number of segments in the listing that a joining device reads from, written after each such listing. The rows of `segment` say how many are read. The engine deletes the key when the join ends [AGENT CHOICE: joining-total] |
 | `unusable_objects` | TEXT: the names of the objects that the last complete listing found and that can't be read or need an update, as a JSON object, at most 1,000 of each kind. The report before a graph leaves a bucket counts them, also if their notices were dismissed. Each complete listing replaces the key [AGENT CHOICE: look-before-leaving] |

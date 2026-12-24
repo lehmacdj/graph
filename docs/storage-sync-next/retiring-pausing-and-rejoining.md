@@ -2,6 +2,15 @@
 
 Retiring shows a device as gone and stops it from syncing under that id. Retirement is always by hand. Silent devices are shown as inactive and are never retired automatically. There is no command to undo a retirement, but a retired device can rejoin under a new id. No rule of version 1 needs devices to be retired. A later blob collection will wait for every device that isn't retired, paused ones included.
 
+## Requests end with their command
+
+A request to retire a device or to rejoin is carried out only while the program that asked still waits for it. Otherwise a device could retire days after the user had given up. [AGENT CHOICE: requests-expire]
+
+- **The time is the request.** `retire_requested_ms` and `sync_state.rejoin_requested` hold the time at which the program last said that it waits. It renews the time every 10 seconds, without posting a notification.
+- **Taking it back.** When the program stops waiting, because it was interrupted, reached a limit of its own or found the graph paused, it deletes the request. If the engine has carried it out by then, the program reports that instead.
+- **Expiry.** The engine reads the request again right before the write that carries it out. If its time is more than a minute away from the clock, in either direction, the engine deletes it and does nothing. So a request of a program that was killed ends by itself, also if the graph was paused in between, however the pause ended.
+- An engine that is stopping, or whose graph is paused, carries out no request.
+
 ## Retiring another device
 
 The user picks a device on the sync page of any device, or runs `ge sync retire <dir> <device>` on a Mac. The client records the request in the `device` table (`retire_requested_ms`) and posts the change notification. The engine carries the request out:
@@ -16,15 +25,15 @@ Nothing else changes for the other devices. The retired device's log stays in th
 
 ## Retiring this device
 
-`ge sync retire <dir>` without a device, or "Retire this device" on the sync page, takes the device out of the graph for good. First the engine uploads and announces everything that isn't sent, which needs the network. It also finishes a repair that is asked for or under way. Otherwise the bucket could still lack a file that the repair was about to upload, and the file would be gone if the user then erased the device. The command waits and shows progress. If it cannot upload, it says how many changes are not uploaded yet, or that the repair hasn't ended, and the device is not retired. Interrupting the command while it waits leaves the device live.
+`ge sync retire <dir>` without a device, or "Retire this device" on the sync page, takes the device out of the graph for good. First the engine uploads and announces everything that isn't sent, which needs the network. That includes each file in `sync_state.missing_files` that is here again, although no change is marked as not sent for it. It also finishes a repair that is asked for or under way. Otherwise the bucket could still lack a file that the repair was about to upload, and the file would be gone if the user then erased the device. The command waits and shows progress. If it cannot upload, it says how many changes are not uploaded yet, or that the repair hasn't ended, and the device is not retired. Interrupting the command while it waits leaves the device live.
 
-Only when nothing has to come first does the program write the request, into `retire_requested_ms` of the device's own row, in a transaction that checks this again. So the engine needn't know of `--force`: a forced request is written without waiting for the changes. A request without `--force` first deletes one that an interrupted command left. If someone asks for a repair before the engine has carried out the request, the request ends with `repair-requested`, and the user can try again. The engine writes its own status with element 7 set to `[now, own device]`, and the device is then retired, as below.
+Only when nothing has to come first does the program write the request, into `retire_requested_ms` of the device's own row, in a transaction that checks this again. So the engine needn't know of `--force`: a forced request is written without waiting for the changes. A request without `--force` first deletes a forced one that is still there. If someone asks for a repair before the engine has carried out the request, the request ends with `repair-requested`, and the user can try again. The engine writes its own status with element 7 set to `[now, own device]`, and the device is then retired, as below.
 
 `ge sync retire <dir> --force` skips the upload. The changes not yet uploaded stay only in this database, and the directory stays a readable graph. A later rejoin uploads the changes. While `sync_state.repair` is 1, no status may be written, so `--force` waits until the repair has marked what the bucket lacks. `--force` still requires the status write. [AGENT CHOICE: retire-force-needs-bucket] If the write definitely fails, the command refuses and names `ge sync pause` and retiring this device from another one. [AGENT CHOICE: retire-force-needs-bucket]
 
 A [lost response](../storage-sync-verification.md#retrying-a-conditional-write) can leave the device retired without telling the command. The command [reads the status again](object-storage.md#conditional-writes) before retrying, also after a refused write. [AGENT CHOICE: conditional-write-failures] If the command cannot confirm the outcome, it says “Couldn't confirm whether this device was retired. Check its status after reconnecting” (`retirement-unconfirmed`). [AGENT CHOICE: retire-force-needs-bucket]
 
-**An edit made meanwhile.** Another program can write a change between the last upload and the retirement. It stays in this database as not sent. If there are such changes, with or without `--force`, the command ends by saying how many, and that they are lost if this device is erased before it rejoins. [AGENT CHOICE: retiring-while-joining-or-paused]
+**An edit made meanwhile.** Another program can write a change between the last upload and the retirement. It stays in this database as not sent. If there are such changes, with or without `--force`, the command ends by saying how many, and that they are lost if this device is erased before it rejoins. It says the same of files in `missing_files` that are here, and of a repair that hasn't ended, since the bucket can then lack changes or files that only this device has. Such a repair stays asked for, and goes on after a rejoin. [AGENT CHOICE: retiring-while-joining-or-paused]
 
 ## A retired device
 
@@ -32,11 +41,12 @@ A device learns that its own id is retired from its own status: at start, when a
 
 - **It is final for this id.** Once the `device` row of its own id says that it is retired, that is never cleared, even if the bucket later shows the id as live.
 - **It stops syncing.** The engine neither uploads nor downloads, and runs only to watch for a request to rejoin. It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; its <n> changes that weren't sent are kept here until it rejoins`.
+- **What is here already still applies.** Received changes that wait for the clock or for an update apply when they can, since that needs no bucket. A client that wants a file gets the error `device-retired`, which names `ge sync rejoin`, and doesn't wait.
 - **Programs go on reading and writing the database.** Only a device that was retired while it was still joining goes on refusing edits, since its graph is incomplete. `ge` warns, as when no engine runs, and names the retirement and `ge sync rejoin <dir>`.
 
 ## Rejoining
 
-A retired device rejoins only when the user asks: `ge sync rejoin <dir>`, or "Rejoin as a new device" on its sync page. It never rejoins automatically, because that would undo a deliberate retirement, for example of a device that is being given away. The client records the request in `sync_state.rejoin_requested`.
+A retired device rejoins only when the user asks: `ge sync rejoin <dir>`, or "Rejoin as a new device" on its sync page. It never rejoins automatically, because that would undo a deliberate retirement, for example of a device that is being given away. The client records the request in `sync_state.rejoin_requested`, in a transaction that checks that the device id is still the one that the user saw. So two requests at once don't give two new ids.
 
 The engine gives the database a new random device id and deletes `sync_state.rejoin_requested` in one transaction, and flushes it. So a crash never makes it take two new ids for one request. It then syncs like any device: it writes the new id into the directory, creates its status, and uploads what isn't sent. The graph, its changes and their ids stay as they are. If the engine knows that the directory has an unknown format version, it refuses with `upgrade-needed`. If it can't tell, for example without a network, it goes ahead. The reason why a rejoin failed is in `last_error`. The old id keeps its status, and both show the same name, so their short ids tell them apart.
 
@@ -46,7 +56,7 @@ A device that isn't retired can do the same, for example to tell a copy from its
 
 **While the device is still joining,** it can retire itself and can rejoin. It first writes its id into the directory, as before any status. Another device can't retire it, since it has no status until the join ends (`device-has-no-status`). A retired one keeps the incomplete graph that it has, and after a rejoin it goes on reading the history. [AGENT CHOICE: retiring-while-joining-or-paused]
 
-**On a paused graph,** retiring this device, retiring another one, and rejoining all refuse, and name `ge sync resume`, as the repair does. If the graph is paused before the engine has carried out such a request, a command that still waits for it fails in the same way. Resuming drops the request before it clears the `paused` flag, so a device never retires long after the user asked. [AGENT CHOICE: retiring-while-joining-or-paused]
+**On a paused graph,** retiring this device, retiring another one, and rejoining all refuse, and name `ge sync resume`, as the repair does. If the graph is paused before the engine has carried out such a request, a command that still waits for it takes it back and fails in the same way. [AGENT CHOICE: retiring-while-joining-or-paused]
 
 ## Pausing
 
