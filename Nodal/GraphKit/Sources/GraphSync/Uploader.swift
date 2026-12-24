@@ -275,20 +275,21 @@ actor Uploader {
     /// joining. Returns if it was retired already. Throws `RetirementUnconfirmed` if it
     /// may be retired, and otherwise it isn't.
     func retire() async throws {
-        // Whether a write was refused, which can be since it had taken effect.
-        var isUnclear = false
-        let retired: DeviceStatus?
+        // Whether an earlier write may have taken effect, also one that was refused.
+        let before = try await store.syncState()
+        var isUnclear = before.retiring == before.device
+        let retired: DeviceStatus
         do {
             retired = try await whileStatusChanges {
                 let old = try await statusToReplace()
                 isUnclear = false
                 var status = try await status(over: old)
-                // A client may have asked for a repair or dropped the request meanwhile.
-                let state = try await store.syncState()
-                guard state.mayRetire else { return nil }
-                status.retired = .init(wall: state.now, by: status.device)
+                status.retired = .init(
+                    wall: try await store.syncState().now, by: status.device)
                 own = nil  // Nothing may be written over it any more.
-                guard case .written = try await remote.writeRetirement(status, over: old.etag)
+                guard case .written = try await remote.writeRetirement(
+                    status, over: old.etag,
+                    begin: { try await store.beginRetirement(of: before.device) })
                 else {
                     isUnclear = true
                     throw StatusHasChanged()
@@ -301,7 +302,7 @@ actor Uploader {
             try rethrowCancellation(error)
             throw isUnclear ? RetirementUnconfirmed() : error
         }
-        if let retired { try await store.record(DeviceRecord(retired, seen: Date())) }
+        try await store.record(DeviceRecord(retired, seen: Date()))
     }
 
     /// This device's status, which the next write replaces. Throws if that may

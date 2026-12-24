@@ -91,6 +91,16 @@ extension LogStore {
         announceChange()
     }
 
+    /// Records with each want why nothing is downloaded any more.
+    public func refuseWants(_ error: String) async throws {
+        guard try wants().contains(where: { $0.error != error }) else { return }
+        try await transaction(by: .engine) {
+            try db.run(
+                "UPDATE blob_want SET error = ? WHERE pinned & 4 OR present_at IS NULL", [error])
+        }
+        announceChange()
+    }
+
     public func recordFailure(of hash: ContentHash, _ error: String) async throws {
         try await transaction(by: .engine) {
             try db.run(

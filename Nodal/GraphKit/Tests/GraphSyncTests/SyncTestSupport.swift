@@ -29,9 +29,16 @@ func temporaryGraphDirectory(_ name: String = "graph") -> URL {
 final class TimeBox: Sendable {
     private let start = ContinuousClock.now
     private let passed = Mutex<Int64>(0)
+    private let held = Mutex<Int64?>(nil)
 
     /// In milliseconds.
-    var wall: Int64 { 1_760_000_000_000 + passed.withLock { $0 } }
+    var wall: Int64 { held.withLock { $0 } ?? 1_760_000_000_000 + passed.withLock { $0 } }
+    /// From now on, only `now` goes on. For an engine that runs by itself and passes its
+    /// waits at once, which would make requests too old.
+    func holdWall() {
+        let time = wall
+        held.withLock { $0 = time }
+    }
     var now: ContinuousClock.Instant { start + .milliseconds(passed.withLock { $0 }) }
 
     func advance(by duration: Duration) {

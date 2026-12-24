@@ -115,10 +115,12 @@ public struct RemoteGraph: Sendable {
 
     /// Writes a status in place of the version `base`, or where there is none
     /// (nil).
+    /// - Parameter begin: called right before each attempt. If it throws, nothing more is
+    ///   written.
     public func write(
-        _ status: DeviceStatus, over base: ETag?
+        _ status: DeviceStatus, over base: ETag?, begin: @Sendable () async throws -> Void = {}
     ) async throws -> RecordWrite {
-        try await write(status.encoded(), as: .status(status.device), over: base)
+        try await write(status.encoded(), as: .status(status.device), over: base, begin: begin)
     }
 
     /// Writes the directory in place of the version `base`, or where there is
@@ -135,7 +137,8 @@ public struct RemoteGraph: Sendable {
     /// that at most one of them takes effect. If it throws an error that
     /// `mayHaveWritten`, the outcome is unclear, and otherwise nothing was written.
     private func write(
-        _ content: Data, as name: ObjectName, over base: ETag?
+        _ content: Data, as name: ObjectName, over base: ETag?,
+        begin: @Sendable () async throws -> Void = {}
     ) async throws -> RecordWrite {
         let key = key(name)
         let envelope = try keys.seal(content, as: name)
@@ -143,6 +146,7 @@ public struct RemoteGraph: Sendable {
         // From then on, no later failure says that nothing was written.
         var unclear: ObjectStoreError?
         while true {
+            try await begin()
             do {
                 switch try await store.put(
                     key, .data(envelope), if: base.map(WriteCondition.unchanged) ?? .absent)

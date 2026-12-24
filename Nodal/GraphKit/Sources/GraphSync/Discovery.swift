@@ -52,8 +52,8 @@ actor Discovery {
     private var newerFormat = (any: false, changes: false)
     /// Whether the last discovery found this device's status missing or junk.
     private(set) var hasLostOwnStatus = false
-    /// See `takeMissingFiles`.
-    private var missingFiles: Set<ContentHash> = []
+    /// Whether the list of devices is of a version that this program doesn't know.
+    private(set) var newerDirectory: NewerRemoteFormat?
     /// Names in the bucket that nothing should have, as they were reported.
     private var reportedNames: Set<String> = []
 
@@ -109,13 +109,6 @@ actor Discovery {
         return report
     }
 
-    /// The files that the bucket still lacked at a complete listing that has ended
-    /// since the last call. They can have turned up here.
-    func takeMissingFiles() -> Set<ContentHash> {
-        defer { missingFiles = [] }
-        return missingFiles
-    }
-
     /// One object that fails doesn't stop the others, but a stop does, and a
     /// directory with another key.
     private func note(_ error: any Error, of object: String, in report: inout Report) throws {
@@ -136,12 +129,15 @@ actor Discovery {
         if state.mayUpload { known.insert(state.device) }
         switch try await remote.directory(unless: directory?.etag) {
         case .unchanged: break
-        case .absent: directory = nil
+        case .absent: (directory, newerDirectory) = (nil, nil)
         case .found(let version):
+            newerDirectory = nil
             switch version.content {
             case .valid(let content):
                 directory = Directory(etag: version.etag, devices: content.devices)
-            case .newerVersion: directory = Directory(etag: version.etag)
+            case .newerVersion(let number):
+                directory = Directory(etag: version.etag)
+                newerDirectory = .directory(number)
             case .junk: directory = nil
             }
         }
@@ -169,11 +165,14 @@ actor Discovery {
     ) async throws {
         hasLostOwnStatus = false
         let own = try await store.deviceID()
+        let retiring = try await store.syncState().retiring
         let finished = all ? [] : try await store.finishedDevices()
         for device in devices.subtracting(finished).sorted() {
             do {
                 let isUsable = try await readStatus(device)
                 if device == own, !isUsable { hasLostOwnStatus = true }
+                // It says how the write has ended, also if it hasn't changed.
+                if device == retiring { try await store.forgetRetiring() }
             } catch {
                 try note(error, of: ObjectName.status(device).path, in: &report)
             }
@@ -552,7 +551,6 @@ actor Discovery {
                 try await store.recordListing(
                     missing: missing,
                     needsUpgrade: missing == nil || newerFormat.any || report.needsUpgrade)
-                missingFiles = lacking.subtracting(found)
             }
             listedAll = nil
             report.isListingUnfinished = false

@@ -27,6 +27,9 @@ public struct SyncState: Sendable {
     public var isRetiring: Bool
     /// Whether the engine is asked to give this database a new device id.
     public var isRejoinRequested: Bool
+    /// The device whose retired status the engine is writing, or has written without
+    /// knowing yet whether that worked.
+    public var retiring: DeviceID?
     /// What the user is to know of the engine's last pass.
     public var lastError: String?
     /// When the last complete listing ended, in milliseconds.
@@ -95,6 +98,8 @@ extension LogStore {
                     "SELECT retire_requested_ms FROM device WHERE device = ?", [device]
                 )?[0].int64 != nil,
                 isRejoinRequested: try tables.syncState(SyncStateKey.rejoinRequested) != nil,
+                retiring: try tables.syncState(SyncStateKey.retiring)?.text
+                    .flatMap(DeviceID.init(hex:)),
                 lastError: try tables.syncState(SyncStateKey.lastError)?.text,
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
                 now: options.now(),

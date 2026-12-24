@@ -68,7 +68,8 @@ extension LogStore {
 
     /// Records what a device's status says now. The retirement of this
     /// device's own id is final, whatever the bucket says later. If it says that a
-    /// device is retired, a request to retire it is done.
+    /// device is retired, a request to retire it is done. In any case, it is known now
+    /// how a write of its retirement has ended.
     ///
     /// If the count fell, an older bucket was copied back or another database
     /// wrote the status, and the log is to be read again from its start.
@@ -88,6 +89,9 @@ extension LogStore {
                 "the remote shows device \(status.device.hex) as live again, although it was "
                     + "retired; perhaps an old copy of the remote was copied back. Retire the "
                     + "device again if it is gone (retirement-lost)")
+        }
+        if try tables.syncState(SyncStateKey.retiring)?.text == status.device.hex {
+            try tables.dropSyncState(SyncStateKey.retiring)
         }
         let keepsRetirement = wasRetired && status.retired == nil && status.device == own
         try db.run(

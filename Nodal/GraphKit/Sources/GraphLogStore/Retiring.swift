@@ -5,6 +5,9 @@ import GraphStore
 /// records of that (docs/storage-sync-next/retiring-pausing-and-rejoining.md).
 /// `DeviceRequest` makes these requests and waits for the engine. None of them
 /// needs the engine lock. A paused graph is for the caller to refuse.
+///
+/// A request is the time at which the program that asked last said that it waits. The
+/// engine carries out none that is older than `mostAge`.
 extension LogStore {
     /// How far a request to retire a device is. If nothing is asked, there is no error
     /// and the device isn't retired, the request was dropped.
@@ -53,7 +56,7 @@ extension LogStore {
     /// - always, a repair has to know what the bucket lacks. A graph whose first-sync
     ///   check hasn't ended has such a repair too;
     /// - unless it is forced, no repair is asked for or going on, and every change is
-    ///   sent.
+    ///   sent, and every file that was missing and is here again.
     ///
     /// From then on, the engine sends nothing more.
     /// - Returns: whether it has asked.
@@ -63,6 +66,7 @@ extension LogStore {
             if isForced { return stage != .reading }
             return try stage == nil
                 && db.row("SELECT 1 FROM change WHERE not_sent = 1 LIMIT 1") == nil
+                && returnedFiles().isEmpty
         }
         func check() throws {
             try checkRequest()
@@ -93,12 +97,32 @@ extension LogStore {
     }
 
     /// Asks the engine to give this database a new device id.
-    public func requestRejoin() async throws {
+    /// - Parameter device: the id that the user saw. If another request has replaced it
+    ///   meanwhile, nothing is asked.
+    public func requestRejoin(of device: DeviceID) async throws {
         try await transaction(by: .request) {
             try checkRequest()
-            try tables.setSyncState(SyncStateKey.rejoinRequested, 1)
+            guard try tables.deviceID() == device else { return }
+            try tables.setSyncState(SyncStateKey.rejoinRequested, options.now())
         }
         announceChange()
+    }
+
+    /// Says that the program that asked still waits. This tells nobody, and changes only
+    /// a request that is still there.
+    /// - Parameter device: whose retirement it asked for, or nil for a rejoin.
+    public func renewRequest(of device: DeviceID?) async throws {
+        try await transaction(by: .request) {
+            if let device {
+                try db.run(
+                    """
+                    UPDATE device SET retire_requested_ms = ?
+                    WHERE device = ? AND retire_requested_ms IS NOT NULL
+                    """, [options.now(), device])
+            } else if try tables.syncState(SyncStateKey.rejoinRequested) != nil {
+                try tables.setSyncState(SyncStateKey.rejoinRequested, options.now())
+            }
+        }
     }
 
     private func checkRequest() throws {
@@ -110,6 +134,24 @@ extension LogStore {
 
     // MARK: Ending requests
 
+    /// In milliseconds, and in both directions, as the clock can be changed.
+    static let mostAge: Int64 = 60_000
+
+    /// Drops the requests of programs that no longer say that they wait.
+    private func dropExpired() throws {
+        let times = options.now() - Self.mostAge...options.now() + Self.mostAge
+        try db.run(
+            """
+            UPDATE device SET retire_requested_ms = NULL
+            WHERE retire_requested_ms NOT BETWEEN ? AND ?
+            """, [times.lowerBound, times.upperBound])
+        if let time = try tables.syncState(SyncStateKey.rejoinRequested)?.int64,
+            !times.contains(time)
+        {
+            try tables.dropSyncState(SyncStateKey.rejoinRequested)
+        }
+    }
+
     /// Drops every request to retire a device or to rejoin.
     /// - Parameter error: why, if it isn't the user who drops them.
     public func dropRequests(because error: String? = nil) async throws {
@@ -118,14 +160,12 @@ extension LogStore {
     }
 
     /// Ends the request to retire this device, or all of them, without a retirement.
-    /// This and the next are flushed: a request that came back after the graph was
-    /// resumed would be carried out long after the user asked.
     public func endRetirement(of device: DeviceID?, error: String?) async throws {
         let isAsked = "retire_requested_ms IS NOT NULL AND (?1 IS NULL OR device = ?1)"
         let which = device.map { SQLValue.blob($0.bytes) } ?? .null
         guard try read({ try db.row("SELECT 1 FROM device WHERE \(isAsked)", [which]) }) != nil
         else { return }
-        try await transaction(by: .request, isFlushed: true) {
+        try await transaction(by: .request) {
             try db.run(
                 """
                 UPDATE device SET retire_requested_ms = NULL, retire_error = ?2 WHERE \(isAsked)
@@ -139,7 +179,7 @@ extension LogStore {
         guard try read({ try tables.syncState(SyncStateKey.rejoinRequested) }) != nil else {
             return
         }
-        try await transaction(by: .request, isFlushed: true) {
+        try await transaction(by: .request) {
             try tables.dropSyncState(SyncStateKey.rejoinRequested)
             if let error { try tables.setSyncState(SyncStateKey.lastError, error) }
         }
@@ -157,12 +197,41 @@ extension LogStore {
         }
     }
 
+    /// To be called right before each attempt to write that a device is retired. It notes
+    /// that the write begins, since a program that stops waiting can't take it back any
+    /// more. `record` or `forgetRetiring` ends that. Throws `RequestIsGone` if nobody
+    /// waits any longer, or if a repair of the bucket has to come first.
+    public func beginRetirement(of device: DeviceID) async throws {
+        let mayWrite = try await transaction(by: .engine) {
+            try dropExpired()
+            let state = try syncState()
+            guard try requestedRetirements().contains(device),
+                device == state.device ? state.mayRetire : state.maySync
+            else { return false }
+            try tables.setSyncState(SyncStateKey.retiring, device.hex)
+            return true
+        }
+        guard mayWrite else {
+            announceChange()
+            throw RequestIsGone()
+        }
+    }
+
+    /// Records that the write has ended without a retirement.
+    public func forgetRetiring() async throws {
+        guard try syncState().retiring != nil else { return }
+        try await transaction(by: .engine) { try tables.dropSyncState(SyncStateKey.retiring) }
+        announceChange()
+    }
+
     /// Carries out a request to rejoin: the database gets a new device id, and is
     /// otherwise as it was. The request goes in the same transaction, so that one
     /// request never gives two ids.
-    /// - Returns: false if nothing is asked, or something else has to end first.
+    /// - Returns: false if nobody waits for it any longer, or something else has to end first.
     public func becomeNewDevice() async throws -> Bool {
+        try Task.checkCancellation()
         let isNew = try await transaction(by: .engine, isFlushed: true) {
+            try dropExpired()
             guard try tables.syncState(SyncStateKey.rejoinRequested) != nil,
                 try tables.mode() == .synced,
                 try tables.syncState(SyncStateKey.firstSyncPending) == nil,
@@ -176,7 +245,7 @@ extension LogStore {
             try tables.takeNewID()
             return true
         }
-        if isNew { announceChange() }
+        announceChange()
         return isNew
     }
 
@@ -185,6 +254,9 @@ extension LogStore {
         try read { try tables.label(of: device) }
     }
 }
+
+/// Nobody waits for it any longer, or a repair of the bucket comes first.
+public struct RequestIsGone: Error {}
 
 extension LogTables {
     /// What was said of the old id goes with it.

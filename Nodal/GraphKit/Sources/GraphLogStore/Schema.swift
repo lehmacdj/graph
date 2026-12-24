@@ -117,8 +117,10 @@ enum SyncStateKey {
     static let key = "key_id"
     static let firstSyncPending = "first_sync_pending"
     static let mergeRemote = "merge_remote"
-    /// 1 if a client asked for a new device id.
+    /// When a client that asked for a new device id last said that it waits.
     static let rejoinRequested = "rejoin_requested"
+    /// The device whose retired status the engine is writing.
+    static let retiring = "retiring"
     /// How many segments the history has that a new device reads.
     static let joiningTotal = "joining_total"
     static let lastListing = "listed_ms"

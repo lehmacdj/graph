@@ -36,6 +36,13 @@ extension Machine {
     }
 }
 
+extension DeviceRequest.Outcome {
+    /// In the bucket of these tests.
+    static func retiredThis(unsent: Int, files: Int = 0, isRepairing: Bool = false) -> Self {
+        .retiredThis(unsent: unsent, files: files, isRepairing: isRepairing, remote: testRemote)
+    }
+}
+
 extension LogStore {
     func countOfSegments() throws -> Int {
         Int(try db.row("SELECT count(*) FROM main.segment")!.int(0))
@@ -391,6 +398,7 @@ struct Statuses: Sendable {
         let outcome = try await a.perform(.retireThis(isForced: true))
         #expect(outcome == .retiredThis(unsent: 1))
         #expect("\(outcome)".contains("1 change is not sent, and lost if this device is erased"))
+        #expect("\(outcome)".contains("Everything else was sent to \(testRemote)."))
         #expect(try await a.store.unsentIDs() == unsent)
         #expect(unsent.count == 1)
         try await b.cycle()
@@ -455,7 +463,7 @@ struct Statuses: Sendable {
             let isThere = await statuses.hasFile(file)
             hasFile.change { $0 = isThere }
         }
-        #expect(try await a.finish(request) == .retiredThis(unsent: 0))
+        #expect(try await a.finish(request) == .retiredThis(unsent: 0, isRepairing: isForced))
         world.old.before(nil)
         #expect(hasFile.value == !isForced)
         #expect(await statuses.hasFile(file) == !isForced)
@@ -507,6 +515,8 @@ struct Statuses: Sendable {
         world.old.before(nil)
         statuses.watch()
         #expect(try await !a.store.isAsked())
+        #expect(try await a.store.syncState().retiring == (
+            kind == .forbidden || kind == .forbiddenAgain ? nil : id))
         world.clock.advance(by: .seconds(3_600))
         #expect(try await a.cycle()?.state == (kind == .noAnswer ? .retired : .syncing))
         #expect((try await statuses.read(id)?.retired != nil) == (kind == .noAnswer))
@@ -589,8 +599,8 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
-    /// While the engine reads the status, the user pauses and resumes the graph, or asks
-    /// for a repair.
+    /// While the engine reads the status, the command takes the request back, or the user
+    /// asks for a repair.
     @Test(arguments: [false, true]) func droppedMeanwhile(isRepair: Bool) async throws {
         var (a, b) = try await pair()
         a = try await a.restarted()
@@ -617,7 +627,7 @@ struct Statuses: Sendable {
         try await a.store.run(
             """
             INSERT INTO device (device, count, read_to, retire_requested_ms)
-            VALUES (X'\(String(repeating: "ff", count: 16))', 0, 0, 1)
+            VALUES (X'\(String(repeating: "ff", count: 16))', 0, 0, \(world.clock.wall))
             """)
         try await a.perform(.retireThis(isForced: false))
         #expect(try await !a.store.isAsked())
@@ -699,7 +709,7 @@ struct Statuses: Sendable {
         let old = try await a.id()
         try await b.perform(.retire(old))
         try await a.cycle()
-        try await a.store.requestRejoin()
+        try await a.store.requestRejoin(of: old)
         let copy = Shared<Machine?>(nil)
         world.commit.change {
             $0 = {
@@ -720,7 +730,7 @@ struct Statuses: Sendable {
         #expect(try await statuses.directory() == [old, new, try await b.id()])
         try await expectWhole([again, b])
         // It is on stable storage before anything is written under the new id.
-        try await again.store.requestRejoin()
+        try await again.store.requestRejoin(of: new)
         #expect(try await again.store.becomeNewDevice())
         #expect(try await again.store.isFlushed())
     }
@@ -763,6 +773,7 @@ struct Statuses: Sendable {
         statuses.watch()
         a = try await a.restarted()
         world.clock.advance(by: .seconds(300))
+        try await a.store.renewRequest(of: nil)
         for _ in 0..<2 { #expect(try await a.cycle()?.error == nil) }
         #expect(try await a.id() != id)
         #expect(try await statuses.directory() == [id, try await a.id()])
@@ -821,12 +832,12 @@ struct Statuses: Sendable {
             try await b.perform(.retire(try await a.id()))
             try await a.cycle()
         }
-        try await a.store.requestRejoin()
+        try await a.store.requestRejoin(of: try await a.id())
         if !isRetired {
             try await a.store.requestRetirement(of: try await b.id())
             #expect(try await a.store.requestOwnRetirement(isForced: true))
         }
-        // This step alone, since resuming drops them too.
+        // This step alone.
         await a.stopEngine()
         try await a.recovery.pause()
         try await a.store.merge(
@@ -1016,7 +1027,7 @@ struct Statuses: Sendable {
     }
 
     /// A stop at any point while the graph leaves with a request open. Resuming ends
-    /// what was begun, and after a merge nothing of the request is left.
+    /// what was begun, and nothing of the request is done in another bucket.
     @Test(arguments: ["another", "this", "rejoin"], [false, true])
     func stopsWhileLeaving(name: String, isMerge: Bool) async throws {
         var step = 0
@@ -1050,6 +1061,8 @@ struct Statuses: Sendable {
             }
             if await a.entry?.remote == newOptions {
                 #expect(try await a.hasLeft(for: graph), "step \(step)")
+                #expect(try await !a.store.isAsked(), "step \(step)")
+                #expect(try await a.id() == id, "step \(step)")
             }
             step += World.stepsPerStop == 1 ? 1 : 3
         }
@@ -1081,36 +1094,32 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
-    /// A pause before the engine got to the request. Resuming drops it, before the flag.
+    /// A pause before the engine got to the request. The command takes it back, unless
+    /// the graph is resumed before the command looks.
     @Test(arguments: ["another", "this", "rejoin"], [false, true])
     func pausedMeanwhile(kind: String, isResumed: Bool) async throws {
         let (a, b) = try await pair()
-        let id = try await a.id()
+        let (id, other) = (try await a.id(), try await b.id())
         let request = try await DeviceRequest.begin(
-            kind == "another" ? .retire(try await b.id())
+            kind == "another" ? .retire(other)
                 : kind == "this" ? .retireThis(isForced: true) : .rejoin,
             a.store, entry: a)
         try await a.recovery.pause()
         if !isResumed {
             await expectFailure("(graph-paused)") { _ = try await request.advance() }
+            #expect(try await !a.store.isAsked())
         }
-        #expect(try await a.store.isAsked())
-        let writes = Shared<[String]>([])
-        let entry = InMemoryGraphEntry(await a.entry) { [store = a.store] entry in
-            let (isAsked, isFlushed) = (try await store.isAsked(), try await store.isFlushed())
-            writes.change { $0.append("\(entry.isPaused) \(isAsked) \(isFlushed)") }
-        }
-        try await GraphRecovery(a.store, entry: entry).resume()
-        #expect(writes.value == ["false false true"])
-        await a.set(ConfiguredGraph(remote: oldOptions))
+        try await a.recovery.resume()
         if isResumed {
-            await expectFailure("(graph-paused)") { _ = try await request.advance() }
+            _ = try await a.finish(request)
+        } else {
+            #expect(try await a.cycle()?.state == .syncing)
         }
-        #expect(try await a.cycle()?.state == .syncing)
-        #expect(try await a.id() == id)
-        for machine in [a, b] {
-            #expect(try await statuses.read(try await machine.id())?.retired == nil)
-        }
+        #expect(try await (a.id() != id) == (isResumed && kind == "rejoin"))
+        #expect(
+            try await (statuses.read(id)?.retired != nil) == (isResumed && kind == "this"))
+        #expect(
+            try await (statuses.read(other)?.retired != nil) == (isResumed && kind == "another"))
         try await expectWhole([a, b])
     }
 
@@ -1129,6 +1138,7 @@ struct Statuses: Sendable {
             #expect(try await !alone.store.isAsked())
         }
 
+        world.clock.holdWall()
         let device = try #require(try await a.device())
         let engine = Task { await device.engine.run() }
         let old = try await b.id()
@@ -1229,6 +1239,7 @@ struct Statuses: Sendable {
                 #expect(try await !a.store.syncState().isRetired)
             }
             try await test.expectWhole([a, b])
+            for machine in [a, b] { #expect(try await machine.store.syncState().retiring == nil) }
             // It has few requests.
             step += kind == .forced ? 1 : World.stepsPerStop
         }
@@ -1297,8 +1308,8 @@ struct Statuses: Sendable {
             case ..<88: _ = try? await machine.perform(.retireThis(isForced: true))
             case ..<94: _ = try? await machine.perform(.rejoin)
             case ..<97:
-                // Resuming drops it.
-                try? await machine.store.requestRejoin()
+                // Whoever asked has gone. The engine still does it for a minute.
+                try? await machine.store.requestRejoin(of: try await machine.id())
                 try? await machine.recovery.pause()
             default:
                 guard machines.count < 5 else { break }
@@ -1310,5 +1321,6 @@ struct Statuses: Sendable {
         }
         for index in machines.indices { machines[index] = try await machines[index].restarted() }
         try await expectWhole(machines)
+        for machine in machines { #expect(try await machine.store.syncState().retiring == nil) }
     }
 }

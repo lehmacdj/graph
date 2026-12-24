@@ -384,7 +384,7 @@ extension LogTables {
         for key in [
             SyncStateKey.lastListing, SyncStateKey.repairUnread, SyncStateKey.missingChanges,
             SyncStateKey.missingDismissed, SyncStateKey.repairReport,
-            SyncStateKey.unusableObjects,
+            SyncStateKey.unusableObjects, SyncStateKey.rejoinRequested, SyncStateKey.retiring,
         ] { try dropSyncState(key) }
         for kind in [
             NoticeKind.changesMissing, .invalidSegment, .invalidDeviceStatus, .retirementLost,

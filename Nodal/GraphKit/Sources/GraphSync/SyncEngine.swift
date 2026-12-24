@@ -208,7 +208,10 @@ public actor SyncEngine {
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
         if let due = changesDue, due <= state.now { try await applyDueChanges() }
         if occasion == .now { await endWaits() }
-        if state.isRejoinRequested, !state.isFirstSyncPending, !state.isMergePending,
+        // An engine that stops carries out no request. A move comes first, and forgets those
+        // from before it.
+        if state.isRejoinRequested, !isStopping, !state.isMovePending(to: remote),
+            !state.isFirstSyncPending, !state.isMergePending,
             state.maintenance == nil || state.maintenance == .joining
         {
             try await rejoin(state)
@@ -261,7 +264,7 @@ public actor SyncEngine {
             }
         }
         if state.maySync {
-            let retirements = try await store.requestedRetirements()
+            let retirements = isStopping ? [] : try await store.requestedRetirements()
             if parts == nil, occasion == .flush || isDue(nextDiscovery) || !retirements.isEmpty {
                 try await findKey()
             }
@@ -283,6 +286,7 @@ public actor SyncEngine {
             cycle.state = .retired
             problems = [.upload: [DeviceIsRetired()], .rejoining: problems[.rejoining] ?? []]
             try await store.endRetirement(of: nil, error: "\(DeviceIsRetired())")
+            cycle.next = timeOfChangesDue(state)
             return
         }
         cycle.next = timeOfChangesDue(state)
@@ -435,14 +439,18 @@ public actor SyncEngine {
             return try await store.dropRejoinRequest(because: "\(newer)")
         }
         wants?.cancel()
-        await parts?.files.cancelAll()
-        guard try await store.becomeNewDevice() else { return }
-        (parts, wrongKey, problems) = (nil, nil, [:])
+        // Before anything waits, so that no upload begins for the old id.
+        let files = parts?.files
+        parts = nil
+        await files?.stop()
         await endWaits()
+        guard try await store.becomeNewDevice() else { return }
+        (wrongKey, problems) = (nil, [:])
     }
 
     /// A list of devices that this program can't add the new id to, so that the device
-    /// would only stop syncing. If nobody can tell now, it rejoins.
+    /// would only stop syncing. Without an answer, the last discovery says. If nobody can
+    /// tell, it rejoins.
     private func newerDirectory() async throws -> NewerRemoteFormat? {
         isReceiving = true
         defer { isReceiving = false }
@@ -455,10 +463,11 @@ public actor SyncEngine {
             {
                 return .directory(number)
             }
+            return nil
         } catch {
             try rethrowCancellation(error)
+            return await parts?.discovery.newerDirectory
         }
-        return nil
     }
 
     /// Retires the devices that the user has asked for. Each request is tried once, and
@@ -476,13 +485,18 @@ public actor SyncEngine {
                     try await parts.uploader.retire()
                 } else {
                     let status = try await parts.remote.retire(
-                        device, by: state.device, at: state.now)
+                        device, by: state.device, at: state.now,
+                        isUnclear: state.retiring == device,
+                        begin: { try await store.beginRetirement(of: device) })
                     try await store.record(DeviceRecord(status, seen: Date()))
                 }
+            } catch is RequestIsGone {
+                // The next discovery says how an earlier attempt has ended.
             } catch {
                 try rethrowCancellation(error)
                 // Only the database fails with these. The request stays then.
                 if error is GraphStoreError { throw error }
+                if !(error is RetirementUnconfirmed) { try await store.forgetRetiring() }
                 try await store.endRetirement(
                     of: device, error: try await reason(error, of: device, isOwn: isOwn))
             }
@@ -497,8 +511,7 @@ public actor SyncEngine {
         let name = isOwn ? "this device" : "the device \(label)"
         switch error {
         case is RetirementUnconfirmed:
-            return "Couldn't confirm whether \(name) was retired. Check its status after "
-                + "reconnecting (retirement-unconfirmed)"
+            return RetirementUnconfirmed.description(of: name)
         case is DeviceHasNoStatus: return "\(LogStoreError.deviceHasNoStatus(label))"
         default:
             let advice = isOwn
@@ -577,7 +590,7 @@ public actor SyncEngine {
             problems[.discovery] = report.failures.sorted { $0.key < $1.key }
                 .map(DiscoveryFailure.init)
             if await parts.discovery.hasLostOwnStatus { await parts.uploader.statusIsLost() }
-            await parts.files.lookAgain(for: await parts.discovery.takeMissingFiles())
+            await parts.files.lookAgain(for: try await store.returnedFiles())
             // The bucket can be reached again.
             if discoveryFailed || wrongKey != nil {
                 (nextUpload, failures) = (nil, 0)
@@ -675,6 +688,10 @@ public actor SyncEngine {
     /// - Returns: when to call this again because of blobs that failed.
     public func serveWants() async throws -> ContinuousClock.Instant? {
         let task = Task { () async throws -> ContinuousClock.Instant? in
+            if try await store.syncState().isRetired {
+                try await store.refuseWants("\(DeviceIsRetired())")
+                return nil
+            }
             guard let parts, wrongKey == nil, try await maySync() else { return nil }
             return try await parts.transfers.serveWants()
         }

@@ -207,16 +207,13 @@ public struct GraphRecovery: Sendable {
     }
 
     /// Lets the graph sync again. If a merge was interrupted, the configuration
-    /// first gets the target's bucket. Requests to retire a device or to rejoin that
-    /// weren't carried out before the pause go, and before the flag, so that none is
-    /// carried out long after the user asked.
+    /// first gets the target's bucket.
     public func resume() async throws {
         if let remote = try await store.pendingMerge() {
             try await entry.write(ConfiguredGraph(remote: remote, pausedSince: .now))
             try await store.endMerge()
         }
         if var paused = try await entry.read(), paused.isPaused {
-            try await store.dropRequests()
             paused.pausedSince = nil
             try await entry.write(paused)
         }

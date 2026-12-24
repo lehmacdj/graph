@@ -7,7 +7,8 @@ import GraphStore
 /// does the work, in whatever process it runs, and is asked through the database.
 ///
 /// `run` waits for the engine. A test or harness calls `advance` between the
-/// engine's cycles instead.
+/// engine's cycles instead. The engine carries out only what somebody still waits
+/// for, so both renew the request, and take it back when they stop waiting.
 public actor DeviceRequest {
     public enum Kind: Sendable, Equatable {
         /// Another device.
@@ -21,18 +22,35 @@ public actor DeviceRequest {
     public enum Outcome: Sendable, Equatable, CustomStringConvertible {
         case retired(label: String)
         /// - Parameter unsent: how many changes only this device has.
-        case retiredThis(unsent: Int)
+        /// - Parameter files: how many files are here again that the bucket lacked.
+        /// - Parameter isRepairing: whether a repair hasn't ended.
+        /// - Parameter remote: where it has sent everything else.
+        case retiredThis(unsent: Int, files: Int, isRepairing: Bool, remote: SyncRemote?)
         case rejoined(as: DeviceID)
 
         public var description: String {
             switch self {
             case .retired(let label):
                 return "The device \(label) is retired. It stops syncing when it next connects"
-            case .retiredThis(let unsent):
-                let warning = unsent == 0
-                    ? "" : ". \(DeviceRequest.changes(unsent)) not sent, and lost if this device is "
-                        + "erased before it rejoins"
-                return "This device is retired, and no longer syncs\(warning)"
+            case .retiredThis(let unsent, let files, let isRepairing, let remote):
+                let left = DeviceRequest.unsent(unsent, files)
+                return [
+                    "This device is retired, and no longer syncs",
+                    left.map {
+                        "\($0) not sent, and lost if this device is erased before it "
+                            + "rejoins"
+                    },
+                    isRepairing
+                        ? "The repair of the bucket hasn't ended, and goes on after a rejoin. Until "
+                            + "then, the bucket can lack changes and files that only this device "
+                            + "has, and they are lost if it is erased" : nil,
+                    // It can't know whether the others have moved.
+                    remote.map {
+                        "Everything \(left == nil && !isRepairing ? "" : "else ")was sent to "
+                            + "\($0). If the graph has moved to another bucket, let this device "
+                            + "rejoin and move there before it is erased"
+                    },
+                ].compactMap(\.self).joined(separator: ". ")
             case .rejoined(let device):
                 return "This device syncs as a new one now, with the id \(device.hex)"
             }
@@ -43,6 +61,9 @@ public actor DeviceRequest {
     public struct Waiting: Sendable, Equatable, CustomStringConvertible {
         /// How many changes aren't sent.
         public var unsent = 0
+        /// How many files are here again that the bucket lacked. Counted once all changes
+        /// are sent.
+        public var files = 0
         public var isFirstSyncPending = false
         public var isRepairing = false
         /// Whether the engine has been asked to retire this device, or to do what else
@@ -63,7 +84,7 @@ public actor DeviceRequest {
                     : "Waiting for the repair of the bucket to end, which can take long. --force "
                         + "doesn't wait for that, and what the repair hasn't sent stays only here"
             } else {
-                "\(DeviceRequest.changes(unsent)) still to be sent"
+                "\(DeviceRequest.unsent(unsent, files) ?? "0 changes are") still to be sent"
             }
             return text + (problem.map { ": \($0)" } ?? "")
         }
@@ -87,8 +108,12 @@ public actor DeviceRequest {
         (self.kind, self.store, self.entry, self.source) = (kind, store, entry, source)
     }
 
-    static func changes(_ number: Int) -> String {
-        number == 1 ? "1 change is" : "\(number) changes are"
+    /// The beginning of a sentence, or nil without any.
+    static func unsent(_ changes: Int, _ files: Int) -> String? {
+        let parts = [(changes, "change"), (files, "file")].filter { $0.0 > 0 }
+        if parts.isEmpty { return nil }
+        return parts.map { "\($0) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " and ")
+            + (changes + files == 1 ? " is" : " are")
     }
 
     /// Asks the engine, or throws why that can't be done now.
@@ -117,7 +142,7 @@ public actor DeviceRequest {
         case .retireThis(let isForced):
             hasAsked = try await store.requestOwnRetirement(isForced: isForced)
         case .rejoin:
-            try await store.requestRejoin()
+            try await store.requestRejoin(of: source.device)
             hasAsked = true
         }
     }
@@ -126,15 +151,40 @@ public actor DeviceRequest {
         if try await entry.read()?.isPaused == true { throw RecoveryError.paused(store.directory) }
     }
 
-    /// Looks at what the engine has done. Throws if it failed, or if the graph was paused
-    /// before the engine got to it.
+    /// Says that somebody still waits, and looks at what the engine has done. Throws if
+    /// it failed, or if the graph was paused before the engine got to it.
     public func advance() async throws -> Progress {
-        let state = try await store.syncState()
-        guard (state.graph, state.remote) == (source.graph, source.remote) else {
-            throw LogStoreError.lookAgain
+        try await renew()
+        return try await look()
+    }
+
+    private func renew() async throws {
+        guard hasAsked else { return }
+        try await store.renewRequest(of: device)
+    }
+
+    /// The device to retire, or nil for a rejoin.
+    private var device: DeviceID? {
+        switch kind {
+        case .retire(let device): device
+        case .retireThis: source.device
+        case .rejoin: nil
         }
+    }
+
+    private func look() async throws -> Progress {
+        let state = try await store.syncState()
+        guard (state.graph, state.remote) == (source.graph, source.remote),
+            // After a rejoin, it would retire the new id.
+            device != source.device || state.device == source.device
+        else { throw LogStoreError.lookAgain }
         if let outcome = try await outcome(state) { return .ended(outcome) }
-        try await checkNotPaused()
+        do {
+            try await checkNotPaused()
+        } catch {
+            if let outcome = try await takeBack() { return .ended(outcome) }
+            throw error
+        }
         if hasAsked {
             try await checkRequest(state)
         } else {
@@ -157,8 +207,11 @@ public actor DeviceRequest {
             else { return nil }
             return .retired(label: try await store.label(of: device))
         case .retireThis:
-            return state.isRetired
-                ? .retiredThis(unsent: try await store.unsentChanges().count) : nil
+            guard state.isRetired else { return nil }
+            return .retiredThis(
+                unsent: try await store.unsentCount(through: .max),
+                files: try await store.returnedFiles().count, isRepairing: state.repair != nil,
+                remote: state.remote)
         case .rejoin:
             return state.device == source.device ? nil : .rejoined(as: state.device)
         }
@@ -170,22 +223,32 @@ public actor DeviceRequest {
             if state.isRejoinRequested { return }
             guard let error = state.lastError,
                 [GraphAlreadyExists.code, "(upgrade-needed)"].contains(where: error.contains)
-            else { throw DeviceRequestError.dropped(store.directory) }
+            else { throw DeviceRequestError.dropped }
             throw DeviceRequestError.failed(error)
         }
-        var device = state.device
-        if case .retire(let other) = kind { device = other }
-        let now = try await store.retirement(of: device)
+        let now = try await store.retirement(of: device!)
         if now?.isRequested == true { return }
+        // Also if the device had been retired before: the engine looked, and it isn't now.
+        if let error = now?.error { throw DeviceRequestError.failed(error) }
         // It ended since `state` was read. The next look sees how.
         if now?.isRetired == true { return }
-        if let error = now?.error { throw DeviceRequestError.failed(error) }
-        throw DeviceRequestError.dropped(store.directory)
+        try await checkNotRetiring(state)
+        throw DeviceRequestError.dropped
+    }
+
+    /// Throws if the engine may be writing that the device is retired, or has done so
+    /// and doesn't know yet.
+    private func checkNotRetiring(_ state: SyncState) async throws {
+        guard let device, state.retiring == device else { return }
+        let label = try await store.label(of: device)
+        throw DeviceRequestError.failed(
+            RetirementUnconfirmed.description(
+                of: device == state.device ? "this device" : "the device \(label)"))
     }
 
     private func waiting(_ state: SyncState) async throws -> Waiting {
         var waiting = Waiting(
-            unsent: try await store.unsentChanges().count,
+            unsent: try await store.unsentCount(through: .max),
             isFirstSyncPending: state.isFirstSyncPending, isRepairing: state.repair != nil,
             hasAsked: hasAsked, problem: state.lastError)
         if case .retireThis(let isForced) = kind { waiting.isForced = isForced }
@@ -193,6 +256,13 @@ public actor DeviceRequest {
             // Such a change can stay unsent for good.
             waiting.problem = try await store.notices()
                 .first { $0.hasPrefix(NoticeKind.uploadBlocked.rawValue) }
+            if waiting.unsent == 0, state.repair == nil {
+                let files = try await store.returnedFiles()
+                waiting.files = files.count
+                for file in files where waiting.problem == nil {
+                    do { _ = try store.blobs.isIntact(file) } catch { waiting.problem = "\(error)" }
+                }
+            }
         }
         return waiting
     }
@@ -201,46 +271,73 @@ public actor DeviceRequest {
     /// - Parameter reason: a sentence with a code.
     /// - Returns: what the engine has done by then. Otherwise this throws.
     public func giveUp(_ reason: String) async throws -> Outcome {
-        switch kind {
-        case .retire(let device): try await store.endRetirement(of: device, error: nil)
-        case .retireThis: try await store.endRetirement(of: source.device, error: nil)
-        case .rejoin: try await store.dropRejoinRequest()
+        if let outcome = try await takeBack() { return outcome }
+        if case .retireThis = kind, !hasAsked {
+            throw DeviceRequestError.notSent(
+                unsent: try await store.unsentCount(through: .max),
+                files: try await store.returnedFiles().count,
+                isRepairing: try await store.syncState().repair != nil, reason: reason)
+        }
+        throw DeviceRequestError.gaveUp(reason: reason)
+    }
+
+    /// - Returns: what the engine has done by then. Throws if it is writing now.
+    private func takeBack() async throws -> Outcome? {
+        guard hasAsked else { return nil }
+        if let device {
+            try await store.endRetirement(of: device, error: nil)
+        } else {
+            try await store.dropRejoinRequest()
         }
         let state = try await store.syncState()
         if let outcome = try await outcome(state) { return outcome }
-        if case .retireThis = kind, !hasAsked {
-            throw DeviceRequestError.notSent(
-                unsent: try await store.unsentChanges().count, isRepairing: state.repair != nil,
-                reason: reason)
-        }
-        throw DeviceRequestError.gaveUp(reason: reason)
+        try await checkNotRetiring(state)
+        return nil
     }
 
     /// Waits until it is done, no engine runs, or nothing has changed for too long while
     /// there is a problem. To be called once.
     /// - Parameter patience: as for `LastLook.run`.
+    /// - Parameter renewal: how often it says that it still waits. The engine takes no
+    ///   request that is older than a minute.
     /// - Parameter onWait: called when what it waits for changes.
     public func run(
-        patience: Duration = .seconds(100), onWait: @Sendable (Waiting) -> Void = { _ in }
+        patience: Duration = .seconds(100), renewal: Duration = .seconds(10),
+        onWait: @Sendable (Waiting) -> Void = { _ in }
     ) async throws -> Outcome {
-        var last: Waiting?
-        let wait: EngineWait<Outcome> = try await LogStore.waitForEngine(
-            of: store, patience: patience
-        ) {
-            switch try await advance() {
-            case .ended(let outcome): return .ended(outcome)
-            case .waiting(let now):
-                if now != last { onWait(now) }
-                last = now
-                return .waiting(problem: now.problem)
+        let renewing = Task {
+            while true {
+                try await Task.sleep(for: renewal)
+                // If it fails now, there is time to try again.
+                try? await renew()
             }
+        }
+        defer { renewing.cancel() }
+        var last: Waiting?
+        let wait: EngineWait<Outcome>
+        do {
+            wait = try await LogStore.waitForEngine(of: store, patience: patience) {
+                switch try await look() {
+                case .ended(let outcome): return .ended(outcome)
+                case .waiting(let now):
+                    if now != last { onWait(now) }
+                    last = now
+                    return .waiting(problem: now.problem)
+                }
+            }
+        } catch {
+            // In a task of its own, since this one may be cancelled.
+            if let outcome = try await Task(operation: { try await takeBack() }).value {
+                return outcome
+            }
+            throw error
         }
         switch wait {
         case .ended(let outcome): return outcome
         case .tooLong(let problem): return try await giveUp(problem)
         case .noEngine:
             // A pause stops the engine too.
-            if case .ended(let outcome) = try await advance() { return outcome }
+            if case .ended(let outcome) = try await look() { return outcome }
             return try await giveUp("The sync service isn't running (sync-service-not-running)")
         }
     }
@@ -250,31 +347,29 @@ public actor DeviceRequest {
 public enum DeviceRequestError: Error, Equatable, CustomStringConvertible, LocalizedError {
     /// What the engine said.
     case failed(String)
-    /// The graph was paused and resumed meanwhile, and the request went.
-    case dropped(URL)
+    /// The request is gone, and wasn't carried out.
+    case dropped
     /// This device isn't retired, since something is still to be sent.
-    case notSent(unsent: Int, isRepairing: Bool, reason: String)
-    /// The request was taken back. The engine may have been carrying it out.
+    case notSent(unsent: Int, files: Int, isRepairing: Bool, reason: String)
+    /// The request was taken back.
     case gaveUp(reason: String)
 
     public var description: String {
         switch self {
         case .failed(let text): return text
-        case .dropped(let directory):
-            return "Syncing \(directory.path) was paused before this was carried out, so it was "
-                + "dropped. Once ge sync resume '\(directory.path)' has resumed it, try again "
-                + "(graph-paused)"
-        case .notSent(let unsent, let isRepairing, let reason):
+        case .dropped:
+            return "The sync service didn't carry this out, since another program took the request "
+                + "back or this computer slept meanwhile. Try again (request-dropped)"
+        case .notSent(let unsent, let files, let isRepairing, let reason):
             let what = [
-                unsent > 0 ? "\(DeviceRequest.changes(unsent)) not uploaded yet" : nil,
+                DeviceRequest.unsent(unsent, files).map { "\($0) not uploaded yet" },
                 isRepairing ? "the repair of the bucket hasn't ended" : nil,
             ].compactMap(\.self).joined(separator: ", and ")
             return "This device wasn't retired\(what.isEmpty ? "" : ", since \(what)"): \(reason). "
                 + "With --force it is retired without that, and what isn't sent stays only here "
                 + "(changes-not-sent)"
         case .gaveUp(let reason):
-            return "No answer came, and the request was taken back, unless the sync service was just "
-                + "carrying it out. ge sync status shows the devices: \(reason)"
+            return "No answer came, so the request was taken back, and nothing was done: \(reason)"
         }
     }
 

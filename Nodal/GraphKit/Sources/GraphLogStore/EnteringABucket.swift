@@ -79,8 +79,6 @@ extension LogTables {
         // Another copy of the database may have the old id. This also makes the
         // new one the only one that can have written it into a directory.
         try takeNewID()
-        // It has one now.
-        try dropSyncState(SyncStateKey.rejoinRequested)
         try setSyncState(SyncStateKey.key, key.hex)
         if isFirstSync {
             try setSyncState(SyncStateKey.firstSyncPending, 1)
