@@ -4,7 +4,7 @@
 // changes are named.
 //
 //   EngineRuns FIRST COUNT [requests] [crash] [between] [copy] [restore]
-//              [gone] [status] [plant] [older] [loss]
+//              [gone] [status] [plant] [back] [older] [loss]
 //              [trace]
 //
 //   requests  requests fail, before or after they take effect
@@ -17,6 +17,7 @@
 //   status    the bucket loses a status or its list of devices
 //   plant     somebody without the key deletes a status, and puts junk under
 //             the highest position of its log
+//   back      the statuses and the list of devices go back to an older copy
 //   older     an older copy of the bucket replaces it
 //   loss      the bucket loses a segment or one of these
 //
@@ -416,12 +417,13 @@ final class World: @unchecked Sendable {
             olderBucket = try await contents()
             return note("a copy of the bucket")
         }
-        for key in await bucket.keys { try await bucket.delete(key) }
-        for (key, data) in older.sorted(by: { $0.key < $1.key }) {
+        let part = faults.contains("older") ? "/" : "/devices/"
+        for key in await bucket.keys where key.contains(part) { try await bucket.delete(key) }
+        for (key, data) in older.sorted(by: { $0.key < $1.key }) where key.contains(part) {
             try await bucket.put(key, .data(data))
         }
-        note("the bucket goes back")
-        count("buckets that went back")
+        note(part == "/" ? "the bucket goes back" : "the statuses go back")
+        count("times that the bucket went back")
     }
 
     func plant() async throws {
@@ -476,7 +478,7 @@ final class World: @unchecked Sendable {
                 }
             case ..<0.91: if !faults.isDisjoint(with: ["loss", "status"]) { try await lose() }
                 if faults.contains("plant") { try await plant() }
-                if faults.contains("older") { try await replaceBucket() }
+                if !faults.isDisjoint(with: ["back", "older"]) { try await replaceBucket() }
             case ..<0.94:
                 if faults.contains("copy"), devices.count < 5 { try copy(d) }
             default:
