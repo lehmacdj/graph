@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two copies of a local graph are added to one empty place in a bucket.
+"""Two copies of a local graph are added to an empty place in a bucket.
 
 The rules are those of docs/storage-sync-next/encryption.md (Keys when a graph
 is first synced, joined or merged) and commands-and-configuration.md (add).
@@ -9,94 +9,121 @@ flag is set, the engine lists the place, creates the directory if nothing is
 there, and goes on only if the directory is its own. A copy that is refused
 or stopped can merge into the graph that is there.
 
+Each copy is on a device with its own Keychain. If that holds no key for the
+graph, `add` stores a new one before its local step, and may stop then.
+iCloud Keychain brings any key to the other device at any time, or not yet.
+Of several keys, `add` takes the one with the smallest id. A merge needs the
+key of the graph that is there. There can also be two empty places, in
+different buckets.
+
 This visits every state. Each request is a step. A write can fail, lose its
 answer, or land late, engines stop at any step, and a third device joins as
 soon as there is a directory. Options add a disk that goes back to before
 `add`, a copy made after `add`, and a directory that the bucket loses.
 
 It fails if
-- both copies go on without a merge
+- both copies go on in one place without a merge
 - a device goes on with another key than the directory's
-- from some state no steps lead to a bucket that holds both copies' edits
+- from some state no steps lead to one where the edits of both copies are in a
+  bucket
 
 Options, off in the controls
   new_id       add draws a new device id. Off: the copies keep theirs
   conditional  the directory is created only if there is none
+  smallest     add takes one of several keys. Off: it refuses
   among        the own id is enough among others in the directory
 """
 import unittest
 from collections import deque, namedtuple
 
-# phase: local, looked, pending, synced. at: the engine's next step.
-Copy = namedtuple("Copy", "phase id key at merged stopped edits")
+# phase: local, looked, pending, synced. at: the engine's next step. keys: the
+# Keychain of its device. to: the place that it was last added to.
+Copy = namedtuple("Copy", "phase id key at merged stopped edits keys to")
 Place = namedtuple("Place", "directory key statuses edits")
-World = namedtuple("World", "copies place late joined faults")
+World = namedtuple("World", "copies places late joined faults")
 
 NOTHING = Place(frozenset(), None, frozenset(), frozenset())
 
 
-def start(keys, faults):
+def start(keys, faults, places):
+    """With the keys KK, both devices have one already. Otherwise these are the
+    ones that they would store."""
+    has = frozenset("K") if keys == "KK" else frozenset()
     return World(tuple(
-        Copy("local", "local", key, "list", False, False,
-             frozenset({"shared", name}))
-        for name, key in zip("AB", keys)), NOTHING, frozenset(), False, faults)
+        Copy("local", "local", None, "list", False, False,
+             frozenset({"shared", name}), has, 0)
+        for name in "AB"), (NOTHING,) * places, frozenset(), False, faults)
 
 
 def nonempty(place):
     return bool(place.directory or place.statuses or place.edits)
 
 
-def steps(w, new_id=True, conditional=True, among=True):
+def steps(w, draws, new_id=True, conditional=True, among=True, smallest=True):
     """Yields the name of each step and the world after it."""
-    place = w.place
+    def put(n, place, **changes):
+        places = w.places[:n] + (place,) + w.places[n + 1:]
+        return w._replace(places=places, **changes)
 
-    def create(id, key):
+    def create(id, key, n):
+        place = w.places[n]
         if place.directory and conditional:
             return None
         return place._replace(directory=frozenset({id}), key=key)
 
     for late in w.late:
-        made = create(*late)
-        yield f"the late directory of {late[0]} lands", w._replace(
-            late=w.late - {late}, place=made or place)
-    if place.directory and not w.joined:
-        yield "C joins", w._replace(joined=True, place=place._replace(
-            directory=place.directory | {"C"}))
-    if "loss" in w.faults and place.directory:
-        yield "the directory is lost", w._replace(
-            faults=w.faults - {"loss"},
-            place=place._replace(directory=frozenset(), key=None))
+        n = late[2]
+        yield f"the late directory of {late[0]} lands", put(
+            n, create(*late) or w.places[n], late=w.late - {late})
+    first = w.places[0]
+    if first.directory and not w.joined:
+        yield "C joins", put(0, first._replace(
+            directory=first.directory | {"C"}), joined=True)
+    if "loss" in w.faults and first.directory:
+        yield "the directory is lost", put(
+            0, first._replace(directory=frozenset(), key=None),
+            faults=w.faults - {"loss"})
     for i, c in enumerate(w.copies):
+        place = w.places[c.to]
+
         def to(place=place, late=w.late, faults=w.faults, **changes):
             copies = list(w.copies)
             copies[i] = c._replace(**changes)
-            return w._replace(copies=tuple(copies), place=place, late=late,
-                              faults=faults)
+            return put(c.to, place, copies=tuple(copies), late=late,
+                       faults=faults)
         name = "AB"[i] if i < 2 else "A's copy"
+        for key in frozenset().union(*(o.keys for o in w.copies)) - c.keys:
+            yield f"{key} arrives at {name}", to(keys=c.keys | {key})
         # An id is drawn once for each add and each merge.
         drawn = name + str(sum(ch == "+" for ch in c.id) + 1) + "+" * (
             c.id.count("+") + 1)
-        if c.phase == "local":
-            yield f"{name} can't look", to(phase="looked")
-            if nonempty(place):
-                yield f"{name} is refused", to(stopped=True)
-            else:
-                yield f"{name} finds nothing", to(phase="looked")
+        if c.phase == "local" and not c.stopped:
+            for n, there in enumerate(w.places):
+                yield f"{name} can't look into {n}", to(phase="looked", to=n)
+                if nonempty(there):
+                    yield f"{name} is refused by {n}", to(stopped=True, to=n)
+                else:
+                    yield f"{name} finds {n} empty", to(phase="looked", to=n)
         elif c.phase == "looked":
-            yield f"{name} is added", to(
-                phase="pending", id=drawn if new_id else c.id, at="list",
-                stopped=False)
-        elif c.phase == "pending" and not c.stopped:
+            yield f"{name}'s add stops", to(phase="local")
+            if not c.keys:
+                yield f"{name} stores {draws[i]}", to(
+                    keys=frozenset(draws[i]))
+            elif smallest or len(c.keys) == 1:
+                yield f"{name} is added with {min(c.keys)}", to(
+                    phase="pending", id=drawn if new_id else c.id, at="list",
+                    key=min(c.keys))
+        elif c.phase == "pending" and not c.stopped and c.key in c.keys:
             if c.at != "list":
                 yield f"{name}'s engine starts again", to(at="list")
             if c.at == "list":
                 yield f"{name} lists", to(
                     at="read" if nonempty(place) else "create")
             elif c.at == "create":
-                made = create(c.id, c.key)
+                made = create(c.id, c.key, c.to)
                 yield f"{name}'s create fails", to(at="unclear")
                 yield f"{name}'s create is late", to(
-                    at="unclear", late=w.late | {(c.id, c.key)})
+                    at="unclear", late=w.late | {(c.id, c.key, c.to)})
                 if made:
                     yield f"{name} creates", to(place=made, at="own")
                     yield f"{name} creates without an answer", to(
@@ -115,7 +142,7 @@ def steps(w, new_id=True, conditional=True, among=True):
                     yield f"{name} stops", to(stopped=True, at="list")
             else:
                 yield f"{name} goes on", to(phase="synced", at="enter")
-        elif c.phase == "synced":
+        elif c.phase == "synced" and c.key in c.keys:
             if c.at == "enter" and place.directory:
                 yield f"{name} is in the directory", to(at="status", place=(
                     place._replace(directory=place.directory | {c.id})))
@@ -132,36 +159,37 @@ def steps(w, new_id=True, conditional=True, among=True):
                     place=place._replace(edits=place.edits | c.edits))
         if c.stopped:
             yield f"{name} starts again", to(stopped=False)
-            if place.directory:
-                # The directory's key has arrived in the Keychain.
+            if place.directory and place.key in c.keys:
                 yield f"{name} merges", to(
                     phase="synced", id=drawn, key=place.key, at="enter",
                     merged=True, stopped=False)
         if "disk" in w.faults and i == 0 and c.phase != "local":
             yield f"{name}'s disk goes back to before add", to(
                 phase="local", id="local" + "+" * c.id.count("+"), at="list",
-                merged=False, stopped=False, faults=w.faults - {"disk"})
+                key=None, merged=False, stopped=False,
+                faults=w.faults - {"disk"})
         if "copy" in w.faults and c.phase == "pending" and i == 0:
-            yield f"{name} is copied", w._replace(
-                copies=w.copies + (c._replace(at="list"),),
+            yield f"{name} is copied to another device", w._replace(
+                copies=w.copies + (c._replace(at="list", keys=frozenset()),),
                 faults=w.faults - {"copy"})
 
 
 def problem(w):
-    first = {c.id for c in w.copies if c.phase == "synced" and not c.merged}
-    alive = [c for c in w.copies[:2] if c.phase == "synced" and not c.merged]
-    if len(alive) > 1 or len(first) > 1:
-        return "both go on"
-    if any(c.phase == "synced" and w.place.key not in (None, c.key)
-           for c in w.copies):
-        return "two keys"
+    for n, place in enumerate(w.places):
+        here = [c for c in w.copies if c.phase == "synced" and c.to == n]
+        first = [c for c in here if not c.merged]
+        if (len({c.id for c in first}) > 1
+                or len([c for c in w.copies[:2] if c in first]) > 1):
+            return "both go on"
+        if any(place.key not in (None, c.key) for c in here):
+            return "two keys"
     return None
 
 
-def explore(keys="KK", faults=(), **options):
+def explore(keys="KK", faults=(), places=1, **options):
     """Returns the number of states, a problem with the steps to it or None,
     and the steps to a state without a way on or None."""
-    first = start(keys, frozenset(faults))
+    first = start(keys, frozenset(faults), places)
     came, back, todo = {first: None}, {first: []}, deque([first])
 
     def way(w):
@@ -175,13 +203,14 @@ def explore(keys="KK", faults=(), **options):
         w = todo.popleft()
         if problem(w):
             return len(came), (problem(w), way(w)), None
-        for name, new in steps(w, **options):
+        for name, new in steps(w, keys, **options):
             if new not in came:
                 came[new] = name, w
                 back[new] = []
                 todo.append(new)
             back[new].append(w)
-    good = [w for w in came if {"shared", "A", "B"} <= w.place.edits]
+    good = [w for w in came if {"shared", "A", "B"} <= frozenset().union(
+        *(place.edits for place in w.places))]
     reach = set(good)
     while good:
         for w in back[good.pop()]:
@@ -194,16 +223,18 @@ def explore(keys="KK", faults=(), **options):
 
 class FirstSync(unittest.TestCase):
     def test_one_copy_goes_on_and_the_other_can_merge(self):
-        for keys in "KK", "KL":
-            for faults in (), ("disk",), ("copy",):
-                with self.subTest(keys=keys, faults=faults):
-                    _, found, stuck = explore(keys, faults)
+        for keys in "KK", "KL", "LK":
+            for faults, places in (
+                    ((), 1), (("disk",), 1), (("copy",), 1), ((), 2)):
+                with self.subTest(keys=keys, faults=faults, places=places):
+                    _, found, stuck = explore(keys, faults, places)
                     self.assertIsNone(found)
                     self.assertIsNone(stuck)
 
     def test_controls(self):
         self.assertEqual("both go on", explore(new_id=False)[1][0])
         self.assertIsNotNone(explore("KL", conditional=False)[1])
+        self.assertIsNotNone(explore("KL", smallest=False)[2])
 
 
 if __name__ == "__main__":

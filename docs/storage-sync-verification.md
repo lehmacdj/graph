@@ -258,14 +258,15 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 ## Two copies that sync for the first time
 
-[test_first_sync.py](../verification/test_first_sync.py) follows the rules for [the first sync](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged). Two copies of a local graph are added to one empty place, with one key or two. It visits every state, at most 207,172, with an `add` that can't look into the bucket, failed, late and unanswered creates, engines that start again at any step, a third device that joins, a disk that goes back to before `add`, and a copy made after it.
+[test_first_sync.py](../verification/test_first_sync.py) follows the rules for [the first sync](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged). Two copies of a local graph are added to an empty place, or to two in different buckets. Each device has its own Keychain. An `add` stores a new key if there is none, and may stop then, and keys arrive at the other device at any time. It visits every state, at most 2,351,032, with an `add` that can't look into the bucket, failed, late and unanswered creates, engines that start again at any step, a third device that joins, a disk that goes back to before `add`, and a copy made after it.
 
 - Both copies never go on without a merge, and no device goes on with another key than the directory's.
-- From every state, some steps lead to a bucket with the edits of both.
+- From every state, some steps lead to one where the edits of both are in a bucket.
+- **Of several keys,** `add` can take the one with the smallest id. If it refused instead, two copies that each stored a key and stopped could never be added again.
 - If the copies kept their device id, both would go on. If the directory were created without a condition, two keys would meet.
 - **The own id among others** is enough to go on, since `add` draws a new id.
 
-**Limits.** A merge is one step, and the directory's key has always arrived. If the bucket loses the directory between its creation and the first status, both copies can go on.
+**Limits.** A merge is one step, and the directory's key can always still arrive. A copy that was added and then stopped stays with its place, since moving isn't modelled. If the bucket loses the directory between its creation and the first status, both copies can go on.
 
 ## The first step of a repair
 
