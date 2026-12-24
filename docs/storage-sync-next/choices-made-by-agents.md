@@ -338,7 +338,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## key-code-spelling
 
-- **Chosen:** A reader of key codes requires the prefix `gk1`, reads `i` and `l` in it as `1`, and ignores line breaks and tabs as well as spaces and hyphens.
+- **Chosen:** A reader of key codes requires the prefix `gk1`, reads `i` and `l` in it as `1`, and drops all white space of Unicode and hyphens, also inside the prefix. Only ASCII letters have two cases.
 - **Instead of:** Accepting a code without its prefix, which would leave no way to tell a later kind of code apart. Or refusing line breaks, which would fail for a code pasted from a wrapped note.
 - **Why:** The check in the code catches mistakes, so being lenient about spacing is safe.
 - **To change it later:** Accepting more spellings is always possible. Accepting fewer could refuse one that used to work. Version 1 has no way to enter a code.
