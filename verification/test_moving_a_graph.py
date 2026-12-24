@@ -9,8 +9,9 @@ graph is paused. The database holds sync_state.remote, repair and
 merge_remote, and which changes aren't sent.
 
 The user changes the entry by hand at any time, also to a wrong bucket, asks
-for a repair, and merges. The engine reads the entry when it starts, and can
-go on with the old one for a while. The bucket "new" holds the graph of
+for a repair, moves the graph, also to a wrong bucket, and merges. A move asks
+for the repair first and then changes the entry. The engine reads the entry
+when it starts, and can go on with the old one for a while. The bucket "new" holds the graph of
 another device, and "old" the first half of this one's.
 
 This visits every state. It fails if
@@ -18,7 +19,10 @@ This visits every state. It fails if
   while the entry named it, or by a merge
 - a status names a change that its bucket lacks
 - the device has nothing left to do, but its bucket lacks a change it holds
-- from some state no steps lead to all changes in the new bucket
+- from some state no steps lead to all changes in the new bucket, also if the
+  user never changes the entry by hand again
+- the graph goes to a bucket that the entry didn't name when it was asked for,
+  and that no move was to go to
 
 Options
   asked    a repair moves the graph only to the bucket that the entry named
@@ -28,6 +32,9 @@ Options
   marks    forgetting a bucket marks all changes as not sent
   carries  the merge's transaction records the bucket in merge_remote, and no
            engine starts before the entry names it
+  corrects an engine whose bucket is still the entry's takes a request for
+           another one as its own
+  pending  no move or merge begins before an engine has begun the last move
 
 Either of waits and marks is enough for these checks. Marks alone sends every
 change again. Without carries, an interrupted merge loses nothing, since the
@@ -36,18 +43,20 @@ engine finds another bucket in the entry than in the database, and stops.
 import unittest
 from collections import deque, namedtuple
 
-# repair: 0, 1 or 2. wanted: what the entry named when the user asked.
+# repair: 0, 1 or 2. wanted: what the entry named when the user asked, or
+# where a move goes. moving: that too, while a program carries it out.
 State = namedtuple("State", "entry paused remote repair wanted carried "
                             "unsent knows engine merging buckets status asked "
-                            "edited merged")
+                            "edited merged moving")
 MINE = frozenset({"sent", "unsent"})
 START = State("old", False, "old", 0, None, None, frozenset({"unsent"}),
               MINE, None, None,
               (("new", frozenset({"theirs"})), ("old", frozenset({"sent"})),
-               ("wrong", frozenset())), (), frozenset({"old"}), 2, False)
+               ("wrong", frozenset())), (), frozenset({"old"}), 2, False, None)
 
 
-def steps(s, asked=True, waits=True, marks=True, carries=True):
+def steps(s, asked=True, waits=True, marks=True, carries=True, corrects=True,
+          pending=True):
     buckets = dict(s.buckets)
 
     def forget(remote, **more):
@@ -55,6 +64,20 @@ def steps(s, asked=True, waits=True, marks=True, carries=True):
                           unsent=s.knows if marks else s.unsent, **more)
 
     # The user, and programs other than the engine
+    begun = not (pending and s.repair == 1 and s.wanted == s.entry
+                 and s.entry != s.remote)
+    if s.merging is None and not s.paused and begun:
+        for bucket in buckets:
+            if bucket != s.remote:
+                yield f"a move to {bucket} pauses the entry", s._replace(
+                    paused=True, merging="move", moving=bucket)
+    if s.merging == "move" and s.engine is None:
+        yield "the move asks for the repair", s._replace(
+            repair=1, wanted=s.moving, merging="asked",
+            asked=s.asked | {s.moving})
+    if s.merging == "asked":
+        yield "the move changes the entry", s._replace(
+            entry=s.moving, merging="named")
     if s.edited and s.merging is None:
         for bucket in buckets:
             if bucket != s.entry:
@@ -64,7 +87,7 @@ def steps(s, asked=True, waits=True, marks=True, carries=True):
         yield "the user asks for a repair", s._replace(
             repair=1, wanted=s.entry, asked=s.asked | {s.entry})
     if not s.merged and s.merging is None and s.remote != "new" and \
-            not s.paused:
+            not s.paused and begun:
         yield "a merge pauses the entry", s._replace(
             paused=True, merging="paused")
     if s.merging == "paused" and s.engine is None:
@@ -76,9 +99,9 @@ def steps(s, asked=True, waits=True, marks=True, carries=True):
             entry="new", merging="named")
     if s.merging == "named":
         yield "the merge is done", s._replace(
-            carried=None, paused=False, merging=None)
+            carried=None, paused=False, merging=None, moving=None)
     if s.merging:
-        yield "the merge is interrupted", s._replace(merging=None)
+        yield "it is interrupted", s._replace(merging=None, moving=None)
     if s.paused and s.merging is None:
         yield "the user resumes", s._replace(
             entry=s.carried or s.entry, carried=None, paused=False)
@@ -94,6 +117,9 @@ def steps(s, asked=True, waits=True, marks=True, carries=True):
             yield "the engine forgets the old bucket", forget(s.engine)
         return
     there = buckets[s.engine]
+    other = s.repair == 1 and s.wanted not in (None, s.engine)
+    if other and not (corrects and s.entry == s.engine):
+        return
     if s.repair == 1:
         yield "the repair marks what is missing", s._replace(
             repair=2, wanted=None, knows=s.knows | there,
@@ -153,8 +179,7 @@ def explore(**options):
             if s not in reach:
                 reach.add(s)
                 good.append(s)
-    # Who has used up the changes of the entry may stay elsewhere.
-    stuck = next((s for s in came if s not in reach and s.edited), None)
+    stuck = next((s for s in came if s not in reach), None)
     return len(came), None, stuck and way(stuck)
 
 
@@ -169,6 +194,11 @@ class Moving(unittest.TestCase):
                          explore(asked=False)[1][0])
         self.assertEqual("a status names what its bucket lacks",
                          explore(waits=False, marks=False)[1][0])
+
+    def test_what_these_checks_do_not_need(self):
+        for option in "corrects", "pending":
+            with self.subTest(option):
+                self.assertEqual((None, None), explore(**{option: False})[1:])
 
 
 if __name__ == "__main__":

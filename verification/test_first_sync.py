@@ -21,8 +21,15 @@ answer, or land late, engines stop at any step, and a third device joins as
 soon as there is a directory. Options add a disk that goes back to before
 `add`, a copy made after `add`, and a directory that the bucket loses.
 
+A graph that the check has stopped has sent nothing, so a move or a merge
+takes it away without a look at its bucket. While the check hasn't ended, the
+user may still take it to the other place, after a look that says that it
+isn't complete.
+
 It fails if
 - both copies go on in one place without a merge
+- a graph could leave without a look, though the directory is its own, so that
+  others may have joined and sent edits
 - a device goes on with another key than the directory's
 - from some state no steps lead to one where the edits of both copies are in a
   bucket
@@ -32,13 +39,16 @@ Options, off in the controls
   conditional  the directory is created only if there is none
   smallest     add takes one of several keys. Off: it refuses
   among        the own id is enough among others in the directory
+  waits        only a graph that was stopped leaves without a look. Off: every
+               one whose check hasn't ended
 """
 import unittest
 from collections import deque, namedtuple
 
 # phase: local, looked, pending, synced. at: the engine's next step. keys: the
-# Keychain of its device. to: the place that it was last added to.
-Copy = namedtuple("Copy", "phase id key at merged stopped edits keys to")
+# Keychain of its device. to: the place that it was last added to. told: its
+# database says that it was stopped.
+Copy = namedtuple("Copy", "phase id key at merged stopped edits keys to told")
 Place = namedtuple("Place", "directory key statuses edits")
 World = namedtuple("World", "copies places late joined faults")
 
@@ -51,7 +61,7 @@ def start(keys, faults, places):
     has = frozenset("K") if keys == "KK" else frozenset()
     return World(tuple(
         Copy("local", "local", None, "list", False, False,
-             frozenset({"shared", name}), has, 0)
+             frozenset({"shared", name}), has, 0, False)
         for name in "AB"), (NOTHING,) * places, frozenset(), False, faults)
 
 
@@ -139,9 +149,11 @@ def steps(w, draws, new_id=True, conditional=True, among=True, smallest=True):
                 elif not place.directory and c.at == "unclear":
                     yield f"{name} finds no directory", to(at="list")
                 else:
-                    yield f"{name} stops", to(stopped=True, at="list")
+                    yield f"{name} stops", to(
+                        stopped=True, at="list", told=True)
             else:
-                yield f"{name} goes on", to(phase="synced", at="enter")
+                yield f"{name} goes on", to(
+                    phase="synced", at="enter", told=False)
         elif c.phase == "synced" and c.key in c.keys:
             if c.at == "enter" and place.directory:
                 yield f"{name} is in the directory", to(at="status", place=(
@@ -157,16 +169,19 @@ def steps(w, draws, new_id=True, conditional=True, among=True, smallest=True):
             elif not c.edits <= place.edits:
                 yield f"{name} uploads", to(
                     place=place._replace(edits=place.edits | c.edits))
+        if c.phase == "pending" and len(w.places) > 1:
+            yield f"{name} moves", to(
+                to=1 - c.to, at="list", stopped=False, told=False)
         if c.stopped:
             yield f"{name} starts again", to(stopped=False)
             if place.directory and place.key in c.keys:
                 yield f"{name} merges", to(
                     phase="synced", id=drawn, key=place.key, at="enter",
-                    merged=True, stopped=False)
+                    merged=True, stopped=False, told=False)
         if "disk" in w.faults and i == 0 and c.phase != "local":
             yield f"{name}'s disk goes back to before add", to(
                 phase="local", id="local" + "+" * c.id.count("+"), at="list",
-                key=None, merged=False, stopped=False,
+                key=None, merged=False, stopped=False, told=False,
                 faults=w.faults - {"disk"})
         if "copy" in w.faults and c.phase == "pending" and i == 0:
             yield f"{name} is copied to another device", w._replace(
@@ -174,7 +189,11 @@ def steps(w, draws, new_id=True, conditional=True, among=True, smallest=True):
                 faults=w.faults - {"copy"})
 
 
-def problem(w):
+def problem(w, waits):
+    for c in w.copies:
+        if c.phase == "pending" and (c.told or not waits) and \
+                c.id in w.places[c.to].directory:
+            return "leaves without a look"
     for n, place in enumerate(w.places):
         here = [c for c in w.copies if c.phase == "synced" and c.to == n]
         first = [c for c in here if not c.merged]
@@ -186,7 +205,7 @@ def problem(w):
     return None
 
 
-def explore(keys="KK", faults=(), places=1, **options):
+def explore(keys="KK", faults=(), places=1, waits=True, **options):
     """Returns the number of states, a problem with the steps to it or None,
     and the steps to a state without a way on or None."""
     first = start(keys, frozenset(faults), places)
@@ -201,8 +220,8 @@ def explore(keys="KK", faults=(), places=1, **options):
 
     while todo:
         w = todo.popleft()
-        if problem(w):
-            return len(came), (problem(w), way(w)), None
+        if problem(w, waits):
+            return len(came), (problem(w, waits), way(w)), None
         for name, new in steps(w, keys, **options):
             if new not in came:
                 came[new] = name, w
@@ -235,6 +254,7 @@ class FirstSync(unittest.TestCase):
         self.assertEqual("both go on", explore(new_id=False)[1][0])
         self.assertIsNotNone(explore("KL", conditional=False)[1])
         self.assertIsNotNone(explore("KL", smallest=False)[2])
+        self.assertEqual("leaves without a look", explore(waits=False)[1][0])
 
 
 if __name__ == "__main__":

@@ -258,15 +258,16 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 ## Two copies that sync for the first time
 
-[test_first_sync.py](../verification/test_first_sync.py) follows the rules for [the first sync](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged). Two copies of a local graph are added to an empty place, or to two in different buckets. Each device has its own Keychain. An `add` stores a new key if there is none, and may stop then, and keys arrive at the other device at any time. It visits every state, at most 2,351,032, with an `add` that can't look into the bucket, failed, late and unanswered creates, engines that start again at any step, a third device that joins, a disk that goes back to before `add`, and a copy made after it.
+[test_first_sync.py](../verification/test_first_sync.py) follows the rules for [the first sync](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged). Two copies of a local graph are added to an empty place, or to two in different buckets. Each device has its own Keychain. An `add` stores a new key if there is none, and may stop then, and keys arrive at the other device at any time. It visits every state, at most 3,511,886, with an `add` that can't look into the bucket, failed, late and unanswered creates, engines that start again at any step, a third device that joins, a disk that goes back to before `add`, and a copy made after it.
 
 - Both copies never go on without a merge, and no device goes on with another key than the directory's.
 - From every state, some steps lead to one where the edits of both are in a bucket.
 - **Of several keys,** `add` can take the one with the smallest id. If it refused instead, two copies that each stored a key and stopped could never be added again.
 - If the copies kept their device id, both would go on. If the directory were created without a condition, two keys would meet.
 - **The own id among others** is enough to go on, since `add` draws a new id.
+- **Leaving without a look** is right for a graph that the check has stopped: the directory there is never its own. While the check hasn't ended, it can be, and others may have joined and sent edits. So a move or a merge has to wait for the check. If the check can't end, the graph can move to the other place, and all of the above still holds.
 
-**Limits.** A merge is one step, and the directory's key can always still arrive. A copy that was added and then stopped stays with its place, since moving isn't modelled. If the bucket loses the directory between its creation and the first status, both copies can go on.
+**Limits.** A merge is one step, and the directory's key can always still arrive. If the bucket loses the directory between its creation and the first status, both copies can go on.
 
 ## The first step of a repair
 
@@ -311,12 +312,13 @@ As controls, four mistakes fail: sending an old proposal with a new ETag, rejoin
 
 ## Moving a graph while programs stop
 
-[test_moving_a_graph.py](../verification/test_moving_a_graph.py) follows the rules for [moving](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph) and [merging](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) on one device. The configuration entry and the database can't change in one step. The user edits the entry by hand, also to a wrong bucket, asks for a repair, and merges. Programs stop at any step, and an engine can go on with an old entry. It visits all 7,547 states.
+[test_moving_a_graph.py](../verification/test_moving_a_graph.py) follows the rules for [moving](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph) and [merging](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) on one device. The configuration entry and the database can't change in one step. The user edits the entry by hand, also to a wrong bucket, asks for a repair, moves the graph, also to a wrong bucket, and merges. A move asks for the repair before it changes the entry. Programs stop at any step, and an engine can go on with an old entry. It visits all 366,314 states.
 
-- Nothing is sent to a bucket that the user didn't ask for, no status names a change that its bucket lacks, and from every state some steps lead to all changes in the new bucket.
+- Nothing is sent to a bucket that the user didn't ask for, no status names a change that its bucket lacks, and from every state some steps lead to all changes in the new bucket, also without another change of the entry by hand.
 - **The request must name its bucket.** The model records what the entry named when the user asked for the repair. Without that, a request made before the entry was mistyped sends the graph to the wrong bucket.
 - **Marking all changes as not sent, and waiting for the repair,** each prevent a false status alone. Without both, a status names changes that the bucket lacks.
 - **`merge_remote`** isn't needed for these checks. Without it, the engine finds another bucket in the entry than in the database, and stops.
+- **Refusing a second move** before an engine has begun the first, and an engine that takes a request for another bucket as its own if the entry names its bucket, aren't needed for these checks either.
 
 **Limits.** At most two changes of the entry by hand and one merge. The other devices don't act, and the bucket loses nothing.
 
