@@ -1,0 +1,336 @@
+import Foundation
+import GraphEncryption
+import GraphLog
+import GraphStore
+import Testing
+@testable import GraphLogStore
+@testable import GraphSync
+
+/// Orders of events that the engine once got wrong.
+@Suite struct EngineFaultsTests {
+    let bucket = InMemoryObjectStore(pageSize: 3)
+    let front: HookedStore
+    let clock = TimeBox()
+
+    init() { front = HookedStore(bucket) }
+
+    var remote: RemoteGraph { RemoteGraph(store: bucket, prefix: "", keys: testKeys()) }
+    static let junk = ObjectContent.data(Data("nonsense".utf8))
+    static let day = Duration.seconds(86_400)
+
+    func blobKey(_ content: DataContent) -> String {
+        remote.key(.blob(testKeys().blobTag(content.hash!)))
+    }
+    func isThere(_ content: DataContent) async -> Bool {
+        await bucket.object(blobKey(content)) != nil
+    }
+    func status(_ id: DeviceID) async throws -> (content: DeviceStatus, etag: ETag) {
+        guard case .found(let version) = try await remote.status(of: id),
+            case .valid(let status) = version.content
+        else { throw Stopped() }
+        return (status, version.etag)
+    }
+    func segmentKey(_ device: DeviceID, _ position: UInt64) -> String {
+        remote.key(.segment(
+            device: device, positions: position...position,
+            tag: TagPrefix(uncheckedBytes: Data(count: 16))))
+    }
+    func retire(_ id: DeviceID) async throws {
+        var (status, etag) = try await status(id)
+        status.retired = .init(wall: clock.wall, by: testDevice(1))
+        _ = try await remote.write(status, over: etag)
+    }
+
+    // MARK: Files that turn up later
+
+    /// A file was missing here, and is here again before a change that names it
+    /// is sent. It goes first.
+    @Test(arguments: [false, true]) func missingFileReturns(together: Bool) async throws {
+        let device = try await TestDevice(front, clock)
+        let data = Data(repeating: 1, count: 3_000)
+        let a = try device.store.content(data)
+        let b = try device.store.content(Data(repeating: 2, count: 4_000))
+        try await device.store.write {
+            try $0.setData(a, of: try $0.createNode())
+            try $0.setData(b, of: try $0.createNode())
+        }
+        try FileManager.default.removeItem(at: device.store.blobs.url(for: a.hash!))
+        let slow = blobKey(b)
+        front.before { request, key in
+            if request == .put, key == slow { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        _ = try await device.engine.completeCycle()
+        let again = try device.store.content(data)
+        try await device.store.write { try $0.setData(again, of: try $0.createNode()) }
+        if together {
+            front.before(nil)
+            clock.advance(by: .seconds(30))
+            _ = try await device.engine.serveFiles()
+        }
+        #expect(try await device.engine.completeCycle().sent == (together ? 2 : 1))
+        #expect(await isThere(a))
+        front.before(nil)
+        _ = try await device.engine.completeCycle()
+        #expect(try await device.store.unsentChanges().count == 0)
+        #expect(try await device.store.notices() == [])
+    }
+
+    /// The change was sent without it. The next complete listing finds it here,
+    /// unless it is damaged.
+    @Test func missingFileReturnsAfterItsChange() async throws {
+        let device = try await TestDevice(front, clock)
+        let data = Data(repeating: 1, count: 3_000)
+        let content = try device.store.content(data)
+        try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
+        let file = device.store.blobs.url(for: content.hash!)
+        try FileManager.default.removeItem(at: file)
+        #expect(try await device.engine.completeCycle().sent == 1)
+        for isGood in [false, true] {
+            try (isGood ? data : Data(repeating: 2, count: 3_000)).write(to: file)
+            clock.advance(by: Self.day)
+            _ = try await device.engine.completeCycle()
+            #expect(await isThere(content) == isGood)
+            #expect(try await device.store.missingFiles().isEmpty == isGood)
+            #expect(try await device.store.notices().isEmpty == isGood)
+        }
+    }
+
+    // MARK: The backoff of a change
+
+    /// A large change that the bucket refuses is tried again after 30 seconds and
+    /// then after twice as long each time, whatever else happens.
+    @Test(arguments: ["alone", "file", "edits"]) func refusedLargeChange(kind: String) async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        try await addLargeChange(device, withFile: kind == "file")
+        let start = clock.now
+        let times = Shared<[Int64]>([])
+        let cache = device.cache.path
+        front.before { [clock] request, key in
+            // Only a large segment goes through a sealed file.
+            guard request == .put, key.contains("/ops/v1/"),
+                try FileManager.default.contentsOfDirectory(atPath: cache)
+                    .contains(where: { $0.hasPrefix("sealed-") })
+            else { return }
+            times.change { $0.append((clock.now - start).components.seconds) }
+            throw UploaderTests.tooLarge
+        }
+        while clock.now - start < .seconds(3_600) {
+            if kind == "edits", (clock.now - start).components.seconds % 60 == 0 {
+                try await device.addNode()
+            }
+            _ = await device.engine.cycle()
+            _ = try await device.engine.serveFiles()
+            clock.advance(by: .seconds(1))
+        }
+        #expect((6...7).contains(times.value.count))
+        #expect(times.value.count < 3 || (28...35).contains(times.value[1] - times.value[0]))
+        #expect(zip(times.value.dropFirst(), times.value.dropFirst(2)).allSatisfy { $1 > $0 * 3 / 2 })
+        #expect(try await device.store.unsentChanges().count == 1)
+        #expect(try await device.store.notices().count == 1)
+        // Whoever asks needn't wait.
+        front.before(nil)
+        #expect(try await device.engine.completeCycle().sent == 1)
+        #expect(try await device.store.notices() == [])
+    }
+
+    func addLargeChange(_ device: TestDevice, withFile: Bool) async throws {
+        let file = try device.store.content(Data(repeating: 1, count: 3_000))
+        try await device.store.write { change in
+            for _ in 0..<3 {
+                try change.setData(
+                    .inline(Data(repeating: 9, count: 2 * 1_024 * 1_024)),
+                    of: try change.createNode())
+            }
+            if withFile { try change.setData(file, of: try change.createNode()) }
+        }
+    }
+
+    /// While more than 4 MiB wait for a file, or are held back, small edits still
+    /// wait for each other.
+    @Test(arguments: [false, true]) func quietTimeBesideALargeChange(isRefused: Bool) async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        try await addLargeChange(device, withFile: !isRefused)
+        if isRefused {
+            front.before { request, key in
+                if request == .put, key.contains("/ops/v1/") { throw UploaderTests.tooLarge }
+            }
+        }
+        #expect(await device.engine.cycle().sent == 0)
+        front.before(nil)
+        for _ in 0..<3 {
+            try await device.addNode()
+            #expect(await device.engine.cycle().sent == 0)
+        }
+        clock.advance(by: .seconds(3))
+        #expect(await device.engine.cycle().sent == 3)
+    }
+
+    /// A small file is done while a flush sends its first segment.
+    @Test func fileThatIsDoneDuringAFlush() async throws {
+        let device = try await TestDevice(front, clock)
+        let content = try device.store.content(Data(repeating: 1, count: 3_000))
+        try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
+        _ = await device.engine.cycle(.now)
+        try await device.addNode()
+        front.before { [front] request, key in
+            guard request == .put, key.contains("/ops/v1/") else { return }
+            front.before(nil)
+            _ = try await device.engine.serveFiles()
+        }
+        #expect(await device.engine.cycle(.flush).sent == 2)
+        #expect(try await device.store.unsentChanges().count == 0)
+    }
+
+    // MARK: A lost status
+
+    /// Somebody without the key deletes the status, and plants a name with the
+    /// last position that there is. It doesn't count.
+    @Test func plantedPosition() async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.addNode()
+        _ = await device.engine.cycle(.now)
+        let id = try await device.store.deviceID()
+        try await bucket.put(segmentKey(id, UInt64(Int64.max)), Self.junk)
+        try await bucket.delete(remote.key(.status(id)))
+        try await device.addNode()
+        for _ in 0..<2 {
+            clock.advance(by: .seconds(300))
+            _ = await device.engine.cycle(.now)
+        }
+        #expect(try await device.store.unsentChanges().count == 0)
+        #expect(try await status(id).content.count == 2)
+        #expect(try await device.store.readTo(id) == 2)
+    }
+
+    /// The bucket has lost a change, and then the status that names it.
+    @Test(arguments: [false, true]) func knownLoss(isJunk: Bool) async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.addNode()
+        _ = await device.engine.cycle(.now)
+        let old = try device.copy()
+        try await device.addNode()
+        _ = await device.engine.cycle(.now)
+        let id = try await device.store.deviceID()
+        try await bucket.delete(try #require(await bucket.keys.last { $0.contains("/ops/v1/") }))
+        // The disk goes back to before that change.
+        let restored = try await TestDevice(front, clock, at: old)
+        let key = remote.key(.status(id))
+        for step in 0..<3 {
+            clock.advance(by: Self.day)
+            _ = await restored.engine.cycle(.now)
+            let notices = try await restored.store.notices()
+            #expect(notices.contains { $0.contains("changes-missing") })
+            #expect(try await status(id).content.lastIDs.count == 2)
+            guard step == 0 else { continue }
+            if isJunk {
+                try await bucket.put(key, Self.junk)
+            } else {
+                try await bucket.delete(key)
+            }
+        }
+    }
+
+    // MARK: Notices that go
+
+    /// A status that opens again, an invalid segment that is deleted, and names
+    /// that nothing should have, of which each listing reports five.
+    @Test func noticesGoWithTheirCause() async throws {
+        let first = try await TestDevice(front, clock), second = try await TestDevice(front, clock)
+        try await first.addNode()
+        _ = await first.engine.cycle(.now)
+        let id = try await first.store.deviceID()
+        let good = try #require(await bucket.object(remote.key(.status(id))))
+        try await bucket.put(remote.key(.status(id)), Self.junk)
+        let kept = segmentKey(id, 8)
+        let strange = (0..<8).map { "\(remote.root)ops/v1/\(id.hex)/strange \($0)" }
+        let bad = [segmentKey(id, 7)] + strange
+        for key in bad + [kept] { try await bucket.put(key, Self.junk) }
+        func count(_ part: String) async throws -> Int {
+            try await second.store.notices().filter { $0.contains(part) }.count
+        }
+        _ = await second.engine.cycle(.now)
+        #expect(try await count("unknown-object-name") == 5)
+        clock.advance(by: .seconds(300))
+        _ = await second.engine.cycle(.now)
+        #expect(try await count("invalid-device-status") == 1)
+        #expect(try await count("(invalid-segment)") == 2)
+
+        try await bucket.put(remote.key(.status(id)), .data(good))
+        for key in bad { try await bucket.delete(key) }
+        clock.advance(by: .seconds(300))
+        _ = await second.engine.cycle(.now)
+        #expect(try await count("invalid-device-status") == 0)
+        clock.advance(by: Self.day)
+        _ = await second.engine.cycle(.now)
+        let notices = try await second.store.notices()
+        #expect(notices.count == 1)
+        #expect(notices.first?.contains(kept) == true)
+    }
+
+    // MARK: What runs beside the cycle
+
+    /// A cycle finds that the device is retired, or that the directory has another
+    /// key, during the first of five downloads. The others don't come. With the
+    /// right key, they go on.
+    @Test(arguments: [false, true]) func downloadsEnd(isRetired: Bool) async throws {
+        let other = try await TestDevice(bucket, clock)
+        var files: [ContentHash] = []
+        for number in 1...5 {
+            let file = try other.store.content(Data(repeating: UInt8(number), count: 3_000))
+            try await other.store.write { try $0.setData(file, of: try $0.createNode()) }
+            files.append(file.hash!)
+        }
+        _ = try await other.engine.completeCycle()
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        for file in files { try await device.store.want(file) }
+        let id = try await device.store.deviceID()
+        let directory = remote.key(.directory)
+        let good = try #require(await bucket.object(directory))
+        let bad = try GraphKeys(graph: testGraph, key: .random()).seal(
+            DeviceDirectory(graph: testGraph, devices: []).encoded(), as: .directory)
+        let gets = Shared(0)
+        front.before { [self] request, key in
+            guard request == .get, key.contains("/blobs/") else { return }
+            guard gets.change({ $0 += 1; return $0 }) == 1 else { return }
+            if isRetired {
+                try await retire(id)
+            } else {
+                try await bucket.put(directory, .data(bad))
+            }
+            _ = await device.engine.cycle(.now)
+        }
+        #expect(try await device.engine.serveWants() == nil)
+        #expect(gets.value == 1)
+        try await bucket.put(directory, .data(good))
+        _ = await device.engine.cycle(.now)
+        _ = try await device.engine.serveWants()
+        #expect(files.allSatisfy { device.store.blobs.contains($0) } == !isRetired)
+    }
+
+    /// An upload that began although the device was retired already ends with the
+    /// next cycle.
+    @Test(.timeLimit(.minutes(1))) func uploadsEndAfterRetirement() async throws {
+        let device = try await TestDevice(front, clock)
+        let content = try device.store.content(Data(repeating: 1, count: 3_000))
+        try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
+        _ = await device.engine.cycle(.now)
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        front.before { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            signal.yield()
+            try await Task.sleep(for: .seconds(3_600))
+        }
+        let serving = Task { try await device.engine.serveFiles() }
+        for await _ in started { break }
+        var record = try #require(try await device.store.devices().first)
+        record.retired = .init(wall: clock.wall, by: testDevice(1))
+        try await device.store.record(record)
+        #expect(await device.engine.cycle().state == .retired)
+        await withTaskCancellationHandler { _ = await serving.result } onCancel: { serving.cancel() }
+        #expect(!Task.isCancelled)
+        #expect(await !isThere(content))
+    }
+}

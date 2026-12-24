@@ -22,8 +22,8 @@ actor Uploader {
         var etag: ETag?
         /// Nil also if it is junk.
         var content: DeviceStatus?
-        /// Without a usable status, the last position in the log, so that others
-        /// who had read that far don't miss what comes next.
+        /// Without a usable status, the last position that could be read in the log,
+        /// so that others who had read that far don't miss what comes next.
         var count: UInt64
     }
 
@@ -34,6 +34,22 @@ actor Uploader {
     /// When the status was last compared with what it would be, and the version
     /// of the database then.
     private var compared: (at: ContinuousClock.Instant, version: [Int64])?
+
+    /// A change that couldn't be sent. Whatever else is sent meanwhile, it isn't
+    /// tried before its own time.
+    private struct FailedChange {
+        /// For the notice.
+        var name: String
+        var reason: String
+        var failures = 0
+        var retry: ContinuousClock.Instant
+    }
+    /// By their numbers, until they are sent.
+    private var failed: [Int64: FailedChange] = [:]
+    /// When the first of those that the last `send` kept back is to be tried again.
+    private(set) var nextRetry: ContinuousClock.Instant?
+    /// The size of the changes that the last `send` kept back or that wait for files.
+    private(set) var sizeLeftOut: Int64 = 0
 
     init(
         remote: RemoteGraph, store: LogStore, files: FileUploads, discovery: Discovery,
@@ -73,25 +89,45 @@ actor Uploader {
         return try await whileStatusChanges { try await sendOnce(through: newest) }
     }
 
+    /// Forgets the waits after failures.
+    func retryNow() {
+        for change in failed.keys {
+            (failed[change]!.failures, failed[change]!.retry) = (0, options.now())
+        }
+    }
+
+    private func keepBack(_ change: Int64, _ name: String, _ reason: String) {
+        // 30 seconds, doubling up to an hour.
+        let failures = failed[change]?.failures ?? 0
+        let delay = min(30 * (1 << min(failures, 7)), 3_600)
+        failed[change] = FailedChange(
+            name: name, reason: reason, failures: failures + 1,
+            retry: options.now() + .seconds(delay))
+    }
+
     private func sendOnce(through newest: Int64) async throws -> Report {
         var report = Report()
         guard try await store.syncState().mayUpload else { return report }
         var position = try await statusToReplace().count
         var last: Int64 = 0
-        let known = await files.snapshot()
+        var known = await files.snapshot()
         var waiting = known.waiting
-        var heldBack: [String: String] = [:]
+        let now = options.now()
+        var heldBack = Set(failed.filter { $0.value.retry > now }.keys)
+        var skipped = waiting.union(heldBack)
         var sent: [SentSegment] = []
         var missing: Set<ContentHash> = []
         let file = options.cache.appending(path: "plaintext-\(UUID().uuidString)")
         defer { unlink(file.path) }
         while true {
             let (segment, more) = try await store.nextSegment(
-                after: last, through: newest, at: position + 1, skipping: known.waiting,
+                after: last, through: newest, at: position + 1, skipping: skipped,
                 settled: known.settled, file: file)
             for change in more {
+                skipped.insert(change.change)
                 if change.blobs.isEmpty {
-                    heldBack[change.name] = change.reason
+                    keepBack(change.change, change.name, change.reason)
+                    heldBack.insert(change.change)
                 } else {
                     waiting.insert(change.change)
                     await files.add(change.change, waitingFor: change.blobs)
@@ -100,14 +136,25 @@ actor Uploader {
             guard let segment else { break }
             // A client may have asked for a repair meanwhile.
             guard try await store.syncState().mayUpload else { return report }
+            let returned = await files.returned(
+                among: segment.blobs.intersection(known.missing))
+            if !returned.isEmpty {
+                // Prepare it again, without the changes that name them.
+                known.settled.subtract(returned)
+                known.missing.subtract(returned)
+                continue
+            }
             await files.forget(segment.blobs)
             do {
                 sent.append(SentSegment(
                     segment: try await upload(segment), changes: segment.changes))
                 missing.formUnion(segment.blobs.intersection(known.missing))
                 position = segment.positions.upperBound
+                for change in segment.changes { failed[change] = nil }
             } catch let refused as SegmentRefused {
-                heldBack[try await store.changeID(segment.changes[0]).hex] = refused.reason
+                let change = segment.changes[0]
+                keepBack(change, try await store.changeID(change).hex, refused.reason)
+                heldBack.insert(change)
             }
             last = segment.changes.last!
             if sent.count >= Self.segmentsPerStatus
@@ -119,11 +166,16 @@ actor Uploader {
         }
         if !sent.isEmpty { report.sent += try await announce(sent, missing) }
         report.heldBack = heldBack.count
+        waiting.subtract(heldBack)
         report.waitingForFiles = waiting.count
+        nextRetry = heldBack.compactMap { failed[$0]?.retry }.min()
+        sizeLeftOut = try await store.size(of: heldBack.union(waiting))
+        var reasons = Dictionary(
+            failed.values.map { ($0.name, $0.reason) }, uniquingKeysWith: { one, _ in one })
         for (change, reason) in known.blocked {
-            heldBack[try await store.changeID(change).hex] = reason
+            reasons[try await store.changeID(change).hex] = reason
         }
-        try await setNotices(heldBack)
+        try await setNotices(reasons)
         return report
     }
 
@@ -187,10 +239,17 @@ actor Uploader {
     private func status(
         over old: OwnStatus, announcing changes: [Int64] = []
     ) async throws -> DeviceStatus {
-        DeviceStatus(
-            graph: remote.graph, device: try await store.deviceID(), count: old.count,
-            lastIDs: try await store.lastIDs(
-                announcing: changes, keeping: old.content?.lastIDs ?? []),
+        let device = try await store.deviceID()
+        // Without a status, the database still knows what the last one named.
+        let known: Set<ChangeID>
+        if let content = old.content {
+            known = content.lastIDs
+        } else {
+            known = Set(try await store.devices().first { $0.device == device }?.lastIDs ?? [])
+        }
+        return DeviceStatus(
+            graph: remote.graph, device: device, count: old.count,
+            lastIDs: try await store.lastIDs(announcing: changes, keeping: known),
             name: options.deviceName(), program: options.program)
     }
 

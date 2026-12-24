@@ -518,7 +518,7 @@ extension LogStore {
         #expect(status.count == 6)
         #expect(try await device.store.readTo(status.device) == 6)
 
-        // What can't be fetched holds up no edits, and is read later.
+        // While something can't be fetched, no status passes it.
         try await bucket.delete(key)
         try await copy.addNode()
         #expect(await copy.engine.cycle(.flush).sent == 1)
@@ -529,12 +529,16 @@ extension LogStore {
                 throw InMemoryObjectStore.Fault(.get).error
             }
         }
-        #expect(await device.engine.cycle(.flush).sent == 1)
+        let failed = await device.engine.cycle(.flush)
+        #expect(failed.sent == 0)
+        #expect(failed.error?.contains("own-log-unread") == true)
+        #expect(await bucket.object(key) == nil)
         front.before(nil)
-        // Also by an engine that starts anew.
+        // An engine that starts anew goes on in the same way.
         let again = try await TestDevice(front, clock, at: try device.copy())
-        _ = await again.engine.cycle()
+        #expect(await again.engine.cycle(.now).sent == 1)
         #expect(try await again.store.nodes().count == 8)
+        #expect(try await again.store.readTo(status.device) == 8)
     }
 
     /// A last id that was known before its change arrived, so that no change got

@@ -589,7 +589,7 @@ import Testing
 extension FileUploads {
     /// Until nothing is due any more.
     func serve() async {
-        while !Task.isCancelled, await serveDue() {}
+        while !Task.isCancelled, startDue() { await finishStarted() }
     }
 }
 

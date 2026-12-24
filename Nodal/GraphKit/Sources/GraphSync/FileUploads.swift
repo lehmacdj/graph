@@ -50,6 +50,8 @@ actor FileUploads {
     /// Grows whenever a file is settled, or fails for a new reason that the user
     /// is to be told.
     private(set) var progress = 0
+    /// Files that the bucket has got since `takeArrived` was called.
+    private var arrived: Set<ContentHash> = []
     private var isStopped = false
 
     init(
@@ -97,8 +99,23 @@ actor FileUploads {
     /// A change that can be sent once these are settled.
     func add(_ change: Int64, waitingFor hashes: Set<ContentHash>) {
         for hash in hashes {
-            files[hash, default: File(size: size(of: hash), first: change)].changes.insert(change)
+            var file = files[hash] ?? File(size: size(of: hash), first: change)
+            file.changes.insert(change)
+            file.first = min(file.first, change)
+            files[hash] = file
         }
+    }
+
+    /// Looks here once more for files that were missing.
+    /// - Returns: those that are here now, or can't be read. They are uploaded like
+    ///   others once a change is added that waits for them.
+    func returned(among missing: Set<ContentHash>) -> Set<ContentHash> {
+        let returned = missing.filter { (try? blobs.isIntact($0)) ?? true }
+        for hash in returned where files[hash]?.outcome == .missing {
+            files[hash]!.outcome = nil
+            files[hash]!.size = size(of: hash)
+        }
+        return returned
     }
 
     private func size(of hash: ContentHash) -> Int64 {
@@ -112,6 +129,21 @@ actor FileUploads {
     }
 
     // MARK: For the engine
+
+    /// Uploads those of these files that are here now, although no change waits for
+    /// them.
+    func lookAgain(for missing: Set<ContentHash>) {
+        for hash in missing where files[hash] == nil && blobs.contains(hash) {
+            files[hash] = File(size: size(of: hash), first: .max)
+        }
+    }
+
+    /// The files that the bucket has got since the last call.
+    func takeArrived() -> Set<ContentHash> {
+        defer { arrived = [] }
+        files = files.filter { !$0.value.changes.isEmpty || $0.value.outcome == nil }
+        return arrived
+    }
 
     /// Failures that aren't about one file, until the file is settled.
     var errors: [any Error] {
@@ -137,10 +169,11 @@ actor FileUploads {
 
     /// Begins with as many files as may be in flight. To be called again after
     /// each progress.
-    func startDue() {
-        if isStopped { return }
+    /// - Returns: false if none are in flight, so that there is nothing to do.
+    @discardableResult
+    func startDue() -> Bool {
         var inFlight = files.values.filter { $0.upload != nil }
-        guard inFlight.count < options.filesInFlight else { return }
+        guard !isStopped, inFlight.count < options.filesInFlight else { return !inFlight.isEmpty }
         let now = options.now()
         let due = files.filter { $0.value.isWaiting && $0.value.retry.map { $0 <= now } ?? true }
             .sorted { Self.isBefore($0, $1) }
@@ -151,6 +184,7 @@ actor FileUploads {
             start(hash)
             inFlight.append(file)
         }
+        return !inFlight.isEmpty
     }
 
     private static func isBefore(
@@ -159,15 +193,8 @@ actor FileUploads {
         (one.value.first, one.key.hex) < (other.value.first, other.key.hex)
     }
 
-    /// Begins with files as `startDue` does, and waits for all in flight. With one
-    /// in flight, the order is that of the changes.
-    /// - Returns: false if there was nothing to do.
-    func serveDue() async -> Bool {
-        startDue()
-        let uploads = files.values.compactMap(\.upload)
-        await Self.wait(for: uploads)
-        return !uploads.isEmpty
-    }
+    /// Waits for all in flight.
+    func finishStarted() async { await Self.wait(for: files.values.compactMap(\.upload)) }
 
     static let smallSize: Int64 = 1_024 * 1_024
     static let smallFilesInFlush: (count: Int, size: Int64) = (200, 8 * 1_024 * 1_024)
@@ -232,6 +259,7 @@ actor FileUploads {
         case .success(let outcome):
             (file.outcome, file.failure, file.retry) = (outcome, nil, nil)
             progress += 1
+            if outcome == .inBucket { arrived.insert(hash) }
         case .failure(let error):
             // It was only stopped.
             if (try? rethrowCancellation(error)) == nil { return }

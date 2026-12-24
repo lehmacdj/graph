@@ -50,6 +50,8 @@ actor Discovery {
     private var newerFormat = (any: false, changes: false)
     /// Whether the last discovery found this device's status missing or junk.
     private(set) var hasLostOwnStatus = false
+    /// See `takeMissingFiles`.
+    private var missingFiles: Set<ContentHash> = []
     /// Names in the bucket that nothing should have, as they were reported.
     private var reportedNames: Set<String> = []
 
@@ -97,6 +99,13 @@ actor Discovery {
             if listedAll != nil { try await finishListing(isFresh: isFresh, &report) }
         }
         return report
+    }
+
+    /// The files that the bucket still lacked at a complete listing that has ended
+    /// since the last call. They can have turned up here.
+    func takeMissingFiles() -> Set<ContentHash> {
+        defer { missingFiles = [] }
+        return missingFiles
     }
 
     /// One object that fails doesn't stop the others, but a stop does, and a
@@ -172,8 +181,10 @@ actor Discovery {
             switch version.content {
             case .valid(let status):
                 try await store.record(DeviceRecord(status, seen: version.lastModified))
+                try await dropNotice(ofStatus: device)
                 statuses[device] = (version.etag, false)
             case .newerVersion:
+                try await dropNotice(ofStatus: device)
                 statuses[device] = (version.etag, true)
                 try await store.addNotice(
                     .upgradeNeeded,
@@ -183,12 +194,22 @@ actor Discovery {
                 statuses[device] = (version.etag, false)
                 try await store.addNotice(
                     .invalidDeviceStatus,
-                    "the status of device \(device.hex) in the remote can't be used, so its new "
-                        + "changes aren't seen at once: \(reason) (invalid-device-status)")
+                    Self.unusable(device) + ", so its new changes aren't seen at once: \(reason) "
+                        + "(invalid-device-status)")
                 return false
             }
         }
         return true
+    }
+
+    /// How the notice about a status begins.
+    private static func unusable(_ device: DeviceID) -> String {
+        "the status of device \(device.hex) in the remote can't be used"
+    }
+
+    /// It opens again.
+    private func dropNotice(ofStatus device: DeviceID) async throws {
+        try await store.dropNotices(.invalidDeviceStatus, about: Self.unusable(device))
     }
 
     // MARK: Logs
@@ -209,40 +230,41 @@ actor Discovery {
         try await store.finishReading(listed)
     }
 
-    /// - Returns: the last position that a segment has, or 0.
-    @discardableResult
     private func list(
         _ device: DeviceID, above position: UInt64, upTo end: UInt64?
-    ) async throws -> UInt64 {
+    ) async throws {
         counter += 1
         let listing = counter
-        var last: UInt64 = 0
         var otherNames: [String] = []
         try await remote.forEachSegmentPage(of: device, above: position) { segments, others in
             try await store.add(segments, listing: listing, upTo: end)
-            last = max(last, segments.map(\.positions.upperBound).max() ?? 0)
             otherNames += unreported(others)
         }
         try await store.finishListing(listing, of: device, above: position)
         try await report(otherNames, .invalidSegment)
-        return last
     }
 
     /// Reads what is new in this device's whole log, where a copy of its database
-    /// may have written. Then a status can replace one that was lost.
-    /// - Returns: the position after which the new status goes on: the last one in
-    ///   the log, or that of the last status that was seen, if it is higher.
+    /// may have written. Then a status can replace one that was lost. Throws if a
+    /// segment can't be fetched, since the status must not pass it.
+    /// - Returns: the position after which the new status goes on: the last one that
+    ///   was read, or that of the last status that was seen, if it is higher. A
+    ///   name alone doesn't count, since anybody with a credential can plant one.
     func readOwnLog() async throws -> UInt64 {
         try await store.prepareListings()
         let own = try await store.deviceID()
         let known = try await store.devices().first { $0.device == own }?.count ?? 0
-        let last = max(known, try await list(own, above: 0, upTo: nil))
+        try await list(own, above: 0, upTo: nil)
         var report = Report()
         try await fetchAll(of: own, &report)
-        // What couldn't be fetched is found by the next discovery.
-        let isRead = try await !store.isWaiting(for: own)
+        if try await store.isWaiting(for: own) {
+            throw OwnLogUnread(reason: report.failures.min { $0.key < $1.key }.map {
+                "\($0.key): \($0.value)"
+            })
+        }
+        let last = max(known, try await store.lastListedAsRead(of: own))
         try await store.finishReading([])
-        try await store.recordReading(of: own, to: isRead ? last : 0)
+        try await store.recordReading(of: own, to: last)
         return last
     }
 
@@ -259,8 +281,8 @@ actor Discovery {
             reportedNames.insert(name)
             try await store.addNotice(
                 kind,
-                "the object \(remote.root)\(name) in the bucket has a name that nothing of this "
-                    + "graph has, and was skipped (unknown-object-name)")
+                "the object \(remote.root)\(name)\(Self.hasUnknownName) of this graph has, and was "
+                    + "skipped (unknown-object-name)")
         }
     }
 
@@ -397,10 +419,24 @@ actor Discovery {
     private func reportInvalid(_ segment: RemoteSegment, _ reason: String) async throws {
         try await store.addNotice(
             .invalidSegment,
-            "the object \(remote.key(segment.name)) can't be used: \(reason). If other "
+            "the object \(remote.key(segment.name))\(Self.isInvalid): \(reason). If other "
                 + "devices report it too, delete it in the bucket, then run ge sync repair on every "
                 + "device. If only this one does, its downloads were probably damaged, and nothing "
                 + "should be deleted (invalid-segment)")
+    }
+
+    private static let isInvalid = " can't be used"
+    private static let hasUnknownName = " in the bucket has a name that nothing"
+
+    /// The keys that notices about segments name.
+    private func reportedKeys() async throws -> Set<String> {
+        let start = "\(NoticeKind.invalidSegment.rawValue): the object "
+        return Set(try await store.notices().filter { $0.hasPrefix(start) }.compactMap { notice in
+            let rest = notice.dropFirst(start.count)
+            let end = [Self.isInvalid, Self.hasUnknownName]
+                .compactMap { rest.range(of: $0)?.lowerBound }.min()
+            return end.map { String(rest[..<$0]) }
+        })
     }
 
     // MARK: The complete listing
@@ -451,12 +487,18 @@ actor Discovery {
         counter += 1
         let listing = counter
         var otherNames: [String] = []
+        var gone = try await reportedKeys()
         try await remote.forEachSegmentPage(of: nil) { segments, others in
             try await store.add(segments, listing: listing)
+            if !gone.isEmpty {
+                gone.subtract(segments.map { remote.key($0.name) })
+                gone.subtract(others.map { remote.root + $0 })
+            }
             otherNames += unreported(others)
         }
         try await store.finishListing(listing)
         listedAll = options.now()
+        for key in gone { try await store.dropNotices(.invalidSegment, about: "\(key) ") }
         try await report(otherNames, .invalidSegment)
     }
 
@@ -474,14 +516,14 @@ actor Discovery {
                 guard try await listAgain(&report) else { return }
                 missing = try await missingChanges()
             }
+            let lacking = try await store.missingFiles()
             var found: Set<ContentHash> = []
-            for blob in try await store.missingFiles() where try await remote.has(blob) {
-                found.insert(blob)
-            }
+            for blob in lacking where try await remote.has(blob) { found.insert(blob) }
             try await store.removeMissingFiles(found)
             try await store.recordListing(
                 missing: missing,
                 needsUpgrade: missing == nil || newerFormat.any || report.needsUpgrade)
+            missingFiles = lacking.subtracting(found)
             listedAll = nil
             report.isListingUnfinished = false
         } catch {
@@ -514,6 +556,18 @@ struct RemoteChangesTooFast: Error, CustomStringConvertible {
     var description: String {
         "Segments that the bucket listed were gone when they were fetched, again and again "
             + "(segments-gone)"
+    }
+}
+
+/// This device's status was lost, and a new one has to wait.
+struct OwnLogUnread: Error, CustomStringConvertible {
+    /// The first object that couldn't be fetched, and why.
+    var reason: String?
+
+    var description: String {
+        "This device's status in the bucket is lost, and a new one can't be written before all of "
+            + "the device's own log there can be read"
+            + (reason.map { ": \($0)" } ?? "") + " (own-log-unread)"
     }
 }
 

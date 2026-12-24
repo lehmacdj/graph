@@ -205,6 +205,14 @@ extension LogStore {
             "SELECT 1 FROM temp.listed WHERE state = 0 AND device = ? LIMIT 1", [device]) != nil
     }
 
+    /// The last position in the device's log that a listed segment has which this
+    /// device has read, or 0.
+    public func lastListedAsRead(of device: DeviceID) throws -> UInt64 {
+        try db.row(
+            "SELECT max(last) FROM temp.listed WHERE state = 1 AND device = ?", [device]
+        )?[0].int64.map(UInt64.init) ?? 0
+    }
+
     /// Records how far this device has read a log.
     public func recordReading(of device: DeviceID, to position: UInt64) async throws {
         try await transaction(by: .engine) {

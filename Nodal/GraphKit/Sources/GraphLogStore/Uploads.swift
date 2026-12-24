@@ -238,6 +238,19 @@ extension LogStore {
         }
     }
 
+    /// The bytes of these changes together.
+    public func size(of changes: Set<Int64>) throws -> Int64 {
+        if changes.isEmpty { return 0 }
+        let numbers = "[\(changes.map(String.init).joined(separator: ","))]"
+        return try read {
+            try db.row(
+                """
+                SELECT CAST(total(length) AS INTEGER) FROM change
+                WHERE n IN (SELECT value FROM json_each(?))
+                """, [numbers])!.int(0)
+        }
+    }
+
     public func changeID(_ change: Int64) throws -> ChangeID { try read { try tables.id(of: change) } }
 
     /// Many more would not fit into a status, which is at most 1 MiB. There is
@@ -309,7 +322,7 @@ extension LogStore {
 
     /// Records that the bucket has got some of them.
     public func removeMissingFiles(_ found: Set<ContentHash>) async throws {
-        if found.isEmpty { return }
+        if try found.isEmpty || missingFiles().isDisjoint(with: found) { return }
         try await transaction(by: .engine) {
             try tables.setMissingFiles(try tables.missingFiles().subtracting(found))
         }
