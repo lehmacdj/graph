@@ -117,6 +117,9 @@ final class Device {
     var isBusy = false
     /// Nil if all devices share one
     var keys: InMemoryGraphKeyStore?
+    /// After a request for a repair, the names of the files that the device then
+    /// had, without those that the bucket has lost since
+    var asked: Set<String>?
     /// Which add it comes from, or nil if it joined
     var add: Int?
     var hasJoined = false
@@ -154,7 +157,7 @@ final class World: @unchecked Sendable {
     var claims: Set<Int> = []
     /// Edits that were in the bucket after some cycle
     var sent: Set<Int> = []
-    /// Joins that ended too early
+    /// Joins and repairs that ended too early
     var early: [String] = []
     /// Which device wrote each fact, unless the device was copied since
     var authors: [Int: String] = [:]
@@ -171,12 +174,20 @@ final class World: @unchecked Sendable {
         (random, self.faults) = (Random(state: seed), faults)
         seedRandom(seed)
         keys = InMemoryGraphKeyStore(
-            GraphKeys(graph: graph, key: GraphKey(bytes: Data(repeating: 1, count: 32))!))
+            World.keys(graph))
         // temporaryDirectory ignores TMPDIR.
         let temporary = ProcessInfo.processInfo.environment["TMPDIR"]
             ?? FileManager.default.temporaryDirectory.path
         root = URL(filePath: temporary).appending(path: "engine-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    static func keys(_ graph: GraphID) -> GraphKeys {
+        GraphKeys(graph: graph, key: GraphKey(bytes: Data(repeating: 1, count: 32))!)
+    }
+
+    func blobName(_ hash: ContentHash) -> String {
+        "\(graph.hex)/\(ObjectName.blob(World.keys(graph).blobTag(hash)).path)"
     }
 
     func list(_ facts: Set<Int>) -> String {
@@ -319,6 +330,7 @@ final class World: @unchecked Sendable {
     }
 
     func beforeRequest(_ key: String) async throws {
+        for d in devices where d.isBusy && d.asked != nil { try await checkRepair(d) }
         if let left = crashIn, depth == 1 {
             crashIn = left - 1
             if left == 0 {
@@ -454,11 +466,27 @@ final class World: @unchecked Sendable {
             count(error.contains("lost") ? "cycles that failed" : "other error: \(error.replacing(#/[0-9a-f]{16,}/#, with: "…").prefix(90))")
             if isCalm { stops[d.name, default: ""] += " \(error)" }
         }
+        let report = try await store.repairReport()
+        let repaired = try await store.syncState().repair == nil ? report : nil
+        try await checkRepair(d)
         let device = try await store.deviceID().hex.prefix(4)
         note("\(d.name) (\(device)) sent \(cycle.sent), \(left) left"
             + (cycle.error.map { ", error: \($0)" } ?? "")
-            + (cycle.repair.map { ", repaired: \($0)" } ?? "")
+            + (repaired.map { ", repaired: \($0)" } ?? "")
             + (stops[d.name].map { ", says: \($0)" } ?? ""))
+    }
+
+    /// When a repair has just ended, the bucket must have the files.
+    func checkRepair(_ d: Device) async throws {
+        guard let asked = d.asked, let store = d.store,
+            try await store.syncState().repair == nil
+        else { return }
+        let lacking = asked.subtracting(await bucket.keys)
+        if !lacking.isEmpty {
+            early.append("the repair of \(d.name) ended without \(lacking.count) files")
+        }
+        d.asked = nil
+        count("repairs that ended")
     }
 
     /// Nil if the engine crashed.
@@ -532,6 +560,7 @@ final class World: @unchecked Sendable {
         let to = newDevice()
         try FileManager.default.copyItem(at: d.directory, to: to.directory)
         (to.unsent, to.keys, to.add, to.hasJoined) = (d.unsent, d.keys, d.add, d.hasJoined)
+        to.asked = d.asked
         for (fact, author) in authors where author == d.name { authors[fact] = nil }
         for (fact, names) in removers where names.contains(d.name) {
             removers[fact]!.insert(to.name)
@@ -545,6 +574,7 @@ final class World: @unchecked Sendable {
         guard isPresent(d) else { return }
         close(d)
         if let backup = d.backup, random.chance(0.5) {
+            d.asked = nil
             d.directory = root.appending(path: "restored-\(UUID())")
             try FileManager.default.copyItem(at: backup, to: d.directory)
             mayBeLost.formUnion(d.unsent)
@@ -557,6 +587,11 @@ final class World: @unchecked Sendable {
             d.backup = to
             note("backup of \(d.name)")
         }
+    }
+
+    func loseObject(_ key: String) async throws {
+        try await bucket.delete(key)
+        for d in devices { d.asked?.remove(key) }
     }
 
     /// The bucket as it was
@@ -578,7 +613,7 @@ final class World: @unchecked Sendable {
             return note("a copy of the bucket")
         }
         let part = faults.contains("older") ? "/" : "/devices/"
-        for key in await bucket.keys where key.contains(part) { try await bucket.delete(key) }
+        for key in await bucket.keys where key.contains(part) { try await loseObject(key) }
         for (key, data) in older.sorted(by: { $0.key < $1.key }) where key.contains(part) {
             try await bucket.put(key, .data(data))
         }
@@ -612,7 +647,7 @@ final class World: @unchecked Sendable {
     }
 
     func empty() async throws {
-        for key in await bucket.keys { try await bucket.delete(key) }
+        for key in await bucket.keys { try await loseObject(key) }
         note("the bucket loses everything")
         count("emptied buckets")
     }
@@ -631,7 +666,7 @@ final class World: @unchecked Sendable {
     func loseFile() async throws {
         let files = await bucket.keys.filter { $0.contains("/blobs/") }.sorted()
         guard let key = files.randomElement(using: &random) else { return }
-        try await bucket.delete(key)
+        try await loseObject(key)
         note("the bucket loses a file")
         count("lost files")
     }
@@ -642,7 +677,17 @@ final class World: @unchecked Sendable {
 
     func ask(_ d: Device) async throws {
         guard try await canWrite(d), try await takesPart(d) else { return }
-        try await open(d).requestRepair(of: World.remote)
+        let store = try open(d)
+        var files: Set<String> = []
+        for node in try await store.nodes() {
+            for version in try await store.dataVersions(of: node) {
+                if case .content(let hash, _, nil) = version.content, store.blobs.contains(hash) {
+                    files.insert(blobName(hash))
+                }
+            }
+        }
+        try await store.requestRepair(of: World.remote)
+        d.asked = files
         note("\(d.name) is asked for a repair")
         count("repairs")
     }
@@ -701,6 +746,19 @@ final class World: @unchecked Sendable {
         }
         isCalm = true
         note("calm")
+        // A file that neither a device nor the bucket has is gone for good.
+        var files: Set<String> = await bucket.keys
+            .reduce(into: []) { $0.insert($1) }
+        var goneFiles: Set<Int> = []
+        for d in devices where isPresent(d) {
+            let store = try open(d)
+            for hash in versions.keys where store.blobs.contains(hash) {
+                files.insert(blobName(hash))
+            }
+        }
+        for (hash, fact) in versions where !files.contains(blobName(hash)) {
+            goneFiles.insert(fact)
+        }
         try await syncKeys()
         var held: Set<Int> = []
         var heldBy: [String: Set<Int>] = [:]
@@ -740,7 +798,10 @@ final class World: @unchecked Sendable {
         for d in devices { views.append((d.name, try await facts(d))) }
         guard devices.contains(where: { $0 === new }) else { return bad }
         let lacking = try await blobsLacking(new)
-        if !lacking.isEmpty { bad.append("the bucket lacks the data \(list(lacking))") }
+        let excused = lacking.intersection(goneFiles)
+        if losesSomething, !excused.isEmpty { count("files that nobody had any more") }
+        let wrong = losesSomething ? lacking.subtracting(goneFiles) : lacking
+        if !wrong.isEmpty { bad.append("the bucket lacks the data \(list(wrong))") }
         for (name, view) in views {
             let gone = added.subtracting(removed).subtracting(mayBeLost).subtracting(view)
             if !gone.isEmpty { bad.append("\(name) lacks edits \(list(gone))") }

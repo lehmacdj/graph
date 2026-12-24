@@ -306,7 +306,7 @@ A second model follows [which engine takes a request](storage-sync-next/rebuildi
 
 ## The Swift engine with random faults
 
-[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `6ab80708`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 130000, 140000, 150000, 160000, 180000, 170000, 120000 and 140000.
+[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `91a8de45`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 130000, 140000, 150000, 160000 and 180000.
 
 At the end the faults stop. After four ordinary cycles of each device, the devices are compared for the first time. Then the clock moves on by days, so that complete listings run, a new device joins and fetches the data, and all are compared again.
 
@@ -318,24 +318,37 @@ At the end the faults stop. After four ordinary cycles of each device, the devic
 | The first row's faults, and the bucket loses statuses and the directory | 300 | 0 | – | 1 |
 | The first row's faults, and somebody without the key deletes statuses and puts junk under the highest position | 300 | 0 | – | 1 |
 | Only the statuses and the directory go back to an older copy | 200 | 0 | – | 4 |
-| An older copy of the bucket replaces it | 300 | 18 | 0 | 17 |
-| The bucket loses segments, statuses and the directory | 300 | 45 | 0 | 33 |
-| The bucket loses the same, with the third row's faults | 300 | 48 | 0 | 34 |
 
 - **Copies and databases that go back:** nothing tells the engine about either. In the design with positions, 168 of 300 such runs failed.
 - **The runs that needed a complete listing:** an upload stops after a segment and before its status. Then that database goes back, so it doesn't send these changes again, and devices that have read further don't see the segment. The [daily listing](#changes-named-by-their-hashes) is there for this. Such seeds are 140046, 150207 and 160287.
 - **After the statuses went back,** the listing is needed in two more cases. A device that has nothing more to send leaves its low status as it is, so devices that hadn't read further don't see its last segments (180076). Or it sends again, and as [Upload](storage-sync-next/discovery-and-upload.md#upload) says, the new segment starts after the low count. Then others read that segment, but not the older ones above it (180091). Nothing is lost.
 - **A change that waits for its file** can be lost. In four runs of the first row, a later change is sent, and then the database goes back to before both. All devices agree, and go on reporting the missing change.
-- **Losses:** the repair isn't built, so devices stay different, but in every failing run a device reports the loss. Seed 140204, in which nobody noticed a loss with the old engine, now leads to other events: its loss is reported, and waits for the repair.
 
-As a control, ten mistakes were put into the engine one at a time, eight of them at `5e18bf6d`. All are found:
+As a control, ten mistakes were put into earlier versions of the engine one at a time (at `5e18bf6d` and `6ab80708`). All are found:
 
 - after the complete listing: no such listing, files that aren't uploaded, and losses that aren't reported;
 - only before it: a status written without its condition, changes that count as sent before the status is written, a device that skips what a copy wrote into its log, a lost status that isn't written again (1 of 200 runs), and a count that starts from 0 after a loss;
 - both before and after it: a new count that goes on from any name in the bucket;
 - only before it, when just the statuses go back: ignoring a count that fell (1 of 200 runs, seed 180041, which passes without the mistake).
 
-**First sync and joining** (at `45f81ab3`). The graph begins as two copies of a local one. Both are added to the empty bucket at some time, and other devices join, also during the first sync. In none of 1,700 runs do both copies go on. Nothing of the refused one is sent, it loses nothing, and every join ends with all edits that were in the bucket when its last cycle began. The rows start at the seeds 250000 to 290000.
+**Losses and the repair** (at `91a8de45`). The bucket loses something at some time, and at the end every device runs the repair once. Then all devices agree, and the bucket has every change and file that some device or the bucket still held. When a repair ends, the bucket has every file that the device held when it was asked for, except those lost since. The rows start at the seeds 120000, 170000, 190000, 210000, 220000, 140000 and 230000.
+
+| What the bucket loses | Runs | Runs that fail |
+|---|---|---|
+| Segments, statuses and the directory | 300 | 0 |
+| What is newer than an older copy, which replaces it | 300 | 0 |
+| Everything | 300 | 0 |
+| The ends of logs | 300 | 0 |
+| Files | 300 | 0 |
+| Segments, statuses and the directory, with failed requests, crashes, other devices between two requests, copies, databases that go back and devices that disappear | 300 | 0 |
+| All of the above except everything at once, with the same faults except devices that disappear, and with repairs at any time, 1,507 of them asked for while another ran | 500 | 0 |
+
+- **Removed nodes can come back.** If the bucket lost a removal that no device holds any more, or its device went back to before it, a repair by a device that still holds the node brings it back. This happened to 133 nodes in 2,300 runs.
+- **A file can be gone for good.** In one run (seed 230246), a database and the bucket went back and the bucket lost files. At the end, no device and no bucket held one of the files any more, and devices report it.
+
+Three mistakes in the repair are found: marking nothing, not looking for files, and ending while files are still on their way. Three others are found only by the package's own tests: keeping what was known about files before the request, stopping after one listing, and marking despite a new request (not tried in these runs).
+
+**First sync and joining** (at `123168b6`). The graph begins as two copies of a local one. Both are added to the empty bucket at some time, and other devices join, also during the first sync. In none of 1,700 runs do both copies go on. Nothing of the refused one is sent, it loses nothing, and every join ends with all edits that were in the bucket when its last cycle began. The rows start at the seeds 250000 to 290000.
 
 | Faults | Runs | Runs that fail |
 |---|---|---|
@@ -345,7 +358,7 @@ As a control, ten mistakes were put into the engine one at a time, eight of them
 | All of these, copies made at any time, databases that go back, also to before the add, and devices that disappear | 500 | 0 |
 | Crashes, other devices between two requests, and cycles in which half of the requests fail | 300 | 0 |
 
-Of five mistakes that were put into this part, four are found: a directory that is created without its condition, any valid directory taken for the own one, no check at all, and an `add` that keeps the device id. The fifth, a join that ends although segments are unread, isn't found by these runs, but by two of the package's own tests.
+Of five mistakes that were put into this part at `45f81ab3`, four are found: a directory that is created without its condition, any valid directory taken for the own one, no check at all, and an `add` that keeps the device id. The fifth, a join that ends although segments are unread, isn't found by these runs, but by two of the package's own tests.
 
 **Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels, retired devices or changes from a newer program.
 
@@ -393,7 +406,7 @@ The TLA+ model has one blob, two devices and one copy. In both, a reader can fin
 
 ## Checking both stores
 
-[compare.py](../verification/stores/compare.py) holds the two stores of this design, Swift's `GraphLogStore` and the one in `ge`, to a small Python model. [The model](../verification/graph_log.py) was written from the spec alone, and agrees with every change and id of the [shared vectors](storage-sync-vectors/README.md). Four kinds of random runs found no difference between either program and the model (`ge` at `e3091fa5`, GraphKit at `d30d5ec4`):
+[compare.py](../verification/stores/compare.py) holds the two stores of this design, Swift's `GraphLogStore` and the one in `ge`, to a small Python model. [The model](../verification/graph_log.py) was written from the spec alone, and agrees with every change and id of the [shared vectors](storage-sync-vectors/README.md). Four kinds of random runs found no difference between either program and the model (`ge` at `e3091fa5`, GraphKit at `d30d5ec4`). Shorter runs of all four at `f18d4f1d`, whose graphs begin with `system-edges`, found none either (100,000 changes, and 1,000, 100 and 3 runs):
 
 - **Reading changes.** Of 600,000 random changes (500,000 of them with `ge` at `8a23b6eb`), many of them damaged, both programs accept, hold back, reject and skip the same ones as the model, and give each the same id.
 - **Receiving and writing.** In 5,000 runs, a Swift graph gets 88,780 changes from up to three other devices, in any order, in segments that may repeat or list others. 51,914 of them are repeats. It makes 19,080 changes of its own in between, and `ge` makes 1,936 in the same database. After every step, its tables, the rows of its changes and segments, its clock and its last own change are those of the model. Each of its own changes has the actions that [Merge semantics](storage-sync-next/merge-semantics.md) asks for. At the end of each run, `ge`'s code applies the log to empty tables in the order of the ids, with the same result.
@@ -435,8 +448,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | The engine follows the rules for changes named by their hashes | Add the repair to the [Swift engine with random faults](#the-swift-engine-with-random-faults). |
-| 2 | Losses can be repaired in the engine | Remove segments, statuses and blobs, then run the repair on every device. |
+| 1 | Merging and moving a graph lose nothing in the engine | Add both to the [Swift engine with random faults](#the-swift-engine-with-random-faults) when they are implemented. |
 | 3 | Merging segments loses nothing | Only when a later version [merges](storage-sync-next/compaction-and-snapshots.md): run it with losses between listing again and deleting. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
