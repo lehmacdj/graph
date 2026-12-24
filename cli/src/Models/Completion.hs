@@ -28,7 +28,7 @@ where
 import Control.Monad.State.Strict qualified as S
 import Data.Char (isAlpha, isSpace)
 import Data.Text qualified as T
-import Graph.SystemNodes (tagsNID)
+import Graph.SystemNodes (originNID, systemNodeNID, tagsNID)
 import Models.Command.Parse (commandNames, importNames, startsCommand)
 import Models.LegacyPartialPath
 import Models.NID
@@ -240,19 +240,20 @@ commandNameBefore before =
     (reversedWord, reversedStart) = break endsWord (reverse (unpack before))
     endsWord c = isSpace c || c `elem` (";{}" :: String)
 
--- | The letters after a @%@ at the end of the text, when the @%@ starts a
--- term: where a label typed instead of it would be a label of its own, as
+-- | What is typed of a name after a @%@ at the end of the text, when the @%@
+-- starts a term: where a label typed instead of it would be a label of its own, as
 -- path completion reads the text ('pathSiteBefore'). So not in a label, a
 -- quote, a regex or a URL, nor in a path with a directive (such as in a
 -- directive's arguments).
 percentNameBefore :: Text -> Maybe Text
 percentNameBefore before =
-  case span isAlpha (reverse (unpack before)) of
+  case span inName (reverse (unpack before)) of
     (reversedName, '%' : reversedStart)
       | startsTerm (pack (reverse reversedStart)) ->
           Just (pack (reverse reversedName))
     _ -> Nothing
   where
+    inName c = isAlpha c || c == '-'
     startsTerm start
       | LabelAfter _ (Unquoted "x") <- pathSiteBefore (start <> "x") = True
       | otherwise = False
@@ -388,6 +389,10 @@ spec_complete = do
     it "looks up the path before the label" $
       snd (completing [] "ls a/c")
         `shouldBe` ["labels " <> tshow (Literal "a" :: Path)]
+    it "looks up the labels after a node that is written as a name" $
+      for_ [("%origin", originNID), ("%system-nodes", systemNodeNID)] \(name, n) ->
+        snd (completing [] ("ls " <> name <> "/t"))
+          `shouldBe` ["labels " <> tshow (Absolute n :: Path)]
   describe "in an open group" do
     -- the sides before the last &, |, + or ++ of the group start where
     -- it does, as the last one does; the path before the group leads
@@ -660,12 +665,23 @@ spec_complete = do
         `shouldBe` Completions
           1
           [ candidate t False
-          | t <- ["%never", "%history(", "%last", "%targets(", "%all(", "%override("]
+          | t <-
+              [ "%never",
+                "%origin",
+                "%system-nodes",
+                "%history(",
+                "%last",
+                "%targets(",
+                "%all(",
+                "%override("
+              ]
           ]
       completeWithoutGraph "ls a/%ta"
         `shouldBe` Completions 3 [candidate "%targets(" False]
       completeWithoutGraph "ls (b & %la"
         `shouldBe` Completions 3 [candidate "%last" False]
+      completeWithoutGraph "ls %system-n"
+        `shouldBe` Completions 9 [candidate "%system-nodes" False]
       completeWithoutGraph "ls %x" `shouldBe` Completions 2 []
     it "offers only names that the path parser takes after %" $
       -- a bare name parses as a path; one with arguments is read up to

@@ -5,7 +5,7 @@ module Models.Path.Parse where
 import Control.Monad.Combinators.Expr
 import Data.Char (isDigit, isPrint, ord)
 import Data.Functor
-import Graph.SystemNodes (memberLabelNID, tagsNID)
+import Graph.SystemNodes (memberLabelNID, originNID, systemNodeNID, tagsNID)
 import Models.NID
 import Models.Path.ParsedPath (ParsedPath)
 import Models.Path.PartialPath
@@ -155,7 +155,7 @@ partialPathTerm' pNID =
     <|> (symbol "@" $> One)
     <|> (Literal . ById Nothing <$> (try (char '*' *> lookAhead (char '@')) *> pNID))
     <|> (symbol "*" $> Wild)
-    <|> (symbol ("%" <> neverName) $> Zero)
+    <|> choice [symbol ("%" <> name) $> p | (name, p) <- namedPaths]
     <|> between
       (symbol "!{")
       (symbol "}")
@@ -198,15 +198,21 @@ pNamedDirective name = \case
   BareDirective d -> d <$ symbol ("%" <> name)
   DirectiveArguments p -> pDirectiveNamed name p
 
--- | The name after @%@ of the path that matches nothing.
-neverName :: Text
-neverName = "never"
+-- | The names after @%@ that always mean the same path, so that they are
+-- replaced when the path is parsed.
+namedPaths :: [(Text, PartialPath)]
+namedPaths =
+  [ ("never", Zero),
+    ("origin", Absolute (Right originNID)),
+    ("system-nodes", Absolute (Right systemNodeNID))
+  ]
 
 -- | Every name that a path can have after a @%@, with whether arguments in
--- parentheses follow it: 'neverName' and 'namedDirectives'.
+-- parentheses follow it: 'namedPaths' and 'namedDirectives'.
 percentNames :: [(Text, Bool)]
 percentNames =
-  (neverName, False) : [(n, takesArguments f) | (n, f) <- namedDirectives]
+  [(n, False) | (n, _) <- namedPaths]
+    <> [(n, takesArguments f) | (n, f) <- namedDirectives]
   where
     takesArguments = \case
       BareDirective _ -> False
@@ -339,6 +345,15 @@ test_pPath =
       "@" `parsesTo` One,
       "*" `parsesTo` Wild,
       "%never" `parsesTo` Zero,
+      "%origin" `parsesTo` mkAbsolute originNID,
+      "%system-nodes/labels"
+        `parsesTo` (mkAbsolute systemNodeNID :/ Literal "labels"),
+      "~a/%origin" `parsesTo` (Backwards (Literal "a") :/ mkAbsolute originNID),
+      -- a path, where these take only ids
+      parseFails "!{%origin}",
+      parseFails "a%origin",
+      parseFails "*%origin",
+      parseFails "%origin()",
       "foo" `parsesTo` Literal "foo",
       "@000000000002" `parsesTo` mkAbsolute (smallNID 2),
       "@asdf" `parsesTo` Absolute (Left (IncompleteNID testOffset testRange "asdf")),

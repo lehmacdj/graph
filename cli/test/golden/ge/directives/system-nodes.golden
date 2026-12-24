@@ -1,0 +1,66 @@
+==========graph==========
+0 -a-> 1
+1 -c-> 2
+==========input==========
+cd a
+ls %origin
+ls %origin/a
+ls ~a/%origin
+mk x/%origin
+mk %system-nodes/custom/@000000000002
+ls %system-nodes/custom
+at %origin ls a
+at %system-nodes ls custom
+tag c %origin
+ls c/""/%origin
+ls %targets(%origin + c)
+ls %origin/%all(a)
+ls %all(%system-nodes/custom)
+mk %override({plus = shared}, (%origin + %system-nodes)/d/@000000000001)
+rmnf %system-nodes
+cd %system-nodes
+nid
+==========stdout==========
+g> g> [0;34m@000000000000[0m [0m[0m
+g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m
+g> [0m[0;1ma[0m[0m [0;34m@000000000000[0m [0m[0m
+g> created 0 new nodes and 1 new edge
+g> created 0 new nodes and 1 new edge
+g> [0m[0;1mcustom[0m[0m [0;34m@000000000002[0m [0m[0m
+g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m
+g> [0m[0;1mcustom[0m[0m [0;34m@000000000002[0m [0m[0m
+g> g> [0mc/[0;1m""[0m[0m [0;34m@000000000000[0m [0m[0m[0;33mnow[0m
+g> [0;34m@000000000000[0m [0m[0m[0;33mnow[0m
+[0;34m@000000000002[0m [0m[0m
+g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m
+g> [0m[0;1mcustom[0m[0m [0;34m@000000000002[0m [0m[0m
+g> g> g> g> @0daCJjMrQel8
+g> Goodbye!
+==========stderr==========
+This path can be created in 2 ways; nothing was changed. To choose one, write @N after a step for the node it should go to, or !{@N} for nodes it should not, or keep one side of a +.
+  1. @000000000000 -"d"-> @000000000001
+    creates: @000000000000 -"d"-> @000000000001
+    use: mk @000000000000/d/@000000000001
+  2. @0daCJjMrQel8 -"d"-> @000000000001
+    creates: @0daCJjMrQel8 -"d"-> @000000000001
+    use: mk @0daCJjMrQel8/d/@000000000001
+
+rmnf cannot delete a system node (the origin and the special nodes such as tags must stay in the graph)
+the path of rmnf (@0daCJjMrQel8) resolves to @0daCJjMrQel8
+==========graph-dump==========
+@000000000000{out=[@000000000001 via "a"], in=[@000000000002 via "", @DQ1KCJgauHiV via "00:00:08.000000000000", @0daCJjMrQel8 via "origin", @000000000001 via "x"]}
+@000000000001{out=[@000000000002 via "c", @000000000000 via "x"], in=[@000000000000 via "a"]}
+@000000000002{out=[@000000000000 via ""], in=[@000000000001 via "c", @0daCJjMrQel8 via "custom"]}
+@0daCJjMrQel8{out=[@000000000002 via "custom", @zsBuPkn5mh8F via "file-extensions", @AhQufiPzgyRf via "file-hashes", @3JJvxFUHGAA1 via "historical-special-nodes", @S00KkOYoVpFu via "import-dates", @a0fVkm0kR7KE via "import-urls", @927u9Xyky2pC via "mime-types", @000000000000 via "origin", @pbYxBO6fzBQV via "tags"], in=[]}
+@3JJvxFUHGAA1{out=[@VEfLhuTgZ88Z via "sequence-ids"], in=[@0daCJjMrQel8 via "historical-special-nodes"]}
+@927u9Xyky2pC{out=[], in=[@0daCJjMrQel8 via "mime-types"]}
+@AhQufiPzgyRf{out=[], in=[@0daCJjMrQel8 via "file-hashes"]}
+@DQ1KCJgauHiV{out=[@000000000000 via "00:00:08.000000000000"], in=[@Pqf7kGOdKJIr via "01"]}
+@O8OhMSVtjevt{out=[@Pqf7kGOdKJIr via "01"], in=[@S00KkOYoVpFu via "1970"]}
+@Pqf7kGOdKJIr{out=[@DQ1KCJgauHiV via "01"], in=[@O8OhMSVtjevt via "01"]}
+@S00KkOYoVpFu{out=[@O8OhMSVtjevt via "1970"], in=[@0daCJjMrQel8 via "import-dates"]}
+@VEfLhuTgZ88Z{out=[], in=[@3JJvxFUHGAA1 via "sequence-ids"]}
+@a0fVkm0kR7KE{out=[], in=[@0daCJjMrQel8 via "import-urls"]}
+@pbYxBO6fzBQV{out=[], in=[@0daCJjMrQel8 via "tags"]}
+@zsBuPkn5mh8F{out=[], in=[@0daCJjMrQel8 via "file-extensions"]}
+==========data==========

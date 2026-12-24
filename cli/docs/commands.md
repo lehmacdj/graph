@@ -274,7 +274,9 @@ b @9
 
 `cd p` needs exactly one target and moves there; otherwise it is an
 error naming the targets (none, or several), and the location does not
-change. `nid` prints the current node.
+change. `nid` prints the current node. `cd %origin` goes to the origin
+from anywhere, and `cd %system-nodes` to the root of the system nodes
+([path-language.md](path-language.md#26-fixed-nodes)).
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4

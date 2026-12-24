@@ -98,7 +98,7 @@ g> <interactive>:1:8:
 1 | resolve
   |        ^
 unexpected end of input
-expecting "!{", "%all(", "%history(", "%last", "%never", "%override(", "%targets(", "%{", "--mode", "http://", "https://", '#', '(', '*', '@', '~', <transition>, @<nid>, or regex:"<regex>"
+expecting "!{", "%all(", "%history(", "%last", "%never", "%origin", "%override(", "%system-nodes", "%targets(", "%{", "--mode", "http://", "https://", '#', '(', '*', '@', '~', <transition>, @<nid>, or regex:"<regex>"
 
 g> Goodbye!
 ==========stderr==========

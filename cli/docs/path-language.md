@@ -49,6 +49,7 @@ listed from the one that binds tightest to the loosest.
 | `#t` | the node of the tag `t`: short for `@<tags>/t`, where `<tags>` is the node that holds the tags. The nodes tagged `t` are one step further, `#t/.` (2.6) | `#todo`, `#"to do"` |
 | `@` | stay: the node the walk is at; where several walks arrive, one node for all | `x/@/(c & d)` |
 | `@N` | the node with NID `N`: a root at the start of a walk, a test of the node reached elsewhere | `@000000000002/a`, `a/@000000000002` |
+| `%origin`, `%system-nodes` | two nodes that every graph has: short for `@000000000000`, the origin, and `@0daCJjMrQel8`, the root of the system nodes (2.6) | `%origin/a`, `a/%origin` |
 | `!{@N, @M}` | any node but these (a trailing comma is allowed, an empty list is not) | `a/!{@000000000001}/b` |
 | `%never` | matches nothing | `a \| %never` |
 | `~p` | the reverse of `p`: every step against its edge, in the opposite order (binds tightest; `~~a` is a parse error) | `~a`, `~(a/b)` |
@@ -125,9 +126,9 @@ $ ls ~~a
 1 | ls ~~a
   |     ^^
 unexpected "~a"
-expecting "!{", "%all(", "%history(", "%last", "%never", "%override(",
-    "%targets(", "%{", "http://", "https://", '#', '(', '*', '@', <transition>,
-    @<nid>, or regex:"<regex>"
+expecting "!{", "%all(", "%history(", "%last", "%never", "%origin",
+    "%override(", "%system-nodes", "%targets(", "%{", "http://", "https://",
+    '#', '(', '*', '@', <transition>, @<nid>, or regex:"<regex>"
 $ ls regex:"["
 <interactive>:1:9:
   |
@@ -523,6 +524,26 @@ todo/"" @1 #todo
 + pbYxBO6fzBQV -todo-> O8OhMSVtjevt
 ```
 
+`%origin` and `%system-nodes` mean the same as the ids of these two nodes
+written with `@`, wherever a path can stand, and messages show them as
+those ids. The other system nodes have no such name, but
+`%system-nodes` leads to them, so `%system-nodes/tags` is the node that
+holds the tags. `!{…}` and `label@N` take ids, not paths, so the names
+can't be written there.
+
+```ge
+graph: 0 -a-> 1, 1 -c-> 2
+$ cd a; ls %origin/a
+a @1
+$ cd a; ls ~a/%origin
+a @0
+$ cd a; mk x/%origin
+created 0 new nodes and 1 new edge
++ 1 -x-> 0
+$ ls %system-nodes/tags
+tags @pbYxBO6fzBQV
+```
+
 ### 2.7 Exclusion
 
 `!{@N, @M}` passes any node but those listed. On a single walk it is a
@@ -883,13 +904,13 @@ no targets
 ### 2.10 What a query adds
 
 A path is *relative* when every walk of it starts at the node the
-command runs at: nothing that can start a walk elsewhere (`@N`, `#t`, a
-`%targets(…)`, `%history(n)`, `%last` or a URL) stands at the start of
-a walk, which is the start of the path, or of a conjunct or a union
-side that itself stands there. Where a walk starts is read with every
-`~` applied (2.2): `~(a/@1)` is `@1/~a`, whose `@1` starts the walk, so
-it is not relative, though the `@1` is written after a step. Further on
-in a walk such a thing is a test of the node reached (2.6), and the
+command runs at: nothing that can start a walk elsewhere (`@N`,
+`%origin`, `%system-nodes`, `#t`, a `%targets(…)`, `%history(n)`,
+`%last` or a URL) stands at the start of a walk, which is the start of
+the path, or of a conjunct or a union side that itself stands there.
+Where a walk starts is read with every `~` applied (2.2): `~(a/@1)` is
+`@1/~a`, whose `@1` starts the walk, so it is not relative, though the
+`@1` is written after a step. Further on in a walk such a thing is a test of the node reached (2.6), and the
 path is relative all the same, as `a/(@1 | b)` is. A relative path
 starts at
 the current node as if `@/` were written before it; and a query appends
@@ -2677,13 +2698,13 @@ This path needs @7, which does not exist, and a node with a written id is
 ### 4.12 Reversal
 
 For a relative path `P` (2.10) with no `@N` anywhere in it, nor
-anything that becomes one (`#t`, a `%targets(…)`, `%history(n)`,
-`%last`, a URL): node `t` is
-among the targets of `ls P` run at `c` exactly when `c` is among the
-targets of `ls ~P` run at `t`. It is a statement about whole queries,
-which are sealed at both ends, with `@/` in front and `/@` behind
-(2.10): every walk starts at the current node, as if `@/` were written
-first, and the query ends in `/@`; reversing the path swaps the two.
+anything that becomes one (`%origin`, `%system-nodes`, `#t`, a
+`%targets(…)`, `%history(n)`, `%last`, a URL): node `t` is among
+the targets of `ls P` run at `c` exactly when `c` is among the targets
+of `ls ~P` run at `t`. It is a statement about whole queries, which are
+sealed at both ends, with `@/` in front and `/@` behind (2.10): every
+walk starts at the current node, as if `@/` were written first, and the
+query ends in `/@`; reversing the path swaps the two.
 
 ```ge
 graph: 0 -p-> 1, 0 -q-> 2, 1 -x-> 3, 3 -w-> 9, 2 -x-> 4, 4 -w-> 9, 1 -y-> 9, 2 -y-> 9

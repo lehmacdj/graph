@@ -238,8 +238,9 @@ offers:
   word, after `;` or `{`, after `at` and its path (`startsCommand`).
   Finished.
 - the names after a `%` that starts a term (`percentNames`): `%last`,
-  `%never`, and `%history(`, `%targets(`, `%override(` with their `(`. Not
-  finished. None in a label, a quote, a regex or a URL.
+  `%never`, `%origin`, `%system-nodes`, and `%all(`, `%history(`,
+  `%targets(`, `%override(` with their `(`. Not finished. None in
+  a label, a quote, a regex or a URL.
 - `/` after a term that is not a label (`@`, a closed group, a closed
   quote).
 - nothing else: the labels and ids are the graph's. It still sets

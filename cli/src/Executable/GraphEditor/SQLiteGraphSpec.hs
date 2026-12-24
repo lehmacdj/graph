@@ -1038,7 +1038,7 @@ spec_labelsInCommands = do
         action dir plain
         logGivesTables dir
       semantic = smallNID 50
-      index dir = ge dir ("mk " <> show labelsNID <> "/author/" <> show semantic)
+      index dir = ge dir ("mk %system-nodes/labels/author/" <> show semantic)
   it "says how many plain labels a command created" $ withAuthors \dir _ -> do
     ge dir "mk x/y & x/author"
       `shouldReturn` (0, "created 3 new nodes and 3 new edges\ncreated 2 plain labels\n", "")
