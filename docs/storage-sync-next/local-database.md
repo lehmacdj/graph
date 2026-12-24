@@ -45,7 +45,7 @@ A transaction holds the write lock for at most about a second, except for the lo
 
 ## Schema
 
-This is schema version 3 (`PRAGMA user_version = 3`). Programs for it refuse databases of versions 1 and 2, which held only test data, both with the code `prototype-database`. [AGENT CHOICE: schema-version-three] A `graph.sqlite3` with `user_version` 0 and no tables is an interrupted creation and counts as no graph. Creating a graph there goes on with it, in one transaction that writes all tables and `user_version`. A program that fails to create a graph deletes only files that it made itself. Local tables are not permanent, but both implementations use the same ones, because several programs open one database.
+This is schema version 3 (`PRAGMA user_version = 3`). Programs for it refuse databases of versions 1 and 2, which held only test data, both with the code `prototype-database`. [AGENT CHOICE: schema-version-three] A `graph.sqlite3` with `user_version` 0 and no tables is an interrupted creation and counts as no graph. Its directory is still that of a SQLite graph, so no program takes it for node files. The app lists it, and says on opening that it holds no graph yet. Creating a graph there goes on with it, in one transaction that writes all tables and `user_version`. A program that fails to create a graph deletes only files that it made itself. Local tables are not permanent, but both implementations use the same ones, because several programs open one database.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
@@ -197,6 +197,7 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | `remote` | TEXT: the endpoint, bucket and prefix that this database syncs with, as JSON. The step that joins, merges, switches to synced or moves writes it [AGENT CHOICE: remote-changed] |
 | `repair_unread` | INTEGER 1: a repair met changes that wait for an update, so the user is asked for another one after it |
 | `missing_changes` | TEXT: the changes that the last complete listing showed as missing, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent. Absent if there are none. `ge sync status` takes its numbers from it: this device holds those that aren't in state 0 |
+| `missing_files` | TEXT: the hashes of the files that the `file missing` notice covers, as a JSON array of lowercase hex. The engine adds one when it sends a change whose file neither it nor the bucket has, and removes one once the bucket has it. The notice is made from it [AGENT CHOICE: missing-file-notice] |
 | `missing_dismissed` | TEXT: the missing changes whose notice the user dismissed, in the same form. The client that dismisses the notice copies `missing_changes` here. After each complete listing, the engine takes out those that are no longer missing, and deletes the key when none is left [AGENT CHOICE: dismissing-loss-notices] |
 | `last_error` | TEXT: readable, with the raw code |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
