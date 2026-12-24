@@ -60,7 +60,7 @@ Changes are committed locally at once, and only uploads are batched. The engine 
 
 - no new change has come for 3 seconds;
 - the oldest change not yet sent is 45 seconds old;
-- the changes not yet sent exceed 4 MiB, without those that are held back or wait for a file;
+- the changes not yet sent exceed 4 MiB, without those that are held back or wait for a file (a change whose file is done may wait for one of the times above);
 - the app goes to the background, or the service is asked to stop.
 
 Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair). They also wait while the engine lacks the graph's key, while the first-sync check is pending [AGENT CHOICE: first-sync-pending], and while the database is migrated. These times are policy.
@@ -81,7 +81,7 @@ In a long upload, the engine may write the status after any segment, so that a l
 - If it is **missing** or **junk**, the engine first lists its own whole log and reads what it hasn't read, since a copy of this database may have written there. It then writes a new status, whose count goes on from the last position of the listed segments that it has read, or from the count that it last knew for its own log, whichever is higher. With neither, it starts from 0. A name alone doesn't count, nor does a segment that is invalid or of an unknown format version, since anyone with a credential can put junk under any name. While a listed segment can't be fetched, the device writes no status and tries again. The new status takes over the last ids that the `device` table holds for this device, so that a known loss isn't forgotten. Positions that are lost with the end of a log stay unused. So other devices that had read the old positions don't miss new ones. `read_to` of the own log moves to the new count with it. [AGENT CHOICE: count-after-lost-status]
 - If it changed in any other way, a copy of this database wrote it, an older bucket was copied back, or this device's own write had succeeded and only the reply was lost. None of that needs a rule of its own.
 
-Backoff and rereading are under Object storage (Conditional writes). A failed upload is tried again after 30 seconds, then after twice as long each time, up to an hour, as for blobs. Each segment that fails has a backoff of its own, which its changes keep. Neither new edits nor other uploads that succeed shorten it, so a large change isn't sent again with every edit. A large change, unlike a large blob, holds up discovery and other uploads while it is being sent.
+Backoff and rereading are under Object storage (Conditional writes). A failed upload is tried again after 30 seconds, then after twice as long each time, up to an hour, as for blobs. Each segment that fails has a backoff of its own, which its changes keep. Neither new edits nor other uploads that succeed shorten it, so a large change isn't sent again with every edit. When the app comes to the foreground, or the user asks for a sync, the engine tries again at once. A large change, unlike a large blob, holds up discovery and other uploads while it is being sent.
 
 ## Writing the status
 
