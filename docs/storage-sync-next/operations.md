@@ -30,6 +30,8 @@ Decoding has two phases, so that a reader can name any well-formed change, whate
 1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. The items that Limits names must also be within the item cap **(permanent for `ops/v1/`)**.
 2. **Version and fields.** The reader reads the permanent keys first, and then, if it knows the format version, the other fields.
 
+**Tags of CBOR.** A tagged item is only an item with a number in front of it. No rule looks at what a tag means, so a tag with any well-formed content is well formed, also a bignum (tags 2 and 3) that would fit a plain integer or has leading zeros **(permanent)**. [AGENT CHOICE: validity-details]
+
 **Depth.** An item may be nested at most 16 levels deep. Depth counts arrays, maps and tags. Map keys and values, array elements and tagged items are one level inside their container, and scalars add no level. So 16 nested arrays around an integer are allowed, and 17 nested arrays are not. A version-1 change nests five levels.
 
 **Large changes.** A program decodes a change larger than the item cap one item at a time, each at its depth, from a window of the next bytes, as many as the item cap (see Limits), copied across its stored rows. An item that doesn't end within the window is over the cap. No program reads an item as a stream, and no declared count can reserve more elements than the window has bytes. The headers of the change's map and of a top-level value that is an array, such as its action array, are not items: an action array may count more actions than the window has bytes, since its actions are read one at a time, and its count is bounded only by the bytes left in the change. A large change is checked in one pass, which also computes its id, and applied in a second.
@@ -150,9 +152,3 @@ Small values travel inline because every label's text is node data. Without inli
 - The one action that can't be divided is a set-data, whose replaces list lists every version current on the writer. A list over the item cap needs about 100,000 concurrent versions of one node. Writers refuse an action that can't fit, with a readable error that keeps the code. That includes a set-data that a copy by hash writes with near-cap inline content.
 
 No other change is refused for its size.
-
-## Settled, but still linked from the verification tracker
-
-### Comparing operations
-
-Two changes are the same exactly when their ids are equal, so nothing compares their bytes.

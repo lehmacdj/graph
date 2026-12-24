@@ -60,7 +60,7 @@ The **directory** is an envelope of kind 6 at `devices/v1/directory` **(permanen
 [ 1 (format version), graph id (bytes16), [ device id (bytes16) ... ] ]
 ```
 
-The device ids are ascending by their bytes, without duplicates.
+The device ids are ascending by their bytes, without duplicates. An empty list is valid, though no program writes one.
 
 - **Later elements.** A reader ignores the elements after those it knows, and every program that rewrites the directory keeps them **(permanent)**. A rebuilt directory loses them, so a later version may put there only what is safe to lose. A changed meaning goes to `devices/v2/`.
 - **An unknown version.** If the first element is a uint other than `1`, the engine reports that an upgrade is needed, never writes the object, and goes on with the devices it already knows. A device that hasn't added its own id to the directory before then writes no status and uploads nothing until it is upgraded, and joining and rejoining refuse with the same report.
@@ -92,9 +92,3 @@ A device's name is element 5 of its status. It is not stored in changes, so a re
 - A data version is labelled with its device's label and the time it was written (see Data conflicts in use).
 
 **The `device` table.** The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery from the statuses it reads. Clients read names, counts and retirements there. They write only the column that asks for a retirement. `ge` never works out other devices' names itself. (The schema is under Local database, and the device list under Commands and configuration.)
-
-## Settled, but still linked from the verification tracker
-
-### Statuses that restores and unions write
-
-A repair and a merge write only the status of the device that runs them (see Rebuilding and recovery).

@@ -10,23 +10,3 @@ A graph directory can be copied like any other: by hand, by Time Machine, by a d
 - **One engine at a time** still holds for one directory, since the engine lock is a file in it (see Processes on one device).
 
 **What it relies on.** Two different changes must not get equal ids. The previous id, the clock and 8 random bytes make that sure for copies, for restored disks and for clocks that were set back. A virtual machine that is resumed twice from one saved state could draw the same random bytes twice. Both must then also make the same edit at the same clock, and the two edits count as one.
-
-## Settled, but still linked from the verification tracker
-
-Changes are named by a hash of their content, so none of these has a rule.
-
-### Copies of a local graph
-
-### Copy marker
-
-### Taking a new identity
-
-### Changes that wait under an earlier id
-
-### The own-remote check
-
-### Two histories in the bucket
-
-### When the bucket holds a different change
-
-### When the remote lacks own operations

@@ -123,17 +123,3 @@ A rebuild and a merge change the tables or the graph id, so the program that run
 6. **Wait for the outcome,** with progress, by watching the database as a client waits for a blob. If no engine holds the lock after the hand-over time, the program says that the work finishes when the sync service runs (`sync-service-not-running`), and stops waiting, with exit status 0. Interrupting the program stops only its wait.
 
 A recovery and `ge sync pause` use the same `paused` flag. [AGENT CHOICE: one-pause-flag] If a recovery stops before it resumes the graph, the entry stays paused. `ge sync resume <dir>` then clears the flag, and the engine finishes the work if the local step was committed. [AGENT CHOICE: one-pause-flag]
-
-## Settled, but still linked from the verification tracker
-
-### Restoring a remote
-
-The repair does this.
-
-### Resuming uploads of history
-
-There are no such uploads.
-
-### Log exports
-
-Version 1 has none.

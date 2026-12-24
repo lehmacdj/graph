@@ -256,9 +256,9 @@ Two agents ran these rules with the engines above. The counts are the second age
 
 | Runs | Without the rule | With it |
 |---|---|---|
-| Merges that [upload waiting changes](storage-sync-next/choices-made-by-agents.md#waiting-changes-as-log), with and without a loss in the old bucket: target graphs that lack edits | 139 of 6,000 | 0 of 6,000 |
+| Merges that upload waiting changes, with and without a loss in the old bucket: target graphs that lack edits | 139 of 6,000 | 0 of 6,000 |
 | A [last look at the old bucket](storage-sync-next/choices-made-by-agents.md#look-before-leaving): merges of synced graphs with unsent changes, and with announced ones never read | 206 and 99 of 566 | 0 and 0 |
-| A new graph [from an export](storage-sync-next/choices-made-by-agents.md#export-into-new-directory) with waiting changes: graphs that lack edits if those aren't uploaded | 202 of 492 | 0 of 492 |
+| A new graph from an export with waiting changes: graphs that lack edits if those aren't uploaded | 202 of 492 | 0 of 492 |
 | Compaction that lists again before each deletion, with a merged segment and its parts deleted during a pass and then restored: history missing | 7 of 868 | 0 of 810 |
 
 **A gap that nobody can fill.** A Mac has applied a foreign device's 1 to 5, 6 is lost, and 7 to 10 wait. After its merge, the target's head for that device stands at 5. The Mac, a device of the target and one that joins later show the same, also after rebuilds. When a second Mac that holds 6 merges too, the head rises to 10 and all of them show everything.
@@ -267,7 +267,7 @@ Two agents ran these rules with the engines above. The counts are the second age
 
 **An export while a phone is left.** Without other faults, the phone's later edits waited behind a gap in 331 of 404 runs, since it had announced more than the export held.
 
-**An [announcement confirmed only in part](storage-sync-next/choices-made-by-agents.md#divergence-over-lost-range).** Uploading again and taking a new id gave the same result with losses alone and with restored disks alone, 0 of 1,200 each. With both faults, 13 and 12 of 4,000 failed. In the run that differs, uploading again loses an announced edit.
+**An announcement confirmed only in part.** Uploading again and taking a new id gave the same result with losses alone and with restored disks alone, 0 of 1,200 each. With both faults, 13 and 12 of 4,000 failed. In the run that differs, uploading again loses an announced edit.
 
 **Going on without a lost change.** One announced segment was deleted from the bucket and from every log, in 587 runs without other faults. Then the user gave up on it, either by renumbering what waits or by filling the lost seqs with empty changes.
 
