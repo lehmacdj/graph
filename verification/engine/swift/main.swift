@@ -39,6 +39,8 @@
 //
 // At the end the faults stop. If the bucket lost something, every device is
 // asked for a repair. Then all sync, some start again, and a new device joins.
+// With retire, commands that ask are killed, wait while the computer sleeps, or run
+// twice. No device may retire or rejoin unless one of them still waits for it.
 // Then all show the same facts: every one that a device added or that a copy
 // still held, and that no user removed who saw it. The new device can also
 // fetch the data. A fact is a node or a version of a node's data.
@@ -215,6 +217,7 @@ final class World: @unchecked Sendable {
     /// Which device wrote each fact, unless the device was copied since
     var authors: [Int: String] = [:]
     var retiredIDs: Set<DeviceID> = []
+    var asks: [Ask: [Int64]] = [:]
     /// The nodes that somebody removed who had read a change that adds them
     var sawAdd: Set<Int> = []
     /// Which devices removed each fact, or are copies of one that had
@@ -415,11 +418,12 @@ final class World: @unchecked Sendable {
 
     /// Asks for something and waits, as a command does.
     func ask(_ d: Device, _ kind: DeviceRequest.Kind) async throws {
+        let wasBusy = d.isBusy
         depth += 1
         d.isBusy = true
         defer {
             depth -= 1
-            d.isBusy = false
+            d.isBusy = wasBusy
         }
         guard try await resumed(d) else { return }
         let own = try await open(d).deviceID()
@@ -435,10 +439,15 @@ final class World: @unchecked Sendable {
             case (.retire(let other), _):
                 if try await !isAtOld(d) { retired.insert(other) }
                 count("others retired")
-            case (.retireThis(let isForced), .retiredThis(let unsent)):
+            case (
+                .retireThis(let isForced),
+                .retiredThis(let unsent, let files, let isRepairing, _)
+            ):
                 if try await !isAtOld(d) { retired.insert(own) }
                 count(isForced ? "devices retired by force" : "devices retired")
-                if !isForced, unsent == 0, !isCalm, devices.count > 1, random.chance(0.5),
+                // A user who is told that something is only here doesn't erase it.
+                if unsent == 0, files == 0, !isRepairing, !isCalm, devices.count > 1,
+                    devices.contains(where: { $0 === d }), random.chance(0.5),
                     try await isCarriedOver(d) {
                     close(d)
                     devices.removeAll { $0 === d }
@@ -460,13 +469,51 @@ final class World: @unchecked Sendable {
         }
     }
 
-    /// Nil if the user interrupts it.
+    /// Nil if the command is killed.
     func asking(_ d: Device, _ kind: DeviceRequest.Kind) async throws -> DeviceRequest.Outcome? {
         let store = try open(d)
+        let own = try await store.deviceID()
+        let target = if case .retire(let other) = kind { other } else { own }
+        let ask = Ask(by: own, of: target, isRejoin: kind == .rejoin)
+        asks[ask, default: []].append(clock)
         let request = try await DeviceRequest.begin(kind, store, entry: Entry(self, d))
+        do {
+            return try await waiting(d, request, store, ask, kind)
+        } catch let error as Impossible {
+            throw error
+        } catch let error as DeviceRequestError {
+            // It says that nothing was done and that nothing will be.
+            if !"\(error)".contains("(retirement-unconfirmed)") { asks[ask] = [] }
+            throw error
+        }
+    }
+
+    /// When commands said that they wait for something
+    struct Ask: Hashable {
+        var by: DeviceID, of: DeviceID, isRejoin: Bool
+    }
+
+    func isWaitedFor(_ ask: Ask, at time: Int64) -> Bool {
+        asks[ask, default: []].contains { (0...60_000).contains(time - $0) }
+    }
+
+    func waiting(
+        _ d: Device, _ request: DeviceRequest, _ store: LogStore, _ ask: Ask,
+        _ kind: DeviceRequest.Kind
+    ) async throws -> DeviceRequest.Outcome? {
         for _ in 0..<12 {
+            asks[ask, default: []].append(clock)
             if case .ended(let outcome) = try await request.advance() { return outcome }
             if !isCalm {
+                if random.chance(0.05), depth < 3 {
+                    count("second commands")
+                    try await self.ask(d, kind)
+                    guard devices.contains(where: { $0 === d }) else { return nil }
+                }
+                if random.chance(0.05) {
+                    count("sleeps during a command")
+                    clock += 3_600_000
+                }
                 if random.chance(0.1) { try await edit(d) }
                 if faults.contains("pause"), random.chance(0.05) { try await pause(d) }
                 if random.chance(0.05) { return nil }
@@ -476,6 +523,7 @@ final class World: @unchecked Sendable {
             }
             clock += 40_000
         }
+        asks[ask, default: []].append(clock)
         return try await request.giveUp("It took too long (test)")
     }
 
@@ -914,7 +962,13 @@ final class World: @unchecked Sendable {
         guard try await setUp(d), try await resumed(d) else { return }
         let store = try open(d)
         let engine = try await engine(of: d, store)
-        guard let cycle = try await cycle(engine, occasion) else {
+        let id = try await store.deviceID(), start = clock
+        let ended = try await cycle(engine, occasion)
+        if let now = try? await open(d).deviceID(), now != id,
+            !isWaitedFor(Ask(by: id, of: id, isRejoin: true), at: start) {
+            early.append("nobody waited for the rejoin of \(id.hex.prefix(4))")
+        }
+        guard let cycle = ended else {
             _ = try crashed(d)
             // It can have ended its join before.
             if startsLocal, try await open(d).historyProgress() == nil { d.hasJoined = true }
@@ -1376,8 +1430,14 @@ final class World: @unchecked Sendable {
             }
         }
         if faults.contains("retire"), !losesSomething {
-            let shown = Set(
-                try await open(new).devices().filter { $0.retired != nil }.map(\.device))
+            var shown: Set<DeviceID> = []
+            for record in try await open(new).devices() {
+                guard let end = record.retired else { continue }
+                shown.insert(record.device)
+                if !isWaitedFor(Ask(by: end.by, of: record.device, isRejoin: false), at: end.wall) {
+                    bad.append("nobody waited for the retirement of \(record.device.hex.prefix(4))")
+                }
+            }
             let back = retired.subtracting(shown)
             if !back.isEmpty {
                 bad.append("the ids \(back.map { $0.hex.prefix(4) }) aren't retired any more")

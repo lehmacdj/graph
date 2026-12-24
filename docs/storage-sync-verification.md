@@ -406,6 +406,23 @@ Of five mistakes that were put into this part at `45f81ab3`, four are found: a d
 
 Nine mistakes were put into this part, with 60 runs each. Six are found: a look that doesn't wait for the repair or downloads no files, a merge that is resumed without its new configuration, a retired status that is replaced by a live one (1 of 60 runs), changes that count as sent after rejoining, and a command that always says that nothing is unsent. Three aren't: a repair that marks nothing as not sent after a move, a merge that keeps the device id, and a retirement that doesn't wait for the changes, after which the command still says how many aren't sent. Each of these three makes several of the package's own tests fail.
 
+**Requests that end with their command** (at `7d318ccc`). Commands ask to retire a device or to rejoin, and wait as [the rule](storage-sync-next/retiring-pausing-and-rejoining.md#requests-end-with-their-command) says. Some are killed, some wait while the computer sleeps for an hour or the graph is paused, and a second command can ask for the same thing. A device is erased only if the command named nothing that is only there. Beyond what the runs above check, no device retires or rejoins unless some command has said within the last minute that it waits, and none does after its command said that nothing was done. The rows start at the seeds 800000 to 870000, ten thousand apart.
+
+| Faults beside the retirements and rejoins | Runs | Runs that fail |
+|---|---|---|
+| Failed requests, cycles in which half of them fail, crashes, copies, pauses | 200 | 0 |
+| The same, with edges and databases that go back | 200 | 0 |
+| Crashes, copies, pauses, and devices that disappear | 200 | 0 |
+| The bucket loses segments, statuses and files, with repairs, failed requests and crashes | 200 | 0 |
+| Moves, with failed requests, crashes, copies and pauses | 150 | 0 |
+| Merges from another bucket, the same | 150 | 0 |
+| Merges within one bucket, the same | 150 | 0 |
+| Pauses only | 100 | 0 |
+
+In all rows, other devices act between two requests. Of seven mistakes in this part, with 100 runs each, three are found: requests that never expire, a check only before the first attempt of the write (1 of 100 runs), and a command that leaves its request behind. The other four are found by the package's own tests: no note that the write begins, files that are here again but don't count as unsent, a request to retire that stays after a rejoin, and a retirement while a repair still reads the bucket.
+
+**A backup from before a move** (at `7d318ccc`, a direct test). A device adds a file and removes a node, sends both to the old bucket, moves, and is replaced by an older copy before it syncs with the new one. If the copy first syncs with the old bucket and then moves, every device has the edit, its file and the removal. If its configuration is changed by hand and the old bucket is never read, both are missing without a notice, as [the text](storage-sync-next/rebuilding-and-recovery.md#backups) says.
+
 **Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels or changes from a newer program.
 
 ## Commands on two devices at once
@@ -513,7 +530,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | Requests to retire or rejoin end with their command in the engine | Run the [Swift engine with random faults](#the-swift-engine-with-random-faults) again when that is implemented. |
+| 1 | The sync service and `ge sync` keep the rules as separate processes | Kill them at any time once retiring and rejoining are commands: requests that expire, a pause while a command waits, two commands at once, and a copy of the directory right after a pause, which has to open. |
 | 3 | Merging segments loses nothing | Only when a later version [merges](storage-sync-next/compaction-and-snapshots.md): run it with losses between listing again and deleting. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
