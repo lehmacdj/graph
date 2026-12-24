@@ -1,28 +1,25 @@
 // Random runs of the real engine: devices with real databases share a bucket
-// in memory. It uses only edits, passes of the engine and copies of the
+// in memory. It uses only edits, cycles of the engine and copies of the
 // database's files, and compares what users see, so it doesn't depend on how
 // changes are named.
 //
 //   EngineRuns FIRST COUNT [requests] [crash] [between] [copy] [restore]
-//              [disk] [clone] [gone] [loss] [trace]
+//              [gone] [status] [loss] [trace]
 //
 //   requests  requests fail, before or after they take effect
-//   crash     an engine stops at a request, and a new one starts later
-//   between   another device edits or syncs between two requests of a pass
-//   copy      a graph directory is copied to another path
+//   crash     an engine is killed at a request, and a new one starts later
+//   between   another device edits or syncs between two requests of a cycle,
+//             or the same one uploads files there
+//   copy      a graph directory is copied, and both are used
 //   restore   a graph directory is replaced by an older copy
-//   disk      the same, and nothing notices, since the file stays the same one
-//   clone     a graph directory is copied, and nothing notices, as when a
-//             whole machine is cloned
 //   gone      a device disappears for good
-//   loss      the bucket loses a segment or a status
+//   status    the bucket loses a status or its list of devices
+//   loss      the bucket loses a segment or one of these
 //
 // At the end every engine starts again without faults, and a new device joins.
 // Then all show the same facts: every one that a device added or that a copy
 // still held, and that no user removed who saw it. The new device can also
 // fetch the data. A fact is a node or a version of a node's data.
-//
-// The engine recognizes a copy by the machine and the inode of the database.
 //
 // Build and run it in this directory. A sandbox may keep the engine from
 // creating files for sealed blobs, and then uploads are blocked.
@@ -36,7 +33,6 @@ import GraphLog
 import GraphLogStore
 import GraphStore
 import GraphSync
-import SQLite3
 
 struct Random: RandomNumberGenerator {
     var state: UInt64
@@ -50,21 +46,18 @@ struct Random: RandomNumberGenerator {
     mutating func chance(_ p: Double) -> Bool { Double.random(in: 0..<1, using: &self) < p }
 }
 
-struct Crash: Error {}
-struct Stopped: Error { var why: String }
-
-/// The bucket as one pass sees it
+/// The bucket as the engines see it
 final class Requests: ObjectStore, @unchecked Sendable {
     let world: World
     init(_ world: World) { self.world = world }
 
-    private func request<T>(_ body: () async throws -> T) async throws -> T {
-        try await world.beforeRequest()
+    private func request<T>(_ key: String, _ body: () async throws -> T) async throws -> T {
+        try await world.beforeRequest(key)
         let lost = world.failsNow()
         if lost, world.random.chance(0.5) { throw Self.failure }
         let result = try await body()
         if lost { throw Self.failure }
-        try await world.beforeRequest()
+        try await world.beforeRequest(key)
         return result
     }
     static let failure = ObjectStoreError.transport(
@@ -73,25 +66,25 @@ final class Requests: ObjectStore, @unchecked Sendable {
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition
     ) async throws -> WriteResult {
-        try await request { try await world.bucket.put(key, content, if: condition) }
+        try await request(key) { try await world.bucket.put(key, content, if: condition) }
     }
-    func get(_ key: String, unless known: ETag?) async throws -> ReadResult {
-        try await request { try await world.bucket.get(key, unless: known) }
+    func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
+        try await request(key) { try await world.bucket.get(key, unless: known, limit: limit) }
     }
     func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
-        try await request { try await world.bucket.get(key, range: range, of: etag) }
+        try await request(key) { try await world.bucket.get(key, range: range, of: etag) }
     }
     func head(_ key: String) async throws -> ObjectInfo? {
-        try await request { try await world.bucket.head(key) }
+        try await request(key) { try await world.bucket.head(key) }
     }
     func delete(_ key: String) async throws {
-        try await request { try await world.bucket.delete(key) }
+        try await request(key) { try await world.bucket.delete(key) }
     }
     func list(
         prefix: String, delimiter: String?, startAfter: String?,
         continuationToken: String?, maxKeys: Int?
     ) async throws -> ListPage {
-        try await request {
+        try await request(prefix) {
             try await world.bucket.list(
                 prefix: prefix, delimiter: delimiter, startAfter: startAfter,
                 continuationToken: continuationToken, maxKeys: maxKeys)
@@ -101,15 +94,13 @@ final class Requests: ObjectStore, @unchecked Sendable {
 
 final class Device {
     let name: String
-    let directory: URL
+    var directory: URL
     var store: LogStore?
-    var engine: (uploader: Uploader, discovery: Discovery)?
-    /// Edits since the last pass that ended well
+    var engine: SyncEngine?
+    /// Edits since the last cycle after which everything was sent
     var unsent: Set<Int> = []
     var backup: URL?
     var isBusy = false
-    /// As it was last printed
-    var id: DeviceID?
 
     init(_ name: String, _ directory: URL) { (self.name, self.directory) = (name, directory) }
 }
@@ -120,10 +111,16 @@ final class World: @unchecked Sendable {
     let faults: Set<String>
     let root: URL
     let graph = GraphID.random()
+    let keys: InMemoryGraphKeyStore
+    let start = ContinuousClock.now
     var devices: [Device] = []
-    var clock: Int64 = 1_800_000_000_000
+    static let firstTime: Int64 = 1_800_000_000_000
+    var clock = World.firstTime
     var isCalm = false
     var crashIn: Int?
+    var crash: () -> Void = {}
+    /// The engine in a cycle beside which it may upload files
+    var beside: SyncEngine?
     var depth = 0
     /// Facts, by the order in which they were added
     var added: Set<Int> = [], removed: Set<Int> = [], mayBeLost: Set<Int> = []
@@ -133,17 +130,20 @@ final class World: @unchecked Sendable {
     var names = 0
     var seen: [String: Int] = [:]
     var stops: [String: String] = [:]
+    /// Whether devices differed until the complete listing
+    var late = false
     var steps: [String] = []
 
     init(seed: UInt64, faults: Set<String>) throws {
         (random, self.faults) = (Random(state: seed), faults)
         seedRandom(seed)
+        keys = InMemoryGraphKeyStore(
+            GraphKeys(graph: graph, key: GraphKey(bytes: Data(repeating: 1, count: 32))!))
         // temporaryDirectory ignores TMPDIR.
         let temporary = ProcessInfo.processInfo.environment["TMPDIR"]
             ?? FileManager.default.temporaryDirectory.path
         root = URL(filePath: temporary).appending(path: "engine-\(UUID())")
-        try FileManager.default.createDirectory(
-            at: root.appending(path: "cache"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
     func list(_ facts: Set<Int>) -> String {
@@ -154,8 +154,7 @@ final class World: @unchecked Sendable {
     func count(_ what: String) { seen[what, default: 0] += 1 }
 
     var options: LogStore.Options {
-        LogStore.Options(
-            now: { [unowned self] in clock }, machineID: { Data(repeating: 7, count: 16) })
+        LogStore.Options(now: { [unowned self] in clock })
     }
 
     func open(_ d: Device) throws -> LogStore {
@@ -189,17 +188,28 @@ final class World: @unchecked Sendable {
         return true
     }
 
-    func beforeRequest() async throws {
+    func beforeRequest(_ key: String) async throws {
         if let left = crashIn, depth == 1 {
             crashIn = left - 1
-            if left == 0 { throw Crash() }
+            if left == 0 {
+                // The program ends here: what waits for this request never goes on.
+                crash()
+                await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+            }
         }
         guard !isCalm, depth == 1, faults.contains("between"), random.chance(0.05) else { return }
+        // An upload of a file can't wait for itself.
+        if let engine = beside, !key.contains("/blobs/"), random.chance(0.3) {
+            beside = nil
+            count("files beside a cycle")
+            _ = try await engine.serveFiles()
+            return
+        }
         guard let other = devices.filter({ !$0.isBusy }).randomElement(using: &random) else {
             return
         }
         count("steps in between")
-        if random.chance(0.4) { try await edit(other) } else { await pass(other) }
+        if random.chance(0.4) { try await edit(other) } else { try await pass(other) }
     }
 
     // MARK: Steps
@@ -260,7 +270,7 @@ final class World: @unchecked Sendable {
         })
     }
 
-    func pass(_ d: Device) async {
+    func pass(_ d: Device, _ given: SyncEngine.Occasion? = nil) async throws {
         depth += 1
         d.isBusy = true
         defer {
@@ -269,122 +279,113 @@ final class World: @unchecked Sendable {
         }
         clock += .random(in: 0...50, using: &random)
         let sending = d.unsent
-        note("\(d.name) syncs")
-        do {
-            let store = try open(d)
-            let engine = d.engine ?? make(store)
-            d.engine = engine
-            guard try await ready(d, engine.uploader) else { return }
-            let waiting = try await engine.uploader.sendWaitingChanges()
-            for (id, why) in waiting {
-                if case .differs = why {
-                    throw Stopped(why: "waiting changes of \(id.hex.prefix(4)) differ")
-                }
-                count("waits: \(why)".components(separatedBy: "(")[0])
-            }
-            let report = try await engine.discovery.run(
-                ownStatus: await engine.uploader.statusETag
-            ) { _ in
-                guard try await self.ready(d, engine.uploader) else {
-                    throw Stopped(why: "own status")
-                }
-            }
-            for id in report.diverged.keys {
-                stops["\(d.name) reads \(id.hex.prefix(4))"] = "diverged"
-                count("diverged")
-            }
-            _ = try await store.recordCut()
-            stops["\(d.name) reads"] = report.missing.isEmpty ? nil : "changes are missing"
-            switch try await engine.uploader.upload() {
-            case .done:
-                d.unsent.subtract(sending)
-                let id = try await store.deviceID()
-                if id != d.id { note("\(d.name) is device \(id.hex)") }
-                d.id = id
-                stops[d.name] = nil
-                note("\(d.name) is done")
-            case let other:
-                let notices = try await store.notices().joined(separator: "; ")
-                throw Stopped(why: "upload \(other): \(notices)")
-            }
-        } catch is Crash {
+        let occasion = given
+            ?? [.now, .now, .now, .due, .due, .flush].randomElement(using: &random)!
+        note("\(d.name) syncs (\(occasion))")
+        let store = try open(d)
+        let engine = try await engine(of: d, store)
+        guard let cycle = try await cycle(engine, occasion) else {
             note("\(d.name) crashes")
             count("crashes")
-            (d.engine, d.store) = (nil, nil)
-        } catch let stopped as Stopped {
-            note("\(d.name) stops: \(stopped.why)")
-            count("stopped")
-            stops[d.name] = stopped.why
-        } catch {
-            note("\(d.name) fails: \(error)")
-            count(error is ObjectStoreError ? "passes that failed" : "other error: \(error)")
+            // The old program keeps its lock here, so go on with its files.
+            let to = root.appending(path: "after-crash-\(UUID())")
+            try FileManager.default.copyItem(at: d.directory, to: to)
+            (d.engine, d.store, d.directory) = (nil, nil, to)
+            return
+        }
+        let left = try await store.unsentChanges().count
+        if left == 0 { d.unsent.subtract(sending) }
+        let notices = try await store.notices().filter { !$0.contains("a copy of this") }
+        stops[d.name] = notices.isEmpty ? nil : notices.joined(separator: "; ")
+        if cycle.state != .syncing { stops[d.name, default: ""] += " is \(cycle.state)" }
+        if let error = cycle.error {
+            count(error.contains("lost") ? "cycles that failed" : "other error: \(error.prefix(90))")
+            if isCalm { stops[d.name, default: ""] += " \(error)" }
+        }
+        let device = try await store.deviceID().hex.prefix(4)
+        note("\(d.name) (\(device)) sent \(cycle.sent), \(left) left"
+            + (cycle.error.map { ", error: \($0)" } ?? "")
+            + (stops[d.name].map { ", says: \($0)" } ?? ""))
+    }
+
+    /// Nil if the engine crashed.
+    func cycle(
+        _ engine: SyncEngine, _ occasion: SyncEngine.Occasion
+    ) async throws -> SyncEngine.Cycle? {
+        guard depth == 1 else { return try await engine.completeCycle(occasion) }
+        defer { (crash, beside) = ({}, nil) }
+        return try await withCheckedThrowingContinuation { continuation in
+            crash = { continuation.resume(returning: nil) }
+            Task {
+                do {
+                    continuation.resume(returning: try await self.steps(engine, occasion))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
         }
     }
 
-    func ready(_ d: Device, _ uploader: Uploader) async throws -> Bool {
-        let state = try await uploader.check()
-        if state != .ready { throw Stopped(why: "check \(state)") }
-        return true
+    /// Everything that can be done, or some of it in another order
+    func steps(
+        _ engine: SyncEngine, _ occasion: SyncEngine.Occasion
+    ) async throws -> SyncEngine.Cycle {
+        if isCalm || !faults.contains("between") || random.chance(0.5) {
+            return try await engine.completeCycle(occasion)
+        }
+        beside = engine
+        let cycle = await engine.cycle(occasion)
+        beside = nil
+        if random.chance(0.3) { return cycle }
+        _ = try await engine.serveFiles()
+        beside = engine
+        return await engine.cycle(occasion)
     }
 
-    var remote: RemoteGraph {
-        RemoteGraph(
-            store: Requests(self), prefix: "",
-            keys: GraphKeys(graph: graph, key: GraphKey(bytes: Data(repeating: 1, count: 32))!),
-            retries: RetryPolicy(attempts: 3) { _ in })
+    func engine(of d: Device, _ store: LogStore) async throws -> SyncEngine {
+        if let engine = d.engine { return engine }
+        guard let lock = try await EngineLock.tryAcquire(graph: d.directory) else {
+            throw Impossible(what: "the engine's lock of \(d.name) is held")
+        }
+        let cache = d.directory.appending(path: "cache")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        var options = EngineOptions(cache: cache, deviceName: { "device" }, program: "test")
+        options.retries = RetryPolicy(attempts: 3) { _ in }
+        options.fetchesInFlight = 1
+        options.filesInFlight = 1
+        options.now = { [unowned self] in start + .milliseconds(clock - World.firstTime) }
+        options.sleep = { [unowned self] in clock += Int64($0 / .milliseconds(1)) }
+        let engine = SyncEngine(
+            store: store, lock: lock, bucket: Requests(self), prefix: "", keys: keys,
+            options: options)
+        d.engine = engine
+        return engine
     }
 
-    func make(_ store: LogStore) -> (uploader: Uploader, discovery: Discovery) {
-        let cache = root.appending(path: "cache")
-        var options = Discovery.Options(cache: cache)
-        options.pause = {}
-        options.retiredInterval = .zero
-        return (
-            Uploader(
-                remote: remote, store: store,
-                options: .init(name: "device", program: "test", cache: cache)),
-            Discovery(remote: remote, store: store, options: options)
-        )
-    }
+    struct Impossible: Error { var what: String }
 
     /// Closes the database, so that its files are complete.
     func close(_ d: Device) { (d.engine, d.store) = (nil, nil) }
 
-    /// Writes this file's inode into the copy marker.
-    func hideCopy(_ directory: URL) throws {
-        let path = directory.appending(path: LogStore.databaseFileName).path
-        var info = stat()
-        guard stat(path, &info) == 0 else { throw Stopped(why: "no database") }
-        let marker = String(repeating: "07", count: 16) + String(format: "%016llx", info.st_ino)
-        var db: OpaquePointer?
-        defer { sqlite3_close(db) }
-        let sql = "UPDATE meta SET value = x'\(marker)' WHERE key = 'copy_marker'"
-        guard sqlite3_open(path, &db) == SQLITE_OK,
-            sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, sqlite3_changes(db) == 1
-        else { throw Stopped(why: "the marker can't be written") }
-    }
-
-    func copy(_ d: Device, hidden: Bool) async throws {
+    func copy(_ d: Device) throws {
         close(d)
         let to = newDevice()
         try FileManager.default.copyItem(at: d.directory, to: to.directory)
-        if hidden { try hideCopy(to.directory) }
         to.unsent = d.unsent
         devices.append(to)
-        note("\(to.name) is a \(hidden ? "clone" : "copy") of \(d.name)")
-        count(hidden ? "clones" : "copies")
+        note("\(to.name) is a copy of \(d.name)")
+        count("copies")
     }
 
-    func disk(_ d: Device, hidden: Bool) async throws {
+    func disk(_ d: Device) throws {
         close(d)
         if let backup = d.backup, random.chance(0.5) {
-            try FileManager.default.removeItem(at: d.directory)
+            d.directory = root.appending(path: "restored-\(UUID())")
             try FileManager.default.copyItem(at: backup, to: d.directory)
-            if hidden { try hideCopy(d.directory) }
             mayBeLost.formUnion(d.unsent)
             d.unsent = []
-            note("\(d.name) goes back\(hidden ? "" : ", as a new file")")
-            count(hidden ? "disks that went back" : "restored directories")
+            note("\(d.name) goes back")
+            count("databases that went back")
         } else {
             let to = root.appending(path: "backup-\(UUID())")
             try FileManager.default.copyItem(at: d.directory, to: to)
@@ -394,7 +395,7 @@ final class World: @unchecked Sendable {
     }
 
     func lose() async throws {
-        let kind = random.chance(0.7) ? "/ops/" : "/devices/"
+        let kind = faults.contains("loss") && random.chance(0.7) ? "/ops/" : "/devices/"
         let keys = await bucket.keys.filter { $0.contains(kind) }
         guard let key = keys.randomElement(using: &random) else { return }
         try await bucket.delete(key)
@@ -402,12 +403,8 @@ final class World: @unchecked Sendable {
         count("lost objects")
     }
 
-    /// Today only the engine's check of its own uploads repairs the bucket.
-    /// Call the repair on request here once there is one.
-    func repair(_ d: Device) async {
-        close(d)
-        await pass(d)
-    }
+    /// The engine has no repair yet. Ask for it here once there is one.
+    func repair(_ d: Device) async throws { try await pass(d, .now) }
 
     func run() async throws -> [String] {
         for _ in 0..<2 { _ = try addDevice() }
@@ -419,24 +416,23 @@ final class World: @unchecked Sendable {
                 if faults.contains("crash"), random.chance(0.3) {
                     crashIn = .random(in: 0..<30, using: &random)
                 }
-                await pass(d)
+                try await pass(d)
                 crashIn = nil
             case ..<0.88: if devices.count < 4 { _ = try addDevice() }
             case ..<0.89:
                 if faults.contains("gone"), devices.count > 2 {
                     close(d)
                     devices.removeAll { $0 === d }
+                    stops[d.name] = nil
                     mayBeLost.formUnion(d.unsent)
                     note("\(d.name) disappears")
                     count("devices that disappear")
                 }
-            case ..<0.91: if faults.contains("loss") { try await lose() }
+            case ..<0.91: if !faults.isDisjoint(with: ["loss", "status"]) { try await lose() }
             case ..<0.94:
-                let hidden = ["copy", "clone"].filter(faults.contains).randomElement(using: &random)
-                if let hidden, devices.count < 5 { try await copy(d, hidden: hidden == "clone") }
+                if faults.contains("copy"), devices.count < 5 { try copy(d) }
             default:
-                let hidden = ["restore", "disk"].filter(faults.contains).randomElement(using: &random)
-                if let hidden { try await disk(d, hidden: hidden == "disk") }
+                if faults.contains("restore") { try disk(d) }
             }
         }
         isCalm = true
@@ -447,17 +443,25 @@ final class World: @unchecked Sendable {
             // What only the lost object held is gone.
             mayBeLost.formUnion(added.subtracting(held))
         }
-        for d in devices { await repair(d) }
-        // An engine that starts again checks everything.
-        for _ in 0..<5 {
+        for d in devices { try await repair(d) }
+        // Ordinary cycles bring everything that a status announces.
+        for _ in 0..<3 { for d in devices { try await pass(d, .now) } }
+        var early: [Set<Int>] = []
+        for d in devices { early.append(try await facts(d)) }
+        if Set(early).count > 1 {
+            late = true
+            for (d, facts) in zip(devices, early) { note("\(d.name) shows \(list(facts))") }
+        }
+        // After a day, a complete listing finds the rest.
+        for round in 0..<5 {
+            clock += round % 2 == 0 ? 86_400_000 : 100_000
             for d in devices {
-                clock += 100_000
                 if random.chance(0.5) { close(d) }
-                await pass(d)
+                try await pass(d, .now)
             }
         }
         let new = try addDevice()
-        for _ in 0..<2 { await pass(new) }
+        for _ in 0..<2 { try await pass(new, .now) }
         var bad: [String] = []
         var views: [(String, Set<Int>)] = []
         for d in devices { views.append((d.name, try await facts(d))) }
@@ -468,7 +472,7 @@ final class World: @unchecked Sendable {
             if !gone.isEmpty { bad.append("\(name) lacks edits \(list(gone))") }
             // A removal that a disk took back needn't hold.
             let back = view.intersection(removed).subtracting(view.compactMap { nodeOf[$0] })
-            if faults.isDisjoint(with: ["disk", "restore"]), !back.isEmpty {
+            if !faults.contains("restore"), !back.isEmpty {
                 bad.append("\(name) shows removed \(list(back))")
             }
             if view != views[0].1 { bad.append("\(name) differs from \(views[0].0)") }
@@ -479,11 +483,14 @@ final class World: @unchecked Sendable {
     /// Data that a new device shows, but can't fetch
     func blobsLacking(_ d: Device) async throws -> Set<Int> {
         let store = try open(d)
-        let blobs = try await store.blobsOfVersions()
-        for hash in blobs { try await store.want(hash) }
-        _ = try await BlobTransfers(
-            remote: remote, store: store, cache: root.appending(path: "cache")
-        ).serveWants()
+        var blobs: Set<ContentHash> = []
+        for node in try await store.nodes() {
+            for version in try await store.dataVersions(of: node) {
+                if case .content(let hash, _, nil) = version.content { blobs.insert(hash) }
+            }
+        }
+        for hash in blobs.sorted() { try await store.want(hash) }
+        _ = try await engine(of: d, store).serveWants()
         return Set(blobs.filter { !store.blobs.contains($0) }.map { versions[$0]! })
     }
 
@@ -514,7 +521,7 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 let first = UInt64(arguments.first ?? "0")!, runs = UInt64(arguments.dropFirst().first ?? "20")!
 let faults = Set(arguments.dropFirst(2))
 var seen: [String: Int] = [:]
-var failed = 0, stopped = 0, silent = 0
+var failed = 0, stopped = 0, silent = 0, late: [UInt64] = []
 for seed in first..<first + runs {
     let world = try World(seed: seed, faults: faults)
     do {
@@ -523,6 +530,7 @@ for seed in first..<first + runs {
             print(world.graph.hex, world.steps.joined(separator: "\n"))
         }
         if !world.stops.isEmpty { stopped += 1 }
+        if world.late { late.append(seed) }
         if !bad.isEmpty {
             failed += 1
             if world.stops.isEmpty { silent += 1 }
@@ -540,4 +548,5 @@ for seed in first..<first + runs {
 print(
     "\(runs) runs, \(failed) failed, \(silent) of them silently;",
     "\(stopped) with a device that had stopped or reported a loss")
+print("\(late.count) runs in which devices differed until the complete listing", late.prefix(4))
 for (what, n) in seen.sorted(by: { $0.key < $1.key }) { print("  \(n) \(what)") }

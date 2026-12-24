@@ -24,7 +24,7 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 3. **Create the directory with a condition,** and draw a new device id when a graph [is first added](#two-copies-that-sync-for-the-first-time).
 4. **Retry a conditional write only after reading again.** An old proposal with a fresh ETag [can undo a retirement](#retrying-a-conditional-write).
 
-**Acceptance test.** Run the [Swift engine with random faults](#the-swift-engine-with-random-faults) after the switch. Clones, databases that go back, and seed 140204 must not fail. Loss of the only copy of a change must be reported whenever something in the bucket names it.
+**Acceptance test.** Run the [Swift engine with random faults](#the-swift-engine-with-random-faults) after each change of the engine. Clones, databases that go back, and seed 140204 must not fail, and they don't. Loss of the only copy of a change must be reported whenever something in the bucket names it.
 
 ## Merge semantics
 
@@ -292,20 +292,32 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 ## The Swift engine with random faults
 
-[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` against one bucket in memory. It uses only edits, passes of the engine and copies of the files, and compares the nodes and data that devices show, so it stays valid when changes get other names. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 120000, 130000 and 140000. At the end every engine starts again without faults, and a new device joins and fetches the data.
+[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `5e18bf6d`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 130000, 140000, 150000, 120000 and 140000.
 
-| Faults | Runs | Runs that fail | Of those, without a stop or a report |
-|---|---|---|---|
-| Failed requests, crashes at a request, other devices acting between two requests, copies, restored directories | 800 | 0 | – |
-| The bucket loses segments and statuses | 300 | 0 | – |
-| A database goes back or is cloned, and the engine can't notice | 300 | 168 | 0 |
-| The first two rows' faults together, and devices disappear | 300 | 4 | 2 |
+At the end the faults stop. After four ordinary cycles of each device, the devices are compared for the first time. Then the clock moves on by days, so that complete listings run, a new device joins and fetches the data, and all are compared again.
 
-- **Clones and databases that go back:** each failing run has a device that stopped because its waiting changes differ from the bucket's. The engine can't renumber them, since that was never written.
-- **Losses with devices that disappear:** nobody uploads another device's changes again. Two runs fail without a report. In one (seed 140001), the bucket had lost a segment and also the status that names it. In the other (seed 140204), a device sent an edit and went back to an older copy, which gave it a new id. Then the bucket lost the status under the old id, and no device shows the edit any more.
-- With names from hashes and a repair on request, the last two rows should have no failures.
+| Faults | Runs | Runs that fail | Of those, without a report | Differed until a complete listing |
+|---|---|---|---|---|
+| Failed requests, crashes at a request, other devices or an upload of files acting between two requests, copies, databases that go back | 800 | 0 | – | 0 |
+| Copies and databases that go back | 300 | 0 | – | 0 |
+| The first row's faults, and devices disappear | 300 | 0 | – | 1 |
+| The first row's faults, and the bucket loses statuses and the directory | 300 | 0 | – | 1 |
+| The bucket loses segments, statuses and the directory | 300 | 45 | 0 | 33 |
+| The same with the third row's faults | 300 | 48 | 0 | 34 |
 
-**Limits.** Passes of two devices interleave at requests, one inside the other. Nothing here makes a power failure undo a transaction. There are no labels, retired devices or changes from a newer program.
+- **Copies and databases that go back:** nothing tells the engine about either. In the design with positions, 168 of 300 such runs failed.
+- **The runs that needed a complete listing:** an upload stops after a segment and before its status. Then that database goes back, so it doesn't send these changes again, and devices that have read further don't see the segment. The [daily listing](#changes-named-by-their-hashes) is there for this. Such seeds are 140046 and 150207.
+- **A change that waits for its file** can be lost. In four runs of the first row, a later change is sent, and then the database goes back to before both. All devices agree, and go on reporting the missing change.
+- **Losses:** the repair isn't built, so devices stay different, but in every failing run a device reports the loss. Seed 140204, in which nobody noticed a loss before, passes.
+
+As a control, nine mistakes were put into the engine one at a time. Eight are found:
+
+- after the complete listing: no such listing, files that aren't uploaded, and losses that aren't reported;
+- only before it: a status written without its condition, changes that count as sent before the status is written, a device that skips what a copy wrote into its log, a lost status that isn't written again (1 of 200 runs), and a count that starts from 0 after a loss.
+
+The ninth, ignoring a count that fell, isn't found. In these runs a count falls only by a late write or an older copy of the bucket, and neither is among the faults.
+
+**Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels, retired devices or changes from a newer program.
 
 ## Commands on two devices at once
 
@@ -393,7 +405,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | The engine follows the rules for changes named by their hashes | Run the [Swift engine with random faults](#the-swift-engine-with-random-faults) once it is switched, then add the repair to it. |
+| 1 | The engine follows the rules for changes named by their hashes | Add the repair to the [Swift engine with random faults](#the-swift-engine-with-random-faults). |
 | 2 | Losses can be repaired in the engine | Remove segments, statuses and blobs, then run the repair on every device. |
 | 3 | Merging segments loses nothing | Only if version 1 or a later one [merges](storage-sync-next/open-questions.md#merging-in-version-1): run it with losses between listing again and deleting. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
