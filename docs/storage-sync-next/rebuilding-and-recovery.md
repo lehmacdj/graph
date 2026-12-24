@@ -43,7 +43,7 @@ The last sentence always comes, also when nothing was missing. One repair on eac
 
 The new database is an empty synced graph with the graph's id, a new device id and `maintenance = 'joining'`. Its first complete listing reads the whole log, several segments at once. [AGENT CHOICE: parallel-fetches] Then it clears `maintenance` and writes its directory entry and its status. An interrupted join goes on with the segments that it hasn't read.
 
-**Until then the graph is incomplete, and every program says so.** `ge` and the app show "Reading the history: 12,400 of 72,926 segments. The graph is incomplete until this is done." Reading works, and shows what has arrived. Writing is refused, since the user would edit without seeing what is there. [OPEN: editing-while-joining] How long this takes depends on how often the graph was edited (see the numbers in [Open questions](open-questions.md#merging-in-version-1)).
+**Until then the graph is incomplete, and every program says so.** `ge` and the app show "Reading the history: 12,400 of 72,926 segments. The graph is incomplete until this is done." Reading works, and shows what has arrived. Writing is refused, since the user would edit without seeing what is there. How long this takes depends on how often the graph was edited (see the numbers in the [decision log](../storage-sync-decisions.md#compaction-and-snapshots)).
 
 If something is missing afterwards, the device says so, as far as something names it (see Discovery and upload: What the bucket lacks).
 
@@ -57,7 +57,7 @@ If something is missing afterwards, the device says so, as far as something name
 
 - The merged graph has the facts and the history of both graphs. Changes keep their ids, clocks and import flags, so node times are kept too.
 - Plain labels with the same text become twins, which can be folded with `mg`. Deduplicating them during a merge is left for after version 1, and so is a smarter merge of copies that diverged long ago.
-- A graph and a copy of it merge in the same way. What both hold is one set of changes. The original and a copy of a local graph come together like this: whichever is added second is refused by `ge sync add`, and the user runs the merge. [OPEN: add-for-existing-graph] It shows as a new device.
+- A graph and a copy of it merge in the same way. What both hold is one set of changes. The original and a copy of a local graph come together like this: whichever is added second is refused by `ge sync add`, and the user runs the merge. It shows as a new device.
 - The source's other devices aren't devices of the target. Where only their changes name them, the target's devices label them by their short ids. [AGENT CHOICE: merge-writes-no-statuses] Each of them can merge into the target itself.
 - The source's old status stays live in its old bucket.
 

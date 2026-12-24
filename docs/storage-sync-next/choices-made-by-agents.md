@@ -305,7 +305,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** `ge sync add` sets `sync_state.first_sync_pending` in its local transaction. The engine clears it only when it has created the directory with `If-None-Match: *`, or finds one that is its own create. Otherwise it stops with `graph-already-exists`. If `add` can't look into the bucket, it goes on, and this check stops the graph later.
 - **Instead of:** A flag in memory, which disappears on restart. Creating the directory inside `ge sync add`, which needs the network and still leaves a crash window. Or refusing `add` without a network: the check is needed for races in any case, and the merge accepts a graph that it has stopped.
-- **Why:** The owner decided that a graph which is already there is refused, and that an interrupted first sync is confirmed only by a directory that lists no other device. The flag makes the engine keep to both after a crash.
+- **Why:** The owner decided that a graph which is already there is refused, and that an interrupted first sync goes on if the directory lists its device, also among others. The flag makes the engine keep to both after a crash.
 - **Checked:** The race for the create, in [a model](../storage-sync-verification.md#who-created-the-directory). A second model visits every state with the new id that `add` draws (`verification/test_first_sync.py`), without a failure.
 - **To change it later:** Change local startup. The bucket's format doesn't change.
 - **Details:** [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [decision log, Encryption](../storage-sync-decisions.md#encryption)

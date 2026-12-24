@@ -74,7 +74,7 @@ The same test can admit A after a restart. The model ends at admission. By the o
 
 **A late commit.** The first create times out. A read sees nothing and the engine prepares a fresh request. Now the first commits and the second loses. Checking only the latest envelope can strand the winner (`first-latest`). Keeping evidence of every request until the outcome is settled passed with failures before or after commit (`first-body-retry`) and with late commits (`first-late`). These runs allow two copies and publication of shared history by the winner. The runs with saved envelopes exclude unrelated joins.
 
-The [chosen test](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) is the first one. The other two assume local evidence survives restart and belongs to one attempt. A copy that takes a new identity while its gate is set would therefore have to draw a new attempt id. Losing the evidence is outside the checks. No directory format, recovery method or in-place rewrite of a lost directory is assumed to preserve it in the actual design.
+The [chosen test](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) goes by the device's own id, alone or among others. That is enough because `ge sync add` draws a new id, which these runs don't model (see [Two copies that sync for the first time](#two-copies-that-sync-for-the-first-time)). The other two assume local evidence survives restart and belongs to one attempt. A copy that takes a new identity while its gate is set would therefore have to draw a new attempt id. Losing the evidence is outside the checks. No directory format, recovery method or in-place rewrite of a lost directory is assumed to preserve it in the actual design.
 
 **Other checks.**
 
@@ -208,7 +208,7 @@ It notices when a change or a status names a change that it can't find. Sometime
 - One cause of the rest is a late write: a device's first status arrives after the loss, and its count is too low.
 - Nobody writes a new status for a log whose device has retired or taken another id. In the first row, 4,859 more runs miss only changes of such logs.
 
-**Editing while joining.** New devices edit before they have read the whole log, 14,536 times in the runs of the first row. Nothing is lost and all devices agree, so joining read-only only protects the user from [editing without seeing what is there](storage-sync-next/open-questions.md#editing-while-joining).
+**Editing while joining.** New devices edit before they have read the whole log, 14,536 times in the runs of the first row. Nothing is lost and all devices agree, so joining read-only only protects the user from [editing without seeing what is there](storage-sync-next/rebuilding-and-recovery.md#new-devices).
 
 **Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 4,241 of 20,000 runs. If it waits, none do. No edit is lost either way.
 
@@ -263,7 +263,7 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 - Both copies never go on without a merge, and no device goes on with another key than the directory's.
 - From every state, some steps lead to a bucket with the edits of both.
 - If the copies kept their device id, both would go on. If the directory were created without a condition, two keys would meet.
-- **The own id among others** would be enough to go on. No run needs the rule that the directory lists no other device, since `add` draws a new id.
+- **The own id among others** is enough to go on, since `add` draws a new id.
 
 **Limits.** A merge is one step, and the directory's key has always arrived. If the bucket loses the directory between its creation and the first status, both copies can go on.
 
@@ -410,7 +410,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 |---|---|---|
 | 1 | The engine follows the rules for changes named by their hashes | Add the repair to the [Swift engine with random faults](#the-swift-engine-with-random-faults). |
 | 2 | Losses can be repaired in the engine | Remove segments, statuses and blobs, then run the repair on every device. |
-| 3 | Merging segments loses nothing | Only if version 1 or a later one [merges](storage-sync-next/open-questions.md#merging-in-version-1): run it with losses between listing again and deleting. |
+| 3 | Merging segments loses nothing | Only when a later version [merges](storage-sync-next/compaction-and-snapshots.md): run it with losses between listing again and deleting. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
 

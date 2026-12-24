@@ -135,7 +135,8 @@ An end-to-end script runs `ge` and `graph-syncd` together as several devices. Th
 - a lost response to the create, followed by a look before and after another device joined: before, the creator goes on; after, it stops and can merge;
 - `ge sync add` without a network on a copy whose original was added before, which stops at the first-sync check;
 - `ge sync add` a second time on the same directory, and on a backup of a synced graph, which change only the configuration;
-- a graph and its copy, both edited, where the second `ge sync add` refuses and changes nothing, and the merge brings every edit to both, whichever was added first; [OPEN: add-for-existing-graph]
+- a graph and its copy, both edited, where the second `ge sync add` refuses and changes nothing, and the merge brings every edit to both, whichever was added first;
+- a first sync whose create succeeded but whose answer was lost, while another device joins before the first one looks again: the first one goes on;
 - repairing an emptied bucket with the graph's key, and replacing a key by moving to a new graph with `ge sync join --merge`;
 - a Keychain item whose 32 bytes do not derive its account's key id, refused with `invalid-key-item`; [AGENT CHOICE: local-key-lookup]
 - a check that no object in the bucket contains a known label, node id, device name or blob hash in the clear.

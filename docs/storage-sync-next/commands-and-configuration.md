@@ -87,7 +87,7 @@ Errors are readable sentences with their code in parentheses, and Keychain error
 
 **`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`.
 
-**If the bucket already holds a graph of this id,** and `<dir>` is a local graph, `add` refuses before it changes anything, and prints the command that merges this copy into it. [OPEN: add-for-existing-graph] That happens when a local graph was copied and the other copy was added first:
+**If the bucket already holds a graph of this id,** and `<dir>` is a local graph, `add` refuses before it changes anything, and prints the command that merges this copy into it. That happens when a local graph was copied and the other copy was added first:
 
 ```
 ge sync: the bucket already holds graph 5e0c…, so another copy of it was added before (graph-already-exists). To merge this copy into it, which can't be undone, run:

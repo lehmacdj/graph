@@ -2,8 +2,8 @@
 
 Compaction would merge small segments, so that devices list and fetch fewer objects. A snapshot would let a device start from a state instead of reading the whole log.
 
-- **Version 1 merges no segments.** [OPEN: merging-in-version-1]
-- **Version 1 has no snapshots.** [OPEN: snapshots-in-version-1] A joining device reads every segment.
+- **Version 1 merges no segments.** A later version adds merging.
+- **Version 1 has no snapshots.** A joining device reads every segment.
 - **Version 1 deletes nothing in the bucket.** So a loss can only come from outside, and one repair on each device and backup is enough. A later program that deletes merged segments gives this up: one round then isn't always enough.
 
 ## What the format keeps open
