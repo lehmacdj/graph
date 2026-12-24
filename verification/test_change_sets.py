@@ -53,6 +53,8 @@ Options
             segment holds all the others
   flush     edits are flushed before an upload. Off: never, so that a power
             failure can also undo what was sent, and what came after it
+  formats   no device reports a loss while a segment is listed whose format
+            it doesn't know
   previous  changes and statuses name what comes before. Off: a joining
             device notices a loss by missing positions alone
 
@@ -66,6 +68,8 @@ Faults
   gone    a device disappears for good
   union   a device that synced another graph merges it into this one
   junk    a segment also holds something that has no name
+  format  devices with the newer program may write segments of a newer
+          format, which the others can't read
 
 Repeat the counts with: python3 verification/test_change_sets.py RUNS
 """
@@ -82,11 +86,14 @@ Segment = namedtuple("Segment", "log first last ids holds junk",
 Status = namedtuple("Status", "version last_ids retired count")
 Snapshot = namedtuple("Snapshot", "version applied facts dead missing")
 OPTIONS = dict(daily=True, random=True, alone=True, all_held=True,
-               previous=True, quiet=True, flush=True, merge=False, holds=False,
-               delete=True, contents=True, snapshots=False, tombstones=True,
-               sent=True)
+               previous=True, quiet=True, flush=True, formats=True,
+               merge=False, holds=False, delete=True, contents=True,
+               snapshots=False, tombstones=True, sent=True)
 TRUSTED = "copy", "disk", "power", "junk", "union"
 LOSSES = "segment", "status", "bucket", "wipe", "gone"
+
+
+NEWER = 2       # As the junk of a segment: it has a newer format
 
 
 class Device:
@@ -116,6 +123,9 @@ class Device:
     def refer(self, ids):
         self.missing |= {i for i in ids if i and i not in self.log and
                          i not in self.applied}
+
+    def reads(self, segment):
+        return segment.junk != NEWER or self.version == 2
 
     def waits(self, change):
         return change.version > self.version or change.ahead and self.behind
@@ -246,6 +256,9 @@ class Run:
             last = first + len(ids) - 1
             segment = Segment(log, first, last, ids, junk="junk" in
                               self.faults and self.rng.random() < 0.04)
+            if "format" in self.faults and d.version == 2 and \
+                    self.rng.random() < 0.4:
+                segment = segment._replace(junk=NEWER)
             if self.write(lambda: self.put(segment)) is None:
                 return
             yield
@@ -286,7 +299,7 @@ class Run:
 
     def discover(self, d, everything=False):
         """Returns whether it could read all that it listed."""
-        statuses, whole = dict(self.statuses), True
+        statuses, whole, unread = dict(self.statuses), True, set()
         yield
         logs = set(statuses)
         if everything:
@@ -314,7 +327,11 @@ class Run:
                     whole = False
                     continue
                 got.append(s)
-                if s.junk and not self.options["alone"]:
+                if not d.reads(s):
+                    unread |= s.ids
+                    self.seen["segments of an unknown format"] += 1
+                    continue
+                if s.junk == 1 and not self.options["alone"]:
                     continue
                 if self.name(s) not in d.read:
                     for i in sorted(s.ids):
@@ -332,7 +349,8 @@ class Run:
             yield
         d.joining &= not (everything and whole)
         if everything and whole and not set(self.faults) & set(LOSSES) and \
-                d.missing - self.bucket():
+                not (unread and self.options["formats"]) and \
+                d.missing - (self.bucket() - unread):
             self.bad.add("a false report of a loss")
         return whole
 
@@ -346,9 +364,9 @@ class Run:
             yield
             two = yield from self.listing(log)
             if set(one) != set(two) or not {
-                    self.name(s) for s in one} <= d.read:
+                    self.name(s) for s in one if d.reads(s)} <= d.read:
                 return False
-            for s in one:
+            for s in filter(d.reads, one):
                 there |= s.ids
         lacks = set(d.log) - there
         self.seen["repairs"] += bool(lacks - d.unsent)
@@ -697,6 +715,11 @@ CASES = [
     ("no flush before an upload", TRUSTED, dict(flush=False)),
     ("no flush before an upload, power failures alone", ("power",),
      dict(flush=False)),
+    ("segments of a newer format", TRUSTED + ("format",), {}),
+    ("CONTROL losses reported in spite of them", TRUSTED + ("format",),
+     dict(formats=False)),
+    ("repair, everything, with segments of a newer format",
+     TRUSTED + LOSSES + ("format",), REPAIR),
     ("repair, lost segments", ("segment", "gone"), REPAIR),
     ("repair, lost segments and copies", ("segment", "gone", "copy"), REPAIR),
     ("repair, the same, statuses name what the device sent",

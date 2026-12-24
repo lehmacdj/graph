@@ -205,6 +205,8 @@ It notices when a change or a status names a change that it can't find. Sometime
 
 **Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 2,426 of 20,000 runs. If it waits, none do. No edit is lost either way.
 
+**Segments of a newer format.** Devices with a newer program write segments that the others can't read, and the others are updated later. While such a segment is listed, a device reports no change as missing. All 20,000 runs pass, and so do 20,000 with losses and repairs. If devices report anyway, 2,575 of 20,000 runs report a loss that isn't one.
+
 **Later features.** Version 1 merges no segments, deletes nothing and has no snapshots. The same runs with them:
 
 | Feature | Runs that fail |
