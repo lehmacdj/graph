@@ -335,6 +335,18 @@ As a control, ten mistakes were put into the engine one at a time, eight of them
 - both before and after it: a new count that goes on from any name in the bucket;
 - only before it, when just the statuses go back: ignoring a count that fell (1 of 200 runs, seed 180041, which passes without the mistake).
 
+**First sync and joining** (at `45f81ab3`). The graph begins as two copies of a local one. Both are added to the empty bucket at some time, and other devices join, also during the first sync. In none of 1,700 runs do both copies go on. Nothing of the refused one is sent, it loses nothing, and every join ends with all edits that were in the bucket when its last cycle began. The rows start at the seeds 250000 to 290000.
+
+| Faults | Runs | Runs that fail |
+|---|---|---|
+| None | 300 | 0 |
+| Each device has its own Keychain, and keys arrive late | 300 | 0 |
+| Failed requests, crashes in an add, a join or a first sync, and other devices acting between two requests | 300 | 0 |
+| All of these, copies made at any time, databases that go back, also to before the add, and devices that disappear | 500 | 0 |
+| Crashes, other devices between two requests, and cycles in which half of the requests fail | 300 | 0 |
+
+Of five mistakes that were put into this part, four are found: a directory that is created without its condition, any valid directory taken for the own one, no check at all, and an `add` that keeps the device id. The fifth, a join that ends although segments are unread, isn't found by these runs, but by two of the package's own tests.
+
 **Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels, retired devices or changes from a newer program.
 
 ## Commands on two devices at once
