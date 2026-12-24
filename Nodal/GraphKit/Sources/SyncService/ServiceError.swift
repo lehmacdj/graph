@@ -25,10 +25,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case noGraphDirectory(String)
     /// `add` of a graph that is not configured, without remote options.
     case needsRemote(String)
-    /// The remote has no segments of the graph to join.
-    case graphNotFound(GraphID, remote: String)
-    /// Joining into a directory that holds a graph needs `--merge`.
-    case mergeNeeded(directory: String, graphID: GraphID)
     case alreadyThatGraph(directory: String, graphID: GraphID)
     /// Rebuilding or re-seeding a local graph.
     case notSynced(String)
@@ -77,12 +73,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .needsRemote(let directory):
             return "The sync service doesn't sync \(directory) yet, so this needs --endpoint, "
                 + "--bucket and --prefix (needs-remote)"
-        case .graphNotFound(let graph, let remote):
-            return "Graph \(graph.hex) has nothing at \(remote) (graph-not-found): check the id "
-                + "(ge sync status on a device that syncs it shows it)"
-        case .mergeNeeded(let directory, let graph):
-            return "\(directory) holds a graph already; joining merges it into graph "
-                + "\(graph.hex), which can't be undone: give --merge to do that (merge-needed)"
         case .alreadyThatGraph(let directory, let graph):
             return "\(directory) is graph \(graph.hex) already (already-that-graph)"
         case .notSynced(let directory):

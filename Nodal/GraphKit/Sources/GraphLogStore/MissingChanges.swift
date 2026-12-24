@@ -62,7 +62,8 @@ extension LogStore {
         }
     }
 
-    /// Records that a listing of all logs is complete, and what it showed.
+    /// Records that a listing of all logs is complete, and what it showed. A new
+    /// device has read the history then, and can be written.
     /// - Parameter missing: nil if that can't be told, since a newer program
     ///   wrote part of the bucket.
     /// - Parameter needsUpgrade: whether anything in the bucket is of a newer
@@ -70,6 +71,7 @@ extension LogStore {
     public func recordListing(missing: MissingChanges?, needsUpgrade: Bool) async throws {
         try await transaction(by: .engine) {
             try tables.setSyncState(SyncStateKey.lastListing, options.now())
+            if try tables.maintenance() == .joining { try tables.setMaintenance(nil) }
             if !needsUpgrade, try !tables.hasChangesThatWaitForAnUpdate() {
                 try tables.dropNotices(.upgradeNeeded)
             }

@@ -42,6 +42,8 @@ enum Envelope {
 /// authenticates them.
 public struct EnvelopeHeader: Sendable, Equatable {
     public static let length = 53
+    /// The length of the shortest envelope, with its header.
+    public static let shortestObject = Envelope.minimumLength
     static let magic = Data("gso".utf8)
 
     public let kind: ObjectKind

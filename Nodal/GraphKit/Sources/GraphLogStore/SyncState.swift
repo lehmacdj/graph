@@ -31,12 +31,16 @@ public struct SyncState: Sendable {
     /// one store's values can be compared.
     public var version: [Int64]
 
-    /// Whether the graph may be looked for in the bucket at all. Otherwise
-    /// something else has to happen first.
-    public var maySync: Bool {
-        mode == .synced && !isRetired && !isFirstSyncPending && !isMergePending
+    /// Whether the engine may use the bucket at all. Otherwise something else has
+    /// to happen first.
+    public var mayConnect: Bool {
+        mode == .synced && !isRetired && !isMergePending
             && (maintenance == nil || maintenance == .joining)
     }
+
+    /// Whether the graph's place in the bucket is known to be right, so that it
+    /// may be read and written.
+    public var maySync: Bool { mayConnect && !isFirstSyncPending }
 
     /// Whether this device may send its changes and write its status.
     public var mayUpload: Bool { maySync && maintenance == nil && repair != .reading }

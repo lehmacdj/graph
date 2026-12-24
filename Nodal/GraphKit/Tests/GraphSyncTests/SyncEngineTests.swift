@@ -681,7 +681,6 @@ extension LogStore {
     @Test func waitsForOthers() async throws {
         for change in [
             "UPDATE meta SET value = 'local' WHERE key = 'mode'",
-            "INSERT INTO sync_state VALUES ('first_sync_pending', 1)",
             "INSERT INTO sync_state VALUES ('merge_remote', '{}')",
             "INSERT INTO meta VALUES ('maintenance', 'migrating')",
         ] {

@@ -27,8 +27,13 @@ public actor SyncEngine {
         /// The graph's key isn't known, so nothing is sent or received.
         case lacksKey
         /// The graph isn't synced, or something has to end first that isn't for
-        /// this engine: the first-sync check, a merge or other maintenance.
+        /// this engine: a merge or other maintenance.
         case waiting
+        /// It isn't known yet that the graph's place in the bucket is this
+        /// device's own, so nothing of the graph is sent. If something else is
+        /// there, `error` says so (`graph-already-exists`), and only the next
+        /// engine looks again.
+        case firstSyncPending
         case retired
         /// The configuration names another bucket than the one that the graph
         /// syncs with. Nothing is sent or received until the user asks for a
@@ -76,6 +81,8 @@ public actor SyncEngine {
     /// Set while the directory is sealed with another key. Then the engine only
     /// looks at it again, at each discovery.
     private var wrongKey: WrongGraphKey?
+    /// Whether the first-sync check has found that this device may not go on.
+    private var isPlaceTaken = false
 
     /// Work that fails apart from the others. What went wrong is said until the
     /// same work succeeds.
@@ -191,11 +198,13 @@ public actor SyncEngine {
             await parts?.files.retryNow()
             await parts?.uploader.retryNow()
         }
-        if state.maySync, state.remote != remote, state.repair != nil, state.repairRemote == remote {
+        if state.mayConnect, state.remote != remote, state.repair != nil,
+            state.repairRemote == remote
+        {
             try await store.moveToRequestedRemote(remote)
             state = try await store.syncState()
         }
-        if state.maySync, state.remote != remote {
+        if state.mayConnect, state.remote != remote {
             cycle.state = .remoteChanged
             problems = [
                 .discovery: [
@@ -208,6 +217,21 @@ public actor SyncEngine {
         }
         if state.repair == .reading, !awaitsRepair { nextDiscovery = nil }
         awaitsRepair = state.repair == .reading
+        if state.mayConnect, state.isFirstSyncPending {
+            parts = nil
+            if !isPlaceTaken, occasion != .flush, isDue(nextDiscovery) {
+                try await findKey()
+                state = try await store.syncState()
+            }
+            if state.isFirstSyncPending {
+                cycle.state = .firstSyncPending
+                cycle.next = [
+                    timeOfChangesDue(state),
+                    isPlaceTaken ? nil : nextDiscovery ?? options.now(),
+                ].compactMap(\.self).min()
+                return
+            }
+        }
         if state.maySync {
             if parts == nil, occasion == .flush || isDue(nextDiscovery) {
                 try await findKey()
@@ -290,7 +314,7 @@ public actor SyncEngine {
     }
 
     /// Before anything is read or written with a key, it must be known to be the
-    /// graph's.
+    /// graph's. After a first sync, so must the place in the bucket.
     private func findKey() async throws {
         isReceiving = true
         defer { isReceiving = false }
@@ -298,6 +322,7 @@ public actor SyncEngine {
             let remote = RemoteGraph(
                 store: bucket, prefix: self.remote.prefix, keys: try await keyFinder.find(),
                 retries: options.retries)
+            try await makeFirstSyncCheck(remote)
             let discovery = Discovery(remote: remote, store: store, options: options)
             let files = FileUploads(remote: remote, store: store, options: options) {
                 [cycleSignals, fileSignals] in
@@ -319,11 +344,23 @@ public actor SyncEngine {
         } catch {
             try rethrowCancellation(error)
             problems[.discovery] = [error]
+            isPlaceTaken = error is GraphAlreadyExists || error is NewerRemoteFormat
             nextDiscovery = options.now() + interval
             interval = min(interval * 2, Self.longestInterval)
             if error as? KeyProblem == .needed {
                 try await store.addNotice(.keyNeeded, "\(error)")
             }
+        }
+    }
+
+    private func makeFirstSyncCheck(_ place: RemoteGraph) async throws {
+        let state = try await store.syncState()
+        guard state.isFirstSyncPending else { return }
+        switch try await place.claim(for: state.device) {
+        case .own: try await store.endFirstSync()
+        case .taken(let found):
+            throw GraphAlreadyExists(
+                graph: state.graph, remote: remote, directory: store.directory, found: found)
         }
     }
 

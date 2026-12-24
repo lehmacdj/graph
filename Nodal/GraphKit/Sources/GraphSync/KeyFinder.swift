@@ -9,6 +9,9 @@ public protocol GraphKeyStore: Sendable {
     /// What is stored for the graph, by the key id that each item is filed
     /// under. The items aren't checked.
     func items(of graph: GraphID) async throws -> [KeyID: Data]
+    /// Stores a new key, filed under its id. When this returns, the key must
+    /// last, since a bucket is about to be filled with what it seals.
+    func add(_ keys: GraphKeys) async throws
 }
 
 public actor InMemoryGraphKeyStore: GraphKeyStore {
@@ -19,6 +22,8 @@ public actor InMemoryGraphKeyStore: GraphKeyStore {
     }
 
     public func items(of graph: GraphID) -> [KeyID: Data] { items[graph] ?? [:] }
+
+    public func add(_ keys: GraphKeys) { set(keys.key.bytes, graph: keys.graph, id: keys.id) }
 
     /// Files bytes under an id, whether or not they belong there; nil removes
     /// the item.
@@ -71,10 +76,7 @@ actor KeyFinder {
         let first = try await bucket.list(
             prefix: root, delimiter: nil, startAfter: nil, continuationToken: nil, maxKeys: 1)
         if first.objects.isEmpty {
-            let valid = items.keys.compactMap { try? keys($0) }
-            guard valid.count <= 1 else { throw KeyProblem.ambiguous }
-            guard let only = valid.first else {
-                for id in items.keys { _ = try keys(id) }  // names a damaged one
+            guard let only = try GraphKeys.only(among: items, of: state.graph) else {
                 throw KeyProblem.needed
             }
             try await store.recordKey(only.id)
@@ -143,6 +145,25 @@ actor KeyFinder {
             if attempt == 1 { try await retries.pause(1) }
         }
         return nil
+    }
+}
+
+extension GraphKeys {
+    /// The key of a graph that has nothing in the bucket which would tell it. Nil
+    /// if none is stored. Throws if there are several, or only damaged items.
+    static func only(among items: [KeyID: Data], of graph: GraphID) throws -> GraphKeys? {
+        var valid: [GraphKeys] = []
+        var damaged: InvalidKeyItem?
+        for (id, item) in items {
+            do {
+                valid.append(try GraphKeys(graph: graph, storedKey: item, id: id))
+            } catch {
+                damaged = error
+            }
+        }
+        guard valid.count <= 1 else { throw KeyProblem.ambiguous }
+        if valid.isEmpty, let damaged { throw damaged }
+        return valid.first
     }
 }
 

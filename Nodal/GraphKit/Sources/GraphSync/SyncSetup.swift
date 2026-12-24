@@ -1,0 +1,242 @@
+import Foundation
+import GraphEncryption
+import GraphLogStore
+import GraphStore
+
+/// What a program does to begin syncing a graph with a bucket, before an engine
+/// goes on (docs/storage-sync-next/encryption.md, Keys when a graph is first
+/// synced, joined or merged). A refusal throws, and changes nothing. Stopped
+/// anywhere, it can be called again.
+///
+/// The configuration is for the caller to write.
+public struct SyncSetup: Sendable {
+    /// As the configuration will name it.
+    public var remote: SyncRemote
+    public var keys: any GraphKeyStore
+    var retries: RetryPolicy
+
+    public init(
+        remote: SyncRemote, keys: any GraphKeyStore, retries: RetryPolicy = .standard
+    ) {
+        self.remote = remote
+        self.keys = keys
+        self.retries = retries
+    }
+
+    // MARK: Adding a graph
+
+    public enum Added: Sendable, Equatable {
+        /// The engine sends the graph next. If nobody could look into the bucket,
+        /// this says why. Then the engine finds out whether the graph is there.
+        case switched(couldNotLook: String?)
+        /// Nothing changed. If the graph syncs with another bucket, the engine says
+        /// `remote-changed`.
+        case alreadySynced
+    }
+
+    /// Makes a local graph synced, unless the bucket holds it already.
+    /// - Parameter bucket: the one that `remote` names, or nil if there are no
+    ///   credentials for it yet.
+    public func add(_ store: LogStore, to bucket: (any ObjectStore)?) async throws -> Added {
+        let state = try await store.syncState()
+        if state.mode == .synced { return .alreadySynced }
+        if let maintenance = state.maintenance { throw GraphStoreError.inMaintenance(maintenance) }
+        var failure: String?
+        if let bucket {
+            var found: GraphAlreadyExists.Found?
+            do {
+                found = try await look(for: state.graph, in: bucket)
+            } catch {
+                try rethrowCancellation(error)
+                failure = "\(error)"
+            }
+            if let found {
+                throw GraphAlreadyExists(
+                    graph: state.graph, remote: remote, directory: store.directory, found: found)
+            }
+        }
+        let key = try await keyToSeal(state.graph)
+        return try await store.switchToSynced(with: remote, key: key)
+            ? .switched(couldNotLook: failure) : .alreadySynced
+    }
+
+    /// What is in the graph's place, or nil if it is empty.
+    private func look(
+        for graph: GraphID, in bucket: any ObjectStore
+    ) async throws -> GraphAlreadyExists.Found? {
+        let root = RemoteGraph.root(of: graph, prefix: remote.prefix)
+        if try await RemoteGraph.isEmpty(root, in: bucket) { return nil }
+        do {
+            // Only for what the error says.
+            let directory = try await bucket.head(root + ObjectName.directory.path)
+            return directory == nil ? .noDirectory : .graph
+        } catch {
+            try rethrowCancellation(error)
+            return .graph
+        }
+    }
+
+    /// The key that is stored for the graph, such as by a device that has added
+    /// another copy of it, or a new one. It is stored before anything can be sealed
+    /// with it. If the program stops then, the next call finds it.
+    private func keyToSeal(_ graph: GraphID) async throws -> KeyID {
+        if let only = try GraphKeys.only(among: try await keys.items(of: graph), of: graph) {
+            return only.id
+        }
+        let new = GraphKeys(graph: graph, key: try .random())
+        try await add(new)
+        return new.id
+    }
+
+    private func add(_ new: GraphKeys) async throws {
+        do {
+            try await keys.add(new)
+        } catch {
+            try rethrowCancellation(error)
+            throw SyncSetupError.keyNotStored(reason: "\(error)")
+        }
+    }
+
+    // MARK: Joining a graph
+
+    /// Creates a new device of a graph that is in the bucket. The engine then reads
+    /// the history. Until `LogStore.historyProgress` is nil, the graph is
+    /// incomplete, and can't be written.
+    /// - Parameter directory: missing or empty, or with a join of the same graph
+    ///   that hasn't ended. That one goes on.
+    /// - Parameter code: as for `find`.
+    public func join(
+        _ graph: GraphID, at directory: URL, in bucket: any ObjectStore, code: String? = nil,
+        options: LogStore.Options = LogStore.Options()
+    ) async throws -> LogStore {
+        guard try LogStore.isFree(directory) else {
+            guard LogStore.isGraph(directory) else {
+                throw SyncSetupError.directoryNotEmpty(directory)
+            }
+            let store = try LogStore(at: directory, options: options)
+            let state = try await store.syncState()
+            if state.maintenance == .joining, state.graph == graph, state.remote == remote {
+                return store
+            }
+            throw SyncSetupError.mergeNeeded(directory, graph)
+        }
+        let key = try await find(graph, in: bucket, code: code)
+        do {
+            return try LogStore.create(
+                at: directory, mode: .synced, graph: graph, remote: remote, key: key,
+                isJoining: true, options: options)
+        } catch GraphStoreError.alreadyExists {
+            // Another program was faster.
+            throw SyncSetupError.mergeNeeded(directory, graph)
+        }
+    }
+
+    /// Makes sure that the graph is in the bucket and that this device has its key,
+    /// as a join and a merge need it.
+    /// - Parameter code: the graph's key code, if the key store may lack the key.
+    ///   The key is stored once it has opened the graph's directory.
+    /// - Returns: the key that opens the graph's directory.
+    public func find(
+        _ graph: GraphID, in bucket: any ObjectStore, code: String? = nil
+    ) async throws -> KeyID {
+        let given = try code.map { GraphKeys(graph: graph, key: try GraphKey(code: $0)) }
+        let found: KeyID
+        do {
+            found = try await findOnce(graph, in: bucket, given)
+        } catch let error as SyncSetupError {
+            switch error {
+            case .invalidDirectory, .keyNotHere, .wrongKeyCode:
+                // The download may have been damaged.
+                try await retries.pause(1)
+                found = try await findOnce(graph, in: bucket, given)
+            default: throw error
+            }
+        }
+        if let given { try await add(given) }
+        return found
+    }
+
+    private func findOnce(
+        _ graph: GraphID, in bucket: any ObjectStore, _ given: GraphKeys?
+    ) async throws -> KeyID {
+        let name = RemoteGraph.root(of: graph, prefix: remote.prefix) + ObjectName.directory.path
+        func invalid(_ reason: String) -> SyncSetupError {
+            .invalidDirectory(graph, object: name, reason: reason)
+        }
+        switch try await bucket.get(name, unless: nil, limit: RemoteGraph.recordLimit) {
+        case .absent, .unchanged: throw SyncSetupError.graphNotFound(graph, remote)
+        case .tooLarge(let info): throw invalid("It is larger than 1 MiB (\(info.size) bytes)")
+        case .object(let object):
+            do {
+                guard object.data.count >= EnvelopeHeader.shortestObject else {
+                    throw JunkObject.tooShort(length: object.data.count)
+                }
+                let id = try EnvelopeHeader(of: object.data, expecting: .directory).keyID
+                let found: GraphKeys
+                if let given {
+                    guard given.id == id else {
+                        throw SyncSetupError.wrongKeyCode(graph, needed: id)
+                    }
+                    found = given
+                } else {
+                    guard let item = try await keys.items(of: graph)[id] else {
+                        throw SyncSetupError.keyNotHere(graph, id)
+                    }
+                    found = try GraphKeys(graph: graph, storedKey: item, id: id)
+                }
+                let content = try found.open(object.data, as: .directory)
+                switch DeviceDirectory.read(content, graph: graph) {
+                case .valid: return id
+                case .newerVersion(let number): throw NewerRemoteFormat.directory(number)
+                case .junk(let reason): throw invalid(reason)
+                }
+            } catch let junk as JunkObject {
+                throw invalid(junk.description)
+            }
+        }
+    }
+}
+
+/// Why a graph can't begin to sync. Nothing was changed.
+public enum SyncSetupError: Error, Equatable, CustomStringConvertible, LocalizedError {
+    case keyNotStored(reason: String)
+    case graphNotFound(GraphID, SyncRemote)
+    case invalidDirectory(GraphID, object: String, reason: String)
+    case keyNotHere(GraphID, KeyID)
+    /// The code is that of another key, or of this key for another graph.
+    case wrongKeyCode(GraphID, needed: KeyID)
+    /// The directory holds a graph.
+    case mergeNeeded(URL, GraphID)
+    /// The directory holds something else.
+    case directoryNotEmpty(URL)
+
+    public var description: String {
+        switch self {
+        case .keyNotStored(let reason):
+            "The graph's key couldn't be stored, so nothing was changed: \(reason) (key-not-stored)"
+        case .graphNotFound(let graph, let remote):
+            "Graph \(graph.hex) has nothing at \(remote) (graph-not-found): check the id (ge sync "
+                + "status on a device that syncs it shows it), or wait for a syncing device to "
+                + "repair a temporarily missing directory"
+        case .invalidDirectory(let graph, let object, let reason):
+            "The list of the devices of graph \(graph.hex) in the bucket (\(object)) is damaged or "
+                + "invalid; wait for a syncing device to repair it (invalid-directory): \(reason)"
+        case .keyNotHere(let graph, let key):
+            "This device's Keychain has no key for graph \(graph.hex) yet (key-not-here); it "
+                + "arrives through iCloud Keychain, so check that iCloud Keychain is on here and on "
+                + "a device that syncs the graph, then try again. The key's id is \(key.hex)"
+        case .wrongKeyCode(let graph, let key):
+            "This key code doesn't open graph \(graph.hex) (wrong-graph-key). It belongs to another "
+                + "graph, or to another copy of this one: check the code and the graph's id. The "
+                + "graph's key has the id \(key.hex)"
+        case .mergeNeeded(let directory, let graph):
+            "\(directory.path) holds a graph already. Joining would merge it into graph "
+                + "\(graph.hex), which can't be undone: give --merge to do that (merge-needed)"
+        case .directoryNotEmpty(let directory):
+            "\(directory.path) isn't empty. A graph can be joined only into a directory that is "
+                + "missing or empty (directory-not-empty)"
+        }
+    }
+
+    public var errorDescription: String? { description }
+}

@@ -95,9 +95,13 @@ public actor LogStore {
     /// that an interrupted creation left without tables, if nothing else is there.
     /// - Parameter remote: what a synced graph syncs with. Without one, the engine
     ///   waits until the user asks for a repair.
+    /// - Parameter key: that of the synced graph, if it is known.
+    /// - Parameter isJoining: whether this is a new device of a graph that has a
+    ///   history. Nobody can write until the engine has read it.
     public static func create(
         at directory: URL, mode: Mode = .local, graph: GraphID = .random(),
-        remote: SyncRemote? = nil, options: Options = Options()
+        remote: SyncRemote? = nil, key: KeyID? = nil, isJoining: Bool = false,
+        options: Options = Options()
     ) throws -> LogStore {
         guard try !isGraph(directory) || hasOnlyDatabase(directory) else {
             throw GraphStoreError.alreadyExists(directory)
@@ -114,6 +118,8 @@ public actor LogStore {
         let db = try openDatabase(in: directory, create: true)
         guard try isEmpty(db) else { throw GraphStoreError.alreadyExists(directory) }
         try useWAL(db)
+        // Others learn the device's id from the bucket, so it has to last.
+        try db.execute(flushing)
         try db.immediateTransaction {
             // Another program may have been faster. Its file stays as it is.
             guard try isEmpty(db) else { throw GraphStoreError.alreadyExists(directory) }
@@ -125,9 +131,19 @@ public actor LogStore {
             let tables = LogTables(db: db, itemCap: options.itemCap)
             for (key, value) in settings { try tables.setMeta(key, value) }
             if let remote { try tables.setRemote(SyncStateKey.remote, remote) }
+            if let key { try tables.setSyncState(SyncStateKey.key, key.hex) }
+            if isJoining { try tables.setMaintenance(.joining) }
             try db.execute("PRAGMA user_version = \(LogSchema.version)")
         }
         return try LogStore(at: directory, options: options)
+    }
+
+    /// Whether the directory is missing or empty, or has only what an interrupted
+    /// creation left.
+    public static func isFree(_ directory: URL) throws -> Bool {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return true }
+        guard try hasOnlyDatabase(directory) else { return false }
+        return try !isGraph(directory) || isEmpty(openDatabase(in: directory, create: false))
     }
 
     /// Whether the directory holds nothing but the database's files and an empty
@@ -203,6 +219,9 @@ public actor LogStore {
 
     // MARK: Transactions
 
+    /// Makes the commits that follow reach stable storage.
+    private static let flushing = "PRAGMA synchronous = FULL; PRAGMA fullfsync = 1"
+
     enum Writer {
         case client
         /// It also writes while a new device reads the history.
@@ -233,7 +252,7 @@ public actor LogStore {
             do {
                 try db.execute(
                     isFlushed
-                        ? "PRAGMA synchronous = FULL; PRAGMA fullfsync = 1"
+                        ? Self.flushing
                         : "PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0")
                 let result = try checkedTransaction(by: writer, body)
                 try options.didCommit()
