@@ -88,7 +88,7 @@ These can change at any time, without a format change or a migration, so agents 
 - **What you decided before:** That a new device loads a snapshot first, so that it is usable quickly (2026-11-04). The decision log has no answer about editing meanwhile. With snapshots, or with merged segments, the wait is seconds and this question hardly matters.
 - **Alternative:** Allow edits, with a warning. The device then writes its directory entry and its status before its first upload, instead of at the end. A merge works like this already: you can go on editing the merged graph while it reads the other one's history.
 - **Changing it later:** Nothing. Allowing edits needs no format change or migration.
-- **Decisive premise:** The edits are safe. In runs of an agent's model, 0 of 20,000 ended with different graphs, with and without losses. That model isn't in the repository. The wait on a phone isn't measured.
+- **Decisive premise:** The edits are safe. In 20,000 [runs of a model](../storage-sync-verification.md#changes-named-by-their-hashes) (`verification/test_change_sets.py`), new devices made 13,565 edits before they had read everything, and none ended with a lost edit or with different graphs. The wait on a phone isn't measured.
 - **Details:** [New devices](rebuilding-and-recovery.md#new-devices)
 
 ### add-for-existing-graph

@@ -71,7 +71,7 @@ Who writes it, and when:
 
 - It must list every device id that has a status, retired or not, and no program removes one.
 - A device writes its id into the directory when it joins, before its first status. It adds its own id, if it is missing, before any other status write.
-- The complete listing lists `devices/v1/` and adds every id it finds that is missing. So does an engine that finds the directory missing or junk, except while `sync_state.first_sync_pending` is set (then it makes the first-sync check instead, see Encryption). [AGENT CHOICE: first-sync-pending] The listing costs one request per 1,000 ids. The directory's own name in the listing is not a device id.
+- The complete listing lists `devices/v1/` and adds every id it finds that is missing. A name there that is neither `directory` nor 32 lowercase hex digits is skipped, never fetched, and reported once. So does an engine that finds the directory missing or junk, except while `sync_state.first_sync_pending` is set (then it makes the first-sync check instead, see Encryption). [AGENT CHOICE: first-sync-pending] The listing costs one request per 1,000 ids. The directory's own name in the listing is not a device id.
 - A device without the graph's key writes neither the directory nor a status.
 
 Every directory write is conditional, so when two devices add ids at once, the loser reads the directory again and adds its id to the new version (see Object storage: Conditional writes).
