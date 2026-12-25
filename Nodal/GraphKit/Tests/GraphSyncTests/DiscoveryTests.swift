@@ -390,6 +390,45 @@ import Testing
         #expect(try await notices(.changesMissing) == [])
     }
 
+    enum ListedSegments: CaseIterable { case kept, deleted, readBefore }
+
+    /// What a merged segment lists counts as read, whether the listed ones are there,
+    /// were deleted before this device saw them, or after it had read them.
+    @Test(arguments: ListedSegments.allCases)
+    func listedSegmentsCountAsRead(_ listed: ListedSegments) async throws {
+        let all = try changes(1, 1...3)
+        var others: [ObjectName] = []
+        for index in 0..<2 {
+            others.append(try await remote.putSegment(1, from: UInt64(index + 1), [all[index]]))
+        }
+        var status = testStatus(1, count: 2)
+        status.lastIDs = [try LogOperation.read(ByteSource(all[1])).id!]
+        try await announce(status)
+        if listed == .readBefore { #expect(try await discovery.run() == .init()) }
+
+        let merged = try await putMerged(1, Array(all[..<2]), of: others)
+        try await remote.putSegment(1, from: 3, [all[2]])
+        (status.count, status.lastIDs) = (3, [try LogOperation.read(ByteSource(all[2])).id!])
+        try await announce(status)
+        if listed != .kept { for name in others { try await bucket.delete(remote.key(name)) } }
+
+        // One at a time, so that the merged one, which is the longest, comes first.
+        let sequential = Discovery(
+            remote: remote, store: store, options: testOptions(clock, fetches: 1))
+        for _ in 0..<2 {
+            clock.advance(by: .seconds(86_400))
+            #expect(try await sequential.run() == .init())
+            #expect(try await readTo(1) == 3)
+            for change in all { #expect(try await holds(change)) }
+            #expect(try await store.missingChanges().isEmpty)
+            #expect(try await store.notices() == [])
+            #expect(front.gets[remote.key(merged)] == 1)
+            for name in others {
+                #expect(front.gets[remote.key(name)] == (listed == .readBefore ? 1 : nil))
+            }
+        }
+    }
+
     func putMerged(
         _ device: UInt8, _ operations: [Data], of names: [ObjectName]
     ) async throws -> ObjectName {
