@@ -2,7 +2,13 @@
 
 -- | What @ge@ warns of when it opens a synced graph
 -- (docs/storage-sync-next/commands-and-configuration.md)
-module DAL.Log.SyncWarnings (syncWarnings, serviceFile, shellWord) where
+module DAL.Log.SyncWarnings
+  ( syncWarnings,
+    serviceFile,
+    configuredRegion,
+    shellWord,
+  )
+where
 
 import DAL.Log.Database
 import DAL.Log.Wants (engineRuns)
@@ -110,6 +116,7 @@ syncWarnings g =
 -- (docs/storage-sync-next/commands-and-configuration.md, Sync configuration)
 data Entry = Entry
   { directory :: FilePath,
+    region :: Maybe Text,
     pausedSince :: Maybe UTCTime
   }
   deriving stock (Generic)
@@ -130,6 +137,11 @@ configured dir = handle (\(_ :: IOException) -> pure Nothing) do
       place <- canonicalizePath dir
       found <- filterM (fmap (== place) . canonicalizePath . (.directory)) entries
       pure (Just (listToMaybe found))
+
+-- | The region of the bucket of the graph in this directory, if it is configured.
+-- The database doesn't know it.
+configuredRegion :: FilePath -> IO (Maybe Text)
+configuredRegion dir = (join >=> (.region)) <$> configured dir
 
 -- | A file of the sync service, which can be missing
 serviceFile :: FilePath -> IO FilePath

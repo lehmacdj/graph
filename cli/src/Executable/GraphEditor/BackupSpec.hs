@@ -199,10 +199,12 @@ spec_backup = do
     removeFile (pathOf graph 3)
     (code, out, err) <- backup graph copy
     code `shouldBe` 1
-    length (filter ("(file-not-copied)" `isInfixOf`) (lines err)) `shouldBe` 2
-    for_ [1, 2] \i -> err `shouldSatisfy` (pack (pathOf graph i) `isInfixOf`)
-    says "blob-damaged" err
-    out `shouldSatisfy` ("with 3 files\n1 file of the graph isn't on this device" `isInfixOf`)
+    -- a graph that isn't synced can't get the missing one from anywhere
+    length (filter ("(file-not-copied)" `isInfixOf`) (lines err)) `shouldBe` 3
+    for_ [1, 2, 3] \i -> err `shouldSatisfy` (pack (pathOf graph i) `isInfixOf`)
+    for_ ["blob-damaged", "blob-missing"] (`says` err)
+    saysNothingOf "files-not-on-device" out
+    out `shouldSatisfy` ("with 3 files" `isInfixOf`)
     for_ [1 .. 6] \i ->
       doesFileExist (pathOf copy i) `shouldReturn` (i > 3)
     logGivesTables copy
@@ -213,7 +215,8 @@ spec_backup = do
       (code', out', err') <- backup graph (copy <> "2")
       code' `shouldBe` 1
       err' `shouldSatisfy` ((pack directory <> " couldn't be read") `isInfixOf`)
-      out' `shouldSatisfy` ("1 file of the graph isn't on this device" `isInfixOf`)
+      map (\i -> pack (pathOf graph i) `isInfixOf` err') [3, 4] `shouldBe` [True, False]
+      saysNothingOf "files-not-on-device" out'
   it "says once that the files can't be read if it may only list their directories" $ inScratch \dir -> do
     let (graph, copy) = (dir </> "g", dir </> "copy")
         blobs = graph </> "blobs"
@@ -246,20 +249,63 @@ spec_backup = do
           pure out
     graphWith 2 graph
     local <- run "local"
-    for_ ["files-not-on-device", "graph-in-maintenance", "key", "ge sync"] (`saysNothingOf` local)
+    for_ ["files-not-on-device", "graph-in-maintenance", "key", "--bucket"] (`saysNothingOf` local)
     local `shouldSatisfy` ("To put the backup back" `isInfixOf`)
+    local `shouldSatisfy` ("Keep the old directory" `isInfixOf`)
     setMeta graph "mode" "synced"
     for_ [1, 2] (removeFile . pathOf graph)
     synced <- run "synced"
     synced `shouldSatisfy` ("2 files of the graph aren't on this device" `isInfixOf`)
     synced `shouldSatisfy` ("key isn't in the backup" `isInfixOf`)
     synced `shouldSatisfy` (("`ge sync add " <> pack graph) `isInfixOf`)
+    let setState key value = opened graph \g ->
+          execute g.database "INSERT INTO sync_state (key, value) VALUES (?, ?)" [SQLText key, SQLText value]
+    setState "remote" "{\"bucket\":\"b\",\"endpoint\":\"https://x.example\",\"prefix\":\"\"}"
+    placed <- run "placed"
+    for_ ["", ".old"] \end ->
+      placed
+        `shouldSatisfy` ( ( "`ge sync add "
+                              <> pack graph
+                              <> end
+                              <> " --endpoint https://x.example --bucket b --prefix ''`"
+                          )
+                            `isInfixOf`
+                        )
+    placed `shouldSatisfy` ("Add --region" `isInfixOf`)
+    setState "merge_remote" "{}"
+    merging <- run "merging"
+    says "merge-pending" merging
+    merging `shouldSatisfy` (("`ge sync resume " <> pack graph <> "`") `isInfixOf`)
+    saysNothingOf "ge sync add" merging
     saysNothingOf "all-files" synced
     for_ [("joining", "goes on syncing"), ("rebuilding", "`ge sync rebuild`"), ("migrating", "may be")] \(what, hint) -> do
       setMeta graph "maintenance" what
       out <- run (unpack what)
       says ("graph-in-maintenance: " <> what) out
       out `shouldSatisfy` (hint `isInfixOf`)
+  it "keeps a copy of a damaged database, and says so" $ inScratch \dir -> do
+    let (graph, copy) = (dir </> "g", dir </> "copy")
+        database = graph </> "graph.sqlite3"
+    graphWith 40 graph
+    -- the page at the root of the table that has the log, which a copy doesn't read
+    [[SQLInteger page, SQLInteger size]] <- opened graph \g ->
+      query g.database "SELECT rootpage, page_size FROM sqlite_schema, pragma_page_size WHERE name = 'change'" []
+    bytes <- readFile database
+    let (before, after) = splitAt (fromIntegral ((page - 1) * size)) bytes
+    writeFile database (before <> replicate (fromIntegral size) 255 <> drop (fromIntegral size) after)
+    (code, out, err) <- backup graph copy
+    code `shouldBe` 1
+    says "database-damaged" err
+    out `shouldSatisfy` ("with 40 files" `isInfixOf`)
+    doesDirectoryExist copy `shouldReturn` True
+  it "says what it needs if SQLite can't make its files" $ inScratch \dir -> do
+    let graph = dir </> "g"
+    graphWith 1 graph
+    flip finally (setFileMode graph 0o755) do
+      setFileMode graph 0o555
+      (code, _, err) <- backup graph (dir </> "copy")
+      code `shouldBe` 1
+      says "graph-not-readable" err
   it "refuses what is no SQLite graph, and places that can't be used" $ inScratch \dir -> do
     let graph = dir </> "g"
         refused code source target = do
