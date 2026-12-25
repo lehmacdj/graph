@@ -61,7 +61,7 @@ Both steps leave out a time that is **far ahead**, which means more than `maxDri
 
 A change is applied when it arrives, whatever its timestamp.
 
-An invalid change doesn't advance the clock, since its timestamp cannot be trusted.
+An invalid change doesn't advance the clock, since its timestamp cannot be trusted. Nor does a change that waits for an update, until it is applied, or one that the database already holds.
 
 ## What the clock is for
 
