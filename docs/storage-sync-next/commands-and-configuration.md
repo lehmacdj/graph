@@ -91,7 +91,7 @@ Errors are readable sentences with their code in parentheses, and Keychain error
 
 **Questions.** `--yes` answers the question of a merge or a move, also the one that `ge sync repair` asks when the entry already names another bucket. Without a terminal and without `--yes`, these commands refuse with `needs-confirmation` and change nothing. They refuse before they look at the old bucket, since the look already asks the engine for a repair. The refusal names both buckets. `--yes` also agrees to what a second look finds, if something arrived between the look and the step. What each look finds is printed.
 
-**`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored for the bucket, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`. `join`, `join --merge` and a move with `repair` ask in the same way for those of the bucket that they go to, but without a terminal they refuse with `no-credentials`, since they have to read that bucket first. [AGENT CHOICE: credentials-per-bucket]
+**`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored for the bucket, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`. `join`, `join --merge` and a move with `repair` ask in the same way for those of the bucket that they go to, but without a terminal they refuse with `no-credentials`, since they have to read that bucket first. They ask before the look at the old bucket and the confirmation, so the credentials stay stored if the user then declines. [AGENT CHOICE: credentials-per-bucket]
 
 **If the bucket already holds a graph of this id,** and `<dir>` is a local graph, `add` refuses before it changes anything, and prints the command that merges this copy into it. That happens when a local graph was copied and the other copy was added first:
 
@@ -178,7 +178,7 @@ Nodal, on iOS and as a Mac Catalyst app, and `graph-syncd.app` list the group in
 
 Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Mac. The Mac app writes the item, but reads only its attributes, to show the access key id. `ge` is not signed, so it can't use this keychain. It runs `graph-syncd set-credentials` instead.
 
-**`set-credentials`** stores the credentials of the bucket that `--endpoint` and `--bucket` name. Without them, it takes the bucket of the configured graphs, if those that need credentials all use the same one. Otherwise it refuses with `which-bucket`, and lists them. [AGENT CHOICE: credentials-per-bucket] It replaces what is stored for that bucket and touches no other. On a terminal, it asks for the access key id, unless it is given, and then for the secret, without showing it. Otherwise `--access-key-id` is required, and the secret is read from standard input. It stores the item, posts the configuration notification, and prints `Stored the credentials <id> for bucket <bucket> in the Keychain`. Its errors use the `SecBase.h` constants:
+**`set-credentials`** stores the credentials of the bucket that `--endpoint` and `--bucket` name. Without them, it takes the bucket of the configured graphs, if those that need credentials all use the same one. Paused graphs count too. Otherwise it refuses with `which-bucket`, and lists them, or says that both options are needed if there are none. [AGENT CHOICE: credentials-per-bucket] It replaces what is stored for that bucket and touches no other. On a terminal, it asks for the access key id, unless it is given, and then for the secret, without showing it. Otherwise `--access-key-id` is required, and the secret is read from standard input. It stores the item, posts the configuration notification, and prints `Stored the credentials <id> for bucket <bucket> in the Keychain`. Its errors use the `SecBase.h` constants:
 
 - `errSecMissingEntitlement` (-34018): `this graph-syncd isn't signed with the Keychain group that the sync service uses (keychain-group-missing, OSStatus -34018): use the graph-syncd.app that Xcode builds, with its provisioning profile`
 - `errSecInteractionNotAllowed` (-25308) and `errSecNotAvailable` (-25291): `the Keychain of this Mac isn't available (keychain-not-available, OSStatus …): log in at the Mac's screen first`
@@ -192,7 +192,7 @@ Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Ma
 - an endpoint URL, a bucket, a region (`auto` for R2), and a prefix (see Object storage);
 - one `paused` flag, with the date since which the graph is paused (`pausedSince`, in ISO 8601, absent while it isn't paused). `ge sync pause` sets it. An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
 
-A program that rewrites the file keeps every field that it doesn't know, in an entry and outside of them, so an older program doesn't undo what a newer one wrote.
+A program that rewrites the file keeps every field that it doesn't know, in an entry and outside of them, so an older program doesn't undo what a newer one wrote. An entry that is replaced, also by a move or a merge, passes them on. If several entries for one directory become one, the first wins where they differ.
 
 An endpoint may also be a `file:` URL of a local directory that holds buckets. It behaves like object storage, conditional writes included. Tests use it to sync processes on one machine without a network. On iOS, the app keeps its object storage settings in its user defaults.
 
@@ -203,7 +203,7 @@ A recovery uses the same `paused` flag (see Rebuilding and recovery: Running a r
 - If an entry is gone, paused or changed, it stops its engine, after flushing it.
 - If an entry is new, changed or no longer paused, it starts an engine, which waits for the graph's lock.
 - If the directory at an entry's path isn't the one that its engine has open, for example after the user moved it away and joined again, it stops that engine and starts one for the directory that is there. `join` posts the notification when the graph is there.
-- If the credentials changed, it restarts each engine whose bucket needs them.
+- If the credentials changed, it restarts each engine whose bucket needs them. If it can't read them, it logs that, and the engines go on with those they have.
 
 An engine doesn't start while its database holds a merge's pending `merge_remote`, whatever the entry says. [AGENT CHOICE: merge-configuration-crash] The service keeps running when nothing is configured. No command restarts it through launchd. A program that runs a rebuild or a merge pauses only that graph, while the others go on syncing.
 
