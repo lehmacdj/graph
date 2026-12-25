@@ -36,20 +36,33 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 
 ## Clock order and drift
 
-**Proved in Lean at `8620360f`.** [Clock.lean](../verification/lean/Clock.lean) models the [hybrid clock](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock) as a pair with a 32-bit counter. Every tick and receive strictly exceeds the previous pair. Receive also exceeds the received pair. By induction on finite chains of local and observed steps, a cut containing an effect contains each cause, for any device tiebreak (`cut_closed`). An observed step can also take a snapshot maximum at least as large as every covered valid timestamp.
+These check the [clock's rule](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock) at `0ec38480`: no change waits, and a device leaves out times that are more than `maxDrift` ahead of its own clock.
 
-**Counterexample to a strict resulting clock bound.** With both input walls at most `now + maxDrift`, the output wall of a receive is at most one millisecond further ahead. It exceeds the limit exactly when either input at the limit has a full counter (`exceeds_iff`). This is a one-step bound. It cannot simply be assumed again at the next step.
+**Proved in Lean.** [Clock.lean](../verification/lean/Clock.lean) takes the steps of all devices in the order in which they really happen. Each starts from the results of earlier steps: the device's own state, a change that arrives, or the state in a database that was copied or went back. Suppose that no clock ever shows a time more than `maxDrift` before one that any clock, its own included, showed earlier. Then every change is later than each change that it could have seen, and a cut that holds an effect holds each cause (`cut_closed`). It is enough that every clock is always within half of `maxDrift` of the real time (`half_is_enough`).
 
-| Counter received at exactly `now + 60000` | Clock after receipt from zero | Next local write at the same physical time |
+- **The bound is exact.** With one millisecond more, an effect can come before its cause (`one_more_fails`).
+- **Differences and setbacks add up.** It isn't enough that any two clocks differ by less than `maxDrift` and that each is set back by less than it (`apart_and_set_back_fails`). A shows 50 s and B shows 0. A writes a change. Then both are set back by 50 s. A's change is 100 s ahead of B's clock, so B leaves its time out, and B's answer is dated before it.
+- **A full counter** needs no exception as long as all devices together make fewer than 2^32 steps. A time is then never later than a clock that was read (`wall_was_read`).
+
+The proof leaves out walls that no longer fit 63 bits, and times that no clock showed, such as those of a faulty program.
+
+**Whole engines with wrong clocks.** The rule was put into a copy of the [Swift engine](#the-swift-engine-with-random-faults) at `7d318ccc`. Each device's clock was set again and again: right, up to 5 minutes off, or up to 10 years off, in both directions. Local states were rebuilt at any time and at the end. All rows have crashes, failed requests and copies.
+
+| Also | Runs | Runs that fail |
 |---|---|---|
-| 4294967295 | `(now + 60001, 0)` | `(now + 60001, 1)` |
-| 4294967294 | `(now + 60000, 4294967295)` | `(now + 60001, 0)` |
+| Outages and repairs | 300 | 0 |
+| Losses in the bucket, and databases that go back | 200 | 0 |
+| Databases that go back, and repairs | 200 | 0 |
+| Moves to another bucket | 200 | 0 |
+| Merges | 200 | 0 |
+| First sync of two copies, and joins | 300 | 0 |
+| Retirements, rejoins and pauses | 300 | 0 |
 
-Both cases passed the prototype store test (`StoreTests.swift`) `carryAtTheDriftLimitDelaysTheNextEdit`. A second device with the same physical clock waits one millisecond for the new write. This tests accepted inputs, without estimating the frequency of a full counter in practice.
-
-There is no strictly later pair with the same wall at the maximum counter (`no_capped_successor`). A device tiebreak cannot order all such pairs correctly. For a candidate strict limit, `receive_when` and `tick_when` give the earliest allowed physical times for unchanged inputs. This could block local edits after clock correction. No change [waits for a clock](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock) any more, so such a millisecond delays nothing.
-
-The proof assumes a clock step for every observation, a truthful snapshot maximum, durable clock state and results that fit the wall field. It permits a nonmonotone physical clock. It leaves out crashes, sequence reuse, invalid changes, deferred storage, numeric overflow of the 63-bit wall and whether a device can obtain every causal predecessor from its surviving log.
+- Every device ends with every edit, apart from those whose only copy the faults destroyed. No rebuild changes edges, nodes, data, node times or tombstones, and these are the same on all devices.
+- Each edit is dated 0 to 60 seconds after its device's clock. So no wrong year reaches another edit.
+- **Retiring** needed two corrections of the harness's own check, which didn't expect that a device takes a new id, or that its clock is set back, while its request is still valid. The row counts the runs after them.
+- **Controls:** with the faults of the first row, 37 of 40 runs fail with the rule from before, where changes waited, and 29 of 30 of a shorter series do if nothing waits and nothing is left out.
+- **Limits:** the rule isn't in the repository's engine yet, so these runs can't be repeated from it. `ge`, the app and imports were not part of them. The runs with the largest clock errors say nothing about the order of edits, which only holds within the bound above.
 
 ## Who created the directory?
 
