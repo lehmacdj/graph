@@ -120,14 +120,14 @@ import Testing
     func hlc(vector: HLCVector) {
         #expect(Self.vectors.maxDrift == HLC.maxDrift)
         let state = HLC(wall: vector.state[0], counter: UInt32(vector.state[1]))
-        let result: HLCVector.Result
+        let result: HLC?
         if vector.event == "local" {
-            result = .hlc(state.localEvent(now: vector.now))
+            result = state.localEvent(now: vector.now)
         } else {
             let remote = HLC(wall: vector.remote![0], counter: UInt32(vector.remote![1]))
-            result = state.receiving(remote, now: vector.now).map { .hlc($0) } ?? .deferred
+            result = state.receiving(remote, now: vector.now)
         }
-        #expect(result == vector.result)
+        #expect(result == vector.result.time)
     }
 }
 

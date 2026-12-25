@@ -267,7 +267,8 @@ private func eventually(
             try await eventually { try EngineLock.isHeld(graph: store.directory) }
         }
         #expect(try await mac.run(["status"]).text
-            .contains("clock: 90 s ahead of the object storage's (clock-offset)"))
+            .contains("clock: 90 s ahead of the object storage's, so edits made here will show a wrong time "
+                + "(clock-offset)"))
     }
 
     /// Three buckets of two providers. Each takes only its own access key id.

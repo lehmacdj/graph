@@ -41,7 +41,7 @@ final class Scratch: Sendable {
     deinit { if !isKept { try? FileManager.default.removeItem(at: root) } }
 
     var options: LogStore.Options {
-        LogStore.Options(now: { self.time.withLock { $0 } })
+        LogStore.Options(now: { self.time.withLock { $0 } }, zone: { _ in 540 }, program: "test 1")
     }
 
     func advance(_ ms: Int64) { time.withLock { $0 += ms } }
@@ -175,7 +175,7 @@ func operation(
 ) throws -> Data {
     try LogOperation(
         device: device, previous: previous, timestamp: HLC(wall: wall, counter: counter),
-        isImport: isImport, actions: actions
+        isImport: isImport, program: "test 2", zone: -300, actions: actions
     ).encoded()
 }
 
@@ -185,7 +185,7 @@ func rawOperation(_ changes: [UInt64: CBOR]) -> Data {
         [
             0: .unsigned(1), 1: .bytes(otherDevice.bytes),
             3: .unsigned(1_760_000_000_000), 4: .unsigned(0), 5: .array([]),
-            7: .bytes(ChangeRandom.random().bytes),
+            7: .bytes(ChangeRandom.random().bytes), 8: .text("test 2"), 9: .unsigned(0),
         ].merging(changes) { $1 }
     ).encoded()
 }

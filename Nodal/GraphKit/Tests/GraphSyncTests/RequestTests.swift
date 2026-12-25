@@ -176,6 +176,31 @@ private actor SlowEntry: GraphEntry {
         #expect(await statuses.hasFile(file))
     }
 
+    /// The file is here again, but its folder can't be read. It may be the only copy, so the
+    /// device isn't retired as if everything had been sent.
+    @Test func fileInAnUnreadableFolder() async throws {
+        let (a, _) = try await base.pair()
+        let (file, node) = try await loseFile(of: a)
+        try await a.addFile(101, of: node)
+        let folder = a.store.blobs.url(for: file).deletingLastPathComponent().path
+        chmod(folder, 0)
+        defer { chmod(folder, 0o755) }
+        #expect(try await a.store.returnedFiles() == [file])
+        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        for _ in 0..<3 {
+            try await a.cycle()
+            guard case .waiting(let now) = try await request.advance() else {
+                Issue.record("The device was retired without its file")
+                return
+            }
+            #expect(now.files == 1)
+            #expect(now.problem?.contains("Permission denied") == true)
+        }
+        chmod(folder, 0o755)
+        #expect(try await a.finish(request) == .retiredThis(unsent: 0))
+        #expect(await statuses.hasFile(file))
+    }
+
     /// The bucket has lost a file that came from another device, which this one finds out
     /// when it wants the file. The user stores the same content again, and it has to be in
     /// the bucket before this device goes.
@@ -626,26 +651,6 @@ private actor SlowEntry: GraphEntry {
         _ = try await b.device()?.engine.serveWants()
         #expect(try b.store.blobs.isIntact(file))
         try await base.expectWhole([a, b])
-    }
-
-    /// A change that waited for the clock applies when its time comes.
-    @Test func changesThatWait() async throws {
-        let (a, b) = try await base.pair()
-        world.clock.advance(by: .seconds(7_200))
-        try await a.addNode()
-        try await a.cycle()
-        world.clock.advance(by: .seconds(-7_200))
-        try await b.cycle()
-        let nodes = try await b.store.nodes().count
-        try await a.perform(.retire(try await b.id()))
-        let cycle = try #require(try await b.cycle())
-        #expect(cycle.state == .retired)
-        let next = try #require(cycle.next)
-        #expect(next > world.clock.now)
-        #expect(try await b.store.nodes().count == nodes)
-        world.clock.advance(by: next - world.clock.now)
-        _ = try await b.device()?.engine.cycle()
-        #expect(try await b.store.nodes().count == nodes + 1)
     }
 
     // MARK: Beside the engine's cycles

@@ -366,19 +366,6 @@
       ]
     },
     {
-      "name": "local-counter-overflow",
-      "event": "local",
-      "state": [
-        300,
-        4294967295
-      ],
-      "now": 200,
-      "result": [
-        301,
-        0
-      ]
-    },
-    {
       "name": "local-before-1970",
       "event": "local",
       "state": [
@@ -388,6 +375,387 @@
       "now": -200,
       "result": [
         -200,
+        0
+      ]
+    },
+    {
+      "name": "local-first-edit",
+      "event": "local",
+      "state": [
+        0,
+        0
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "local-first-edit-before-1970",
+      "event": "local",
+      "state": [
+        0,
+        0
+      ],
+      "now": -1000,
+      "result": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "local-first-edit-long-before-1970",
+      "event": "local",
+      "state": [
+        0,
+        0
+      ],
+      "now": -60001,
+      "result": [
+        -60001,
+        0
+      ]
+    },
+    {
+      "name": "local-counter-full",
+      "event": "local",
+      "state": [
+        1760000000005,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000006,
+        0
+      ]
+    },
+    {
+      "name": "local-counter-one-below-full",
+      "event": "local",
+      "state": [
+        1760000000005,
+        4294967294
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000005,
+        4294967295
+      ]
+    },
+    {
+      "name": "local-counter-full-clock-equal",
+      "event": "local",
+      "state": [
+        1760000000000,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000001,
+        0
+      ]
+    },
+    {
+      "name": "local-at-the-limit",
+      "event": "local",
+      "state": [
+        1760000060000,
+        0
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000060000,
+        1
+      ]
+    },
+    {
+      "name": "local-at-the-limit-counter-7",
+      "event": "local",
+      "state": [
+        1760000060000,
+        7
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000060000,
+        8
+      ]
+    },
+    {
+      "name": "local-at-the-limit-counter-full",
+      "event": "local",
+      "state": [
+        1760000060000,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000060001,
+        0
+      ]
+    },
+    {
+      "name": "local-1-ms-too-far",
+      "event": "local",
+      "state": [
+        1760000060001,
+        0
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "local-1-ms-too-far-counter-full",
+      "event": "local",
+      "state": [
+        1760000060001,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "local-ten-years-ahead",
+      "event": "local",
+      "state": [
+        2075576000000,
+        5
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "local-largest-clock-largest",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        0
+      ],
+      "now": 9223372036854775807,
+      "result": [
+        9223372036854775807,
+        1
+      ]
+    },
+    {
+      "name": "local-near-largest-clock-largest",
+      "event": "local",
+      "state": [
+        9223372036854775802,
+        3
+      ],
+      "now": 9223372036854775807,
+      "result": [
+        9223372036854775807,
+        0
+      ]
+    },
+    {
+      "name": "local-largest-clock-near-largest",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        0
+      ],
+      "now": 9223372036854775797,
+      "result": [
+        9223372036854775807,
+        1
+      ]
+    },
+    {
+      "name": "local-largest-at-the-limit",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        0
+      ],
+      "now": 9223372036854715807,
+      "result": [
+        9223372036854775807,
+        1
+      ]
+    },
+    {
+      "name": "local-largest-1-ms-too-far",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        0
+      ],
+      "now": 9223372036854715806,
+      "result": [
+        9223372036854715806,
+        0
+      ]
+    },
+    {
+      "name": "local-largest-clock-smallest",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        0
+      ],
+      "now": -9223372036854775808,
+      "result": [
+        -9223372036854775808,
+        0
+      ]
+    },
+    {
+      "name": "local-largest-clock-ordinary",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        0
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "local-smallest-clock-smallest",
+      "event": "local",
+      "state": [
+        -9223372036854775808,
+        0
+      ],
+      "now": -9223372036854775808,
+      "result": [
+        -9223372036854775808,
+        1
+      ]
+    },
+    {
+      "name": "local-smallest-counter-full",
+      "event": "local",
+      "state": [
+        -9223372036854775808,
+        4294967295
+      ],
+      "now": -9223372036854775808,
+      "result": [
+        -9223372036854775807,
+        0
+      ]
+    },
+    {
+      "name": "local-near-smallest-clock-smallest",
+      "event": "local",
+      "state": [
+        -9223372036854775803,
+        3
+      ],
+      "now": -9223372036854775808,
+      "result": [
+        -9223372036854775803,
+        4
+      ]
+    },
+    {
+      "name": "local-smallest-clock-largest",
+      "event": "local",
+      "state": [
+        -9223372036854775808,
+        0
+      ],
+      "now": 9223372036854775807,
+      "result": [
+        9223372036854775807,
+        0
+      ]
+    },
+    {
+      "name": "local-smallest-clock-ordinary",
+      "event": "local",
+      "state": [
+        -9223372036854775808,
+        0
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "local-end-one-below-full",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        4294967294
+      ],
+      "now": 9223372036854775807,
+      "result": [
+        9223372036854775807,
+        4294967295
+      ]
+    },
+    {
+      "name": "local-end-clock-at-the-end",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        4294967295
+      ],
+      "now": 9223372036854775807,
+      "result": "refused"
+    },
+    {
+      "name": "local-end-clock-near-the-end",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        4294967295
+      ],
+      "now": 9223372036854775797,
+      "result": "refused"
+    },
+    {
+      "name": "local-end-at-the-limit",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        4294967295
+      ],
+      "now": 9223372036854715807,
+      "result": "refused"
+    },
+    {
+      "name": "local-end-1-ms-too-far",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        4294967295
+      ],
+      "now": 9223372036854715806,
+      "result": [
+        9223372036854715806,
+        0
+      ]
+    },
+    {
+      "name": "local-end-clock-ordinary",
+      "event": "local",
+      "state": [
+        9223372036854775807,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "result": [
+        1760000000000,
         0
       ]
     },
@@ -409,7 +777,7 @@
       ]
     },
     {
-      "name": "receive-local-largest",
+      "name": "receive-state-largest",
       "event": "receive",
       "state": [
         2000,
@@ -443,40 +811,6 @@
       ]
     },
     {
-      "name": "receive-same-wall",
-      "event": "receive",
-      "state": [
-        1500,
-        4
-      ],
-      "now": 1000,
-      "remote": [
-        1500,
-        9
-      ],
-      "result": [
-        1500,
-        10
-      ]
-    },
-    {
-      "name": "receive-remote-overflow",
-      "event": "receive",
-      "state": [
-        100,
-        1
-      ],
-      "now": 1000,
-      "remote": [
-        1500,
-        4294967295
-      ],
-      "result": [
-        1501,
-        0
-      ]
-    },
-    {
       "name": "receive-before-1970",
       "event": "receive",
       "state": [
@@ -494,52 +828,837 @@
       ]
     },
     {
-      "name": "receive-smallest",
+      "name": "receive-first-before-1970",
       "event": "receive",
       "state": [
         0,
         0
       ],
-      "now": 1000,
+      "now": -1000,
+      "remote": [
+        -2000,
+        3
+      ],
+      "result": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "receive-first-long-before-1970",
+      "event": "receive",
+      "state": [
+        0,
+        0
+      ],
+      "now": -60001,
+      "remote": [
+        -60005,
+        3
+      ],
+      "result": [
+        -60001,
+        0
+      ]
+    },
+    {
+      "name": "receive-all-equal-remote-counter-larger",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        4
+      ],
+      "result": [
+        1760000000000,
+        5
+      ]
+    },
+    {
+      "name": "receive-all-equal-state-counter-larger",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        9
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        4
+      ],
+      "result": [
+        1760000000000,
+        10
+      ]
+    },
+    {
+      "name": "receive-same-wall-remote-counter-larger",
+      "event": "receive",
+      "state": [
+        1760000000009,
+        4
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000009,
+        9
+      ],
+      "result": [
+        1760000000009,
+        10
+      ]
+    },
+    {
+      "name": "receive-same-wall-state-counter-larger",
+      "event": "receive",
+      "state": [
+        1760000000009,
+        9
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000009,
+        4
+      ],
+      "result": [
+        1760000000009,
+        10
+      ]
+    },
+    {
+      "name": "receive-state-equals-now",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        3
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1759999999991,
+        8
+      ],
+      "result": [
+        1760000000000,
+        4
+      ]
+    },
+    {
+      "name": "receive-remote-equals-now",
+      "event": "receive",
+      "state": [
+        1759999999991,
+        8
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        3
+      ],
+      "result": [
+        1760000000000,
+        4
+      ]
+    },
+    {
+      "name": "receive-state-full",
+      "event": "receive",
+      "state": [
+        1760000000005,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        2
+      ],
+      "result": [
+        1760000000006,
+        0
+      ]
+    },
+    {
+      "name": "receive-state-one-below-full",
+      "event": "receive",
+      "state": [
+        1760000000005,
+        4294967294
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        2
+      ],
+      "result": [
+        1760000000005,
+        4294967295
+      ]
+    },
+    {
+      "name": "receive-remote-full",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000005,
+        4294967295
+      ],
+      "result": [
+        1760000000006,
+        0
+      ]
+    },
+    {
+      "name": "receive-remote-one-below-full",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000005,
+        4294967294
+      ],
+      "result": [
+        1760000000005,
+        4294967295
+      ]
+    },
+    {
+      "name": "receive-state-at-the-limit",
+      "event": "receive",
+      "state": [
+        1760000060000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        0
+      ],
+      "result": [
+        1760000060000,
+        1
+      ]
+    },
+    {
+      "name": "receive-state-at-the-limit-counter-7",
+      "event": "receive",
+      "state": [
+        1760000060000,
+        7
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        0
+      ],
+      "result": [
+        1760000060000,
+        8
+      ]
+    },
+    {
+      "name": "receive-state-at-the-limit-full",
+      "event": "receive",
+      "state": [
+        1760000060000,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        0
+      ],
+      "result": [
+        1760000060001,
+        0
+      ]
+    },
+    {
+      "name": "receive-state-1-ms-too-far",
+      "event": "receive",
+      "state": [
+        1760000060001,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        5
+      ],
+      "result": [
+        1760000000000,
+        6
+      ]
+    },
+    {
+      "name": "receive-state-1-ms-too-far-full",
+      "event": "receive",
+      "state": [
+        1760000060001,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        5
+      ],
+      "result": [
+        1760000000000,
+        6
+      ]
+    },
+    {
+      "name": "receive-state-ten-years-ahead",
+      "event": "receive",
+      "state": [
+        2075576000000,
+        5
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1759999999991,
+        5
+      ],
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "receive-remote-at-the-limit",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060000,
+        0
+      ],
+      "result": [
+        1760000060000,
+        1
+      ]
+    },
+    {
+      "name": "receive-remote-at-the-limit-counter-7",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060000,
+        7
+      ],
+      "result": [
+        1760000060000,
+        8
+      ]
+    },
+    {
+      "name": "receive-remote-at-the-limit-full",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060000,
+        4294967295
+      ],
+      "result": [
+        1760000060001,
+        0
+      ]
+    },
+    {
+      "name": "receive-remote-1-ms-too-far",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060001,
+        0
+      ],
+      "result": [
+        1760000000000,
+        1
+      ]
+    },
+    {
+      "name": "receive-remote-1-ms-too-far-full",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060001,
+        4294967295
+      ],
+      "result": [
+        1760000000000,
+        1
+      ]
+    },
+    {
+      "name": "receive-remote-ten-years-ahead",
+      "event": "receive",
+      "state": [
+        1759999999991,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        2075576000000,
+        5
+      ],
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "receive-both-at-the-limit",
+      "event": "receive",
+      "state": [
+        1760000060000,
+        3
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060000,
+        7
+      ],
+      "result": [
+        1760000060000,
+        8
+      ]
+    },
+    {
+      "name": "receive-both-at-the-limit-full",
+      "event": "receive",
+      "state": [
+        1760000060000,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060000,
+        4294967295
+      ],
+      "result": [
+        1760000060001,
+        0
+      ]
+    },
+    {
+      "name": "receive-both-1-ms-too-far",
+      "event": "receive",
+      "state": [
+        1760000060001,
+        3
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060001,
+        7
+      ],
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "receive-both-ten-years-ahead",
+      "event": "receive",
+      "state": [
+        2075576000000,
+        5
+      ],
+      "now": 1760000000000,
+      "remote": [
+        2075576000000,
+        9
+      ],
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "receive-only-the-state-too-far",
+      "event": "receive",
+      "state": [
+        1760000060001,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060000,
+        7
+      ],
+      "result": [
+        1760000060000,
+        8
+      ]
+    },
+    {
+      "name": "receive-only-the-remote-too-far",
+      "event": "receive",
+      "state": [
+        1760000060000,
+        7
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000060001,
+        0
+      ],
+      "result": [
+        1760000060000,
+        8
+      ]
+    },
+    {
+      "name": "receive-all-largest",
+      "event": "receive",
+      "state": [
+        9223372036854775807,
+        0
+      ],
+      "now": 9223372036854775807,
+      "remote": [
+        9223372036854775807,
+        4
+      ],
+      "result": [
+        9223372036854775807,
+        5
+      ]
+    },
+    {
+      "name": "receive-near-largest",
+      "event": "receive",
+      "state": [
+        9223372036854775802,
+        1
+      ],
+      "now": 9223372036854775804,
+      "remote": [
+        9223372036854775807,
+        2
+      ],
+      "result": [
+        9223372036854775807,
+        3
+      ]
+    },
+    {
+      "name": "receive-largest-remote-clock-ordinary",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        3
+      ],
+      "now": 1760000000000,
+      "remote": [
+        9223372036854775807,
+        0
+      ],
+      "result": [
+        1760000000000,
+        4
+      ]
+    },
+    {
+      "name": "receive-largest-remote-clock-before-1970",
+      "event": "receive",
+      "state": [
+        -1000,
+        3
+      ],
+      "now": -1000,
+      "remote": [
+        9223372036854775807,
+        0
+      ],
+      "result": [
+        -1000,
+        4
+      ]
+    },
+    {
+      "name": "receive-largest-remote-clock-smallest",
+      "event": "receive",
+      "state": [
+        -9223372036854775808,
+        3
+      ],
+      "now": -9223372036854775808,
+      "remote": [
+        9223372036854775807,
+        0
+      ],
+      "result": [
+        -9223372036854775808,
+        4
+      ]
+    },
+    {
+      "name": "receive-largest-state-clock-ordinary",
+      "event": "receive",
+      "state": [
+        9223372036854775807,
+        4
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1759999999999,
+        0
+      ],
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "receive-largest-state-clock-before-1970",
+      "event": "receive",
+      "state": [
+        9223372036854775807,
+        0
+      ],
+      "now": -1000,
+      "remote": [
+        -2000,
+        0
+      ],
+      "result": [
+        -1000,
+        0
+      ]
+    },
+    {
+      "name": "receive-largest-state-clock-smallest",
+      "event": "receive",
+      "state": [
+        9223372036854775807,
+        4
+      ],
+      "now": -9223372036854775808,
+      "remote": [
+        -9223372036854775808,
+        2
+      ],
+      "result": [
+        -9223372036854775808,
+        3
+      ]
+    },
+    {
+      "name": "receive-largest-state-smallest-remote",
+      "event": "receive",
+      "state": [
+        9223372036854775807,
+        0
+      ],
+      "now": 9223372036854775807,
       "remote": [
         -9223372036854775808,
         0
       ],
       "result": [
-        1000,
-        0
-      ]
-    },
-    {
-      "name": "receive-at-drift-limit",
-      "event": "receive",
-      "state": [
-        0,
-        0
-      ],
-      "now": 1000,
-      "remote": [
-        61000,
-        0
-      ],
-      "result": [
-        61000,
+        9223372036854775807,
         1
       ]
     },
     {
-      "name": "receive-beyond-drift",
+      "name": "receive-all-smallest",
       "event": "receive",
       "state": [
-        0,
+        -9223372036854775808,
         0
       ],
-      "now": 1000,
+      "now": -9223372036854775808,
       "remote": [
-        61001,
+        -9223372036854775808,
+        4
+      ],
+      "result": [
+        -9223372036854775808,
+        5
+      ]
+    },
+    {
+      "name": "receive-smallest-remote-clock-ordinary",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        3
+      ],
+      "now": 1760000000000,
+      "remote": [
+        -9223372036854775808,
         0
       ],
-      "result": "defer"
+      "result": [
+        1760000000000,
+        4
+      ]
+    },
+    {
+      "name": "receive-smallest-state-clock-ordinary",
+      "event": "receive",
+      "state": [
+        -9223372036854775808,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1759999999991,
+        0
+      ],
+      "result": [
+        1760000000000,
+        0
+      ]
+    },
+    {
+      "name": "receive-smallest-clock-largest",
+      "event": "receive",
+      "state": [
+        -9223372036854775808,
+        1
+      ],
+      "now": 9223372036854775807,
+      "remote": [
+        -9223372036854775808,
+        2
+      ],
+      "result": [
+        9223372036854775807,
+        0
+      ]
+    },
+    {
+      "name": "receive-end-remote",
+      "event": "receive",
+      "state": [
+        9223372036854775802,
+        3
+      ],
+      "now": 9223372036854775797,
+      "remote": [
+        9223372036854775807,
+        4294967295
+      ],
+      "result": [
+        9223372036854775802,
+        4
+      ]
+    },
+    {
+      "name": "receive-end-state",
+      "event": "receive",
+      "state": [
+        9223372036854775807,
+        4294967295
+      ],
+      "now": 9223372036854775797,
+      "remote": [
+        9223372036854775802,
+        3
+      ],
+      "result": [
+        9223372036854775802,
+        4
+      ]
+    },
+    {
+      "name": "receive-end-both",
+      "event": "receive",
+      "state": [
+        9223372036854775807,
+        4294967295
+      ],
+      "now": 9223372036854775807,
+      "remote": [
+        9223372036854775807,
+        4294967295
+      ],
+      "result": [
+        9223372036854775807,
+        0
+      ]
+    },
+    {
+      "name": "receive-end-both-clock-near-the-end",
+      "event": "receive",
+      "state": [
+        9223372036854775807,
+        4294967295
+      ],
+      "now": 9223372036854775797,
+      "remote": [
+        9223372036854775807,
+        4294967295
+      ],
+      "result": [
+        9223372036854775797,
+        0
+      ]
+    },
+    {
+      "name": "receive-end-remote-clock-ordinary",
+      "event": "receive",
+      "state": [
+        1760000000000,
+        0
+      ],
+      "now": 1760000000000,
+      "remote": [
+        9223372036854775807,
+        4294967295
+      ],
+      "result": [
+        1760000000000,
+        1
+      ]
+    },
+    {
+      "name": "receive-end-state-clock-ordinary",
+      "event": "receive",
+      "state": [
+        9223372036854775807,
+        4294967295
+      ],
+      "now": 1760000000000,
+      "remote": [
+        1760000000000,
+        3
+      ],
+      "result": [
+        1760000000000,
+        4
+      ]
     }
   ]
 }

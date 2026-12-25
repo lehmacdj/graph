@@ -140,9 +140,6 @@ public actor SyncEngine {
     private var nextRepair: ContinuousClock.Instant?
     private var repairFailures = 0
 
-    /// When changes that wait for the clock can apply, in milliseconds.
-    private var changesDue: Int64?
-
     /// - Parameter lock: that of the graph's directory, held as long as this
     ///   exists.
     /// - Parameter bucket: the one that `remote` names.
@@ -209,7 +206,6 @@ public actor SyncEngine {
             state = try await store.syncState()
         }
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
-        if let due = changesDue, due <= state.now { try await applyDueChanges() }
         if occasion == .now { await endWaits() }
         // An engine that stops carries out no request. A move comes first, and forgets those
         // from before it.
@@ -241,7 +237,6 @@ public actor SyncEngine {
                         directory: store.directory, recorded: state.remote, configured: remote)
                 ]
             ]
-            cycle.next = timeOfChangesDue(state)
             return
         }
         if state.mayConnect, state.isRepairNew {
@@ -259,10 +254,7 @@ public actor SyncEngine {
                     try await store.dropRequests(because: "\(refusal)")
                 }
                 cycle.state = .firstSyncPending
-                cycle.next = [
-                    timeOfChangesDue(state),
-                    isPlaceTaken ? nil : nextDiscovery ?? options.now(),
-                ].compactMap(\.self).min()
+                cycle.next = isPlaceTaken ? nil : nextDiscovery ?? options.now()
                 return
             }
         }
@@ -289,10 +281,8 @@ public actor SyncEngine {
             cycle.state = .retired
             problems = [.upload: [DeviceIsRetired()], .rejoining: problems[.rejoining] ?? []]
             try await store.endRetirement(of: nil, error: "\(DeviceIsRetired())")
-            cycle.next = timeOfChangesDue(state)
             return
         }
-        cycle.next = timeOfChangesDue(state)
         if state.repair != .sending { problems[.repair] = nil }
         guard state.maySync else {
             // Nothing is tried now that could fail.
@@ -303,7 +293,7 @@ public actor SyncEngine {
         let upload = parts == nil || wrongKey != nil || !state.mayUpload ? nil : uploadTime()
         let repair = state.repair == .sending ? nextRepair : nil
         let discovery = state.isRepairNew ? nil : nextDiscovery
-        cycle.next = [cycle.next, discovery ?? options.now(), upload, repair]
+        cycle.next = [discovery ?? options.now(), upload, repair]
             .compactMap(\.self).min()
     }
 
@@ -315,12 +305,6 @@ public actor SyncEngine {
         heldBack = nil
         await parts?.files.retryNow()
         await parts?.uploader.retryNow()
-    }
-
-    private func timeOfChangesDue(_ state: SyncState) -> ContinuousClock.Instant? {
-        changesDue.map {
-            options.now() + .milliseconds(max(0, $0.subtractingReportingOverflow(state.now).0))
-        }
     }
 
     /// Whether the graph syncs with the bucket of this engine.
@@ -371,13 +355,12 @@ public actor SyncEngine {
         try Task.checkCancellation()
         try await store.noticeUnreadRepair()
         hasUpdated = updated.isComplete
-        try await applyDueChanges()
+        try await applyPendingChanges()
     }
 
-    private func applyDueChanges() async throws {
-        let settled = await store.applyDueChanges()
+    private func applyPendingChanges() async throws {
+        let settled = await store.applyPendingChanges()
         try Task.checkCancellation()
-        changesDue = settled.due
         problems[.applying] = settled.errors
     }
 
@@ -624,7 +607,7 @@ public actor SyncEngine {
                 .compactMap(\.self)
             discoveryFailed = true
         }
-        try await applyDueChanges()
+        try await applyPendingChanges()
         let newest = try await store.syncState().newestChange
         interval = newest != changeAtDiscovery
             ? Self.shortestInterval : min(interval * 2, Self.longestInterval)

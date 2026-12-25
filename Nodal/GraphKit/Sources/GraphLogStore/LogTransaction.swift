@@ -16,6 +16,8 @@ public final class LogTransaction {
     private let previous: Int64?
     private let timestamp: HLC
     private let isImport: Bool
+    private let program: String
+    private let zone: Int
     /// Announces a long write to waiting writers.
     private let becameLarge: () throws -> Void
 
@@ -33,17 +35,23 @@ public final class LogTransaction {
     private var encodedSize = 0
 
     init(
-        tables: LogTables, now: Int64, isImport: Bool, becameLarge: @escaping () throws -> Void,
-        warningSize: Int, warnOfSize: @escaping () -> Void
+        tables: LogTables, options: LogStore.Options, isImport: Bool,
+        becameLarge: @escaping () throws -> Void
     ) throws {
         self.tables = tables
         device = try tables.deviceID()
         previous = try tables.previous()
-        timestamp = try tables.clock().localEvent(now: now)
+        let now = options.now()
+        guard let timestamp = try tables.clock().localEvent(now: now) else {
+            throw LogStoreError.clockAtItsEnd
+        }
+        self.timestamp = timestamp
+        zone = options.zone(now)
+        program = options.program
         self.isImport = isImport
         self.becameLarge = becameLarge
-        self.warningSize = warningSize
-        self.warnOfSize = warnOfSize
+        warningSize = options.warningSize
+        warnOfSize = { options.onNotice(.changeIsLarge) }
     }
 
     // MARK: Writing the change
@@ -101,7 +109,8 @@ public final class LogTransaction {
         guard let change = applier?.change else { return false }
         let header = OperationHeader(
             device: device, previous: try previous.map(tables.id), timestamp: timestamp,
-            isImport: isImport, random: .random(), actionCount: actionCount)
+            isImport: isImport, random: .random(), program: program, zone: zone,
+            actionCount: actionCount)
         let around = header.encodedAroundActions
         let length = around.before.count + around.count.count + encodedSize + around.after.count
         guard length <= LogOperation.maximumWrittenSize else {

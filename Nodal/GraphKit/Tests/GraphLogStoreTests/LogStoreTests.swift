@@ -113,8 +113,8 @@ import Testing
     /// A program that has been open for long must not misread it.
     @Test func readingChecksTheVersionToo() async throws {
         let store = try scratch.store("g", mode: .synced)
-        try await store.run("PRAGMA user_version = 4")
-        let newer = GraphStoreError.newerSchema(found: 4, supported: 3)
+        try await store.run("PRAGMA user_version = 5")
+        let newer = GraphStoreError.newerSchema(found: 5, supported: 4)
         await #expect(throws: newer) { try await store.view(of: .origin) }
         await #expect(throws: newer) { try await store.nodes() }
         await #expect(throws: newer) { try await store.edges() }
@@ -155,7 +155,7 @@ import Testing
         #expect(try await store.count("blob_want") == 0)
     }
 
-    @Test(arguments: [1, 2]) func prototypeDatabases(version: Int) async throws {
+    @Test(arguments: 1...3) func prototypeDatabases(version: Int) async throws {
         let store = try scratch.store("g")
         try await store.run("PRAGMA user_version = \(version)")
         #expect(throws: LogStoreError.prototypeDatabase) { try LogStore(at: store.directory) }
@@ -169,13 +169,13 @@ import Testing
         await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) {
             try await store.write { try $0.addNode(node(1)) }
         }
-        try await other.run("PRAGMA user_version = 4")
-        await #expect(throws: GraphStoreError.newerSchema(found: 4, supported: 3)) {
+        try await other.run("PRAGMA user_version = 5")
+        await #expect(throws: GraphStoreError.newerSchema(found: 5, supported: 4)) {
             try await store.write { try $0.addNode(node(1)) }
         }
-        #expect(GraphStoreError.newerSchema(found: 4, supported: 3).description
+        #expect(GraphStoreError.newerSchema(found: 5, supported: 4).description
             .hasSuffix("(newer-database)"))
-        #expect(throws: GraphStoreError.newerSchema(found: 4, supported: 3)) {
+        #expect(throws: GraphStoreError.newerSchema(found: 5, supported: 4)) {
             try LogStore(at: store.directory)
         }
     }
@@ -201,7 +201,7 @@ import Testing
         let written = try #require(LogOperation.decode(bytes).valid)
         #expect(written == LogOperation(
             device: device, timestamp: HLC(wall: 1_760_000_000_000, counter: 0),
-            random: written.random,
+            random: written.random, program: "test 1", zone: 540,
             actions: [
                 .addNode(node(1), created: nil), .addNode(node(3), created: nil),
                 .addEdge(edge(1, 2, 3)),
@@ -546,35 +546,115 @@ import Testing
         #expect(try await store.count("segment_change") == 30)
     }
 
-    @Test func clockDrift() async throws {
+    /// Such a change applies at once, and doesn't move the clock there.
+    @Test func changeFromFarAhead() async throws {
         let store = try scratch.store("g")
         let now: Int64 = 1_760_000_000_000
         let ahead = try operation(
-            wall: now + 60_001, [.addNode(node(1), created: nil), .addNode(node(2), created: nil)])
-        // It doesn't wait for the one before it, and it removes what that adds.
+            wall: now + 86_400_000,
+            [.addNode(node(1), created: nil), .addNode(node(2), created: nil)])
         let next = try operation(
             wall: now + 60_000, previous: id(ahead),
             [.removeNode(node(1), removed: [.other(id(ahead), 0)])])
-        try await store.receive([ahead, next])
-        #expect(try await store.states() == [1, 3])
-        #expect(try await store.count("tombstone") == 1)
+        try await store.receive([ahead])
+        #expect(try await store.clock() == HLC(wall: now, counter: 0))
+        try await store.receive([next])
         #expect(try await store.clock() == HLC(wall: now + 60_000, counter: 1))
-        #expect(await store.applyDueChanges().due == now + 1)
-        // It waits through a rebuild too.
-        try await store.expectRebuilds()
-        #expect(try await store.states() == [1, 3])
-        scratch.advance(1)
-        #expect(await store.applyDueChanges().due == nil)
         #expect(try await store.states() == [3, 3])
         #expect(try await store.nodes() == [.origin, node(2)])
-        #expect(try await store.count("tombstone") == 0)
-        #expect(try await store.clock() == HLC(wall: now + 60_001, counter: 1))
+        #expect(try await store.times(of: node(2)).created
+            == HLC(wall: now + 86_400_000, counter: 0))
+        try await store.expectRebuilds()
+    }
+
+    /// A clock that was set back takes the graph's clock with it.
+    @Test func ownClockFarAhead() async throws {
+        let store = try scratch.store("g")
+        try await store.write { try $0.addNode(node(1)) }
+        scratch.advance(-60_000)
+        try await store.write { try $0.addNode(node(2)) }
+        #expect(try await store.clock() == HLC(wall: 1_760_000_000_000, counter: 1))
+        scratch.advance(-1)
+        try await store.write { try $0.addNode(node(3)) }
+        #expect(try await store.clock() == HLC(wall: 1_759_999_939_999, counter: 0))
+    }
+
+    @Test func clockAtItsEnd() async throws {
+        let store = try scratch.store("g")
+        scratch.time.withLock { $0 = .max - 1 }
+        try await store.run(
+            """
+            UPDATE meta SET value = 9223372036854775807 WHERE key = 'hlc_wall';
+            UPDATE meta SET value = 4294967294 WHERE key = 'hlc_counter'
+            """)
+        try await store.write { try $0.addNode(node(1)) }
+        let state = try await store.state()
+        await #expect(throws: LogStoreError.clockAtItsEnd) {
+            try await store.write { try $0.addNode(node(2)) }
+        }
+        #expect(try await store.state() == state)
+        // Received changes apply all the same.
+        try await store.receive([
+            try operation(wall: .max, counter: .max, [.addNode(node(3), created: nil)])
+        ])
+        #expect(try await store.nodeExists(node(3)))
+        #expect(try await store.clock() == HLC(wall: .max - 1, counter: 0))
+    }
+
+    /// The time before a wait for the lock could be before that of a change that another
+    /// program wrote meanwhile.
+    @Test func timeIsReadUnderTheWriteLock() async throws {
+        let store = try scratch.store("g")
+        let readings = Mutex(0)
+        var options = scratch.options
+        options.now = { [scratch, directory = store.directory] in
+            readings.withLock { $0 += 1 }
+            #expect(throws: GraphStoreError.self) {
+                let other = try LogStore.openDatabase(in: directory, create: false)
+                try other.execute("PRAGMA busy_timeout = 0; BEGIN IMMEDIATE")
+            }
+            return scratch.time.withLock { $0 }
+        }
+        let writer = try LogStore(at: store.directory, options: options)
+        try await writer.write { try $0.addNode(node(1)) }
+        try await writer.receive([try operation([.addNode(node(2), created: nil)])])
+        #expect(readings.withLock { $0 } == 2)
+    }
+
+    @Test func zoneOfAChange() async throws {
+        // In minutes ahead of UTC, in January and in July of 2026.
+        for (name, january, july) in [
+            ("UTC", 0, 0), ("Asia/Tokyo", 540, 540), ("America/New_York", -300, -240),
+            ("America/St_Johns", -210, -150), ("Asia/Kolkata", 330, 330),
+            ("Pacific/Kiritimati", 840, 840),
+        ] {
+            let zone = try #require(TimeZone(identifier: name))
+            #expect(LogStore.Options.minutes(of: zone, at: 1_768_478_400_000) == january)
+            #expect(LogStore.Options.minutes(of: zone, at: 1_784_116_800_000) == july)
+        }
+        // Seconds are dropped.
+        for (seconds, minutes) in [(3_599, 59), (-3_599, -59), (-59, 0)] {
+            let zone = try #require(TimeZone(secondsFromGMT: seconds))
+            #expect(LogStore.Options.minutes(of: zone, at: 0) == minutes)
+        }
+        #expect(LogStore.Options().program == "nodal")
+
+        // It is that of the moment of writing, imports included.
+        var options = scratch.options
+        options.zone = { $0 < 1_760_000_000_001 ? -240 : -300 }
+        let store = try LogStore.create(at: scratch.root.appending(path: "g"), options: options)
+        try await store.write { try $0.addNode(node(1)) }
+        scratch.advance(1)
+        try await store.write(isImport: true) { try $0.addNode(node(2)) }
+        let written = try await store.ownChanges().map { LogOperation.decode($0).valid }
+        #expect(written.map { $0?.zone } == [-240, -300])
+        #expect(written.map { $0?.program } == ["test 1", "test 1"])
     }
 
     @Test func changesThatWaitForAnUpgrade() async throws {
         let store = try scratch.store("g")
         let known = try operation([.addNode(node(3), created: nil)])
-        let newer = [rawOperation([0: .unsigned(2)]), rawOperation([9: .null])]
+        let newer = [rawOperation([0: .unsigned(2)]), rawOperation([10: .null])]
         try await store.receive(newer + [known])
         #expect(try await store.states() == [2, 2, 3])
         // What it seems to say about itself isn't trusted.
@@ -603,9 +683,7 @@ import Testing
             DELETE FROM node; DELETE FROM node_time
             """)
         let settled = await store.applyChangesThatWaitedForAnUpdate()
-        // Also the one that now waits for the clock.
         #expect(settled.devices == [otherDevice, testDevice(5)])
-        #expect(settled.due == 1_760_000_000_001)
         #expect(settled.errors.isEmpty)
         #expect(try await store.state() == state)
     }
@@ -685,11 +763,11 @@ import Testing
             try operation([.addNode(node(4), created: nil)]),
         ])
         #expect(try await store.states() == [3, 1, 3])
-        let settled = await store.applyDueChanges()
+        let settled = await store.applyPendingChanges()
         #expect(settled.errors.map { $0 as? LogStoreError } == [.notEnoughSpace(
             change: Int64(large.count), needed: 12 * Int64(large.count), available: 1_000)])
         space.withLock { $0 = 1_000_000 }
-        #expect(await store.applyDueChanges().errors.isEmpty)
+        #expect(await store.applyPendingChanges().errors.isEmpty)
         #expect(try await store.states() == [3, 3, 3])
 
         // It runs out after a rebuild has made its checks. The graph can't be
@@ -956,7 +1034,7 @@ import Testing
         let own = try await store.deviceID()
         let invalid = rawOperation([1: .bytes(own.bytes), 4: .unsigned(1 << 40)])
         try await store.receive([
-            invalid, rawOperation([4: .unsigned(1 << 40)]), rawOperation([9: .null]),
+            invalid, rawOperation([4: .unsigned(1 << 40)]), rawOperation([10: .null]),
         ])
         try await store.run("UPDATE change SET not_sent = 1")
         let (segment, heldBack) = try await store.nextSegment(
@@ -1042,7 +1120,7 @@ import Testing
     @Test func interruptedRebuildNeedsAnUpgrade() async throws {
         let store = try scratch.store("g")
         for n in 1...3 { try await store.write { try $0.addNode(node(n)) } }
-        let newer = rawOperation([9: .null])
+        let newer = rawOperation([10: .null])
         try await store.run(
             """
             DELETE FROM node WHERE change > 1; UPDATE change SET state = 1 WHERE n > 1;
@@ -1079,7 +1157,7 @@ import Testing
             "UPDATE change SET bytes = (SELECT bytes FROM change WHERE n = 2), "
                 + "length = (SELECT length FROM change WHERE n = 2) WHERE n = 3")
         // As after going back to an older program.
-        let newer = rawOperation([9: .null])
+        let newer = rawOperation([10: .null])
         try await refuses(
             .rebuildNeedsUpgrade(id(newer)),
             "UPDATE change SET id = x'\(id(newer).hex)', length = \(newer.count), "
@@ -1108,15 +1186,5 @@ import Testing
         try await store.rebuildFromLog()
         #expect(try await store.state() == before)
         try await store.write { try $0.addNode(node(9)) }
-    }
-
-    /// A change that this device's clock is already past doesn't wait.
-    @Test func clockDriftBelowTheOwnClock() async throws {
-        let store = try scratch.store("g")
-        try await store.run(
-            "UPDATE meta SET value = 1760001000000 WHERE key = 'hlc_wall'")
-        try await store.receive(
-            [try operation(wall: 1_760_000_900_000, [.addNode(node(1), created: nil)])])
-        #expect(try await store.nodeExists(node(1)))
     }
 }

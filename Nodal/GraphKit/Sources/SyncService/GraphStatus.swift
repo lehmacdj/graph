@@ -69,9 +69,6 @@ enum GraphStatus {
         if state.repair != nil || status.unsent > 0 {
             lines.append("not sent: \(unsent(status))")
         }
-        if status.waitingForTime > 0 {
-            lines.append("waiting for their time: \(count(status.waitingForTime, "change"))")
-        }
         if status.waitingForUpdate > 0 {
             let verb = status.waitingForUpdate == 1 ? "waits" : "wait"
             lines.append("\(count(status.waitingForUpdate, "change")) \(verb) for an update")
@@ -98,7 +95,8 @@ enum GraphStatus {
                 ? "clock: the same as the object storage's"
                 : "clock: \(shownNumber(Int(seconds))) s \(offset > 0 ? "ahead of" : "behind") the "
                     + "object storage's"
-                    + (abs(offset) > HLC.maxDrift / 2 ? " (clock-offset)" : ""))
+                    + (abs(offset) > HLC.maxDrift / 2 ? ", so edits made here will show a wrong time "
+                        + "(clock-offset)" : ""))
         }
         if state.isRetired, let own = status.devices.first(where: \.isOwn) {
             lines.append("this device is \(retirement(own)). ge sync rejoin \(word) makes it a new "

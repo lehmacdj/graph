@@ -77,7 +77,7 @@ runWithAccess g access action = do
 withGraph :: (LogGraph -> IO a) -> IO a
 withGraph action = withSystemTempDirectory "sqlite-graph" \dir -> do
   createLogGraph dir
-  withLogGraph (pure ()) dir \g -> do
+  withLogGraph "ge test" (pure ()) dir \g -> do
     withTransaction g Writing id ensureSystemNodes
     action g
 
@@ -373,7 +373,7 @@ spec_transactions = do
     writeFile (blobPath g.directory digest) ("wrong" :: ByteString)
     refusedWith g (getRawData n1) ("blob-damaged " <> hashHex digest)
     -- setting it again, by another run of the program, repairs the file
-    withLogGraph (pure ()) g.directory \again -> runOnSQLite again (writeRawData n1 big)
+    withLogGraph "ge test" (pure ()) g.directory \again -> runOnSQLite again (writeRawData n1 big)
     runOnSQLite g (getRawData n1) `shouldReturn` Just big
   it "imports a folder in work that grows linearly" do
     -- the first import, and one that finds everything there

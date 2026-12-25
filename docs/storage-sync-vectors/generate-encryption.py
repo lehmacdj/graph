@@ -281,6 +281,7 @@ def status_name(device):
 
 def change(device, action, random, previous=None):
     return {0: 1, 1: device, 3: 1760000000000, 4: 0, 5: [action], 7: random,
+            8: "ge 1.4.2", 9: 540,
             **({} if previous is None else {2: previous})}
 
 

@@ -71,7 +71,7 @@ EDGE = {0: 1, 1: "aaaaaaaaaaaa", 2: "bbbbbbbbbbbb", 3: "cccccccccccc"}
 
 def change(*actions, **more):
     c = {0: 1, 1: DEVICE, 2: BEFORE, 3: 1_800_000_000_000, 4: 0,
-         5: list(actions), 7: RANDOM}
+         5: list(actions), 7: RANDOM, 8: "ge 1.4.2", 9: 540}
     return {**c, **{int(k[1:]): v for k, v in more.items()}}
 
 
@@ -84,6 +84,8 @@ def data(content, **more):
 def main():
     first = change(EDGE)
     del first[2]
+    before = change(EDGE)
+    del before[8], before[9]
     without = data(b"text")
     del without[4]
     vectors = [
@@ -94,6 +96,13 @@ def main():
         vector("the-same-edit-with-other-random-bytes",
                change(EDGE, k7=bytes(8))),
         vector("an-import", change(EDGE, k6=True)),
+        vector("another-program", change(EDGE, k8="nodal")),
+        vector("another-zone", change(EDGE, k9=-300)),
+        vector("a-program-in-composed-letters",
+               change(EDGE, k8="caf" + chr(0xe9))),
+        vector("the-same-program-in-decomposed-letters",
+               change(EDGE, k8="cafe" + chr(0x301))),
+        vector("without-a-program-and-a-zone", before),
         vector("removal-of-tags", change(
             {**EDGE, 0: 2, 4: [[ANOTHER, 300], [BEFORE, 0], [BEFORE, 24]]})),
         vector("removal-of-a-tag-of-the-same-change", change(
@@ -110,7 +119,7 @@ def main():
         vector("300-actions", change(*[EDGE] * 300)),
         vector("unknown-kind-with-bytes-under-key-4", change(
             {0: 99, 4: b"text"})),
-        vector("unknown-key-in-the-map", change(EDGE, k8="later")),
+        vector("unknown-key-in-the-map", change(EDGE, k10="later")),
         vector("unknown-version", {**change(data(b"text")), 0: 2}),
         vector("unknown-version-with-actions-of-other-types",
                {0: 2, 5: [1, "a", [2], b"text"], 7: RANDOM}),

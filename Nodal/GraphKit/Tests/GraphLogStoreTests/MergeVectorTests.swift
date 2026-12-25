@@ -7,8 +7,20 @@ import Testing
 /// docs/storage-sync-vectors/merge.json; its README describes the fields.
 private struct MergeVectors: Decodable {
     let vectors: [MergeVector]
+    let arrivals: [ArrivalVector]
 
     static let shared: MergeVectors = readVectors("merge.json")
+}
+
+struct ArrivalVector: Decodable, CustomTestStringConvertible {
+    let name: String
+    let state: [Int64]
+    let now: Int64
+    let changes: [MergeVector.Change]
+    /// After each change.
+    let clocks: [[Int64]]
+
+    var testDescription: String { name }
 }
 
 struct MergeVector: Decodable, CustomTestStringConvertible {
@@ -153,6 +165,27 @@ extension LogStore {
             let store = try scratch.store("\(number)", mode: .synced)
             try await store.receive(order.map { try #require(Data(hex: $0.cbor)) })
             try await store.expect(vector)
+        }
+    }
+
+    @Test(arguments: MergeVectors.shared.arrivals)
+    func arrive(_ vector: ArrivalVector) async throws {
+        let scratch = try Scratch()
+        scratch.time.withLock { $0 = vector.now }
+        let store = try scratch.store("g", mode: .synced)
+        try await store.run(
+            """
+            UPDATE meta SET value = \(vector.state[0]) WHERE key = 'hlc_wall';
+            UPDATE meta SET value = \(vector.state[1]) WHERE key = 'hlc_counter'
+            """)
+        for (position, (change, clock)) in zip(vector.changes, vector.clocks).enumerated() {
+            try await store.receive(
+                [try #require(Data(hex: change.cbor))], at: UInt64(position + 1))
+            #expect(try await store.clock()
+                == HLC(wall: clock[0], counter: UInt32(clock[1])))
+            let state = try await store.column(
+                "SELECT state FROM change WHERE hex(id) = upper('\(change.id)')")
+            #expect(state == [.integer(["valid": 3, "waits": 2, "invalid": 4][change.outcome]!)])
         }
     }
 }

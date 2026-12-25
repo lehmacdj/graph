@@ -125,51 +125,156 @@ WELL_FORMED_CBOR = [
 
 
 # --- HLC ------------------------------------------------------------------
+#
+# "The hybrid logical clock" in docs/storage-sync-next/identifiers-and-clocks.md.
+# Each result is worked out by hand from the text, and the rules below must give
+# the same.
+
+MIN, MAX = -2**63, 2**63 - 1
+# The edit is refused with the code clock-at-its-end.
+REFUSED = "refused"
 
 
-def successor(w, c):
-    return (w + 1, 0) if c == U32_MAX else (w, c + 1)
+def far_ahead(wall, now):
+    return wall > now + MAX_DRIFT
+
+
+def advanced(wall, counter):
+    """One step further, or None at the very end of the range."""
+    if counter < U32_MAX:
+        return (wall, counter + 1)
+    return (wall + 1, 0) if wall < MAX else None
 
 
 def local_event(state, now):
-    w, c = state
-    return (now, 0) if now > w else successor(w, c)
+    if far_ahead(state[0], now) or now > state[0]:
+        return (now, 0)
+    return advanced(*state) or REFUSED
 
 
 def receive(state, remote, now):
-    if remote[0] > now + MAX_DRIFT:
-        return "defer"
-    return max((now, 0), successor(*state), successor(*remote))
+    steps = [advanced(*t) for t in (state, remote) if not far_ahead(t[0], now)]
+    return max([(now, 0), *(s for s in steps if s)])
 
 
-HLC_CASES = [
-    ("local-clock-ahead", "local", (100, 5), None, 200),
-    ("local-clock-behind", "local", (300, 5), None, 200),
-    ("local-equal", "local", (200, 5), None, 200),
-    ("local-counter-overflow", "local", (300, U32_MAX), None, 200),
-    ("local-before-1970", "local", (-300, 5), None, -200),
-    ("receive-now-largest", "receive", (100, 1), (150, 9), 1000),
-    ("receive-local-largest", "receive", (2000, 1), (1500, 9), 1000),
-    ("receive-remote-largest", "receive", (100, 1), (1500, 9), 1000),
-    ("receive-same-wall", "receive", (1500, 4), (1500, 9), 1000),
-    ("receive-remote-overflow", "receive", (100, 1), (1500, U32_MAX), 1000),
-    ("receive-before-1970", "receive", (-300, 1), (-200, 9), -1000),
-    ("receive-smallest", "receive", (0, 0), (-2**63, 0), 1000),
-    ("receive-at-drift-limit", "receive", (0, 0), (1000 + MAX_DRIFT, 0), 1000),
-    ("receive-beyond-drift", "receive", (0, 0), (1001 + MAX_DRIFT, 0), 1000),
+FULL = U32_MAX
+D = MAX_DRIFT
+T = 1_760_000_000_000
+TEN_YEARS = 315_576_000_000
+
+# name, state, now, new state
+LOCAL = [
+    ("clock-ahead", (100, 5), 200, (200, 0)),
+    ("clock-behind", (300, 5), 200, (300, 6)),
+    ("equal", (200, 5), 200, (200, 6)),
+    ("before-1970", (-300, 5), -200, (-200, 0)),
+    ("first-edit", (0, 0), T, (T, 0)),
+    ("first-edit-before-1970", (0, 0), -1000, (0, 1)),
+    ("first-edit-long-before-1970", (0, 0), -D - 1, (-D - 1, 0)),
+    ("counter-full", (T + 5, FULL), T, (T + 6, 0)),
+    ("counter-one-below-full", (T + 5, FULL - 1), T, (T + 5, FULL)),
+    ("counter-full-clock-equal", (T, FULL), T, (T + 1, 0)),
+    ("at-the-limit", (T + D, 0), T, (T + D, 1)),
+    ("at-the-limit-counter-7", (T + D, 7), T, (T + D, 8)),
+    ("at-the-limit-counter-full", (T + D, FULL), T, (T + D + 1, 0)),
+    ("1-ms-too-far", (T + D + 1, 0), T, (T, 0)),
+    ("1-ms-too-far-counter-full", (T + D + 1, FULL), T, (T, 0)),
+    ("ten-years-ahead", (T + TEN_YEARS, 5), T, (T, 0)),
+    ("largest-clock-largest", (MAX, 0), MAX, (MAX, 1)),
+    ("near-largest-clock-largest", (MAX - 5, 3), MAX, (MAX, 0)),
+    ("largest-clock-near-largest", (MAX, 0), MAX - 10, (MAX, 1)),
+    ("largest-at-the-limit", (MAX, 0), MAX - D, (MAX, 1)),
+    ("largest-1-ms-too-far", (MAX, 0), MAX - D - 1, (MAX - D - 1, 0)),
+    ("largest-clock-smallest", (MAX, 0), MIN, (MIN, 0)),
+    ("largest-clock-ordinary", (MAX, 0), T, (T, 0)),
+    ("smallest-clock-smallest", (MIN, 0), MIN, (MIN, 1)),
+    ("smallest-counter-full", (MIN, FULL), MIN, (MIN + 1, 0)),
+    ("near-smallest-clock-smallest", (MIN + 5, 3), MIN, (MIN + 5, 4)),
+    ("smallest-clock-largest", (MIN, 0), MAX, (MAX, 0)),
+    ("smallest-clock-ordinary", (MIN, 0), T, (T, 0)),
+    ("end-one-below-full", (MAX, FULL - 1), MAX, (MAX, FULL)),
+    ("end-clock-at-the-end", (MAX, FULL), MAX, REFUSED),
+    ("end-clock-near-the-end", (MAX, FULL), MAX - 10, REFUSED),
+    ("end-at-the-limit", (MAX, FULL), MAX - D, REFUSED),
+    ("end-1-ms-too-far", (MAX, FULL), MAX - D - 1, (MAX - D - 1, 0)),
+    ("end-clock-ordinary", (MAX, FULL), T, (T, 0)),
+]
+
+# name, state, received time, now, new state
+RECEIVED = [
+    ("now-largest", (100, 1), (150, 9), 1000, (1000, 0)),
+    ("state-largest", (2000, 1), (1500, 9), 1000, (2000, 2)),
+    ("remote-largest", (100, 1), (1500, 9), 1000, (1500, 10)),
+    ("before-1970", (-300, 1), (-200, 9), -1000, (-200, 10)),
+    ("first-before-1970", (0, 0), (-2000, 3), -1000, (0, 1)),
+    ("first-long-before-1970", (0, 0), (-D - 5, 3), -D - 1, (-D - 1, 0)),
+    # equal walls
+    ("all-equal-remote-counter-larger", (T, 0), (T, 4), T, (T, 5)),
+    ("all-equal-state-counter-larger", (T, 9), (T, 4), T, (T, 10)),
+    ("same-wall-remote-counter-larger", (T + 9, 4), (T + 9, 9), T, (T + 9, 10)),
+    ("same-wall-state-counter-larger", (T + 9, 9), (T + 9, 4), T, (T + 9, 10)),
+    ("state-equals-now", (T, 3), (T - 9, 8), T, (T, 4)),
+    ("remote-equals-now", (T - 9, 8), (T, 3), T, (T, 4)),
+    # full counters
+    ("state-full", (T + 5, FULL), (T, 2), T, (T + 6, 0)),
+    ("state-one-below-full", (T + 5, FULL - 1), (T, 2), T, (T + 5, FULL)),
+    ("remote-full", (T, 0), (T + 5, FULL), T, (T + 6, 0)),
+    ("remote-one-below-full", (T, 0), (T + 5, FULL - 1), T, (T + 5, FULL)),
+    # maxDrift: the state
+    ("state-at-the-limit", (T + D, 0), (T, 0), T, (T + D, 1)),
+    ("state-at-the-limit-counter-7", (T + D, 7), (T, 0), T, (T + D, 8)),
+    ("state-at-the-limit-full", (T + D, FULL), (T, 0), T, (T + D + 1, 0)),
+    ("state-1-ms-too-far", (T + D + 1, 0), (T, 5), T, (T, 6)),
+    ("state-1-ms-too-far-full", (T + D + 1, FULL), (T, 5), T, (T, 6)),
+    ("state-ten-years-ahead", (T + TEN_YEARS, 5), (T - 9, 5), T, (T, 0)),
+    # the received time
+    ("remote-at-the-limit", (T, 0), (T + D, 0), T, (T + D, 1)),
+    ("remote-at-the-limit-counter-7", (T, 0), (T + D, 7), T, (T + D, 8)),
+    ("remote-at-the-limit-full", (T, 0), (T + D, FULL), T, (T + D + 1, 0)),
+    ("remote-1-ms-too-far", (T, 0), (T + D + 1, 0), T, (T, 1)),
+    ("remote-1-ms-too-far-full", (T, 0), (T + D + 1, FULL), T, (T, 1)),
+    ("remote-ten-years-ahead", (T - 9, 0), (T + TEN_YEARS, 5), T, (T, 0)),
+    # both
+    ("both-at-the-limit", (T + D, 3), (T + D, 7), T, (T + D, 8)),
+    ("both-at-the-limit-full", (T + D, FULL), (T + D, FULL), T, (T + D + 1, 0)),
+    ("both-1-ms-too-far", (T + D + 1, 3), (T + D + 1, 7), T, (T, 0)),
+    ("both-ten-years-ahead", (T + TEN_YEARS, 5), (T + TEN_YEARS, 9), T, (T, 0)),
+    ("only-the-state-too-far", (T + D + 1, 0), (T + D, 7), T, (T + D, 8)),
+    ("only-the-remote-too-far", (T + D, 7), (T + D + 1, 0), T, (T + D, 8)),
+    # the ends of the range
+    ("all-largest", (MAX, 0), (MAX, 4), MAX, (MAX, 5)),
+    ("near-largest", (MAX - 5, 1), (MAX, 2), MAX - 3, (MAX, 3)),
+    ("largest-remote-clock-ordinary", (T, 3), (MAX, 0), T, (T, 4)),
+    ("largest-remote-clock-before-1970", (-1000, 3), (MAX, 0), -1000, (-1000, 4)),
+    ("largest-remote-clock-smallest", (MIN, 3), (MAX, 0), MIN, (MIN, 4)),
+    ("largest-state-clock-ordinary", (MAX, 4), (T - 1, 0), T, (T, 0)),
+    ("largest-state-clock-before-1970", (MAX, 0), (-2000, 0), -1000, (-1000, 0)),
+    ("largest-state-clock-smallest", (MAX, 4), (MIN, 2), MIN, (MIN, 3)),
+    ("largest-state-smallest-remote", (MAX, 0), (MIN, 0), MAX, (MAX, 1)),
+    ("all-smallest", (MIN, 0), (MIN, 4), MIN, (MIN, 5)),
+    ("smallest-remote-clock-ordinary", (T, 3), (MIN, 0), T, (T, 4)),
+    ("smallest-state-clock-ordinary", (MIN, 0), (T - 9, 0), T, (T, 0)),
+    ("smallest-clock-largest", (MIN, 1), (MIN, 2), MAX, (MAX, 0)),
+    # the very end with a full counter
+    ("end-remote", (MAX - 5, 3), (MAX, FULL), MAX - 10, (MAX - 5, 4)),
+    ("end-state", (MAX, FULL), (MAX - 5, 3), MAX - 10, (MAX - 5, 4)),
+    ("end-both", (MAX, FULL), (MAX, FULL), MAX, (MAX, 0)),
+    ("end-both-clock-near-the-end", (MAX, FULL), (MAX, FULL), MAX - 10,
+     (MAX - 10, 0)),
+    ("end-remote-clock-ordinary", (T, 0), (MAX, FULL), T, (T, 1)),
+    ("end-state-clock-ordinary", (MAX, FULL), (T, 3), T, (T, 4)),
 ]
 
 
-def hlc_json(name, event, state, remote, now):
-    if event == "local":
-        result = local_event(state, now)
-    else:
-        result = receive(state, remote, now)
-    out = {"name": name, "event": event, "state": list(state), "now": now}
-    if remote is not None:
-        out["remote"] = list(remote)
-    out["result"] = result if result == "defer" else list(result)
-    return out
+def hlc_json():
+    for name, state, now, result in LOCAL:
+        assert local_event(state, now) == result, name
+        yield {"name": "local-" + name, "event": "local", "state": state,
+               "now": now, "result": result}
+    for name, state, remote, now, result in RECEIVED:
+        assert receive(state, remote, now) == result, name
+        yield {"name": "receive-" + name, "event": "receive", "state": state,
+               "now": now, "remote": remote, "result": result}
 
 
 def main():
@@ -181,7 +286,7 @@ def main():
                            for n, h, d in WELL_FORMED_CBOR],
         "invalidCBOR": [{"name": n, "cbor": h, "description": d}
                         for n, h, d in INVALID_CBOR],
-        "hlc": [hlc_json(*c) for c in HLC_CASES],
+        "hlc": list(hlc_json()),
     }
     json.dump(vectors, sys.stdout, indent=2, ensure_ascii=False)
     sys.stdout.write("\n")

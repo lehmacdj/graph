@@ -3,6 +3,7 @@ module Graph.Import.NodeFilesSpec where
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.DumpGraph
 import DAL.Log.Database
+import DAL.Log.Operation (Header (..), Verdict (..), checkOperation)
 import DAL.Log.Store
 import DAL.SQLite.Database (Hlc (..), query)
 import DAL.Serialization (initializeGraph, serializeNodeEx)
@@ -44,7 +45,7 @@ spec_importNodeFiles = do
       ]
       [(n 1, ""), (n 2, "plain words"), (n 3, B.replicate 5000 0), (n 4, "without edges")]
     before <- filesOf source
-    importNodeFiles source target
+    importNodeFiles "ge test" source target
     filesOf source `shouldReturn` before
     listDirectory dir >>= (`shouldMatchList` ["source.g", "target.g"])
     contents <- sqliteContents target
@@ -55,8 +56,13 @@ spec_importNodeFiles = do
         among = setFromList labels :: Set (NID, Text)
     for_ [(nilNID, ""), (nilNID, "notes.md"), (nilNID, long), (n 1, "tags"), (tagsNID, "red"), (n 3, "")] $
       (among `shouldSatisfy`) . member
-    withLogGraph (pure ()) target \g -> withTransaction g Reading id \tx -> do
+    withLogGraph "ge test" (pure ()) target \g -> withTransaction g Reading id \tx -> do
       let conn = connection tx
+      storedOperation conn 1 >>= \case
+        Just bytes | Valid _ header <- checkOperation bytes -> do
+          header.isImport `shouldBe` True
+          header.program `shouldBe` "ge test"
+        other -> fail (show other)
       nodeTimes conn (n 2)
         `shouldReturn` Just (NodeTimes (Just (Hlc 1740873600123 0)) (Just (Hlc 1740873601000 0)))
       nodeTimes conn (n 1) `shouldReturn` Just (NodeTimes Nothing Nothing)
@@ -72,7 +78,7 @@ spec_importNodeFiles = do
   it "refuses without leaving anything" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         refused code old new =
-          importNodeFiles old new `shouldThrow` \(e :: UserError) -> ("(" <> code <> ")") `isInfixOf` show e
+          importNodeFiles "ge test" old new `shouldThrow` \(e :: UserError) -> ("(" <> code <> ")") `isInfixOf` show e
     refused "no-graph-directory" source (dir </> "new.g")
     write source [Edge nilNID "a" (n 1)] []
     createDirectory (dir </> "full")
@@ -83,7 +89,7 @@ spec_importNodeFiles = do
     refused "nodes-left-out-in-use" source (dir </> "new.g")
     -- data that could not be changed afterwards
     write (dir </> "data.g") [Edge nilNID "a" (n 1)] [(nilNID, "text"), (tagsNID, "text")]
-    importNodeFiles (dir </> "data.g") (dir </> "new.g") `shouldThrow` \(e :: UserError) ->
+    importNodeFiles "ge test" (dir </> "data.g") (dir </> "new.g") `shouldThrow` \(e :: UserError) ->
       all (`isInfixOf` show e) ["(system-node-data)", show nilNID, show tagsNID]
     writeFile (metadataFile source (n 5)) "not a node"
     refused "damaged-graph" source (dir </> "new.g")
@@ -93,11 +99,11 @@ spec_importNodeFiles = do
     write source [Edge nilNID "a" (n 1)] []
     createDirectory target
     createDirectory (legacyNodeDataFile source (n 1))
-    importNodeFiles source target
+    importNodeFiles "ge test" source target
       `shouldThrow` \(e :: UserError) -> "(data-not-imported)" `isInfixOf` show e
     listDirectory target `shouldReturn` []
     write (dir </> "other.g") [Edge nilNID "a" (n 1)] []
-    importNodeFiles (dir </> "other.g") target
+    importNodeFiles "ge test" (dir </> "other.g") target
     doesPathExist (target </> "blobs") `shouldReturn` True
   where
     n = smallNID

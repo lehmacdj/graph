@@ -54,6 +54,8 @@ ID_1 = bytes.fromhex("101112131415161718191a1b1c1d1e1f")
 ID_2 = bytes.fromhex("a0a1a2a3a4a5a6a7a8a9aaabacadaeaf")
 BEFORE = bytes.fromhex("505152535455565758595a5b5c5d5e5f")
 RANDOM = bytes.fromhex("c0c1c2c3c4c5c6c7")
+PROGRAM = "ge 1.4.2"
+ZONE = 540
 
 
 def sha256(data):
@@ -147,7 +149,8 @@ def set_data(node, content, *replaces, inline=True):
 def operation(*actions, device=DEV_A, wall=WALL, counter=0, **changes):
     """A version-1 operation with fields replaced: k3=0 sets key 3 to 0."""
     return {0: 1, 1: device, 2: BEFORE, 3: wall, 4: counter, 5: list(actions),
-            7: RANDOM, **{int(key[1:]): value for key, value in changes.items()}}
+            7: RANDOM, 8: PROGRAM, 9: ZONE,
+            **{int(key[1:]): value for key, value in changes.items()}}
 
 
 def without(value, key):
@@ -189,7 +192,8 @@ def action_json(a):
 def operation_json(op):
     return {"device": op[1].hex(), "previous": op[2].hex() if 2 in op else None,
             "random": op[7].hex(), "wall": op[3], "counter": op[4],
-            "import": op.get(6, False), "actions": [action_json(a) for a in op[5]]}
+            "import": op.get(6, False), "program": op[8], "zone": op[9],
+            "actions": [action_json(a) for a in op[5]]}
 
 
 # --- The classifier ----------------------------------------------------------
@@ -276,6 +280,15 @@ def check_import(value, _):
     return None if value is True else "type"
 
 
+def check_program(value, _):
+    return None if type(value) is str else "type"
+
+
+def check_zone(value, _):
+    return ("type" if type(value) is not int
+            else None if -1440 < value < 1440 else "zone out of range")
+
+
 def check_nid(value, _):
     return ("type" if type(value) is not str
             else None if re.fullmatch("[0-9A-Za-z]{12}", value) else "not a node id")
@@ -320,7 +333,8 @@ def check_tags(value, index):
 CHANGE_FIELDS = {
     1: ("device", check_bytes16, True), 2: ("previous", check_bytes16, False),
     3: ("wall", check_wall, True), 4: ("counter", check_counter, True),
-    6: ("import", check_import, False)}
+    6: ("import", check_import, False), 8: ("program", check_program, True),
+    9: ("zone", check_zone, True)}
 EDGE = {1: ("source", check_nid, True), 2: ("label", check_nid, True),
         3: ("sink", check_nid, True)}
 NODE = {1: ("node", check_nid, True)}
@@ -338,7 +352,7 @@ ANY_ACTION_KEYS = {0} | {k for _, fields in ACTION_FIELDS.values() for k in fiel
 
 # What can be wrong beside a missing field and one of another type.
 REASONS = {
-    "wall out of range", "counter too large", "size too large", "not a node id",
+    "wall out of range", "zone out of range", "counter too large", "size too large", "not a node id",
     "time not a pair", "type in time", "type of a tag", "index too large",
     "own index not below the action's", "duplicate tag", "tags unsorted",
     "action not a map", "kind missing", "kind not a uint", "kind too large",
@@ -348,7 +362,7 @@ REASONS = {
 
 def is_unknown(change, actions):
     """Whether it has an action kind or a map key that version 1 doesn't have."""
-    if any(k not in map(key, range(8)) for k in change):
+    if any(k not in map(key, range(10)) for k in change):
         return True
     for a, _ in actions:
         if type(a) is Map:
@@ -489,7 +503,7 @@ LARGEST_INTEGERS = operation(
         0, 23, 24, 255, 256, 65535, 65536, U32_MAX, 2**32, I63_MAX))),
     {0: 5, 1: N_A, 2: sha256(HELLO), 3: I63_MAX, 5: []},
     add_node(N_A, (I63_MAX, U32_MAX), I63_MAX),
-    device=DEV_B, wall=I63_MAX, counter=U32_MAX)
+    device=DEV_B, wall=I63_MAX, counter=U32_MAX, k9=1439)
 
 # name, note, operation, long parts
 VALID = [
@@ -564,6 +578,24 @@ VALID = [
     ("no-actions", "Valid, though no writer writes it.", operation()),
     ("import", "An import, with key 6.",
      operation(add_node(N_A, (0, 0)), set_data(N_A, HELLO), k6=True)),
+    ("zone-0", "UTC, which is a zone like any other.", operation(add_node(N_A), k9=0)),
+    ("zone-negative", "New York in winter, 300 minutes behind UTC.",
+     operation(add_node(N_A), k9=-300)),
+    ("zone-largest", "A zone is below 1,440.", operation(add_node(N_A), k9=1439)),
+    ("zone-smallest", "A zone is above -1,440.", operation(add_node(N_A), k9=-1439)),
+    ("program-empty", "Readers accept any text.", operation(add_node(N_A), k8="")),
+    ("program-65-bytes", "Programs choose a text of at most 64 bytes, but readers "
+     "accept a longer one, and encoders write it.",
+     operation(add_node(N_A), k8="p" * 65)),
+    ("program-300-bytes", "As above, with a length in two bytes.",
+     operation(add_node(N_A), k8="p" * 300)),
+    ("program-line-end-and-nul", "Control characters are text too.",
+     operation(add_node(N_A), k8="a" + chr(10) + chr(0) + "b")),
+    ("program-composed", "A letter with an accent, as one character.",
+     operation(add_node(N_A), k8=CAFE_NFC.decode())),
+    ("program-decomposed", "The same text as two characters. Its bytes stay as they "
+     "are, so the id is another one.",
+     operation(add_node(N_A), k8=CAFE_NFD.decode())),
     ("largest-integers", "Every integer at its largest, and indexes at each "
      "width of their encoding.", LARGEST_INTEGERS),
     ("action-at-item-cap", "A set-data whose encoding has exactly 4,128,768 bytes.",
@@ -601,11 +633,16 @@ def keys_of_other_kinds():
 # name, note, format version, operation, long parts
 WAITING = [
     ("version-2", "Format version 2 with another key.", 2,
-     operation(k0=2, k9="later")),
+     operation(k0=2, k10="later")),
     ("version-2-other-types", "Format version 2 with values that version 1 "
      "refuses under its own keys, and actions that aren't maps.", 2,
      operation(1, "a", [2], k0=2, k1="a", k2=None, k3=floating(1.5),
-               k4=cbor2.CBORTag(42, [b"x"]), k6=U64_MAX) | {"text": cbor2.undefined}),
+               k4=cbor2.CBORTag(42, [b"x"]), k6=U64_MAX, k8=b"ge", k9="UTC") | {
+         "text": cbor2.undefined}),
+    ("version-2-invalid-program", "Format version 2 with a program that is null and "
+     "otherwise nothing that version 1 refuses.", 2, nid_change(k0=2, k8=None)),
+    ("version-2-invalid-zone", "The same with a zone that is too large.", 2,
+     nid_change(k0=2, k9=1440)),
     ("version-2-permanent-keys", "Format version 2 with the three permanent keys "
      "alone. The content of a set-data is replaced by its hash for the id here too.",
      2, {0: 2, 5: [set_data(N_A, HELLO)], 7: RANDOM}),
@@ -624,14 +661,18 @@ WAITING = [
     ("kind-unknown-with-bytes", "Bytes under key 4 of another kind than 5 aren't "
      "replaced for the id.", 1, operation({0: 99, 4: HELLO})),
     ("kind-largest", "Kind 2^63 - 1.", 1, operation({0: I63_MAX})),
-    ("key-in-operation", "Key 8 of the operation.", 1, nid_change(k8=0)),
+    ("key-in-operation", "Key 10 of the operation.", 1, nid_change(k10=0)),
     ("key-in-action", "Key 4 of an add-edge. Other kinds have a key 4, but this "
      "one doesn't.", 1, operation({**add_edge(N_A, LABEL, N_Z), 4: []})),
+    ("key-8-in-action", "Only the operation has a key 8.", 1,
+     operation({**add_node(N_A), 8: PROGRAM})),
+    ("key-9-in-action", "Only the operation has a key 9.", 1,
+     operation({**add_node(N_A), 9: ZONE})),
     ("key-in-set-data", "Key 6 of a set-data.", 1,
      operation({**set_data(N_A, HELLO), 6: True})),
     *keys_of_other_kinds(),
     *((f"tag-{tag}-{name}", f"Tag {tag} is for big integers, but no rule looks at "
-       f"what a tag means. {note}", 1, nid_change(k8=cbor2.CBORTag(tag, content)))
+       f"what a tag means. {note}", 1, nid_change(k10=cbor2.CBORTag(tag, content)))
       for tag in (2, 3) for name, note, content in (
           ("text", "Its content is text.", "text"),
           ("leading-zeros", "Its bytes have leading zeros.", bytes(8) + b"\x01" * 9),
@@ -642,15 +683,19 @@ WAITING = [
      operation({**add_node(N_A), "note": "text key"}) | {"later": 1, -1: 2}),
     ("values-of-other-types", "Values of every type under unknown keys.", 1,
      operation({**add_node(N_A), 9: -1, 7: floating(1.5), 8: True}) | {
-         8: floating(100000.0), 9: floating(1.1), 10: cbor2.undefined,
-         11: cbor2.CBORTag(1, WALL), 12: {"text key": 1, 2: [None, True]}, 13: U64_MAX,
-         14: cbor2.CBORSimpleValue(32), 15: Encoded(bytes.fromhex("f97c01")),
-         16: -(2**64)}),
+         10: floating(100000.0), 11: floating(1.1), 12: cbor2.undefined,
+         13: cbor2.CBORTag(1, WALL), 14: {"text key": 1, 2: [None, True]}, 15: U64_MAX,
+         16: cbor2.CBORSimpleValue(32), 17: Encoded(bytes.fromhex("f97c01")),
+         18: -(2**64)}),
     ("unknown-key-with-invalid-field", "The wall time is a float, but unknown "
      "things are decided first.", 1,
      operation({**add_node(N_A), 9: "later"}, k3=floating(1.0))),
+    ("unknown-key-with-invalid-program", "The program is a byte string.", 1,
+     nid_change(k8=PROGRAM.encode(), k10=0)),
+    ("unknown-key-with-invalid-zone", "The zone is too large.", 1,
+     nid_change(k9=1440, k10=0)),
     ("unknown-key-with-invalid-action", "Its action isn't a map.", 1,
-     operation([3, N_A], k8=0)),
+     operation([3, N_A], k10=0)),
     ("unknown-kind-with-invalid-action", "The add-node before it has no node.", 1,
      operation({0: 3}, {0: 99})),
     ("unknown-key-without-kind", "Without a kind, the keys that no action uses "
@@ -660,17 +705,17 @@ WAITING = [
     ("unknown-key-with-kind-2^63", "The same with a kind that is too large.", 1,
      operation({0: 2**63, 9: 0})),
     ("unknown-key-with-missing-fields", "Only the permanent keys and an unknown "
-     "one.", 1, {0: 1, 5: [], 7: RANDOM, 8: 0}),
+     "one.", 1, {0: 1, 5: [], 7: RANDOM, 10: 0}),
     ("depth-16", "The deepest nesting allowed, under an unknown key: 15 arrays "
-     "in the operation's map.", 1, nid_change(k8=nested(15))),
+     "in the operation's map.", 1, nid_change(k10=nested(15))),
     ("value-at-item-cap", "A byte string under an unknown key whose encoding has "
-     "exactly 4,128,768 bytes.", 1, nid_change(k8=pattern(ITEM_CAP - 5)),
+     "exactly 4,128,768 bytes.", 1, nid_change(k10=pattern(ITEM_CAP - 5)),
      [pattern_run(ITEM_CAP - 5)]),
     ("key-at-item-cap", "An unknown key of that size.", 1,
      nid_change() | {pattern(ITEM_CAP - 5): 0}, [pattern_run(ITEM_CAP - 5)]),
     ("array-over-item-cap", "An array under an unknown key, with more elements "
      "than the item cap has bytes. Only its elements are items.", 1,
-     nid_change(k8=Encoded(head(4, MANY) + ZEROS[0])), [ZEROS]),
+     nid_change(k10=Encoded(head(4, MANY) + ZEROS[0])), [ZEROS]),
 ]
 
 # --- Invalid operations ------------------------------------------------------
@@ -722,6 +767,26 @@ INVALID = [
     ("import-1", "The import flag is only ever true.", nid_change(k6=1)),
     ("import-null", "As above.", nid_change(k6=None)),
     ("import-array", "As above.", nid_change(k6=[True])),
+    ("import-without-program", "An import has a program too.",
+     without(nid_change(k6=True), 8)),
+    ("import-without-zone", "An import has a zone too.",
+     without(nid_change(k6=True), 9)),
+    ("program-bytes", "A program that is a byte string.",
+     nid_change(k8=PROGRAM.encode())),
+    ("program-null", "Null isn't a text.", nid_change(k8=None)),
+    ("program-tagged", "A tagged text isn't a text.",
+     nid_change(k8=cbor2.CBORTag(0, PROGRAM))),
+    ("zone-1440", "A zone is below 1,440.", nid_change(k9=1440)),
+    ("zone-minus-1440", "A zone is above -1,440.", nid_change(k9=-1440)),
+    ("zone-66076", "540 more than 2^16, which 16 bits would cut to 540.",
+     nid_change(k9=2**16 + 540)),
+    ("zone-2^64-1", "64 bits with a sign would make it -1.", nid_change(k9=U64_MAX)),
+    ("zone-minus-2^64", "64 bits would cut it to 0.", nid_change(k9=-2**64)),
+    ("zone-null", "Null isn't a number.", nid_change(k9=None)),
+    ("zone-text", "A zone that is text.", nid_change(k9="540")),
+    ("zone-tagged", "A tagged number isn't a number.",
+     nid_change(k9=cbor2.CBORTag(1, ZONE))),
+    ("zone-float", "540.0 isn't an integer.", nid_change(k9=floating(540.0))),
     ("action-not-map", "An action that is an array.", operation([3, N_A])),
     ("kind-missing", "An action without a kind.", operation({1: N_A})),
     ("kind-missing-other-keys", "Without a kind, the keys that some action uses "
@@ -863,8 +928,8 @@ NO_ID = [
     ("cut", "A valid operation without its last byte.", VALID_BYTES[:-1]),
     ("unsorted-keys", "Key 1 before key 0.",
      unsorted_map((1, DEV_A), (0, 1), *list(nid_change().items())[2:])),
-    ("duplicate-key", "Key 7 twice.",
-     unsorted_map(*nid_change().items(), (7, RANDOM))),
+    ("duplicate-key", "Key 9 twice.",
+     unsorted_map(*nid_change().items(), (9, ZONE))),
     ("indefinite-map", "A map of indefinite length.",
      b"\xbf" + VALID_BYTES[1:] + b"\xff"),
     ("indefinite-actions", "An action array of indefinite length.",
@@ -872,7 +937,7 @@ NO_ID = [
     ("long-form-action-count", "An action count in more bytes than it needs.",
      malformed(b"\x98\x00")),
     ("long-form-float", "1.5 in 32 bits, under an unknown key.",
-     canonical(nid_change(k8=Encoded(bytes.fromhex("fa3fc00000"))))),
+     canonical(nid_change(k10=Encoded(bytes.fromhex("fa3fc00000"))))),
     ("invalid-utf-8", "A node id with a byte that no UTF-8 text has.",
      canonical(operation(add_node(Encoded(b"\x6c" + N_A[:11].encode() + b"\xff"))))),
     ("overlong-utf-8", "A node id with U+002F in two bytes.",
@@ -880,24 +945,24 @@ NO_ID = [
     ("surrogate-in-text", "A node id with the surrogate U+D800.",
      canonical(operation(add_node(Encoded(b"\x6c" + N_A[:9].encode() + b"\xed\xa0\x80"))))),
     ("surrogate-under-unknown-key", "Text that no field needs is checked too.",
-     canonical(nid_change(k8=Encoded(b"\x63\xed\xa0\x80")))),
+     canonical(nid_change(k10=Encoded(b"\x63\xed\xa0\x80")))),
     ("depth-17", "An unknown key nested one level too deep.",
-     canonical(nid_change(k8=nested(16)))),
+     canonical(nid_change(k10=nested(16)))),
     ("action-count-too-large", "2^40 actions are announced and one follows.",
      malformed(head(4, 2**40) + canonical(add_node(N_A)))),
     ("count-in-item-too-large", "An array inside a value announces 2^40 elements.",
-     canonical(nid_change(k8={0: Encoded(head(4, 2**40) + b"\x00")}))),
+     canonical(nid_change(k10={0: Encoded(head(4, 2**40) + b"\x00")}))),
     ("action-over-item-cap", "An action one byte longer than the item cap.",
      canonical(operation(SET_OVER_CAP)), [pattern_run(AT_CAP + 1)]),
     ("value-over-item-cap", "The same for a value under an unknown key.",
-     canonical(nid_change(k8=pattern(ITEM_CAP - 4))), [pattern_run(ITEM_CAP - 4)]),
+     canonical(nid_change(k10=pattern(ITEM_CAP - 4))), [pattern_run(ITEM_CAP - 4)]),
     ("element-over-item-cap", "The same for an element of an array there.",
-     canonical(nid_change(k8=[pattern(ITEM_CAP - 4)])), [pattern_run(ITEM_CAP - 4)]),
+     canonical(nid_change(k10=[pattern(ITEM_CAP - 4)])), [pattern_run(ITEM_CAP - 4)]),
     ("map-over-item-cap", "A map is one item, whatever its entries.",
-     canonical(nid_change(k8={0: pattern(2**21), 1: pattern(2**21)})),
+     canonical(nid_change(k10={0: pattern(2**21), 1: pattern(2**21)})),
      [pattern_run(2**21)] * 2),
     ("tagged-array-over-item-cap", "So is an array in a tag.",
-     canonical(nid_change(k8=Encoded(b"\xc1" + head(4, MANY) + ZEROS[0]))), [ZEROS]),
+     canonical(nid_change(k10=Encoded(b"\xc1" + head(4, MANY) + ZEROS[0]))), [ZEROS]),
     ("key-over-item-cap", "The same for a key.",
      canonical(nid_change() | {pattern(ITEM_CAP - 4): 0}), [pattern_run(ITEM_CAP - 4)]),
     ("not-a-map-over-item-cap", "A byte string.",
@@ -996,7 +1061,8 @@ def segment_outcome(content, device, first, last):
     except Malformed:
         return "invalid"
     valid = (
-        version == 1 and len(s) == 7 and s[1:5] == [GRAPH.id, device, first, last]
+        version == 1 and len(s) == 7 and all(map(is_uint, s[3:5]))
+        and s[1:5] == [GRAPH.id, device, first, last]
         and type(s[5]) is list and all(map(is_entry, s[5]))
         and ascending([canonical(e) for e in s[5]])
         and all(e[0] <= e[1] and first <= e[0] and e[1] <= last for e in s[5])
@@ -1008,8 +1074,8 @@ LARGE_OP = canonical(operation(SET_AT_CAP, SET_AT_CAP))
 HALF = 1_500_000
 HALVES = [canonical(operation(set_data(N_A, pattern(HALF)), k7=bytes([n] * 8)))
           for n in (1, 2, 3)]
-WAITS = canonical(nid_change(k8=0))
-UNKNOWN_VERSION = canonical(operation(k0=2, k8="later"))
+WAITS = canonical(nid_change(k10=0))
+UNKNOWN_VERSION = canonical(operation(k0=2, k10="later"))
 BROKEN = canonical(nid_change(k4=2**32))
 
 # Three segments of one log, of which two start at position 1.
@@ -1082,6 +1148,9 @@ INVALID_SEGMENTS = [
     ("another-graph", "It names another graph.", 1, 1, frame(1, OTHER_GRAPH.id)),
     ("version-text", "A format version that is text.", 1, 1, frame(0, "1")),
     ("position-text", "A position that is text.", 1, 1, frame(3, "1")),
+    ("position-true", "A first position that is true, which some languages take for "
+     "1.", 1, 1, frame(3, True)),
+    ("last-position-true", "A last position that is true.", 1, 1, frame(4, True)),
     ("operation-not-bytes", "An operation that isn't in a byte string.", 1, 1,
      frame(6, [operation(add_node(N_A))])),
     ("operations-not-array", "One operation without the array.", 1, 1,

@@ -106,7 +106,7 @@ nodeFilesContents graphDir = do
 
 sqliteContents :: FilePath -> IO Contents
 sqliteContents graphDir =
-  withLogGraph (pure ()) graphDir \g -> withTransaction g Reading id \tx -> do
+  withLogGraph "ge test" (pure ()) graphDir \g -> withTransaction g Reading id \tx -> do
     let conn = connection tx
     ids <- Store.allNodes conn
     plain <- setFromList <$> filterM (isPlainLabel conn) (toList ids)
@@ -144,7 +144,7 @@ sqliteGraphFromNodeFiles source target = do
   contents <- nodeFilesContents source
   createLogGraph target
   createDirectoryIfMissing True (blobsDirectory target)
-  withLogGraph (pure ()) target \g -> withTransaction g Importing id \tx -> do
+  withLogGraph "ge test" (pure ()) target \g -> withTransaction g Importing id \tx -> do
     ensureSystemNodes tx
     traverse_ (Store.ensureNode tx) contents.nodes
     for_ contents.edges \e -> do

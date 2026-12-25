@@ -7,6 +7,8 @@ import GraphStore
 public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedError {
     /// The database is one of the prototype's.
     case prototypeDatabase
+    /// There is no time after that of the last change.
+    case clockAtItsEnd
     /// The store was opened only to read.
     case readOnly
     /// A change that this program encoded isn't valid: a bug in it.
@@ -51,6 +53,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .prototypeDatabase:
             "This graph was made by an early test version of the program, whose format it no "
                 + "longer uses (prototype-database)"
+        case .clockAtItsEnd:
+            "The clock of this graph is at the last time that it can hold, so no change can be "
+                + "written after it. Its database is probably damaged (clock-at-its-end)"
         case .readOnly:
             "The graph was opened only to read (read-only)"
         case .wroteInvalidChange(let reason):

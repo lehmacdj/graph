@@ -213,6 +213,7 @@ library
       Utils.Parsing.Common
       Utils.Parsing.Problems
       Utils.Prettyprinter
+      Utils.ProgramAtBuild
       Utils.Singleton
       Utils.Testing
       Utils.Testing.External

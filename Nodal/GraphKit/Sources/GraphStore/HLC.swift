@@ -12,8 +12,8 @@ public struct HLC: Hashable, Comparable, Sendable, CustomStringConvertible {
 
     public static let zero = HLC(wall: 0, counter: 0)
 
-    /// Receiver policy: remote timestamps more than this far ahead of the
-    /// physical clock are deferred. Not part of any stored format.
+    /// Times more than this far ahead of the physical clock don't move a
+    /// device's clock, in milliseconds. Not part of any stored format.
     public static let maxDrift: Int64 = 60 * 1000
 
     public static func < (lhs: HLC, rhs: HLC) -> Bool {
@@ -21,27 +21,29 @@ public struct HLC: Hashable, Comparable, Sendable, CustomStringConvertible {
     }
 
     /// `(wall, counter + 1)`, or `(wall + 1, 0)` if the counter would
-    /// overflow.
-    public var successor: HLC {
-        counter == .max
-            ? HLC(wall: wall + 1, counter: 0)
-            : HLC(wall: wall, counter: counter + 1)
+    /// overflow. Nil at the end of the range.
+    var successor: HLC? {
+        if counter < .max { return HLC(wall: wall, counter: counter + 1) }
+        return wall < .max ? HLC(wall: wall + 1, counter: 0) : nil
     }
 
-    /// The clock state after a local event at physical time `now` (ms).
-    public func localEvent(now: Int64) -> HLC {
-        now > wall ? HLC(wall: now, counter: 0) : successor
+    /// Whether it is too far ahead of the physical time `now` to count.
+    private func isFarAhead(of now: Int64) -> Bool {
+        let (limit, overflow) = now.addingReportingOverflow(Self.maxDrift)
+        return !overflow && wall > limit
     }
 
-    /// The clock state after receiving `remote` at physical time `now`, or
-    /// nil if `remote` is more than `maxDrift` ahead of `now`, and ahead of
-    /// this clock, and must be deferred.
-    public func receiving(
-        _ remote: HLC, now: Int64, maxDrift: Int64 = HLC.maxDrift
-    ) -> HLC? {
-        let (limit, overflow) = now.addingReportingOverflow(maxDrift)
-        if !overflow, remote.wall > limit, remote > self { return nil }
-        return Swift.max(HLC(wall: now, counter: 0), successor, remote.successor)
+    /// The clock state after a local event at physical time `now` (ms). Nil if
+    /// there is no later time.
+    public func localEvent(now: Int64) -> HLC? {
+        now > wall || isFarAhead(of: now) ? HLC(wall: now, counter: 0) : successor
+    }
+
+    /// The clock state after applying a change of time `remote` at physical
+    /// time `now`.
+    public func receiving(_ remote: HLC, now: Int64) -> HLC {
+        [self, remote].filter { !$0.isFarAhead(of: now) }.compactMap(\.successor)
+            .reduce(HLC(wall: now, counter: 0), Swift.max)
     }
 
     public var description: String { "\(wall).\(counter)" }

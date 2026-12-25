@@ -81,7 +81,7 @@ public struct RemoteGraph: Sendable {
         return try await readOnce(name, unless: known, parse)
     }
 
-    /// A longer status or directory is junk (**permanent**).
+    /// A longer status or directory is junk (**permanent**), so none is written.
     static let recordLimit: Int64 = 1_024 * 1_024
 
     private func readOnce<Record>(
@@ -146,6 +146,9 @@ public struct RemoteGraph: Sendable {
     ) async throws -> RecordWrite {
         let key = key(name)
         let envelope = try keys.seal(content, as: name)
+        guard envelope.count <= Self.recordLimit else {
+            throw ObjectTooLarge(name: name, size: envelope.count)
+        }
         var attempt = 0
         // From then on, no later failure says that nothing was written.
         var unclear: ObjectStoreError?
@@ -281,6 +284,19 @@ public struct WrongGraphKey: Error, Equatable, CustomStringConvertible, Localize
     }
 
     public var errorDescription: String? { description }
+}
+
+/// Readers would take what was to be written for junk.
+struct ObjectTooLarge: Error, Equatable, CustomStringConvertible {
+    let name: ObjectName
+    let size: Int
+
+    var description: String {
+        let what = name == .directory
+            ? "The list of the graph's devices" : "The status of a device of this graph"
+        return "\(what) takes \(size) bytes, and other devices read at most 1 MiB of it. So it "
+            + "wasn't uploaded, and the bucket keeps the old one (object-too-large)"
+    }
 }
 
 /// Others wrote the directory again and again while this device added to it.

@@ -137,7 +137,7 @@ spec_logLabels = do
     text = LabelText
     inGraph test = withSystemTempDirectory "log-labels" \dir -> do
       createLogGraph dir
-      withLogGraph (pure ()) dir test <* logGivesTables dir
+      withLogGraph "ge test" (pure ()) dir test <* logGivesTables dir
     inSystemGraph test = inGraph \g -> writing g ensureSystemNodes >> test g
     writing g = withTransaction g Writing id
     reading g action = withTransaction g Reading id (action . connection)

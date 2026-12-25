@@ -10,8 +10,6 @@ public struct SyncStatus: Sendable, Equatable {
     public var unsent = 0
     /// How many of them name a file, which is sent before the change.
     public var unsentWithFiles = 0
-    /// How many wait until the clock gets to their time.
-    public var waitingForTime = 0
     public var waitingForUpdate = 0
     public var invalid = 0
     /// What the last complete listing showed as missing in the bucket.
@@ -69,7 +67,6 @@ extension LogStore {
                     (SELECT DISTINCT change FROM data WHERE hash IS NOT NULL AND inline IS NULL
                      AND change IN (SELECT n FROM change WHERE not_sent = 1))
                     """),
-                waitingForTime: try count("change WHERE state = 1 AND state IN (1, 2)"),
                 waitingForUpdate: try count("change WHERE state = 2 AND state IN (1, 2)"),
                 invalid: try count(.invalid), missing: try recordedMissingChanges(),
                 segmentsRead: try count("main.segment"),

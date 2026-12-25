@@ -26,6 +26,8 @@ _spec.loader.exec_module(g)
 
 WALL = 1_760_000_000_000
 DEVICES = {c: bytes([ord(c)]) * 16 for c in "ABC"}
+# Far enough apart that any use of them in an order or a time shows
+ZONES = {"A": 540, "B": -300, "C": 0}
 O = g.ORIGIN
 N, M, P, L, K = ("%s%011d" % (c, 1) for c in "NMPLK")
 # The id of a change that never arrives
@@ -71,15 +73,19 @@ class History:
         self.vector, self.ids, self.bytes = vector, {}, {}
         self.last = {}
 
-    def add(self, name, actions, device="A", at=None, imported=False):
-        """at is the wall time after WALL, or that and a counter."""
+    def add(self, name, actions, device="A", at=None, imported=False,
+            zone=None, program="ge 1.4.2", twin=False):
+        """at is the wall time after WALL, or that and a counter. Twins have
+        the same random bytes and no previous change."""
         at = len(self.ids) * 1000 if at is None else at
         wall, counter = at if isinstance(at, tuple) else (at, 0)
         fields = {
             0: 1, 1: DEVICES[device], 3: WALL + wall, 4: counter,
             5: [self.full(a) for a in actions],
-            7: sha(("%s/%s" % (self.vector, name)).encode())[:8]}
-        if device in self.last:
+            7: sha(("%s/%s" % (self.vector, "" if twin else name))
+                   .encode())[:8],
+            8: program, 9: ZONES[device] if zone is None else zone}
+        if device in self.last and not twin:
             fields[2] = self.last[device]
         if imported:
             fields[6] = g.TRUE
@@ -349,10 +355,41 @@ def order():
            [("one", [data(N, "v%d" % i) for i in range(11)], {})],
            [], {N}, {N: ["v%d" % i for i in range(11)]},
            versions=[("one", i) for i in range(11)])
+    vector("order-with-zones", "A zone changes no order. Sorted by the time "
+           "that each device showed, or by the time less the zone, these are "
+           "in another order.",
+           [(c, [data(N, c)], {"at": at, "zone": zone}) for c, at, zone in (
+               ("a", 3000, 330), ("b", 1000, 540), ("c", 2000, -300))],
+           [], {N}, {N: ["a", "b", "c"]},
+           versions=[("b", 0), ("c", 0), ("a", 0)])
+    vector("order-with-the-opposite-zones", "The same with zones of the "
+           "other sign.",
+           [(c, [data(N, c)], {"at": at, "zone": zone}) for c, at, zone in (
+               ("a", 3000, -330), ("b", 1000, -540), ("c", 2000, 300))],
+           [], {N}, {N: ["a", "b", "c"]},
+           versions=[("b", 0), ("c", 0), ("a", 0)])
+    twins("only-the-zones-differ", "zone", (-300, -210, 0, 330, 540))
+    twins("only-the-programs-differ", "program", (
+        "ge 1.4.2", "ge 1.4.3", "ge 48ab4576", "ge 48ab4576+", "nodal"))
     vector("order-before-1970", "Times are signed.", [
         ("old", [data(N, "a")], {"at": -WALL - 5}),
         ("new", [data(N, "b")], {"device": "B", "at": 0})],
         [], {N}, {N: ["a", "b"]}, versions=[("old", 0), ("new", 0)])
+
+
+def twins(name, field, values):
+    """Changes that are equal but for one field, given in ascending order"""
+    trial = History(name)
+    changes = [(str(v), [data(N, "a")], {field: v, "at": 5, "twin": True})
+               for v in values]
+    for change, actions, options in changes:
+        trial.add(change, actions, **options)
+    by_id = sorted(trial.ids, key=trial.ids.get)
+    given = [str(v) for v in values]
+    if by_id in (given, given[::-1]):
+        sys.exit(name + ": the ids are in the order of the values")
+    vector(name, "The ids decide, and each change counts.", changes,
+           [], {N}, {N: ["a"]}, versions=[(c, 0) for c in by_id])
 
 
 def times():
@@ -396,6 +433,22 @@ def times():
                ("remove", [unedge(P, L, P, (None, 0))], {"at": 500}),
                ("add", [node(N), unnode(N, 0)], {"at": 700})],
            tombstones=1, times={N: (700, 700), P: (None, 500)})
+    vector("times-with-zones", "A zone changes no node's times.", [
+        ("one", [node(N)], {"at": 1000, "zone": 540}),
+        ("two", [node(N)], {"at": 2000, "zone": -300}),
+        ("three", [data(N, "a")], {"at": 3000, "zone": 0})],
+        [], {N}, {N: ["a"]}, {N: (1000, 3000)})
+    vector("given-times-with-zones", "Nor the times that add-nodes give, and "
+           "how they are clamped.", [
+               ("east", [node(N, (WALL + 500, 0)), node(M, (WALL - 500, 0))],
+                {"at": 0, "zone": 540}),
+               ("west", [node(P, (WALL + 500, 0)), node(K, (WALL - 500, 0))],
+                {"at": 0, "zone": -300}),
+               ("import", [node(L, (WALL + 500, 0))],
+                {"at": 0, "zone": 540, "imported": True})],
+           [], {N, M, P, K, L},
+           times={N: (0, 0), M: (-500, 0), P: (0, 0), K: (-500, 0),
+                  L: (0, 0)})
     vector("times-of-a-missing-node", "The creation time of a node that no "
            "add-node names is unknown.",
            [("set", [data(N, "a")], {})], [], {N}, {N: ["a"]},
@@ -419,6 +472,63 @@ def others():
                 {"at": 5000}),
                ("remove", [unnode(K, ("new", 1))], {"at": 6000})],
            [(N, L, M)], {N, L, M}, tombstones=1, times={N: (None, 0)})
+
+
+ARRIVALS = []
+
+
+def arrival(name, note, changes, clocks, state=(0, 0)):
+    """What a device's clock is after each of these changes has arrived, from
+    this state on and at WALL. Walls are given as the time after WALL."""
+    history = History("arrival-" + name)
+    for change, actions, options in changes:
+        if change not in history.ids:
+            history.add(change, actions, **{"device": "B", **options})
+    given = [history.bytes[c] for c, _, _ in changes]
+    store = g.Store(DEVICES["A"])
+    store.clock = WALL + state[0], state[1]
+    start = list(store.clock)
+    clocks = [[WALL + w, c] for w, c in clocks]
+    for (encoded, _), wanted in zip(given, clocks, strict=True):
+        store.receive(encoded, WALL)
+        if list(store.clock) != wanted:
+            sys.exit("%s: the clock is %s, not %s" % (
+                name, store.clock, wanted))
+    ARRIVALS.append({
+        "name": name, "note": note, "state": start, "now": WALL,
+        "changes": [{"id": history.ids[c].hex(),
+                     "outcome": history.bytes[c][1],
+                     "cbor": history.bytes[c][0].hex()}
+                    for c, _, _ in changes],
+        "clocks": clocks})
+
+
+def arrivals():
+    ahead = {"at": (500, 3)}
+    arrival("valid", "Its time counts, and its zone doesn't.",
+            [("one", [node(N)], ahead)], [(500, 4)])
+    arrival("import", "The import flag is about the times of nodes.",
+            [("one", [node(N)], {**ahead, "imported": True})], [(500, 4)])
+    arrival("no-actions", "A change without actions is one like any other.",
+            [("one", [], ahead)], [(500, 4)])
+    arrival("invalid", "The time of an invalid change counts for nothing.",
+            [("one", [node("short")], ahead)], [(0, 0)])
+    arrival("waits", "Nor does that of a change that waits for an update.",
+            [("one", [node(N), {0: 6, 1: N}], ahead)], [(0, 0)])
+    arrival("twice", "The device has it already the second time.",
+            [("one", [node(N)], ahead)] * 2, [(500, 4)] * 2)
+    arrival("two-in-a-row", "The clock takes a step for each.", [
+        ("one", [node(N)], {"at": (500, 9)}), ("two", [node(M)], ahead)],
+        [(500, 10), (500, 11)])
+    arrival("at-the-limit", "A minute ahead of the clock still counts.",
+            [("one", [node(N)], {"at": 60_000})], [(60_000, 1)])
+    arrival("far-ahead", "It applies like any other, and its time doesn't "
+            "count.", [("one", [node(N)], {"at": 60_001}),
+                       ("two", [node(M)], {"at": 315_576_000_000})],
+            [(0, 1), (0, 2)])
+    arrival("own-state-far-ahead", "The clock was set back. The old state "
+            "doesn't count.", [("one", [node(N)], {"at": (-9, 5)})],
+            [(0, 0)], state=(60_001, 7))
 
 
 class Picks:
@@ -478,11 +588,12 @@ def main():
         group()
     for n in range(1, 5):
         random_history("random-%d" % n)
+    arrivals()
     names = [v["name"] for v in VECTORS]
     assert len(set(names)) == len(names)
     print(json.dumps({
         "_comment": "Generated by generate-merge.py. Don't edit it by hand.",
-        "vectors": VECTORS}, indent=1, ensure_ascii=False))
+        "vectors": VECTORS, "arrivals": ARRIVALS}, indent=1, ensure_ascii=False))
 
 
 if __name__ == "__main__":

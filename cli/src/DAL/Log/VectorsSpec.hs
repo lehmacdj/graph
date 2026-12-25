@@ -94,6 +94,26 @@ spec_segmentSize =
     verdictOn (ofSize limit) `shouldBe` Right (0, [Nothing])
     verdictOn (ofSize (limit + 1)) `shouldBe` Left "it is larger than 4 GiB"
 
+-- | A change of the most bytes that one may have, and of one byte more
+spec_changeSize :: Spec
+spec_changeSize =
+  it "names a change of 4 GiB minus 61 bytes, and none that is larger" do
+    let zeros size = "\x5a" <> bigEndian size <> L.fromStrict (replicate size 0)
+        bigEndian size = L.pack [fromIntegral (size `div` 256 ^ e) | e <- [3, 2, 1, 0 :: Int]]
+        largest = zeros (itemCap - 5)
+        -- of an unknown version, whose actions are 1,041 byte strings
+        changeOf lastSize =
+          "\xa3\x00\x02\x05\x99\x04\x11"
+            <> mconcat (replicate 1040 largest)
+            <> zeros lastSize
+            <> "\x07\x48\0\0\0\0\0\0\0\0"
+        size = 1048493
+    L.length (changeOf size) `shouldBe` 4294967235
+    -- (the id is from a Python program)
+    Right (verdictId (checkOperation (changeOf size)))
+      `shouldBe` (Just <$> convertFromBase Base16 ("bc7b1139d33a85ed1f793b88bad19ca9" :: ByteString))
+    verdictId (checkOperation (changeOf (size + 1))) `shouldBe` Nothing
+
 -- | The ids of changes, docs/storage-sync-vectors/change-ids.json
 test_changeIdVectors :: IO TestTree
 test_changeIdVectors = do
@@ -163,8 +183,11 @@ test_cborAndClockVectors = do
                 then Just do
                   state <- at "state" o >>= clock
                   now <- at "now" o >>= integer
-                  expected <- at "result" o >>= clock
-                  pure $ nextHlc (fromInteger now) state @?= Just expected
+                  expected <-
+                    at "result" o >>= \case
+                      String "refused" -> pure Nothing
+                      v -> Just <$> clock v
+                  pure $ nextHlc (fromInteger now) state @?= expected
                 else Nothing
           ]
 
@@ -353,7 +376,7 @@ writerTagVector changes o = do
   change@(_, _, bytes) <- at "change" o >>= object >>= changeIn
   pure . testCase (unpack name) . withSystemTempDirectory "writer-tags" $ \dir -> do
     createLogGraph dir
-    withLogGraph (pure ()) dir \g -> do
+    withLogGraph "ge test" (pure ()) dir \g -> do
       let conn = g.database
           tables =
             for ["change", "edge", "node", "data", "tombstone", "node_time", "meta"] \table ->
@@ -460,7 +483,7 @@ test_systemNodeVectors = do
       pure . testCase "system nodes of a new graph" $
         withSystemTempDirectory "system-nodes" \dir -> do
           createLogGraph dir
-          withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+          withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
             ensureSystemNodes tx
             let conn = connection tx
             found <- allNodes conn
@@ -502,6 +525,8 @@ operation v = do
   device <- at "device" o >>= hex
   previous <- at "previous" o >>= optionalHex
   random <- at "random" o >>= hex
+  program <- at "program" o >>= text
+  zone <- fromInteger <$> (at "zone" o >>= integer)
   hlc <- Hlc <$> (at "wall" o >>= int64) <*> (at "counter" o >>= int64)
   isImport <- at "import" o >>= bool
   actions <- at "actions" o >>= list >>= traverse (object >=> action)

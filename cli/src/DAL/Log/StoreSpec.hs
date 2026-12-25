@@ -23,6 +23,7 @@ import DAL.SQLite.Database
   )
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
+import Data.Time.Clock.POSIX (getPOSIXTime)
 import Database.SQLite3 qualified as Direct
 import Models.Edge
 import Models.NID
@@ -67,6 +68,19 @@ spec_logStore = do
                      | (n, name, previous, o) <- [(1, added, SQLNull, op), (2, removed, SQLInteger 1, removal)],
                        let Hlc wall counter = o.hlc
                      ]
+
+  it "reads the time only when it holds the write lock" $ inGraph \g -> do
+    done <- newEmptyMVar
+    released <-
+      withLogGraph "ge test" (pure ()) g.directory \other -> writing other do
+        void . forkIO $
+          E.try (withChange g False \c -> addNode c n1 Nothing) >>= putMVar done
+        threadDelay 300000
+        getPOSIXTime
+    takeMVar done >>= either (throwIO @IO @SomeException) pure
+    (_, op) <- operationOf g 1
+    let Hlc wall _ = op.hlc
+    wall `shouldSatisfy` (>= floor (released * 1000))
 
   it "names what the same change created by its index, and leaves no tombstone" $
     inGraph \g -> do
@@ -268,7 +282,7 @@ spec_logStore = do
         edit graph = withChange graph False \c -> addNode c n2 Nothing
     createDirectory dir
     copyFile (g.directory </> databaseFileName) (dir </> databaseFileName)
-    withLogGraph (pure ()) dir \copy -> do
+    withLogGraph "ge test" (pure ()) dir \copy -> do
       traverse_ edit [g, copy]
       (name, op) <- operationOf g 2
       (name', op') <- operationOf copy 2
@@ -364,18 +378,18 @@ spec_logStore = do
       [e | Left (e :: SomeException) <- results, not ("(graph-exists)" `isInfixOf` show e)]
         `shouldSatisfy` null
       length [() | Right () <- results] `shouldBe` 1
-      withLogGraph (pure ()) dir \g -> withChange g False \c -> addNode c n1 Nothing
+      withLogGraph "ge test" (pure ()) dir \g -> withChange g False \c -> addNode c n1 Nothing
 
   it "goes on with a creation that was interrupted" $
     for_ ["", "PRAGMA journal_mode = WAL", "PRAGMA journal_mode = WAL; BEGIN IMMEDIATE; CREATE TABLE meta (key)"] \before ->
       withSystemTempDirectory "log-store" \dir -> do
         bracket (Direct.open (pack (dir </> databaseFileName))) Direct.close (`executeScript` before)
-        openLogGraph (pure ()) dir
+        openLogGraph "ge test" (pure ()) dir
           `shouldThrow` \(e :: SomeException) -> "no-graph-directory" `isInfixOf` show e
         besidesUnfinishedGraph dir `shouldReturn` Just []
         createLogGraph dir
         besidesUnfinishedGraph dir `shouldReturn` Nothing
-        withLogGraph (pure ()) dir \g -> do
+        withLogGraph "ge test" (pure ()) dir \g -> do
           withChange g False \c -> addNode c n1 Nothing
           -- and never replaces it
           createLogGraph dir
@@ -397,26 +411,51 @@ spec_logStore = do
         concat settings `shouldBe` map (pure . SQLInteger) [5000, 2, 1, 1, 67108864]
 
   it "refuses databases of the prototypes and of newer programs" $
-    for_ [(1 :: Int, "prototype-database"), (2, "prototype-database"), (4, "newer-database")] \(version, code) ->
+    for_ ([(v, "prototype-database") | v <- [1 .. 3 :: Int]] <> [(5, "newer-database")]) \(version, code) ->
       inGraph \g -> do
         executeScript g.database ("PRAGMA user_version = " <> tshow version)
-        openLogGraph (pure ()) g.directory
+        openLogGraph "ge test" (pure ()) g.directory
           `shouldThrow` \(e :: SomeException) -> code `isInfixOf` show e
 
   it "refuses to write once a newer program has raised the version" $ inGraph \g -> do
-    executeScript g.database "PRAGMA user_version = 4"
+    executeScript g.database "PRAGMA user_version = 5"
     withChange g False (\c -> addNode c n1 Nothing)
       `shouldThrow` \(e :: SomeException) -> "newer-database" `isInfixOf` show e
     -- or to read, which could misread what that wrote
     reading g allNodes
       `shouldThrow` \(e :: SomeException) -> "newer-database" `isInfixOf` show e
 
-  it "refuses to write once the clock can't go on" $ inGraph \g -> do
+  it "leaves a time that is far ahead, even the last one" $ inGraph \g -> do
     executeScript g.database "UPDATE meta SET value = 9223372036854775807 WHERE key = 'hlc_wall'"
     executeScript g.database "UPDATE meta SET value = 4294967295 WHERE key = 'hlc_counter'"
+    before <- milliseconds
     withChange g False (\c -> addNode c n1 Nothing)
-      `shouldThrow` \(e :: SomeException) -> "clock-at-its-end" `isInfixOf` show e
-    reading g (`nodeExists` n1) `shouldReturn` False
+    after <- milliseconds
+    (_, op) <- operationOf g 1
+    let Hlc wall counter = op.hlc
+    counter `shouldBe` 0
+    wall `shouldSatisfy` \w -> before <= w && w <= after
+
+  it "reads the time only once no other program can write" $ inGraph \g -> do
+    other <- openDatabase g.directory
+    executeScript other "BEGIN IMMEDIATE"
+    done <- newEmptyMVar
+    _ <- forkIO $ E.try (withChange g False \c -> addNode c n1 Nothing) >>= putMVar done
+    threadDelay 500000
+    released <- milliseconds
+    executeScript other "COMMIT"
+    takeMVar done >>= either (E.throwIO @SomeException) pure
+    (_, op) <- operationOf g 1
+    let Hlc wall _ = op.hlc
+    wall `shouldSatisfy` (>= released)
+    Direct.close other
+
+  it "names the program in every change, imports included" $ inGraph \g -> do
+    withChange g False \c -> addNode c n1 Nothing
+    withChange g True \c -> addNode c n2 Nothing
+    for_ [1, 2] \n -> do
+      (_, op) <- operationOf g n
+      op.program `shouldBe` "ge test"
 
   it "goes on as usual after a transaction that was refused" $ inGraph \g -> do
     executeScript g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
@@ -457,7 +496,7 @@ spec_logStore = do
     inGraph test = withSystemTempDirectory "log-store" \dir -> do
       createLogGraph dir
       doesDirectoryExist (blobsDirectory dir) `shouldReturn` True
-      withLogGraph (pure ()) dir test
+      withLogGraph "ge test" (pure ()) dir test
       logGivesTables dir
     withChange g isImport = withTransaction g (if isImport then Importing else Writing) id
     reading g action = withTransaction g Reading id (action . connection)
@@ -469,8 +508,11 @@ spec_logStore = do
           hlc,
           isImport = False,
           actions,
-          random = replicate 8 0
+          random = replicate 8 0,
+          program = "test",
+          zone = 0
         }
+    milliseconds = floor . (* 1000) <$> getPOSIXTime :: IO Int64
     encoded = either (error . show) id . encodeOperation
     -- the change with this number, and its id
     operationOf g n = reading g \conn ->

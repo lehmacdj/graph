@@ -134,11 +134,52 @@ spec_sqliteGraph = do
       decodeUtf8 out `shouldSatisfy` (("b" :: Text) `isInfixOf`)
       (_, missing, _) <- ge dir ["-e", "ls a/c"]
       missing `shouldBe` "no targets\n"
-  it "refuses a graph of the prototype, and leaves it alone" $
+  it "writes its version and the time zone into every change" $
     inScratch \scratch -> do
+      -- what the system says of these zones now, some with daylight saving time
+      let zones = ["Asia/Tokyo", "America/New_York", "America/St_Johns", "Asia/Kolkata", "UTC"]
+          offsetNow zone = do
+            environment <- getEnvironment
+            out <-
+              readProcessStdout_ $
+                proc "date" ["+%z"] & setEnv (("TZ", zone) : filter ((/= "TZ") . fst) environment)
+            case unpack (decodeUtf8 @Text (toStrict out)) of
+              [sign, h, h', m, m', '\n']
+                | Just hours <- readMay [h, h'],
+                  Just part <- readMay [m, m'] ->
+                    pure ((if sign == '-' then negate else id) (60 * hours + part) :: Int)
+              other -> fail other
+          written dir = withLogGraph "ge test" (pure ()) dir \g ->
+            withTransaction g Reading id \tx -> do
+              numbers <- query (connection tx) "SELECT n FROM change ORDER BY n" []
+              for [n | [SQLInteger n] <- numbers] \n ->
+                storedOperation (connection tx) n >>= \case
+                  Just bytes | Valid _ header <- checkOperation bytes -> pure header
+                  other -> fail (show other)
+      offsetNow "Asia/Tokyo" `shouldReturn` 540
+      for_ zones \zone -> do
+        let dir = scratch </> filter (/= '/') zone
+        expected <- offsetNow zone
+        -- one change adds the system nodes, and one the edge
+        (code, _, err) <- geWith [("TZ", zone)] dir ["--new", "--sqlite", "-e", "mk a/b"]
+        (code, err) `shouldBe` (0, "")
+        headers <- written dir
+        length headers `shouldBe` 2
+        for_ headers \header -> do
+          header.zone `shouldBe` expected
+          unpack header.program `shouldSatisfy` \case
+            'g' : 'e' : ' ' : version ->
+              version == "0.1.0"
+                || (length digits == 8 && all (`elem` ("0123456789abcdef" :: String)) digits && rest `elem` ["", "+"])
+              where
+                (digits, rest) = splitAt 8 version
+            _ -> False
+  it "refuses a graph of a prototype, and leaves it alone" $
+    for_ [1 .. 3 :: Int] \version -> inScratch \scratch -> do
       let dir = scratch </> "g"
       createLogGraph dir
-      withLogGraph (pure ()) dir \g -> executeScript g.database "PRAGMA user_version = 1"
+      withLogGraph "ge test" (pure ()) dir \g ->
+        executeScript g.database ("PRAGMA user_version = " <> tshow version)
       before <- readFile (dir </> "graph.sqlite3") :: IO ByteString
       (code, _, err) <- ge dir ["-e", "mk a"]
       code `shouldBe` 1
@@ -279,7 +320,7 @@ spec_sqliteGraph = do
       ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", "")
   let -- whether another program can begin to write the graph's database
       -- within a second
-      canWrite dir = withLogGraph (pure ()) dir \g -> do
+      canWrite dir = withLogGraph "ge test" (pure ()) dir \g -> do
         executeScript g.database "PRAGMA busy_timeout = 1000"
         ( executeScript g.database "BEGIN IMMEDIATE"
             >> executeScript g.database "ROLLBACK"
@@ -294,7 +335,7 @@ spec_sqliteGraph = do
       let dir = scratch </> "g"
       -- what rm --dry-run lists, about 200 KB, fills a pipe that isn't read
       createLogGraph dir
-      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
         for_ [1 .. 2000 :: Int] \i ->
           link tx nilNID (tshow i <> replicate 100 'l') nilNID
       _ <- ge dir ["-e", "nid"]
@@ -311,7 +352,7 @@ spec_sqliteGraph = do
       let dir = scratch </> "g"
       -- what ls lists, about 300 KB, fills a pipe that isn't read
       createLogGraph dir
-      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
         for_ [1 .. 2000 :: Int] \i ->
           link tx nilNID (tshow i <> replicate 100 'l') (smallNID i)
       _ <- ge dir ["-e", "nid"]
@@ -465,7 +506,7 @@ spec_sqliteGraph = do
       setModificationTime (files </> "sub" </> "a.txt") (posixSecondsToUTCTime 1.5)
       created <- creationDate (files </> "sub" </> "a.txt")
       ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
-      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
         let conn = connection tx
         [n] <- toList <$> Store.nodesWithContent conn (contentHash "one")
         times <- Store.nodeTimes conn n
@@ -483,9 +524,9 @@ spec_sqliteGraph = do
         for_ (zip [1 ..] ["sub", "a.txt"]) \(i, text) -> do
           Store.insertEdge tx (Edge plainLabelsNID (smallNID i) (smallNID i))
           Store.setBytes tx (smallNID i) text
-      graph <- withLogGraph (pure ()) dir \g -> withTransaction g Reading id (Store.allNodes . connection)
+      graph <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id (Store.allNodes . connection)
       ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
-      withLogGraph (pure ()) dir (\g -> withTransaction g Reading id (Store.allNodes . connection))
+      withLogGraph "ge test" (pure ()) dir (\g -> withTransaction g Reading id (Store.allNodes . connection))
         `shouldReturn` graph
   it "refuses :import while the graph can't be written, before it reads a file" $
     inScratch \scratch -> do
@@ -497,7 +538,7 @@ spec_sqliteGraph = do
       -- which it would warn of if it read the directory
       writeFile (files </> "secret") ("secret" :: ByteString)
       setFileMode (files </> "secret") 0o000
-      withLogGraph (pure ()) dir (maintaining . (.database))
+      withLogGraph "ge test" (pure ()) dir (maintaining . (.database))
       (code, _, err) <- ge dir ["-e", ":import " <> files]
       (code, inMaintenance err) `shouldBe` (1, True)
       decodeUtf8 err `shouldNotSatisfy` (("(unreadable-files)" :: Text) `isInfixOf`)
@@ -510,7 +551,7 @@ spec_sqliteGraph = do
       createDirectory files
       writeFile (files </> "new") (big "new")
       config <- geProcess scratch dir ["-e", ":import " <> files]
-      withLogGraph (pure ()) dir \g -> do
+      withLogGraph "ge test" (pure ()) dir \g -> do
         executeScript g.database "BEGIN IMMEDIATE"
         withProcessWait (config & setStdout nullStream & setStderr byteStringOutput) \p -> do
           -- it has stored the blobs and waits for the database, which the
@@ -531,7 +572,7 @@ spec_sqliteGraph = do
           url = "http://127.0.0.1:" <> show port <> "/data"
       _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
       config <- geProcess scratch dir ["-e", "at " <> url <> " nid"]
-      withLogGraph (pure ()) dir \g -> do
+      withLogGraph "ge test" (pure ()) dir \g -> do
         executeScript g.database "BEGIN IMMEDIATE"
         withProcessWait (config & setStdout nullStream & setStderr nullStream) \p -> do
           -- while another program writes the graph
@@ -548,7 +589,7 @@ spec_sqliteGraph = do
         let dir = scratch </> "g"
             url = "http://127.0.0.1:" <> show port <> "/data"
         _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
-        withLogGraph (pure ()) dir (maintaining . (.database))
+        withLogGraph "ge test" (pure ()) dir (maintaining . (.database))
         for_ ["ls " <> url, "cd " <> url] \command -> do
           (code, _, err) <- ge dir ["-e", command]
           (command, code, inMaintenance err) `shouldBe` (command, 1, True)
@@ -559,7 +600,7 @@ spec_sqliteGraph = do
     inScratch \scratch -> do
       let dir = scratch </> "g"
       createLogGraph dir
-      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
         for_
           [(0, "x", 1), (0, "x", 2), (1, "c", 9), (2, "d", 9), (0, "b", 3), (3, "c", 9), (3, "d", 9)]
           \(a, l, b) -> link tx (smallNID a) l (smallNID b)
@@ -588,7 +629,7 @@ spec_sqliteGraph = do
       let dir = scratch </> "g"
       -- with none of the system nodes, which opening it doesn't add then
       createLogGraph dir
-      withLogGraph (pure ()) dir \g ->
+      withLogGraph "ge test" (pure ()) dir \g ->
         execute g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')" []
       let incomplete =
             "warning: the sync service is rebuilding the graph,"
@@ -608,13 +649,13 @@ spec_sqliteGraph = do
                             `isInfixOf`
                         )
       decodeUtf8 err `shouldNotSatisfy` (("only fsck and fix" :: Text) `isInfixOf`)
-      withLogGraph (pure ()) dir \g ->
+      withLogGraph "ge test" (pure ()) dir \g ->
         query g.database "SELECT count(*) FROM node" [] `shouldReturn` [[SQLInteger 0]]
   it "reads while another program writes, and says to try again a write that waited" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
       _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
-      withLogGraph (pure ()) dir \g -> do
+      withLogGraph "ge test" (pure ()) dir \g -> do
         executeScript g.database "BEGIN IMMEDIATE"
         flip finally (executeScript g.database "ROLLBACK") do
           (code, out, _) <- ge dir ["-e", "ls"]
@@ -775,7 +816,7 @@ spec_sqliteGraph = do
             "while ! [ -e '" <> pack scratch <> "/go' ]; do sleep 0.05; done"
           ]
       config <- viProcess scratch editor
-      withLogGraph (pure ()) dir \g -> withProcessTerm config \p -> do
+      withLogGraph "ge test" (pure ()) dir \g -> withProcessTerm config \p -> do
         eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
         -- another program writes a large change
         executeScript g.database "BEGIN IMMEDIATE"
@@ -866,7 +907,7 @@ spec_changesOfCommands = do
         pure dir
       -- how many operations the graph has had
       operationCount dir =
-        withLogGraph (pure ()) dir (operationCount' . (.database))
+        withLogGraph "ge test" (pure ()) dir (operationCount' . (.database))
       operationCount' conn =
         query conn "SELECT count(*) FROM change" []
       -- run ge, which must succeed, giving the actions that it took, but for
@@ -875,7 +916,7 @@ spec_changesOfCommands = do
         [[SQLInteger before]] <- operationCount dir
         (code, _, err) <- ge dir ["-e", command]
         (command, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
-        withLogGraph (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
           let conn = connection tx
           [[SQLInteger after]] <- operationCount' conn
           taken <-
@@ -926,7 +967,7 @@ spec_changesOfCommands = do
           remote = Content (contentHash "remote") 2000 Nothing
           (a, b) = (smallNID 1, smallNID 2)
       createLogGraph dir
-      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
         ensureSystemNodes tx
         for_ [a, b] \n -> link tx nilNID (tshow n) n
         Store.setData tx b remote
@@ -1024,7 +1065,7 @@ spec_changesOfCommands = do
             & setStdin nullStream
             & setStdout nullStream
             & setStderr nullStream
-    withLogGraph (pure ()) dir \g -> do
+    withLogGraph "ge test" (pure ()) dir \g -> do
       -- another program merges b into c while mk waits for it to end
       p <- withTransaction g Writing id \tx -> do
         p <- startProcess config
@@ -1088,7 +1129,7 @@ spec_labelsInCommands = do
       withAuthors action = withSystemTempDirectory "ge-labels" \scratch -> do
         let dir = scratch </> "g"
         createLogGraph dir
-        plain <- withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        plain <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
           ensureSystemNodes tx
           link tx semantic "unused" nilNID
           (name, _) <- plainLabelFor tx (getStdRandom uniform) "a name"
@@ -1124,7 +1165,7 @@ spec_labelsInCommands = do
           `shouldReturn` sort ["\"a", "author" <> tshow plain]
       -- a new edge gets the label that the index has
       _ <- ge dir "mk new/author"
-      edges <- withLogGraph (pure ()) dir \g ->
+      edges <- withLogGraph "ge test" (pure ()) dir \g ->
         withTransaction g Reading id (Store.allEdges . connection)
       length [() | e <- toList edges, e.transition == semantic] `shouldBe` 2
   it "refuses a text with the id of a label that doesn't have it" $
@@ -1136,16 +1177,16 @@ spec_labelsInCommands = do
     withSystemTempDirectory "ge-labels" \scratch -> do
       let dir = scratch </> "g"
           (p1, p2) = (smallNID 60, smallNID 61)
-          edges = withLogGraph (pure ()) dir \g ->
+          edges = withLogGraph "ge test" (pure ()) dir \g ->
             withTransaction g Reading id \tx -> Store.edgesOf (connection tx) Store.AsSource nilNID
-          restore = withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+          restore = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
             traverse_ (Store.removeEdge tx) =<< Store.edgesOf (connection tx) Store.AsSource nilNID
             for_ [p1, p2] \p -> Store.insertEdge tx (Edge nilNID p (smallNID 1))
           run line = do
             (code, _, err) <- ge dir line
             (line, code, err) `shouldBe` (line, 0, "")
       createLogGraph dir
-      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
         ensureSystemNodes tx
         for_ [p1, p2] \p -> do
           Store.insertEdge tx (Edge plainLabelsNID p p)
@@ -1167,13 +1208,13 @@ spec_labelsInCommands = do
       listed dir "ls *" `shouldReturn` ["b"]
   it "labels an edge with the first of several twins, not the hierarchy's own" $
     withAuthors \dir _ -> do
-      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
         Store.insertEdge tx (Edge plainLabelsNID (smallNID 60) (smallNID 60))
         Store.setBytes tx (smallNID 60) "tags"
       let own = lookup "tags" hierarchyLabels
       (code, _, err) <- ge dir "mk new/tags"
       (code, err) `shouldBe` (0, "")
-      edges <- withLogGraph (pure ()) dir \g ->
+      edges <- withLogGraph "ge test" (pure ()) dir \g ->
         withTransaction g Reading id (Store.allEdges . connection)
       -- (the other one is the edge of the hierarchy itself)
       length [() | e <- toList edges, Just e.transition == own, e.source /= plainLabelsNID]
@@ -1182,7 +1223,7 @@ spec_labelsInCommands = do
         `shouldBe` 1
   it "describes nodes whatever the user calls the label for that" $
     withAuthors \dir _ -> do
-      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
         for_ (lookup "description" hierarchyLabels) \own -> Store.setBytes tx own "note"
       ge dir "at author desc hello" >>= \(code, _, err) -> (code, err) `shouldBe` (0, "")
       (_, out, _) <- ge dir "ls author/note"
@@ -1191,10 +1232,10 @@ spec_labelsInCommands = do
       none `shouldBe` "no targets\n"
   it "tags with the first of several nodes that are one tag" $
     withAuthors \dir _ -> do
-      withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
         for_ [71, 70] \n -> link tx tagsNID "t" (smallNID n)
       ge dir ("tag #t " <> show (smallNID 1)) `shouldReturn` (0, "", "")
-      edges <- withLogGraph (pure ()) dir \g ->
+      edges <- withLogGraph "ge test" (pure ()) dir \g ->
         withTransaction g Reading id \tx ->
           Store.edgesOf (connection tx) Store.AsSink (smallNID 1)
       [e.source | e <- edges, e.transition == memberLabelNID] `shouldBe` [smallNID 70]
@@ -1211,7 +1252,7 @@ spec_labelsInCommands = do
       decodeUtf8 note
         `shouldSatisfy` (("the text of 1 label is not on this device (label-text-missing)\n" :: Text) `isInfixOf`)
       -- a synced graph's texts are fetched
-      withLogGraph (pure ()) dir \g ->
+      withLogGraph "ge test" (pure ()) dir \g ->
         execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
       (_, _, note') <- ge dir "ls"
       decodeUtf8 note'
@@ -1221,7 +1262,7 @@ spec_labelsInCommands = do
         decodeUtf8 note''
           `shouldSatisfy` (("(label-text-missing); it is being fetched\n" :: Text) `isInfixOf`)
       -- also when nothing can be written
-      withLogGraph (pure ()) dir \g ->
+      withLogGraph "ge test" (pure ()) dir \g ->
         execute g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')" []
       (code', _, note''') <- ge dir "ls"
       code' `shouldBe` 0
@@ -1229,7 +1270,7 @@ spec_labelsInCommands = do
         `shouldSatisfy` (("(label-text-missing)\n" :: Text) `isInfixOf`)
   it "says why the sync service doesn't sync a graph, by its configuration" $
     withAuthors \dir _ -> withSystemTempDirectory "ge-home" \home -> do
-      withLogGraph (pure ()) dir \g -> do
+      withLogGraph "ge test" (pure ()) dir \g -> do
         execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
         execute g.database "UPDATE change SET not_sent = n = 1" []
       let service = home </> "Library/Application Support/graph-syncd"
@@ -1274,7 +1315,7 @@ spec_labelsInCommands = do
       asEngine dir $ opening dir `shouldReturn` ""
   it "warns of what the sync service recorded, on a synced graph" $
     withAuthors \dir _ -> do
-      let set key value = withLogGraph (pure ()) dir \g ->
+      let set key value = withLogGraph "ge test" (pure ()) dir \g ->
             execute g.database "INSERT OR REPLACE INTO sync_state VALUES (?, ?)" [SQLText key, value]
           opening = ge dir "nid" <&> \(code, _, err) -> (code, lines (decodeUtf8 err :: Text))
           command name = "`ge sync " <> name <> " " <> pack dir <> "`"
@@ -1286,14 +1327,14 @@ spec_labelsInCommands = do
               <> " says more (sync-service-not-running)"
       set "last_error" (SQLText "no network (offline)")
       opening `shouldReturn` (0, [])
-      withLogGraph (pure ()) dir \g -> do
+      withLogGraph "ge test" (pure ()) dir \g -> do
         execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
         execute g.database "DELETE FROM sync_state" []
         execute g.database "UPDATE change SET not_sent = n = 1" []
       opening `shouldReturn` (0, [notRunning "1 change waits"])
-      withLogGraph (pure ()) dir \g -> execute g.database "UPDATE change SET not_sent = 0" []
+      withLogGraph "ge test" (pure ()) dir \g -> execute g.database "UPDATE change SET not_sent = 0" []
       opening `shouldReturn` (0, [notRunning "0 changes wait"])
-      withLogGraph (pure ()) dir \g ->
+      withLogGraph "ge test" (pure ()) dir \g ->
         execute
           g.database
           "INSERT INTO device (device, count, read_to, retired_ms) \
@@ -1316,7 +1357,7 @@ spec_labelsInCommands = do
         opening
           `shouldReturn` ( 0,
                            [ "warning: this device's clock is 45 s ahead of the object storage's, so\
-                             \ other devices apply its changes later by about that much (clock-offset)",
+                             \ edits made here will show a wrong time (clock-offset)",
                              "warning: syncing the graph failed: no network (offline) (sync-error)",
                              "warning: file missing: x (a). "
                                <> command "dismiss"
@@ -1329,13 +1370,13 @@ spec_labelsInCommands = do
         set "clock_offset_ms" (SQLInteger (-31000))
         opening >>= \(_, warnings) ->
           take 1 warnings
-            `shouldBe` [ "warning: this device's clock is 31 s behind the object storage's, so it\
-                         \ applies other devices' changes later by about that much (clock-offset)"
+            `shouldBe` [ "warning: this device's clock is 31 s behind the object storage's, so\
+                         \ edits made here will show a wrong time (clock-offset)"
                        ]
   it "waits for data that the sync service downloads" $
     withAuthors \dir _ -> do
       let content = replicate 3000 120 :: ByteString
-      withLogGraph (pure ()) dir \g -> do
+      withLogGraph "ge test" (pure ()) dir \g -> do
         stored <- storeBlob dir (fromStrict content)
         withTransaction g Writing id \tx -> Store.setData tx (smallNID 1) stored
         execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
@@ -1344,7 +1385,7 @@ spec_labelsInCommands = do
       (code, out, err) <- printing
       (code, out) `shouldBe` (1, "")
       decodeUtf8 err `shouldSatisfy` (("(sync-service-not-running)" :: Text) `isInfixOf`)
-      asEngine dir . withLogGraph (pure ()) dir $ \g -> do
+      asEngine dir . withLogGraph "ge test" (pure ()) dir $ \g -> do
         execute g.database "DELETE FROM blob_want" []
         listeningForChanges \nextChange -> do
           let serving =
@@ -1361,7 +1402,7 @@ spec_labelsInCommands = do
       code `shouldBe` 0
       ge dir "ls" >>= \(_, _, quiet) -> quiet `shouldBe` ""
       let name = smallNID 51
-      withLogGraph (pure ()) dir \g -> do
+      withLogGraph "ge test" (pure ()) dir \g -> do
         withTransaction g Writing id \tx ->
           for_ [nameLabelNID] \l -> Store.insertEdge tx (Edge semantic l name)
         for_ ["author", "writer"] \text ->
@@ -1391,7 +1432,7 @@ spec_mergingInCommands = do
       ge dir line = geWith [] dir ["-e", unpack (inFull (pack line))]
       inFull :: Text -> Text
       inFull = [Regex.regex|@\d(?![0-9A-Za-z])|] . Regex.match %~ \t -> "@00000000000" <> T.drop 1 t
-      changing dir action = withLogGraph (pure ()) dir \g -> withTransaction g Writing id action
+      changing dir action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
       -- 0 -a-> 1, 0 -b-> 2 -x-> 3
       inGraph action = withSystemTempDirectory "ge-merging" \scratch -> do
         let dir = scratch </> "g"
@@ -1470,11 +1511,11 @@ spec_mergingInCommands = do
     (code, err) `shouldBe` (1, "cancelled!\n")
     out `shouldSatisfy` isInfixOf "copies 10,003 edges (about 1 MB to sync)"
     -- before a question that no answer to would help
-    withLogGraph (pure ()) dir \g ->
+    withLogGraph "ge test" (pure ()) dir \g ->
       executeScript g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
     (_, unasked, refusal) <- printed <$> ge dir "mg a b"
     (unasked, "graph-in-maintenance" `isInfixOf` refusal) `shouldBe` ("", True)
-    withLogGraph (pure ()) dir \g ->
+    withLogGraph "ge test" (pure ()) dir \g ->
       executeScript g.database "DELETE FROM meta WHERE key = 'maintenance'"
     -- and not in a transaction, which would hold up other programs
     servingHttp "fetched" \port -> do
@@ -1490,7 +1531,7 @@ spec_versionsInCommands = do
   let n1 = smallNID 1
       ge = geWith []
       editor script = [("EDITOR", "sh -c '" <> script <> "'"), ("VISUAL", "")]
-      changing dir action = withLogGraph (pure ()) dir \g -> withTransaction g Writing id action
+      changing dir action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
       -- 0 -a-> 1 -x-> 2, with these versions of the data of 1
       withVersions versions action = withSystemTempDirectory "ge-versions" \scratch -> do
         let dir = scratch </> "g"
@@ -1506,7 +1547,7 @@ spec_versionsInCommands = do
       two = inlineContent "two"
       -- of the hashes of one and two
       (v1, v2) = ("^7692c3", "^3fc4cc")
-      versionsIn dir = withLogGraph (pure ()) dir \g ->
+      versionsIn dir = withLogGraph "ge test" (pure ()) dir \g ->
         withTransaction g Reading id \tx -> map (.content) <$> Store.dataVersions (connection tx) n1
       refusedWithCode code (exit, out, err) =
         exit == (1 :: Int) && null (out :: ByteString) && ("(" <> code <> ")") `isInfixOf` (decodeUtf8 err :: Text)
@@ -1587,7 +1628,7 @@ spec_versionsInCommands = do
       >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
     ge dir ["-e", "cd a; d; split; d; split"]
       >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
-    (copies, entries) <- withLogGraph (pure ()) dir \g -> withTransaction g Reading id \tx ->
+    (copies, entries) <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx ->
       (,)
         <$> (filter ((/= mergedIntoNID) . (.transition)) <$> Store.edgesOf (connection tx) Store.AsSink (smallNID 2))
         <*> labelsWithText (connection tx) "key"
@@ -1615,7 +1656,7 @@ spec_unreachedNodes = do
       inGraph action = withSystemTempDirectory "ge-gc" \scratch -> do
         let dir = scratch </> "g"
         createLogGraph dir
-        withLogGraph (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
           ensureSystemNodes tx
           -- reached from the origin
           link tx (n 0) "a" (n 1)
@@ -1635,7 +1676,7 @@ spec_unreachedNodes = do
           Store.insertEdge tx (Edge label nameLabelNID (n 10))
           Store.setData tx (n 10) (inlineContent "a name")
         -- deleted on another device, which did not see its edge
-        withLogGraph (pure ()) dir \g ->
+        withLogGraph "ge test" (pure ()) dir \g ->
           withTransaction g Writing id (`Store.removeNodeTags` n 9)
         action dir
       cutOff =

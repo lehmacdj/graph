@@ -73,7 +73,13 @@ data Operation = Operation
     isImport :: Bool,
     actions :: [Action LogTag],
     -- | 8 bytes that keep equal edits apart
-    random :: ByteString
+    random :: ByteString,
+    -- | the program that wrote it and its version, to find a faulty one's
+    -- changes
+    program :: Text,
+    -- | how far the writer's local time was ahead of UTC, in minutes, only to
+    -- show the change's time
+    zone :: Int
   }
   deriving stock (Eq, Show, Generic)
 
@@ -131,6 +137,12 @@ data LimitError
     ChangeTooLarge Int64
   deriving stock (Eq, Show, Generic)
 
+-- | Longer bytes are no operation (permanent): 4 GiB minus 61 bytes. A segment
+-- of at most 4 GiB adds at most 61 bytes around one, so one that fits at some
+-- position fits at every other.
+maximumSize :: Int64
+maximumSize = 4 * 1024 * 1024 * 1024 - 61
+
 -- | The largest operation that a writer writes: 512 MiB. Readers accept
 -- larger ones.
 maximumWrittenSize :: Int64
@@ -147,7 +159,7 @@ encodeOperation op = do
   when (size > maximumWrittenSize) $ Left (ChangeTooLarge size)
   pure (changeId header (foldl' hashAction noActionsHash (map snd actions)), encoded)
   where
-    Operation {device, previous, hlc, isImport, random} = op
+    Operation {device, previous, hlc, isImport, random, program, zone} = op
 
 -- | The encoding of an action, which must fit within the item cap, and the
 -- bytes that 'hashAction' takes for it
@@ -169,7 +181,7 @@ encodeAroundActions h =
 -- | The fields before the actions with the actions' key, and those after them
 aroundActions :: Header -> (Builder.Builder, Builder.Builder)
 aroundActions h =
-  ( encodeHead 5 (6 + count (isJust h.previous) + count h.isImport)
+  ( encodeHead 5 (8 + count (isJust h.previous) + count h.isImport)
       <> field 0 (CUInt 1)
       <> field 1 (CBytes h.device)
       <> foldMap (field 2 . CBytes) h.previous
@@ -178,6 +190,8 @@ aroundActions h =
       <> cbor (CUInt 5),
     (if h.isImport then field 6 cborTrue else mempty)
       <> field 7 (CBytes h.random)
+      <> field 8 (CText h.program)
+      <> field 9 (int (fromIntegral h.zone))
   )
   where
     Hlc wall counter = h.hlc
@@ -314,6 +328,8 @@ data Header = Header
     hlc :: Hlc,
     isImport :: Bool,
     random :: ByteString,
+    program :: Text,
+    zone :: Int,
     actionCount :: Int
   }
   deriving stock (Eq, Show, Generic)
@@ -396,6 +412,7 @@ scan cap bytes =
 
     entries :: Word64 -> Maybe ByteString -> Found -> Input -> Scan
     entries 0 _ found i
+      | bytesTaken i > maximumSize = Finished (NoId "it is larger than 4 GiB minus 61 bytes")
       | atEnd i = Finished (verdictOf found)
       | otherwise = Finished (NoId "there are bytes after its end")
     entries count previous found i =
@@ -419,7 +436,7 @@ scan cap bytes =
           | known = found
           | otherwise = found {unknown = found.unknown <|> Just (UnknownKey key Nothing)}
         known = case key of
-          CUInt k -> k <= 7
+          CUInt k -> k <= 9
           _ -> False
         withValue v f = case key of
           CUInt k | known -> f {values = insertMap k v f.values}
@@ -475,6 +492,10 @@ verdictOf found = either NoId id do
         Just v
           | v == cborTrue -> Right True
           | otherwise -> Left "its import flag is not true"
+      program <- field 8 "program" \case
+        CText t -> Right t
+        _ -> Left "it is not text"
+      zone <- field 9 "time zone" minutes
       traverse_ Left found.problem
       pure Header {..}
   where
@@ -559,6 +580,12 @@ readAction position = \case
       CArray [wall, counter] -> Hlc <$> wallTime wall <*> counter32 counter
       _ -> Left "it is not a wall time and a counter"
 
+-- | How far a local time is ahead of UTC, in minutes: less than a day
+minutes :: CBOR -> Either Text Int
+minutes v =
+  wallTime v >>= \n ->
+    if abs n < 1440 then Right (fromIntegral n) else Left "it is a day or more"
+
 -- | A list of tags, which must be in order, each once, in the action with this
 -- index
 tagList :: Int -> CBOR -> Either Text [LogTag]
@@ -590,7 +617,9 @@ spec_logOperation = do
             hlc = Hlc (-1000) 2,
             isImport = False,
             actions,
-            random = replicate 8 0xef
+            random = replicate 8 0xef,
+            program = "ge test",
+            zone = -210
           }
       encoded op = either (error . show) id (encodeOperation op)
       everyKind =
@@ -605,7 +634,7 @@ spec_logOperation = do
     let op = operation everyKind
         (name, bytes) = encoded op
         largest = maximumEx (map (length . encodeCBOR . actionCBOR) everyKind)
-        header = Header device op.previous op.hlc False op.random 6
+        header = Header device op.previous op.hlc False op.random op.program op.zone 6
     for_ [largest .. fromIntegral (L.length bytes) + 1] \cap -> do
       let scanned = scan cap bytes
       scanVerdict scanned `shouldBe` Valid name header

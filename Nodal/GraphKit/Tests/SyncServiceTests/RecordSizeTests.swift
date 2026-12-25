@@ -49,6 +49,30 @@ import Testing
         }
     }
 
+    /// Nothing is written that readers would take for junk, and what is there stays.
+    @Test func writes() async throws {
+        let (fits, sealed) = try status(isTooLarge: false)
+        guard case .written(let etag) = try await remote.write(fits, over: nil) else {
+            Issue.record("the status wasn't written")
+            return
+        }
+        let (status, tooLong) = try status(isTooLarge: true)
+        let error = ObjectTooLarge(name: .status(device), size: tooLong.count)
+        await #expect(throws: error) { _ = try await remote.write(status, over: etag) }
+        #expect(error.description.hasSuffix("(object-too-large)"))
+        let key = remote.key(.status(device))
+        #expect(try await bucket.head(key)?.etag == etag)
+        #expect(try await bucket.head(key)?.size == Int64(sealed.count))
+
+        let devices = Set((0..<65_000).map { number in
+            DeviceID(uncheckedBytes: ContentHash(of: Data("\(number)".utf8)).bytes.prefix(16))
+        })
+        await #expect(throws: ObjectTooLarge.self) {
+            _ = try await remote.write(DeviceDirectory(graph: graph, devices: devices), over: nil)
+        }
+        #expect(try await bucket.head(remote.key(.directory))?.size == nil)
+    }
+
     /// No envelope is exactly as long as the limit, so these aren't any: only
     /// the longer one isn't opened to find that out.
     @Test func theLimitIsExact() async throws {

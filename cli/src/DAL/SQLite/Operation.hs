@@ -4,6 +4,7 @@ module DAL.SQLite.Operation
     Tag (..),
     Hlc (..),
     nextHlc,
+    maxDrift,
     maxCounter,
 
     -- * Fields of operations
@@ -37,13 +38,22 @@ data Hlc = Hlc Int64 Int64
   deriving stock (Eq, Ord, Show, Generic)
 
 -- | The timestamp of a local event, given the physical clock, after the
--- given one. Nothing if there is no later one.
+-- given one, which doesn't count if it is far ahead. Nothing if there is no
+-- later one.
 nextHlc :: Int64 -> Hlc -> Maybe Hlc
 nextHlc now (Hlc wall counter)
-  | now > wall = Just (Hlc now 0)
+  | now > wall || isFarAhead = Just (Hlc now 0)
   | counter < maxCounter = Just (Hlc wall (counter + 1))
   | wall < maxBound = Just (Hlc (wall + 1) 0)
   | otherwise = Nothing
+  where
+    -- (without an overflow at the end of the range)
+    isFarAhead = now <= maxBound - maxDrift && wall > now + maxDrift
+
+-- | A time that is more milliseconds ahead of the physical clock doesn't move
+-- a device's clock
+maxDrift :: Int64
+maxDrift = 60000
 
 maxCounter :: Int64
 maxCounter = 0xffffffff
@@ -85,9 +95,14 @@ spec_nextHlc = do
     nextHlc 4 (Hlc 5 3) `shouldBe` Just (Hlc 5 4)
   it "moves the wall clock on when the counter would overflow" $
     nextHlc 4 (Hlc 5 0xffffffff) `shouldBe` Just (Hlc 6 0)
-  it "ends at the largest timestamp instead of starting again in the past" do
-    nextHlc 4 (Hlc maxBound (maxCounter - 1)) `shouldBe` Just (Hlc maxBound maxCounter)
-    nextHlc 4 (Hlc maxBound maxCounter) `shouldBe` Nothing
+  it "leaves a state that is far ahead, as after the physical clock was set back" do
+    nextHlc 4 (Hlc 60004 3) `shouldBe` Just (Hlc 60004 4)
+    nextHlc 4 (Hlc 60005 3) `shouldBe` Just (Hlc 4 0)
+    nextHlc 4 (Hlc maxBound maxCounter) `shouldBe` Just (Hlc 4 0)
+  it "ends at the largest timestamp instead of starting again in the past" $
+    for_ [maxBound - maxDrift, maxBound - 1, maxBound] \now -> do
+      nextHlc now (Hlc maxBound (maxCounter - 1)) `shouldBe` Just (Hlc maxBound maxCounter)
+      nextHlc now (Hlc maxBound maxCounter) `shouldBe` Nothing
   let clocks = do
         now <- choose (0, 2000)
         wall <- choose (0, 2000)

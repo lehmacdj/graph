@@ -12,7 +12,7 @@ import Testing
     func operation(_ actions: [LogAction]) -> LogOperation {
         LogOperation(
             device: device, previous: ChangeID(hex: device.hex), timestamp: HLC(wall: 1, counter: 0),
-            actions: actions)
+            program: "test", zone: 0, actions: actions)
     }
 
     func tags(_ count: Int) -> [ActionTag] {

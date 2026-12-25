@@ -9,7 +9,7 @@ import Testing
 func testOperation(_ device: UInt8, _ counter: UInt32) throws -> Data {
     try LogOperation(
         device: testDevice(device), timestamp: HLC(wall: 1_760_000_000_000, counter: counter),
-        actions: [.addNode(NodeID("nnnnnnnnnnn1")!, created: nil)]
+        program: "test", zone: 0, actions: [.addNode(NodeID("nnnnnnnnnnn1")!, created: nil)]
     ).encoded()
 }
 

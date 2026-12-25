@@ -28,17 +28,21 @@ public struct OperationHeader: Equatable, Sendable {
     public var timestamp: HLC
     public var isImport: Bool
     public var random: ChangeRandom
+    public var program: String
+    public var zone: Int
     public var actionCount: Int
 
     package init(
         device: DeviceID, previous: ChangeID?, timestamp: HLC, isImport: Bool,
-        random: ChangeRandom, actionCount: Int
+        random: ChangeRandom, program: String, zone: Int, actionCount: Int
     ) {
         self.device = device
         self.previous = previous
         self.timestamp = timestamp
         self.isImport = isImport
         self.random = random
+        self.program = program
+        self.zone = zone
         self.actionCount = actionCount
     }
 
@@ -46,7 +50,7 @@ public struct OperationHeader: Equatable, Sendable {
     /// of that array, and what comes after the actions.
     package var encodedAroundActions: (before: Data, count: Data, after: Data) {
         var before: [UInt8] = []
-        let keys = 6 + (previous == nil ? 0 : 1) + (isImport ? 1 : 0)
+        let keys = 8 + (previous == nil ? 0 : 1) + (isImport ? 1 : 0)
         CBOR.appendHead(major: 5, argument: UInt64(keys), to: &before)
         for (key, value) in [
             (0, CBOR.unsigned(LogOperation.formatVersion)), (1, .bytes(device.bytes)),
@@ -65,8 +69,12 @@ public struct OperationHeader: Equatable, Sendable {
             CBOR.unsigned(6).encode(into: &after)
             CBOR.true.encode(into: &after)
         }
-        CBOR.unsigned(7).encode(into: &after)
-        CBOR.bytes(random.bytes).encode(into: &after)
+        for (key, value) in [
+            (7, .bytes(random.bytes)), (8, .text(program)), (9, .integer(Int64(zone))),
+        ] as [(UInt64, CBOR)] {
+            CBOR.unsigned(key).encode(into: &after)
+            value.encode(into: &after)
+        }
         return (Data(before), Data(count), Data(after))
     }
 
@@ -106,6 +114,9 @@ extension LogOperation {
         _ source: ByteSource, itemCap: Int,
         onAction: (Int, LogAction) throws -> Void = { _, _ in }
     ) throws -> OperationVerdict {
+        guard source.count <= maximumSize else {
+            return .noID(reason: "It is larger than 4 GiB minus 61 bytes")
+        }
         var reader = OperationReader(ItemReader(source, itemCap: itemCap))
         do {
             try reader.readMap(onAction: onAction)
@@ -126,7 +137,8 @@ extension LogOperation {
             verdict,
             LogOperation(
                 device: header.device, previous: header.previous, timestamp: header.timestamp,
-                isImport: header.isImport, random: header.random, actions: actions)
+                isImport: header.isImport, random: header.random,
+                program: header.program, zone: header.zone, actions: actions)
         )
     }
 }
@@ -137,7 +149,7 @@ private struct OperationReader {
     private var items: ItemReader
     /// Hashes the map, with the hash of its actions in place of the actions.
     private var hasher = ContentHasher()
-    /// The values of keys 0 to 7 that aren't arrays.
+    /// The values of keys 0 to 9 that aren't arrays.
     private var fields: [UInt64: CBOR] = [:]
     private var actionCount: Int?
     private var unknown: UnknownPart?
@@ -173,7 +185,7 @@ private struct OperationReader {
     private mutating func readValue(
         of key: CBOR, onAction: (Int, LogAction) throws -> Void
     ) throws {
-        let known = key.unsignedValue.flatMap { $0 <= 7 ? $0 : nil }
+        let known = key.unsignedValue.flatMap { $0 <= 9 ? $0 : nil }
         if known == nil { unknown = unknown ?? .key(key, action: nil) }
         // The head of an array isn't part of an item, and its elements are.
         guard let count = try items.countHead(4, bytesPerElement: 1) else {
@@ -238,13 +250,19 @@ private struct OperationReader {
         guard fields[6] == nil || fields[6] == .true else {
             return invalid("Its import flag isn't true")
         }
+        guard let program = fields[8]?.textValue else {
+            return invalid("Its program is missing or isn't text")
+        }
+        guard let zone = fields[9]?.int64Value, -1_440 < zone, zone < 1_440 else {
+            return invalid("Its time zone is missing or isn't less than a day from UTC")
+        }
         if let problem { return invalid(problem) }
         return .valid(
             id,
             OperationHeader(
                 device: device, previous: previous,
                 timestamp: HLC(wall: wall, counter: counter), isImport: fields[6] != nil,
-                random: random, actionCount: actionCount))
+                random: random, program: program, zone: Int(zone), actionCount: actionCount))
     }
 }
 

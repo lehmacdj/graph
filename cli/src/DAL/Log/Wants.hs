@@ -169,13 +169,13 @@ spec_wants = do
       missing = BlobNotDownloaded (smallNID 5) digest
       inGraph mode test = withSystemTempDirectory "wants" \dir -> do
         createLogGraph dir
-        withLogGraph (pure ()) dir \g -> do
+        withLogGraph "ge test" (pure ()) dir \g -> do
           execute g.database "UPDATE meta SET value = ? WHERE key = 'mode'" [SQLText mode]
           test g
       wants g =
         query g.database "SELECT hash, pinned, error, attempts FROM blob_want" []
       -- once the blob is wanted, do this to the database as the engine does
-      whenWanted g act = withLogGraph (pure ()) g.directory \engine ->
+      whenWanted g act = withLogGraph "ge test" (pure ()) g.directory \engine ->
         listeningForChanges \nextChange -> do
           let go =
                 wants engine >>= \case
@@ -241,7 +241,7 @@ spec_wants = do
     wants g `shouldReturn` [[SQLBlob digest, SQLInteger 6, SQLNull, SQLInteger 0]]
     asEngine g.directory (wantIfFree g (singletonSet digest)) `shouldReturn` Just True
   it "wants nothing without waiting while another program writes" $
-    inGraph "synced" \g -> withLogGraph (pure ()) g.directory \other -> do
+    inGraph "synced" \g -> withLogGraph "ge test" (pure ()) g.directory \other -> do
       executeScript other.database "BEGIN IMMEDIATE"
       timeout 1000000 (wantIfFree g (singletonSet digest)) `shouldReturn` Just Nothing
       executeScript other.database "ROLLBACK"

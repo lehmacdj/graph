@@ -211,8 +211,8 @@ import Testing
         try await test.expectEqual([a, b])
     }
 
-    /// Changes of a newer program and of a clock that is ahead wait, and a file is
-    /// gone. The join ends.
+    /// A change of a newer program waits, one from far ahead of the clock doesn't, and a
+    /// file is gone. The join ends.
     @Test func whatHasToWait() async throws {
         let a = try await first(1)
         let file = try a.store.content(Data(repeating: 1, count: 3_000))
@@ -222,7 +222,7 @@ import Testing
         let writer = testDevice(1)
         let early = try LogOperation(
             device: writer, previous: nil,
-            timestamp: HLC(wall: clock.wall + 3 * 86_400_000, counter: 0), isImport: false,
+            timestamp: HLC(wall: clock.wall + 3 * 86_400_000, counter: 0), program: "test", zone: 0,
             actions: [.addNode(NodeID("nnnnnnnnnnn1")!, created: nil)]).encoded()
         let newer = CBOR.map([
             0: .unsigned(9), 1: .bytes(writer.bytes), 5: .array([]),
@@ -239,7 +239,8 @@ import Testing
         let b = try await join()
         #expect(await b.engine.cycle(.now).error == nil)
         #expect(try await b.store.historyProgress() == nil)
-        #expect(try await b.store.count("change WHERE state = 1") == 1)
+        #expect(try await b.store.count("change WHERE state = 1") == 0)
+        #expect(try await b.store.nodeExists(NodeID("nnnnnnnnnnn1")!))
         #expect(try await b.store.count("change WHERE state = 2") == 1)
         #expect(try await b.store.notices().contains { $0.contains("(upgrade-needed)") })
         try await b.store.want(file.hash!)

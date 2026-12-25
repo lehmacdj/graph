@@ -151,13 +151,16 @@ struct StructuredOperation: Decodable {
     let wall: Int64
     let counter: UInt32
     let `import`: Bool
+    let program: String
+    let zone: Int
     let actions: [StructuredAction]
 
     var operation: LogOperation {
         LogOperation(
             device: DeviceID(hex: device)!, previous: previous.map { ChangeID(hex: $0)! },
             timestamp: HLC(wall: wall, counter: counter), isImport: `import`,
-            random: ChangeRandom(hex: random)!, actions: actions.map(\.action))
+            random: ChangeRandom(hex: random)!, program: program, zone: zone,
+            actions: actions.map(\.action))
     }
 }
 

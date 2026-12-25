@@ -7,6 +7,7 @@ module DAL.Log.SyncWarnings (syncWarnings, serviceFile) where
 import DAL.Log.Database
 import DAL.Log.Wants (engineRuns)
 import DAL.SQLite.Database
+import DAL.SQLite.Operation (maxDrift)
 import Data.Text qualified as T
 import Data.Time (utcToLocalZonedTime)
 import MyPrelude
@@ -68,11 +69,8 @@ syncWarnings g =
       pure
         [ "this device's clock is "
             <> seconds
-            <> ( if ms > 0
-                   then " ahead of the object storage's, so other devices apply its changes later by about that much"
-                   else " behind the object storage's, so it applies other devices' changes later by about that much"
-               )
-            <> " (clock-offset)"
+            <> (if ms > 0 then " ahead of" else " behind")
+            <> " the object storage's, so edits made here will show a wrong time (clock-offset)"
         | Just ms <- [offset],
           abs ms > maxDrift `div` 2,
           let seconds = tshow (abs ms `div` 1000) <> " s"
@@ -137,11 +135,6 @@ configured dir = handle (\(_ :: IOException) -> pure Nothing) do
 serviceFile :: FilePath -> IO FilePath
 serviceFile name =
   (</> "Library/Application Support/graph-syncd" </> name) <$> getHomeDirectory
-
--- | By how many milliseconds a change's time may be ahead of the clock that
--- applies it (docs/storage-sync-next/operations.md)
-maxDrift :: Int64
-maxDrift = 60000
 
 -- | A word as a shell takes it, in quotes if it needs any
 shellWord :: Text -> Text

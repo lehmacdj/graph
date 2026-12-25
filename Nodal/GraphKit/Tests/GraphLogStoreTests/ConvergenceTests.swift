@@ -224,11 +224,11 @@ private struct SplitMix: RandomNumberGenerator {
             #expect(try await store.count("change_part") > 1)
             let counts = try await store.rows(
                 "SELECT state, count(*) FROM change GROUP BY state ORDER BY state")
-            #expect(counts == [[0, 1], [1, 1], [2, 1], [3, 11], [4, 1]].map {
+            #expect(counts == [[0, 1], [2, 1], [3, 12], [4, 1]].map {
                 $0.map(SQLValue.integer)
             })
-            // of the newer one, the one ahead and the unknown one
-            #expect(try await store.count("tombstone") == 3)
+            // of the newer one and the unknown one
+            #expect(try await store.count("tombstone") == 2)
             #expect(try await store.nodeExists(node(4)))
             #expect(try await store.dataVersions(of: node(1)).map(\.content) == [text("b"), text("c")])
             try await store.expectRebuilds()

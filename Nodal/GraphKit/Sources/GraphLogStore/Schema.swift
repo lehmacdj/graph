@@ -1,7 +1,7 @@
-/// Schema version 3 of docs/storage-sync-next/local-database.md, without its
+/// Schema version 4 of docs/storage-sync-next/local-database.md, without its
 /// comments (a test compares the two).
 enum LogSchema {
-    static let version: Int64 = 3
+    static let version: Int64 = 4
 
     static let sql = """
         CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
@@ -88,7 +88,7 @@ enum LogSchema {
 enum ChangeState: Int64 {
     /// Something names the change, and this device doesn't hold it.
     case named = 0
-    /// It is to be applied, such as when the clock gets there.
+    /// It is to be applied: during a rebuild, or once there is enough free space.
     case pending = 1
     /// It waits for an update of the program.
     case waiting = 2

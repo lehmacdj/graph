@@ -56,7 +56,8 @@ struct SyncCommands {
     private func openGraph(_ directory: String) throws -> (path: String, store: LogStore) {
         let path = path(directory)
         try checkGraph(at: path)
-        return (path, try LogStore(at: URL(filePath: path, directoryHint: .isDirectory)))
+        let url = URL(filePath: path, directoryHint: .isDirectory)
+        return (path, try LogStore(at: url, options: .service))
     }
 
     /// Asks a question that takes a yes to go on.
@@ -307,7 +308,8 @@ struct SyncCommands {
         let setup = SyncSetup(remote: remote.remote, keys: try context.requireKeys())
         try requireCredentials(remote)
         let isNew = try LogStore.isFree(url)
-        let store = try await setup.join(graph, at: url, in: try context.openBucket(remote))
+        let store = try await setup.join(
+            graph, at: url, in: try context.openBucket(remote), options: .service)
         try context.configuration.change {
             // An old entry can be of a graph that was here before.
             let paused = isNew ? nil : $0.graph(directory: path)?.pausedSince

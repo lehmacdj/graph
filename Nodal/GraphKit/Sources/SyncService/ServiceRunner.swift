@@ -252,7 +252,7 @@ private actor EntryRunner {
         try checkGraph(at: entry.directory)
         let url = URL(filePath: entry.directory, directoryHint: .isDirectory)
         // Before the lock, which would make its file where there is no graph.
-        let store = try LogStore(at: url)
+        let store = try LogStore(at: url, options: .service)
         let remote = entry.remote
         let bucket = try context.openBucket(remote)
         if try EngineLock.isHeld(graph: url) {
@@ -306,6 +306,10 @@ private actor EntryRunner {
         return "graph-syncd\(version.map { " \($0)" } ?? ""), macOS \(system.majorVersion)."
             + "\(system.minorVersion)"
     }()
+}
+
+extension LogStore.Options {
+    static let service = LogStore.Options(program: "graph-syncd")
 }
 
 /// The entry or the directory has changed, and the service hears of that.

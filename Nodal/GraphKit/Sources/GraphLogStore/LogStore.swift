@@ -29,8 +29,11 @@ public actor LogStore {
     public struct Options: Sendable {
         /// The physical clock, in milliseconds since the Unix epoch.
         public var now: @Sendable () -> Int64
-        /// Changes from further ahead of the clock wait.
-        public var maxDrift: Int64
+        /// How far local time is ahead of UTC at a time of that clock, in minutes.
+        public var zone: @Sendable (Int64) -> Int
+        /// What the changes written say of the program: its name, and its version if
+        /// it has one.
+        public var program: String
         /// Called with what the user is to be told of a write that goes on.
         public var onNotice: @Sendable (Notice) -> Void
         /// Tests make operations large with less.
@@ -43,16 +46,26 @@ public actor LogStore {
 
         public init(
             now: @escaping @Sendable () -> Int64 = Options.systemNow,
-            maxDrift: Int64 = HLC.maxDrift,
+            zone: @escaping @Sendable (Int64) -> Int = Options.systemZone,
+            program: String = "nodal",
             onNotice: @escaping @Sendable (Notice) -> Void = { _ in }
         ) {
             self.now = now
-            self.maxDrift = maxDrift
+            self.zone = zone
+            self.program = program
             self.onNotice = onNotice
         }
 
         public static let systemNow: @Sendable () -> Int64 = {
             Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
+        }
+
+        public static let systemZone: @Sendable (Int64) -> Int = {
+            minutes(of: .autoupdatingCurrent, at: $0)
+        }
+
+        static func minutes(of zone: TimeZone, at time: Int64) -> Int {
+            zone.secondsFromGMT(for: Date(timeIntervalSince1970: Double(time) / 1000)) / 60
         }
 
         /// A URL would keep an old value.
@@ -207,8 +220,8 @@ public actor LogStore {
 
     private static func checkVersion(_ db: SQLiteConnection) throws {
         let version = try db.row("PRAGMA user_version")?.int(0) ?? 0
-        // Those of versions 1 and 2 held only test data.
-        guard version != 1, version != 2 else { throw LogStoreError.prototypeDatabase }
+        // Those of versions 1 to 3 held only test data.
+        guard !(1...3).contains(version) else { throw LogStoreError.prototypeDatabase }
         guard version <= LogSchema.version else {
             throw GraphStoreError.newerSchema(found: version, supported: LogSchema.version)
         }
@@ -300,10 +313,8 @@ public actor LogStore {
     ) async throws -> T {
         let (result, changed) = try await transaction(isFlushed: true) {
             let change = try LogTransaction(
-                tables: tables, now: options.now(), isImport: isImport,
-                becameLarge: announceLongWrite,
-                warningSize: options.warningSize,
-                warnOfSize: { [options] in options.onNotice(.changeIsLarge) })
+                tables: tables, options: options, isImport: isImport,
+                becameLarge: announceLongWrite)
             let result = try body(change)
             return (result, try change.finish())
         }
@@ -443,7 +454,7 @@ public actor LogStore {
         do {
             try settle(change, bytes, verdict, was: state)
         } catch LogStoreError.notEnoughSpace {
-            // It doesn't hold up the others. `applyDueChanges` tries it again,
+            // It doesn't hold up the others. `applyPendingChanges` tries it again,
             // and says why it can't apply.
             guard case .valid(_, let header) = verdict else { throw LogStoreError.damagedChange(id.hex) }
             try tables.setState(.pending, of: change, header)
@@ -451,21 +462,12 @@ public actor LogStore {
         return change
     }
 
-    /// Applies a stored change if it can apply now, and records its state.
-    /// - Returns: when it can apply if it only waits for the clock, in
-    ///   milliseconds since the epoch.
-    @discardableResult
+    /// Applies a stored change if this program knows it, and records its state.
     private func settle(
         _ change: Int64, _ bytes: ByteSource, _ verdict: OperationVerdict, was state: ChangeState
-    ) throws -> Int64? {
+    ) throws {
         switch verdict {
         case .valid(_, let header):
-            let clock = try tables.clock().receiving(
-                header.timestamp, now: options.now(), maxDrift: options.maxDrift)
-            guard let clock else {
-                if state != .pending { try tables.setState(.pending, of: change, header) }
-                return max(header.timestamp.wall, .min + options.maxDrift) - options.maxDrift
-            }
             if bytes.count > options.itemCap {
                 try announceLongWrite()
                 try checkSpace(forChangeOf: Int64(bytes.count))
@@ -475,7 +477,8 @@ public actor LogStore {
             _ = try LogOperation.read(bytes) { index, action in
                 try applier.apply(action, index: UInt64(index))
             }
-            try tables.setClock(clock)
+            try tables.setClock(
+                try tables.clock().receiving(header.timestamp, now: options.now()))
             try tables.setState(.applied, of: change, header)
         case .waits:
             if state != .waiting { try tables.setState(.waiting, of: change) }
@@ -489,16 +492,11 @@ public actor LogStore {
                     + "(invalid-change)")
         case .noID: throw LogStoreError.damagedChange("\(change)")
         }
-        return nil
     }
 
     /// What became of changes that waited.
     public struct SettledChanges: Sendable {
-        /// When the first of those that wait for the clock can apply, in
-        /// milliseconds since the epoch.
-        public var due: Int64?
-        /// The devices whose changes this program knows and has applied, or
-        /// will when the clock gets there.
+        /// The devices whose changes this program knows and has applied.
         public var devices: Set<DeviceID> = []
         /// Why some couldn't be settled. The next call tries them again.
         public var errors: [any Error] = []
@@ -523,7 +521,6 @@ public actor LogStore {
                 let (settled, next) = try await transaction(by: writer) {
                     try settleBatch(of: state, after: first)
                 }
-                all.due = [all.due, settled.due].compactMap(\.self).min()
                 all.devices.formUnion(settled.devices)
                 all.errors += settled.errors
                 last = next
@@ -552,8 +549,7 @@ public actor LogStore {
             do {
                 try db.savepoint {
                     let (bytes, verdict) = try readChange(last)
-                    let due = try settle(last, bytes, verdict, was: state)
-                    settled.due = [settled.due, due].compactMap(\.self).min()
+                    try settle(last, bytes, verdict, was: state)
                     if case .valid(_, let header) = verdict { settled.devices.insert(header.device) }
                 }
             } catch {
@@ -583,10 +579,9 @@ public actor LogStore {
         }
     }
 
-    /// Applies the changes that waited for the clock, or for free space, and can
-    /// apply now.
+    /// Applies the changes that waited for free space, if there is enough now.
     @discardableResult
-    public func applyDueChanges() async -> SettledChanges {
+    public func applyPendingChanges() async -> SettledChanges {
         await settleChanges(in: .pending, by: .engine)
     }
 

@@ -11,6 +11,7 @@ module DAL.Log.Items
     takeHead,
     takeSlice,
     atEnd,
+    bytesTaken,
   )
 where
 
@@ -27,7 +28,9 @@ data Input = Input
     -- | the next bytes
     window :: ByteString,
     -- | those after the window
-    rest :: ~LByteString
+    rest :: ~LByteString,
+    -- | how many bytes were in the window so far
+    seen :: Int64
   }
 
 -- | The largest item, encoded: 4 MiB minus 64 KiB (permanent for @ops/v1/@)
@@ -37,7 +40,7 @@ itemCap = 4 * 1024 * 1024 - 64 * 1024
 -- | Bytes to read, with the item cap that they are read with (only tests
 -- choose another one than 'itemCap')
 input :: Int -> LByteString -> Input
-input cap rest = Input {cap, window = mempty, rest}
+input cap rest = Input {cap, window = mempty, rest, seen = 0}
 
 unread :: Input -> LByteString
 unread i = L.fromStrict i.window <> i.rest
@@ -49,7 +52,8 @@ refilled i
   | length i.window >= i.cap || L.null i.rest = Nothing
   | otherwise =
       let (next, after) = L.splitAt (fromIntegral i.cap) (unread i)
-       in Just i {window = toStrict next, rest = after}
+          window = toStrict next
+       in Just i {window, rest = after, seen = i.seen + fromIntegral (length window - length i.window)}
 
 -- | Decode the start of the window, and again with a full window if that
 -- fails, since the window may have ended too early
@@ -94,3 +98,7 @@ takeSlice count i
 
 atEnd :: Input -> Bool
 atEnd i = null i.window && L.null i.rest
+
+-- | How many of the bytes have been read
+bytesTaken :: Input -> Int64
+bytesTaken i = i.seen - fromIntegral (length i.window)

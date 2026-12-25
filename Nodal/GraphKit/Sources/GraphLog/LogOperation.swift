@@ -71,17 +71,24 @@ public struct LogOperation: Hashable, Sendable {
     /// node's times.
     public var isImport: Bool
     public var random: ChangeRandom
+    /// The program that wrote it and its version, to find a faulty one's changes.
+    public var program: String
+    /// How far the writer's local time was ahead of UTC, in minutes, only to show
+    /// the change's time.
+    public var zone: Int
     public var actions: [LogAction]
 
     public init(
         device: DeviceID, previous: ChangeID? = nil, timestamp: HLC, isImport: Bool = false,
-        random: ChangeRandom = .random(), actions: [LogAction]
+        random: ChangeRandom = .random(), program: String, zone: Int, actions: [LogAction]
     ) {
         self.device = device
         self.previous = previous
         self.timestamp = timestamp
         self.isImport = isImport
         self.random = random
+        self.program = program
+        self.zone = zone
         self.actions = actions
     }
 }
@@ -110,6 +117,9 @@ public enum OperationLimitError: Error, Equatable, CustomStringConvertible, Loca
 }
 
 extension LogOperation {
+    /// Longer bytes are no operation (**permanent**). A segment adds at most 61
+    /// bytes around one, so one that fits at some position fits at every other.
+    static let maximumSize = LogSegment.maximumSize - 61
     /// The largest operation that a writer writes: 512 MiB. Readers accept
     /// larger ones.
     public static let maximumWrittenSize = 512 * 1_024 * 1_024
@@ -120,7 +130,7 @@ extension LogOperation {
     public func encoded() throws(OperationLimitError) -> Data {
         let around = OperationHeader(
             device: device, previous: previous, timestamp: timestamp, isImport: isImport,
-            random: random, actionCount: actions.count
+            random: random, program: program, zone: zone, actionCount: actions.count
         ).encodedAroundActions
         var out = around.before + around.count
         for action in actions { out.append(try action.encoded().encoding) }

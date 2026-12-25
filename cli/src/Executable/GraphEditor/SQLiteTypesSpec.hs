@@ -27,13 +27,13 @@ spec_typesOfData = do
         result <- action scratch dir
         logGivesTables dir
         pure result
-      changing dir action = withLogGraph (pure ()) dir \g -> withTransaction g Writing id action
+      changing dir action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
       done line dir = ge dir line >>= \(code, _, err) -> (code, err) `shouldBe` (0, "")
       -- the nodes with this content, each with its types
       typed :: FilePath -> ByteString -> IO [(NID, [Text])]
       typed dir content = do
         contents <- contentsIn dir
-        edges <- withLogGraph (pure ()) dir \g ->
+        edges <- withLogGraph "ge test" (pure ()) dir \g ->
           withTransaction g Reading id (fmap toList . Store.allEdges . connection)
         let text n = maybe "?" decodeUtf8 (lookup n contents)
             into n = [e | e <- edges, e.sink == n]
@@ -53,7 +53,7 @@ spec_typesOfData = do
           ]
       -- the contents of every node, also the labels
       contentsIn :: FilePath -> IO [(NID, ByteString)]
-      contentsIn dir = withLogGraph (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+      contentsIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
         ids <- toList <$> Store.allNodes (connection tx)
         concat <$> for ids \n -> map (n,) . catMaybes . toList <$> contentsHere tx n
   it "gives data its type when a node gets its first data" $ inGraph \_ dir -> do

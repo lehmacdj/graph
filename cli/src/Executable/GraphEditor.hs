@@ -379,8 +379,8 @@ repl opened = withInterrupt . mask $ \restore ->
 -- | Ensures that the graph directory exists, emitting an error if it doesn't
 -- or creates it if the --new option is passed in (a SQLite graph with
 -- --sqlite, where nothing is)
-graphDirInitialization :: FilePath -> Options -> IO ()
-graphDirInitialization graphDir options = do
+graphDirInitialization :: Text -> FilePath -> Options -> IO ()
+graphDirInitialization program graphDir options = do
   let failWith message = eputStr message >> exitWith (ExitFailure 1)
   when (options.sqlite && not options.createNew) $
     failWith "--sqlite only goes with --new, which creates the graph"
@@ -400,7 +400,7 @@ graphDirInitialization graphDir options = do
   isSQLite <- isSQLiteGraph graphDir
   if
     | Just source <- options.importNodeFiles ->
-        cleaningUpAtSignal (importNodeFiles source graphDir)
+        cleaningUpAtSignal (importNodeFiles program source graphDir)
           `catch` \(e :: UserError) -> failWith (show e)
     | options.createNew && options.sqlite ->
         besidesUnfinishedGraph graphDir >>= \case
@@ -409,7 +409,7 @@ graphDirInitialization graphDir options = do
           Just [] ->
             handle (failWith . show @UserError) . handle (throwIO . databaseFailure) $ do
               createLogGraph graphDir
-              withLogGraph (pure ()) graphDir \g ->
+              withLogGraph program (pure ()) graphDir \g ->
                 withTransaction g Writing id ensureSystemNodes
           Just others ->
             failWith $
@@ -555,16 +555,17 @@ foreign import capi unsafe "sys/ioctl.h ioctl"
 
 foreign import capi unsafe "sys/ioctl.h value TIOCSCTTY" c_TIOCSCTTY :: CULong
 
--- | @ge@ with its options, or @ge sync@
-geMain :: IO ()
-geMain =
+-- | @ge@ with its options, or @ge sync@, given what its changes say of the
+-- program: its name and version
+geMain :: Text -> IO ()
+geMain program =
   Environment.getArgs >>= \case
     "sync" : arguments -> runSync arguments
-    _ -> withOptions geWith
+    _ -> withOptions (geWith program)
 
 -- | @ge@ with its options.
-geWith :: Options -> IO ()
-geWith options = do
+geWith :: Text -> Options -> IO ()
+geWith program options = do
   -- Every line written as a whole as soon as it is complete, also into a
   -- pipe or a file: what a command prints there by itself (ls does) is out
   -- when the command has printed it, and not when a buffer is full or at the
@@ -580,12 +581,12 @@ geWith options = do
   when options.testOnlyChildrenReapedBySystem . void $
     Signals.installHandler Signals.sigCHLD Signals.Ignore Nothing
   let graphDir = options.graphLocation
-  graphDirInitialization graphDir options
+  graphDirInitialization program graphDir options
   isSQLite <- isSQLiteGraph graphDir
   let openStore
         | isSQLite = do
             ( do
-                g <- openLogGraph sayWaiting graphDir
+                g <- openLogGraph program sayWaiting graphDir
                 syncWarnings g >>= traverse_ (eputStr . ("warning: " <>) . unpack)
                 pure (withDryRun g)
               )

@@ -252,7 +252,7 @@ def classify(data, cap=ITEM_CAP):
     except (Malformed, Wrong):
         return nothing
     name = change_id(fields)
-    waits = version != 1 or unknown(fields, range(8))
+    waits = version != 1 or unknown(fields, range(10))
     for a in fields.field(5):
         kind = a.field(0) if type(a) is Map else None
         if type(kind) is int and 0 <= kind < INT63:
@@ -272,6 +272,11 @@ def classify(data, cap=ITEM_CAP):
         stamp = wall(fields.field(3)), uint(fields.field(4), COUNTERS)
         if flag is not None and (type(flag) is not Other or flag != TRUE):
             raise Wrong("an import flag that isn't true")
+        if type(fields.field(8)) is not str:
+            raise Wrong("a program that isn't a text")
+        zone = fields.field(9)
+        if type(zone) is not int or not -1440 < zone < 1440:
+            raise Wrong("not a zone")
         done = [action(a, i) for i, a in enumerate(fields.field(5))]
     except Wrong:
         return "invalid", name, device
@@ -375,20 +380,28 @@ class State:
 
 # The clock
 
-def carried(w, counter):
-    return (w, counter) if counter < COUNTERS else (w + 1, 0)
+def far_ahead(stamp, now):
+    return stamp[0] > now + MAX_DRIFT
+
+
+def after(stamp):
+    """None at the end of the range"""
+    w, counter = stamp
+    if counter + 1 < COUNTERS:
+        return w, counter + 1
+    return (w + 1, 0) if w + 1 < INT63 else None
 
 
 def local_event(clock, now):
-    return (now, 0) if now > clock[0] else carried(clock[0], clock[1] + 1)
+    """None if the edit is refused"""
+    if far_ahead(clock, now) or now > clock[0]:
+        return now, 0
+    return after(clock)
 
 
-def received(clock, stamp, now, drift=MAX_DRIFT):
-    """None if the change has to wait"""
-    if stamp[0] > now + drift and stamp > clock:
-        return None
-    return max((now, 0), carried(clock[0], clock[1] + 1),
-               carried(stamp[0], stamp[1] + 1))
+def received(clock, stamp, now):
+    return last((now, 0), *(
+        after(t) for t in (clock, stamp) if not far_ahead(t, now)))
 
 
 # The states of a change in a database
@@ -433,13 +446,11 @@ class Store:
 
     def settle(self, name, data, now, not_sent):
         verdict, _, more = classify(data)
-        state = {"waits": WAITING, "invalid": INVALID}.get(verdict, PENDING)
+        state = {"waits": WAITING, "invalid": INVALID}.get(verdict, APPLIED)
         if verdict == "valid":
-            clock = received(self.clock, more.stamp, now)
-            if clock:
-                self.clock, state = clock, APPLIED
-                self.state.apply(name, more)
-                self.name(named_by(more))
+            self.clock = received(self.clock, more.stamp, now)
+            self.state.apply(name, more)
+            self.name(named_by(more))
             if more.previous:
                 self.name([more.previous])
         self.log[name] = row(state, not_sent, data, more)

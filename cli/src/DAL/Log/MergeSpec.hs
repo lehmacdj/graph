@@ -120,7 +120,7 @@ spec_merge = do
     inGraph :: (LogGraph -> IO x) -> IO x
     inGraph test = withSystemTempDirectory "log-merge" \dir -> do
       createLogGraph dir
-      withLogGraph (pure ()) dir test <* logGivesTables dir
+      withLogGraph "ge test" (pure ()) dir test <* logGivesTables dir
     writing g = withTransaction g Writing id
     reading g action = withTransaction g Reading id (action . connection)
     planning g change nodes =

@@ -37,17 +37,17 @@ struct HLCVector: Decodable, CustomTestStringConvertible {
     let remote: [Int64]?
     let result: Result
 
-    enum Result: Decodable, Equatable {
-        case deferred
-        case hlc(HLC)
+    struct Result: Decodable {
+        /// Nil for `refused`.
+        let time: HLC?
 
         init(from decoder: any Decoder) throws {
             let c = try decoder.singleValueContainer()
-            if let s = try? c.decode(String.self), s == "defer" {
-                self = .deferred
+            if let s = try? c.decode(String.self), s == "refused" {
+                time = nil
             } else {
                 let parts = try c.decode([Int64].self)
-                self = .hlc(HLC(wall: parts[0], counter: UInt32(parts[1])))
+                time = HLC(wall: parts[0], counter: UInt32(parts[1]))
             }
         }
     }

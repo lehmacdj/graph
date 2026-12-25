@@ -609,21 +609,16 @@ extension LogStore {
         #expect(notices.first?.contains("this device") == true)
     }
 
-    /// The time of a change that waits for the clock is known after a rebuild
-    /// that another program began.
-    @Test func waitsForTheClockAfterARebuild() async throws {
-        let ahead = TimeBox()
-        ahead.advance(by: .seconds(2 * 86_400))
-        let first = try await TestDevice(front, ahead), second = try await TestDevice(front, clock)
-        try await first.addNode()
-        _ = await first.engine.cycle(.now)
-        _ = await second.engine.cycle(.now)
-        let due = try #require(await second.store.applyDueChanges().due)
-        clock.advance(by: .milliseconds(due - clock.wall - 10_000))
-        try await second.store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
-        let again = try await TestDevice(
-            front, clock, at: try second.copy(), keys: InMemoryGraphKeyStore())
-        #expect(await again.engine.cycle().next == clock.now + .seconds(10))
+    /// A status that no reader would take: it isn't uploaded, and the user learns why.
+    @Test func statusThatIsTooLarge() async throws {
+        let device = try await TestDevice(front, clock) {
+            $0.program = String(repeating: "x", count: 1_100_000)
+        }
+        try await device.addNode()
+        #expect(await device.engine.cycle(.now).error?.contains("(object-too-large)") == true)
+        #expect(try await device.store.syncText("last_error")?.contains("(object-too-large)") == true)
+        let key = "\(testGraph.hex)/devices/v1/\(try await device.store.deviceID().hex)"
+        #expect(try await bucket.head(key)?.size == nil)
     }
 
     /// A segment that can't be fetched at all: nothing is reported as missing,

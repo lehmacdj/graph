@@ -37,8 +37,8 @@ import System.Random (getStdRandom, uniform)
 -- | Make a SQLite graph in the second directory, where nothing may be, from
 -- the graph of node files in the first, which stays as it is. If this fails,
 -- there is still nothing.
-importNodeFiles :: FilePath -> FilePath -> IO ()
-importNodeFiles source target' = handle (throwIO . databaseFailure) do
+importNodeFiles :: Text -> FilePath -> FilePath -> IO ()
+importNodeFiles program source target' = handle (throwIO . databaseFailure) do
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
   let parent = takeDirectory target
       failWith = throwIO . OtherError
@@ -94,7 +94,7 @@ importNodeFiles source target' = handle (throwIO . databaseFailure) do
       fmap (mapFromList @(Map NID (Content, MimeType))) $
         pooledForConcurrentlyN 8 (toList withData) \n ->
           (n,) <$> importData new (toList (findWithDefault mempty n plan.names)) n
-    withLogGraph (pure ()) new \g -> do
+    withLogGraph program (pure ()) new \g -> do
       -- (long label texts are blobs)
       let texts =
             [t | e <- toList plan.edges, PlainText t <- [e.transition]]

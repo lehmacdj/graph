@@ -488,6 +488,7 @@ import Testing
             try await remote.putSegment(1, from: UInt64(number), [
                 try LogOperation(
                     device: testDevice(1), timestamp: HLC(wall: 1, counter: UInt32(number)),
+                    program: "test", zone: 0,
                     actions: [.setData(
                         NodeID("nnnnnnnnnnn1")!,
                         .content(hash: ContentHash(of: data), size: 4_000_000, inline: data),

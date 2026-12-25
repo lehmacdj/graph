@@ -51,7 +51,8 @@ import DAL.SQLite.ChangeNotification (postChange)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (nextHlc)
 import Data.ByteString.Lazy qualified as L
-import Data.Time.Clock.POSIX (getPOSIXTime)
+import Data.Time (getTimeZone)
+import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
 import Error.UserError
@@ -81,6 +82,8 @@ data LogGraph = LogGraph
   { -- | the graph's directory
     directory :: FilePath,
     database :: Connection,
+    -- | what the changes that this writes say of the program
+    program :: Text,
     -- | what to do when a write has to wait for another program's large
     -- change, which can take minutes: tell the user
     onLongWait :: IO (),
@@ -102,12 +105,12 @@ data LogGraph = LogGraph
     storedBlobs :: IORef (Set ByteString)
   }
 
--- | The version of the schema ('schema'), @PRAGMA user_version@. Versions 1 and
--- 2 are those of prototypes.
+-- | The version of the schema ('schema'), @PRAGMA user_version@. Versions 1 to
+-- 3 are those of prototypes.
 schemaVersion :: Int64
-schemaVersion = 3
+schemaVersion = 4
 
--- | Version 3 of the schema, as docs/storage-sync-next/local-database.md has
+-- | Version 4 of the schema, as docs/storage-sync-next/local-database.md has
 -- it, without its comments (a test compares the two)
 schema :: Text
 schema =
@@ -267,10 +270,11 @@ besidesUnfinishedGraph dir =
     finderFile = ".DS_Store"
 
 -- | Open the graph in this directory, which has a database. This writes
--- nothing. The action is run when a write has to wait for another program's
+-- nothing. The text is this program and its version, for the changes that it
+-- writes. The action is run when a write has to wait for another program's
 -- large change.
-openLogGraph :: IO () -> FilePath -> IO LogGraph
-openLogGraph onLongWait directory = do
+openLogGraph :: Text -> IO () -> FilePath -> IO LogGraph
+openLogGraph program onLongWait directory = do
   database <- openDatabase directory `catch` (throwIO . databaseFailure)
   flip onException (Direct.close database) . handle (throwIO . databaseFailure) $ do
     whenM (isUnfinished database) . throwIO . OtherError $
@@ -279,7 +283,7 @@ openLogGraph onLongWait directory = do
         <> ": creating one there was interrupted, or is still going on"
         <> " (no-graph-directory); `ge --new --sqlite` goes on with it"
     version <- query database "PRAGMA user_version" []
-    when (version `elem` [[[SQLInteger 1]], [[SQLInteger 2]]]) . throwIO . OtherError $
+    when (version `elem` map (pure . pure . SQLInteger) [1 .. 3]) . throwIO . OtherError $
       "the graph at "
         <> pack directory
         <> " was made by a prototype of SQLite graphs, whose format is no"
@@ -294,8 +298,9 @@ closeLogGraph :: LogGraph -> IO ()
 closeLogGraph g = Direct.close g.database
 
 -- | Run an action with the graph in this directory open
-withLogGraph :: IO () -> FilePath -> (LogGraph -> IO a) -> IO a
-withLogGraph onLongWait dir = bracket (openLogGraph onLongWait dir) closeLogGraph
+withLogGraph :: Text -> IO () -> FilePath -> (LogGraph -> IO a) -> IO a
+withLogGraph program onLongWait dir =
+  bracket (openLogGraph program onLongWait dir) closeLogGraph
 
 -- * Transactions
 
@@ -581,9 +586,13 @@ startChange tx = do
   previous <- traverse (idOfChange conn) previousNumber
   random <- getRandomBytes 8
   clock <- Hlc <$> metaInteger conn "hlc_wall" <*> metaInteger conn "hlc_counter"
-  now <- floor . (* 1000) <$> getPOSIXTime
+  -- (the write lock is held, so no other program's change comes in between)
+  time <- getPOSIXTime
+  let now = floor (time * 1000)
+  zone <- timeZoneMinutes <$> getTimeZone (posixSecondsToUTCTime time)
   hlc@(Hlc wall counter) <- maybe (throwIO clockAtItsEnd) pure (nextHlc now clock)
-  let header = Header {isImport = tx.access == Importing, actionCount = 0, ..}
+  let program = tx.graph.program
+      header = Header {isImport = tx.access == Importing, actionCount = 0, ..}
   number <-
     query
       conn
