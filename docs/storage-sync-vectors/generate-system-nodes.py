@@ -47,9 +47,10 @@ NODES = [
     ("OSUGVpQHVbat", "favorites", SYSTEM_EDGES),
     ("1xBVwSoUx0oe", "worse", SYSTEM_EDGES),
     ("4EaGEVNlNrqz", "merged-into", SYSTEM_EDGES),
+    ("SsuIal8QeBGq", "kind-of", SYSTEM_EDGES),
 ]
 
-INDEXED = ["name", "description", "favorites", "worse"]
+INDEXED = ["name", "description", "favorites", "worse", "kind-of"]
 
 PLAIN = {
     "origin": "xceX7s4SIE7v",
@@ -69,6 +70,7 @@ PLAIN = {
     "favorites": "gm8WmGQExCqZ",
     "worse": "9qEvMYE6pNHy",
     "merged-into": "OuYeL9xVqtKr",
+    "kind-of": "B0a6GmRJ4bnC",
 }
 
 MEMBER_TEXT = ("Membership: the node this edge leads to is in the node it "
@@ -87,8 +89,8 @@ def main():
     edges += [(PLAIN_LABELS, node, node) for node in PLAIN.values()]
     edges.append((MEMBER, DESCRIPTION, MEMBER_DESCRIPTION))
     nodes = ids + list(PLAIN.values())
-    assert len(set(nodes)) == len(nodes) == 36
-    assert len(set(edges)) == len(edges) == 39
+    assert len(set(nodes)) == len(nodes) == 38
+    assert len(set(edges)) == len(edges) == 42
     texts = {node: text for text, node in PLAIN.items()}
     texts[MEMBER_DESCRIPTION] = MEMBER_TEXT
     print(json.dumps({

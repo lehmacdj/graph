@@ -40,6 +40,7 @@ import Testing
             try await outgoing(SystemNodes.labels) == [
                 "name \(SystemNodes.name)", "description \(SystemNodes.descriptionLabel)",
                 "favorites \(SystemNodes.favorites)", "worse \(SystemNodes.worse)",
+                "kind-of \(SystemNodes.kindOf)",
             ])
         let labels = SystemNodes.all.filter(\.isLabel).map(\.id)
         let systemEdges = SystemNodes.all.first { $0.name == "system-edges" }!.id

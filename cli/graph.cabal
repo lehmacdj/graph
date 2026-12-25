@@ -148,6 +148,7 @@ library
       Models.Edge
       Models.FileDates
       Models.FileTypeInfo
+      Models.FileTypes
       Models.Graph
       Models.GraphSpec
       Models.History
@@ -218,6 +219,7 @@ library
       Utils.Parsing.Problems
       Utils.Prettyprinter
       Utils.ProgramAtBuild
+      Utils.SharedFile
       Utils.Singleton
       Utils.Testing
       Utils.Testing.External

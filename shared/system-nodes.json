@@ -19,6 +19,7 @@
     {"id": "OSUGVpQHVbat", "name": "favorites", "parent": "system-edges", "systemLabel": true, "indexed": true},
     {"id": "1xBVwSoUx0oe", "name": "worse", "parent": "system-edges", "systemLabel": true, "indexed": true},
     {"id": "4EaGEVNlNrqz", "name": "merged-into", "parent": "system-edges", "systemLabel": true},
+    {"id": "SsuIal8QeBGq", "name": "kind-of", "parent": "system-edges", "systemLabel": true, "indexed": true},
     {"id": "S00KkOYoVpFu", "name": "import-dates", "parent": "system-nodes", "nodeFilesOnly": true},
     {"id": "AhQufiPzgyRf", "name": "file-hashes", "parent": "system-nodes", "nodeFilesOnly": true}
   ],
@@ -39,6 +40,7 @@
     {"id": "IKHvcjwoewEe", "text": "description"},
     {"id": "gm8WmGQExCqZ", "text": "favorites"},
     {"id": "9qEvMYE6pNHy", "text": "worse"},
-    {"id": "OuYeL9xVqtKr", "text": "merged-into"}
+    {"id": "OuYeL9xVqtKr", "text": "merged-into"},
+    {"id": "B0a6GmRJ4bnC", "text": "kind-of"}
   ]
 }

@@ -11,6 +11,12 @@ public struct MediaType: Hashable, Sendable, CustomStringConvertible {
         self.subtype = subtype
     }
 
+    init?(_ text: String) {
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+        self.init(String(parts[0]), String(parts[1]))
+    }
+
     public var description: String { "\(type)/\(subtype)" }
 
     /// The type of a content that is only known to be text or data, or nil if

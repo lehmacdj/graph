@@ -71,6 +71,9 @@ public enum SystemNodes {
     public static let favorites = named("favorites")
     public static let worse = named("worse")
     static let mergedInto = named("merged-into")
+    /// The label of the edge from a type to a more general one.
+    static let kindOf = named("kind-of")
+    static let fileExtensions = named("file-extensions")
 
     /// The hierarchy, the index entries of the system labels, and their
     /// descriptions.

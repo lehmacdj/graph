@@ -14,3 +14,12 @@ The system nodes, as [Labels and system nodes](../docs/storage-sync-next/labels-
 - `plainLabels`: the plain labels that spell the names in the hierarchy of a SQLite graph.
 
 An id never changes its meaning or its text. A new name gets a new id.
+
+## `file-types.json`
+
+The types of files that the programs know, as [Media types and file extensions](../docs/storage-sync-next/imports-types-and-migration.md#media-types-and-file-extensions) describes them. A program that first uses a type in a graph makes a node for it, with these names and relationships. After that the graph counts, so a type that has a node never gets what is added here later.
+
+- `types`: the types. If several have an extension, the first that fits a file's content is used.
+  - `mime`: its MIME type, in lowercase and without parameters. Where `file` prints a name, it is that name, also if the registry has another one (such as `application/javascript`), since imports find types by it.
+  - `extensions`: the extensions of its files, in lowercase and without the dot, the usual one first. A type may have none.
+  - `kindOf`: the types here that it is directly a kind of: each of its files can also be read as one of those. Every type under `text` is a kind of `text/plain`.

@@ -15,16 +15,16 @@ module Graph.SystemNodes.Shared
     nameLabelNID,
     descriptionLabelNID,
     mergedIntoNID,
+    kindOfNID,
     spec_sharedSystemNodes,
   )
 where
 
 import Data.Aeson
 import Graph.SystemNodes (memberLabelNID)
-import Language.Haskell.TH.Syntax (addDependentFile, runIO)
-import Language.Haskell.TH.Syntax qualified as TH
 import Models.NID
 import MyPrelude
+import Utils.SharedFile
 import Utils.Testing.External
 
 data SystemNode = SystemNode
@@ -70,16 +70,7 @@ data Definitions = Definitions
 definitions :: Definitions
 definitions =
   either (error . ("shared/system-nodes.json: " <>)) id . eitherDecodeStrict $
-    encodeUtf8 contents
-  where
-    contents :: Text
-    contents =
-      $( do
-           let path = "../shared/system-nodes.json"
-           addDependentFile path
-           text <- runIO (readFileUtf8 path)
-           TH.lift text
-       )
+    encodeUtf8 @Text $(sharedFile "system-nodes.json")
 
 -- | The system nodes that a SQLite graph has
 systemNodes :: [SystemNode]
@@ -120,6 +111,10 @@ descriptionLabelNID = systemNodeNamed "description"
 
 -- | The label of the edge from a merged node to what it was merged into
 mergedIntoNID = systemNodeNamed "merged-into"
+
+-- | The label of the edge from a type to a more general one
+kindOfNID :: NID
+kindOfNID = systemNodeNamed "kind-of"
 
 spec_sharedSystemNodes :: Spec
 spec_sharedSystemNodes = do
