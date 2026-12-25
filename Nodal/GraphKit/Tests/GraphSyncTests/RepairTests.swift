@@ -178,13 +178,14 @@ extension LogStore {
         #expect(try await device.store.isFlushed())
 
         // Without the engine lock, and by another connection.
-        let other = try LogStore(at: device.store.directory)
+        let other = try LogStore(at: device.store.directory, options: .test())
         try await other.requestRepair(of: testRemote)
         #expect(try await device.store.syncState().repairRemote == testRemote)
     }
 
     @Test func refusals() async throws {
-        let local = try LogStore.create(at: temporaryGraphDirectory(), mode: .local)
+        let local = try LogStore.create(
+            at: temporaryGraphDirectory(), mode: .local, options: .test())
         await #expect { try await local.requestRepair(of: testRemote) } throws: {
             "\($0)".contains("not-synced")
         }
@@ -261,7 +262,8 @@ extension LogStore {
             #expect(await corrected.engine.cycle().state == .syncing)
         }
         // Or the user means it. Another part of the program asks.
-        try await LogStore(at: wrong.store.directory).requestRepair(of: otherRemote)
+        let part = try LogStore(at: wrong.store.directory, options: .test())
+        try await part.requestRepair(of: otherRemote)
         let report = try await finish(wrong)
         #expect(report.changes == 2)
         #expect(report.files == 2)
@@ -1123,7 +1125,7 @@ extension LogStore {
         #expect(try await device.store.repairReport() == nil)
         #expect(try await repair(device).changes == 1)
         // A program without the engine reads it, and asks again.
-        let program = try LogStore(at: device.store.directory)
+        let program = try LogStore(at: device.store.directory, options: .test())
         #expect(try await program.repairReport() == device.store.repairReport())
         #expect(try await "\(#require(program.repairReport()))"
             .hasPrefix("The bucket lacked 1 change and 1 file that this device holds. They are"))

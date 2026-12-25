@@ -19,7 +19,8 @@ enum GraphStatus {
         }
         try checkGraph(at: path)
         let store = try LogStore(
-            at: URL(filePath: path, directoryHint: .isDirectory), readOnly: true)
+            at: URL(filePath: path, directoryHint: .isDirectory), options: .service,
+            readOnly: true)
         let state = try await store.syncState()
         let status = try await store.syncStatus()
         say("graph id: \(state.graph.hex)")

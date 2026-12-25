@@ -64,7 +64,9 @@ import Testing
         try SQLiteConnection(
             path: directory.appending(path: LogStore.databaseFileName).path, create: true
         ).execute(sql)
-        #expect(throws: GraphStoreError.notAGraph(directory)) { try LogStore(at: directory) }
+        #expect(throws: GraphStoreError.notAGraph(directory)) {
+            try LogStore(at: directory, options: scratch.options)
+        }
         // Not if there is anything else.
         let other = directory.appending(path: "blobs/file")
         try FileManager.default.createDirectory(
@@ -86,10 +88,12 @@ import Testing
         try SQLiteConnection(path: file.path, create: true).execute("CREATE TABLE t (a)")
         let before = try Data(contentsOf: file)
         #expect(throws: GraphStoreError.alreadyExists(directory)) {
-            try LogStore.create(at: directory)
+            try LogStore.create(at: directory, options: scratch.options)
         }
         #expect(try Data(contentsOf: file) == before)
-        #expect(throws: GraphStoreError.unexpectedSchema(found: 0)) { try LogStore(at: directory) }
+        #expect(throws: GraphStoreError.unexpectedSchema(found: 0)) {
+            try LogStore(at: directory, options: scratch.options)
+        }
     }
 
     /// One of several programs creates the graph, and the others say so.
@@ -101,7 +105,8 @@ import Testing
                     group.addTask {
                         do {
                             let graph = GraphID.random()
-                            _ = try LogStore.create(at: directory, graph: graph)
+                            _ = try LogStore.create(
+                                at: directory, graph: graph, options: scratch.options)
                             return .success(graph)
                         } catch { return .failure(error) }
                     }
@@ -116,7 +121,8 @@ import Testing
                     #expect(error as? GraphStoreError == .alreadyExists(directory))
                 }
             }
-            #expect(graphs == [try await LogStore(at: directory).graphID()])
+            let store = try LogStore(at: directory, options: scratch.options)
+            #expect(graphs == [try await store.graphID()])
         }
     }
 
@@ -168,7 +174,9 @@ import Testing
     @Test(arguments: 1...3) func prototypeDatabases(version: Int) async throws {
         let store = try scratch.store("g")
         try await store.run("PRAGMA user_version = \(version)")
-        #expect(throws: LogStoreError.prototypeDatabase) { try LogStore(at: store.directory) }
+        #expect(throws: LogStoreError.prototypeDatabase) {
+            try LogStore(at: store.directory, options: scratch.options)
+        }
     }
 
     @Test func refusesNewerSchemaAndMaintenance() async throws {
@@ -186,13 +194,13 @@ import Testing
         #expect(GraphStoreError.newerSchema(found: 5, supported: 4).description
             .hasSuffix("(newer-database)"))
         #expect(throws: GraphStoreError.newerSchema(found: 5, supported: 4)) {
-            try LogStore(at: store.directory)
+            try LogStore(at: store.directory, options: scratch.options)
         }
     }
 
     @Test func readOnly() async throws {
         let store = try scratch.store("g")
-        let reader = try LogStore(at: store.directory, readOnly: true)
+        let reader = try LogStore(at: store.directory, options: scratch.options, readOnly: true)
         await #expect(throws: LogStoreError.readOnly) {
             try await reader.write { try $0.addNode(node(1)) }
         }
@@ -689,7 +697,6 @@ import Testing
         // Monrovia was 44 minutes and 30 seconds behind UTC in January 1971.
         let monrovia = try #require(TimeZone(identifier: "Africa/Monrovia"))
         #expect(LogStore.Options.minutes(of: monrovia, at: 32_000_000_000) == -44)
-        #expect(LogStore.Options().program == "nodal")
 
         // It is that of the moment of writing, imports included.
         var options = scratch.options
@@ -842,7 +849,7 @@ import Testing
     /// A URL keeps what it read once.
     @Test func freeSpaceIsReadAgain() throws {
         let url = scratch.root
-        let space = LogStore.Options().availableSpace
+        let space = scratch.options.availableSpace
         let before = try #require(space(url))
         let file = scratch.root.appending(path: "file")
         try Data(repeating: 1, count: 64 * 1_024 * 1_024).write(to: file)

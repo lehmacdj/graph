@@ -31,8 +31,8 @@ public actor LogStore {
         public var now: @Sendable () -> Int64
         /// How far local time is ahead of UTC at a time of that clock, in minutes.
         public var zone: @Sendable (Int64) -> Int
-        /// What the changes written say of the program: its name, and its version if
-        /// it has one.
+        /// What the changes written say of the program, so that the edits of a faulty
+        /// version can be found: see `Bundle.program(named:)`.
         public var program: String
         /// Called with what the user is to be told of a write that goes on.
         public var onNotice: @Sendable (Notice) -> Void
@@ -47,7 +47,7 @@ public actor LogStore {
         public init(
             now: @escaping @Sendable () -> Int64 = Options.systemNow,
             zone: @escaping @Sendable (Int64) -> Int = Options.systemZone,
-            program: String = "nodal",
+            program: String,
             onNotice: @escaping @Sendable (Notice) -> Void = { _ in }
         ) {
             self.now = now
@@ -115,7 +115,7 @@ public actor LogStore {
     public static func create(
         at directory: URL, mode: Mode = .local, graph: GraphID = .random(),
         remote: SyncRemote? = nil, key: KeyID? = nil, isJoining: Bool = false,
-        options: Options = Options()
+        options: Options
     ) throws -> LogStore {
         if FileManager.default.fileExists(atPath: directory.path) {
             guard try hasOnlyDatabase(directory) else {
@@ -212,7 +212,7 @@ public actor LogStore {
 
     /// Opens an existing graph. This writes nothing, and with `readOnly`
     /// nothing else does either.
-    public init(at directory: URL, options: Options = Options(), readOnly: Bool = false) throws {
+    public init(at directory: URL, options: Options, readOnly: Bool = false) throws {
         guard Self.isGraph(directory) else { throw GraphStoreError.notAGraph(directory) }
         self.directory = directory
         self.options = options

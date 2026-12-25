@@ -28,7 +28,7 @@ import Testing
     func makeStore() throws -> LogStore {
         try LogStore.create(
             at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
-            options: LogStore.Options(now: { [clock] in clock.wall }))
+            options: .test(now: { [clock] in clock.wall }))
     }
 
     func uploader(_ store: LogStore, to remote: RemoteGraph? = nil) -> Uploader {
@@ -269,7 +269,7 @@ import Testing
             at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: a.directory, to: directory)
         let b = try LogStore(
-            at: directory, options: LogStore.Options(now: { [clock] in clock.wall }))
+            at: directory, options: .test(now: { [clock] in clock.wall }))
         let second = uploader(b)
         for _ in 0..<3 {
             try await addNode(a, b)

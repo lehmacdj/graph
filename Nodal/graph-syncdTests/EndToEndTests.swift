@@ -19,6 +19,10 @@ private func newDirectory() throws -> URL {
     return url
 }
 
+private extension LogStore.Options {
+    static let test = LogStore.Options(program: "test")
+}
+
 /// One device: a configuration, keys and credentials in files of its own. The test edits its
 /// graphs in this process, as `ge` does in another one than the service.
 private final class Device {
@@ -108,10 +112,12 @@ private final class Device {
 
     func remote(prefix: String) -> [String] { Array(remote.dropLast()) + [prefix] }
 
-    func open() throws -> LogStore { try LogStore(at: root.appending(path: "g")) }
+    func open() throws -> LogStore {
+        try LogStore(at: root.appending(path: "g"), options: .test)
+    }
 
     func create() async throws -> LogStore {
-        let store = try LogStore.create(at: root.appending(path: "g"))
+        let store = try LogStore.create(at: root.appending(path: "g"), options: .test)
         _ = try await addNode(store)
         return store
     }
@@ -364,7 +370,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
     @Test func mergesASyncedGraph() async throws {
         let (first, second, hash) = try await twoDevices()
         let source = try first.open()
-        let target = try LogStore.create(at: first.root.appending(path: "t"))
+        let target = try LogStore.create(at: first.root.appending(path: "t"), options: .test)
         let node = try await addNode(target)
         #expect(try await first.run(["add", "t"] + first.remote(prefix: "q")).status == 0)
         try await eventually("the target is sent") { try await target.unsentChanges().count == 0 }
@@ -819,7 +825,9 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
     @Test func configurationChangedAtOnce() async throws {
         let device = try Device()
         var processes: [Process] = []
-        for i in 0..<12 { _ = try LogStore.create(at: device.root.appending(path: "g\(i)")) }
+        for i in 0..<12 {
+            _ = try LogStore.create(at: device.root.appending(path: "g\(i)"), options: .test)
+        }
         for i in 0..<12 {
             processes.append(try device.start(["add", "g\(i)"] + device.remote).process)
         }

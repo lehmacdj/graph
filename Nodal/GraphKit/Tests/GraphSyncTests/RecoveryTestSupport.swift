@@ -58,7 +58,7 @@ struct World: Sendable {
     }
 
     var options: LogStore.Options {
-        var options = LogStore.Options(now: { [clock] in clock.wall })
+        var options = LogStore.Options.test(now: { [clock] in clock.wall })
         options.didCommit = { [commit] in try commit.value() }
         return options
     }

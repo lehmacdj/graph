@@ -49,7 +49,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
 
     /// Creates a new local graph at `directory` with the system nodes.
     static func createGraph(
-        at directory: URL, options: LogStore.Options = LogStore.Options()
+        at directory: URL, options: LogStore.Options
     ) async throws -> LogStore {
         let store = try LogStore.create(at: directory, options: options)
         try await store.ensureSystemNodes()
@@ -58,7 +58,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
 
     /// Opens a graph, and adds the system nodes that it lacks.
     static func open(
-        _ directory: URL, options: LogStore.Options = LogStore.Options()
+        _ directory: URL, options: LogStore.Options
     ) async throws -> LogGraphRepository {
         let store = try LogStore(at: directory, options: options)
         do {

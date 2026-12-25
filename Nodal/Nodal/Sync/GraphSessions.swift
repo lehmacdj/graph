@@ -22,8 +22,7 @@ final class GraphSessions {
             return try await opening.value
         }
         let opening = Task {
-            try await LogGraphRepository.open(
-                key, options: LogStore.Options(onNotice: WriteNotices.shared.receive))
+            try await LogGraphRepository.open(key, options: .app)
         }
         repositories[key] = opening
         do {
@@ -33,6 +32,12 @@ final class GraphSessions {
             throw error
         }
     }
+}
+
+extension LogStore.Options {
+    /// Those of every graph that the app opens or creates.
+    @MainActor static let app = LogStore.Options(
+        program: Bundle.main.program(named: "nodal"), onNotice: WriteNotices.shared.receive)
 }
 
 /// A readable description of an error that keeps its domain and code.

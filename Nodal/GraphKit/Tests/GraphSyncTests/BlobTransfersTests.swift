@@ -24,7 +24,7 @@ import Testing
     func makeStore(_ now: @escaping @Sendable () -> Int64 = { 1_760_000_000_000 }) throws -> LogStore {
         try LogStore.create(
             at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
-            options: LogStore.Options(now: now))
+            options: .test(now: now))
     }
 
     func key(_ hash: ContentHash) -> String { remote.key(.blob(testKeys().blobTag(hash))) }

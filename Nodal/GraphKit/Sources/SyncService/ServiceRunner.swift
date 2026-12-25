@@ -311,7 +311,7 @@ private actor EntryRunner {
 }
 
 extension LogStore.Options {
-    static let service = LogStore.Options(program: "graph-syncd")
+    static let service = LogStore.Options(program: Bundle.main.program(named: "graph-syncd"))
 }
 
 /// The entry or the directory has changed, and the service hears of that.

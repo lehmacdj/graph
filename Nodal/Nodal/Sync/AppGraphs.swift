@@ -56,7 +56,7 @@ enum AppGraphs {
     /// Creates a new local graph.
     static func create(named name: String) async throws -> URL {
         let url = try validated(name)
-        _ = try await LogGraphRepository.createGraph(at: url)
+        _ = try await LogGraphRepository.createGraph(at: url, options: .app)
         return url
     }
 }

@@ -7,6 +7,10 @@ import GraphSync
 import Synchronization
 import Testing
 
+extension LogStore.Options {
+    static let test = LogStore.Options(program: "test")
+}
+
 /// A Mac with a configuration, keys and credentials of its own. Several share a bucket.
 private final class Mac: Sendable {
     let root = temporaryDirectory()
@@ -75,10 +79,11 @@ private final class Mac: Sendable {
 
     func path(_ name: String) -> String { realPath(absolutePath(name, relativeTo: root)) }
     func store(_ name: String) throws -> LogStore {
-        try LogStore(at: URL(filePath: path(name), directoryHint: .isDirectory))
+        try LogStore(at: URL(filePath: path(name), directoryHint: .isDirectory), options: .test)
     }
     func create(_ name: String) async throws -> LogStore {
-        let store = try LogStore.create(at: root.appending(path: name, directoryHint: .isDirectory))
+        let store = try LogStore.create(
+            at: root.appending(path: name, directoryHint: .isDirectory), options: .test)
         try await store.write { _ = try $0.createNode() }
         return store
     }

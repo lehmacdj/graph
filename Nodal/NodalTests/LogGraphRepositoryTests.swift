@@ -23,11 +23,12 @@ private typealias NID = Nodal.NID
     private let a = NID.random()
     private let b = NID.random()
     // the Keychain, which has the real identifier, needs a signed app
-    let options = LogStore.Options()
+    let options: LogStore.Options
 
     init() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "LogGraphRepositoryTests-\(UUID().uuidString)")
+        options = await .app
         store = try await LogGraphRepository.createGraph(at: directory, options: options)
         repository = await LogGraphRepository(store: store)
     }
@@ -58,6 +59,16 @@ private typealias NID = Nodal.NID
         try await repository.deleteEdge(from: a, to: b, via: "link")
         let rest = try await recorder.value("one edge again") { $0.outgoing.count == 1 }
         #expect(outgoingTexts(rest) == ["other": [b]])
+    }
+
+    /// The app has the commit if it was built in the repository, and its version otherwise.
+    @Test func changesNameTheBuild() async throws {
+        try await repository.insertEdge(from: a, to: b, via: "link")
+        let newest = try await store.unsentChanges().newest
+        let bytes = try #require(try await store.change(store.changeID(newest)))
+        let program = try #require(LogOperation.decode(bytes).valid).program
+        #expect(program == Bundle.main.program(named: "nodal"))
+        #expect(program.wholeMatch(of: /nodal ([0-9a-f]{8}\+?|1\.0 \(\d+\))/) != nil)
     }
 
     /// The text of a label is another node's data.

@@ -108,7 +108,7 @@ public struct SyncSetup: Sendable {
     /// - Parameter code: as for `find`.
     public func join(
         _ graph: GraphID, at directory: URL, in bucket: any ObjectStore, code: String? = nil,
-        options: LogStore.Options = LogStore.Options()
+        options: LogStore.Options
     ) async throws -> LogStore {
         if let store = try await joined(graph, at: directory, options) {
             if code != nil { _ = try await find(graph, in: bucket, code: code) }

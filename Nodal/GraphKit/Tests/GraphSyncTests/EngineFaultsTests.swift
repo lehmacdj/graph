@@ -425,7 +425,8 @@ import Testing
             try Data("hello".utf8).write(to: file)
         }
         await #expect(throws: SyncSetupError.directoryNotEmpty(directory)) {
-            _ = try await FirstSyncTests().setup(keys).join(testGraph, at: directory, in: front)
+            _ = try await FirstSyncTests().setup(keys).join(
+                testGraph, at: directory, in: front, options: .test())
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["keep.txt"])
     }

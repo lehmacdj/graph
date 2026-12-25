@@ -62,7 +62,7 @@ extension LogStore {
     func local() async throws -> URL {
         let store = try LogStore.create(
             at: temporaryGraphDirectory(), graph: testGraph,
-            options: .init(now: { [clock] in clock.wall }))
+            options: .test(now: { [clock] in clock.wall }))
         try await store.write { _ = try $0.createNode() }
         let file = try store.content(Data(repeating: 1, count: 3_000))
         try await store.write { try $0.setData(file, of: try $0.createNode()) }
@@ -83,7 +83,7 @@ extension LogStore {
     func joined(_ keys: any GraphKeyStore) async throws -> TestDevice {
         let store = try await setup(keys).join(
             testGraph, at: temporaryGraphDirectory(), in: front,
-            options: .init(now: { [clock] in clock.wall }))
+            options: .test(now: { [clock] in clock.wall }))
         let device = try await device(store.directory, keys)
         #expect(try await device.engine.completeCycle().error == nil)
         #expect(try await device.store.maintenance() == nil)
@@ -903,7 +903,7 @@ extension LogStore {
                 guard members.count < 6 else { break }
                 guard let store = try? await setup(some.keys).join(
                     testGraph, at: temporaryGraphDirectory(), in: front,
-                    options: .init(now: { [clock] in clock.wall }))
+                    options: .test(now: { [clock] in clock.wall }))
                 else { break }
                 members.append(Member(
                     device: try await device(store.directory, some.keys), keys: some.keys,

@@ -25,7 +25,7 @@ import Testing
         clock = box
         store = try LogStore.create(
             at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
-            options: LogStore.Options(now: { box.wall }))
+            options: .test(now: { box.wall }))
         discovery = Discovery(remote: remote, store: store, options: testOptions(box))
     }
 

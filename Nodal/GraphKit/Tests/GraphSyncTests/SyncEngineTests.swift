@@ -31,7 +31,7 @@ struct TestDevice {
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let hook = Shared<@Sendable () throws -> Void>({})
         didCommit = hook
-        var options = LogStore.Options(now: { clock.wall })
+        var options = LogStore.Options.test(now: { clock.wall })
         options.didCommit = { try hook.value() }
         changeStore(&options)
         store = try directory.map { try LogStore(at: $0, options: options) }

@@ -107,7 +107,8 @@ import Testing
                 .appending(path: "RecordSizeTests-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: directory) }
             let finder = KeyFinder(
-                store: try LogStore.create(at: directory, mode: .synced, graph: graph),
+                store: try LogStore.create(
+                    at: directory, mode: .synced, graph: graph, options: .test),
                 keyStore: InMemoryGraphKeyStore(keys), bucket: bucket, prefix: "p",
                 retries: retries)
             if isTooLarge {

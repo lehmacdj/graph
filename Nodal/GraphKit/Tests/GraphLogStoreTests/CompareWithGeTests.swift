@@ -206,7 +206,8 @@ private final class Comparison {
             let (output, succeeded) = try ge(command, first, creating: command == "mk n0")
             try #require(succeeded, "\(output)")
         }
-        let store = try LogStore(at: first)
+        let options = LogStore.Options(program: "test")
+        let store = try LogStore(at: first, options: options)
         let nodes = try await store.view(of: .origin).outgoing
             .filter { $0.label.isPlain }
             .reduce(into: [:]) { $0[$1.label.shownText!] = $1.node }
@@ -228,7 +229,7 @@ private final class Comparison {
             "VACUUM INTO '\(second.appending(path: LogStore.databaseFileName).path)'")
         try FileManager.default.copyItem(
             at: first.appending(path: "blobs"), to: second.appending(path: "blobs"))
-        let copy = try LogStore(at: second)
+        let copy = try LogStore(at: second, options: options)
         try await copy.run("PRAGMA journal_mode = WAL")
         stores = [store, copy]
     }

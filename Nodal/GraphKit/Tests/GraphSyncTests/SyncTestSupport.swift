@@ -18,6 +18,12 @@ extension RemoteGraph {
     }
 }
 
+extension LogStore.Options {
+    static func test(now: @escaping @Sendable () -> Int64 = systemNow) -> LogStore.Options {
+        LogStore.Options(now: now, program: "test")
+    }
+}
+
 func temporaryGraphDirectory(_ name: String = "graph") -> URL {
     FileManager.default.temporaryDirectory
         .appending(path: "GraphSyncTests-\(UUID().uuidString)")

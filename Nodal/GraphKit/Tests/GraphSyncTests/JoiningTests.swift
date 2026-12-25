@@ -29,7 +29,7 @@ import Testing
     /// Begins a join, without its engine having done anything.
     func join(at directory: URL = temporaryGraphDirectory()) async throws -> TestDevice {
         let store = try await test.setup(keys).join(
-            testGraph, at: directory, in: front, options: .init(now: { [clock] in clock.wall }))
+            testGraph, at: directory, in: front, options: .test(now: { [clock] in clock.wall }))
         return try await test.device(store.directory, keys)
     }
 
@@ -77,7 +77,8 @@ import Testing
         #expect("\(HistoryProgress(read: 12_400, total: 72_926))"
             .hasPrefix("Reading the history: 12,400 of 72,926 segments."))
         // Another program sees the same.
-        #expect(try await LogStore(at: b.store.directory).historyProgress() == progress)
+        let other = try LogStore(at: b.store.directory, options: .test())
+        #expect(try await other.historyProgress() == progress)
         #expect(try await b.store.nodes().count == 3)
         try await expectNoWrites(b.store)
         // It isn't one of the graph's devices yet.
@@ -296,7 +297,8 @@ import Testing
             let objects = await bucket.objects()
             let directory = temporaryGraphDirectory()
             await #expect {
-                _ = try await test.setup(keys).join(graph, at: directory, in: front)
+                _ = try await test.setup(keys).join(
+                    graph, at: directory, in: front, options: .test())
             } throws: { "\($0)".contains(code) }
             #expect(!FileManager.default.fileExists(atPath: directory.path))
             #expect(await bucket.objects() == objects)
@@ -309,7 +311,8 @@ import Testing
         await bucket.inject(.init(.get))
         let directory = temporaryGraphDirectory()
         await #expect(throws: ObjectStoreError.self) {
-            _ = try await test.setup(mine).join(testGraph, at: directory, in: front)
+            _ = try await test.setup(mine).join(
+                testGraph, at: directory, in: front, options: .test())
         }
         #expect(!FileManager.default.fileExists(atPath: directory.path))
     }
@@ -337,7 +340,8 @@ import Testing
         ] {
             let directory = temporaryGraphDirectory()
             await #expect {
-                _ = try await test.setup(empty).join(graph, at: directory, in: front, code: code)
+                _ = try await test.setup(empty).join(
+                    graph, at: directory, in: front, code: code, options: .test())
             } throws: {
                 "\($0)".contains(expected) && (code.isEmpty || !"\($0)".contains(code))
             }
@@ -350,7 +354,7 @@ import Testing
         let store = try await test.setup(empty).join(
             testGraph, at: temporaryGraphDirectory(), in: front,
             code: " " + code.uppercased().replacing("-", with: " "),
-            options: .init(now: { [clock] in clock.wall }))
+            options: .test(now: { [clock] in clock.wall }))
         #expect(await empty.items(of: testGraph) == [testKeys().id: testKeys().key.bytes])
         let b = try await test.device(store.directory, empty)
         #expect(await b.engine.cycle(.now).error == nil)
@@ -365,24 +369,25 @@ import Testing
         let begun = try await join()
         let empty = InMemoryGraphKeyStore()
         let directory = try begun.copy()
-        let settings = try await LogStore(at: directory).settings()
+        let settings = try await LogStore(at: directory, options: .test()).settings()
         for (code, expected) in [
             (try GraphKey.random().code, "wrong-graph-key"), ("gk1-x", "invalid-key-code"),
         ] {
             await #expect {
                 _ = try await test.setup(empty).join(
-                    testGraph, at: directory, in: front, code: code)
+                    testGraph, at: directory, in: front, code: code, options: .test())
             } throws: { "\($0)".contains(expected) }
         }
         #expect(await empty.items(of: testGraph) == [:])
-        #expect(try await LogStore(at: directory).settings() == settings)
+        #expect(try await LogStore(at: directory, options: .test()).settings() == settings)
 
         let adds = Shared(0)
         let counting = HookedKeyStore(keys: empty) { adds.change { $0 += 1 } }
         for uses in [4, 6] {
             // The second time, the key is there and isn't stored again.
             _ = try await test.setup(counting).join(
-                testGraph, at: directory, in: front, code: testKeys().key.code)
+                testGraph, at: directory, in: front, code: testKeys().key.code,
+                options: .test())
             #expect(adds.value == uses)
         }
         #expect(await empty.items(of: testGraph) == [testKeys().id: testKeys().key.bytes])
@@ -399,7 +404,7 @@ import Testing
         front.after { [test, bucket, keys] request, _ in
             guard request == .get, !LogStore.isGraph(directory) else { return }
             _ = try await test.setup(keys, isOther ? otherRemote : testRemote).join(
-                testGraph, at: directory, in: bucket)
+                testGraph, at: directory, in: bucket, options: .test())
         }
         if isOther {
             await #expect { _ = try await join(at: directory) } throws: {
@@ -444,8 +449,10 @@ import Testing
         for setup in [test.setup(keys, otherRemote), test.setup(keys)] {
             let graph = setup.remote == testRemote
                 ? GraphID(uncheckedBytes: Data(repeating: 9, count: 16)) : testGraph
-            await #expect { _ = try await setup.join(graph, at: joining.store.directory, in: front) }
-                throws: { "\($0)".contains("merge-needed") }
+            await #expect {
+                _ = try await setup.join(
+                    graph, at: joining.store.directory, in: front, options: .test())
+            } throws: { "\($0)".contains("merge-needed") }
         }
 
         // What an interrupted creation leaves: nothing, a folder, and a database
@@ -498,7 +505,7 @@ import Testing
                 try await a.addNode()
                 _ = try await a.engine.completeCycle()
             }
-            let isJoining = try id == nil || LogStore(at: directory).assumeOpen()
+            let isJoining = try id == nil || LogStore(at: directory, options: .test()).assumeOpen()
             let again = isJoining
                 ? try await test.join(at: directory) : try await test.test.device(directory, test.keys)
             let current = try await again.store.deviceID()
