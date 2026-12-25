@@ -25,6 +25,7 @@ import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Database.SQLite3 qualified as Direct
+import Graph.Versions (DataContent (..))
 import Models.Edge
 import Models.NID
 import MyPrelude
@@ -377,6 +378,30 @@ spec_logStore = do
     map (.content) versions
       `shouldBe` map inlineContent (concatMap contentsOf (early : sameTime))
     ordNub (map (.device) versions) `shouldBe` [replicate 16 7]
+
+  it "tells devices apart whose names look the same" $ inGraph \g -> do
+    for_ [(1, "Caf\233"), (2, " Cafe\769\n"), (3, "Cafe")] \(i, name) -> do
+      let device = replicate 16 i
+          (changeId, bytes) =
+            encoded $ operationBy device (Hlc (fromIntegral i) 0) [SetData n1 (inlineContent (singleton i)) []]
+      execute
+        g.database
+        "INSERT INTO device (device, name, count, read_to) VALUES (?, ?, 0, 0)"
+        [SQLBlob device, SQLText name]
+      execute
+        g.database
+        "INSERT INTO change (id, state, not_sent, device, hlc_wall, hlc_counter, length, bytes)\
+        \ VALUES (?, 1, 0, ?, ?, 0, ?, ?)"
+        [ SQLBlob changeId,
+          SQLBlob device,
+          SQLInteger (fromIntegral i),
+          SQLInteger (L.length bytes),
+          SQLBlob (toStrict bytes)
+        ]
+      applyStored g.database (fromIntegral i)
+    contents <- withTransaction g Reading id (`dataContents` n1)
+    map (.device) contents
+      `shouldBe` ["Caf\233 (010101)", "Cafe\769 (020202)", "Cafe"]
 
   it "creates a graph once, when several programs do it at once" $
     for_ [1 .. 20 :: Int] \_ -> withSystemTempDirectory "log-store" \dir -> do

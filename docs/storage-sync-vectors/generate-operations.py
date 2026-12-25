@@ -39,6 +39,9 @@ pattern, piece_bytes, in_pieces = (
 ITEM_CAP = 4 * 2**20 - 64 * 2**10
 # Longer bytes are given in pieces.
 MAX_HEX = 4_096
+MAX_SEGMENT = 2**32
+# What a segment that lists no others adds around a single change, at most
+MAX_CHANGE = MAX_SEGMENT - 61
 I63_MAX = 2**63 - 1
 U32_MAX = 2**32 - 1
 U64_MAX = 2**64 - 1
@@ -208,6 +211,8 @@ def key(n):
 def read_change(data):
     """The map of a change, read one item at a time: its values by encoded key,
     and its encoded actions. Raises Malformed if the bytes aren't such a map."""
+    if len(data) > MAX_CHANGE:
+        raise Malformed("over the limit of a change")
     reader = Reader(data)
 
     def item(level):
@@ -1064,6 +1069,8 @@ def segment_outcome(content, device, first, last):
     version = encryption.format_version(content)
     if version not in (None, 1):
         return "newer-version"
+    if len(content) > MAX_SEGMENT or not 0 < first <= last <= I63_MAX:
+        return "invalid"
     try:
         s = encryption.decode(content)
     except Malformed:

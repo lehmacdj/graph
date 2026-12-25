@@ -52,6 +52,20 @@ spec_merge = do
     plan <- planning g (\m -> m {kept = Just d}) [a, d]
     (plan.survivor, plan.dataFrom, plan.discarded) `shouldBe` (a, Just d, [a])
 
+  it "counts data as data whatever its size" $ inGraph \g -> do
+    writing g \tx -> do
+      setData tx a (inlineContent "a")
+      setData tx b (inlineContent "")
+      -- the size is wrong, and the file isn't on this device
+      setData tx c (Content (contentHash "a file") 0 Nothing)
+      setData tx d Deleted
+      addNode tx l Nothing
+    for_ [b, c] \n -> planned g [a, n] `refusedAs` "(merge-discards-data)"
+    (.dataFrom) <$> planned g [b, l] `shouldReturn` Nothing
+    (.dataFrom) <$> planned g [c, d, l] `shouldReturn` Nothing
+    writing g \tx -> deleteNode tx a >> addNode tx a Nothing
+    (.dataFrom) <$> planned g [a, b] `shouldReturn` Just b
+
   it "refuses data that is in conflict" $ inGraph \g -> do
     writing g \tx -> do
       setData tx a (inlineContent "1")

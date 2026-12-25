@@ -204,6 +204,11 @@ struct LogTables {
             "INSERT INTO change_part (change, part, bytes) VALUES (?, ?, ?)", [change, part, bytes])
     }
 
+    func part(_ part: Int64, of change: Int64) throws -> Data {
+        try db.row(
+            "SELECT bytes FROM change_part WHERE change = ? AND part = ?", [change, part])!.blob(0)
+    }
+
     /// Records what became of a change, with what a valid one says. An applied
     /// one, also one that applies as nothing, needs no tombstones any more.
     func setState(
@@ -386,6 +391,11 @@ struct LogTables {
                     wall: row.int(5), counter: UInt32(truncatingIfNeeded: row.uint(6))),
                 device: DeviceID(uncheckedBytes: row.blob(7)))
         }
+    }
+
+    /// Whether a current version, of any node, promises that this blob is in the bucket.
+    func isBlobOfVersion(_ hash: ContentHash) throws -> Bool {
+        try db.row("SELECT 1 FROM data WHERE hash = ? AND inline IS NULL LIMIT 1", [hash]) != nil
     }
 
     static func tag(_ row: SQLRow) -> LocalTag {

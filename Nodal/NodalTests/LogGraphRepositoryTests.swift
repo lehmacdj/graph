@@ -369,6 +369,8 @@ private typealias NID = Nodal.NID
         }
         _ = try await recorder.value("the old data") { $0.loaded?.data == old }
         let new = try store.content(Data(repeating: 2, count: 2_000))
+        // A file that isn't here can only be chosen if another node has it.
+        try await store.edit { [node = node(b)] in try $0.setData(new, of: node) }
         try FileManager.default.removeItem(at: store.blobs.url(for: #require(new.hash)))
         try await store.edit { [node = node(a)] in try $0.setData(new, of: node) }
         let url = store.blobs.url(for: try #require(new.hash))

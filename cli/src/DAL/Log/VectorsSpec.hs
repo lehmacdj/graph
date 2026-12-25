@@ -19,7 +19,7 @@ import DAL.Log.ReplaySpec (applyStored)
 import DAL.Log.Segment
 import DAL.Log.Store
 import DAL.Log.Versions (dataContents)
-import DAL.SQLite.CBOR (decodeCBOR, encodeCBOR)
+import DAL.SQLite.CBOR (decodeCBOR, encodeCBOR, encodeHead)
 import DAL.SQLite.Database
   ( Connection,
     SQLData (..),
@@ -46,6 +46,7 @@ import Models.Edge
 import Models.NID
 import MyPrelude hiding (at, bool)
 import Numeric (readHex, showHex)
+import System.Mem (getAllocationCounter)
 import Utils.Testing
 
 -- | Operations and segments, docs/storage-sync-vectors/operations.json
@@ -96,6 +97,24 @@ spec_segmentSize =
     L.length (ofSize limit) `shouldBe` limit
     verdictOn (ofSize limit) `shouldBe` Right (0, [Nothing])
     verdictOn (ofSize (limit + 1)) `shouldBe` Left "it is larger than 4 GiB"
+
+spec_changesInAWindow :: Spec
+spec_changesInAWindow =
+  it "copies no window for each change of a segment" do
+    let count = 2000
+        items = mconcat (replicate count (Builder.toLazyByteString (encodeHead 2 10 <> Builder.byteString (replicate 10 0))))
+        -- as readSegment takes its changes
+        taken i
+          | atEnd i = Just (0 :: Int)
+          | otherwise = do
+              (size, i) <- join (either (const Nothing) Just (takeHead 2 i))
+              (_, i) <- takeSlice size i
+              (+ 1) <$> taken i
+    before <- evaluate (L.length items) >> getAllocationCounter
+    evaluate (taken (input 10000 items)) `shouldReturn` Just count
+    after <- getAllocationCounter
+    -- a window for each would be 20 MB
+    before - after `shouldSatisfy` (< 10000000)
 
 -- | The ids of changes, docs/storage-sync-vectors/change-ids.json
 test_changeIdVectors :: IO TestTree
@@ -295,6 +314,14 @@ mergeVector o = do
   nodes <- at "nodes" o >>= list >>= fmap setOf . traverse (fmap unsafeNID . text)
   tombstones <- at "tombstones" o >>= list >>= traverse otherTag
   times <- byNode "times" $ object >=> \t -> NodeTimes <$> timeIn "created" t <*> timeIn "modified" t
+  -- what each set-data says, by its tag
+  let contents =
+        mapFromList
+          [ (TagOf change i, content)
+          | (change, _, bytes) <- changes,
+            (i, SetData _ content _) <- zip [0 ..] (operationActions bytes)
+          ] ::
+          Map LogTag Content
   pure . testCase (unpack name) $ for_ (ordersOf changes) \order ->
     bracket (Direct.open ":memory:") Direct.close \conn -> do
       executeScript conn schema
@@ -324,6 +351,9 @@ mergeVector o = do
         is (about "versions") [v | (n', v) <- versions, n' == n] $
           dataVersions conn n >>= traverse \v ->
             (,contentDigest v.content,contentSize v.content) <$> tagOf v.tag
+        -- also the bytes that a version carries, which only some do
+        is (about "contents") [lookup t contents | (n', (t, _, _)) <- versions, n' == n] $
+          map (Just . (.content)) <$> dataVersions conn n
         is (about "values") (lookup n values) $
           nodeData conn n <&> \case
             NoData -> Nothing

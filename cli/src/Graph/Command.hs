@@ -1486,7 +1486,7 @@ mergeInNodeFiles args = do
 -- data, and the others' data is discarded with a warning. Without @--keep@
 -- the first node of the first argument survives, and at most one node may
 -- have data, which the survivor then takes; otherwise nothing changes and
--- the error asks for @--keep@. Empty data counts as no data. A system node
+-- the error asks for @--keep@. An empty file is data too. A system node
 -- ('systemNodeNIDs', e.g. the origin) is never merged away: it survives
 -- without @--keep@, and @--keep@ on another node, or merging two system
 -- nodes, is an error.
@@ -1516,8 +1516,7 @@ mergeTargets targets = do
   sizes <-
     subsumeUserError @Missing $
       for nids \n -> getNodeSem @LabelRef n >> getRawDataSize n
-  -- empty data counts as no data
-  let withData = [n | (n, Just size) <- zip nids sizes, size > 0]
+  let withData = [n | (n, Just _) <- zip nids sizes]
       -- the arguments again, keeping the first node with data: --keep goes
       -- before its argument if that reaches only it, else names the node
       indexed = zip [0 :: Int ..] targets
@@ -2248,9 +2247,8 @@ contentOf n version =
   labelsAreNodes >>= \case
     True -> do
       contents <- getDataContents n
-      zone <- currentTimeZone
-      now <- currentTime
-      either throwError (pure . (.hash)) $ contentNamed zone now n contents version
+      now <- currentLocalTime
+      either throwError (pure . (.hash)) $ contentNamed now n contents version
     False -> do
       size <- getRawDataSize n
       if version == DeletedVersion && isNothing size
@@ -2270,11 +2268,10 @@ tellingReplaced n action = do
   before <- getDataContents n
   result <- action
   after <- getDataContents n
-  zone <- currentTimeZone
-  now <- currentTime
+  now <- currentLocalTime
   when (length before > 1) $
     for_ (filter ((`notElem` map (.hash) after) . (.hash)) before) \c ->
-      echo . unpack $ "replaced " <> describeContent zone now before c
+      echo . unpack $ "replaced " <> describeContent now before c
   pure result
 
 -- | For @#t@: the first by id of the nodes that are the tag @t@, if there are
@@ -2307,10 +2304,9 @@ splitNode n version = do
       <> " (split-plain-label)"
   contents <- getDataContents n
   named <- traverse (contentOf n) version
-  zone <- currentTimeZone
-  now <- currentTime
+  now <- currentLocalTime
   let written = [c | c <- contents, isJust c.hash]
-      described = describeContent zone now contents
+      described = describeContent now contents
       kept = fromMaybe (listToMaybe written >>= (.hash)) named
   when (named == Just Nothing) . throwText $
     "a node can't keep the version that has no data; to delete the data, write"
@@ -2873,7 +2869,6 @@ runCommand' open = \case
             Just False -> "; no sync service is running"
             Nothing -> ""
     unless (null nameConflicts) do
-      zone <- currentTimeZone
-      now <- currentTime
+      now <- currentLocalTime
       for_ nameConflicts \(label, n, contents) ->
-        warnText (nameConflictNote zone now label n contents)
+        warnText (nameConflictNote now label n contents)

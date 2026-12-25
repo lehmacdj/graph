@@ -587,7 +587,9 @@ private func eventually(
                 #expect(repair.status == 0)
                 #expect(repair.text.contains("The bucket lacked nothing that this device holds."))
                 try await eventually {
-                    try await mac.run(["status"]).text.components(separatedBy: "up to date").count == 2
+                    let text = try await mac.run(["status"]).text
+                    return text.components(separatedBy: ": synced ").count == 3
+                        && !text.contains(", behind") && !text.contains("up to date")
                 }
                 let status = try await mac.run(["status", "g"])
                 #expect(status.status == 0)
@@ -598,6 +600,9 @@ private func eventually(
 
                 try await pauseAndRebuild(mac, store)
             }
+            // The other Mac doesn't sync any more.
+            try await store.write { _ = try $0.createNode() }
+            try await eventually { try await mac.run(["status"]).text.contains(", behind") }
         }
         #expect(try !EngineLock.isHeld(graph: store.directory))
         let status = try await mac.run(["status"]).text

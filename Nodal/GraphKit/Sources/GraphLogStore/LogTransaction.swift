@@ -56,6 +56,28 @@ public final class LogTransaction {
 
     // MARK: Writing the change
 
+    /// Runs an edit that takes several steps. If it throws, it leaves nothing, so a program
+    /// may show the error and go on.
+    func whole<T>(_ edit: () throws -> T) throws -> T {
+        let (applier, hasher, actionCount, encodedSize) =
+            (applier, hasher, actionCount, encodedSize)
+        let (rows, buffered) = (rows, buffer.count)
+        return try tables.db.savepoint {
+            do {
+                return try edit()
+            } catch {
+                // What was buffered before is at the start of the first row written since.
+                if self.rows > rows, let change = self.applier?.change {
+                    buffer = try tables.part(rows + 1, of: change)
+                }
+                buffer = Data(buffer.prefix(buffered))
+                (self.applier, self.hasher, self.actionCount, self.encodedSize, self.rows) =
+                    (applier, hasher, actionCount, encodedSize, rows)
+                throw error
+            }
+        }
+    }
+
     /// Inserts the change's row, which `finish` completes. It has its place in
     /// the order of the changes already, for what reads the tables before.
     private func begin() throws -> ChangeApplier {
@@ -77,13 +99,14 @@ public final class LogTransaction {
         // One that is refused must leave nothing, not even an empty change.
         try tables.checkTags(of: action, in: applier?.change)
         let parts = try action.divided().map { ($0, try $0.encoded()) }
+        let size = parts.reduce(encodedSize) { $0 + $1.1.encoding.count }
+        guard size <= LogOperation.maximumWrittenSize else {
+            throw OperationLimitError.changeTooLarge(size: size)
+        }
+        encodedSize = size
         var applier = try self.applier ?? begin()
         defer { self.applier = applier }
         for (action, (item, encoding)) in parts {
-            encodedSize += encoding.count
-            guard encodedSize <= LogOperation.maximumWrittenSize else {
-                throw OperationLimitError.changeTooLarge(size: encodedSize)
-            }
             if buffer.count + encoding.count > tables.itemCap { try writeRow(of: applier.change) }
             buffer.append(encoding)
             hasher.add(item, encoding: encoding)
@@ -168,9 +191,11 @@ public final class LogTransaction {
     /// removal. A source or sink that doesn't exist yet is added too, so that
     /// it stays when the edge is removed.
     public func insertEdge(_ edge: LogEdge) throws {
-        try ensureNode(edge.source)
-        try ensureNode(edge.sink)
-        try record(.addEdge(edge))
+        try whole {
+            try ensureNode(edge.source)
+            try ensureNode(edge.sink)
+            try record(.addEdge(edge))
+        }
     }
 
     /// Makes sure that the edge exists. Returns whether it added it.
@@ -221,14 +246,16 @@ public final class LogTransaction {
     @discardableResult
     public func deleteNode(_ node: NodeID) throws -> Bool {
         guard try nodeExists(node) else { return false }
-        for place in EdgePlace.allCases {
-            for edge in try edges(place, node) { try removeEdge(edge) }
-        }
-        let tags = try tables.nodeTags(node)
-        if !tags.isEmpty { try record(.removeNode(node, removed: try names(of: tags))) }
-        let versions = try dataVersions(of: node)
-        if versions.contains(where: { $0.content.hash != nil }) {
-            try record(.setData(node, .deleted, replaces: try names(of: versions.map(\.tag))))
+        try whole {
+            for place in EdgePlace.allCases {
+                for edge in try edges(place, node) { try removeEdge(edge) }
+            }
+            let tags = try tables.nodeTags(node)
+            if !tags.isEmpty { try record(.removeNode(node, removed: try names(of: tags))) }
+            let versions = try dataVersions(of: node)
+            if versions.contains(where: { $0.content.hash != nil }) {
+                try record(.setData(node, .deleted, replaces: try names(of: versions.map(\.tag))))
+            }
         }
         return true
     }
@@ -253,10 +280,12 @@ public final class LogTransaction {
         case .content(let hash, _, _) where content.hash == hash: return false
         default: break
         }
-        if content.hash != nil { try ensureNode(node) }
-        try record(
-            .setData(
-                node, content, replaces: try names(of: seen?.tags ?? versions.map(\.tag))))
+        try whole {
+            if content.hash != nil { try ensureNode(node) }
+            try record(
+                .setData(
+                    node, content, replaces: try names(of: seen?.tags ?? versions.map(\.tag))))
+        }
         return true
     }
 }

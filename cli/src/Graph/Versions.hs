@@ -32,7 +32,8 @@ data DataContent = DataContent
     -- | the start of its first line, if it is text on this device
     start :: Maybe Text,
     device :: Text,
-    writtenAt :: UTCTime
+    -- | in the user's local time, by the offset from UTC of that moment
+    writtenAt :: LocalTime
   }
   deriving stock (Eq, Show, Generic)
 
@@ -57,8 +58,8 @@ versionName contents c = case hex c of
      in "^" <> take enough digits
 
 -- | The content that the user named
-contentNamed :: TimeZone -> UTCTime -> NID -> [DataContent] -> VersionName -> Either UserError DataContent
-contentNamed zone now n contents name = case filter isNamed contents of
+contentNamed :: LocalTime -> NID -> [DataContent] -> VersionName -> Either UserError DataContent
+contentNamed now n contents name = case filter isNamed contents of
   [c] -> Right c
   [] -> refuse "none" "no-such-version"
   _ -> refuse "more than one" "ambiguous-version"
@@ -81,11 +82,11 @@ contentNamed zone now n contents name = case filter isNamed contents of
             <> ")"
             <> if null contents then "; it has no data" else ":"
         )
-          : listContents zone now contents
+          : listContents now contents
 
 -- | A line for each of the contents
-listContents :: TimeZone -> UTCTime -> [DataContent] -> [Text]
-listContents zone now contents =
+listContents :: LocalTime -> [DataContent] -> [Text]
+listContents now contents =
   [ T.stripEnd ("  " <> intercalate "  " (zipWith (`T.justifyLeft` ' ') widths row))
   | row <- rows
   ]
@@ -94,7 +95,7 @@ listContents zone now contents =
       [ [ versionName contents c,
           if isNothing c.hash then "no data" else renderSize c.size,
           c.device,
-          timeOf zone now contents c,
+          timeOf now contents c,
           maybe "" quoted c.start
         ]
       | c <- contents
@@ -105,17 +106,16 @@ listContents zone now contents =
     quoted t = "\"" <> t <> "\""
 
 -- | One of the contents in a sentence: @^3fa2c1 (iPhone, Oct 28 14:05)@
-describeContent :: TimeZone -> UTCTime -> [DataContent] -> DataContent -> Text
-describeContent zone now contents c =
-  versionName contents c <> " (" <> c.device <> ", " <> timeOf zone now contents c <> ")"
+describeContent :: LocalTime -> [DataContent] -> DataContent -> Text
+describeContent now contents c =
+  versionName contents c <> " (" <> c.device <> ", " <> timeOf now contents c <> ")"
 
--- | When it was written, in local time: with seconds if another of the
--- contents was written in the same minute, and with the year if that is not
--- the current one
-timeOf :: TimeZone -> UTCTime -> [DataContent] -> DataContent -> Text
-timeOf zone now contents c = pack (format (day <> " %H:%M" <> seconds) c.writtenAt)
+-- | When it was written: with seconds if another of the contents was written
+-- in the same minute, and with the year if that is not the current one
+timeOf :: LocalTime -> [DataContent] -> DataContent -> Text
+timeOf now contents c = pack (format (day <> " %H:%M" <> seconds) c.writtenAt)
   where
-    format f = formatTime defaultTimeLocale f . utcToLocalTime zone
+    format = formatTime defaultTimeLocale
     day = if format "%Y" now == format "%Y" c.writtenAt then "%b %-d" else "%b %-d %Y"
     minute = format "%Y-%m-%d %H:%M" . (.writtenAt)
     isAmbiguous = length (filter ((== minute c) . minute) contents) > 1
@@ -133,8 +133,8 @@ renderSize bytes
       [] -> tshow bytes <> " bytes"
 
 -- | Why a command that needs the data of the node did nothing
-conflictError :: TimeZone -> UTCTime -> NID -> [DataContent] -> UserError
-conflictError zone now n contents =
+conflictError :: LocalTime -> NID -> [DataContent] -> UserError
+conflictError now n contents =
   OtherError . intercalate "\n" $
     [ "the data of "
         <> tshow n
@@ -142,7 +142,7 @@ conflictError zone now n contents =
         <> tshow (length contents)
         <> " versions (data-conflict):"
     ]
-      <> listContents zone now contents
+      <> listContents now contents
       <> [ "open one with `vi "
              <> example
              <> "`, keep one with `sd "
@@ -154,8 +154,8 @@ conflictError zone now n contents =
 
 -- | What a listing says of a label, as the user sees it, whose name is in
 -- conflict: the data of this node
-nameConflictNote :: TimeZone -> UTCTime -> Text -> NID -> [DataContent] -> Text
-nameConflictNote zone now label n contents =
+nameConflictNote :: LocalTime -> Text -> NID -> [DataContent] -> Text
+nameConflictNote now label n contents =
   intercalate "\n" $
     [ "the name of the label "
         <> label
@@ -163,7 +163,7 @@ nameConflictNote zone now label n contents =
         <> tshow (length contents)
         <> " versions (label-name-conflict):"
     ]
-      <> listContents zone now contents
+      <> listContents now contents
       <> ["keep one with `at " <> tshow n <> " {sd " <> anExample contents <> "}`"]
 
 -- | How to name one of the contents that has data
@@ -173,14 +173,14 @@ anExample contents =
 
 spec_versions :: Spec
 spec_versions = do
-  let time = parseTimeOrError True defaultTimeLocale "%Y-%m-%d %H:%M:%S" :: String -> UTCTime
+  let time = parseTimeOrError True defaultTimeLocale "%Y-%m-%d %H:%M:%S" :: String -> LocalTime
       now = time "2026-12-01 00:00:00"
       content h at = DataContent (Just h) 1234 (Just "text") "iPhone" (time at)
       a = content "\x3f\xa2\xc1\x11" "2026-10-28 14:03:01"
       b = content "\x9b\x07\xe2\x11" "2026-10-28 14:05:00"
       almostA = content "\x3f\xa2\xc1\x12" "2025-10-28 14:03:01"
       deleted = DataContent Nothing 0 Nothing "Mac (this device)" (time "2026-10-28 14:03:59")
-      named contents = first show . fmap (versionName contents) . contentNamed utc now (smallNID 1) contents
+      named contents = first show . fmap (versionName contents) . contentNamed now (smallNID 1) contents
   it "names a content by as many digits as it needs" do
     map (versionName [a, b, deleted]) [a, b, deleted]
       `shouldBe` ["^3fa2c1", "^9b07e2", "^deleted"]
@@ -191,7 +191,7 @@ spec_versions = do
     named [a, almostA] (VersionPrefix "3f") `shouldSatisfy` either (isInfixOf "(ambiguous-version)") (const False)
     named [a, b] DeletedVersion `shouldSatisfy` either (isInfixOf "(no-such-version)") (const False)
   it "lists the contents in columns" $
-    lines (tshow (conflictError utc now (smallNID 1) [a, deleted, b, almostA {hash = Just "x"}]))
+    lines (tshow (conflictError now (smallNID 1) [a, deleted, b, almostA {hash = Just "x"}]))
       `shouldBe` [ "the data of @000000000001 is in conflict between 4 versions (data-conflict):",
                    "  ^3fa2c1   1.2 KB   iPhone             Oct 28 14:03:01    \"text\"",
                    "  ^deleted  no data  Mac (this device)  Oct 28 14:03:59",

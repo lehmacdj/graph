@@ -387,6 +387,84 @@ import Testing
         #expect(Set(view.incoming.map(\.node)) == [node(1), copy])
     }
 
+    /// A new change gives the length of the file, whatever the old one said.
+    @Test func restatesTheLengthOfTheFile() async throws {
+        let file = try store.blobs.store(Data(repeating: 0x61, count: 1_025))
+        let wrong = DataContent.content(hash: file.hash!, size: 0, inline: nil)
+        let two = DataContent.inline(Data("two".utf8))
+        for target in [node(1), node(2)] {
+            try await store.receive([
+                try operation([
+                    .addNode(target, created: nil), .setData(target, wrong, replaces: []),
+                    .setData(target, two, replaces: []),
+                ])
+            ])
+        }
+        let conflict = try #require(try await store.view(of: node(1)).conflict)
+        try await store.edit { try $0.split(node(1), replacing: conflict.versions) }
+        #expect(try await store.view(of: node(1)).versions.map(\.content) == [file])
+        try await store.edit { try $0.setData(wrong, of: node(2)) }
+        #expect(try await store.view(of: node(2)).versions.map(\.content) == [file])
+    }
+
+    /// Only a file that is here or that the bucket has may be named.
+    @Test func keepsNoVersionThatIsGone() async throws {
+        let bytes = Data(repeating: 0x41, count: 1_025)
+        let gone = DataContent.content(hash: ContentHash(of: bytes), size: 1_025, inline: nil)
+        let first = try operation([
+            .setData(node(1), gone, replaces: []),
+            .setData(node(1), .inline(Data("b".utf8)), replaces: []),
+        ])
+        try await store.receive([first])
+        let conflict = try #require(try await store.view(of: node(1)).conflict)
+        let last = try operation(
+            counter: 1,
+            [
+                .setData(
+                    node(1), .inline(Data("c".utf8)),
+                    replaces: [.other(id(first), 0), .other(id(first), 1)])
+            ])
+        try await store.receive([last], at: 2)
+        let state = try await store.state()
+        func keep() async throws {
+            try await store.edit {
+                try $0.setData(gone, of: node(1), replacing: conflict.versions)
+            }
+        }
+        await #expect { try await keep() } throws: { "\($0)".hasSuffix("(no-such-version)") }
+        #expect(try await store.state() == state)
+
+        // current on another node
+        try await store.receive([try operation([.setData(node(2), gone, replaces: [])])], at: 3)
+        try await keep()
+        #expect(try await store.view(of: node(1)).conflict?.contents.count == 2)
+        // only here
+        try await store.edit { graph in
+            try graph.setData(.deleted, of: node(1))
+            try graph.setData(.deleted, of: node(2))
+        }
+        #expect(try store.blobs.store(bytes) == gone)
+        try await store.edit { try $0.setData(gone, of: node(1)) }
+        #expect(try await store.view(of: node(1)).versions.map(\.content) == [gone])
+    }
+
+    /// Some fail only after they have written something.
+    @Test func refusedEditsLeaveNothing() async throws {
+        try await store.ensureSystemNodes()
+        try await store.edit { try $0.insertEdge(from: node(1), .text("plain"), to: node(2)) }
+        let plain = try await plainLabels("plain")[0]
+        let state = try await store.state()
+        try await store.edit { graph in
+            #expect(throws: GraphEditError.labelWithNul("a\0")) {
+                try graph.addTag("a\0", to: node(1))
+            }
+            #expect(throws: GraphEditError.indexPlainSink(plain)) {
+                try graph.insertEdge(from: SystemNodes.labels, .text("new"), to: plain)
+            }
+        }
+        #expect(try await store.state() == state)
+    }
+
     @Test func namesInConflict() async throws {
         try await store.edit { graph in
             try graph.insertEdge(from: node(1), .node(SystemNodes.name), to: node(2))

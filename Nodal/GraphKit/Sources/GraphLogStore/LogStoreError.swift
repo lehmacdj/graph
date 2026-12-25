@@ -17,6 +17,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case wroteWrongTag(reason: String)
     /// The stored bytes of a change are incomplete, or don't give its id.
     case damagedChange(String)
+    /// The bytes of a change weren't the same when they were read again.
+    case changedWhileRead(ChangeID)
     /// A newer program wrote a change that a rebuild has to apply.
     case rebuildNeedsUpgrade(ChangeID)
     case notEnoughSpace(change: Int64, needed: Int64, available: Int64)
@@ -69,6 +71,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .damagedChange(let change):
             "The database is damaged: the change \(change) in its log can't be read "
                 + "(damaged-change)"
+        case .changedWhileRead(let change):
+            "The change \(change.hex) wasn't applied, since a second reading of it gave other "
+                + "bytes. If this comes again, the disk may be failing (changed-while-read)"
         case .rebuildNeedsUpgrade(let change):
             "The graph can't be rebuilt by this version: a newer one wrote the change "
                 + "\(change.hex). Update the program (upgrade-needed)"

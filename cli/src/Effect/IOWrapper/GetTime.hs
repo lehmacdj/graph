@@ -22,6 +22,10 @@ data GetTime :: Effect where
 
 makeEffect ''GetTime
 
+-- | The current time where the user is
+currentLocalTime :: (GetTime :> effs) => Eff effs LocalTime
+currentLocalTime = utcToLocalTime <$> currentTimeZone <*> currentTime
+
 interpretTimeAsIO ::
   (IOE :> effs) =>
   Eff (GetTime : effs) ~> Eff effs

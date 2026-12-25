@@ -123,9 +123,10 @@ enum GraphStatus {
         let age = max(0, -seen.timeIntervalSinceNow)
         let ago = age < 60 ? "just now"
             : seen.formatted(.relative(presentation: .numeric, unitsStyle: .wide).locale(english))
-        let state = device.isOwn ? (status.unsent == 0 ? "everything is sent" : "\(unsent(status)) not sent")
-            : device.isUpToDate ? "up to date" : "behind"
-        return "\(label): synced \(ago), \(state)" + (age > silence ? ", inactive" : "")
+        let state = device.isOwn
+            ? status.unsent == 0 ? ", everything is sent" : ", \(unsent(status)) not sent"
+            : device.isBehind ? ", behind" : ""
+        return "\(label): synced \(ago)\(state)" + (age > silence ? ", inactive" : "")
     }
 
     private static func retirement(_ device: SyncStatus.Device) -> String {

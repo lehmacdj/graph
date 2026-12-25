@@ -1687,6 +1687,19 @@ spec_versionsInCommands = do
     out `shouldSatisfy` isInfixOf "(data in conflict)"
     (_, _, note) <- printed <$> ge dir ["-e", "cd a"]
     note `shouldBe` "the data of " <> tshow n1 <> " is in conflict between 2 versions; vi lists them\n"
+  it "shows when each version was written by the offset of that time" $
+    withSystemTempDirectory "ge-versions" \scratch -> do
+      let dir = scratch </> "g"
+      createLogGraph dir
+      -- 2025-07-01 and 2026-01-01, both at 12:00 UTC
+      for_ [(one, 1751371200000), (two, 1767268800000)] \(content, wall) -> do
+        changing dir \tx -> Store.setDataReplacing tx n1 [] content
+        withLogGraph "ge test" (pure ()) dir \g ->
+          execute g.database "UPDATE change SET hlc_wall = ? WHERE hlc_wall > ?" $
+            map SQLInteger [wall, 1767268800000]
+      (_, _, err) <- printed <$> geWith [("TZ", "America/New_York")] dir ["-e", "at " <> show n1 <> " cat"]
+      for_ ["Jul 1 2025 08:00", "Jan 1 "] \part -> err `shouldSatisfy` isInfixOf part
+      err `shouldSatisfy` isInfixOf "07:00"
   it "shows and keeps a version" $ withVersions [one, two] \dir -> do
     ge dir ["-e", "at a {cat " <> unpack v1 <> "}"] `shouldReturn` (0, "one", "")
     (code, out, err) <- printed <$> ge dir ["-e", "at a {sd " <> unpack v1 <> "}"]

@@ -465,8 +465,12 @@ public actor LogStore {
         var size = 0
         while batch.count < Self.batchCount {
             var rest = changes
-            guard let bytes = try rest.next(), size == 0 || size + bytes.count <= Self.batchSize
+            guard var bytes = try rest.next(), size == 0 || size + bytes.count <= Self.batchSize
             else { break }
+            // Read once, so that what is checked is what is stored and applied.
+            if bytes.count <= options.itemCap {
+                bytes = ByteSource(try bytes.read(0..<bytes.count))
+            }
             batch.append((try LogOperation.read(bytes), bytes))
             size += bytes.count
             changes = rest
@@ -493,8 +497,10 @@ public actor LogStore {
         guard state == .named else { return change }
         if bytes.count > options.itemCap { try announceLongWrite() }
         try tables.store(bytes, of: change)
+        // A large change isn't held in memory, so what was stored is read again.
+        let stored = bytes.count > options.itemCap ? try tables.bytes(of: change)! : bytes
         do {
-            try settle(change, bytes, verdict, was: state)
+            try settle(change, stored, verdict, was: state)
         } catch LogStoreError.notEnoughSpace {
             // It doesn't hold up the others. `applyPendingChanges` tries it again,
             // and says why it can't apply.
@@ -516,8 +522,11 @@ public actor LogStore {
             }
             var applier = try ChangeApplier(
                 change, timestamp: header.timestamp, isImport: header.isImport, tables: tables)
-            _ = try LogOperation.read(bytes) { index, action in
+            let applied = try LogOperation.read(bytes) { index, action in
                 try applier.apply(action, index: UInt64(index))
+            }
+            guard applied == verdict else {
+                throw LogStoreError.changedWhileRead(try tables.id(of: change))
             }
             try tables.setClock(
                 try tables.clock().receiving(header.timestamp, now: options.now()))

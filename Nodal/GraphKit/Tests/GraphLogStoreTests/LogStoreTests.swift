@@ -164,6 +164,86 @@ import Testing
         #expect(try await store.count("node_time") == 0)
     }
 
+    /// The other edits of the change stay as they are, also when the refused one filled a row.
+    @Test func aRefusedEditLeavesTheOthers() async throws {
+        struct Failure: Error {}
+        let (a, b) = (try scratch.store("a", itemCap: 300), try scratch.store("b", itemCap: 300))
+        let tooLarge = DataContent.inline(Data(count: ItemReader.itemCap + 1))
+        for (store, isRefusing) in [(a, true), (b, false)] {
+            try await store.write { change in
+                func refuse() {
+                    guard isRefusing else { return }
+                    #expect(throws: OperationLimitError.self) {
+                        try change.setData(tooLarge, of: node(99))
+                    }
+                    #expect(throws: Failure.self) {
+                        try change.whole {
+                            for n in 50..<70 { try change.insertEdge(edge(n, 1, n)) }
+                            throw Failure()
+                        }
+                    }
+                }
+                refuse()
+                for n in 1...5 { try change.insertEdge(edge(n, 1, n + 1)) }
+                refuse()
+                for n in 6...20 { try change.insertEdge(edge(n, 1, n + 1)) }
+                refuse()
+            }
+        }
+        let written = try #require(LogOperation.decode(try await a.ownChanges()[0]).valid)
+        #expect(written.actions == LogOperation.decode(try await b.ownChanges()[0]).valid?.actions)
+        #expect(try await a.nodes() == b.nodes())
+        try await a.expectRebuilds()
+    }
+
+    /// Whichever reading of a segment sees other bytes, the tables are what the log gives.
+    @Test(arguments: [ItemReader.itemCap, 100]) func bytesThatChange(itemCap: Int) async throws {
+        final class Reads: Sendable { let count = Mutex(0) }
+        let segments = try [1, 2].map { n in
+            LogSegment.encode(
+                graph: testGraph, device: otherDevice, positions: 1...1,
+                operations: [try operation((0..<5).map { .addNode(node(10 * n + $0), created: nil) })])
+        }
+        var received = 0
+        for change in 1..<100 {
+            let store = try scratch.store("\(change)", mode: .synced, itemCap: itemCap)
+            let reads = Reads()
+            let source = ByteSource(count: segments[0].count) { range in
+                let count = reads.count.withLock { $0 += 1; return $0 }
+                return Data(segments[count < change ? 0 : 1][range])
+            }
+            let tag = testTag(segments[0])
+            do {
+                _ = try await store.receive(
+                    segment: source, of: otherDevice, positions: 1...1, tag: tag)
+                received += 1
+            } catch let error as LogStoreError {
+                #expect(error.description.hasSuffix("(changed-while-read)"))
+                #expect(try await store.count("change") == 0)
+            }
+            try await store.expectRebuilds()
+            if reads.count.withLock(\.self) < change { break }
+        }
+        #expect(received > 0)
+    }
+
+    /// Two that look the same get the first digits of their ids.
+    @Test func namesOfDevices() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        for (n, name) in [(1, "Caf\u{e9}"), (2, " Cafe\u{301}\n"), (3, "Cafe")] {
+            let device = testDevice(UInt8(n)).hex
+            try await store.run(
+                """
+                INSERT INTO device (device, name, count, read_to)
+                VALUES (x'\(device)', '\(name)', 0, 0)
+                """)
+        }
+        for (n, label) in [(1, "Caf\u{e9} (010101)"), (2, "Cafe\u{301} (020202)"), (3, "Cafe")] {
+            // byte by byte, since `==` finds the two names equal
+            #expect(try await store.label(of: testDevice(UInt8(n))).utf8.elementsEqual(label.utf8))
+        }
+    }
+
     @Test func aLocalGraphWantsNothing() async throws {
         let store = try scratch.store("g")
         let hash = ContentHash(of: Data([1]))

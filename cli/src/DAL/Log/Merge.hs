@@ -104,8 +104,8 @@ planMerge tx m = do
                   <> tshow mergedIntoNID
                   <> "`"
         err -> throwIO err
-  -- empty data counts as none
-  let withData = [n | (n, Content _ size _) <- contents, size > 0]
+  -- an empty file is data too
+  let withData = [n | (n, Content {}) <- contents]
       hashes = asSet (setFromList [digest | (_, Content digest _ _) <- contents])
       merged = deleteSet survivor m.nodes
   plain <- filterM (isPlainLabel conn) (toList m.nodes)
@@ -131,7 +131,6 @@ planMerge tx m = do
             "the nodes are plain labels with the same text, so there is no data"
               <> " to choose with --keep (keep-of-twins)"
     Just n
-      -- empty data can be named
       | (n, Deleted) `elem` contents ->
           refuse $ m.describe n <> " has no data to keep (keep-without-data)"
       | otherwise -> pure (Just n)

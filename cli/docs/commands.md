@@ -403,7 +403,7 @@ $ at a {cd b}; nid
   two system nodes, or `--keep` on another node, is an error that
   changes nothing.
 - Otherwise `--keep` before one argument (at most one) marks the survivor, which keeps its NID and its data; the other nodes' data is discarded with a warning. That argument must reach exactly one node.
-- Otherwise the first node of the first argument survives. At most one of the nodes may then have data, and the survivor takes it, whichever node it came from; with data on several, nothing changes and the error suggests a `--keep` (before the argument that reaches the first node with data, or naming that node when its argument reaches others too).
+- Otherwise the first node of the first argument survives. At most one of the nodes may then have data (an empty file is data too), and the survivor takes it, whichever node it came from; with data on several, nothing changes and the error suggests a `--keep` (before the argument that reaches the first node with data, or naming that node when its argument reaches others too).
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4

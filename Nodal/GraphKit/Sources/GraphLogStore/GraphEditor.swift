@@ -20,6 +20,8 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
     case systemNodeData(NodeID)
     case splitPlainLabel(NodeID)
     case nothingToSplit(NodeID)
+    /// A version that the user chose is neither current any more nor on this device.
+    case versionGone(NodeID)
 
     public var description: String {
         switch self {
@@ -58,6 +60,10 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
         case .nothingToSplit(let node):
             "The data of @\(node) isn't in conflict between two versions any more, so there is "
                 + "nothing to split (nothing-to-split)"
+        case .versionGone(let node):
+            "The version chosen for @\(node) was replaced meanwhile, and its data isn't on this "
+                + "device, so nothing was changed. Choose among the versions that are there now "
+                + "(no-such-version)"
         }
     }
 
@@ -144,15 +150,20 @@ public struct GraphEditor {
         return try change.deleteNode(node)
     }
 
-    /// Sets or deletes the node's data. A blob must be stored already.
-    /// `seen` is as in `LogTransaction.setData`.
+    /// Sets or deletes the node's data. A blob must be stored already, or be that of a
+    /// current version. `seen` is as in `LogTransaction.setData`.
     public func setData(
         _ content: DataContent, of node: NodeID, replacing seen: SeenVersions? = nil
     ) throws {
         if SystemNodes.idsWithFixedData.contains(node) {
             throw GraphEditError.systemNodeData(node)
         }
-        try change.setData(content, of: node, replacing: seen)
+        if case .content(let hash, _, inline: nil) = content, !reader.blobs.contains(hash),
+            try !reader.tables.isBlobOfVersion(hash)
+        {
+            throw GraphEditError.versionGone(node)
+        }
+        try change.setData(reader.blobs.withLengthOfFile(content), of: node, replacing: seen)
     }
 
     // MARK: Edges
@@ -160,16 +171,18 @@ public struct GraphEditor {
     /// Adds the edge, also if it exists.
     public func insertEdge(from source: NodeID, _ choice: LabelChoice, to sink: NodeID) throws {
         if source == SystemNodes.plainLabels { throw GraphEditError.plainLabelsByPath }
-        let label = try label(for: choice, from: source)
-        let survivors = try reader.redirects(from: label)
-        guard survivors.isEmpty else { throw GraphEditError.labelIsMerged(label, survivors) }
-        if source == SystemNodes.labels, try !reader.isPlain(label) {
-            throw GraphEditError.indexKeyNotPlain(label)
+        try change.whole {
+            let label = try label(for: choice, from: source)
+            let survivors = try reader.redirects(from: label)
+            guard survivors.isEmpty else { throw GraphEditError.labelIsMerged(label, survivors) }
+            if source == SystemNodes.labels, try !reader.isPlain(label) {
+                throw GraphEditError.indexKeyNotPlain(label)
+            }
+            if source == SystemNodes.labels, try reader.isPlain(sink) {
+                throw GraphEditError.indexPlainSink(sink)
+            }
+            try change.insertEdge(LogEdge(source: source, label: label, sink: sink))
         }
-        if source == SystemNodes.labels, try reader.isPlain(sink) {
-            throw GraphEditError.indexPlainSink(sink)
-        }
-        try change.insertEdge(LogEdge(source: source, label: label, sink: sink))
     }
 
     /// Removes the edge between these nodes, with every edge between them
@@ -183,7 +196,9 @@ public struct GraphEditor {
             try $0.sink == sink && reader.label($0.label).identity == identity
         }
         if edges.isEmpty { throw GraphEditError.edgeMissing(source, sink) }
-        for edge in edges { try change.removeEdge(edge) }
+        try change.whole {
+            for edge in edges { try change.removeEdge(edge) }
+        }
     }
 
     // MARK: Data in conflict
@@ -200,19 +215,21 @@ public struct GraphEditor {
         ).map(\.content).filter { $0.hash != nil }
         // Also if another program resolved the conflict since the user saw it.
         guard contents.count > 1 else { throw GraphEditError.nothingToSplit(node) }
-        for content in contents.dropFirst() {
-            let copy = try createNode()
-            for edge in Set(try change.edges(.source, node) + change.edges(.sink, node))
-            // A copied redirect would lead an id to two nodes, and a copied
-            // entry of the index would make its key ambiguous.
-            where edge.label != SystemNodes.mergedInto && edge.source != SystemNodes.labels {
-                try insertEdge(
-                    from: edge.source == node ? copy : edge.source, .node(edge.label),
-                    to: edge.sink == node ? copy : edge.sink)
+        try change.whole {
+            for content in contents.dropFirst() {
+                let copy = try createNode()
+                for edge in Set(try change.edges(.source, node) + change.edges(.sink, node))
+                // A copied redirect would lead an id to two nodes, and a copied
+                // entry of the index would make its key ambiguous.
+                where edge.label != SystemNodes.mergedInto && edge.source != SystemNodes.labels {
+                    try insertEdge(
+                        from: edge.source == node ? copy : edge.source, .node(edge.label),
+                        to: edge.sink == node ? copy : edge.sink)
+                }
+                try setData(content, of: copy)
             }
-            try setData(content, of: copy)
+            try setData(contents[0], of: node, replacing: seen)
         }
-        try setData(contents[0], of: node, replacing: seen)
     }
 
     // MARK: Tags and lists
@@ -225,14 +242,16 @@ public struct GraphEditor {
         let tags = try (labels.plain + labels.indexed).flatMap {
             try reader.sinks(of: SystemNodes.tags, $0)
         }
-        let tagNode: NodeID
-        if let first = tags.min(by: { $0.text < $1.text }) {
-            tagNode = first
-        } else {
-            tagNode = try createNode()
-            try insertEdge(from: SystemNodes.tags, .text(tag), to: tagNode)
+        try change.whole {
+            let tagNode: NodeID
+            if let first = tags.min(by: { $0.text < $1.text }) {
+                tagNode = first
+            } else {
+                tagNode = try createNode()
+                try insertEdge(from: SystemNodes.tags, .text(tag), to: tagNode)
+            }
+            try insertEdge(from: tagNode, .node(SystemNodes.member), to: node)
         }
-        try insertEdge(from: tagNode, .node(SystemNodes.member), to: node)
     }
 
     /// Puts the node in the parent's list, or takes it out of it. The list is
@@ -242,20 +261,24 @@ public struct GraphEditor {
     ) throws {
         let listNodes = try reader.sinks(of: parent, list)
         guard included else {
-            for listNode in listNodes {
-                try change.removeEdge(
-                    LogEdge(source: listNode, label: SystemNodes.member, sink: node))
+            try change.whole {
+                for listNode in listNodes {
+                    try change.removeEdge(
+                        LogEdge(source: listNode, label: SystemNodes.member, sink: node))
+                }
             }
             return
         }
-        let listNode: NodeID
-        if let first = listNodes.first {
-            listNode = first
-        } else {
-            listNode = try createNode()
-            try insertEdge(from: parent, .node(list), to: listNode)
+        try change.whole {
+            let listNode: NodeID
+            if let first = listNodes.first {
+                listNode = first
+            } else {
+                listNode = try createNode()
+                try insertEdge(from: parent, .node(list), to: listNode)
+            }
+            try insertEdge(from: listNode, .node(SystemNodes.member), to: node)
         }
-        try insertEdge(from: listNode, .node(SystemNodes.member), to: node)
     }
 }
 

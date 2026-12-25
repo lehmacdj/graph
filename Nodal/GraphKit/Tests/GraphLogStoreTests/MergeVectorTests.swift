@@ -115,6 +115,16 @@ extension LogStore {
     }
 
     fileprivate func expect(_ vector: MergeVector) throws {
+        // What each set-data says, by its tag.
+        var contents: [MergeVector.Tag: DataContent] = [:]
+        for change in vector.changes {
+            let actions = LogOperation.decode(try #require(Data(hex: change.cbor))).valid?.actions
+            for (index, action) in (actions ?? []).enumerated() {
+                guard case .setData(_, let content, _) = action else { continue }
+                contents[.init(change: change.id, index: UInt64(index))] = content
+            }
+        }
+
         // none is still to be applied
         let states = try db.rows("SELECT hex(id), state FROM change WHERE state <> 0")
         #expect(
@@ -144,7 +154,10 @@ extension LogStore {
             let id = NodeID(node)!
             #expect(try nodeExists(id) == vector.nodes.contains(node))
             // in their order, which is the same on every device
-            #expect(try versions(of: node) == vector.versions.filter { $0.node == node })
+            let expectedVersions = vector.versions.filter { $0.node == node }
+            #expect(try versions(of: node) == expectedVersions)
+            // also the bytes that a version carries, which only some do
+            #expect(try dataVersions(of: id).map(\.content) == expectedVersions.map { contents[$0.tag] })
             let values: [String?]? = switch try data(of: id) {
             case .none: nil
             case .content(let hash, _, _): [hash.hex]

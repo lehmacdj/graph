@@ -54,10 +54,12 @@ extension GraphEditor {
     ) throws {
         let isFirst = try change.dataVersions(of: node).allSatisfy { $0.content == .deleted }
         let bytes = Data(text.utf8)
-        try setData(
-            bytes.count <= 1_024 ? .inline(bytes) : try reader.blobs.store(bytes), of: node,
-            replacing: seen)
-        if isFirst, let type = MediaType(ofText: bytes) { try write(type, of: node) }
+        try change.whole {
+            try setData(
+                bytes.count <= 1_024 ? .inline(bytes) : try reader.blobs.store(bytes), of: node,
+                replacing: seen)
+            if isFirst, let type = MediaType(ofText: bytes) { try write(type, of: node) }
+        }
     }
 
     private func write(_ type: MediaType, of node: NodeID) throws {

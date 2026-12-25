@@ -14,12 +14,13 @@ where
 
 import DAL.Log.Blobs (BlobNotDownloaded (..), hashHex)
 import DAL.Log.Database
+import DAL.Log.Labels (toNFC)
 import DAL.Log.Operation (Content (..))
 import DAL.Log.Store
 import DAL.SQLite.Database
 import Data.Char (isPrint)
 import Data.Text qualified as T
-import Data.Time (getCurrentTime, getTimeZone)
+import Data.Time (getTimeZone, getZonedTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Graph.Versions
 import Models.NID
@@ -45,9 +46,8 @@ nodeContent tx n =
     NoData -> pure Deleted
     HasData content -> withLengthOfFile tx content
     Conflict _ -> do
-      now <- getCurrentTime
-      zone <- getTimeZone now
-      throwIO . conflictError zone now n =<< dataContents tx n
+      now <- zonedTimeToLocalTime <$> getZonedTime
+      throwIO . conflictError now n =<< dataContents tx n
 
 -- | The content of the node's data with this hash (or the deletion), which is
 -- a current version of it, and its bytes if it is on this device
@@ -73,6 +73,8 @@ dataContents tx n = do
       same v w = contentDigest v.content == contentDigest w.content
   for firsts \v -> do
     let Hlc wall _ = v.hlc
+        written = posixSecondsToUTCTime (fromIntegral wall / 1000)
+    zone <- getTimeZone written
     -- one version of a content may have it inline and another not
     content <- versionContent tx n (contentDigest v.content)
     bytes <- contentBytes tx content
@@ -85,7 +87,7 @@ dataContents tx n = do
             Deleted -> 0,
           start = bytes >>= startOf,
           device = label,
-          writtenAt = posixSecondsToUTCTime (fromIntegral wall / 1000)
+          writtenAt = utcToLocalTime zone written
         }
   where
     conn = connection tx
@@ -119,7 +121,8 @@ startOf bytes = case eitherDecodeUtf8 bytes of
   _ -> Nothing
 
 -- | What the user calls a device: its name, which the sync engine learned, with
--- the first digits of its id where two have that name
+-- the first digits of its id where two have that name, or names that only look
+-- the same
 deviceLabel :: Connection -> ByteString -> IO Text
 deviceLabel conn device = do
   own <- ownDevice conn
@@ -129,7 +132,7 @@ deviceLabel conn device = do
       label = case lookup device named of
         Just name
           | not (null name) ->
-              if length (filter ((== name) . snd) named) > 1
+              if length (filter ((== toNFC name) . toNFC . snd) named) > 1
                 then name <> " (" <> shortId <> ")"
                 else name
         _ -> shortId

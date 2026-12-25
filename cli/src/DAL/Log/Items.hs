@@ -90,6 +90,10 @@ takeHead major i = case B.uncons i.window of
 -- | The next bytes, as many as given, if there are as many
 takeSlice :: Word64 -> Input -> Maybe (LByteString, Input)
 takeSlice count i
+  -- the window stays, since filling it copies as much as it holds
+  | count <= fromIntegral (length i.window) =
+      let (within, window) = B.splitAt (fromIntegral count) i.window
+       in Just (L.fromStrict within, i {window})
   | count > fromIntegral (maxBound :: Int64) = Nothing
   | L.length slice < fromIntegral count = Nothing
   | otherwise = Just (slice, input i.cap after)
