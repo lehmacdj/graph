@@ -26,23 +26,29 @@ programAtBuild = do
   stringE (unpack program)
 
 -- | The program whose package is in this directory, and the files that change
--- with the commit. The version is the commit, with a @+@ if source files
--- differ from it. If no repository has the package, there is only the name,
--- since nobody raises the package's version.
+-- with the commit. The version is the newest commit that this has in common with
+-- @main@, with a @+@ if source files differ from it: a private commit above @main@
+-- can get a new hash at any time, and then nobody finds it. Without a @main@ it is
+-- the commit that is checked out. If no repository has the package, there is only
+-- the name, since nobody raises the package's version.
 programOf :: FilePath -> IO (Text, [FilePath])
 programOf dir =
   -- (a copy that is in a directory of another repository isn't tracked there)
   git ["ls-files", "--error-unmatch", "package.yaml"] >>= \case
     Nothing -> pure ("ge", [])
     Just _ -> do
-      commit <- git ["rev-parse", "HEAD"]
-      changed <- git (["status", "--porcelain", "--"] <> sources)
+      common <- git ["merge-base", "HEAD", "refs/heads/main"]
+      commit <- maybe (git ["rev-parse", "HEAD"]) (pure . Just) common
+      changed <- for commit \full ->
+        (<>)
+          <$> git (["diff", "--name-only", take 40 full, "--"] <> sources)
+          <*> git (["ls-files", "--others", "--exclude-standard", "--"] <> sources)
       -- HEAD names a branch, whose commits only its log shows, or a commit, as
       -- with jj
-      files <- for ["HEAD", "logs/HEAD"] \name ->
+      files <- for ["HEAD", "logs/HEAD", "refs/heads/main", "packed-refs"] \name ->
         git ["rev-parse", "--path-format=absolute", "--git-path", name]
       existing <- filterM doesFileExist (concatMap lines (catMaybes files))
-      pure case (commit, changed) of
+      pure case (commit, join changed) of
         (Just full, Just differing) ->
           ("ge " <> pack (take 8 full) <> (if null differing then "" else "+"), existing)
         _ -> ("ge", existing)
@@ -72,7 +78,7 @@ spec_programOf =
       createDirectory (dir </> "src")
       writeFile (dir </> "package.yaml") "name: x"
       program `shouldReturn` "ge"
-      _ <- git ["init", "--quiet"]
+      _ <- git ["init", "--quiet", "--initial-branch=other"]
       program `shouldReturn` "ge"
       first' <- commit
       program `shouldReturn` ("ge " <> first')
@@ -97,3 +103,17 @@ spec_programOf =
       detached <- stamps
       _ <- commit
       stamps >>= (`shouldNotBe` detached)
+      -- a private commit above main that changes no source, and one that does
+      shared <- commit
+      _ <- git ["branch", "main"]
+      onMain <- stamps
+      writeFile (dir </> "notes.md") "private"
+      _ <- commit
+      program `shouldReturn` ("ge " <> shared)
+      writeFile (dir </> "src" </> "New.hs") "module New () where"
+      program `shouldReturn` ("ge " <> shared <> "+")
+      private <- commit
+      program `shouldReturn` ("ge " <> shared <> "+")
+      _ <- git ["branch", "--force", "main"]
+      program `shouldReturn` ("ge " <> private)
+      stamps >>= (`shouldNotBe` onMain)

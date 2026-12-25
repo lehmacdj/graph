@@ -92,7 +92,7 @@ import Testing
         // An earlier build's file goes.
         try write("Commit.txt", "00000000")
         #expect(try written() == nil)
-        _ = try git("init", "--quiet")
+        _ = try git("init", "--quiet", "--initial-branch=other")
         #expect(try written() == nil)
         let first = try commit()
         #expect(try written() == "\(first)\n")
@@ -114,6 +114,17 @@ import Testing
             _ = try git("stash", "--include-untracked", "--quiet")
             #expect(try written() == "\(second)\n")
         }
+
+        // A private commit above main that changes no source, and one that does.
+        _ = try git("branch", "main")
+        try write("notes.md", "private")
+        _ = try commit()
+        #expect(try written() == "\(second)\n")
+        try write("shared/a.json", "private")
+        let third = try commit()
+        #expect(try written() == "\(second)+\n")
+        _ = try git("branch", "--force", "main")
+        #expect(try written() == "\(third)\n")
 
         _ = try git("rm", "--quiet", "--cached", "Nodal/Nodal.xcodeproj/project.pbxproj")
         _ = try git("commit", "--quiet", "-m", "x")
