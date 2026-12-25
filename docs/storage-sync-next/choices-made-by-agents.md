@@ -185,6 +185,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** The content says what kind of file it is, and the extension of an imported file picks a more exact type of that kind. `ge` corrects types when the content changes to another kind. Between texts it corrects nothing, apart from bookmarks. The user changes a type by moving the file under another of its names.
 - **Instead of:** (a) Only warning, as before. For texts such a warning would often be wrong: `file` took one of two small Python scripts, and a Haskell and a JavaScript one, for plain text. (b) Letting the name on the edge to a file decide also after the import. A file can have several.
 - **Why:** The owner asked for corrections where the content is unambiguous, for extensions that go with the type, and for a type that follows a changed extension (2026-12-25). The exact conditions are agents'.
+- **Checked:** Two reviewers, one of them Astra, broke an earlier wording with models and 5,458 real files (`tmp/agent-runs/removals/file-types/`). Guesses about text are weak since then, unknown content proves nothing, and the extension comes before the signs of Markdown. The new wording hasn't been run yet.
 - **Limit:** The app corrects little until it recognizes more than text. `check-types` lists what is then wrong.
 - **To change it later:** Change the commands. What they wrote are ordinary edges.
 - **Details:** [When a file changes](imports-types-and-migration.md#when-a-file-changes), [How a type is found](imports-types-and-migration.md#how-a-type-is-found)
@@ -218,7 +219,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## markdown-detection
 
-- **Chosen:** A text is `text/markdown` if its name ends in `.md` or `.markdown`, or if it has at least two different signs of Markdown.
+- **Chosen:** A text without a usable extension is `text/markdown` if it has at least two different signs of Markdown. The extension comes first, since 37 of 104 YAML files have such signs too.
 - **Instead of:** (a) The name alone, which finds no notes, since they have none. (b) A single sign, which makes Markdown of shell comments and of plain lists. (c) A library that guesses the kind of a text, which is one more dependency and hard to match in the app.
 - **Why:** The owner asked for a best effort on import (2026-12-23). A wrong guess costs little: both types are shown as text.
 - **Not checked:** The owner's files. The comparison of old and new detection before the migration also counts these.
@@ -837,7 +838,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## check-types
 
-- **Chosen:** A command `check-types` without arguments lists the files whose content fits none of their stored types, with the commands that correct each. Types that only the user can know aren't listed where the content is plain text or unknown. It counts what it couldn't check, and always exits with 0.
+- **Chosen:** A command `check-types` without arguments lists the files with a stored type that contradicts their content, with the commands that correct each. Nothing is listed where the content can't tell, as between texts. It counts what it couldn't check, and always exits with 0.
 - **Instead of:** (a) Listing every file whose stored types lack the type found, which would list each type set by hand every time. (b) Comparing with the content that the file had when it got its type, which needs old content that may be gone from the device. (c) Correcting types, which could replace what the user set. (d) Failing when it finds something, as `fsck` does, though nothing is damaged.
 - **Why:** The owner asked for a command that lists such files (2026-12-25). How it decides, what it is called and what it prints were left open.
 - **Limit:** A text whose language changed isn't listed, since the content can't tell it reliably.

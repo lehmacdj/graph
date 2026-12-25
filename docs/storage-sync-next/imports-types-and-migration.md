@@ -38,7 +38,7 @@ A SQLite graph has no `@file-hashes`. Content is named by its SHA-256 hash, so t
 
 An import that uses an existing node writes no type for it. The size of the content doesn't matter:
 
-- **A label is never taken for a file.** Plain labels and names have no type, so a file that contains only `TODO` doesn't become the node of the label `TODO`.
+- **A label is never taken for a file.** Plain labels, nodes that hold a label's name and system nodes are never reused, even if the user gave one a type. So a file that contains only `TODO` doesn't become the node of the label `TODO`.
 - **Small files are shared like large ones.** The same small file in two folders is one node, and so are a file and a note or description with the same text. Editing it in one place changes the other.
 - **A type that was changed by hand counts as it is now.** If the user replaces `text/plain` by `text/markdown`, an import of the same text from another place makes a new node. If they add `text/markdown` beside it, the import finds the node.
 
@@ -62,7 +62,8 @@ Types and extensions are ordinary edges, so a file can deliberately have several
 - `ls @mime-types/image/png/.` lists every PNG that has a type, and the path `@mime-types/video/*/.` matches every such video. `@mime-types/video/*` matches the type nodes. A subtype that contains `+` needs quotes, as in `@mime-types/image/"svg+xml"`.
 - Only this shape counts. A member of a node directly under `mime-types` has no type. [AGENT CHOICE: types-as-tags]
 - `@file-extensions/jpg/.` lists the same files as `@mime-types/image/jpeg/.`, and moving a file from `@file-extensions/zip` to `@file-extensions/docx` makes it a Word file.
-- **If an extension has several types,** a command in `ge` that puts a file under it uses the one that fits the content (see When a file changes). If that isn't exactly one, it refuses and lists them with their MIME types. Type nodes that share a MIME type are twins and count as one, unless one is a kind of the other. [AGENT CHOICE: types-and-extensions-together]
+- **If an extension has several types,** a command in `ge` that puts a file under it uses the type that an import with this extension would use. If there is none, it refuses and lists them with their MIME types. [AGENT CHOICE: types-and-extensions-together]
+- **A path that names a type of the programs' table** creates the type node if the graph has none yet, with all its names, as an import would. [AGENT CHOICE: types-and-extensions-together]
 - Ordinary writes by path under `mime-types` and `file-extensions` are allowed, as under `tags`. To set a type by hand, use `tag @mime-types/text/markdown @N`. To remove one, remove its member edge. Both raise the file's modification time. [AGENT CHOICE: types-as-tags]
 - Two devices that each use a new type for the first time create twin nodes. Reading by path unites them, a writer uses the first by id in code point order, and `mg` folds them.
 - Deleting a type node removes the type from its files, not the files. If another device gives a file that type at the same time, its member edge keeps the type node, but the node is no longer under `mime-types`, so the file reads as untyped.
@@ -78,7 +79,7 @@ Word's type   -kind-of-> application/zip
 - Every file of the one type can also be read as the other. A type can be a kind of several others, and the relationship passes on. A reader follows these edges as far as they go and ignores a cycle.
 - **A file is a member of its own type only,** not of the more general ones. So `@mime-types/text/plain/.` doesn't list Python files. `@mime-types/text/plain/~kind-of/.` lists the files of every type that is directly a kind of plain text.
 
-**Where the types come from.** `shared/file-types.json` holds the types that the programs know, with their MIME type, their extensions, the usual one first, and what they are a kind of. A program that creates a type node also writes these edges for it, in the same change. After that, the graph counts: the user can add or remove such edges and make types of their own, and no program puts back what was removed. For a type that has no node yet, the table counts. [AGENT CHOICE: type-relationships]
+**Where the types come from.** `shared/file-types.json` holds the types that the programs know, with their MIME type, their extensions, the usual one first, and what they are a kind of. It should be complete before the migration, since a type node that exists never gets names or relationships that are added to the table later. A program that creates a type node also writes these edges for it, in the same change. After that, the graph counts: the user can add or remove such edges and make types of their own, and no program puts back what was removed. For a type that has no node yet, the table counts. [AGENT CHOICE: type-relationships]
 
 **Values.** Programs look for types in lowercase and without parameters, such as `text/plain`, and for extensions in lowercase and without the dot, such as `jpg`. What the user sets by hand is stored as typed, like a tag. [AGENT CHOICE: types-as-tags] Text is taken to be UTF-8.
 
@@ -107,30 +108,44 @@ If the user has made a type node a tag as well, every file that gets this type h
 
 ### How a type is found
 
-The content says what kind of file it is, and the extension says which one exactly. What a server says doesn't count. `ge` finds it before the transaction, in these steps:
+The content says what kind of file it is, and the extension says which one exactly. What a server says doesn't count. [AGENT CHOICE: types-and-extensions-together]
 
-1. It asks `file --brief --mime-type`. An answer that names a kind of file is the type, such as `image/png`, `text/csv` or `application/zip`.
-2. The answers `text/plain`, `application/octet-stream` and `inode/x-empty` don't say much. If the content is then UTF-8 without U+0000, it is `text/uri-list` if it holds one or more URLs and nothing else, `text/markdown` if it looks like Markdown (see below), and otherwise `text/plain`. Each line that isn't blank must be one URL, with a scheme, `://` and no white space.
-3. Anything else is what `file` said.
-4. If the name that the file is imported under has an extension, the types of that extension are looked at. One that is a kind of the type found so far is more exact, and is used instead: `docx` turns `application/zip` into Word's type, and `py` turns `text/plain` into Python's. If several fit, the first in the table is used, and `ge` says so. For this step, what `file` guesses about the language of a program counts as `text/plain`, since the guess is often wrong. If the content is only known as `application/octet-stream`, any type of the extension is used that isn't a kind of text. An extension whose types all contradict the content changes nothing. [AGENT CHOICE: types-and-extensions-together]
+**What the content shows.** `ge` asks `file --brief --mime-type`, and the content is one of these:
 
-**Markdown** can only be guessed, since nearly every text is valid Markdown. The owner asked for a best effort. A text counts as Markdown if one of these holds: [AGENT CHOICE: markdown-detection]
+- **A bookmark:** UTF-8 without U+0000 that holds one or more URLs and nothing else. Each line that isn't blank must be one URL, with a scheme, `://` and no white space.
+- **Text:** any other UTF-8 without U+0000, and what `file` names as a type under `text`.
+- **A known kind:** what `file` recognizes otherwise, such as `image/png` or `application/zip`.
+- **Unknown:** `application/octet-stream` that isn't text, and an empty file.
 
-- The name or URL path that it is imported from, or that an import edge in the migrated graph still holds, ends in `.md` or `.markdown`, in any case.
-- It has at least two different signs of Markdown, outside fenced code: a heading (`#` to `######` and a space at the start of a line), a link or image (text in square brackets, with a target in parentheses right after it), a closed fence of three backticks, a task (`- [ ]` or `- [x]`), a list of at least two items, text between `**`, or a table's separator line.
+**A type fits** the content as follows. Any type that doesn't fit contradicts it.
+
+- `text/uri-list` fits only a bookmark.
+- A bookmark or a text fits every other type under `text`, and every type that is a kind of `text/plain`, such as those of mail, JSON and SVG. So a guess about text never contradicts another kind of text.
+- A known kind fits its own type, every type that is a kind of it, and every type that it is a kind of. So a ZIP fits Word's type, and a Word file fits `application/zip`.
+- Unknown content fits every type.
+
+**The type of new data** is the first of these. `ge` finds it before the transaction.
+
+1. `text/uri-list` for a bookmark.
+2. A type of the extension that the file came with. Text takes any type under `text` or of a kind of `text/plain`, a known kind takes its own type or one that is a kind of it, unknown content takes one that isn't text, and an empty file takes any. If there are several, the first in the table is used, and `ge` says so. An extension without such a type changes nothing.
+3. For text, what `file` says, unless that is `text/plain`, `text/csv`, `message/rfc822` or not a kind of text. `file` takes notes with a few commas for CSV, and a note that starts with a date for mail, so those two need the extension.
+4. `text/markdown` for text that looks like Markdown (see below), and `text/plain` for any other text and for an empty file.
+5. Otherwise what `file` said.
+
+**Markdown** can only be guessed, since nearly every text is valid Markdown. The owner asked for a best effort. A text without a usable extension counts as Markdown if it has at least two different signs of Markdown, outside fenced code: a heading (`#` to `######` and a space at the start of a line), a link or image (text in square brackets, with a target in parentheses right after it), a closed fence of three backticks, a task (`- [ ]` or `- [x]`), a list of at least two items, text between `**`, or a table's separator line. [AGENT CHOICE: markdown-detection]
 
 So a bookmark is `text/uri-list`, and a note with a heading and a list is `text/markdown`. A short note with one sign stays `text/plain`, and the user can give it `text/markdown` by hand.
 
 An extension is what follows the last dot of a file's name or of the last part of a URL's path, in lowercase.
 
-**The app** has no `file`. For text that is written in it, step 2 is enough. It imports no files yet. Once it does, it uses the MIME type of the item's `UTType`, and step 2 if that says only that it is text or data. [AGENT CHOICE: type-detection-on-two-platforms]
+**The app** has no `file`. For text that is written in it, a bookmark, Markdown and plain text are enough. It imports no files yet. Once it does, it uses the MIME type of the item's `UTType` in place of what `file` says. [AGENT CHOICE: type-detection-on-two-platforms]
 
 **If two programs or versions name a kind differently,** new files go under the new name, and nothing that is stored changes. The same file from another place then becomes a second node. `mg` on the two type nodes makes them one type with both names, for old and new files. [AGENT CHOICE: type-detection-on-two-platforms]
 
 ### Reading types
 
 - A node's types are the type nodes that it is a member of, united over twins. Its extensions are those that lead to its types.
-- A program that needs one type uses the first that it can show, in its own order of preference, and then the first in code point order. No preferred type is stored. For the extension, it uses the type's usual one from the programs' table if the graph still has it, and otherwise the first in code point order. [AGENT CHOICE: choosing-among-types]
+- A program that needs one type uses the first that it can show, in its own order of preference, and then the first in code point order. No preferred type is stored. For the extension, it uses the type's usual one from the programs' table if the graph still has it, and otherwise the first in code point order. An extension from the graph that isn't only letters and digits, up to 20 of them, isn't used for a file name. [AGENT CHOICE: choosing-among-types]
 - If no type is stated and the content is on the device, the program inspects the content: `ge` as above, and the app by what it can show. [AGENT CHOICE: type-detection-on-two-platforms]
 - If the content isn't on the device either, the program shows the data as of unknown kind, with its size, and downloads it only when asked. Inline content is always on the device.
 - If the stated type contradicts the content, and the content is on the device, the program shows what the content is. The stated type is used for what the content can't tell yet, such as data that has not been downloaded. A reader corrects nothing.
@@ -139,14 +154,12 @@ In a data conflict, the node has the types it had. `split` copies them to every 
 
 ### When a file changes
 
-**A type fits** the content if it is the type found for the content, or a kind of it. What `file` guesses about the language of a program counts as `text/plain` here too. So a script stays Python whatever is edited in it, and a Word file stays one if its content is only recognized as a ZIP.
-
 **New content.** After a command that sets a node's data (`sd`, `swd`, `vi`, or a resolved conflict), `ge` corrects the types in the same change: [AGENT CHOICE: types-and-extensions-together]
 
-- If a stored type fitted the old content and doesn't fit the new one, it is replaced by the type found for the new content.
-- **Between texts, nothing is corrected** and there is no warning, since the content can't tell one kind of text from another reliably. The one exception is `text/uri-list`: a bookmark that no longer holds only URLs gets the type found for it.
-- A type that didn't fit the old content either was set by the user, and stays.
-- If the new content is only known as `application/octet-stream`, or the old one isn't on the device, nothing is corrected. If no stored type fits, `ge` warns and names the commands that correct it. If the new content isn't on the device, nothing happens.
+- A stored type that fitted the old content and contradicts the new one is replaced by the type found for the new content. That can be one that the user set.
+- **Between texts, nothing is corrected** and there is no warning, since every text fits them all. The one exception is a bookmark that no longer holds only URLs.
+- A type that contradicted the old content too was set by the user, and stays.
+- If the old content isn't on the device, or was in conflict, nothing is corrected. If a stored type contradicts the new content, `ge` warns and names the commands that correct it. If the new content isn't on the device, nothing happens.
 - `ge` prints what it corrected, such as `type changed: image/png → audio/mpeg`. A dry run prints it too. It reads the contents before the write transaction.
 
 **Another type.** The user changes the type by moving the file to another type node, by any of its names. That is the whole change. If the type contradicts the content, such as Word's type on a PNG, `ge` warns, and programs go on showing the PNG. [AGENT CHOICE: types-and-extensions-together]
@@ -157,15 +170,14 @@ In a data conflict, the node has the types it had. `split` copies them to every 
 
 `ge check-types` lists the files whose types don't fit their content. It finds what the rules above miss: content that wasn't on the device, edits in the app, and changes that two devices made at once.
 
-- **`check-types`** takes no path and reads the whole graph. For each file that has types, it finds the type of the content as an import would, and lists the file if no stored type fits. For each, it prints the node, its stored types, the type found, and the commands that correct them. It writes nothing. [AGENT CHOICE: check-types]
-  - Every stored type fits `application/octet-stream`, which only means that nothing was recognized. Every type under `text` fits `text/plain`, also one that the user made and that isn't linked. [AGENT CHOICE: check-types]
+- **`check-types`** takes no path and reads the whole graph. For each file that has types, it finds the type of the content as an import would, and lists the file if a stored type contradicts the content, even if another one fits. Two devices can leave such a type, and so can `split`. For each, it prints the node, its stored types, the type found, and the commands that correct them. It writes nothing. [AGENT CHOICE: check-types]
   - A file whose content isn't on the device, or whose data is in conflict, can't be checked. The last lines say how many files were listed, and how many couldn't be checked for each of the two reasons. It downloads nothing. [AGENT CHOICE: check-types]
   - A file without any type isn't listed, since that means only that none is stated. [AGENT CHOICE: check-types]
   - Its exit code is 0 whether or not it lists files, since a type that doesn't fit is no damage. On a graph of node files it is refused with a readable error, as nothing writes types there. [AGENT CHOICE: check-types]
 
 ### What uses types
 
-- `si` refuses data whose chosen type is not an image, with a readable error that names the type. If no type is stated, it inspects the content.
+- `si` goes by the content if it is on the device. It refuses data that is not an image, with a readable error that names the type.
 - `vi` names its temporary copy of the data `<nid>.<ext>`, so that the editor knows the kind of file. If it has no extension to use, it names it `<nid>.data`.
 - `ls` doesn't show types by default. The edge from a type to its file is an incoming edge like any other.
 - The app reads the types of a set of nodes in one indexed query. It uses them to choose a viewer, thumbnails, and placeholders for data that is not on the device. Sharing and "open in" give out a copy named with the extension, or an item provider with the `UTType`, but not the blob's path.
@@ -216,7 +228,7 @@ The import converts the date tree before it creates plain labels, so its time te
 
 **Refusals come together.** A damaged source stops the import first, since the rest can't be read reliably. After that, the import makes every check that needs no content of data files, and lists all cases of all kinds at once, each with its nodes and labels as `ge` prints them. So one run of tidying up is enough. A field in a node file that `ge` doesn't know is such a case too (`unknown-fields`). [AGENT CHOICE: import-report]
 
-**Types.** The import writes a type for every data file that has none yet (see Who writes types), as a member edge like the user's own. Since it has the import flag, no file shows as modified for it. Any label of an edge into a file counts as its name for Markdown, since node files don't say which edges came from an import. If the type of a file can't be found (`no-file-type`) or its data can't be read (`data-not-imported`), the import stops. A data file whose node has no node file isn't imported, since no command reached it in the old graph. A warning names it (`data-without-node`), and it stays in the old graph's directory. [AGENT CHOICE: import-edge-cases]
+**Types.** The import writes a type for every data file that has none yet (see Who writes types), as a member edge like the user's own. Since it has the import flag, no file shows as modified for it. Any label of an edge into a file counts as a name that it came with, since node files don't say which edges came from an import. If their extensions give several types, the first label in code point order counts. If the type of a file can't be found (`no-file-type`) or its data can't be read (`data-not-imported`), the import stops. A data file whose node has no node file isn't imported, since no command reached it in the old graph. A warning names it (`data-without-node`), and it stays in the old graph's directory. [AGENT CHOICE: import-edge-cases]
 
 Edges that are already under `mime-types` or `file-extensions` are imported like any others.
 
