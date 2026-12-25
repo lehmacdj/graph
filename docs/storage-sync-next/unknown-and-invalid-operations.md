@@ -20,7 +20,7 @@ Whatever the outcome, only this change is affected. No other change waits for it
 
 **Validity depends only on the change's own bytes,** never on the graph's state, so every conforming reader that knows everything in the bytes agrees on it.
 
-A reader applies an invalid change as if it had no actions **(permanent)**. The change counts as applied, and it is stored, sent and merged like any other. Its timestamp is not checked against `maxDrift` and does not move the clock, and it gives no node any time. The engine adds an `invalid change` notice. So one bad writer can't stop anything.
+A reader applies an invalid change as if it had no actions **(permanent)**. The change counts as applied, and it is stored, sent and merged like any other. Its timestamp does not move the clock, and it gives no node any time. The engine adds an `invalid change` notice. So one bad writer can't stop anything.
 
 **Checks before uploading.** The engine decodes and validates every change of its own device before uploading it, whichever program wrote it. It keeps back only the one that fails, and sends the others, which can make other devices report it as missing or not sent yet. [AGENT CHOICE: held-back-changes] An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update. If the check was wrong, the updated program uploads the change as it is. Version 1 has no repair for one that really is invalid. Writing and applying changes says that writers also check each change when they write it.
 
@@ -44,9 +44,9 @@ Two consequences are accepted. A later edit can show before the one that waits. 
 
 ## Changing the format later
 
-Anything permanent can change only with a new format version, which older readers keep but don't apply until they are upgraded. The three permanent keys and the computation of the id stay the same in every version. New action kinds and new keys can be added to version 1, and older readers keep the changes that use them until an upgrade.
+Anything permanent can change only with a new format version, which older readers keep but don't apply until they are upgraded. The three permanent keys and the computation of the id stay the same in every version. For now, anything new in a change, a further detail included, comes with a new format version. The owner treats the protocol as unstable until they have used it for a while, and as its only user finds a new version cheap. Readers keep an unknown action kind or key in a version-1 change until an upgrade, as they do an unknown version, so no edit is lost if a program breaks this rule.
 
-The [decision on unknown fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) puts no writer restriction on what a new field may mean. None is needed, because version-1 programs pass on changes byte for byte. Readers ignore no field, so a later format version that wants some fields to be ignorable introduces that with its own marking. [OPEN: ignorable-keys]
+The [decision on unknown fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) puts no writer restriction on what a new field may mean. None is needed, because version-1 programs pass on changes byte for byte. Readers ignore no field. A way to add details without a new version will probably be wanted later, and a later format version can introduce it with its own marking.
 
 These are deliberately left for later:
 

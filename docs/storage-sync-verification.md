@@ -47,7 +47,7 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 
 Both cases passed the prototype store test (`StoreTests.swift`) `carryAtTheDriftLimitDelaysTheNextEdit`. A second device with the same physical clock waits one millisecond for the new write. This tests accepted inputs, without estimating the frequency of a full counter in practice.
 
-There is no strictly later pair with the same wall at the maximum counter (`no_capped_successor`). A device tiebreak cannot order all such pairs correctly. For a candidate strict limit, `receive_when` and `tick_when` give the earliest allowed physical times for unchanged inputs. This could block local edits after clock correction. The steps [stay as they are](storage-sync-next/choices-made-by-agents.md#clock-counter-carry).
+There is no strictly later pair with the same wall at the maximum counter (`no_capped_successor`). A device tiebreak cannot order all such pairs correctly. For a candidate strict limit, `receive_when` and `tick_when` give the earliest allowed physical times for unchanged inputs. This could block local edits after clock correction. No change [waits for a clock](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock) any more, so such a millisecond delays nothing.
 
 The proof assumes a clock step for every observation, a truthful snapshot maximum, durable clock state and results that fit the wall field. It permits a nonmonotone physical clock. It leaves out crashes, sequence reuse, invalid changes, deferred storage, numeric overflow of the 63-bit wall and whether a device can obtain every causal predecessor from its surviving log.
 

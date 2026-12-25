@@ -420,15 +420,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the text. Nothing stored changes.
 - **Details:** [State is a function of the operations](merge-semantics.md#state-is-a-function-of-the-operations), [decision log, 6.5](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
 
-## clock-counter-carry
-
-- **Chosen:** The clock steps stay as they are. A clock can be 1 ms beyond `maxDrift` if a counter is full at the limit.
-- **Instead of:** (a) Waiting until the resulting clock fits, which also has to guard local writes, and can hold them back for long after the clock was set back. (b) Capping the clock, which can give an edit a smaller timestamp than a change it had seen.
-- **Why:** The effect is that others take one edit 1 ms later. A correct device would need 4 billion changes within one millisecond of its clock to cause it. It keeps decision 4.1, the clock and the waiting, and only states its bound exactly.
-- **Checked:** A recorded Lean proof of the bound for one step, and a recorded test in the prototype. Neither was run again. That a clock can't gain more was only reasoned.
-- **To change it later:** Change the engine. Stored timestamps stay valid.
-- **Details:** [Drift](identifiers-and-clocks.md#drift), [the proof](../storage-sync-verification.md#clock-order-and-drift)
-
 ## label-text-wait-spelling
 
 - **Chosen:** `%override({label-texts = wait}, p)` downloads the missing label texts for `p` and waits for them. The default is `skip`.
@@ -889,3 +880,12 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** What the user meant by such an edge can't be known. The trial import shows whether the owner's graph has any. If so, the owner is asked before the migration.
 - **To change it later:** Change the import, before the migration.
 - **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
+
+## program-and-zone-details
+
+- **Chosen:** Both fields are present in every change, those of an import included. The program is a text with a name and a version. The zone is a whole number of minutes, and a day or more makes the change invalid. Neither affects anything but what is shown.
+- **Instead of:** (a) Making them optional. An absent one would mean nothing, and readers would have one more case. (b) The name of the time zone, such as `Asia/Tokyo`, which takes more bytes and needs a table of zones to be read. (c) Rules for the program's text, which could make a change invalid for something that is only shown.
+- **Why:** The owner decided that each change has them (2026-12-25), not their form.
+- **Gives up:** From the zone alone, a program can't tell which place it was.
+- **To change it later:** Until the format is frozen, change the text and the vectors. Afterwards it needs a new format version.
+- **Details:** [The operation map](operations.md#the-operation-map)

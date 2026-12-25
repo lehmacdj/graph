@@ -54,35 +54,32 @@ Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (
 
 The clock state `(wall, counter)` is stored in the database. It advances in the same transaction that writes the change, so two programs that share a database cannot hand out the same timestamp. This holds in local graphs too.
 
-- **Local event**, with `now` the physical clock: if `now > wall` the new state is `(now, 0)`, otherwise `(wall, counter + 1)`. If the counter would overflow, it is `(wall + 1, 0)` instead. The clock advances once for each change.
-- **Receiving** a remote timestamp `(rw, rc)`: if `rw > now + maxDrift` and `(rw, rc)` is above the state, the change waits. A timestamp that the state has already reached can't move the clock's wall time, so a rebuild never waits for it, even if the device's time was set back. Otherwise the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule for each. So the clock moves past every change that is applied. A reader applies this rule, and judges drift, once for each change.
+Both steps leave out a time that is **far ahead**, which means more than `maxDrift` ahead of `now`, the device's physical clock.
 
-An invalid change is neither judged for drift nor used to advance the clock, since its timestamp cannot be trusted.
+- **Local event:** if the state is far ahead, or `now > wall`, the new state is `(now, 0)`. Otherwise it is `(wall, counter + 1)`. If the counter would overflow, it is `(wall + 1, 0)` instead. The clock advances once for each change, and the change carries the new state.
+- **Receiving** a remote timestamp `(rw, rc)`: the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule. The second is left out if the state is far ahead, and the third if the remote timestamp is. A reader applies this rule once for each change.
+
+A change is applied when it arrives, whatever its timestamp.
+
+An invalid change doesn't advance the clock, since its timestamp cannot be trusted.
 
 ## What the clock is for
 
-A change that could have seen another has a larger timestamp, assuming valid clock steps and a durable clock history. See the [proof for time cuts](../storage-sync-verification.md#clock-order-and-drift). On ordinary receipt, the incoming wall time can be at most `maxDrift` ahead of the receiver's physical clock. Old changes can be arbitrarily far behind.
+A change that could have seen another has a larger timestamp, as long as no clock is far off. That holds if any two devices' clocks differ by less than `maxDrift`, and none is set back by more than that.
 
-No state of edges, node existence or data depends on the clock. It labels and orders data versions, gives nodes their times, and makes cuts of the history consistent.
+No state of edges, node existence or data depends on the clock. It labels and orders data versions, gives nodes their times, and dates cuts of the history.
 
-**Cuts of the history (permanent).** A cut at a time `T` holds the changes whose timestamp is at or before `T`. It never holds part of a change. It never holds an effect without its cause, because a change that could have seen another has the larger timestamp. [OPEN: waiting-for-clocks] The times that add-node actions carry are information about nodes and don't affect cuts.
+**Cuts of the history.** A cut at a time `T` holds the changes whose timestamp is at or before `T`. It never holds part of a change. With clocks as above, it never holds an effect without its cause. If a clock was further off, it can: for example, a photo in an album that has no name yet. The times that add-node actions carry are information about nodes and don't affect cuts. Version 1 has no command that shows a cut.
 
 ## Drift
 
-**`maxDrift`** is 60 seconds. It is the receiver's policy, not part of any stored format, and can change without a migration.
+**`maxDrift`** is 60 seconds. It decides only how a device dates its own changes. It is not part of any stored format, and can change without a migration.
 
-A change too far ahead of the receiver's clock is deferred whole, never dropped. It waits until the known time `wall − maxDrift`, when the device wakes to apply it, with no polling. [OPEN: waiting-for-clocks] No other change waits because of it.
+**A clock that was wrong** gives wrong dates only to the changes that its device writes meanwhile. If a Mac's clock is ten years ahead for one edit, that edit shows the wrong year on every device, and all edits arrive. The Mac's next edit has the right time again, since a state that is far ahead doesn't count. Other devices don't take the wrong year over. These dates stay:
 
-A device must not apply a change that is too far ahead without advancing its clock. Its next edit could then get a smaller timestamp than a change it had seen, and a cut of the history could hold the edit without its cause. Capping the clock at `now + maxDrift` when receiving would break cuts in the same way.
+- The nodes that the edit touched show the wrong year as their modification time, and no later edit corrects that. If a clock was behind, it can be their creation time.
+- In a data conflict, that edit's version is listed at the wrong place.
 
-The bound is small for these reasons:
+**The bound** keeps the order of edits right while clocks are nearly right, since a device passes the times of others up to a minute ahead. Without a bound, one clock far in the future would pull every device's clock there. With none of this, a device whose clock is a second behind would date its answer to an edit before that edit.
 
-- Without a bound, one device with a clock set far in the future would pull every device's clock there for good, and the wall time of every later timestamp would mean nothing.
-- A larger bound admits changes from a faster device further into the future. That affects the labels of data versions, node times and cuts by time on every device.
-- A smaller bound only delays changes: one stamped `d` ahead of the receiver's clock waits for `d − maxDrift`. The delay grows smoothly with the skew.
-
-The skew that counts is between two devices, so a receiver whose clock is slow defers the changes of correct devices. A device whose clock ran fast keeps stamping ahead after its clock is corrected, because its clock never goes back. Those changes wait until real time reaches them.
-
-Skew also spreads. Applying a fast device's change can move the receiver's next edit into the future, so other devices can defer it too. A clock can also end up 1 ms beyond `maxDrift`, if a counter is full at exactly the limit and the step carries into the next millisecond. This is accepted: other devices take that device's next edit 1 ms later. [AGENT CHOICE: clock-counter-carry]
-
-The engine records the offset between its clock and the `Date` header of object-storage responses, in `sync_state.clock_offset_ms`. The engine and the CLI warn when the offset exceeds half of `maxDrift`. The warning is computed from that number and goes by itself, so there is nothing to dismiss. It explains that this device's edits will be delayed on other devices by the skew. The service also reports the number of waiting changes. The offset is only reported. It is never used to stamp or judge changes.
+**The warning.** The engine records the offset between its clock and the `Date` header of object-storage responses, in `sync_state.clock_offset_ms`. The engine and the CLI warn when the offset exceeds half of `maxDrift`. The warning is computed from that number and goes by itself, so there is nothing to dismiss. It says that this device's edits will show a time that is wrong by about that much. The offset is only reported. It is never used to stamp changes.
