@@ -180,13 +180,24 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change only what `mg` writes from then on. These are ordinary edges, so the format stays. Wrong types from earlier merges stay until someone corrects them, as they do now, and need no migration.
 - **Details:** [types and extensions question 7](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
-## types-after-data-changes
+## types-and-extensions-together
 
-- **Chosen:** `sd`, `swd`, `vi` and resolving a conflict leave a node's types as they are.
-- **Instead of:** (a) Let `sd p` and `swd p` carry the types: they stay right after those commands, but both need a rule for the type tree, and types set by hand move too. (b) Find the type again after each write, and replace the old one if it was what the program had found for the old content. Lists by type then stay right, also after `vi`, but every data write needs to read the old content, which may not be on the device.
-- **Why:** It has no exceptions, and display is right wherever the content is local. Nearly all data is images, which nobody edits in `vi`, and an edited note stays text. A bookmark that becomes a note stays listed as `text/uri-list` until the user corrects it, and so do two files that `swd` exchanged.
-- **To change it later:** Change only what these commands write from then on. The types are ordinary edges and need no format change. Wrong types that are there already need no migration: readers handle them, and the user can correct them.
-- **Details:** [types and extensions question 9](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
+- **Chosen:** The content says what kind of file it is, and the extension of an imported file picks a more exact type of that kind. `ge` corrects types when the content changes to another kind. Between texts it corrects nothing, apart from bookmarks. The user changes a type by moving the file under another of its names.
+- **Instead of:** (a) Only warning, as before. For texts such a warning would often be wrong: `file` took one of two small Python scripts, and a Haskell and a JavaScript one, for plain text. (b) Letting the name on the edge to a file decide also after the import. A file can have several.
+- **Why:** The owner asked for corrections where the content is unambiguous, for extensions that go with the type, and for a type that follows a changed extension (2026-12-25). The exact conditions are agents'.
+- **Limit:** The app corrects little until it recognizes more than text. `check-types` lists what is then wrong.
+- **To change it later:** Change the commands. What they wrote are ordinary edges.
+- **Details:** [When a file changes](imports-types-and-migration.md#when-a-file-changes), [How a type is found](imports-types-and-migration.md#how-a-type-is-found)
+
+## type-relationships
+
+- **Chosen:** A type is one node, and its MIME type and its extensions are names that lead to it. The system label `kind-of` links it to more general types. The programs' table gives these edges to new type nodes, and afterwards the graph counts.
+- **Instead of:** (a) Separate nodes for types and extensions, with a file in both, as in the owner's script of 2024. They can disagree, and every program that changes one must change the other. (b) One tree of short names, which has no place for MIME types or UTIs. (c) Relationships only in the programs' table, which the user couldn't see or change. (d) Making a file a member of the general types too, with several edges for each file that can go out of date.
+- **Why:** The owner likes "the separate paths to the platonic ideal of the file type", and wants several extensions for one type and types that inherit from others (2026-12-25). The label and the table are agents' choices.
+- **Gives up:** The graph doesn't say of a file whether it was a `.jpg` or a `.jpeg`, apart from the name on the edge that leads to it.
+- **Checked:** One agent, by reading. No program has it yet.
+- **To change it later:** Before the migration, change the import. Afterwards, edges between a few dozen type nodes change, and those of the files stay.
+- **Details:** [Media types and file extensions](imports-types-and-migration.md#media-types-and-file-extensions)
 
 ## choosing-among-types
 
@@ -213,14 +224,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Not checked:** The owner's files. The comparison of old and new detection before the migration also counts these.
 - **To change it later:** Change the rule for new files. Types that are stored stay, until the user corrects them.
 - **Details:** [How a type is found](imports-types-and-migration.md#how-a-type-is-found)
-
-## type-change-warning
-
-- **Chosen:** After a command in `ge` that sets data, a warning if the content is of another kind than before and the node doesn't have the new type. It names the commands that correct the type.
-- **Instead of:** (a) Comparing with the stored types only, which would warn at every edit of a file whose type the user has set by hand. (b) Correcting the type without asking, which the owner may want later.
-- **Why:** The owner asked for at least a warning at first (2026-12-23), as types that go out of date will need some mitigation.
-- **To change it later:** Change the command. Nothing is stored.
-- **Details:** [`sd` and `swd`](commands-that-rearrange-facts.md)
 
 ## type-detection-on-two-platforms
 
@@ -836,16 +839,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A command `check-types` without arguments lists the files whose content fits none of their stored types, with the commands that correct each. Types that only the user can know aren't listed where the content is plain text or unknown. It counts what it couldn't check, and always exits with 0.
 - **Instead of:** (a) Listing every file whose stored types lack the type found, which would list each type set by hand every time. (b) Comparing with the content that the file had when it got its type, which needs old content that may be gone from the device. (c) Correcting types, which could replace what the user set. (d) Failing when it finds something, as `fsck` does, though nothing is damaged.
 - **Why:** The owner asked for a command that lists such files (2026-12-25). How it decides, what it is called and what it prints were left open.
-- **Limit:** A CSV file that became plain text isn't listed, though `ge` warned at the change.
+- **Limit:** A text whose language changed isn't listed, since the content can't tell it reliably.
 - **To change it later:** Change the command. Nothing is stored.
-- **Details:** [Types that no longer fit](imports-types-and-migration.md#types-that-no-longer-fit)
-
-## app-type-notice
-
-- **Chosen:** The app's warning has the rule of the one in `ge`, and offers to change the type or to keep it. It appears only if the new content is text.
-- **Instead of:** (a) A notice without an action, since the app has no command to type. (b) Finding the types of other content in the app too, for which it has no `file`.
-- **Why:** The owner asked that the app warn as well (2026-12-25), not how. New content that isn't text can come only from resolving a conflict, and `check-types` finds what the app misses.
-- **To change it later:** Change the app. Nothing is stored.
 - **Details:** [Types that no longer fit](imports-types-and-migration.md#types-that-no-longer-fit)
 
 ## credentials-per-bucket
