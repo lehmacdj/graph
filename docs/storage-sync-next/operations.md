@@ -27,7 +27,7 @@ Encoders use the deterministic encoding of RFC 8949 section 4.2.1: shortest form
 
 Decoding has two phases, so that a reader can name any well-formed change, whatever its other fields hold **(permanent)**.
 
-1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. The items that Limits names must also be within the item cap **(permanent for `ops/v1/`)**.
+1. **Well-formed CBOR.** The bytes must be one CBOR item in the deterministic encoding of RFC 8949 section 4.2.1, of any CBOR type. That means definite lengths, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, no trailing bytes, and nesting within the limit below. The items that Limits names must also be within the item cap **(permanent for `ops/v1/`)**, and the change within the size limit there.
 2. **Version and fields.** The reader reads the permanent keys first, and then, if it knows the format version, the other fields.
 
 **Tags of CBOR.** A tagged item is only an item with a number in front of it. No rule looks at what a tag means, so a tag with any well-formed content is well formed, also a bignum (tags 2 and 3) that would fit a plain integer or has leading zeros **(permanent)**. [AGENT CHOICE: validity-details]
@@ -149,7 +149,7 @@ Small values travel inline because every label's text is node data. Without inli
 ## Limits
 
 - **The item cap (permanent for `ops/v1/`)** is 4 MiB minus 64 KiB (4,128,768 bytes). Each key of the change's map, each value that isn't an array, and each element of a value that is an array, is at most the item cap encoded. So each action is at most the item cap. If the top-level item isn't a map, it counts as one item. Bytes with an item over the cap are not well formed (see Decoding), so they have no id. Raising the cap needs a new object format (`ops/v2/`).
-- A change is at most 4 GiB minus 61 bytes (4,294,967,235 bytes) encoded. 61 bytes is the most that a segment adds around a single change, so a change that fits at one position of a log fits at every other, also when a repair sends it again. Longer bytes are not well formed, so they have no id. [AGENT CHOICE: validity-details]
+- A change is at most 4 GiB minus 61 bytes (4,294,967,235 bytes) encoded. 61 bytes is the most that a segment which lists no others adds around a single change, and version 1 writes no other segments. So a change that fits at one position of a log fits at every other, also when a repair sends it again. Longer bytes are not well formed, so they have no id. [AGENT CHOICE: validity-details]
 - Writers refuse a change that is larger than 512 MiB (536,870,912 bytes). The size is measured on the encoded change. [AGENT CHOICE: change-size-measure] They refuse it with a readable error that keeps the code. They warn from 64 MiB (see Writing and applying changes: Long transactions). [AGENT CHOICE: large-change-warning] Raising the 512 MiB limit needs only new writers.
 - A segment targets 4 MiB.
 - A removal whose list of tags would not fit within the item cap is written as several removals of the same fact in the same change, each listing a disjoint run of the tags.

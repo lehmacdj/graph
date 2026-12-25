@@ -54,7 +54,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** The owner's 512 MiB limit on a change is measured on its encoded operation.
 - **Instead of:** Measuring the effect on the database, or counting actions. Neither is known as the change grows, and neither matches what is uploaded and stored.
 - **Why:** The writer buffers encoded actions, so it knows this size at every step, and it is the size of the segment and of every device's copy.
-- **To change it later:** Change the writers. Readers accept any operation within the 4 GiB segment limit.
+- **To change it later:** Change the writers. Readers accept any change of up to 4 GiB minus 61 bytes.
 - **Details:** [change hierarchy note, question 9.4](../storage-sync-drafts/change-hierarchy-2026-12.md#94-the-largest-change-a-writer-makes)
 
 ## large-change-threshold
