@@ -10,7 +10,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 
 | Area | Evidence |
 |---|---|
-| Recovery | [Moving a graph](#moving-a-graph-while-programs-stop) |
+| Recovery | [Moving a graph](#moving-a-graph-while-programs-stop), [pausing and recoveries](#pausing-and-recoveries), [the service as separate processes](#the-sync-service-as-separate-processes), [backups](#backups-with-a-command) |
 | Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [the Swift engine with random faults](#the-swift-engine-with-random-faults), [power failures](#power-failures) |
 | Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [whole engines](#whole-engines-against-one-bucket), [changes and their files](#changes-and-their-files), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
@@ -342,6 +342,51 @@ Two cases remain in which a device can retire late. The computer sleeps in the i
 
 **Limits.** At most two changes of the entry by hand and one merge. The other devices don't act, and the bucket loses nothing.
 
+## Pausing and recoveries
+
+[test_recovery_marks.py](../verification/test_recovery_marks.py) follows the rules for [running a recovery](storage-sync-next/rebuilding-and-recovery.md#running-a-recovery) and for [pausing](storage-sync-next/retiring-pausing-and-rejoining.md#pausing) at `a13a22d8`. Up to three commands (`pause`, `resume`, a rebuild, merges and moves) run beside the service, each step by step. Any of them can be killed at any step or give up waiting, and the service starts again at any time. It visits every state.
+
+- **Only `resume` ends the user's pause,** and no engine begins to sync after `pause` has said that the graph is paused.
+- **The service must look again after an engine that it stopped has ended,** and after one that let go because of a pause. Otherwise a single rebuild that gives up while the engine still flushes leaves the graph stopped, and nothing says so.
+- **An engine that finds an unfinished merge must stop counting as the graph's engine before it lets go of the lock.** Otherwise the service can hear of the `resume` that finishes the merge while that engine is still ending. It then starts none, and the graph stays stopped. The test assumes this order, which the text doesn't state at that revision.
+- **A request for a repair must name the bucket that was checked or shown.** If it names what the entry holds at that moment, a merge beside `ge sync add` can move the graph to a bucket that nobody agreed to.
+- **One flag for the pause and the recoveries isn't enough.** A rebuild that waits then takes the user's pause for its own and ends it. The [separate processes](#the-sync-service-as-separate-processes) did this too.
+
+Three cases remain, and are accepted. If a merge and a `resume` are both killed, the graph can stay stopped until the next `resume`, change of the configuration or start of the service. A request that a merge or move records late can lead to `remote-changed`, which a repair cures. A `resume` that began just before a pause can end it.
+
+**Limits.** Power loss, a full disk, edits of the configuration by hand, iOS, `join` and `retire` aren't modelled. The rules aren't built yet.
+
+## The sync service as separate processes
+
+The real service and the real commands ran as separate programs at `765d80ea`, with buckets in a directory, or behind a small S3 server on the same Mac. Edits went on all the time. The scripts aren't in the repository yet.
+
+| What happens | Runs | Result |
+|---|---|---|
+| Two devices; `add`, `join`, `pause`, `resume`, `repair`, `rebuild`, merges and moves; 112 commands and 129 services killed at random moments | 37 rounds | No edit lost, nothing stuck |
+| Two of these commands at once on one graph, each ordered pair twice | 128 | One fault, the first one below |
+| A pause directly followed by `cp -R` | 500 copies | None damaged. 4 were half rebuilt, by the same fault |
+| A merge or move that gives up with `sync-service-busy` | 10 | Database and entry unchanged |
+
+- **`pause` could say "is paused" although a waiting rebuild, merge or move then changed the graph** and ended the pause. This led to the [marks of recoveries](#pausing-and-recoveries) and to [`ge backup`](#backups-with-a-command).
+- **The service let go of its lock before it had closed the database.** Only when it was held up on purpose at that point, and the copying was slow, was a copy damaged.
+- **Smaller faults:** a rebuild said "still paused, as before" about the pause of a merge, and `status` said that the engine runs during parts of a rebuild.
+
+As a control, an edit that was deleted from one database was reported.
+
+**Limits.** Not covered: three devices with a service each, real object storage, power loss, a full disk, kills in a merge or move with a slow bucket, retiring and rejoining, and moves between two sets of credentials.
+
+## Backups with a command
+
+[`ge backup`](storage-sync-next/rebuilding-and-recovery.md#backups) isn't built. A prototype in Python followed the text at `ab055a2c`: the database with SQLite's online backup in one step, then the files. It ran beside the real store and service of that commit. The scripts aren't in the repository yet.
+
+- **No file was missing** in 40 backups during constant edits, with 108,801 files checked. With the files copied before the database, all of 10 backups lacked some. A later version that evicts or collects files must spare a running backup.
+- **A copy beside the original loses nothing.** In 14 rounds with 11,200 edits, 8 of them with a backup during the first sync, a third device got every edit and file once.
+- **Others can go on writing.** Beside a writer that never stopped, the slowest commit took 0.2 seconds with a database of 3 GB. That one backup took 155 seconds, against 9 without the writer, and the write-ahead log grew to 590 MB.
+- **A backup must not be copied over the old directory.** The old write-ahead log stays there, and SQLite applies it to the new database. This damaged 13 of 20 graphs. The service also doesn't notice a directory that is put in the place of another until `ge sync add` runs. The text says how to put a backup back.
+- **Copying by hand while an editor runs** damaged 24 of 25 copies with `cp -R`. With `ditto` and `cp -Rc`, all of 50 opened but lacked files.
+
+**Limits.** Time Machine, Finder, iCloud Drive, other volumes, power loss and a really full disk weren't tried. A graph during a merge or a rebuild was set up by hand.
+
 ## The Swift engine with random faults
 
 [verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `91a8de45`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 130000, 140000, 150000, 160000 and 180000.
@@ -543,7 +588,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | The sync service and `ge sync` keep the rules as separate processes | Kill them at any time once retiring and rejoining are commands: requests that expire, a pause while a command waits, two commands at once, and a copy of the directory right after a pause, which has to open. |
+| 1 | The sync service and `ge sync` keep the rules as separate processes | Repeat the [runs](#the-sync-service-as-separate-processes) once the marks of recoveries and `ge backup` are built. Then add retiring and rejoining, moves between two sets of credentials, and three devices. |
 | 3 | Merging segments loses nothing | Only when a later version [merges](storage-sync-next/compaction-and-snapshots.md): run it with losses between listing again and deleting. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
@@ -564,7 +609,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [moving a graph](../verification/test_moving_a_graph.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [moving a graph](../verification/test_moving_a_graph.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
