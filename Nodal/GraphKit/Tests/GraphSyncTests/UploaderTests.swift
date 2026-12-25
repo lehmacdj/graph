@@ -516,6 +516,32 @@ import Testing
         #expect(try await store.syncText("missing_files") == nil)
     }
 
+    /// The user puts a backup in the place of a graph that the engine still has open.
+    @Test func filesOfAGraphThatWasMoved() async throws {
+        let store = try makeStore()
+        let uploader = uploader(store)
+        try await addNode(store)
+        #expect(try await uploader.sendWithFiles() == .init(sent: 1))
+        let content = try store.content(Data(repeating: 1, count: 2_000))
+        try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        let moved = store.directory.appendingPathExtension("old")
+        let blob = remote.key(.blob(testKeys().blobTag(content.hash!)))
+        for hasBackup in [false, true] {
+            if hasBackup {
+                _ = try LogStore.create(at: store.directory, options: .test())
+            } else {
+                try FileManager.default.moveItem(at: store.directory, to: moved)
+            }
+            // Each ends with an error, and the engine tries again.
+            for _ in 1...3 { _ = try? await uploader.sendWithFiles() }
+            #expect(try await positions(store) == [1...1])
+        }
+        let again = try LogStore(at: moved, options: .test(now: { [clock] in clock.wall }))
+        #expect(try await self.uploader(again).sendWithFiles() == .init(sent: 1))
+        #expect(try await bucket.head(blob) != nil)
+        #expect(try await again.missingFiles() == [])
+    }
+
     // MARK: The status
 
     @Test func updatesTheStatus() async throws {

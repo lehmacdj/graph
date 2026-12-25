@@ -307,12 +307,17 @@ public actor LogStore {
             // Without one, nobody can say whether what is written may sync.
             _ = try tables.mode()
             let result = try body()
-            // Blob files are stored by path, so in a directory that has taken the place of
-            // this graph's they would be lost to it (blobs.md, The local store).
-            guard Self.databaseFile(in: directory) == databaseFile else {
-                throw LogStoreError.graphMoved(directory)
-            }
+            try checkInPlace()
             return result
+        }
+    }
+
+    /// Throws if the graph's directory was moved away. Blob files are found by path, so in a
+    /// directory that has taken its place new ones would be lost to this graph, and this
+    /// graph's own would seem to be missing (blobs.md, The local store).
+    public func checkInPlace() throws {
+        guard Self.databaseFile(in: directory) == databaseFile else {
+            throw LogStoreError.graphMoved(directory)
         }
     }
 

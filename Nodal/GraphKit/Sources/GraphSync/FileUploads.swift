@@ -358,9 +358,14 @@ actor FileUploads {
             return .inBucket
         }
         // Another device may have uploaded it since the listing.
-        guard isListed == false, try await remote.has(hash) else { return .missing }
-        try await store.addUploadedBlob(tag(hash))
-        return .inBucket
+        if isListed == false, try await remote.has(hash) {
+            try await store.addUploadedBlob(tag(hash))
+            return .inBucket
+        }
+        // If the user moved the graph, as when they put a backup in its place, the file is
+        // with it, and the change must not go out as if nobody had the file.
+        try await store.checkInPlace()
+        return .missing
     }
 
     private func failure(of hash: ContentHash, _ error: any Error) -> Failure {
