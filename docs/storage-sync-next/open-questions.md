@@ -32,7 +32,7 @@ A wrong answer here needs a new format version. Some of these need only a yes.
   - *Keep it as it is.* No work. The example stays.
 - **Changing it later:** The stored bytes are the same either way. The promise about views of the past is permanent, though, and devices with older programs would go on waiting.
 - **Decisive premise:** Whether two devices agree on the graph never depends on the clock, so waiting protects only views of the past. The text says so ([What the clock is for](identifiers-and-clocks.md#what-the-clock-is-for)), and a proof of the merge uses no clock.
-- **Checked:** The hidden edits, with the engine. The recommended rule, in a model with 300 random histories, and in 30 first random runs of the engine with clocks up to ten years off: all devices ended with the same graph, and every edit was shown. With today's rule, 28 of the same 30 failed. Longer runs are under way.
+- **Checked:** The hidden edits, with the engine. The recommended rule, in a model with 300 random histories, and in 1,500 random runs of a copy of the engine with clocks up to ten years off, with rebuilds, crashes, losses, merges, moves and retiring. All devices ended with the same graph, every edit was shown unless the bucket or a disk had lost it, and no rebuild changed anything. Two runs failed, and 31 seemed to lack edits, through faults of the test program, and pass with those corrected. With today's rule, 28 of 30 runs failed. `ge`, the app and real clocks weren't tested with the rule.
 - **Details:** `tmp/agent-runs/removals/heads/REPORT.md`, section 5; [decision log](../storage-sync-decisions.md), 4.1
 
 ### ignorable-keys
