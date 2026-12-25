@@ -37,7 +37,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** `ge backup` copies a graph while it is in use, with SQLite's online backup.
 - **Instead of:** Copying by hand after `ge sync pause`. For that, `pause` had to promise that nothing would write to the database file afterwards. Three versions of the rules for this failed in a model, and the last needed an id for each pause and special settings for closing the database. One forgotten step by the user, such as an open app, would still damage the copy.
 - **Why:** One command replaces those rules, and the user has nothing to close or pause.
-- **Checked:** 40 copies of a database of 112 MB, each made in at most 0.2 seconds while another program wrote about 2,700 changes: all intact, and each at one moment. The copying of files is reasoned from the rules on blobs.
+- **Checked:** 40 copies of a database of 112 MB, each made in at most 0.2 seconds while another program wrote about 2,700 changes: all intact, and each at one moment. An agent's prototype made 40 backups beside the store and the service, and none of 108,801 files was missing. Not tested: the command itself, Time Machine, other volumes, power loss and a full disk.
 - **To change it later:** Change or drop the command.
 - **Details:** [Backups](rebuilding-and-recovery.md#backups)
 

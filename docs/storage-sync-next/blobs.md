@@ -104,6 +104,6 @@ These conditions are necessary, but not enough. A device can copy a current hash
 
 The command deletes the object by its blob tag under the graph's name key. After that, the history still has the content's hash and size, and any inline content is still in its change. Reading a version whose blob was deleted gives "the content of this version is no longer kept (blob-not-kept)".
 
-Version 1 evicts nothing. A later version may let a device drop downloaded blobs that aren't pinned, which iOS will need. Before it drops a blob, it must ask the bucket whether it has it. If the bucket lacks it, the device keeps it and uploads it. [AGENT CHOICE: evict-checks-bucket] A blob that is evicted and needed again is wanted again.
+Version 1 evicts nothing. Eviction and collection must also spare the files that a running `ge backup` still has to copy. A later version may let a device drop downloaded blobs that aren't pinned, which iOS will need. Before it drops a blob, it must ask the bucket whether it has it. If the bucket lacks it, the device keeps it and uploads it. [AGENT CHOICE: evict-checks-bucket] A blob that is evicted and needed again is wanted again.
 
 Parity data for repairing damaged files is also left for later. It can be an ordinary node whose data is the parity information, marked by a system node, and that needs no format change.
