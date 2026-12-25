@@ -157,8 +157,10 @@ spec_sqliteGraph = do
         linkIn scratch = scratch </> "Library/Application Support/graph-syncd/program"
         turnOn = "open the Nodal app and turn the sync service on in a graph's sync settings\n"
         -- in a directory that has the program, and a link to it if asked for
+        -- (no .app: macOS checks one that is new, and that check has hung,
+        -- with every process that touched the script)
         inPlace test = inScratch \scratch -> do
-          path <- (</> "App.app/graph-syncd") <$> canonicalizePath scratch
+          path <- (</> "service/graph-syncd") <$> canonicalizePath scratch
           program path
           createDirectoryIfMissing True (takeDirectory (linkIn scratch))
           () <- test scratch path
