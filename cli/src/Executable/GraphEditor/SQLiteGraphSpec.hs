@@ -105,7 +105,7 @@ data Did
 
 -- | What only a SQLite graph does (docs/storage-sync-next.md), run through @ge@
 spec_sqliteGraph :: Spec
-spec_sqliteGraph = do
+spec_sqliteGraph = againIfGeIsKilled do
   let inScratch :: (FilePath -> IO a) -> IO a
       inScratch = withSystemTempDirectory "ge-sqlite"
       ge = geWith []

@@ -39,7 +39,7 @@ import Error.Interrupt (EndedBySignal (..))
 import Error.UserError
 import Error.Warn
 import Executable.GraphEditor.Completion
-import Executable.GraphEditor.GoldenSpec (geEnvironment)
+import Executable.GraphEditor.GoldenSpec (againIfGeIsKilled, geEnvironment, waitForGe)
 import Executable.GraphEditor.Options
 import Executable.GraphEditor.Sync (runSync)
 import Foreign (Ptr, allocaBytes, castPtr, peek)
@@ -116,7 +116,6 @@ import System.Process.Typed
     setStdout,
     useHandleClose,
     useHandleOpen,
-    waitExitCode,
     withProcessTerm,
   )
 import System.Random (initStdGen, mkStdGen)
@@ -1317,7 +1316,7 @@ spec_interruptedCommand = do
 
 -- | @ge -e@ at a signal, with the @ge@ that the tests run.
 spec_interruptSignal :: Spec
-spec_interruptSignal = do
+spec_interruptSignal = againIfGeIsKilled do
   -- a path that never finishes compiling (see 'spec_completionFunction')
   let endless :: String
       endless = "(x | y)" <> concat (replicate 7 "/(a & b & c)" :: [String])
@@ -1384,7 +1383,7 @@ spec_interruptSignal = do
                   & setStdout nullStream
                   & setStderr nullStream
               )
-              waitExitCode
+              waitForGe
               `shouldReturn` ExitSuccess
             ended <-
               withBinaryFile outFile WriteMode \out ->
@@ -1397,7 +1396,7 @@ spec_interruptSignal = do
                     \running -> do
                       isReady <- waitingFor running 6000
                       when isReady $ getPid running >>= traverse_ signalling
-                      ended <- timeout 60000000 (waitExitCode running)
+                      ended <- timeout 60000000 (waitForGe running)
                       -- one that has not ended is not left to be waited for
                       when (isNothing ended) $
                         getPid running >>= traverse_ (Signals.signalProcess Signals.sigKILL)
@@ -1538,7 +1537,7 @@ spec_interruptSignal = do
               & setStderr byteStringOutput
       Just (exitCode, err) <- withProcessTerm ge \running ->
         timeout 60000000 $
-          (,) <$> waitExitCode running <*> atomically (getStderr running)
+          (,) <$> waitForGe running <*> atomically (getStderr running)
       exitCode `shouldBe` ExitFailure 1
       text err `shouldContain` "could not write the output (output-failed): "
   it "ends by SIGPIPE, not with success, when the reader of its output has gone" $
@@ -1569,7 +1568,7 @@ spec_interruptSignal = do
                       (byteStringInput (fromString (unlines commands)))
               | otherwise = ge ["-e", intercalate " ; " commands]
         -- the system nodes, which opening the graph would warn of creating
-        withProcessTerm (ge ["-e", "nid"] & setStdout byteStringOutput) waitExitCode
+        withProcessTerm (ge ["-e", "nid"] & setStdout byteStringOutput) waitForGe
           `shouldReturn` ExitSuccess
         outcome <-
           withProcessTerm (reading & setStdout (useHandleClose writeEnd)) \running -> do
@@ -1577,7 +1576,7 @@ spec_interruptSignal = do
             closeFd readFd
             ended <-
               timeout 60000000 $
-                (,) <$> waitExitCode running <*> atomically (getStderr running)
+                (,) <$> waitForGe running <*> atomically (getStderr running)
             -- one that is still there is not left to wait for a reader
             when (isNothing ended) $
               getPid running >>= traverse_ (Signals.signalProcess Signals.sigKILL)
@@ -1601,7 +1600,7 @@ spec_interruptSignal = do
               & setStdout closed
               & setStderr closed
       ended <- withProcessTerm ge \running -> do
-        ended <- timeout 60000000 (waitExitCode running)
+        ended <- timeout 60000000 (waitForGe running)
         when (isNothing ended) $
           getPid running >>= traverse_ (Signals.signalProcess Signals.sigKILL)
         pure ended
@@ -1618,12 +1617,12 @@ spec_interruptSignal = do
               & setEnv (geEnvironment dataHome environment)
               & setStdin nullStream
               & setStderr byteStringOutput
-      withProcessTerm (ge ["-e", "nid"] & setStdout byteStringOutput) waitExitCode
+      withProcessTerm (ge ["-e", "nid"] & setStdout byteStringOutput) waitForGe
         `shouldReturn` ExitSuccess
       Just (exitCode, err) <-
         withProcessTerm (ge ["-e", "ls b ; mk zz"] & setStdout closed) \running ->
           timeout 60000000 $
-            (,) <$> waitExitCode running <*> atomically (getStderr running)
+            (,) <$> waitForGe running <*> atomically (getStderr running)
       exitCode `shouldBe` ExitFailure 1
       text err `shouldContain` "could not write the output (output-failed): "
       files <- listDirectory dir
@@ -1734,7 +1733,7 @@ spec_interruptSignal = do
                   & setStdin nullStream
                   & setStdout byteStringOutput
                   & setStderr byteStringOutput
-          withProcessTerm ge waitExitCode `shouldReturn` ExitSuccess
+          withProcessTerm ge waitForGe `shouldReturn` ExitSuccess
           (terminal, ownEnd) <- openPseudoTerminal
           for_ [terminal, ownEnd] \fd -> setFdOption fd CloseOnExec True
           pid <- forkProcess do

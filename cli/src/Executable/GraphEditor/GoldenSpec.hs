@@ -40,6 +40,7 @@ import System.FilePath
 import System.FilePath.Glob
 import System.Posix.Signals (sigKILL, signalProcessGroup)
 import System.Process.Typed
+import Test.Hspec (around_)
 import Test.Tasty.Golden
 import Utils.Testing
 import Utils.Testing.TempGraph
@@ -221,7 +222,7 @@ runGraphEditor test = runGraphEditorOn pure test \graph ran -> do
 runGraphEditorOn ::
   (FilePath -> IO FilePath) -> GoldenTest -> (FilePath -> GoldenTest -> IO a) -> IO a
 runGraphEditorOn prepare test@GoldenTest {..} look =
-  withTempGraph (pathForTemplate <$> template) $ \nodeFiles ->
+  againIfKilled . withTempGraph (pathForTemplate <$> template) $ \nodeFiles ->
     withSystemTempDirectory "ge-data" $ \dataHome -> do
       for_ baseGraph (writeBaseGraph nodeFiles)
       tmpGraph <- prepare nodeFiles
@@ -251,6 +252,37 @@ runGraphEditorOn prepare test@GoldenTest {..} look =
               ExitSuccess -> 0
               ExitFailure code -> code
           }
+
+-- | A run of @ge@ ended by SIGKILL, which no test sends to one that it waits for
+data GeKilled = GeKilled
+  deriving stock (Show)
+  deriving anyclass (Exception)
+
+-- | Run a test again, from its start, if @ge@ was killed in it, and say so. macOS
+-- does that to about one in 1,000 processes that read the node files of a graph: its
+-- @filecoordinationd@ does it when @ge@ gets the process id that a system extension
+-- had earlier. A test in which this happens three times in a row fails.
+againIfKilled :: IO a -> IO a
+againIfKilled test = go (2 :: Int)
+  where
+    go 0 = test
+    go n =
+      test `E.catch` \GeKilled -> do
+        sayErr "macOS killed ge (SIGKILL), so its test runs again"
+        go (n - 1)
+
+-- | 'againIfKilled' for each test
+againIfGeIsKilled :: Spec -> Spec
+againIfGeIsKilled = around_ againIfKilled
+
+-- | 'waitExitCode' for a run of @ge@ in a test that is 'againIfKilled'
+waitForGe :: Process stdin stdout stderr -> IO ExitCode
+waitForGe running = waitExitCode running >>= notKilled
+
+notKilled :: ExitCode -> IO ExitCode
+notKilled code
+  | code == ExitFailure (negate (fromIntegral sigKILL)) = E.throwIO GeKilled
+  | otherwise = pure code
 
 -- | The environment that a test runs @ge@ in, given the one of the tests: a
 -- data and home directory of its own (the home directory has the sync
@@ -306,6 +338,8 @@ readGeProcess config = E.mask \restore -> do
         -- exist (No child processes)".
         stopProcess running `E.catch` \(_ :: IOException) -> pure ()
   stopProcess running
+  let (code, _, _) = ran
+  _ <- notKilled code
   pure ran
 
 data BaseGraphLine
@@ -482,7 +516,7 @@ runGeWith variables graph arguments toStdin =
 mkAdviceTest :: FilePath -> TestTree
 mkAdviceTest path = testCase (takeBaseName path) do
   golden <- either (assertFailure . ((path <> ": ") <>)) pure . parseGoldenTest =<< B.readFile path
-  for_ golden.baseGraph \graph -> withTempGraph Nothing \directory -> do
+  for_ golden.baseGraph \graph -> againIfKilled $ withTempGraph Nothing \directory -> do
     writeBaseGraph directory graph
     (fixed, fixOut, fixErr) <- runGe directory ["-e", "fix"] ""
     if fixed /= 0
@@ -506,7 +540,7 @@ mkAdviceTest path = testCase (takeBaseName path) do
 -- | In a regex of a path, @^@ and @$@ are the start and the very end of a
 -- label, whatever the label holds.
 spec_regexAnchors :: Spec
-spec_regexAnchors = do
+spec_regexAnchors = againIfGeIsKilled do
   let -- the origin's edges, each to a node of its own: 1 a, 2 a and a
       -- newline, 3 b, 4 and 5 with a newline in the middle, 6 with one at
       -- the start
@@ -544,7 +578,7 @@ spec_regexAnchors = do
     "regex:\"(?m)^a\"" `finds` [1, 2, 4, 5, 6]
 
 spec_dryRun :: Spec
-spec_dryRun = do
+spec_dryRun = againIfGeIsKilled do
   it "says what a change would delete, then what it would write, by file name" $
     withTempGraph Nothing \directory -> do
       -- the origin -t-> each of sixty nodes -c-> a node of its own; deleting
@@ -632,7 +666,7 @@ directoryAsItIs directory = do
         `catch` \(_ :: IOError) -> pure Nothing
 
 spec_oneDecision :: Spec
-spec_oneDecision = do
+spec_oneDecision = againIfGeIsKilled do
   -- A command that resolves something in one step and changes something in
   -- another one: the first step reads past the damage, and takes b/c + h for
   -- the one node that h leads to
@@ -753,7 +787,7 @@ spec_oneDecision = do
         (dry, afterwards == before) `shouldBe` (dry, dry)
 
 spec_unusableNodeFiles :: Spec
-spec_unusableNodeFiles = do
+spec_unusableNodeFiles = againIfGeIsKilled do
   -- what is under the name of a node file and is no file is a node file that
   -- can't be used, as one that can't be parsed, for every command
   let graph = "0 -a-> 1\n0 -b-> 2\n2 -c-> 3\n"
@@ -839,7 +873,7 @@ spec_unusableNodeFiles = do
       (code, err) `shouldBe` (0, "")
 
 spec_removeDryRun :: Spec
-spec_removeDryRun = do
+spec_removeDryRun = againIfGeIsKilled do
   let graph = "0 -a-> 1\n0 -b-> 2\n2 -c-> 1\n2 -d-> 2\n"
       -- what a command prints, and that it wrote nothing
       dryRun command = withTempGraph Nothing \directory -> do
@@ -879,7 +913,7 @@ spec_removeDryRun = do
     unpack (decodeUtf8 err) `shouldContain` "rmnf cannot delete a system node"
 
 spec_keptFilesOfDeletedNode :: Spec
-spec_keptFilesOfDeletedNode =
+spec_keptFilesOfDeletedNode = againIfGeIsKilled $
   it "lists the kept files that a dry run would delete with a node, and deletes them" $
     withTempGraph Nothing \directory -> do
       writeBaseGraph directory "0 -a-> 1\n0 -b-> 2\n2 -c-> 1\n"
@@ -899,7 +933,7 @@ spec_keptFilesOfDeletedNode =
       checked `shouldBe` 0
 
 spec_writeFailures :: Spec
-spec_writeFailures = do
+spec_writeFailures = againIfGeIsKilled do
   let readOnly :: FilePath -> IO a -> IO a
       readOnly path action = do
         was <- getPermissions path
@@ -978,7 +1012,7 @@ spec_writeFailures = do
       checked `shouldBe` 0
 
 spec_noGraphDirectory :: Spec
-spec_noGraphDirectory = do
+spec_noGraphDirectory = againIfGeIsKilled do
   let says graph =
         "there is no graph at "
           <> graph
@@ -1010,7 +1044,7 @@ spec_noGraphDirectory = do
       (code, out, unpack (decodeUtf8 err)) `shouldBe` (1, "", says graph)
 
 spec_importUnreadable :: Spec
-spec_importUnreadable = do
+spec_importUnreadable = againIfGeIsKilled do
   let ge directory command = do
         (code, out, err) <- runGe directory ["-e", command] ""
         pure (code, unpack (decodeUtf8 out), unpack (decodeUtf8 err))
@@ -1102,7 +1136,18 @@ spec_importUnreadable = do
       [] -> []
 
 spec_readGeProcess :: Spec
-spec_readGeProcess =
+spec_readGeProcess = do
+  it "runs a test again if ge was killed in it, but not for good" do
+    runs <- newIORef (0 :: Int)
+    let killedUntil n = againIfKilled do
+          run <- atomicModifyIORef' runs \r -> (r + 1, r + 1)
+          (code, _, _) <-
+            readGeProcess $
+              proc "sh" ["-c", if run < n then "kill -9 $$" else "exit 3"] & setStdin nullStream
+          pure (run, code)
+    killedUntil 3 `shouldReturn` (3, ExitFailure 3)
+    writeIORef runs 0
+    killedUntil 4 `shouldThrow` \GeKilled -> True
   it "ends the run, and what it started, at a timeout around it" do
     -- in place of ge, a program that starts one that holds its output and
     -- waits for 20 seconds: the run ended only when that one did
@@ -1115,7 +1160,7 @@ spec_readGeProcess =
     took `shouldSatisfy` (< 10)
 
 spec_editor :: Spec
-spec_editor = do
+spec_editor = againIfGeIsKilled do
   -- each run is given a minute: an editor that waits for input would
   -- otherwise hold the tests forever
   let editing editor = editingWith [("EDITOR", editor)]
