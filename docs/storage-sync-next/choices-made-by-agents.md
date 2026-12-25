@@ -881,3 +881,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Limit:** A folder that iCloud keeps in sync elsewhere, such as Documents, isn't recognized.
 - **To change it later:** Change the import.
 - **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
+
+## import-report
+
+- **Chosen:** After an import, `ge` names the nodes that lose a tag because the edge from the tag has a label of its own, and those whose time is in the future. It counts links that became one or were left out. Everything that stops the import, unknown fields included, is listed at once.
+- **Instead of:** (a) Saying nothing, as the rules are kept. The user would notice a missing tag much later. (b) Adding a member edge beside such an edge, which would also tag nodes that are sub-tags. (c) Stopping, although the edge is kept and can be corrected in the new graph.
+- **Why:** What the user meant by such an edge can't be known. The trial import shows whether the owner's graph has any. If so, the owner is asked before the migration.
+- **To change it later:** Change the import, before the migration.
+- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
