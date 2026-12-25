@@ -855,3 +855,29 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Limit:** A token for several buckets is entered once for each. Credentials of a bucket that isn't used any more stay in the Keychain.
 - **To change it later:** The programs change, and the user enters the credentials again.
 - **Details:** [Credentials](commands-and-configuration.md#credentials)
+
+## import-source-unchanged
+
+- **Chosen:** The import compares name, size, modification date and inode of every file in the source before and after, and stops if anything differs.
+- **Instead of:** (a) Only telling the user not to use the graph meanwhile. iCloud can change it too. (b) Reading and hashing everything twice, which doubles the time and finds only changes that keep size, date and inode. (c) Copying the source first, which has the same problem while it copies.
+- **Why:** Without it, a swap of two nodes' data during the import lost one of them in the new graph without a message, in 3 of 3 tries.
+- **To change it later:** Change the import.
+- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
+
+## import-unknown-files
+
+- **Chosen:** A file or directory in the source that the import doesn't know stops it, before any data is read. All of them are listed.
+- **Instead of:** (a) A warning after the import, which is easy to miss when the old graph is then given up. (b) An option to go on, since moving the files away does the same. (c) Taking data under other names, which needs a guess at which file is right.
+- **Why:** The owner's graph is in iCloud Drive, where a file that isn't downloaded or is in conflict can have another name. Its node then arrived without data and without a message.
+- **Not checked:** Whether the owner's graph has such files.
+- **To change it later:** Change the import.
+- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
+
+## import-target
+
+- **Chosen:** Nothing may be at the target of an import. A target inside the source or in iCloud Drive is refused.
+- **Instead of:** Accepting an empty directory. The import replaces it, so its permissions and attributes are lost, and a private directory became readable for others. Links, `.` and a `.DS_Store` would each need a rule too.
+- **Why:** One rule without exceptions. The source must not change, and a database can't be in iCloud Drive.
+- **Limit:** A folder that iCloud keeps in sync elsewhere, such as Documents, isn't recognized.
+- **To change it later:** Change the import.
+- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
