@@ -764,7 +764,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## device-list-behind
 
-- **Chosen:** The device list says only "up to date" or "behind" for another device, worked out from the last ids in its status.
+- **Chosen:** The device list says only "has the latest changes" or "behind" for another device, worked out from the last ids in its status. It doesn't say "up to date", since a device can hold the latest change and still lack an earlier one.
 - **Instead of:** The number of changes that it is behind. Last ids can't give that exactly, since a device can hold a change and lack an earlier one. Or only the time of the last sync.
 - **Why:** It answers whether the other device has everything, and needs nothing in the format.
 - **Checked:** One agent, by reading.
@@ -929,3 +929,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** Astra found on 2026-12-25, with a run, that an edit's only file could go to another graph that had taken the directory's place. The check needs one comparison for each edit with a file.
 - **To change it later:** Change the programs. Nothing stored changes.
 - **Details:** [The local store](blobs.md#the-local-store)
+
+## room-for-later-writers
+
+- **Chosen:** A later program lists at most 100,000 segments in one merged segment, and adds elements of at most 64 KiB to a status or the directory. Readers of version 1 don't enforce either.
+- **Instead of:** Limits that readers enforce. They would be permanent, and an object over them would count as invalid, although nothing is wrong with its changes.
+- **Why:** Version 1 writes neither. Astra calculated on 2026-12-25 that a list of 100 million segments, which the format allows, takes a reader over 3 GB of memory, and showed that a large unknown element leaves no room for a retirement.
+- **To change it later:** Change the text, as long as readers of version 1 can still handle what is written.
+- **Details:** [Merging segments](compaction-and-snapshots.md), [The status object](devices-and-the-directory.md#the-status-object)

@@ -85,7 +85,7 @@ Data conflicts in use says how nodes that survive a deletion are shown, and Labe
 | Distinct contents | The node's value |
 |---|---|
 | none, or only the deletion | no data |
-| exactly one hash | that content |
+| one hash and no deletion | that content |
 | two or more (hashes, or a hash and the deletion) | in conflict between those contents |
 
 So two devices that concurrently write the same content, or that both delete, make no conflict. The register still keeps both tags, and the next write replaces both. This is a rule for reading, not part of the format. A replaces list names tags and not contents, because naming contents would also kill a version with that content that the writer never saw.

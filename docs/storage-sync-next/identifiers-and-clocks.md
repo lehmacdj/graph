@@ -65,7 +65,7 @@ An invalid change doesn't advance the clock, since its timestamp cannot be trust
 
 ## What the clock is for
 
-A change that could have seen another has a larger timestamp, as long as no clock is far off. That holds if every device's clock is always within half of `maxDrift` of the real time. More exactly, it holds as long as no clock shows a time more than `maxDrift` before one that any device's clock showed earlier. See the [proof](../storage-sync-verification.md#clock-order-and-drift).
+A change that could have seen another has a larger timestamp, as long as no clock is far off. That holds if every device's clock is always within half of `maxDrift` of the real time. More exactly, it holds as long as no clock shows a time more than `maxDrift` before one that any device's clock showed earlier, and no counter is full. See the [proof](../storage-sync-verification.md#clock-order-and-drift).
 
 Which edges, nodes and data exist after a set of changes doesn't depend on the clock. A command may read it, though: where data is in conflict, `split` leaves the oldest content on the node. It labels and orders data versions, gives nodes their times, and dates cuts of the history.
 

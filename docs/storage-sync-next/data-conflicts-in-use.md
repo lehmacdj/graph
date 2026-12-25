@@ -4,12 +4,12 @@ Merge semantics says what data versions are, and which are current. This chapter
 
 ## What is a conflict
 
-A node's data is **in conflict** when its current versions have two or more different contents. A content is a hash, or the deletion. The same content written concurrently is one value, and two deletions are no conflict. This is how a reader interprets the versions. It is not part of the format: every device stores all the current versions, and the next write replaces them all.
+A node's data is **in conflict** when its current versions have two or more different contents. A content is a hash, or the deletion. The same content written concurrently is one value, and two deletions are no conflict. This is how a reader interprets the versions. It is not part of the format: every device stores all the current versions, and the next write replaces all those that its writer saw.
 
 | Contents of the current versions | The node's data |
 |---|---|
 | none, or only the deletion | no data |
-| exactly one hash | that content |
+| one hash and no deletion | that content |
 | two or more | in conflict between those contents |
 
 A conflict is always shown with every content. No rule, such as taking the latest, resolves it silently. It stays a state of one node, and is never shown as several nodes. Last-writer-wins can be added later for particular fields without a format change.
