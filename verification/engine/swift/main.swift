@@ -5,7 +5,9 @@
 //
 //   EngineRuns FIRST COUNT [requests] [outages] [crash] [between] [copy] [restore]
 //              [gone] [status] [plant] [back] [older] [empty]
-//              [loss] [ends] [files] [repair] [first] [keys] [trace]
+//              [loss] [ends] [files] [repair] [first] [keys] [merge] [retire] [pause]
+//              [edges] [same] [move] [clocks] [rebuild]
+//              [drift] [hidden] [trace]
 //
 //   requests  requests fail, before or after they take effect
 //   outages   during some cycles, half of the requests fail
@@ -36,6 +38,13 @@
 //   edges     devices also add edges between nodes
 //   same      with merge: both graphs are in one bucket
 //   move      the devices begin in another bucket, and each moves at some time
+//   clocks    a device's clock is set, right or up to ten years off
+//   rebuild   a device makes its tables again from the changes that it holds
+//   drift     instead of `clocks`: clocks are up to half a minute off, and some
+//             are years off. An edit is then dated after everything that its
+//             device has read, except what is far ahead of its clock.
+//   hidden    with retire, without crash and copy: a file is away when its change
+//             is sent, and then there again, but at first it can't be read
 //
 // At the end the faults stop. If the bucket lost something, every device is
 // asked for a repair. Then all sync, some start again, and a new device joins.
@@ -96,9 +105,12 @@ final class Requests: ObjectStore, @unchecked Sendable {
         code: URLError.networkConnectionLost.rawValue, description: "lost", request: "test")
 
     func put(
-        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+        onProgress: @escaping @Sendable () -> Void
     ) async throws -> WriteResult {
-        try await request(key) { try await bucket.put(key, content, if: condition) }
+        try await request(key) {
+            try await bucket.put(key, content, if: condition, onProgress: onProgress)
+        }
     }
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
         try await request(key) { try await bucket.get(key, unless: known, limit: limit) }
@@ -150,6 +162,10 @@ final class Device {
     var askedAt: String?
     /// Whether it begins in the graph or bucket that it leaves later
     var beginsOld = false
+    /// How far its clock is ahead, in milliseconds
+    var offset: Int64 = 0
+    /// A file that is elsewhere, or there but can't be read
+    var hidden: (hash: ContentHash, file: URL, away: URL?)?
 
     init(_ name: String, _ directory: URL) { (self.name, self.directory) = (name, directory) }
 }
@@ -216,8 +232,14 @@ final class World: @unchecked Sendable {
     var early: [String] = []
     /// Which device wrote each fact, unless the device was copied since
     var authors: [Int: String] = [:]
+    /// The device that wrote each fact, and the copies of a device that had it
+    var origins: [Int: Set<String>] = [:]
+    /// What a device that syncs has shown
+    var everShown: Set<Int> = []
     var retiredIDs: Set<DeviceID> = []
     var asks: [Ask: [Int64]] = [:]
+    /// The ids that a device was seen to have
+    var ids: [String: Set<DeviceID>] = [:]
     /// The nodes that somebody removed who had read a change that adds them
     var sawAdd: Set<Int> = []
     /// Which devices removed each fact, or are copies of one that had
@@ -259,19 +281,120 @@ final class World: @unchecked Sendable {
     func note(_ text: String) { steps.append(String(repeating: "  ", count: depth) + text) }
     func count(_ what: String) { seen[what, default: 0] += 1 }
 
-    var options: LogStore.Options {
-        LogStore.Options(now: { [unowned self] in clock })
+    func options(_ d: Device) -> LogStore.Options {
+        // The computer's zone would change the ids, and with them the run.
+        LogStore.Options(
+            now: { [unowned self] in clock + d.offset }, zone: { _ in 60 }, program: "test")
+    }
+
+    // MARK: Wrong clocks
+
+    static let year: Int64 = 365 * 86_400_000
+
+    func setClock(_ d: Device) {
+        let far = 10 * World.year, near: Int64 = 300_000
+        switch Double.random(in: 0..<1, using: &random) {
+        case ..<0.4: d.offset = 0
+        case ..<0.7: d.offset = .random(in: -near...near, using: &random)
+        default: d.offset = .random(in: -far...far, using: &random)
+        }
+        note("\(d.name)'s clock is \(d.offset) ms ahead")
+        count("clocks set")
+    }
+
+    /// The newest change must have a time that its device's clock allows.
+    func checkTime(_ d: Device) {
+        let times = rows(d, "SELECT hlc_wall, n FROM change ORDER BY n DESC LIMIT 1")
+            .dropFirst().dropLast().split(separator: " ")
+        guard times.count == 2, let wall = Int64(times[0]) else { return }
+        let ahead = wall - (clock + d.offset)
+        if !(0...60_001).contains(ahead) { early.append("\(d.name) wrote \(ahead) ms ahead") }
+        if let last = lastWritten[d.name], last.n < Int64(times[1])!, wall < last.wall {
+            count("edits dated before the device's edit before")
+        }
+        lastWritten[d.name] = (Int64(times[1])!, wall)
+    }
+    var lastWritten: [String: (n: Int64, wall: Int64)] = [:]
+
+    /// Nothing that the device has read may be as new as its newest change, unless
+    /// the writer's clock was a year ahead of this one.
+    func checkOrder(_ d: Device) {
+        let newer = rows(
+            d,
+            """
+            SELECT lower(substr(hex(a.id),1,8)) FROM change a,
+              (SELECT * FROM change ORDER BY n DESC LIMIT 1) b
+            WHERE a.n <> b.n AND a.state <> 0 AND a.hlc_wall < \(clock + d.offset + World.year / 2)
+              AND (a.hlc_wall, a.hlc_counter) >= (b.hlc_wall, b.hlc_counter)
+            """)
+        if newer != "[]" { early.append("\(d.name) dated an edit before \(newer), which it had") }
+        count("edits whose date was compared")
+    }
+
+    // MARK: Files that are away
+
+    func hide(_ hash: ContentHash, _ d: Device, _ store: LogStore) throws {
+        let away = root.appending(path: "away-\(UUID())"), file = store.blobs.url(for: hash)
+        try FileManager.default.moveItem(at: file, to: away)
+        d.hidden = (hash, file, away)
+        note("the file of \(versions[hash]!) is away from \(d.name)")
+    }
+
+    /// First it is there again, and later it can be read too.
+    func bringBack(_ d: Device) async throws {
+        guard let hidden = d.hidden else { return }
+        if let away = hidden.away {
+            // The change must have gone without it.
+            let missing = try await open(d).missingFiles()
+            guard isCalm || missing.contains(hidden.hash) else { return }
+            try FileManager.default.moveItem(at: away, to: hidden.file)
+            chmod(hidden.file.path, 0)
+            d.hidden!.away = nil
+            note("the file of \(versions[hidden.hash]!) is there again, but can't be read")
+            count("files that can't be read")
+            if !isCalm { return }
+        }
+        // Until then there is time to retire.
+        guard isCalm || random.chance(0.2) else { return }
+        chmod(hidden.file.path, 0o644)
+        d.hidden = nil
+        note("the file of \(versions[hidden.hash]!) can be read again")
+    }
+
+    /// The tables without local numbers. Two devices with the same changes agree.
+    func tables(_ d: Device) -> [String] {
+        let id = "(SELECT hex(id) FROM change c WHERE c.n = t.change), t.idx"
+        return [
+            "SELECT \(id), s, l, o FROM edge t ORDER BY 1, 2",
+            "SELECT \(id), n FROM node t ORDER BY 1, 2",
+            "SELECT \(id), n, hex(hash), size, hex(inline) FROM data t ORDER BY 1, 2",
+            "SELECT * FROM node_time ORDER BY 1",
+            "SELECT \(id) FROM tombstone t ORDER BY 1, 2",
+        ].map { rows(d, $0) }
+    }
+
+    func rebuild(_ d: Device) async throws {
+        guard try await canWrite(d), try await takesPart(d) else { return }
+        let store = try open(d), before = tables(d)
+        try await store.rebuildFromLog()
+        if tables(d) != before {
+            let parts = zip(["edge", "node", "data", "node_time", "tombstone"],
+                            zip(before, tables(d))).filter { $0.1.0 != $0.1.1 }.map(\.0)
+            early.append("a rebuild of \(d.name) changed \(parts)")
+        }
+        note("\(d.name) is rebuilt")
+        count("rebuilds")
     }
 
     func open(_ d: Device) throws -> LogStore {
         if let store = d.store { return store }
         let store = LogStore.isGraph(d.directory)
-            ? try LogStore(at: d.directory, options: options)
+            ? try LogStore(at: d.directory, options: options(d))
             : try LogStore.create(
                 at: d.directory, mode: .synced,
                 graph: d.beginsOld ? oldGraph : graph,
                 remote: d.entry.remote.remote,
-                options: options)
+                options: options(d))
         d.store = store
         return store
     }
@@ -280,13 +403,17 @@ final class World: @unchecked Sendable {
         defer { names += 1 }
         let d = Device("d\(names)", root.appending(path: "d\(names)"))
         if faults.contains("keys") { d.keys = InMemoryGraphKeyStore() }
+        if faults.contains("drift") {
+            d.offset = .random(in: -30_000...30_000, using: &random)
+            if random.chance(0.25) { d.offset += random.chance(0.7) ? World.year : -World.year }
+        }
         return d
     }
 
     /// Two copies of a local graph
     func beginLocally() async throws {
         let d = newDevice()
-        d.store = try LogStore.create(at: d.directory, graph: graph, options: options)
+        d.store = try LogStore.create(at: d.directory, graph: graph, options: options(d))
         devices.append(d)
         for _ in 0..<Int.random(in: 0..<5, using: &random) { try await edit(d) }
         try copy(d)
@@ -329,7 +456,7 @@ final class World: @unchecked Sendable {
         guard startsLocal else { return true }
         let setup = SyncSetup(
             remote: World.remote, keys: d.keys ?? keys, retries: RetryPolicy(attempts: 3) { _ in })
-        let (graph, options, directory) = (graph, options, d.directory)
+        let (graph, options, directory) = (graph, options(d), d.directory)
         do {
             if !isPresent(d) {
                 let joined = try await crashable {
@@ -447,6 +574,7 @@ final class World: @unchecked Sendable {
                 count(isForced ? "devices retired by force" : "devices retired")
                 // A user who is told that something is only here doesn't erase it.
                 if unsent == 0, files == 0, !isRepairing, !isCalm, devices.count > 1,
+                    d.hidden?.away == nil,
                     devices.contains(where: { $0 === d }), random.chance(0.5),
                     try await isCarriedOver(d) {
                     close(d)
@@ -475,7 +603,7 @@ final class World: @unchecked Sendable {
         let own = try await store.deviceID()
         let target = if case .retire(let other) = kind { other } else { own }
         let ask = Ask(by: own, of: target, isRejoin: kind == .rejoin)
-        asks[ask, default: []].append(clock)
+        asks[ask, default: []].append(clock + d.offset)
         let request = try await DeviceRequest.begin(kind, store, entry: Entry(self, d))
         do {
             return try await waiting(d, request, store, ask, kind)
@@ -493,8 +621,17 @@ final class World: @unchecked Sendable {
         var by: DeviceID, of: DeviceID, isRejoin: Bool
     }
 
+    /// A rejoin can give the device a new id while an interrupted request is still valid,
+    /// so a request counts under each id that its device has had. A clock that was set back
+    /// makes it look younger than it is, which the engine allows by a minute too.
     func isWaitedFor(_ ask: Ask, at time: Int64) -> Bool {
-        asks[ask, default: []].contains { (0...60_000).contains(time - $0) }
+        let least: Int64 = faults.contains("clocks") ? -60_000 : 0
+        let names = ids.filter { $0.value.contains(ask.by) }.keys
+        let same = names.reduce(into: Set([ask.by])) { $0.formUnion(ids[$1]!) }
+        return asks.contains { made, times in
+            made.of == ask.of && made.isRejoin == ask.isRejoin && same.contains(made.by)
+                && times.contains { (least...60_000).contains(time - $0) }
+        }
     }
 
     func waiting(
@@ -502,7 +639,8 @@ final class World: @unchecked Sendable {
         _ kind: DeviceRequest.Kind
     ) async throws -> DeviceRequest.Outcome? {
         for _ in 0..<12 {
-            asks[ask, default: []].append(clock)
+            asks[ask, default: []].append(clock + d.offset)
+            ids[d.name, default: [ask.by]].insert(try await store.deviceID())
             if case .ended(let outcome) = try await request.advance() { return outcome }
             if !isCalm {
                 if random.chance(0.05), depth < 3 {
@@ -523,7 +661,7 @@ final class World: @unchecked Sendable {
             }
             clock += 40_000
         }
-        asks[ask, default: []].append(clock)
+        asks[ask, default: []].append(clock + d.offset)
         return try await request.giveUp("It took too long (test)")
     }
 
@@ -863,6 +1001,13 @@ final class World: @unchecked Sendable {
     }
 
     func edit(_ d: Device) async throws {
+        let last = isPresent(d) ? newestChange(d) : ""
+        try await makeEdit(d)
+        if faults.contains("clocks"), isPresent(d), newestChange(d) != last { checkTime(d) }
+        if faults.contains("drift"), isPresent(d), newestChange(d) != last { checkOrder(d) }
+    }
+
+    func makeEdit(_ d: Device) async throws {
         clock += .random(in: 0...50, using: &random)
         guard try await canWrite(d) else { return }
         let store = try open(d)
@@ -908,8 +1053,12 @@ final class World: @unchecked Sendable {
             remove(gone, d)
             added.insert(fact)
             authors[fact] = d.name
+            origins[fact] = [d.name]
             d.unsent.insert(fact)
             note("\(d.name) writes data \(fact) over \(list(gone))")
+            if faults.contains("hidden"), size > 0, d.hidden == nil, !isCalm, random.chance(0.5) {
+                try hide(content.hash!, d, store)
+            }
             count(size == 0 ? "data" : "blobs")
         case ..<0.75 where faults.contains("edges") && shown.count > 1:
             let ends = (0..<3).map { _ in shown.randomElement(using: &random)! }
@@ -919,6 +1068,7 @@ final class World: @unchecked Sendable {
             edges[edge] = fact
             added.insert(fact)
             authors[fact] = d.name
+            origins[fact] = [d.name]
             d.unsent.insert(fact)
             note("\(d.name) adds edge \(fact)")
             count("edges")
@@ -929,6 +1079,7 @@ final class World: @unchecked Sendable {
             }
             added.insert(fact)
             authors[fact] = d.name
+            origins[fact] = [d.name]
             d.unsent.insert(fact)
             note("\(d.name) adds node \(fact)")
         }
@@ -962,7 +1113,7 @@ final class World: @unchecked Sendable {
         guard try await setUp(d), try await resumed(d) else { return }
         let store = try open(d)
         let engine = try await engine(of: d, store)
-        let id = try await store.deviceID(), start = clock
+        let id = try await store.deviceID(), start = clock + d.offset
         let ended = try await cycle(engine, occasion)
         if let now = try? await open(d).deviceID(), now != id,
             !isWaitedFor(Ask(by: id, of: id, isRejoin: true), at: start) {
@@ -975,6 +1126,7 @@ final class World: @unchecked Sendable {
             return
         }
         if let add = d.add, try await takesPart(d) { claims.insert(add) }
+        if startsLocal, try await takesPart(d) { everShown.formUnion(try await facts(d)) }
         if startsLocal, d.add == nil, !d.hasJoined, try await store.historyProgress() == nil {
             d.hasJoined = true
             let lacking = sentBefore.subtracting(removed).subtracting(try await facts(d))
@@ -1105,7 +1257,11 @@ final class World: @unchecked Sendable {
         (to.unsent, to.keys, to.add, to.hasJoined) = (d.unsent, d.keys, d.add, d.hasJoined)
         to.unsentRemovals = d.unsentRemovals
         (to.asked, to.askedAt, to.entry) = (d.asked, d.askedAt, d.entry)
+        to.offset = d.offset
         for (fact, author) in authors where author == d.name { authors[fact] = nil }
+        for (fact, names) in origins where names.contains(d.name) {
+            origins[fact]!.insert(to.name)
+        }
         for (fact, names) in removers where names.contains(d.name) {
             removers[fact]!.insert(to.name)
         }
@@ -1274,6 +1430,9 @@ final class World: @unchecked Sendable {
         for _ in 0..<45 {
             if faults.contains("keys"), random.chance(0.05) { try await syncKeys() }
             let d = devices.filter { !$0.isBusy }.randomElement(using: &random)!
+            if faults.contains("clocks"), random.chance(0.15) { setClock(d) }
+            if faults.contains("rebuild"), random.chance(0.06) { try await rebuild(d) }
+            if faults.contains("hidden"), random.chance(0.2) { try await bringBack(d) }
             if leaves {
                 losesOld = random.chance(0.5)
                 if random.chance(0.08), try await isAtOld(d) {
@@ -1345,6 +1504,7 @@ final class World: @unchecked Sendable {
         isCalm = true
         var bad0: [String] = []
         note("calm")
+        for d in devices { try await bringBack(d) }
         // A file that neither a device nor the bucket has is gone for good.
         var files: Set<String> = await bucket.keys
             .reduce(into: []) { $0.insert($1) }
@@ -1407,6 +1567,13 @@ final class World: @unchecked Sendable {
         for _ in 0..<2 { try await pass(new, .now) }
         var bad = self.early + bad0
         if startsLocal { bad += try await leaveOutRefused(heldBy) }
+        if faults.contains("rebuild") { for d in devices { try await rebuild(d) } }
+        let all = devices.map { tables($0) }
+        for (d, own) in zip(devices, all) where own != all[0] {
+            let parts = (0..<5).filter { own[$0] != all[0][$0] }
+            self.early.append("the tables \(parts) of \(d.name) and \(devices[0].name) differ")
+        }
+        bad += self.early.filter { !bad.contains($0) }
         var views: [(String, Set<Int>)] = []
         for d in devices { views.append((d.name, try await facts(d))) }
         guard devices.contains(where: { $0 === new }) else { return bad }
@@ -1435,7 +1602,12 @@ final class World: @unchecked Sendable {
                 guard let end = record.retired else { continue }
                 shown.insert(record.device)
                 if !isWaitedFor(Ask(by: end.by, of: record.device, isRejoin: false), at: end.wall) {
-                    bad.append("nobody waited for the retirement of \(record.device.hex.prefix(4))")
+                    let known = asks.filter { $0.key.of == record.device }.map {
+                        "by \($0.key.by.hex.prefix(4)) rejoin \($0.key.isRejoin): "
+                            + "\($0.value.map { end.wall - $0 })"
+                    }
+                    bad.append("nobody waited for the retirement of \(record.device.hex.prefix(4)) "
+                        + "by \(end.by.hex.prefix(4)); asked \(known)")
                 }
             }
             let back = retired.subtracting(shown)
@@ -1505,6 +1677,22 @@ final class World: @unchecked Sendable {
             close(d)
         }
         devices = here
+        // It never reached another device, also if a copy removed it since.
+        let left = Set(refused.map(\.name))
+        let excused = added.filter { origins[$0]!.isSubset(of: left) }
+        if !excused.isDisjoint(with: shown.union(everShown)) {
+            let reached = excused.intersection(shown.union(everShown))
+            bad.append("excused edits reached others: \(list(reached))")
+        }
+        let removedByOthers = removed.filter { !removers[$0]!.isSubset(of: left) }
+        let new = excused.subtracting(mayBeLost).subtracting(removedByOthers).subtracting(shown)
+        if !new.isEmpty {
+            count("runs with edits that a refused copy removed")
+            // Each must have been removed by a refused copy.
+            let kept = new.filter { removers[$0, default: []].isDisjoint(with: left) }
+            if !kept.isEmpty { bad.append("excused, though nobody removed it: \(list(kept))") }
+        }
+        mayBeLost.formUnion(excused)
         // What only they removed is still there for the others.
         if !faults.contains("restore") {
             let names = Set(refused.map(\.name))

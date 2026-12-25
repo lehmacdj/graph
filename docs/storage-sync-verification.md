@@ -46,23 +46,25 @@ These check the [clock's rule](storage-sync-next/identifiers-and-clocks.md#the-h
 
 The proof leaves out walls that no longer fit 63 bits, and times that no clock showed, such as those of a faulty program.
 
-**Whole engines with wrong clocks.** The rule was put into a copy of the [Swift engine](#the-swift-engine-with-random-faults) at `7d318ccc`. Each device's clock was set again and again: right, up to 5 minutes off, or up to 10 years off, in both directions. Local states were rebuilt at any time and at the end. All rows have crashes, failed requests and copies.
+**Whole engines with wrong clocks.** The [Swift engine](#the-swift-engine-with-random-faults) ran with clocks that are set again and again: right, up to 5 minutes off, or up to 10 years off, in both directions. Local states were rebuilt at any time and at the end. All rows but the last have crashes and copies. The first column of runs is `496cd81f`, the second `7d4f0435`, whose engine has later fixes.
 
-| Also | Runs | Runs that fail |
-|---|---|---|
-| Outages and repairs | 300 | 0 |
-| Losses in the bucket, and databases that go back | 200 | 0 |
-| Databases that go back, and repairs | 200 | 0 |
-| Moves to another bucket | 200 | 0 |
-| Merges | 200 | 0 |
-| First sync of two copies, and joins | 300 | 0 |
-| Retirements, rejoins and pauses | 300 | 0 |
+| Also | Runs | Runs | Runs that fail |
+|---|---|---|---|
+| Failed requests, outages and repairs | 300 | 120 | 0 |
+| Losses in the bucket, and databases that go back | 200 | 80 | 0 |
+| Databases that go back, and repairs | 200 | 80 | 0 |
+| Moves to another bucket | 200 | 80 | 0 |
+| Merges | 200 | 80 | 0 |
+| First sync of two copies, and joins | 300 | 120 | 0 |
+| Retirements, rejoins and pauses | 300 | 120 | 0 |
+| Right clocks, with rebuilds and repairs | 100 | 40 | 0 |
+| Clocks within half a minute, and some a year off (`drift`) | 100 | 100 | 0 |
+| Retirements, while a file can't be read at first (`hidden`) | 200 | 100 | 0 |
 
 - Every device ends with every edit, apart from those whose only copy the faults destroyed. No rebuild changes edges, nodes, data, node times or tombstones, and these are the same on all devices.
-- Each edit is dated 0 to 60 seconds after its device's clock. So no wrong year reaches another edit.
-- **Retiring** needed two corrections of the harness's own check, which didn't expect that a device takes a new id, or that its clock is set back, while its request is still valid. The row counts the runs after them.
-- **Controls:** with the faults of the first row, 37 of 40 runs fail with the rule from before, where changes waited, and 29 of 30 of a shorter series do if nothing waits and nothing is left out.
-- **Limits:** the rule isn't in the repository's engine yet, so these runs can't be repeated from it. `ge`, the app and imports were not part of them. The runs with the largest clock errors say nothing about the order of edits, which only holds within the bound above.
+- Each edit is dated 0 to 60 seconds after its device's clock. So no wrong year reaches another edit. With `drift`, an edit is also dated after everything that its device had read, except what is far ahead.
+- **Controls,** 30 runs or more in each row: a device that keeps a state far ahead of its clock, and a change from far ahead that waits, are found by every row with the large errors. A state that isn't recorded after receiving, an edit that always takes the device's time, and a received time far ahead that is kept are found only by `drift`, the last in 2 of 100 runs.
+- **Limits:** `ge`, the app and imports were not part of these runs. Those with the largest clock errors say nothing about the order of edits, which only holds within the bound above.
 
 ## Who created the directory?
 
@@ -402,7 +404,7 @@ At the end the faults stop. After four ordinary cycles of each device, the devic
 | Only the statuses and the directory go back to an older copy | 200 | 0 | – | 4 |
 
 - **Copies and databases that go back:** nothing tells the engine about either. In the design with positions, 168 of 300 such runs failed.
-- **The runs that needed a complete listing:** an upload stops after a segment and before its status. Then that database goes back, so it doesn't send these changes again, and devices that have read further don't see the segment. The [daily listing](#changes-named-by-their-hashes) is there for this. Such seeds are 140046, 150207 and 160287.
+- **The runs that needed a complete listing:** an upload stops after a segment and before its status. Then that database goes back, so it doesn't send these changes again, and devices that have read further don't see the segment. The [daily listing](#changes-named-by-their-hashes) is there for this. Such seeds are 140046, 150207 and 160287. It also happens between copies without a database that goes back: one is stopped after a segment and before its status, and its repair then finds the segment in the bucket. If another copy raises the count itself, it doesn't list the log, and misses that segment until the daily listing (27017, with the options for clocks).
 - **After the statuses went back,** the listing is needed in two more cases. A device that has nothing more to send leaves its low status as it is, so devices that hadn't read further don't see its last segments (180076). Or it sends again, and as [Upload](storage-sync-next/discovery-and-upload.md#upload) says, the new segment starts after the low count. Then others read that segment, but not the older ones above it (180091). Nothing is lost.
 - **A change that waits for its file** can be lost. In four runs of the first row, a later change is sent, and then the database goes back to before both. All devices agree, and go on reporting the missing change.
 
@@ -412,6 +414,8 @@ As a control, ten mistakes were put into earlier versions of the engine one at a
 - only before it: a status written without its condition, changes that count as sent before the status is written, a device that skips what a copy wrote into its log, a lost status that isn't written again (1 of 200 runs), and a count that starts from 0 after a loss;
 - both before and after it: a new count that goes on from any name in the bucket;
 - only before it, when just the statuses go back: ignoring a count that fell (1 of 200 runs, seed 180041, which passes without the mistake).
+
+The harness reports runs that differed only before the complete listing in a line of their own, and doesn't count them as failures. A status whose count is one too low shows only there, at `496cd81f` in 21 to 30 of 30 runs of each row.
 
 **Losses and the repair** (at `91a8de45`). The bucket loses something at some time, and at the end every device runs the repair once. Then all devices agree, and the bucket has every change and file that some device or the bucket still held. When a repair ends, the bucket has every file that the device held when it was asked for, except those lost since. The rows start at the seeds 120000, 170000, 190000, 210000, 220000, 140000 and 230000.
 
@@ -476,7 +480,7 @@ Nine mistakes were put into this part, with 60 runs each. Six are found: a look 
 | Merges within one bucket, the same | 150 | 0 |
 | Pauses only | 100 | 0 |
 
-In all rows, other devices act between two requests. Of seven mistakes in this part, with 100 runs each, three are found: requests that never expire, a check only before the first attempt of the write (1 of 100 runs), and a command that leaves its request behind. The other four are found by the package's own tests: no note that the write begins, files that are here again but don't count as unsent, a request to retire that stays after a rejoin, and a retirement while a repair still reads the bucket.
+In all rows, other devices act between two requests. Of seven mistakes in this part, with 100 runs each, three are found: requests that never expire, a check only before the first attempt of the write (1 of 100 runs), and a command that leaves its request behind. The other four are found by the package's own tests: no note that the write begins, files that are here again but don't count as unsent (if such a file can't be read, `hidden` finds it, in 1 of 200 runs), a request to retire that stays after a rejoin, and a retirement while a repair still reads the bucket.
 
 **A backup from before a move** (at `7d318ccc`, a direct test). A device adds a file and removes a node, sends both to the old bucket, moves, and is replaced by an older copy before it syncs with the new one. If the copy first syncs with the old bucket and then moves, every device has the edit, its file and the removal. If its configuration is changed by hand and the old bucket is never read, both are missing without a notice, as [the text](storage-sync-next/rebuilding-and-recovery.md#backups) says.
 
@@ -521,8 +525,6 @@ These checks are for the gate [before the format is frozen](storage-sync-next/im
 No vector pins the limits of 4 GiB for a segment and 1 MiB for a status or the directory. A test of each reader's length check is enough for them.
 
 Only `GraphKit` implements encryption, statuses, the directory and key codes. `ge` checks those vectors with code that exists only in its tests.
-
-**Text and code differ** in one place that is hardly reachable. Wall times [must not overflow](storage-sync-next/identifiers-and-clocks.md#integers), but at the largest wall time with a full counter Swift stops and `ge` wraps around.
 
 ## Collecting blobs later
 
