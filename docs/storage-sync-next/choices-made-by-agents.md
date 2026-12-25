@@ -404,11 +404,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## recovery-marks
 
-- **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. Whoever gets the engine lock, the engine included, looks at the entry and `merge_remote` again, and does nothing if they aren't what it was asked for. A recovery that was waiting when the user paused the graph still does its step, and the pause stays.
+- **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. Whoever gets the engine lock looks again: the engine for a pause and an unfinished merge, a recovery for an unfinished merge and the bucket. A recovery that was waiting when the user paused the graph still does its step, and the pause stays.
 - **Instead of:** (a) One flag for both. A rebuild that was waiting then took the user's pause for its own and ended it. (b) One flag that says who set it, which needs a rule for two recoveries at once. (c) Refusing when a pause has come meanwhile. That matters only to someone who copies the directory by hand, and `ge backup` does that better.
 - **Why:** A pause lasts until the user ends it. `ge sync resume` stays the one command that starts syncing again, whatever stopped it.
-- **Limit:** If a move or merge happens while another one records its request for the look, the engine can report `remote-changed`, which a repair cures.
-- **Checked:** Runs of separate processes showed the fault of one flag. Two models of stricter rules, which also protected a copy by hand, checked the marks and the look under the lock. The rule as it stands is still to be checked.
+- **Limit:** If a move or merge happens while another one records its request for the look, the engine can report `remote-changed`, which a repair cures. If a merge and a `resume` are both killed, the graph can stay stopped until the next `resume`, change of the configuration or start of the service.
+- **Checked:** Runs of separate processes showed the fault of one flag. A model with up to three commands, the service and a kill at every step found only the cases under Limit, once these rules had been corrected by what it found. Not modelled: power loss, a full disk, iOS, `join` and `retire`.
 - **To change it later:** Change the programs. The marks are only in this device's configuration.
 - **Details:** [Running a recovery](rebuilding-and-recovery.md#running-a-recovery)
 

@@ -13,13 +13,13 @@ Every program on a device opens the same copy of a graph. On a Mac these are `ge
 - The engine changes the database whenever it changes something that a client may be waiting for, such as an applied change, a stored blob or a recorded error. This changes `data_version`, which a blob file on its own wouldn't.
 - A client that waits registers for the notification before it commits what it waits on. After it registers, it checks the state once, so it can't miss a notification in between.
 
-`sync.lock` and `long-write.lock` aren't channels either. They are lock files because the kernel releases them if their holder crashes. A row in the database couldn't do that. `sync.lock` only says whether an engine is running. `long-write.lock` is described in Writing and applying changes: Waiting writers. [AGENT CHOICE: long-write-lock]
+`sync.lock` and `long-write.lock` aren't channels either. They are lock files because the kernel releases them if their holder crashes. A row in the database couldn't do that. `sync.lock` keeps engines and recoveries apart, and shows clients whether one of them is running. `long-write.lock` is described in Writing and applying changes: Waiting writers. [AGENT CHOICE: long-write-lock]
 
 ## One engine per database
 
 The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It syncs the graph and fetches blobs. All the other processes are clients, which read and write the database directly. Two engines would send everything twice and race for the status, so the lock allows only one.
 
-**Whoever gets the lock looks again.** An engine, like a recovery, may have waited for the lock while the user paused the graph or another recovery changed it. So once it has the lock, it reads the configuration entry again. If that is paused, has a mark or names another bucket, it lets go. Only then does it look for `merge_remote`. The service compares the entries with the engines that run, not with what it read before, so it starts an engine that let go again once nothing stands in its way. [AGENT CHOICE: recovery-marks]
+**Whoever gets the lock looks again.** An engine, like a recovery, may have waited for the lock while the user paused the graph or another recovery changed it. So once it has the lock, it reads the configuration entry again, and lets go if that is paused. Only then does it look for `merge_remote`. [AGENT CHOICE: recovery-marks]
 
 - Only the service waits to become the engine when another one exits. Any other process that can't take the lock doesn't wait for it, apart from a recovery, `ge sync pause` and `ge sync resume`, which wait a limited time (see Rebuilding and recovery: Running a recovery).
 - **Is an engine running?** A client tests the lock with `LOCK_SH | LOCK_NB`. The test uses a shared lock so that two clients testing at once don't take each other for an engine. If it gets the lock, no engine is running, and it releases the lock at once. On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many changes aren't sent. This needs no heartbeat, since the kernel keeps the state of the lock.
@@ -58,7 +58,7 @@ The user picks a graph's directory in the Mac app once, and the app keeps a secu
 **Configuration changes.** The service keeps running even if no graphs are configured. Before it first reads its configuration and credentials, it registers for the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. Programs that change either one post this notification after the change. It also watches the configuration file itself. [AGENT CHOICE: configuration-watched] The service combines bursts of notifications. It reads both again and then:
 
 - flushes and stops the engine of an entry that was removed, paused, marked or changed;
-- starts the engine of an entry that is new, changed or no longer paused or marked, which waits for that graph's lock;
+- starts an engine for every entry that is neither paused nor marked and has none, which waits for that graph's lock. The service also does this when an engine has ended that let go because of a pause. An engine that ended because of `merge_remote` waits for the next notification; [AGENT CHOICE: recovery-marks]
 - restarts the engines that need credentials, if those changed.
 
 An engine doesn't start while its database holds a merge's pending `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
