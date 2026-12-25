@@ -1541,6 +1541,14 @@
    "cbor": "a300020581a200c1050441610748c0c1c2c3c4c5c6c7"
   },
   {
+   "name": "v2-text-key",
+   "note": "The same with kind 5 and a key that is text. The content is replaced.",
+   "outcome": "waits",
+   "id": "e7b62c743b28b41423ea26a779e46699",
+   "version": 2,
+   "cbor": "a300020581a300050441616474657874000748c0c1c2c3c4c5c6c7"
+  },
+  {
    "name": "version-2-invalid-actions",
    "note": "Format version 2 with actions that version 1 refuses: no node, no kind, a kind that is too large, tags out of order, and content that is another than the hash says or is text.",
    "outcome": "waits",

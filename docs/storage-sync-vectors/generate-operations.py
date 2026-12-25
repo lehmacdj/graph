@@ -642,6 +642,8 @@ WAITING = [
      {0: 2, 5: [{0: floating(5.0), 4: b"a"}], 7: RANDOM}),
     ("v2-tagged-kind", "The same with a 5 in a tag. Nothing is replaced either.", 2,
      {0: 2, 5: [{0: cbor2.CBORTag(1, 5), 4: b"a"}], 7: RANDOM}),
+    ("v2-text-key", "The same with kind 5 and a key that is text. The content is "
+     "replaced.", 2, {0: 2, 5: [{0: 5, 4: b"a", "text": 0}], 7: RANDOM}),
     ("version-2-invalid-actions", "Format version 2 with actions that version 1 "
      "refuses: no node, no kind, a kind that is too large, tags out of order, and "
      "content that is another than the hash says or is text.", 2,

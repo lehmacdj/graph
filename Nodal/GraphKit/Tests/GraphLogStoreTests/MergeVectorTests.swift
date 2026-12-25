@@ -73,7 +73,7 @@ struct MergeVector: Decodable, CustomTestStringConvertible {
     let nodeTags: [NodeTag]
     let versions: [Version]
     let values: [String: [String?]]
-    /// The values of nodes in conflict in their order, where a vector is about it.
+    /// The values of the nodes in conflict in their order, if there are any.
     let conflicts: [String: [String?]]?
     let nodes: [String]
     let tombstones: [Tag]
@@ -154,7 +154,7 @@ extension LogStore {
             let expected = vector.values[node]
             #expect(values?.count == expected?.count)
             #expect(values.map(Set.init) == expected.map(Set.init))
-            if let conflict = vector.conflicts?[node] { #expect(values == conflict) }
+            if let values, values.count > 1 { #expect(values == vector.conflicts?[node]) }
             let times = try times(of: id)
             func pair(_ time: HLC?) -> [Int64]? { time.map { [$0.wall, Int64($0.counter)] } }
             #expect(
@@ -174,10 +174,6 @@ extension LogStore {
             try await store.receive(order.map { try #require(Data(hex: $0.cbor)) })
             try await store.expect(vector)
         }
-    }
-
-    @Test func someGiveTheOrderOfAConflict() {
-        #expect(MergeVectors.shared.vectors.contains { $0.conflicts != nil })
     }
 
     @Test(arguments: MergeVectors.shared.arrivals)

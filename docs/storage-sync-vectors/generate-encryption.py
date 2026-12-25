@@ -375,6 +375,16 @@ DIRECTORY_NAME = "devices/v1/directory"
 DIRECTORY_ONE = directory([DEV_A])
 DIRECTORY_LATER = directory([DEV_B, DEV_A], {"later": 1})
 
+
+def directory_of(count):
+    """A directory with this many devices, and its long run."""
+    content = directory([i.to_bytes(16, "big") for i in range(count)])
+    return content, {"numbersBelow": count, "before": "50" + "00" * 8, "after": ""}
+
+
+LARGEST_DIRECTORY, LARGEST_DEVICES = directory_of(60_715)
+TOO_LONG_DIRECTORY, TOO_MANY_DEVICES = directory_of(60_716)
+
 # The largest content whose framed plaintext is exactly one chunk.
 FULL_CHUNK = pattern(CHUNK - 8)
 SEVERAL = pattern(300 * 1024)
@@ -413,6 +423,9 @@ ENVELOPES = [
     ("directory-later-element", "Two devices and an element that version 1 "
      "doesn't know. A reader ignores it, and a rewrite keeps it.",
      DIRECTORY, None, DIRECTORY_LATER, DIRECTORY_NAME),
+    ("largest-directory", "As many devices as fit into 1 MiB, 60,715. One more is "
+     "directory-over-1-MiB.",
+     DIRECTORY, None, LARGEST_DIRECTORY, DIRECTORY_NAME, LARGEST_DEVICES),
     ("status-newer-version", "A status of format version 2 in another layout. "
      "It opens, and the reader reports that an upgrade is needed.",
      STATUS, None, cbor([2, "another layout"]), status_name(DEV_A)),
@@ -516,6 +529,9 @@ def refused():
         case("status-over-1-MiB", "A valid status whose envelope is longer than "
              "1 MiB, which isn't fetched.", 1, status_name(DEV_A),
              sealing("status over 1 MiB", STATUS, TOO_LONG_STATUS, TOO_LONG_RUN)),
+        case("directory-over-1-MiB", "The same for the directory, with 60,716 devices.",
+             1, DIRECTORY_NAME, sealing("directory over 1 MiB", DIRECTORY,
+                                        TOO_LONG_DIRECTORY, TOO_MANY_DEVICES)),
         case("envelope-version-2", "Sealed correctly under version 2. It is junk, "
              "not a sign that an upgrade is needed.", 2, small_name,
              whole(seal(GRAPH, BLOB, salt("version 2"), b"a", version=2))),
@@ -528,6 +544,14 @@ def refused():
         case("another-graph", "Sealed for another graph id with the same key, "
              "which gives another key id.", 4, small_name,
              whole(seal(OTHER_GRAPH, BLOB, salt("other graph"), b"a"))),
+        case("status-of-another-key", "A status that was sealed with another key is "
+             "junk. Only for the directory does the engine stop.",
+             4, status_name(DEV_A),
+             whole(seal(OTHER_KEY, STATUS, salt("other key"), STATUS_A))),
+        case("status-of-another-key-as-the-directory", "The same under the "
+             "directory's name, which is junk too, since the kind comes before the "
+             "key.", 3, DIRECTORY_NAME,
+             whole(seal(OTHER_KEY, STATUS, salt("other key"), STATUS_A))),
         case("directory-of-another-key", "A directory that was sealed with another "
              "key. It isn't junk: the engine stops and leaves it alone.",
              4, DIRECTORY_NAME,

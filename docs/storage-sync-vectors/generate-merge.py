@@ -134,6 +134,12 @@ def result(history, state, tombstones):
         contents = {d[1] for d in state.versions(n).values()}
         if contents - {None}:
             values[n] = sorted((c.hex() if c else "" for c in contents))
+    # By the earliest current version of each content
+    in_order = {n: list(dict.fromkeys(
+        state.data[t][1] for t in versions if state.data[t][0] == n))
+        for n in values}
+    conflicts = {n: [c and c.hex() for c in contents]
+                 for n, contents in in_order.items() if len(contents) > 1}
     return {
         "edges": [{"tag": tag(t), "source": e[0], "label": e[1],
                    "sink": e[2]} for t, e in sorted(state.edges.items())],
@@ -148,26 +154,20 @@ def result(history, state, tombstones):
         "tombstones": [tag(t) for t in sorted(tombstones)],
         "times": {n: {"created": c and list(c), "modified": m and list(m)}
                   for n, (c, m) in sorted(state.times.items())},
+        **({"conflicts": conflicts} if conflicts else {}),
     }
 
 
 VECTORS = []
 
 
-def contents_in_order(expected, n):
-    """The contents of a node, by the earliest current version of each. The
-    versions are in their order."""
-    return list(dict.fromkeys(
-        v["hash"] for v in expected["versions"] if v["node"] == n))
-
-
 def vector(name, note, changes, edges=(), nodes=(), values={}, times={},
-           tombstones=0, versions=None, conflicts=None):
+           tombstones=0, versions=None):
     """changes are (name, actions, options). The rest is what must come out:
     the live edges, the nodes that exist besides the origin, the contents of
-    each node that has data, some times after WALL as (created, modified), how
-    many tombstones there are, the versions in their order, and the contents
-    of nodes in conflict in theirs."""
+    each node that has data in the order in which programs list them, some
+    times after WALL as (created, modified), how many tombstones there are,
+    and the versions in their order."""
     history = History(name)
     for change, actions, options in changes:
         history.add(change, actions, **options)
@@ -179,9 +179,12 @@ def vector(name, note, changes, edges=(), nodes=(), values={}, times={},
     same("edges", sorted((e["source"], e["label"], e["sink"])
                          for e in expected["edges"]), sorted(edges))
     same("nodes", set(expected["nodes"]), {O, *nodes})
+    values = {n: [c if c is None else sha(c.encode()).hex() for c in v]
+              for n, v in values.items()}
     same("values", expected["values"], {
-        n: sorted((c if c is None else sha(c.encode()).hex() for c in v),
-                  key=lambda c: c or "") for n, v in values.items()})
+        n: sorted(v, key=lambda c: c or "") for n, v in values.items()})
+    same("conflicts", expected.get("conflicts", {}),
+         {n: v for n, v in values.items() if len(v) > 1})
     same("tombstones", len(expected["tombstones"]), tombstones)
     for n, wanted in times.items():
         found = expected["times"][n]
@@ -193,12 +196,6 @@ def vector(name, note, changes, edges=(), nodes=(), values={}, times={},
         back = {i.hex(): n for n, i in history.ids.items()}
         same("versions", [(back[v["tag"][0]], v["tag"][1])
                           for v in expected["versions"]], versions)
-    if conflicts is not None:
-        expected["conflicts"] = {
-            n: contents_in_order(expected, n) for n in conflicts}
-        same("conflicts", expected["conflicts"], {
-            n: [sha(c.encode()).hex() for c in v]
-            for n, v in conflicts.items()})
 
 
 def finish(history, name, note):
@@ -334,8 +331,7 @@ def versions():
                ("b", [data(N, "b")], {}),
                ("a", [data(N, "a", ("b", 0))], {}),
                ("again", [data(N, "b")], {"device": "B"})],
-           [], {N}, {N: ["a", "b"]}, versions=[("a", 0), ("again", 0)],
-           conflicts={N: ["a", "b"]})
+           [], {N}, {N: ["a", "b"]}, versions=[("a", 0), ("again", 0)])
     vector("content-twice-current", "Three devices write a, b and a again. "
            "The earliest version of a content decides its place, so a is "
            "listed first.", [
@@ -343,8 +339,16 @@ def versions():
                ("b", [data(N, "b")], {"device": "B"}),
                ("again", [data(N, "a")], {"device": "C"})],
            [], {N}, {N: ["a", "b"]},
-           versions=[("a", 0), ("b", 0), ("again", 0)],
-           conflicts={N: ["a", "b"]})
+           versions=[("a", 0), ("b", 0), ("again", 0)])
+    vector("conflict-with-an-import", "The time of an import counts for no "
+           "node's times, but for the order of the contents, like that of any "
+           "other change.", [
+               ("late", [data(N, "a")], {"at": 3000}),
+               ("import", [data(N, "b")],
+                {"device": "B", "at": 2000, "imported": True}),
+               ("early", [data(N, "c")], {"device": "C", "at": 1000})],
+           [], {N}, {N: ["c", "b", "a"]}, {N: (None, 3000)},
+           versions=[("early", 0), ("import", 0), ("late", 0)])
     vector("replaces-another-node", "A replaces list kills the version of "
            "another node. No writer does this. The other node isn't "
            "touched.", [
@@ -365,13 +369,13 @@ def order():
            "not by the order of arrival.", [
                ("late", [data(N, "a")], {"at": 9}),
                ("early", [data(N, "b")], {"device": "B", "at": 3})],
-           [], {N}, {N: ["a", "b"]}, versions=[("early", 0), ("late", 0)])
+           [], {N}, {N: ["b", "a"]}, versions=[("early", 0), ("late", 0)])
     vector("order-by-counter", "The counter decides between equal times, as a "
            "number.", [
                ("ten", [data(N, "a")], {"at": (5, 10)}),
                ("nine", [data(N, "b")], {"device": "B", "at": (5, 9)}),
                ("large", [data(N, "c")], {"device": "C", "at": (5, 300)})],
-           [], {N}, {N: ["a", "b", "c"]},
+           [], {N}, {N: ["b", "a", "c"]},
            versions=[("nine", 0), ("ten", 0), ("large", 0)])
     # The ids decide, whatever the devices are.
     trial = History("order-by-id")
@@ -383,7 +387,7 @@ def order():
     vector("order-by-id", "The ids of the changes decide between equal "
            "clocks, bytewise.",
            [(c, [data(N, c)], {"device": c, **same}) for c in "ABC"],
-           [], {N}, {N: ["A", "B", "C"]}, versions=[(c, 0) for c in by_id])
+           [], {N}, {N: by_id}, versions=[(c, 0) for c in by_id])
     vector("order-by-index", "The index decides within a change, as a "
            "number.",
            [("one", [data(N, "v%d" % i) for i in range(11)], {})],
@@ -394,13 +398,13 @@ def order():
            "in another order.",
            [(c, [data(N, c)], {"at": at, "zone": zone}) for c, at, zone in (
                ("a", 3000, 330), ("b", 1000, 540), ("c", 2000, -300))],
-           [], {N}, {N: ["a", "b", "c"]},
+           [], {N}, {N: ["b", "c", "a"]},
            versions=[("b", 0), ("c", 0), ("a", 0)])
     vector("order-with-the-opposite-zones", "The same with zones of the "
            "other sign.",
            [(c, [data(N, c)], {"at": at, "zone": zone}) for c, at, zone in (
                ("a", 3000, -330), ("b", 1000, -540), ("c", 2000, 300))],
-           [], {N}, {N: ["a", "b", "c"]},
+           [], {N}, {N: ["b", "c", "a"]},
            versions=[("b", 0), ("c", 0), ("a", 0)])
     twins("only-the-zones-differ", "zone", (-300, -210, 0, 330, 540))
     twins("only-the-programs-differ", "program", (
@@ -438,6 +442,10 @@ def times():
            [], {N}, times={N: ((-500, 7), 0)})
     vector("created-clamped", "A time after the change's counts as the "
            "change's.", [("add", [node(N, (WALL + 500, 0))], {"at": (0, 3)})],
+           [], {N}, times={N: ((0, 3), (0, 3))})
+    vector("created-clamped-by-its-counter", "The time is after the change's "
+           "by its counter alone.",
+           [("add", [node(N, (WALL, 9))], {"at": (0, 3)})],
            [], {N}, times={N: ((0, 3), (0, 3))})
     vector("import-without-times", "An import gives no times of its own.",
            [("add", [node(N), edge(N, L, M), data(N, "a")],

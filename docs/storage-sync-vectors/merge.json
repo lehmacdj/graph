@@ -1105,6 +1105,12 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
+    ]
    }
   },
   {
@@ -1168,6 +1174,12 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     null
+    ]
    }
   },
   {
@@ -1403,6 +1415,12 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+    ]
    }
   },
   {
@@ -1549,6 +1567,86 @@
     "N00000000001": [
      "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
      "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+    ]
+   }
+  },
+  {
+   "name": "conflict-with-an-import",
+   "note": "The time of an import counts for no node's times, but for the order of the contents, like that of any other change.",
+   "changes": [
+    {
+     "id": "4cdfbc8bee0394387ed0db00629f2aed",
+     "outcome": "valid",
+     "cbor": "a80001015041414141414141414141414141414141031b00000199c82ccbb804000581a60005016c4e3030303030303030303031025820ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb0301044161058007482c1e9723cc4cca870868676520312e342e320919021c"
+    },
+    {
+     "id": "e0363eb93721e387bea699869e4c523e",
+     "outcome": "valid",
+     "cbor": "a90001015042424242424242424242424242424242031b00000199c82cc7d004000581a60005016c4e30303030303030303030310258203e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d0301044162058006f507489fced81d51b68c050868676520312e342e320939012b"
+    },
+    {
+     "id": "4488895ce056a8385e89cc95ec700379",
+     "outcome": "valid",
+     "cbor": "a80001015043434343434343434343434343434343031b00000199c82cc3e804000581a60005016c4e30303030303030303030310258202e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6030104416305800748cce297f557f4313d0868676520312e342e320900"
+    }
+   ],
+   "edges": [],
+   "nodeTags": [],
+   "versions": [
+    {
+     "tag": [
+      "4488895ce056a8385e89cc95ec700379",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+     "size": 1
+    },
+    {
+     "tag": [
+      "e0363eb93721e387bea699869e4c523e",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "size": 1
+    },
+    {
+     "tag": [
+      "4cdfbc8bee0394387ed0db00629f2aed",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "size": 1
+    }
+   ],
+   "values": {
+    "N00000000001": [
+     "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    ]
+   },
+   "nodes": [
+    "000000000000",
+    "N00000000001"
+   ],
+   "tombstones": [],
+   "times": {
+    "N00000000001": {
+     "created": null,
+     "modified": [
+      1760000003000,
+      0
+     ]
+    }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
     ]
    }
   },
@@ -1793,6 +1891,12 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    ]
    }
   },
   {
@@ -1866,6 +1970,13 @@
       300
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
+    ]
    }
   },
   {
@@ -1939,6 +2050,13 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+     "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+     "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c"
+    ]
    }
   },
   {
@@ -2082,6 +2200,21 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "0270da4daac514f30bece5788a87ad7b800f59476d0d7e6f70d4b61fbc4f5e9e",
+     "3bfc269594ef649228e9a74bab00f042efc91d5acc6fbee31a382e80d42388fe",
+     "fb04dcb6970e4c3d1873de51fd5a50d7bb46b3383113602665c350ec40b5f990",
+     "e0d2747b9ab7abb6eb65e0373fa1b428a28bd6d8a2380106dcc080f58005ee14",
+     "8e38a1ea5c681c8e9a08f1af465f1f07d33d931de8f71af45ecbe957751c9a86",
+     "ee8616502dd081f3f250cdef1b5f1c40a7be6b5eedd5936f26dccb2c5e312131",
+     "3e8286044388886ee0875bb280f40fc655f55c2016794d6eee8a6012f9555f29",
+     "22a706ae67234e9fce89f07dead8e03e2c9d2e3a3eafa30c86fae1508074a672",
+     "147e82faca64a021f4af180c2acbeaa8be6a43478105110702869e353cda8c46",
+     "45e56db55964c2ea7d66590766543379f642ce975df6db1a730e5d88558ea6fa",
+     "ce9ad9e64710577437be7e6c3a5aba1737bd69d314cdabcd078e5356c64daf81"
+    ]
    }
   },
   {
@@ -2155,6 +2288,13 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    ]
    }
   },
   {
@@ -2228,6 +2368,13 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    ]
    }
   },
   {
@@ -2484,6 +2631,12 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+    ]
    }
   },
   {
@@ -2617,6 +2770,46 @@
     {
      "tag": [
       "df7c82216b5f02957eb313a1ffa6b002",
+      0
+     ],
+     "node": "N00000000001"
+    }
+   ],
+   "versions": [],
+   "values": {},
+   "nodes": [
+    "000000000000",
+    "N00000000001"
+   ],
+   "tombstones": [],
+   "times": {
+    "N00000000001": {
+     "created": [
+      1760000000000,
+      3
+     ],
+     "modified": [
+      1760000000000,
+      3
+     ]
+    }
+   }
+  },
+  {
+   "name": "created-clamped-by-its-counter",
+   "note": "The time is after the change's by its counter alone.",
+   "changes": [
+    {
+     "id": "4c22e8e7a804c138d0cf0f10378ad37e",
+     "outcome": "valid",
+     "cbor": "a80001015041414141414141414141414141414141031b00000199c82cc00004030581a30003016c4e303030303030303030303105821b00000199c82cc0000907485d63623591faf19c0868676520312e342e320919021c"
+    }
+   ],
+   "edges": [],
+   "nodeTags": [
+    {
+     "tag": [
+      "4c22e8e7a804c138d0cf0f10378ad37e",
       0
      ],
      "node": "N00000000001"
@@ -3966,6 +4159,12 @@
       2
      ]
     }
+   },
+   "conflicts": {
+    "K00000000001": [
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
+    ]
    }
   },
   {
@@ -4405,6 +4604,12 @@
       2
      ]
     }
+   },
+   "conflicts": {
+    "K00000000001": [
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    ]
    }
   },
   {
@@ -4839,6 +5044,13 @@
       0
      ]
     }
+   },
+   "conflicts": {
+    "M00000000001": [
+     null,
+     "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+    ]
    }
   },
   {
@@ -5280,6 +5492,12 @@
       1
      ]
     }
+   },
+   "conflicts": {
+    "K00000000001": [
+     null,
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+    ]
    }
   }
  ],

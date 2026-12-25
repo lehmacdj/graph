@@ -279,9 +279,7 @@ test_mergeVectors = do
     >>= either (fail . ((vectorsFile <> ": ") <>)) (pure . testGroup "merge vectors")
       . \json -> do
         vectors <- eitherDecodeStrict json >>= object >>= at "vectors" >>= list >>= traverse object
-        let inOrder = filter (isJust . optionalAt "conflicts") vectors
-        when (null inOrder) $ Left "no vector gives the order of a conflict"
-        (<>) <$> traverse mergeVector vectors <*> traverse conflictOrder inOrder
+        (<>) <$> traverse mergeVector vectors <*> (catMaybes <$> traverse conflictOrder vectors)
 
 mergeVector :: JSONObject -> Reading TestTree
 mergeVector o = do
@@ -357,13 +355,17 @@ mergeVector o = do
     setOf :: (Ord a) => [a] -> Set a
     setOf = setFromList
 
--- | In which order a command lists the contents of nodes in conflict
-conflictOrder :: JSONObject -> Reading TestTree
+-- | In which order a command lists the contents of nodes in conflict, if there
+-- are any
+conflictOrder :: JSONObject -> Reading (Maybe TestTree)
 conflictOrder o = do
   name <- at "name" o >>= text
   changes <- at "changes" o >>= list >>= traverse (object >=> changeIn)
-  conflicts <- at "conflicts" o >>= object >>= traverse (list >=> traverse optionalHex) . KeyMap.toMapText
-  pure . testCase (unpack name <> " in order") . for_ (ordersOf changes) $ \order ->
+  values <- at "values" o >>= contentsByNode
+  conflicts <- maybe (pure mempty) contentsByNode (optionalAt "conflicts" o)
+  unless (keys conflicts == [n | (n, contents) <- mapToList values, length contents > 1]) $
+    Left (unpack name <> " doesn't give the order of each conflict")
+  pure . (<$ guard (not (null conflicts))) . testCase (unpack name <> " in order") . for_ (ordersOf changes) $ \order ->
     withSystemTempDirectory "conflict-order" \dir -> do
       createLogGraph dir
       withLogGraph "ge test" (pure ()) dir \g -> do
@@ -373,6 +375,8 @@ conflictOrder o = do
         for_ (mapToList conflicts) \(n, expected) -> do
           contents <- withTransaction g Reading id \tx -> dataContents tx (unsafeNID n)
           [c.hash | c <- contents] @?= expected
+  where
+    contentsByNode = object >=> traverse (list >=> traverse optionalHex) . KeyMap.toMapText
 
 -- | Which tags a writer may list, docs/storage-sync-vectors/writer-tags.json
 test_writerTagVectors :: IO TestTree

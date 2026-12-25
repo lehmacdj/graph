@@ -93,10 +93,10 @@ import Testing
         let name = try #require(ObjectName(path: vector.objectName))
         let object = try vector.object()
         switch vector.outcome {
-        case "junk" where vector.name == "status-over-1-MiB":
+        case "junk" where vector.objectName.hasPrefix("devices/") && object.count > 1_048_576:
             // It is never fetched, so the reader of the bucket refuses it
             // (RemoteGraphTests), and not this one.
-            #expect(object.count > 1_048_576)
+            #expect(vector.step == 1)
         case "another-key":
             let found = vectors.otherGraphs[0].keys.id
             #expect(vector.step == JunkObject.otherKey(found).step)
