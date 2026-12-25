@@ -54,7 +54,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** The owner's 512 MiB limit on a change is measured on its encoded operation.
 - **Instead of:** Measuring the effect on the database, or counting actions. Neither is known as the change grows, and neither matches what is uploaded and stored.
 - **Why:** The writer buffers encoded actions, so it knows this size at every step, and it is the size of the segment and of every device's copy.
-- **To change it later:** Change the writers. Readers accept any change of up to 4 GiB minus 61 bytes.
+- **To change it later:** Change the writers. Readers accept any change of up to 4 GiB minus 60 bytes.
 - **Details:** [change hierarchy note, question 9.4](../storage-sync-drafts/change-hierarchy-2026-12.md#94-the-largest-change-a-writer-makes)
 
 ## large-change-threshold
@@ -513,17 +513,17 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A segment with more than one change is at most 4 MiB, framing included. That also holds for segments that a later program merges.
 - **Instead of:** 16 MiB for merged segments, which saves some requests, but adds a second limit, and such segments would have to be streamed.
 - **Why:** The owner decided that writers keep a segment of several changes within 4 MiB. One limit for all writers is the simplest.
-- **Checked:** Only arithmetic. That the owner's rule covers merged segments is an agent's reading. A merged segment that lists tens of thousands of others needs about 40 bytes for each, so the first of them for a year may need several blocks.
+- **Checked:** Only arithmetic. That the owner's rule covers merged segments is an agent's reading.
 - **To change it later:** Change the engine. Readers accept segments of up to 4 GiB.
 - **Details:** [Segments](object-storage.md#segments), [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3)
 
 ## rollout
 
-- **Chosen:** The first version that syncs real data can read a bucket in which a later program has merged segments: it understands the list of held segments, and lists again when a listed segment is gone.
+- **Chosen:** The first version that syncs real data can read a bucket in which a later program has merged segments: it takes each change once, whichever segments hold it, ignores `merged/`, and lists again when a listed segment is gone.
 - **Instead of:** Leaving that to the version that merges. Every device would then need an upgrade before the first merge.
-- **Why:** A program that can't read such a bucket would fetch everything twice, or fail when segments are deleted. Reading costs one array and one rule.
+- **Why:** A program that can't would fail when segments are deleted, or report an upgrade for a directory that it doesn't need.
 - **Checked:** Two agents, by reading.
-- **To change it later:** The list is part of the segment's frame, so leaving it out later isn't possible. The order of work can change.
+- **To change it later:** Which directories version 1 ignores can't change once it is in use. The order of work can.
 - **Details:** [What the format keeps open](compaction-and-snapshots.md#what-the-format-keeps-open)
 
 ## blob-collection-fence
@@ -644,9 +644,9 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## validity-details
 
-- **Chosen:** Some details of what is valid. A CBOR tag may hold any well-formed content, so no rule on bignums is needed. An empty list in the directory is valid. A status or directory object of more than 1 MiB is junk, so that nobody with only the bucket's credential can make every device load gigabytes. For a segment, a status and the directory, every format version other than 1 is an unknown one, also 0 and very large numbers, and the object is never overwritten. A tag of the same change must name an earlier action than the one that lists it. A segment without changes is valid. An entry of a segment's list of other segments must have a sound range that lies within the segment's own.
+- **Chosen:** Some details of what is valid. A CBOR tag may hold any well-formed content, so no rule on bignums is needed. An empty list in the directory is valid. A status or directory object of more than 1 MiB is junk, so that nobody with only the bucket's credential can make every device load gigabytes. For a segment, a status and the directory, every format version other than 1 is an unknown one, also 0 and very large numbers, and the object is never overwritten. A tag of the same change must name an earlier action than the one that lists it. A segment without changes is valid.
 - **Instead of:** Accepting any index, with which a change could kill a fact that it adds later, or name one that never exists. Refusing empty segments, or not checking the ranges, which leaves programs to differ. Calling a very large version invalid, so that a program could overwrite what a newer one wrote.
-- **Sizes:** A change may take 4 GiB minus 61 bytes, not the whole 4 GiB of a segment, since one that fits only at a low position couldn't be sent again by a repair. A writer checks the size of a status and the directory before it uploads them, since a reader treats a longer one as missing. Astra found both on 2026-12-25 and tested the first with a change of that size.
+- **Sizes:** A change may take 4 GiB minus 60 bytes, not the whole 4 GiB of a segment, since one that fits only at a low position couldn't be sent again by a repair. A writer checks the size of a status and the directory before it uploads them, since a reader treats a longer one as missing. Astra found both on 2026-12-25 and tested the first with a change of that size.
 - **Why:** Both programs must agree on what is valid. No writer needs what these rules forbid.
 - **Checked:** Two agents, by reading: one found the gaps from the code, another settled them.
 - **To change it later:** Until the format is frozen, change the text and the vectors. Afterwards it needs a new format version. The owner can still decide otherwise before that.
@@ -932,8 +932,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## room-for-later-writers
 
-- **Chosen:** A later program lists at most 100,000 segments in one merged segment, and adds elements of at most 64 KiB to a status or the directory. Readers of version 1 don't enforce either.
-- **Instead of:** Limits that readers enforce. They would be permanent, and an object over them would count as invalid, although nothing is wrong with its changes.
-- **Why:** Version 1 writes neither. Astra calculated on 2026-12-25 that a list of 100 million segments, which the format allows, takes a reader over 3 GB of memory, and showed that a large unknown element leaves no room for a retirement.
+- **Chosen:** A later program adds elements of at most 64 KiB to a status or the directory. Readers of version 1 don't enforce it.
+- **Instead of:** A limit that readers enforce. It would be permanent, and an object over it would count as junk.
+- **Why:** Version 1 adds none. Astra showed on 2026-12-25 that a large unknown element leaves no room for a retirement.
 - **To change it later:** Change the text, as long as readers of version 1 can still handle what is written.
-- **Details:** [Merging segments](compaction-and-snapshots.md), [The status object](devices-and-the-directory.md#the-status-object)
+- **Details:** [The status object](devices-and-the-directory.md#the-status-object)
