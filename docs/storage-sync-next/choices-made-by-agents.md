@@ -846,3 +846,12 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The owner asked that the app warn as well (2026-12-25), not how. New content that isn't text can come only from resolving a conflict, and `check-types` finds what the app misses.
 - **To change it later:** Change the app. Nothing is stored.
 - **Details:** [Types that no longer fit](imports-types-and-migration.md#types-that-no-longer-fit)
+
+## credentials-per-bucket
+
+- **Chosen:** A device stores credentials for each bucket. `set-credentials` takes the bucket from the configured graphs if there is only one, and the commands that go to a new bucket ask for its credentials.
+- **Instead of:** (a) One set for the whole device. A move to another provider, or with a token that is limited to one bucket, then can't look at the old bucket once the new credentials are stored, so nothing says what would be left behind there. (b) One set for each endpoint, which has the same fault with tokens limited to one bucket. (c) One set for each graph, which has to be entered again for each graph in the same bucket.
+- **Why:** It is one rule for one graph, several graphs and a move. With one bucket, as usual, the user notices nothing.
+- **Limit:** A token for several buckets is entered once for each. Credentials of a bucket that isn't used any more stay in the Keychain.
+- **To change it later:** The programs change, and the user enters the credentials again.
+- **Details:** [Credentials](commands-and-configuration.md#credentials)

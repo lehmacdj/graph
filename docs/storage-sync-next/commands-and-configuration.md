@@ -67,7 +67,7 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 
 | Command | What it does |
 |---|---|
-| `set-credentials [--access-key-id <id>]` | stores the credentials (below) |
+| `set-credentials [--endpoint <url> --bucket <name>] [--access-key-id <id>]` | stores the credentials of a bucket (below) |
 | `add <dir> [remote options]` | syncs a SQLite graph, switching a local graph to synced. It refuses if the bucket already holds the graph. For one that is synced already, such as a [backup](rebuilding-and-recovery.md#backups), it only writes the configuration entry [AGENT CHOICE: directory-copies] |
 | `join <dir> <graph id> [remote options]` | makes a missing or empty directory a new device of that graph (see Rebuilding and recovery) |
 | `join --merge <dir> <graph id> [remote options] [--yes]` | merges the graph at `<dir>`, local or synced, into that graph (see Rebuilding and recovery) |
@@ -89,9 +89,9 @@ Errors are readable sentences with their code in parentheses, and Keychain error
 
 **Exit statuses:** 0 if the work is done, or finishes later without the command; 64 (`EX_USAGE`) for a mistake in the arguments; 130 if the command was interrupted; and 1 for everything else, also if the user answers a question with no, or if the command gives up waiting.
 
-**Questions.** `--yes` answers the question of a merge or a move, also the one that `ge sync repair` asks when the entry already names another bucket. Without a terminal and without `--yes`, these commands refuse with `needs-confirmation` and change nothing.
+**Questions.** `--yes` answers the question of a merge or a move, also the one that `ge sync repair` asks when the entry already names another bucket. Without a terminal and without `--yes`, these commands refuse with `needs-confirmation` and change nothing. They refuse before they look at the old bucket, since the look already asks the engine for a repair. The refusal names both buckets. `--yes` also agrees to what a second look finds, if something arrived between the look and the step. What each look finds is printed.
 
-**`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`.
+**`add`** makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification. It prints the graph id, and how another device joins it. The remote options are required unless the graph is configured already. If the endpoint needs credentials and none are stored for the bucket, `add` asks for them on a terminal, as `set-credentials` does. Otherwise it warns with `no-credentials`. `join`, `join --merge` and a move with `repair` ask in the same way for those of the bucket that they go to, but without a terminal they refuse with `no-credentials`, since they have to read that bucket first. [AGENT CHOICE: credentials-per-bucket]
 
 **If the bucket already holds a graph of this id,** and `<dir>` is a local graph, `add` refuses before it changes anything, and prints the command that merges this copy into it. That happens when a local graph was copied and the other copy was added first:
 
@@ -116,10 +116,10 @@ It warns about a folder that macOS protects from background programs. On a Mac, 
 ```
 $ ge sync add ~/Graphs/main --endpoint https://0123abcd.r2.cloudflarestorage.com --bucket graphs --prefix main
 Switched /Users/devin/Graphs/main from local to synced
-No object storage credentials are stored on this Mac yet.
+No credentials for bucket graphs are stored on this Mac yet.
 Access key id: 3c1f…
 Secret access key:
-Stored the credentials for 3c1f… in the Keychain
+Stored the credentials 3c1f… for bucket graphs in the Keychain
 Syncing /Users/devin/Graphs/main (graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60) with https://0123abcd.r2.cloudflarestorage.com bucket graphs prefix main
 On another device: ge sync join <dir> 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
 ```
@@ -135,7 +135,7 @@ If the directory object is damaged or fails to open under the key, it refuses wi
 **`status`** shows, at the top:
 
 - whether the app's service is installed, and whether launchd has it loaded;
-- `stored for <access key id>`, read from the item's attributes only, or `none (ge sync set-credentials stores them)`, and never the secret;
+- for each bucket of a configured graph that needs credentials, `stored for <access key id>`, read from the item's attributes only, or `none (ge sync set-credentials stores them)`, and never the secret;
 - the configuration file.
 
 For each graph, it shows:
@@ -160,24 +160,25 @@ With a `<dir>`, it shows only that graph, even if it isn't configured.
 
 ## Credentials
 
-The credentials are an access key id and a secret. Each device has its own bucket token, so each can be revoked on its own. The token gives access only. It isn't an encryption key, and nothing is encrypted more than once for it (see Encryption). It must allow reading, listing and writing. All the graphs of a device whose endpoint needs credentials use the same credentials.
+The credentials are an access key id and a secret. Each device has its own bucket token, so each can be revoked on its own. The token gives access only. It isn't an encryption key, and nothing is encrypted more than once for it (see Encryption). It must allow reading, listing and writing. A device stores credentials for each bucket, which is an endpoint and a bucket name, so graphs in one bucket share them. A token may be limited to one bucket, and a move needs the old and the new bucket at once. [AGENT CHOICE: credentials-per-bucket]
 
-They are stored as one generic password item in the data protection keychain:
+The credentials of a bucket are one generic password item in the data protection keychain:
 
 | Field | Value |
 |---|---|
 | `kSecUseDataProtectionKeychain` | `true` |
 | `kSecAttrAccessGroup` | `YJTZ9H869C.io.github.lehmacdj.graph` |
 | `kSecAttrService` | `io.github.lehmacdj.graph-syncd` |
-| `kSecAttrAccount` | the access key id |
+| `kSecAttrAccount` | the endpoint, a space, and the bucket, as the configuration entry has them |
+| `kSecAttrGeneric` | the access key id, in UTF-8 |
 | `kSecValueData` | the secret, in UTF-8 |
 | `kSecAttrAccessible` | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` |
 
 Nodal, on iOS and as a Mac Catalyst app, and `graph-syncd.app` list the group in `keychain-access-groups`, and their provisioning profiles authorize it. A Mac Catalyst app can use no other keychain, so this group is the only way for them to share the item.
 
-Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Mac. The Mac app writes the item, but reads only its account, to show it. `ge` is not signed, so it can't use this keychain. It runs `graph-syncd set-credentials` instead.
+Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Mac. The Mac app writes the item, but reads only its attributes, to show the access key id. `ge` is not signed, so it can't use this keychain. It runs `graph-syncd set-credentials` instead.
 
-**`set-credentials`,** on a terminal, asks for the access key id, unless it is given, and then for the secret, without showing it. Otherwise `--access-key-id` is required, and the secret is read from standard input. It stores the item, posts the configuration notification, and prints `Stored the credentials for <id> in the Keychain`. Its errors use the `SecBase.h` constants:
+**`set-credentials`** stores the credentials of the bucket that `--endpoint` and `--bucket` name. Without them, it takes the bucket of the configured graphs, if those that need credentials all use the same one. Otherwise it refuses with `which-bucket`, and lists them. [AGENT CHOICE: credentials-per-bucket] It replaces what is stored for that bucket and touches no other. On a terminal, it asks for the access key id, unless it is given, and then for the secret, without showing it. Otherwise `--access-key-id` is required, and the secret is read from standard input. It stores the item, posts the configuration notification, and prints `Stored the credentials <id> for bucket <bucket> in the Keychain`. Its errors use the `SecBase.h` constants:
 
 - `errSecMissingEntitlement` (-34018): `this graph-syncd isn't signed with the Keychain group that the sync service uses (keychain-group-missing, OSStatus -34018): use the graph-syncd.app that Xcode builds, with its provisioning profile`
 - `errSecInteractionNotAllowed` (-25308) and `errSecNotAvailable` (-25291): `the Keychain of this Mac isn't available (keychain-not-available, OSStatus …): log in at the Mac's screen first`
@@ -191,6 +192,8 @@ Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Ma
 - an endpoint URL, a bucket, a region (`auto` for R2), and a prefix (see Object storage);
 - one `paused` flag, with the date since which the graph is paused (`pausedSince`, in ISO 8601, absent while it isn't paused). `ge sync pause` sets it. An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
 
+A program that rewrites the file keeps every field that it doesn't know, in an entry and outside of them, so an older program doesn't undo what a newer one wrote.
+
 An endpoint may also be a `file:` URL of a local directory that holds buckets. It behaves like object storage, conditional writes included. Tests use it to sync processes on one machine without a network. On iOS, the app keeps its object storage settings in its user defaults.
 
 A recovery uses the same `paused` flag (see Rebuilding and recovery: Running a recovery). Before `ge sync resume` clears the flag, it writes a merge's pending `merge_remote` into the entry, creating the entry if there is none, and then deletes `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
@@ -200,7 +203,7 @@ A recovery uses the same `paused` flag (see Rebuilding and recovery: Running a r
 - If an entry is gone, paused or changed, it stops its engine, after flushing it.
 - If an entry is new, changed or no longer paused, it starts an engine, which waits for the graph's lock.
 - If the directory at an entry's path isn't the one that its engine has open, for example after the user moved it away and joined again, it stops that engine and starts one for the directory that is there. `join` posts the notification when the graph is there.
-- If the credentials changed, it restarts each engine whose endpoint needs them.
+- If the credentials changed, it restarts each engine whose bucket needs them.
 
 An engine doesn't start while its database holds a merge's pending `merge_remote`, whatever the entry says. [AGENT CHOICE: merge-configuration-crash] The service keeps running when nothing is configured. No command restarts it through launchd. A program that runs a rebuild or a merge pauses only that graph, while the others go on syncing.
 
@@ -210,7 +213,7 @@ The app has one screen with the sync settings of a graph, on iOS and on the Mac.
 
 - **Graph:** its id and mode, and "Enable sync".
 - **Object storage:** the endpoint, bucket, region and prefix. On a Mac, these are the graph's entry in the service's configuration. Changing the bucket of a synced graph moves it, as `ge sync repair` with remote options does.
-- **Credentials:** the access key id and the secret. The screen says "Not set: enter the access key id and secret of your bucket", or "Saved on this device for <id>; leave empty to keep them". After they change, iOS restarts its engine, and the Mac posts the configuration notification.
+- **Credentials:** the access key id and the secret for the graph's bucket. The screen says "Not set: enter the access key id and secret of your bucket", or "Saved on this device for <id>; leave empty to keep them". After they change, iOS restarts its engine, and the Mac posts the configuration notification.
 - **Sync service** (Mac only): whether it is installed and running, with "Turn on" and "Turn off" (see Processes on one device).
 - **Status and notices:** what `ge sync status` shows for the graph. Notices can be dismissed.
 - **Devices:** the devices, with their actions to retire, rejoin, pause and resume. On iOS there is also a field for this device's name (see Devices and the directory, and Retiring, pausing and rejoining).
