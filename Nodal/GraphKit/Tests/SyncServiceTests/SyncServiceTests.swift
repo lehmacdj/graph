@@ -76,6 +76,8 @@ func temporaryDirectory() -> URL {
             == .setCredentials(accessKeyID: "AK"))
         #expect(try Invocation.parse(["set-credentials"]).command
             == .setCredentials(accessKeyID: nil))
+        #expect(try Invocation.parse(["set-credentials", "--bucket", "b", "--endpoint", "e"]).command
+            == .setCredentials(bucket: BucketID(endpoint: "e", bucket: "b"), accessKeyID: nil))
         #expect(try Invocation.parse(["print-plist", "--bundle-program", "Contents/MacOS/x"])
             .command == .printPlist(bundleProgram: "Contents/MacOS/x"))
         #expect(try Invocation.parse(["--help"]).command == .help)
@@ -115,6 +117,10 @@ func temporaryDirectory() -> URL {
             == "add needs --endpoint with the other remote options")
         #expect(message(["status", "--bucket", "b"]) == "status does not take --bucket")
         #expect(message(["add", "g", "--merge"]) == "add does not take --merge")
+        #expect(message(["set-credentials", "--bucket", "b"])
+            == "set-credentials needs --endpoint with --bucket")
+        #expect(message(["set-credentials", "--endpoint", "e"])
+            == "set-credentials needs --bucket with --endpoint")
         #expect(message(["status", "--config"]) == "--config needs a value")
         #expect(message(["status", "--config", "a", "--config", "b"])
             == "--config is given twice")
@@ -229,18 +235,18 @@ func temporaryDirectory() -> URL {
     @Test func objectStores() throws {
         var graph = RemoteOptions(endpoint: "file:///tmp/remote", bucket: "b", prefix: "p")
         #expect(!graph.needsCredentials)
-        let files = try graph.objectStore { throw ServiceError.noCredentials }
+        let files = try graph.objectStore { throw ServiceError.accessKeyIDNeeded }
         #expect((files as? FileSystemObjectStore)?.directory.path == "/tmp/remote/b")
         graph.endpoint = "https://acct.r2.cloudflarestorage.com"
         #expect(graph.needsCredentials)
-        #expect(throws: ServiceError.noCredentials) {
-            _ = try graph.objectStore { throw ServiceError.noCredentials }
+        #expect(throws: ServiceError.accessKeyIDNeeded) {
+            _ = try graph.objectStore { throw ServiceError.accessKeyIDNeeded }
         }
         let s3 = try graph.objectStore { S3Credentials(accessKeyID: "a", secretAccessKey: "s") }
         #expect((s3 as? S3ObjectStore)?.configuration.bucket == "b")
         graph.endpoint = "ftp://x"
         #expect(throws: ServiceError.invalidEndpoint("ftp://x")) {
-            _ = try graph.objectStore { throw ServiceError.noCredentials }
+            _ = try graph.objectStore { throw ServiceError.accessKeyIDNeeded }
         }
     }
 }
@@ -267,16 +273,20 @@ func temporaryDirectory() -> URL {
     @Test func fileStore() throws {
         let url = temporaryDirectory().appending(path: "dir/credentials.json")
         let store = FileCredentialStore(url: url)
-        #expect(try store.load() == nil)
-        #expect(try store.accessKeyID() == nil)
-        try store.save(S3Credentials(accessKeyID: "AK", secretAccessKey: "s"))
-        #expect(try store.load() == S3Credentials(accessKeyID: "AK", secretAccessKey: "s"))
-        #expect(try store.accessKeyID() == "AK")
+        let one = BucketID(endpoint: "https://e", bucket: "b")
+        let other = BucketID(endpoint: "https://e", bucket: "c")
+        #expect(try store.load(for: one) == nil)
+        #expect(try store.accessKeyID(for: one) == nil)
+        try store.save(S3Credentials(accessKeyID: "AK", secretAccessKey: "s"), for: one)
+        try store.save(S3Credentials(accessKeyID: "BK", secretAccessKey: "t"), for: other)
+        #expect(try store.load(for: one) == S3Credentials(accessKeyID: "AK", secretAccessKey: "s"))
+        #expect(try store.accessKeyID(for: other) == "BK")
         let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]
         #expect(mode as? Int == 0o600)
-        try store.delete()
-        try store.delete()
-        #expect(try store.load() == nil)
+        try store.delete(for: one)
+        try store.delete(for: one)
+        #expect(try store.load(for: one) == nil)
+        #expect(try store.accessKeyID(for: other) == "BK")
     }
 
     @Test func fileOfKeys() throws {

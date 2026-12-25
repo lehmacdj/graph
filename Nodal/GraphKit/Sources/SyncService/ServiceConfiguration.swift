@@ -18,6 +18,33 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     public var prefix: String
     /// Since when no engine syncs the graph. Absent if it isn't paused.
     public var pausedSince: Date?
+    fileprivate var unknown = UnknownFields()
+
+    private enum CodingKeys: CodingKey, CaseIterable {
+        case directory, endpoint, bucket, region, prefix, pausedSince
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        directory = try fields.decode(String.self, forKey: .directory)
+        endpoint = try fields.decode(String.self, forKey: .endpoint)
+        bucket = try fields.decode(String.self, forKey: .bucket)
+        region = try fields.decode(String.self, forKey: .region)
+        prefix = try fields.decode(String.self, forKey: .prefix)
+        pausedSince = try fields.decodeIfPresent(Date.self, forKey: .pausedSince)
+        unknown = try UnknownFields(of: decoder, besides: CodingKeys.allCases)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(directory, forKey: .directory)
+        try fields.encode(endpoint, forKey: .endpoint)
+        try fields.encode(bucket, forKey: .bucket)
+        try fields.encode(region, forKey: .region)
+        try fields.encode(prefix, forKey: .prefix)
+        try fields.encodeIfPresent(pausedSince, forKey: .pausedSince)
+        try unknown.encode(to: encoder)
+    }
 
     public init(directory: String, _ graph: ConfiguredGraph) {
         self.directory = directory
@@ -42,6 +69,8 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
 }
 
 extension RemoteOptions {
+    var bucketID: BucketID { BucketID(endpoint: endpoint, bucket: bucket) }
+
     /// Whether the endpoint needs credentials (it is not a local directory).
     var needsCredentials: Bool { !(URL(string: endpoint)?.isFileURL ?? false) }
 
@@ -75,8 +104,30 @@ extension RemoteOptions {
 public struct ServiceConfiguration: Codable, Sendable, Equatable {
     public var graphs: [GraphConfiguration]
 
+    private var unknown = UnknownFields()
+
+    private enum CodingKeys: CodingKey, CaseIterable { case graphs }
+
     public init(graphs: [GraphConfiguration] = []) {
         self.graphs = graphs
+    }
+
+    public init(from decoder: any Decoder) throws {
+        graphs = try decoder.container(keyedBy: CodingKeys.self).decode(
+            [GraphConfiguration].self, forKey: .graphs)
+        unknown = try UnknownFields(of: decoder, besides: CodingKeys.allCases)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(graphs, forKey: .graphs)
+        try unknown.encode(to: encoder)
+    }
+
+    /// The buckets of the graphs that need credentials.
+    var bucketsWithCredentials: [BucketID] {
+        Set(graphs.map(\.remote).filter(\.needsCredentials).map(\.bucketID))
+            .sorted { $0.account < $1.account }
     }
 
     /// The entry of the graph in `directory`, however the entry spells it.
@@ -90,13 +141,16 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
             ?? graphs.firstIndex { place != nil && DirectoryID($0.directory) == place }
     }
 
-    /// Adds an entry, or replaces whatever there is for the same directory.
+    /// Adds an entry, or replaces whatever there is for the same directory, but for the
+    /// fields there that this version doesn't know.
     public mutating func set(_ graph: GraphConfiguration) {
+        var graph = graph
         let place = DirectoryID(graph.directory)
         func isOther(_ entry: GraphConfiguration) -> Bool {
             entry.directory != graph.directory
                 && (place == nil || DirectoryID(entry.directory) != place)
         }
+        for old in graphs where !isOther(old) { graph.unknown.add(old.unknown) }
         let i = index(of: graph.directory) ?? graphs.endIndex
         graphs = graphs[..<i].filter(isOther) + [graph] + graphs[i...].filter(isOther)
     }
@@ -139,9 +193,11 @@ public struct ConfigurationFile: Sendable {
     public func load() throws -> ServiceConfiguration { try file.load() }
 
     /// Changes what the file holds now, and tells the service.
-    public func change(_ body: (inout ServiceConfiguration) throws -> Void) throws {
-        try file.change(body)
+    @discardableResult
+    public func change<T>(_ body: (inout ServiceConfiguration) throws -> T) throws -> T {
+        let result = try file.change(body)
         DarwinNotification.post(Self.changedNotification)
+        return result
     }
 
     /// The same for what takes a while (`LockedFile.change`).
@@ -177,14 +233,13 @@ private actor FileGraphEntry: GraphEntry {
     }
 
     func write(_ entry: ConfiguredGraph) throws {
-        let new = GraphConfiguration(directory: directory, entry)
-        try file.change {
+        known = .some(try file.change {
             if let known, known != $0.graph(directory: directory) {
                 throw ServiceError.configurationChanged(directory)
             }
-            $0.set(new)
-        }
-        known = .some(new)
+            $0.set(GraphConfiguration(directory: directory, entry))
+            return $0.graph(directory: directory)
+        })
     }
 }
 

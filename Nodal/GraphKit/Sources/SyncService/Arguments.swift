@@ -7,8 +7,9 @@ import GraphStore
 public struct Invocation: Sendable, Equatable {
     public enum Command: Sendable, Equatable {
         case help
-        /// Without an id, asked for on a terminal.
-        case setCredentials(accessKeyID: String?)
+        /// Without a bucket, that of the configured graphs. Without an id, asked for on a
+        /// terminal.
+        case setCredentials(bucket: BucketID? = nil, accessKeyID: String?)
         /// Without a remote, the configured one.
         case add(directory: String, remote: RemoteOptions?)
         /// Makes the directory a device of this graph. `merge` is needed when
@@ -78,9 +79,10 @@ public struct Invocation: Sendable, Equatable {
         service comes with the Nodal app.
 
         commands:
-          set-credentials [--access-key-id <id>]
-                  store the object storage credentials in the Keychain; the secret
-                  access key is asked for on a terminal, or read from standard input
+          set-credentials [--endpoint <url> --bucket <name>] [--access-key-id <id>]
+                  store the credentials of a bucket in the Keychain, by default of the
+                  one that the graphs use; the secret access key is asked for on a
+                  terminal, or read from standard input
           add <dir> [<remote options>]
                   sync the graph in <dir>, switching a local graph to synced; the remote
                   options can be left out if the graph is configured already
@@ -123,7 +125,7 @@ public struct Invocation: Sendable, Equatable {
 
     private static let specs: [String: Spec] = [
         "help": Spec(),
-        "set-credentials": Spec(options: ["--access-key-id"]),
+        "set-credentials": Spec(options: ["--endpoint", "--bucket", "--access-key-id"]),
         "add": Spec(positionals: ["<dir>"], options: remote),
         "join": Spec(
             positionals: ["<dir>", "<graph id>"], options: remote, flags: ["--merge", "--yes"]),
@@ -210,7 +212,14 @@ public struct Invocation: Sendable, Equatable {
         let parsed: Command
         switch command {
         case "set-credentials":
-            parsed = .setCredentials(accessKeyID: options["--access-key-id"])
+            var bucket: BucketID?
+            switch (options["--endpoint"], options["--bucket"]) {
+            case (let endpoint?, let name?): bucket = BucketID(endpoint: endpoint, bucket: name)
+            case (nil, nil): break
+            case (nil, _): throw .usage("\(command) needs --endpoint with --bucket")
+            case (_, nil): throw .usage("\(command) needs --bucket with --endpoint")
+            }
+            parsed = .setCredentials(bucket: bucket, accessKeyID: options["--access-key-id"])
         case "add":
             parsed = .add(directory: positionals[0], remote: try remoteOptions(options, command))
         case "join":

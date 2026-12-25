@@ -86,7 +86,8 @@ private actor Service {
     private var runners: [String: EntryRunner] = [:]
     /// The last runner of each directory, which can still be stopping.
     private var latest: [String: EntryRunner] = [:]
-    private var credentials: S3Credentials?
+    /// Of the buckets of these entries.
+    private var credentials: [BucketID: S3Credentials] = [:]
     /// As it was read last.
     private var configuration: ServiceConfiguration?
     /// Whether to look again even if the file is the same.
@@ -121,19 +122,19 @@ private actor Service {
         }
         let wanted = Dictionary(
             entries.filter { !$0.isPaused }.map { ($0.directory, $0) }, uniquingKeysWith: { $1 })
-        var haveCredentialsChanged = false
-        if wanted.values.contains(where: \.remote.needsCredentials) {
+        let before = credentials
+        credentials = [:]
+        for bucket in ServiceConfiguration(graphs: Array(wanted.values)).bucketsWithCredentials {
             do {
-                let stored = try context.credentials?.load()
-                haveCredentialsChanged = stored != credentials
-                credentials = stored
+                credentials[bucket] = try context.credentials?.load(for: bucket)
             } catch {
-                log("Can't read the credentials: \(describe(error))")
+                log("Can't read the credentials for bucket \(bucket.bucket): \(describe(error))")
+                credentials[bucket] = before[bucket]
             }
         }
         for (directory, runner) in runners {
             let isSame = wanted[directory] == runner.entry
-                && !(haveCredentialsChanged && runner.entry.remote.needsCredentials)
+                && credentials[runner.entry.remote.bucketID] == before[runner.entry.remote.bucketID]
             if isSame, await runner.lookAgain() { continue }
             runners[directory] = nil
             await runner.stop()

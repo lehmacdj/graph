@@ -50,10 +50,17 @@ private final class Mac: Sendable {
     }
 
     /// Runs a command, and gives its status and what it printed.
-    func run(_ words: [String], answers: [String]? = nil) async throws -> (status: Int32, text: String) {
+    /// - Parameter onOutput: gets each text that it prints, before the command goes on.
+    func run(
+        _ words: [String], answers: [String]? = nil,
+        onOutput: @escaping @Sendable (String) -> Void = { _ in }
+    ) async throws -> (status: Int32, text: String) {
         var context = context
         let text = Mutex("")
-        context.output = { line in text.withLock { $0 += line + "\n" } }
+        context.output = { line in
+            text.withLock { $0 += line + "\n" }
+            onOutput(line)
+        }
         context.errorOutput = context.output
         if let answers {
             self.answers.withLock { $0 = answers }
@@ -176,6 +183,11 @@ private func eventually(
         #expect(!FileManager.default.fileExists(atPath: mac.path("new")))
         // Launchd would start it again after a failure.
         #expect(try await mac.run(["run"]).status == 0)
+        try mac.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: mac.path("g"),
+                ConfiguredGraph(remote: RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p"))))
+        }
         #expect(try await mac.run(["status"]).text.contains("(keychain-not-built)"))
     }
 
@@ -208,19 +220,21 @@ private func eventually(
         for name in ["one", "two"] { _ = try await mac.create(name) }
         let first = try await mac.run(["add", "one"] + remote)
         #expect(first.status == 0)
-        #expect(first.text.contains("warning: No object storage credentials are stored on this Mac"))
+        #expect(first.text.contains("warning: No credentials for bucket b are stored on this Mac"))
         #expect(first.text.contains("(no-credentials)"))
         let second = try await mac.run(["add", "two"] + remote, answers: ["AK", "s3cr3t"])
         #expect(second.status == 0)
         #expect(second.text.contains("""
-            No object storage credentials are stored on this Mac yet.
-            Stored the credentials for AK in the Keychain
+            No credentials for bucket b are stored on this Mac yet.
+            Stored the credentials AK for bucket b in the Keychain
 
             """))
-        #expect(mac.credentials.load() == S3Credentials(accessKeyID: "AK", secretAccessKey: "s3cr3t"))
+        #expect(mac.credentials.load(for: BucketID(endpoint: "https://e.example", bucket: "b"))
+            == S3Credentials(accessKeyID: "AK", secretAccessKey: "s3cr3t"))
         #expect(!second.text.contains("s3cr3t"))
         let status = try await mac.run(["status"]).text
-        #expect(status.contains("Credentials: stored for AK\n"))
+        #expect(status
+            .contains("Credentials for bucket b at https://e.example: stored for AK\n"))
         #expect(!status.contains("s3cr3t"))
 
         #expect(try await mac.run(["set-credentials"]).text.contains("(access-key-id-needed)"))
@@ -254,6 +268,265 @@ private func eventually(
         }
         #expect(try await mac.run(["status"]).text
             .contains("clock: 90 s ahead of the object storage's (clock-offset)"))
+    }
+
+    /// Three buckets of two providers. Each takes only its own access key id.
+    private final class Buckets: Sendable {
+        static let ids = [
+            BucketID(endpoint: "https://e", bucket: "b"): "ONE",
+            BucketID(endpoint: "https://e", bucket: "c"): "TWO",
+            BucketID(endpoint: "https://f", bucket: "b"): "THREE",
+        ]
+        struct Denied: Error {}
+        private let stores = Dictionary(
+            uniqueKeysWithValues: ids.keys.map { ($0, InMemoryObjectStore()) })
+        /// The buckets that were opened, with the secrets.
+        let opened = Mutex<[(bucket: BucketID, secret: String)]>([])
+        let wasDenied = Mutex(false)
+
+        func open(
+            _ remote: RemoteOptions, _ credentials: () throws -> S3Credentials
+        ) throws -> any ObjectStore {
+            let bucket = BucketID(endpoint: remote.endpoint, bucket: remote.bucket)
+            let given = try credentials()
+            guard given.accessKeyID == Self.ids[bucket] else {
+                wasDenied.withLock { $0 = true }
+                throw Denied()
+            }
+            opened.withLock { $0.append((bucket, given.secretAccessKey)) }
+            return stores[bucket]!
+        }
+
+        func secrets(_ endpoint: String, _ bucket: String) -> [String] {
+            let id = BucketID(endpoint: endpoint, bucket: bucket)
+            return opened.withLock { $0.filter { $0.bucket == id }.map(\.secret) }
+        }
+    }
+
+    private func words(_ endpoint: String, _ bucket: String, prefix: String = "p") -> [String] {
+        ["--endpoint", endpoint, "--bucket", bucket, "--prefix", prefix]
+    }
+
+    /// Two buckets at one endpoint, and one of the same name at another.
+    @Test func credentialsOfSeveralBuckets() async throws {
+        let buckets = Buckets()
+        let mac = Mac { $0.bucket = { try buckets.open($0, $1) } }
+        let places = [("one", "https://e", "b"), ("two", "https://e", "c"), ("three", "https://f", "b")]
+        #expect(try await mac.run(["set-credentials", "--access-key-id", "X"], answers: ["x"]).text
+            .contains("No configured graph needs credentials"))
+        var stores: [LogStore] = []
+        for (name, endpoint, bucket) in places {
+            stores.append(try await mac.create(name))
+            #expect(try await mac.run(["add", name] + words(endpoint, bucket)).status == 0)
+        }
+        let unclear = try await mac.run(["set-credentials", "--access-key-id", "X"], answers: ["x"])
+        #expect(unclear.status == 1)
+        #expect(unclear.text.contains("(which-bucket)"))
+        for (_, endpoint, bucket) in places {
+            #expect(unclear.text.contains("\n  --endpoint \(endpoint) --bucket \(bucket)\n"))
+        }
+        func store(_ i: Int, _ id: String, _ secret: String) async throws {
+            let (_, endpoint, bucket) = places[i]
+            let set = try await mac.run(
+                ["set-credentials", "--access-key-id", id, "--endpoint", endpoint, "--bucket", bucket],
+                answers: [secret])
+            #expect(set.text == "Stored the credentials \(id) for bucket \(bucket) in the Keychain\n")
+        }
+        try await mac.whileServing {
+            for (i, id) in ["ONE", "TWO", "THREE"].enumerated() { try await store(i, id, "s") }
+            for one in stores { try await eventually { try await one.unsentChanges().count == 0 } }
+            #expect(!buckets.wasDenied.withLock { $0 })
+            // Only the engine of that bucket gets another one.
+            try await store(1, "TWO", "new")
+            try await eventually { buckets.secrets("https://e", "c").last == "new" }
+            try await eventually { try EngineLock.isHeld(graph: stores[1].directory) }
+        }
+        #expect(buckets.secrets("https://e", "b") == ["s"])
+        #expect(buckets.secrets("https://f", "b") == ["s"])
+        #expect(!buckets.wasDenied.withLock { $0 })
+        let status = try await mac.run(["status"]).text
+        #expect(status.contains("Credentials for bucket b at https://e: stored for ONE\n"))
+        #expect(status.contains("Credentials for bucket c at https://e: stored for TWO\n"))
+        #expect(status.contains("Credentials for bucket b at https://f: stored for THREE\n"))
+    }
+
+    /// The look at the old bucket has the old credentials, and the rest the new ones. What the
+    /// look finds is shown also with --yes.
+    @Test(arguments: [("https://f", "b", "THREE"), ("https://e", "c", "TWO")])
+    func movesBetweenProviders(endpoint: String, bucket: String, id: String) async throws {
+        let buckets = Buckets()
+        let mac = Mac { $0.bucket = { try buckets.open($0, $1) } }
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + words("https://e", "b"), answers: ["ONE", "old"])
+        let move = ["repair", "g", "--yes"] + words(endpoint, bucket)
+        try await mac.whileServing {
+            try await eventually {
+                let isSent = try await store.unsentChanges().count == 0
+                let state = try await store.syncState()
+                return isSent && state.repair == nil
+            }
+            let before = try Data(contentsOf: mac.configuration.url)
+            let refused = try await mac.run(move)
+            #expect(refused.status == 1)
+            #expect(refused.text.contains(
+                "ge sync set-credentials --endpoint \(endpoint) --bucket \(bucket) stores them "
+                    + "(no-credentials)"))
+            #expect(try Data(contentsOf: mac.configuration.url) == before)
+            #expect(try await store.syncState().repair == nil)
+
+            let moved = try await mac.run(move, answers: [id, "new"])
+            #expect(moved.status == 0, "\(moved.text)")
+            #expect(moved.text.contains("Stored the credentials \(id) for bucket \(bucket) in "))
+            #expect(moved.text.contains("This device has everything that is in https://e bucket b"))
+            #expect(!moved.text.contains("(old-bucket-unread)"))
+            try await eventually {
+                let state = try await store.syncState()
+                return state.remote?.endpoint == endpoint && state.repair == nil
+            }
+            #expect(try await store.unsentChanges().count == 0)
+        }
+        #expect(!buckets.wasDenied.withLock { $0 })
+        #expect(mac.credentials.accessKeyID(for: BucketID(endpoint: "https://e", bucket: "b")) == "ONE")
+    }
+
+    /// With --yes too, the user sees what every look finds. A file that can't be read turns up
+    /// between the first one and the step.
+    @Test func showsEveryLook() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually {
+                let isSent = try await store.unsentChanges().count == 0
+                let state = try await store.syncState()
+                return isSent && state.repair == nil
+            }
+            let content = try store.content(Data(repeating: 7, count: 60_000))
+            let file = store.blobs.url(for: try #require(content.hash)).path
+            chmod(file, 0)
+            let looks = Mutex(0)
+            let moved = try await mac.run(
+                ["repair", "g", "--yes"] + mac.remote.dropLast() + ["new"]
+            ) { text in
+                guard text.contains("What the graph's other devices")
+                    || text.contains("This device has everything")
+                    || text.contains("What stays behind") else { return }
+                let look = looks.withLock { $0 += 1; return $0 }
+                // The second one has shown it, and the repair can send it.
+                if look > 1 { chmod(file, 0o644); return }
+                let written = DispatchSemaphore(value: 0)
+                Task.detached {
+                    defer { written.signal() }
+                    do {
+                        try await store.write { _ = try $0.setData(content, of: try $0.createNode()) }
+                    } catch { Issue.record(error) }
+                }
+                written.wait()
+            }
+            #expect(moved.status == 0, "\(moved.text)")
+            #expect(looks.withLock { $0 } == 2)
+            let parts = moved.text.components(separatedBy: "(look-again)")
+            try #require(parts.count == 2, "\(moved.text)")
+            #expect(parts[0].contains("This device has everything that is in"))
+            #expect(!parts[0].contains("(file-missing)"))
+            #expect(parts[1].contains("(file-missing)"))
+            #expect(parts[1].contains("What stays behind may be lost to the graph."))
+        }
+        #expect(try await store.syncState().remote?.prefix == "new")
+    }
+
+    /// Without a terminal, whoever has to read the bucket first refuses and changes nothing.
+    /// On one, it asks.
+    @Test func commandsThatNeedCredentials() async throws {
+        let buckets = Buckets()
+        let mac = Mac { $0.bucket = { try buckets.open($0, $1) } }
+        let store = try await mac.create("g"), target = try await mac.create("t")
+        let id = try await target.graphID().hex
+        for words in [["join", "new", id], ["join", "--merge", "--yes", "g", id]] {
+            let refused = try await mac.run(words + self.words("https://e", "b"))
+            #expect(refused.status == 1)
+            #expect(refused.text.contains("--endpoint https://e --bucket b stores them (no-credentials)"))
+        }
+        #expect(!FileManager.default.fileExists(atPath: mac.path("new")))
+        #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
+        #expect(try await store.mode() == .local)
+
+        _ = try await mac.run(["add", "t"] + words("https://e", "b"), answers: ["ONE", "s"])
+        try await mac.whileServing {
+            try await eventually { try await target.unsentChanges().count == 0 }
+            let other = BucketID(endpoint: "https://e", bucket: "b")
+            for words in [["join", "new", id], ["join", "--merge", "--yes", "g", id]] {
+                mac.credentials.delete(for: other)
+                let asked = try await mac.run(
+                    words + self.words("https://e", "b"), answers: ["ONE", "s"])
+                #expect(asked.status == 0, "\(asked.text)")
+                #expect(asked.text.hasPrefix("No credentials for bucket b are stored on this Mac yet."))
+            }
+        }
+        #expect(try await store.graphID().hex == id)
+        // One that is paused is refused before it asks.
+        _ = try await mac.run(["pause", "g"])
+        let paused = try await mac.run(
+            ["join", "--merge", "g", id] + words("https://f", "b"), answers: ["THREE", "s"])
+        #expect(paused.text.contains("(graph-paused)"))
+        #expect(!paused.text.contains("No credentials"))
+    }
+
+    // MARK: Fields of a newer version
+
+    /// Every command that rewrites the configuration keeps what it doesn't know.
+    @Test func unknownFieldsStay() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g"), target = try await mac.create("t")
+        let id = try await target.graphID().hex
+        func remote(_ prefix: String) -> [String] { mac.remote.dropLast() + [prefix] }
+        for name in ["t", "g"] {
+            #expect(try await mac.run(["add", name] + remote(name)).status == 0)
+        }
+        typealias Object = [String: Any]
+        func file() throws -> Object {
+            let data = try Data(contentsOf: mac.configuration.url)
+            return try #require(try JSONSerialization.jsonObject(with: data) as? Object)
+        }
+        let news: Object = [
+            "text": "é/\"", "number": 1.5, "large": UInt64.max, "negative": -3, "yes": true,
+            "nothing": NSNull(), "list": [1, "two", [false]], "object": ["bucket": "x", "deep": [:]],
+        ]
+        var written = try file()
+        written["future"] = news
+        written["graphs"] = try #require(written["graphs"] as? [Object]).map {
+            $0.merging(["future": news, "directory2": "/x"]) { $1 }
+        }
+        try JSONSerialization.data(withJSONObject: written).write(to: mac.configuration.url)
+
+        func check(_ words: [String], answers: [String]? = nil) async throws {
+            let before = try file()["graphs"] as? [Object]
+            let result = try await mac.run(words, answers: answers)
+            #expect(result.status == 0, "\(result.text)")
+            let now = try file(), graphs = try #require(now["graphs"] as? [Object])
+            #expect(now["future"] as? NSDictionary == news as NSDictionary, "\(words)")
+            #expect(graphs.count == 2)
+            for graph in graphs {
+                #expect(graph["future"] as? NSDictionary == news as NSDictionary, "\(words)")
+                #expect(graph["directory2"] as? String == "/x", "\(words)")
+            }
+            if words[0] == "add" || words[0] == "pause" {
+                #expect(before as NSArray? != graphs as NSArray, "it has written")
+            }
+        }
+        try await check(["add", "g"] + remote("g") + ["--region", "eu"])
+        try await check(["pause", "g"])
+        try await check(["resume", "g"])
+        try await check(["rebuild", "g"])
+        try await mac.whileServing {
+            try await eventually {
+                let (one, other) = (try await store.unsentChanges(), try await target.unsentChanges())
+                return one.count == 0 && other.count == 0
+            }
+            try await check(["repair", "g", "--yes"] + remote("moved"))
+            try await check(["join", "--merge", "g", id, "--yes"] + remote("t"))
+        }
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.prefix == "t")
     }
 
     // MARK: Joining, and the rest with a service
@@ -525,12 +798,13 @@ private func eventually(
         let store = FileCredentialStore(url: url)
         let left = url.deletingLastPathComponent().appending(path: ".credentials.json.new")
         try Data("secret".utf8).write(to: left)
-        #expect(try store.load() == nil)
+        let bucket = BucketID(endpoint: "https://e", bucket: "b")
+        #expect(try store.load(for: bucket) == nil)
         #expect(!FileManager.default.fileExists(atPath: left.path))
         try Data("secret".utf8).write(to: left)
-        try store.save(S3Credentials(accessKeyID: "a", secretAccessKey: "s"))
+        try store.save(S3Credentials(accessKeyID: "a", secretAccessKey: "s"), for: bucket)
         #expect(!FileManager.default.fileExists(atPath: left.path))
-        #expect(try store.load()?.accessKeyID == "a")
+        #expect(try store.load(for: bucket)?.accessKeyID == "a")
     }
 
     // MARK: Status and notices
@@ -539,7 +813,6 @@ private func eventually(
         let mac = Mac()
         #expect(try await mac.run(["status"]).text == """
             Sync service: not installed (the Nodal app installs it)
-            Credentials: none (ge sync set-credentials stores them)
             Configuration: \(mac.configuration.url.path)
             No graphs are configured. ge sync add <dir> syncs one
 

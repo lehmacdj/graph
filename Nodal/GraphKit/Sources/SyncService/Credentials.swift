@@ -5,24 +5,42 @@ import GraphSync
 import Security
 import Synchronization
 
-/// Where the object-storage credentials are kept. One set serves every
-/// configured graph (one user, one account).
-public protocol CredentialStore: Sendable {
-    /// nil if none are stored. Only engines read the secret.
-    func load() throws -> S3Credentials?
-    /// The access key id of the stored credentials, without reading the
-    /// secret (to show it); nil if none are stored.
-    func accessKeyID() throws -> String?
-    func save(_ credentials: S3Credentials) throws
-    /// Removes stored credentials; not an error if there are none.
-    func delete() throws
+/// A bucket, as a configuration entry names it. Graphs in one bucket share its credentials.
+public struct BucketID: Hashable, Sendable {
+    public var endpoint: String
+    public var bucket: String
+
+    public init(endpoint: String, bucket: String) {
+        self.endpoint = endpoint
+        self.bucket = bucket
+    }
+
+    /// What its credentials are stored under.
+    var account: String { "\(endpoint) \(bucket)" }
+
+    /// The options that name it on a command line.
+    var arguments: String {
+        "--endpoint \(shellQuoted(endpoint)) --bucket \(shellQuoted(bucket))"
+    }
 }
 
-/// Credentials as one generic password in the data protection keychain
+/// Where the object-storage credentials are kept, for each bucket.
+public protocol CredentialStore: Sendable {
+    /// nil if none are stored. Only engines read the secret.
+    func load(for bucket: BucketID) throws -> S3Credentials?
+    /// The access key id of the stored credentials, without reading the
+    /// secret (to show it); nil if none are stored.
+    func accessKeyID(for bucket: BucketID) throws -> String?
+    func save(_ credentials: S3Credentials, for bucket: BucketID) throws
+    /// Removes stored credentials; not an error if there are none.
+    func delete(for bucket: BucketID) throws
+}
+
+/// The credentials of a bucket as one generic password in the data protection keychain
 /// (docs/storage-sync-next/commands-and-configuration.md, Credentials): the service
-/// `io.github.lehmacdj.graph-syncd`, the access key id as the account and
-/// the secret as the data, accessible after the first unlock on this device
-/// only, in the access group that Nodal (iOS and Mac Catalyst) and
+/// `io.github.lehmacdj.graph-syncd`, the bucket as the account, the access key id
+/// as the generic attribute and the secret as the data, accessible after the first
+/// unlock on this device only, in the access group that Nodal (iOS and Mac Catalyst) and
 /// `graph-syncd.app` share through their `keychain-access-groups`
 /// entitlement. A program without the group in its entitlements gets
 /// `errSecMissingEntitlement`.
@@ -42,10 +60,11 @@ public struct KeychainCredentialStore: CredentialStore {
         self.accessGroup = accessGroup
     }
 
-    private var baseQuery: [CFString: Any] {
+    private func baseQuery(_ bucket: BucketID) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
+            kSecAttrAccount: bucket.account,
             kSecAttrAccessGroup: accessGroup,
             // Ignored on iOS and Mac Catalyst; graph-syncd.app on macOS
             // needs it to leave the file-based login keychain alone.
@@ -53,8 +72,8 @@ public struct KeychainCredentialStore: CredentialStore {
         ]
     }
 
-    private func copyItem(withData: Bool) throws -> [CFString: Any]? {
-        var query = baseQuery
+    private func copyItem(_ bucket: BucketID, withData: Bool) throws -> [CFString: Any]? {
+        var query = baseQuery(bucket)
         query[kSecReturnAttributes] = true
         query[kSecReturnData] = withData
         query[kSecMatchLimit] = kSecMatchLimitOne
@@ -71,27 +90,30 @@ public struct KeychainCredentialStore: CredentialStore {
         return item
     }
 
-    public func load() throws -> S3Credentials? {
-        guard let item = try copyItem(withData: true) else { return nil }
-        guard let account = item[kSecAttrAccount] as? String,
+    public func load(for bucket: BucketID) throws -> S3Credentials? {
+        guard let item = try copyItem(bucket, withData: true) else { return nil }
+        guard let id = Self.accessKeyID(item),
             let data = item[kSecValueData] as? Data,
             let secret = String(data: data, encoding: .utf8)
         else {
             throw ServiceError.keychain(
                 operation: "read the credentials", status: errSecInvalidItemRef)
         }
-        return S3Credentials(accessKeyID: account, secretAccessKey: secret)
+        return S3Credentials(accessKeyID: id, secretAccessKey: secret)
     }
 
-    public func accessKeyID() throws -> String? {
-        guard let item = try copyItem(withData: false) else { return nil }
-        return item[kSecAttrAccount] as? String
+    public func accessKeyID(for bucket: BucketID) throws -> String? {
+        try copyItem(bucket, withData: false).flatMap(Self.accessKeyID)
     }
 
-    public func save(_ credentials: S3Credentials) throws {
-        try delete()
-        var item = baseQuery
-        item[kSecAttrAccount] = credentials.accessKeyID
+    private static func accessKeyID(_ item: [CFString: Any]) -> String? {
+        (item[kSecAttrGeneric] as? Data).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    public func save(_ credentials: S3Credentials, for bucket: BucketID) throws {
+        try delete(for: bucket)
+        var item = baseQuery(bucket)
+        item[kSecAttrGeneric] = Data(credentials.accessKeyID.utf8)
         item[kSecValueData] = Data(credentials.secretAccessKey.utf8)
         item[kSecAttrLabel] = "graph-syncd object storage"
         // Readable by the launch agent and by background refresh after the
@@ -103,8 +125,8 @@ public struct KeychainCredentialStore: CredentialStore {
         }
     }
 
-    public func delete() throws {
-        let status = SecItemDelete(baseQuery as CFDictionary)
+    public func delete(for bucket: BucketID) throws {
+        let status = SecItemDelete(baseQuery(bucket) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw ServiceError.keychain(operation: "remove the credentials", status: status)
         }
@@ -119,42 +141,45 @@ public struct FileCredentialStore: CredentialStore {
         var secretAccessKey: String
     }
 
-    private let file: LockedFile<Stored?>
+    /// By `BucketID.account`.
+    private let file: LockedFile<[String: Stored]>
 
     public init(url: URL) {
-        file = LockedFile(url: url, empty: nil, mode: 0o600)
+        file = LockedFile(url: url, empty: [:], mode: 0o600)
     }
 
-    public func load() throws -> S3Credentials? {
-        try file.load().map {
+    public func load(for bucket: BucketID) throws -> S3Credentials? {
+        try file.load()[bucket.account].map {
             S3Credentials(accessKeyID: $0.accessKeyID, secretAccessKey: $0.secretAccessKey)
         }
     }
 
-    public func accessKeyID() throws -> String? { try load()?.accessKeyID }
+    public func accessKeyID(for bucket: BucketID) throws -> String? {
+        try load(for: bucket)?.accessKeyID
+    }
 
-    public func save(_ credentials: S3Credentials) throws {
+    public func save(_ credentials: S3Credentials, for bucket: BucketID) throws {
         try file.change {
-            $0 = Stored(
+            $0[bucket.account] = Stored(
                 accessKeyID: credentials.accessKeyID, secretAccessKey: credentials.secretAccessKey)
         }
     }
 
-    public func delete() throws { try file.change { $0 = nil } }
+    public func delete(for bucket: BucketID) throws { try file.change { $0[bucket.account] = nil } }
 }
 
 /// Credentials in memory, for tests.
 public final class InMemoryCredentialStore: CredentialStore {
-    private let stored: Mutex<S3Credentials?>
+    private let stored = Mutex<[BucketID: S3Credentials]>([:])
 
-    public init(_ credentials: S3Credentials? = nil) {
-        stored = Mutex(credentials)
+    public init() {}
+
+    public func load(for bucket: BucketID) -> S3Credentials? { stored.withLock { $0[bucket] } }
+    public func accessKeyID(for bucket: BucketID) -> String? { load(for: bucket)?.accessKeyID }
+    public func save(_ credentials: S3Credentials, for bucket: BucketID) {
+        stored.withLock { $0[bucket] = credentials }
     }
-
-    public func load() -> S3Credentials? { stored.withLock { $0 } }
-    public func accessKeyID() -> String? { stored.withLock { $0?.accessKeyID } }
-    public func save(_ credentials: S3Credentials) { stored.withLock { $0 = credentials } }
-    public func delete() { stored.withLock { $0 = nil } }
+    public func delete(for bucket: BucketID) { stored.withLock { $0[bucket] = nil } }
 }
 
 /// The keys of graphs in a JSON file that only its owner can read, for tests and for builds

@@ -107,8 +107,8 @@ public struct ServiceContext: Sendable {
     /// The bucket, with the credentials that are stored now.
     func openBucket(_ remote: RemoteOptions) throws -> any ObjectStore {
         try bucket(remote) {
-            guard let stored = try requireCredentials().load() else {
-                throw ServiceError.noCredentials
+            guard let stored = try requireCredentials().load(for: remote.bucketID) else {
+                throw ServiceError.noCredentials(remote.bucketID)
             }
             return stored
         }

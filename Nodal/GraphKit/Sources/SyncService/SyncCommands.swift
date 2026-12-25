@@ -18,7 +18,8 @@ struct SyncCommands {
                 bundleProgram: bundleProgram ?? LaunchAgent.embeddedProgram,
                 arguments: context.agentArguments)
             say(String(decoding: data, as: UTF8.self))
-        case .setCredentials(let accessKeyID): try setCredentials(accessKeyID: accessKeyID)
+        case .setCredentials(let bucket, let accessKeyID):
+            try setCredentials(for: bucket, accessKeyID: accessKeyID)
         case .add(let directory, let remote): try await add(directory, remote: remote)
         case .join(let directory, let graph, let remote, merge: true, let isAgreed):
             try await merge(directory, into: graph, remote: remote, isAgreed: isAgreed)
@@ -168,7 +169,38 @@ struct SyncCommands {
 
     // MARK: Credentials
 
-    private func setCredentials(accessKeyID given: String?) throws {
+    private func setCredentials(for given: BucketID?, accessKeyID: String?) throws {
+        _ = try context.requireCredentials()
+        if let given {
+            try RemoteOptions(endpoint: given.endpoint, bucket: given.bucket, prefix: "")
+                .checkEndpoint()
+            return try storeCredentials(for: given, accessKeyID: accessKeyID)
+        }
+        let buckets = try context.configuration.load().bucketsWithCredentials
+        guard buckets.count == 1 else { throw ServiceError.whichBucket(buckets) }
+        try storeCredentials(for: buckets[0], accessKeyID: accessKeyID)
+    }
+
+    /// Asks for the credentials of a bucket that needs some and has none.
+    /// - Returns: false if it still has none, since there is no terminal.
+    private func askForCredentials(_ remote: RemoteOptions) throws -> Bool {
+        guard remote.needsCredentials,
+            try context.requireCredentials().accessKeyID(for: remote.bucketID) == nil
+        else { return true }
+        guard context.isInteractive else { return false }
+        say("No credentials for bucket \(remote.bucket) are stored on this Mac yet.")
+        try storeCredentials(for: remote.bucketID, accessKeyID: nil)
+        return true
+    }
+
+    /// The bucket that a command goes to, and has to read first.
+    private func requireCredentials(_ remote: RemoteOptions) throws {
+        guard try askForCredentials(remote) else {
+            throw ServiceError.noCredentials(remote.bucketID)
+        }
+    }
+
+    private func storeCredentials(for bucket: BucketID, accessKeyID given: String?) throws {
         let store = try context.requireCredentials()
         if given == nil, !context.isInteractive { throw ServiceError.accessKeyIDNeeded }
         let id = (given ?? context.readLine("Access key id: "))
@@ -177,9 +209,9 @@ struct SyncCommands {
         let secret = context.readSecret("Secret access key: ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !secret.isEmpty else { throw ServiceError.emptySecret }
-        try store.save(S3Credentials(accessKeyID: id, secretAccessKey: secret))
+        try store.save(S3Credentials(accessKeyID: id, secretAccessKey: secret), for: bucket)
         DarwinNotification.post(ConfigurationFile.changedNotification)
-        say("Stored the credentials for \(id) in \(context.credentialsPlace)")
+        say("Stored the credentials \(id) for bucket \(bucket.bucket) in \(context.credentialsPlace)")
     }
 
     // MARK: Beginning to sync
@@ -203,19 +235,13 @@ struct SyncCommands {
         // The engine sends nothing to another bucket by itself.
         let isElsewhere = state.mode == .synced && state.remote != remote.remote
             && state.repairRemote != remote.remote
-        let credentials = remote.needsCredentials ? try context.requireCredentials() : nil
         if Self.isProtected(path) {
             warn("\(path) is in a folder that macOS protects from background programs, so the sync "
                 + "service may get no access to it. Keep graphs elsewhere, such as in ~/Graphs "
                 + "(protected-folder)")
         }
-        if let credentials, try credentials.accessKeyID() == nil {
-            if context.isInteractive {
-                say("No object storage credentials are stored on this Mac yet.")
-                try setCredentials(accessKeyID: nil)
-            } else {
-                warn(ServiceError.noCredentials.description)
-            }
+        if try !askForCredentials(remote) {
+            warn(ServiceError.noCredentials(remote.bucketID).description)
         }
         if isElsewhere {
             let old = state.remote.map { "syncs with \($0)" }
@@ -275,6 +301,7 @@ struct SyncCommands {
         guard let remote = given ?? entry?.remote else { throw ServiceError.needsRemote(path) }
         try remote.checkEndpoint()
         let setup = SyncSetup(remote: remote.remote, keys: try context.requireKeys())
+        try requireCredentials(remote)
         let isNew = try LogStore.isFree(url)
         let store = try await setup.join(graph, at: url, in: try context.openBucket(remote))
         try context.configuration.change {
@@ -300,10 +327,13 @@ struct SyncCommands {
         _ directory: String, into graph: GraphID, remote given: RemoteOptions?, isAgreed: Bool
     ) async throws {
         let (path, store) = try openGraph(directory)
-        let configured = try context.configuration.load().graph(directory: path)?.remote
-        guard let remote = given ?? configured else { throw ServiceError.needsRemote(path) }
+        let configured = try context.configuration.load().graph(directory: path)
+        guard let remote = given ?? configured?.remote else { throw ServiceError.needsRemote(path) }
         try remote.checkEndpoint()
         let keys = try context.requireKeys()
+        // Before it asks for anything.
+        if configured?.isPaused == true { throw RecoveryError.paused(store.directory) }
+        try requireCredentials(remote)
         try await leave(
             path, store, isAgreed: isAgreed,
             question: { state in
@@ -329,6 +359,7 @@ struct SyncCommands {
         isAgreed: Bool
     ) async throws {
         try new.checkEndpoint()
+        try requireCredentials(new)
         try await leave(
             path, store, isAgreed: isAgreed,
             question: { state in
@@ -639,18 +670,12 @@ struct SyncCommands {
 
     private func status(_ directory: String?) async throws -> Int32 {
         say(installation())
-        if let credentials = context.credentials {
-            do {
-                say("Credentials: " + (try credentials.accessKeyID().map { "stored for \($0)" }
-                    ?? "none (ge sync set-credentials stores them)"))
-            } catch {
-                say("Credentials: can't be read: \(describe(error))")
-            }
-        } else {
-            say("Credentials: this version can't use the Keychain yet (keychain-not-built)")
+        let configuration = try context.configuration.load()
+        for bucket in configuration.bucketsWithCredentials {
+            say("Credentials for bucket \(bucket.bucket) at \(bucket.endpoint): "
+                + credentials(of: bucket))
         }
         say("Configuration: \(context.configuration.url.path)")
-        let configuration = try context.configuration.load()
         var graphs = configuration.graphs.map { (path: $0.directory, entry: Optional($0)) }
         if let directory {
             let path = path(directory)
@@ -669,6 +694,18 @@ struct SyncCommands {
             }
         }
         return hasFailed ? 1 : 0
+    }
+
+    private func credentials(of bucket: BucketID) -> String {
+        guard let credentials = context.credentials else {
+            return "this version can't use the Keychain yet (keychain-not-built)"
+        }
+        do {
+            return try credentials.accessKeyID(for: bucket).map { "stored for \($0)" }
+                ?? "none (ge sync set-credentials stores them)"
+        } catch {
+            return "can't be read: \(describe(error))"
+        }
     }
 
     private func installation() -> String {

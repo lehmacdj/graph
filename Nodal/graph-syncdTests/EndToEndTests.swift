@@ -746,9 +746,10 @@ private func eventually(
         #expect(try await device.run(["repair", "g"]).status == 1)
 
         let set = try await device.run(
-            ["set-credentials", "--access-key-id", "AK"], input: "s3cr3t\n")
+            ["set-credentials", "--access-key-id", "AK", "--endpoint", "https://e", "--bucket", "b"],
+            input: "s3cr3t\n")
         #expect(set.status == 0)
-        #expect(set.text == "Stored the credentials for AK in "
+        #expect(set.text == "Stored the credentials AK for bucket b in "
             + "\(device.root.appending(path: "credentials.json").path)\n")
 
         let service = try device.start(["run"])

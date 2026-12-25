@@ -13,7 +13,10 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case configurationChanged(String)
     /// There is no `--credentials-file` or `--keys-file`.
     case keychainNotBuilt
-    case noCredentials
+    case noCredentials(BucketID)
+    /// `set-credentials` without a bucket, when the graphs that need credentials don't use
+    /// one and the same. These are theirs.
+    case whichBucket([BucketID])
     case emptySecret
     case emptyAccessKeyID
     /// `set-credentials` without `--access-key-id` when standard input is
@@ -61,9 +64,16 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .keychainNotBuilt:
             return "This version can't store keys and credentials in the Keychain yet, so nothing "
                 + "was changed (keychain-not-built)"
-        case .noCredentials:
-            return "No object storage credentials are stored on this Mac. ge sync set-credentials "
-                + "stores them (no-credentials)"
+        case .noCredentials(let bucket):
+            return "No credentials for bucket \(bucket.bucket) are stored on this Mac. ge sync "
+                + "set-credentials \(bucket.arguments) stores them (no-credentials)"
+        case .whichBucket(let buckets):
+            if buckets.isEmpty {
+                return "No configured graph needs credentials, so set-credentials needs --endpoint "
+                    + "and --bucket (which-bucket)"
+            }
+            return "The configured graphs use several buckets. Say which one the credentials are for "
+                + "(which-bucket):\n" + buckets.map { "  \($0.arguments)" }.joined(separator: "\n")
         case .emptySecret:
             return "No secret access key was given (empty-secret)"
         case .emptyAccessKeyID:
