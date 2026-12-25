@@ -59,8 +59,10 @@ extension LogStore {
     ///   sent, and every file that was missing and is here again.
     ///
     /// From then on, the engine sends nothing more.
+    /// - Parameter device: the id that the user saw. After a rejoin meanwhile, this throws
+    ///   `lookAgain`, since it would retire the new device.
     /// - Returns: whether it has asked.
-    public func requestOwnRetirement(isForced: Bool) async throws -> Bool {
+    public func requestOwnRetirement(of device: DeviceID, isForced: Bool) async throws -> Bool {
         func isReady() throws -> Bool {
             let stage = try tables.repairStage()
             if isForced { return stage != .reading }
@@ -70,9 +72,8 @@ extension LogStore {
         }
         func check() throws {
             try checkRequest()
-            guard try !tables.isRetired(tables.deviceID()) else {
-                throw LogStoreError.retiredDevice
-            }
+            guard try tables.deviceID() == device else { throw LogStoreError.lookAgain }
+            guard try !tables.isRetired(device) else { throw LogStoreError.retiredDevice }
         }
         let mayAsk = try read {
             try check()
@@ -89,7 +90,7 @@ extension LogStore {
                 VALUES (?, 0, 0, ?)
                 ON CONFLICT (device) DO UPDATE SET
                   retire_requested_ms = excluded.retire_requested_ms, retire_error = NULL
-                """, [try tables.deviceID(), options.now()])
+                """, [device, options.now()])
             return true
         }
         if hasAsked { announceChange() }

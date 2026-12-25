@@ -140,7 +140,8 @@ public actor DeviceRequest {
             try await store.requestRetirement(of: device)
             hasAsked = true
         case .retireThis(let isForced):
-            hasAsked = try await store.requestOwnRetirement(isForced: isForced)
+            hasAsked = try await store.requestOwnRetirement(
+                of: source.device, isForced: isForced)
         case .rejoin:
             try await store.requestRejoin(of: source.device)
             hasAsked = true

@@ -83,6 +83,7 @@ public actor LogStore {
     let options: Options
     private let isReadOnly: Bool
     let db: SQLiteConnection
+    private let databaseFile: FileID?
     var tables: LogTables { LogTables(db: db, itemCap: options.itemCap) }
 
     private let queue: DispatchSerialQueue
@@ -192,6 +193,10 @@ public actor LogStore {
             && db.row("PRAGMA user_version")?.int(0) == 0
     }
 
+    private static func databaseFile(in directory: URL) -> FileID? {
+        FileID(directory.appending(path: databaseFileName).path)
+    }
+
     static func openDatabase(in directory: URL, create: Bool) throws -> SQLiteConnection {
         let db = try SQLiteConnection(
             path: directory.appending(path: databaseFileName).path, create: create)
@@ -214,6 +219,8 @@ public actor LogStore {
         isReadOnly = readOnly
         blobs = ContentStore(root: directory.appending(path: "blobs"))
         queue = DispatchSerialQueue(label: "LogStore \(directory.lastPathComponent)")
+        // Before it is opened: if it is replaced in between, nothing can be written.
+        databaseFile = Self.databaseFile(in: directory)
         db = try Self.openDatabase(in: directory, create: false)
         guard try !Self.isEmpty(db) else { throw GraphStoreError.notAGraph(directory) }
         if readOnly { try db.execute("PRAGMA query_only = 1") }
@@ -297,7 +304,15 @@ public actor LogStore {
             if let maintenance = try tables.maintenance(), !writer.mayWrite(during: maintenance) {
                 throw GraphStoreError.inMaintenance(maintenance)
             }
-            return try body()
+            // Without one, nobody can say whether what is written may sync.
+            _ = try tables.mode()
+            let result = try body()
+            // Blob files are stored by path, so in a directory that has taken the place of
+            // this graph's they would be lost to it (blobs.md, The local store).
+            guard Self.databaseFile(in: directory) == databaseFile else {
+                throw LogStoreError.graphMoved(directory)
+            }
+            return result
         }
     }
 
@@ -388,8 +403,10 @@ public actor LogStore {
 
     static let changesWait = "changes wait for an update of this program (upgrade-needed)"
 
-    /// Small changes share a transaction up to this many bytes.
+    /// Small changes share a transaction up to this many bytes, and up to this many of
+    /// them, so that it takes about a second at most.
     static let batchSize = 1_024 * 1_024
+    static let batchCount = 5_000
 
     /// Stores the changes of an opened segment that this device doesn't have,
     /// applies those that can apply now, and records what the segment holds. A
@@ -405,43 +422,66 @@ public actor LogStore {
         _ segment: ByteSource, of device: DeviceID, positions: ClosedRange<UInt64>,
         tag: TagPrefix
     ) async throws -> LogSegment.Verdict {
-        var received: [(verdict: OperationVerdict, bytes: ByteSource)] = []
         let verdict = try LogSegment.read(
-            segment, graph: try graphID(), device: device, positions: positions
-        ) { received.append(($0, $1)) }
+            segment, graph: try graphID(), device: device, positions: positions)
         guard case .valid(let lists) = verdict else { return verdict }
+        var rest = try LogSegment.Changes(of: segment)
+        var isLast = false
         var changes: [Int64] = []
-        var next = 0
+        var skipped: (count: Int, reason: String) = (0, "")
         repeat {
-            (next, changes) = try await transaction(by: .engine) { [changes] in
-                var (end, changes) = (next, changes)
-                var size = 0
-                while end < received.count,
-                    size == 0 || size + received[end].bytes.count <= Self.batchSize
-                {
-                    let (verdict, bytes) = received[end]
+            // Read before the lock is taken, since a large one takes a while.
+            let batch = try nextBatch(of: &rest)
+            isLast = rest.isAtEnd
+            (changes, skipped) = try await transaction(by: .engine) { [changes, skipped, isLast] in
+                var (changes, skipped) = (changes, skipped)
+                for (verdict, bytes) in batch {
                     if let id = verdict.id {
                         changes.append(try receive(bytes, verdict, id))
                     } else if case .noID(let reason) = verdict {
-                        let name = ObjectName.segment(device: device, positions: positions, tag: tag)
-                        try tables.addNotice(
-                            .invalidChange,
-                            "a change in \(name.path) was skipped, since nothing can name it: "
-                                + "\(reason) (invalid-change)")
+                        if skipped.count == 0 { skipped.reason = reason }
+                        skipped.count += 1
                     }
-                    size += bytes.count
-                    end += 1
                 }
-                if end == received.count {
+                if isLast {
+                    let name = ObjectName.segment(device: device, positions: positions, tag: tag)
+                    try addNotice(ofSkipped: skipped.count, in: name.path, because: skipped.reason)
                     try tables.recordRead(
                         LogSegment.Listed(positions: positions, tag: tag), of: device,
                         listing: lists, changes: changes)
                 }
-                return (end, changes)
+                return (changes, skipped)
             }
             announceChange()
-        } while next < received.count
+        } while !isLast
         return verdict
+    }
+
+    /// The next changes that share a transaction.
+    private func nextBatch(
+        of changes: inout LogSegment.Changes
+    ) throws -> [(verdict: OperationVerdict, bytes: ByteSource)] {
+        var batch: [(verdict: OperationVerdict, bytes: ByteSource)] = []
+        var size = 0
+        while batch.count < Self.batchCount {
+            var rest = changes
+            guard let bytes = try rest.next(), size == 0 || size + bytes.count <= Self.batchSize
+            else { break }
+            batch.append((try LogOperation.read(bytes), bytes))
+            size += bytes.count
+            changes = rest
+        }
+        return batch
+    }
+
+    /// One for each object, however many of its changes have no id.
+    private func addNotice(ofSkipped count: Int, in object: String, because reason: String) throws {
+        if count == 0 { return }
+        let what = count == 1
+            ? "a change in \(object) was skipped, since nothing can name it: "
+            : "\(count) changes in \(object) were skipped, since nothing can name them. The first "
+                + "one: "
+        try tables.addNotice(.invalidChange, what + "\(reason) (invalid-change)")
     }
 
     /// Stores and settles a change, unless it is here already. Returns its
@@ -542,12 +582,15 @@ public actor LogStore {
         of state: ChangeState, after first: Int64
     ) throws -> (SettledChanges, last: Int64?) {
         var settled = SettledChanges()
-        var (last, size) = (first, 0)
+        var (last, size, count) = (first, 0, 0)
         while let row = try db.row(Self.changeToSettle, [state.rawValue, last]) {
             // A large change gets a transaction of its own.
-            if size > 0, size + Int(row.int(1)) > Self.batchSize { return (settled, last) }
+            if count == Self.batchCount || size > 0 && size + Int(row.int(1)) > Self.batchSize {
+                return (settled, last)
+            }
             last = row.int(0)
             size += Int(row.int(1))
+            count += 1
             do {
                 try db.savepoint {
                     let (bytes, verdict) = try readChange(last)

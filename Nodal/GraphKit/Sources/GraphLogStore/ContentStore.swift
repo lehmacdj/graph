@@ -56,6 +56,16 @@ public struct ContentStore: Sendable {
         return content
     }
 
+    /// The content with the length of its file, if that is here. The size that a change
+    /// gives can be wrong, and only the hash decides which file is right.
+    func withLengthOfFile(_ content: DataContent) -> DataContent {
+        var status = stat()
+        guard case .content(let hash, _, inline: nil) = content,
+            stat(url(for: hash).path, &status) == 0
+        else { return content }
+        return .content(hash: hash, size: UInt64(status.st_size), inline: nil)
+    }
+
     /// Whether the blob's file holds what its name says. One that doesn't
     /// counts as absent. A file or folder that can't be read throws, since the
     /// content may still be there.

@@ -123,7 +123,7 @@ extension LogOperation {
     /// The largest operation that a writer writes: 512 MiB. Readers accept
     /// larger ones.
     public static let maximumWrittenSize = 512 * 1_024 * 1_024
-    /// Writers tell the user about a change that grows beyond 64 MiB.
+    /// Writers tell the user about a change that is larger than 64 MiB.
     public static let warningSize = 64 * 1_024 * 1_024
 
     /// The deterministic encoding.

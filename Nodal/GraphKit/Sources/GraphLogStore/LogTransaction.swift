@@ -28,7 +28,7 @@ public final class LogTransaction {
     /// Encoded actions that aren't in a row yet, and the rows written.
     private var buffer = Data()
     private var rows: Int64 = 0
-    /// Called once if the change grows beyond `warningSize`.
+    /// Called if the change is larger than `LogStore.Options.warningSize`.
     private let warnOfSize: () -> Void
     private let warningSize: Int
     /// The size of the encoded actions so far.
@@ -80,9 +80,7 @@ public final class LogTransaction {
         var applier = try self.applier ?? begin()
         defer { self.applier = applier }
         for (action, (item, encoding)) in parts {
-            let wasLarge = encodedSize > warningSize
             encodedSize += encoding.count
-            if !wasLarge, encodedSize > warningSize { warnOfSize() }
             guard encodedSize <= LogOperation.maximumWrittenSize else {
                 throw OperationLimitError.changeTooLarge(size: encodedSize)
             }
@@ -116,6 +114,7 @@ public final class LogTransaction {
         guard length <= LogOperation.maximumWrittenSize else {
             throw OperationLimitError.changeTooLarge(size: length)
         }
+        if length > warningSize { warnOfSize() }
         let fits = length <= tables.itemCap
         if !fits {
             try writeRow(of: change)

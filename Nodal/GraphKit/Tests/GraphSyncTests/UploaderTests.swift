@@ -126,6 +126,29 @@ import Testing
         #expect(await bucket.requestCounts[.put] == puts)
     }
 
+    /// Only a broken status can bring a log to the last position, 2^63 - 1.
+    @Test func positionsUsedUp() async throws {
+        let store = try makeStore()
+        try await addNode(store)
+        try await upload(store)
+        var broken = try #require(try await status(store))
+        broken.count = UInt64(Int64.max) - 1
+        let key = remote.key(.status(broken.device))
+        try await bucket.put(
+            key, .data(remote.keys.seal(broken.encoded(), as: .status(broken.device))))
+        // Each goes in a segment of its own, and the first would still fit.
+        for _ in 0..<2 {
+            try await store.write { change in
+                let data = DataContent.inline(Data(repeating: 9, count: 3 * 1_024 * 1_024))
+                try change.setData(data, of: try change.createNode())
+            }
+        }
+        let before = await bucket.requestCounts[.put]
+        await #expect(throws: LogStoreError.positionsUsedUp) { try await upload(store) }
+        #expect(await bucket.requestCounts[.put] == before)
+        #expect(try await store.unsentChanges().count == 2)
+    }
+
     /// The one before a change comes first, and a blob before the segment that
     /// names it, and the status after everything that it announces.
     @Test func order() async throws {

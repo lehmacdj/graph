@@ -617,8 +617,7 @@ geWith program options = do
         SQLiteStore
           g
             { dryRun = guard options.dryRun $> describeAction,
-              onLargeChange =
-                eputStr "this change takes more than 64 MB to sync (large-change)"
+              onLargeChange = eputStr (unpack largeChangeWarning)
             }
       sayWaiting =
         eputStr

@@ -142,36 +142,23 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
     }
 
     private func index(of directory: String) -> Int? {
-        let place = DirectoryID(directory)
+        let place = FileID(directory)
         return graphs.firstIndex { $0.directory == directory }
-            ?? graphs.firstIndex { place != nil && DirectoryID($0.directory) == place }
+            ?? graphs.firstIndex { place != nil && FileID($0.directory) == place }
     }
 
     /// Adds an entry, or replaces whatever there is for the same directory, but for the
     /// fields there that this version doesn't know.
     public mutating func set(_ graph: GraphConfiguration) {
         var graph = graph
-        let place = DirectoryID(graph.directory)
+        let place = FileID(graph.directory)
         func isOther(_ entry: GraphConfiguration) -> Bool {
             entry.directory != graph.directory
-                && (place == nil || DirectoryID(entry.directory) != place)
+                && (place == nil || FileID(entry.directory) != place)
         }
         for old in graphs where !isOther(old) { graph.unknown.add(old.unknown) }
         let i = index(of: graph.directory) ?? graphs.endIndex
         graphs = graphs[..<i].filter(isOther) + [graph] + graphs[i...].filter(isOther)
-    }
-}
-
-/// Which directory is at a path, whatever its name.
-struct DirectoryID: Hashable {
-    private let device: dev_t
-    private let file: ino_t
-
-    /// Nil if nothing is there.
-    init?(_ path: String) {
-        var status = stat()
-        guard stat(path, &status) == 0 else { return nil }
-        (device, file) = (status.st_dev, status.st_ino)
     }
 }
 

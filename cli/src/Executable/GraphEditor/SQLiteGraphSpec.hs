@@ -169,9 +169,9 @@ spec_sqliteGraph = do
         for_ headers \header -> do
           header.zone `shouldBe` expected
           unpack header.program `shouldSatisfy` \case
+            "ge" -> True
             'g' : 'e' : ' ' : version ->
-              version == "0.1.0"
-                || (length digits == 8 && all (`elem` ("0123456789abcdef" :: String)) digits && rest `elem` ["", "+"])
+              length digits == 8 && all (`elem` ("0123456789abcdef" :: String)) digits && rest `elem` ["", "+"]
               where
                 (digits, rest) = splitAt 8 version
             _ -> False

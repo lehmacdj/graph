@@ -14,6 +14,8 @@ public struct GraphLabel: Hashable, Sendable {
         case invalid
         /// The data is a blob that isn't on this device.
         case notOnDevice(ContentHash)
+        /// The data is so long that it isn't read to show it.
+        case tooLong(ContentHash)
     }
 
     public enum Kind: Hashable, Sendable {
@@ -87,7 +89,7 @@ public struct GraphLabel: Hashable, Sendable {
         for text in texts {
             switch text {
             case .known(let text): hashes.insert(LabelReader.hash(of: text))
-            case .notOnDevice(let hash): hashes.insert(hash)
+            case .notOnDevice(let hash), .tooLong(let hash): hashes.insert(hash)
             case .invalid: return .node(id)
             }
         }
@@ -210,11 +212,21 @@ struct LabelReader {
         if case .conflict = NodeData(try tables.dataVersions(node)) { true } else { false }
     }
 
+    /// The bytes of the longest text that a label is shown by. A label's data can be a
+    /// file of any size.
+    private static let longestShownText = 64 * 1_024
+
     /// The texts in the current versions of the node's data.
     private func texts(_ node: NodeID) throws -> Set<GraphLabel.Text> {
         var result: Set<GraphLabel.Text> = []
         for version in try tables.dataVersions(node) {
-            guard case .content(let hash, _, let inline) = version.content else { continue }
+            guard case .content(let hash, let size, let inline) =
+                blobs.withLengthOfFile(version.content)
+            else { continue }
+            guard size <= Self.longestShownText else {
+                result.insert(.tooLong(hash))
+                continue
+            }
             guard let bytes = try? inline ?? blobs.read(hash) else {
                 result.insert(.notOnDevice(hash))
                 continue

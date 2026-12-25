@@ -90,12 +90,12 @@ enum GraphStatus {
                     + "\(word) sends those)")
         }
         if let offset = status.clockOffset {
-            let seconds = abs(offset) / 1_000
+            let seconds = offset.magnitude / 1_000
             lines.append(seconds < 5
                 ? "clock: the same as the object storage's"
                 : "clock: \(shownNumber(Int(seconds))) s \(offset > 0 ? "ahead of" : "behind") the "
                     + "object storage's"
-                    + (abs(offset) > HLC.maxDrift / 2 ? ", so edits made here will show a wrong time "
+                    + (SyncStatus.isClockWrong(by: offset) ? ", so edits made here will show a wrong time "
                         + "(clock-offset)" : ""))
         }
         if state.isRetired, let own = status.devices.first(where: \.isOwn) {

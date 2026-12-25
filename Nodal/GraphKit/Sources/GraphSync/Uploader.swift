@@ -130,6 +130,10 @@ actor Uploader {
         var report = Report()
         guard try await store.syncState().mayUpload else { return report }
         var position = try await statusToReplace().count
+        // Nothing goes up if not all of it can, since no status could announce the rest.
+        guard try await store.unsentCount(through: newest) <= Int64.max - Int64(position) else {
+            throw LogStoreError.positionsUsedUp
+        }
         var last: Int64 = 0
         var known = await files.snapshot()
         var waiting = known.waiting

@@ -25,6 +25,7 @@ module DAL.Log.Store
     contentDigest,
     nodeTimes,
     contentBytes,
+    withLengthOfFile,
 
     -- * Rows
     toNID,
@@ -52,7 +53,7 @@ module DAL.Log.Store
   )
 where
 
-import DAL.Log.Blobs (readBlob)
+import DAL.Log.Blobs (blobLength, readBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.SQLite.CBOR (CBOR (CText))
@@ -304,6 +305,15 @@ contentBytes tx = \case
     pendingBlob tx digest >>= \case
       Just bytes -> pure (Just bytes)
       Nothing -> readBlob (graphDirectory tx) digest
+
+-- | The content with the length of its file, if that is here. The size that a
+-- change gives can be wrong, and only the hash decides which file is right.
+withLengthOfFile :: Transaction -> Content -> IO Content
+withLengthOfFile tx = \case
+  Content digest size Nothing -> do
+    actual <- blobLength (graphDirectory tx) digest
+    pure (Content digest (fromMaybe size actual) Nothing)
+  content -> pure content
 
 -- * Changing
 

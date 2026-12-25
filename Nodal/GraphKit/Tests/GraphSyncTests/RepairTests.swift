@@ -483,7 +483,8 @@ extension LogStore {
         let report = try await repair(devices[0])
         front.before(nil)
         #expect(report == RepairReport(
-            changes: 0, files: 0, missingFiles: 0, finished: clock.wall, isBlocked: false,
+            changes: 0, files: 0, missingFiles: 0, unsent: 0, finished: clock.wall,
+            isBlocked: false,
             missingChanges: 0, writers: "", needsUpgrade: false, waiting: 0))
         #expect("\(report)".hasPrefix("The bucket lacked nothing that this device holds."))
         #expect("\(report)".hasSuffix("Each can only put back what it holds."))
@@ -628,6 +629,29 @@ extension LogStore {
         try await settle([device])
         #expect(try await device.store.notices() == [])
         try await expectWhole([device])
+    }
+
+    /// The user can dismiss the notice, and the report still says what wasn't sent. The
+    /// file is of a version that isn't current any more.
+    @Test func reportWithoutItsNotice() async throws {
+        let device = try await device()
+        let old = Data(repeating: 0x4a, count: 3_000)
+        let content = try device.store.content(old)
+        let node = try await device.store.write { try $0.createNode() }
+        try await device.store.write { try $0.setData(content, of: node) }
+        try await device.store.write { try $0.setData(.inline(Data([1])), of: node) }
+        let path = file(content.hash!, of: device).path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+        #expect(try await repair(device).unsent == 1)
+        #expect(try await device.store.syncStatus().unsentWithFiles == 1)
+        #expect(try await device.store.dismissNotices() == 1)
+        let report = "\(try #require(try await device.store.repairReport()))"
+        #expect(!report.contains("uploaded."))
+        #expect(report.contains("What could be uploaded is there now."))
+        #expect(report.contains("1 change still wasn't sent."))
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
+        try await settle([device])
+        #expect(try await device.store.syncStatus().unsentWithFiles == 0)
     }
 
     /// More than are known at a time.

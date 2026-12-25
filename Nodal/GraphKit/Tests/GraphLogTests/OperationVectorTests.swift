@@ -73,19 +73,19 @@ import Testing
         #expect(device.hex == vector.device)
         #expect(positions == vector.first...vector.last)
 
-        var operations: [Data] = []
-        var ids: [ChangeID?] = []
         let verdict = try LogSegment.read(
-            ByteSource(content), graph: keys.graph, device: device, positions: positions
-        ) { verdict, bytes in
-            ids.append(verdict.id)
-            operations.append(try bytes.read(0..<bytes.count))
-        }
+            ByteSource(content), graph: keys.graph, device: device, positions: positions)
         switch (vector.outcome, verdict) {
         case ("valid", .valid(let lists)):
-            #expect(vector.operations == zip(operations, ids).map {
+            var rest = try LogSegment.Changes(of: ByteSource(content))
+            var operations: [Data] = []
+            while let bytes = try rest.next() {
+                operations.append(try bytes.read(0..<bytes.count))
+            }
+            #expect(vector.operations == operations.map {
                 SegmentVector.Operation(
-                    length: $0.count, sha256: ContentHash(of: $0).hex, id: $1?.hex)
+                    length: $0.count, sha256: ContentHash(of: $0).hex,
+                    id: LogOperation.decode($0).verdict.id?.hex)
             })
             #expect(lists == vector.lists?.map(\.listed))
             // No writer lists others.

@@ -27,12 +27,13 @@ programAtBuild = do
 
 -- | The program whose package is in this directory, and the files that change
 -- with the commit. The version is the commit, with a @+@ if source files
--- differ from it, or the package's version if no repository has the package.
+-- differ from it. If no repository has the package, there is only the name,
+-- since nobody raises the package's version.
 programOf :: FilePath -> IO (Text, [FilePath])
 programOf dir =
   -- (a copy that is in a directory of another repository isn't tracked there)
   git ["ls-files", "--error-unmatch", "package.yaml"] >>= \case
-    Nothing -> pure ("ge 0.1.0", [])
+    Nothing -> pure ("ge", [])
     Just _ -> do
       commit <- git ["rev-parse", "HEAD"]
       changed <- git (["status", "--porcelain", "--"] <> sources)
@@ -44,7 +45,7 @@ programOf dir =
       pure case (commit, changed) of
         (Just full, Just differing) ->
           ("ge " <> pack (take 8 full) <> (if null differing then "" else "+"), existing)
-        _ -> ("ge 0.1.0", existing)
+        _ -> ("ge", existing)
   where
     git :: [String] -> IO (Maybe String)
     git arguments =
@@ -70,9 +71,9 @@ spec_programOf =
       createDirectory dir
       createDirectory (dir </> "src")
       writeFile (dir </> "package.yaml") "name: x"
-      program `shouldReturn` "ge 0.1.0"
+      program `shouldReturn` "ge"
       _ <- git ["init", "--quiet"]
-      program `shouldReturn` "ge 0.1.0"
+      program `shouldReturn` "ge"
       first' <- commit
       program `shouldReturn` ("ge " <> first')
       -- another commit of the same sources

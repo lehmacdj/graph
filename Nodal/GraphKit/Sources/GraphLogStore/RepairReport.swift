@@ -11,6 +11,8 @@ public struct RepairReport: Sendable, Equatable, CustomStringConvertible {
     /// How many files of current versions the bucket still lacks. Nil until the
     /// repair has ended.
     public var missingFiles: Int?
+    /// How many changes weren't sent when it ended.
+    public var unsent: Int?
     /// When it ended, in milliseconds. Nil if it hasn't.
     public var finished: Int64?
     /// Whether something can't be uploaded, as the notices say.
@@ -41,7 +43,11 @@ public struct RepairReport: Sendable, Equatable, CustomStringConvertible {
         } else if !found.isEmpty {
             lines.append("The bucket lacked \(found) that this device holds. "
                 + (!isFinished ? "The repair is still running."
-                    : isBlocked ? "What could be uploaded is there now." : "They are uploaded."))
+                    : unsent == 0 ? "They are uploaded." : "What could be uploaded is there now."))
+        }
+        if isFinished, let unsent, unsent > 0 {
+            lines.append("When it ended, \(count(unsent, "change")) still "
+                + "\(unsent == 1 ? "wasn't" : "weren't") sent.")
         }
         if isBlocked {
             lines.append("Something can't be uploaded. The notices say why (upload-blocked).")
@@ -83,7 +89,8 @@ extension LogStore {
             let missing = try recordedMissingChanges()
             return RepairReport(
                 changes: numbers.changes, files: numbers.files,
-                missingFiles: numbers.missingFiles, finished: numbers.finished,
+                missingFiles: numbers.missingFiles, unsent: numbers.unsent,
+                finished: numbers.finished,
                 isBlocked: try !tables.notices(.uploadBlocked).isEmpty,
                 missingChanges: missing.count, writers: try writers(of: missing),
                 needsUpgrade: try !tables.notices(.upgradeNeeded).isEmpty,
@@ -100,10 +107,11 @@ struct RepairNumbers: Codable {
     var changes: Int?
     var files: Int?
     var missingFiles: Int?
+    var unsent: Int?
     var finished: Int64?
 
     enum CodingKeys: String, CodingKey {
-        case changes, files
+        case changes, files, unsent
         case missingFiles = "files_missing"
         case finished = "finished_ms"
     }

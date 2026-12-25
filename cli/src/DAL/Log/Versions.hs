@@ -43,7 +43,7 @@ nodeContent :: Transaction -> NID -> IO Content
 nodeContent tx n =
   nodeData (connection tx) n >>= \case
     NoData -> pure Deleted
-    HasData content -> pure content
+    HasData content -> withLengthOfFile tx content
     Conflict _ -> do
       now <- getCurrentTime
       zone <- getTimeZone now
@@ -53,11 +53,12 @@ nodeContent tx n =
 -- a current version of it, and its bytes if it is on this device
 versionContent :: Transaction -> NID -> Maybe ByteString -> IO Content
 versionContent tx n digest =
-  fromMaybe Deleted
-    . find ((== digest) . contentDigest)
-    . sortOn (not . isInline)
-    . map (.content)
-    <$> dataVersions (connection tx) n
+  dataVersions (connection tx) n
+    >>= withLengthOfFile tx
+      . fromMaybe Deleted
+      . find ((== digest) . contentDigest)
+      . sortOn (not . isInline)
+      . map (.content)
   where
     isInline = \case
       Content _ _ (Just _) -> True
@@ -73,12 +74,13 @@ dataContents tx n = do
   for firsts \v -> do
     let Hlc wall _ = v.hlc
     -- one version of a content may have it inline and another not
-    bytes <- versionContent tx n (contentDigest v.content) >>= contentBytes tx
+    content <- versionContent tx n (contentDigest v.content)
+    bytes <- contentBytes tx content
     label <- deviceLabel conn v.device
     pure
       DataContent
         { hash = contentDigest v.content,
-          size = case v.content of
+          size = case content of
             Content _ size _ -> fromIntegral size
             Deleted -> 0,
           start = bytes >>= startOf,

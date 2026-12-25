@@ -115,6 +115,8 @@ data LabelText
     NotText
   | -- | the data is a blob, with this hash, that is not on this device
     NotOnDevice ByteString
+  | -- | the data, with this hash, is so long that it isn't read to show it
+    TooLong ByteString
   deriving stock (Eq, Ord, Show, Generic)
   deriving anyclass (NFData)
 

@@ -67,3 +67,16 @@ package final class LocalFile: Sendable {
 
     private func failure() -> GraphStoreError { .fileSystem(path: path, errno: errno) }
 }
+
+/// Which file or directory is at a path, whatever its name.
+package struct FileID: Hashable {
+    private let device: dev_t
+    private let file: ino_t
+
+    /// Nil if nothing is there.
+    package init?(_ path: String) {
+        var status = stat()
+        guard stat(path, &status) == 0 else { return nil }
+        (device, file) = (status.st_dev, status.st_ino)
+    }
+}

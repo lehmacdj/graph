@@ -368,7 +368,8 @@ build reached program source new plan withData = do
           [t | e <- toList plan.edges, PlainText t <- [e.transition]]
             <> [rest | (_, rest, _) <- toList plan.urls]
     for_ (filter ((> 1024) . length) (map encodeUtf8 texts)) (storeBlobFor g)
-    withTransaction g Importing id \tx -> writePlan tx plan contents
+    withTransaction g {onLargeChange = sayErr largeChangeWarning} Importing id \tx ->
+      writePlan tx plan contents
   where
     importData n =
       ( do

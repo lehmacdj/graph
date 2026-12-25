@@ -13,6 +13,16 @@ import Testing
 
     // MARK: Opening
 
+    /// Without the mode, nobody can say whether an edit may sync.
+    @Test func writesNothingWithoutAMode() async throws {
+        let store = try scratch.store("g")
+        try await store.run("DELETE FROM meta WHERE key = 'mode'")
+        await #expect(throws: GraphStoreError.missingMetadata(key: "mode")) {
+            try await store.write { try $0.addNode(node(1)) }
+        }
+        #expect(try await store.count("change") == 0)
+    }
+
     /// The schema is the one in the specification.
     @Test func schema() throws {
         var root = URL(filePath: #filePath)
@@ -1022,6 +1032,40 @@ import Testing
         #expect(try await store.nodeExists(node(200)))
     }
 
+    /// What the change has besides its actions counts too.
+    @Test func warnsOfTheWholeSize() async throws {
+        let notices = Mutex(0)
+        var options = scratch.options
+        options.onNotice = { _ in notices.withLock { $0 += 1 } }
+        func write(_ name: String) async throws -> Int {
+            let store = try LogStore.create(
+                at: scratch.root.appending(path: name), options: options)
+            try await store.write { try $0.addNode(node(1)) }
+            return Int(try await store.syncStatus().logSize)
+        }
+        let size = try await write("a")
+        options.warningSize = size
+        #expect(try await write("b") == size)
+        #expect(notices.withLock { $0 } == 0)
+        options.warningSize = size - 1
+        #expect(try await write("c") == size)
+        #expect(notices.withLock { $0 } == 1)
+    }
+
+    /// A difference of a few seconds isn't worth a write, unless the warning comes or goes
+    /// with it.
+    @Test func clockOffsets() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let stored: KeyValuePairs<Int64, Int64> = [
+            29_000: 29_000, 31_000: 31_000, 33_000: 31_000, 30_000: 30_000, -29_000: -29_000,
+            -30_001: -30_001, .min: .min, .max: .max, 0: 0,
+        ]
+        for (offset, expected) in stored {
+            try await store.recordClockOffset(offset)
+            #expect(try await store.syncStatus().clockOffset == expected)
+        }
+    }
+
     // MARK: Uploading
 
     @Test func preparingSegments() async throws {
@@ -1052,12 +1096,13 @@ import Testing
             case .file(let url): content = try Data(contentsOf: url)
             }
             #expect(segment.positions.lowerBound == next)
-            var changes: [Data] = []
             let verdict = try LogSegment.read(
                 ByteSource(content), graph: testGraph, device: device,
-                positions: segment.positions
-            ) { changes.append(try $1.read(0..<$1.count)) }
+                positions: segment.positions)
             #expect(verdict == .valid(lists: []))
+            var rest = try LogSegment.Changes(of: ByteSource(content))
+            var changes: [Data] = []
+            while let bytes = try rest.next() { changes.append(try bytes.read(0..<bytes.count)) }
             // number 2 is the received one
             #expect(changes == segment.changes.map { own[$0 == 1 ? 0 : Int($0) - 2] })
             #expect(segment.blobs == (segment.changes.contains(1) ? [blob.hash!] : []))
@@ -1067,6 +1112,51 @@ import Testing
         }
         // The large one goes alone.
         #expect(sent == [[1], [3], [4, 5]])
+    }
+
+    /// They come in several transactions, and there is one notice for all.
+    @Test func manyTinyEntries() async throws {
+        let commits = Mutex(0)
+        var options = scratch.options
+        options.didCommit = { commits.withLock { $0 += 1 } }
+        let store = try LogStore.create(
+            at: scratch.root.appending(path: "g"), mode: .synced, graph: testGraph,
+            options: options)
+        let change = try operation([.addNode(node(1), created: nil)])
+        let entries = Array(repeating: Data(), count: 2 * LogStore.batchCount)
+        try await store.receive(entries + [change])
+        #expect(commits.withLock { $0 } == 3)
+        #expect(try await store.nodeExists(node(1)))
+        let notices = try await store.notices()
+        #expect(notices.count == 1)
+        #expect(notices.first?.contains("\(entries.count) changes in ops/v1/") == true)
+    }
+
+    /// Applying them again takes several transactions too.
+    @Test func manyTinyChanges() async throws {
+        let commits = Mutex(0)
+        var options = scratch.options
+        options.didCommit = { commits.withLock { $0 += 1 } }
+        let store = try LogStore.create(
+            at: scratch.root.appending(path: "g"), graph: testGraph, options: options)
+        try await store.receive(try (0...LogStore.batchCount).map { _ in try operation([]) })
+        #expect(commits.withLock { $0 } == 2)
+        try await store.rebuildFromLog()
+        // The first and the last one begin and end it.
+        #expect(commits.withLock { $0 } == 6)
+    }
+
+    /// What an invalid change names as its previous one doesn't count.
+    @Test func lastIDsWithAnInvalidChange() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let first = try operation([.addNode(node(1), created: nil)])
+        let invalid = rawOperation([2: .bytes(id(first).bytes), 4: .unsigned(1 << 40)])
+        try await store.receive([first, invalid])
+        #expect(try await store.states() == [3, 4])
+        #expect(try await store.lastIDs(keeping: []) == [id(first), id(invalid)])
+        let next = try operation(previous: id(first), [])
+        try await store.receive([next], at: 3)
+        #expect(try await store.lastIDs(keeping: []) == [id(next), id(invalid)])
     }
 
     /// An own change that isn't valid stays here, and the others go. Those of

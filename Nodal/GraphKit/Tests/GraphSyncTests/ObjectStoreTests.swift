@@ -175,11 +175,38 @@ import Testing
             "<Contents><Key>k</Key><Size>1</Size><ETag>e</ETag></Contents>",
             "<Contents><Key>k</Key><Size>1</Size>"
                 + "<LastModified>2026-10-21T07:00:00Z</LastModified></Contents>",
-            "<IsTruncated>true</IsTruncated>",
+            "<IsTruncated>true</IsTruncated>", "", "<IsTruncated/>",
+            "<Contents><IsTruncated>false</IsTruncated></Contents>",
         ] {
-            let xml = "<ListBucketResult>\(body)</ListBucketResult>"
+            let end = body.contains("IsTruncated") || body.isEmpty
+                ? "" : "<IsTruncated>false</IsTruncated>"
+            let xml = "<ListBucketResult>\(body)\(end)</ListBucketResult>"
             #expect(ListBucketResultParser.parse(Data(xml.utf8)) == nil)
         }
+    }
+
+    /// An endpoint may use any prefix for the namespace.
+    @Test func listingWithANamespacePrefix() throws {
+        let xml = """
+            <s:ListBucketResult xmlns:s="http://s3.amazonaws.com/doc/2006-03-01/">
+              <s:Contents><s:Key>k</s:Key><s:Size>1</s:Size><s:ETag>e</s:ETag>
+                <s:LastModified>2026-10-21T07:00:00Z</s:LastModified></s:Contents>
+              <s:CommonPrefixes><s:Prefix>a/</s:Prefix></s:CommonPrefixes>
+              <s:IsTruncated>false</s:IsTruncated>
+            </s:ListBucketResult>
+            """
+        let page = try #require(ListBucketResultParser.parse(Data(xml.utf8)))
+        #expect(page.objects.map(\.key) == ["k"])
+        #expect(page.commonPrefixes == ["a/"])
+    }
+
+    /// Never an empty listing, whatever the status of the answer.
+    @Test(arguments: [
+        "<Error><Code>InternalError</Code><IsTruncated>false</IsTruncated></Error>",
+        "<html><body/></html>",
+        "<a><ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult></a>",
+    ]) func answersThatAreNoListing(xml: String) {
+        #expect(ListBucketResultParser.parse(Data(xml.utf8)) == nil)
     }
 
     @Test func errorDocument() {

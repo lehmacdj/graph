@@ -28,7 +28,13 @@ import Database.SQLite3 qualified as Direct
 import Models.Edge
 import Models.NID
 import MyPrelude
-import System.Directory (copyFile, createDirectory, doesDirectoryExist, doesFileExist)
+import System.Directory
+  ( copyFile,
+    createDirectory,
+    doesDirectoryExist,
+    doesFileExist,
+    renameDirectory,
+  )
 import System.Flock
 import System.Posix.Files (setFileMode)
 import System.Posix.IO (OpenMode (ReadWrite), closeFd, defaultFileFlags, openFd)
@@ -410,6 +416,30 @@ spec_logStore = do
             query conn ("PRAGMA " <> name) []
         concat settings `shouldBe` map (pure . SQLInteger) [5000, 2, 1, 1, 67108864]
 
+  it "writes nothing while another graph is at its path, where a file would go" $
+    withSystemTempDirectory "log-store" \root -> do
+      let dir = root </> "g"
+          content = replicate 3000 7
+          write g = do
+            storeBlobFor g content
+            withChange g False \c -> do
+              keepPendingBlob c (contentHash content) content
+              setData c n1 (Content (contentHash content) 3000 Nothing)
+          refused action =
+            action `shouldThrow` \(e :: SomeException) -> "(graph-moved)" `isInfixOf` show e
+      createLogGraph dir
+      withLogGraph "ge test" (pure ()) dir \g -> do
+        renameDirectory dir (root </> "away")
+        refused $ withChange g False \c -> addNode c n1 Nothing
+        createLogGraph dir
+        refused $ write g
+        refused $ writing g (pure ())
+        rows g "SELECT n FROM change" `shouldReturn` []
+        renameDirectory dir (root </> "other")
+        renameDirectory (root </> "away") dir
+        write g
+        readBlob dir (contentHash content) `shouldReturn` Just content
+
   it "refuses databases of the prototypes and of newer programs" $
     for_ ([(v, "prototype-database") | v <- [1 .. 3 :: Int]] <> [(5, "newer-database")]) \(version, code) ->
       inGraph \g -> do
@@ -481,12 +511,25 @@ spec_logStore = do
       timeout 5000000 nextChange `shouldReturn` Just ()
       reading g (`nodeExists` n1) `shouldReturn` True
 
-  it "says that a change is large once its transaction has ended" $ inGraph \g -> do
-    said <- newIORef []
-    let megabyte = inlineContent (replicate 1000000 7)
-        onLargeChange = inTransaction g >>= \inside -> modifyIORef' said (inside :)
-    withChange g {onLargeChange} False \c -> for_ [1 .. 70] \i -> setData c (smallNID i) megabyte
-    readIORef said `shouldReturn` [False]
+  it "says that a change is over 64 MiB once its transaction has ended" do
+    let whole = 4000000
+        dataOf = inlineContent . (`replicate` 7)
+        encoded i size = either (error . show) fst (encodeAction (SetData (smallNID i) (dataOf size) []))
+        besides = length (encoded 1 whole) - whole
+        -- the actions of 17 nodes whose data these sizes make take so many bytes
+        sizes total = replicate 16 whole <> [total - 16 * whole - 17 * besides]
+        warns total expected = inGraph \g -> do
+          said <- newIORef []
+          let onLargeChange = inTransaction g >>= \inside -> modifyIORef' said (inside :)
+          withChange g False \c -> for_ [1 .. 17] \i -> addNode c (smallNID i) Nothing
+          withChange g {onLargeChange} False \c ->
+            for_ (zip [1 ..] (sizes total)) \(i, size) -> setData c (smallNID i) (dataOf size)
+          readIORef said `shouldReturn` expected
+        limit = fromIntegral largeChangeSize
+    sum (zipWith (\i -> length . encoded i) [1 ..] (sizes limit)) `shouldBe` limit
+    -- what the change has besides its actions brings it over the limit
+    warns limit [False]
+    warns (limit - 1000) []
   where
     -- a wait that an exception doesn't end
     threadDelay' = E.uninterruptibleMask_ . threadDelay

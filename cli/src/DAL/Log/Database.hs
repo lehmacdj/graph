@@ -37,7 +37,11 @@ module DAL.Log.Database
     keepPendingBlob,
     BlobsNotStored (..),
 
+    -- * Large changes
+    largeChangeWarning,
+
     -- * Tests
+    largeChangeSize,
     longWriteLockFile,
   )
 where
@@ -68,6 +72,7 @@ import System.Directory
 import System.FilePath (dropTrailingPathSeparator, takeDirectory)
 import System.Flock
 import System.IO.Unsafe (unsafeInterleaveIO)
+import System.Posix.Files (deviceID, fileID, getFileStatus)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadWrite),
@@ -75,13 +80,15 @@ import System.Posix.IO
     defaultFileFlags,
     openFd,
   )
-import System.Posix.Types (Fd)
+import System.Posix.Types (DeviceID, Fd, FileID)
 
 -- | A graph that is open
 data LogGraph = LogGraph
   { -- | the graph's directory
     directory :: FilePath,
     database :: Connection,
+    -- | which file that is, if it was there
+    databaseFile :: Maybe (DeviceID, FileID),
     -- | what the changes that this writes say of the program
     program :: Text,
     -- | what to do when a write has to wait for another program's large
@@ -275,6 +282,8 @@ besidesUnfinishedGraph dir =
 -- large change.
 openLogGraph :: Text -> IO () -> FilePath -> IO LogGraph
 openLogGraph program onLongWait directory = do
+  -- before it is opened: if it is replaced in between, nothing can be written
+  databaseFile <- databaseFileIn directory
   database <- openDatabase directory `catch` (throwIO . databaseFailure)
   flip onException (Direct.close database) . handle (throwIO . databaseFailure) $ do
     whenM (isUnfinished database) . throwIO . OtherError $
@@ -293,6 +302,27 @@ openLogGraph program onLongWait directory = do
     current <- newIORef Nothing
     storedBlobs <- newIORef mempty
     pure LogGraph {rowSize = itemCap, dryRun = Nothing, onLargeChange = pure (), ..}
+
+-- | Which file is at the path of the database of the graph in this directory
+databaseFileIn :: FilePath -> IO (Maybe (DeviceID, FileID))
+databaseFileIn dir =
+  try (getFileStatus (dir </> databaseFileName)) >>= \case
+    Right status -> pure (Just (deviceID status, fileID status))
+    Left e
+      | isDoesNotExistError e -> pure Nothing
+      | otherwise -> throwIO e
+
+-- | Refuse to commit if the graph's directory was moved away while it was open.
+-- Blob files are stored by path, so in a directory that has taken its place they
+-- would be lost to this graph.
+checkNotMoved :: LogGraph -> IO ()
+checkNotMoved g = do
+  now <- databaseFileIn g.directory
+  unless (now == g.databaseFile) . throwIO . OtherError $
+    "the graph that was opened at "
+      <> pack g.directory
+      <> " was moved away from there, so nothing was saved; open it again where it is now"
+      <> " (graph-moved)"
 
 closeLogGraph :: LogGraph -> IO ()
 closeLogGraph g = Direct.close g.database
@@ -368,9 +398,12 @@ isDryRun tx = isJust tx.graph.dryRun
 isImporting :: Transaction -> Bool
 isImporting tx = tx.access == Importing
 
--- | The user is told of a change whose actions take more bytes: 64 MiB
+-- | The user is told of a change that takes more bytes: 64 MiB
 largeChangeSize :: Int64
 largeChangeSize = 64 * 1024 * 1024
+
+largeChangeWarning :: Text
+largeChangeWarning = "this change takes more than 64 MB to sync (large-change)"
 
 -- | The nodes whose data the transaction has set or deleted so far
 nodesWithNewData :: Transaction -> IO (Set NID)
@@ -427,13 +460,14 @@ withTransaction g access committing action = withRunInIO \run -> do
               writeIORef g.current (Just (me, tx))
               result <- restore (body tx) `finally` writeIORef g.current Nothing
               p <- readIORef tx.pending
-              let isLarge = p.size > largeChangeSize
+              let isLarge = changeSize p > largeChangeSize
               case g.dryRun of
                 Just describe -> do
                   wouldChange <- traverse (describe tx) (reverse p.actions)
                   executeScript conn "ROLLBACK"
                   pure (result, wouldChange, isLarge)
                 Nothing -> do
+                  unless (access == Reading) $ checkNotMoved g
                   unless (null p.blobs) $ throwIO (BlobsNotStored p.blobs)
                   changed <- finish tx
                   if changed
@@ -490,6 +524,7 @@ finishWriting restore g action = do
         executeScript conn "ROLLBACK" `catch` \(_ :: SQLError) -> pure ()
   flip onException rollBack do
     result <- restore (checkWritable schemaVersion conn >> action)
+    checkNotMoved g
     executeScript conn "COMMIT"
     pure result
   where
@@ -666,6 +701,14 @@ storeRow conn number part bytes =
     "INSERT INTO change_part (change, part, bytes) VALUES (?, ?, ?)"
     [SQLInteger number, SQLInteger part, SQLBlob bytes]
 
+-- | The bytes that the change takes with the actions so far
+changeSize :: Pending -> Int64
+changeSize p = p.size + maybe 0 (around . (.header)) p.change
+  where
+    around header =
+      let (before, after) = encodeAroundActions header
+       in fromIntegral (length before + length after)
+
 -- | Complete the transaction's change, if it has an action; whether it has
 finish :: Transaction -> IO Bool
 finish tx = do
@@ -677,7 +720,7 @@ finish tx = do
     let Hlc wall counter = header.hlc
         (before, after) = encodeAroundActions header
         name = changeId header actionsHash
-        size = p.size + fromIntegral (length before + length after)
+        size = changeSize p
         fits = size <= fromIntegral tx.graph.rowSize
     when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
     unless fits do

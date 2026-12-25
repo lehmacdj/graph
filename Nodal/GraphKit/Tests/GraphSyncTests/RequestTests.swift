@@ -32,6 +32,20 @@ private actor SlowEntry: GraphEntry {
     var world: World { base.world }
     var statuses: Statuses { base.statuses }
 
+    /// The device gets a new id after the command has read the old one. The new one stays.
+    @Test(arguments: [false, true]) func retiresTheIDThatItSaw(isForced: Bool) async throws {
+        let (a, b) = try await base.pair()
+        let entry = SlowEntry(a) { try await a.perform(.rejoin) }
+        await #expect(throws: LogStoreError.lookAgain) {
+            _ = try await DeviceRequest.begin(
+                .retireThis(isForced: isForced), a.store, entry: entry)
+        }
+        #expect(try await !a.store.isAsked())
+        try await a.cycle()
+        #expect(try await statuses.read(try await a.id())?.retired == nil)
+        try await base.expectWhole([a, b])
+    }
+
     /// The database shows the device as retired, and the bucket has lost its status. A
     /// second request fails, and the command has to say so instead of waiting for ever.
     @Test func failureForADeviceShownAsRetired() async throws {
@@ -248,7 +262,7 @@ private actor SlowEntry: GraphEntry {
     private func ask(_ kind: Kind, _ a: Machine, _ b: Machine) async throws {
         switch kind {
         case .another: try await a.store.requestRetirement(of: try await b.id())
-        case .this: #expect(try await a.store.requestOwnRetirement(isForced: false))
+        case .this: #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: false))
         case .rejoin: try await a.store.requestRejoin(of: try await a.id())
         }
     }

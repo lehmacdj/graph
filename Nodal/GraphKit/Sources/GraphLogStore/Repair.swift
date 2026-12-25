@@ -181,10 +181,9 @@ extension LogStore {
             } else {
                 try tables.setSyncState(SyncStateKey.repairUnread, 1)
             }
+            let unsent = try unsentCount(through: .max)
             // The marks may have settled what an upload before them had held back.
-            if try db.row("SELECT 1 FROM change WHERE not_sent = 1 LIMIT 1") == nil {
-                try tables.dropNotices(.uploadBlocked)
-            }
+            if unsent == 0 { try tables.dropNotices(.uploadBlocked) }
             try tables.dropSyncState(SyncStateKey.repair)
             try tables.dropSyncState(SyncStateKey.repairRemote)
             let current = try files.union(blocked).filter {
@@ -192,7 +191,8 @@ extension LogStore {
                     "SELECT 1 FROM data WHERE hash = ? AND inline IS NULL LIMIT 1", [$0]) != nil
             }
             try tables.changeRepairNumbers {
-                ($0.missingFiles, $0.finished) = (current.count, options.now())
+                ($0.missingFiles, $0.unsent, $0.finished) = (
+                    current.count, unsent, options.now())
             }
             return true
         }

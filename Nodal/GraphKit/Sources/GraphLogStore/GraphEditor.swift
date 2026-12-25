@@ -366,7 +366,7 @@ extension LogStore {
             node: node,
             contents: try contents.map {
                 NodeView.Content(
-                    content: $0.content, device: try tables.label(of: $0.device),
+                    content: blobs.withLengthOfFile($0.content), device: try tables.label(of: $0.device),
                     written: $0.timestamp)
             },
             versions: try tables.seenVersions(node),

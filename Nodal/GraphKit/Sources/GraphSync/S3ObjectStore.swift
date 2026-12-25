@@ -371,6 +371,7 @@ struct S3ErrorDocument {
         guard !data.isEmpty else { return nil }
         let delegate = FlatXMLCollector(fields: ["Code", "Message"])
         let parser = XMLParser(data: data)
+        parser.shouldProcessNamespaces = true
         parser.delegate = delegate
         guard parser.parse() else { return nil }
         return S3ErrorDocument(code: delegate.values["Code"], message: delegate.values["Message"])
@@ -406,16 +407,19 @@ private final class FlatXMLCollector: NSObject, XMLParserDelegate {
 
 /// Parses a ListObjectsV2 `ListBucketResult`.
 enum ListBucketResultParser {
+    /// Nil for anything that isn't surely a page of a listing. It must never pass for an
+    /// empty one, or a device would say that a full bucket lacks nothing.
     static func parse(_ data: Data) -> ListPage? {
         let delegate = Delegate()
         let parser = XMLParser(data: data)
+        parser.shouldProcessNamespaces = true
         parser.delegate = delegate
-        guard parser.parse(), !delegate.unreadable,
-            !delegate.truncated || delegate.nextToken != nil
+        guard parser.parse(), !delegate.unreadable, let truncated = delegate.truncated,
+            !truncated || delegate.nextToken != nil
         else { return nil }
         return ListPage(
             objects: delegate.objects, commonPrefixes: delegate.prefixes,
-            nextContinuationToken: delegate.truncated ? delegate.nextToken : nil)
+            nextContinuationToken: truncated ? delegate.nextToken : nil)
     }
 
     /// The time of a listing: `2026-10-21T07:00:00.000Z`.
@@ -428,7 +432,8 @@ enum ListBucketResultParser {
     private final class Delegate: NSObject, XMLParserDelegate {
         var objects: [ObjectInfo] = []
         var prefixes: [String] = []
-        var truncated = false
+        /// Nil if the document doesn't say it, as one with another root.
+        var truncated: Bool?
         var nextToken: String?
         private var path: [String] = []
         private var text = ""
@@ -454,23 +459,22 @@ enum ListBucketResultParser {
             _ parser: XMLParser, didEndElement name: String, namespaceURI: String?,
             qualifiedName: String?
         ) {
-            let parent = path.dropLast().last
-            switch (parent, name) {
-            case ("Contents", "Key"): key = text
-            case ("Contents", "Size"): size = Int64(text)
-            case ("Contents", "ETag"): etag = ETag(rawValue: text)
-            case ("Contents", "LastModified"):
+            switch path.joined(separator: "/") {
+            case "ListBucketResult/Contents/Key": key = text
+            case "ListBucketResult/Contents/Size": size = Int64(text)
+            case "ListBucketResult/Contents/ETag": etag = ETag(rawValue: text)
+            case "ListBucketResult/Contents/LastModified":
                 lastModified = ListBucketResultParser.date(text)
-            case (_, "Contents"):
+            case "ListBucketResult/Contents":
                 if let size, let etag, let lastModified, !key.isEmpty {
                     objects.append(ObjectInfo(
                         key: key, size: size, etag: etag, lastModified: lastModified))
                 } else {
                     unreadable = true
                 }
-            case ("CommonPrefixes", "Prefix"): prefixes.append(text)
-            case ("ListBucketResult", "IsTruncated"): truncated = text == "true"
-            case ("ListBucketResult", "NextContinuationToken"): nextToken = text
+            case "ListBucketResult/CommonPrefixes/Prefix": prefixes.append(text)
+            case "ListBucketResult/IsTruncated": truncated = ["true": true, "false": false][text]
+            case "ListBucketResult/NextContinuationToken": nextToken = text
             default: break
             }
             path.removeLast()

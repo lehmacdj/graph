@@ -8,7 +8,8 @@ import GraphStore
 public struct SyncStatus: Sendable, Equatable {
     /// How many changes aren't sent, up to `LogStore.mostUnsentCounted`.
     public var unsent = 0
-    /// How many of them name a file, which is sent before the change.
+    /// How many of them name a file, which is sent before the change. It may be one of a
+    /// version that isn't current any more.
     public var unsentWithFiles = 0
     public var waitingForUpdate = 0
     public var invalid = 0
@@ -23,6 +24,10 @@ public struct SyncStatus: Sendable, Equatable {
     /// How far this device's clock is ahead of the object storage's, in milliseconds.
     /// Nil if it isn't known.
     public var clockOffset: Int64?
+    /// Whether edits made here show a wrong time, by the `clockOffset`.
+    public static func isClockWrong(by offset: Int64) -> Bool {
+        offset.magnitude > HLC.maxDrift.magnitude / 2
+    }
     /// This device first, then the others, and those that are retired last.
     public var devices: [Device] = []
 
@@ -62,11 +67,7 @@ extension LogStore {
             }
             return SyncStatus(
                 unsent: unsent,
-                unsentWithFiles: try count(
-                    """
-                    (SELECT DISTINCT change FROM data WHERE hash IS NOT NULL AND inline IS NULL
-                     AND change IN (SELECT n FROM change WHERE not_sent = 1))
-                    """),
+                unsentWithFiles: try unsentWithFiles(),
                 waitingForUpdate: try count("change WHERE state = 2 AND state IN (1, 2)"),
                 invalid: try count(.invalid), missing: try recordedMissingChanges(),
                 segmentsRead: try count("main.segment"),
@@ -79,6 +80,24 @@ extension LogStore {
                     }
                     return (rank($0), -$0.record.seen) < (rank($1), -$1.record.seen)
                 })
+        }
+    }
+
+    /// The tables know only the files of current versions, so the log says the rest.
+    private func unsentWithFiles() throws -> Int {
+        try db.rows(
+            """
+            SELECT n, EXISTS (
+              SELECT 1 FROM data WHERE change = change.n AND hash IS NOT NULL AND inline IS NULL)
+            FROM change WHERE not_sent = 1 ORDER BY n DESC LIMIT \(Self.mostUnsentCounted)
+            """
+        ).count { row in
+            if row.int(1) == 1 { return true }
+            do {
+                return try !readForUpload(row.int(0)).1.isEmpty
+            } catch is HeldBackChange {
+                return false
+            }
         }
     }
 
@@ -121,7 +140,10 @@ extension LogStore {
     /// have no more than whole seconds. So it leaves small differences alone.
     public func recordClockOffset(_ offset: Int64) async throws {
         let old = try read { try tables.syncState(SyncStateKey.clockOffset)?.int64 }
-        if let old, abs(old - offset) < 5_000 { return }
+        if let old, SyncStatus.isClockWrong(by: old) == SyncStatus.isClockWrong(by: offset) {
+            let (change, isTooLarge) = old.subtractingReportingOverflow(offset)
+            if !isTooLarge, change.magnitude < 5_000 { return }
+        }
         try await transaction(by: .engine) {
             try tables.setSyncState(SyncStateKey.clockOffset, offset)
         }

@@ -115,6 +115,38 @@ import Testing
         #expect(try await plainLabels("plain").count == 1)
     }
 
+    /// Its database goes with the directory, but a file would go to the graph that is at
+    /// the path now, so nothing is written until the directory is back.
+    @Test func directoryMovedAway() async throws {
+        let (old, away) = (store.directory, scratch.root.appending(path: "away"))
+        let change = try operation([.addNode(node(5), created: nil)])
+        let text = String(repeating: "a", count: 3_072)
+        func expectRefusals(
+            of text: String, _ location: SourceLocation = #_sourceLocation
+        ) async throws {
+            await #expect(sourceLocation: location) {
+                try await store.edit { try $0.write(text, to: node(1)) }
+            } throws: { "\($0)".contains("(graph-moved)") }
+            await #expect(sourceLocation: location) {
+                try await store.receive([change])
+            } throws: { "\($0)".contains("(graph-moved)") }
+        }
+        try FileManager.default.moveItem(at: old, to: away)
+        try await expectRefusals(of: "a")
+        let other = try scratch.store("g")
+        try await other.ensureSystemNodes()
+        try await expectRefusals(of: text)
+        #expect(try await store.view(of: node(1)).versions.isEmpty)
+        #expect(try await !store.states().contains(ChangeState.pending.rawValue))
+        try await other.edit { try $0.write(text, to: node(1)) }
+
+        try FileManager.default.moveItem(at: old, to: scratch.root.appending(path: "other"))
+        try FileManager.default.moveItem(at: away, to: old)
+        try await store.edit { try $0.write(text, to: node(1)) }
+        let hash = try #require(try await store.view(of: node(1)).versions.first?.content.hash)
+        #expect(try store.blobs.read(hash) == Data(text.utf8))
+    }
+
     @Test func labelsAndTypedNodesGetNoType() async throws {
         let own = SystemNodes.hierarchyLabels["tags"]!
         try await store.edit { graph in
@@ -159,6 +191,40 @@ import Testing
         #expect(try await store.label(label).missingText == hash)
         // it is still found by its text
         #expect(try await plainLabels(text) == [label])
+    }
+
+    /// The label is shown by its id, and all else goes by the hash of its text.
+    @Test func textsThatAreNotRead() async throws {
+        let texts = [65_536, 65_537].map { String(repeating: "x", count: $0) }
+        for text in texts {
+            try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
+        }
+        #expect(try await store.label(try await plainLabels(texts[0])[0]).shownText == texts[0])
+        let label = try await store.label(try await plainLabels(texts[1])[0])
+        #expect(label.shownText == nil)
+        #expect(label.missingText == nil)
+        #expect(label.identity == .plain(text: texts[1]))
+        try await store.edit {
+            try $0.removeEdge(from: node(1), .plain(text: texts[1]), to: node(2))
+        }
+        #expect(try await store.view(of: node(1)).outgoing.count == 1)
+    }
+
+    /// The hash alone decides whether a file is right.
+    @Test func wrongSizes() async throws {
+        let text = String(repeating: "x", count: 2_000)
+        let hash = try store.blobs.store(Data(text.utf8)).hash!
+        let wrong = DataContent.content(hash: hash, size: 1 << 40, inline: nil)
+        try await store.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(2)) }
+        let label = try await plainLabels("a")[0]
+        try await store.write { try $0.setData(wrong, of: label) }
+        #expect(try await store.label(label).shownText == text)
+        try await store.receive([
+            try operation([.setData(node(3), wrong, replaces: [])]),
+            try operation([.setData(node(3), .inline(Data("b".utf8)), replaces: [])]),
+        ])
+        let contents = try #require(try await store.view(of: node(3)).conflict).contents
+        #expect(contents.map(\.content).contains(.content(hash: hash, size: 2_000, inline: nil)))
     }
 
     @Test func textsThatAreNone() async throws {

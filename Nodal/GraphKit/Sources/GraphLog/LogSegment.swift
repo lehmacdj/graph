@@ -71,14 +71,11 @@ public enum LogSegment {
     }
 
     /// Checks a segment that was opened under a name with this device and
-    /// these positions. `onOperation` gets each operation, also one without an
-    /// id, with its bytes, before the verdict on the whole segment is known, so
-    /// nothing may be applied until this returns `valid`.
+    /// these positions. `Changes` then gives the changes of a valid one.
     ///
-    /// Throws only what the source or `onOperation` throws.
+    /// Throws only what the source throws.
     public static func read(
-        _ source: ByteSource, graph: GraphID, device: DeviceID, positions: ClosedRange<UInt64>,
-        onOperation: (OperationVerdict, ByteSource) throws -> Void = { _, _ in }
+        _ source: ByteSource, graph: GraphID, device: DeviceID, positions: ClosedRange<UInt64>
     ) throws -> Verdict {
         var items = ItemReader(source)
         do {
@@ -91,6 +88,9 @@ public enum LogSegment {
             guard source.count <= maximumSize else {
                 return .invalid(reason: "It is larger than 4 GiB")
             }
+            guard positions.lowerBound > 0 else {
+                return .invalid(reason: "Positions are counted from 1")
+            }
             guard count == 7 else { return .invalid(reason: "It isn't an array of seven items") }
             guard try items.item(depth: 1).bytesValue == graph.bytes else {
                 return .invalid(reason: "It belongs to another graph")
@@ -102,21 +102,53 @@ public enum LogSegment {
             guard let lists = try readLists(&items, within: positions) else {
                 return .invalid(reason: "Its list of other segments is malformed")
             }
-            guard let operations = try items.countHead(4, bytesPerElement: 1) else {
-                return .invalid(reason: "It has no array of operations")
-            }
-            for index in 0..<operations {
-                guard let size = try items.head(2), size <= UInt64(items.remaining) else {
-                    return .invalid(reason: "Operation \(index) isn't a whole byte string")
-                }
-                let bytes = source.slice(items.position..<(items.position + Int(size)))
-                try onOperation(try LogOperation.read(bytes), bytes)
-                items.skip(Int(size))
-            }
-            try items.checkEnd()
+            var changes = try Changes(source, items)
+            while try changes.next() != nil {}
+            try changes.items.checkEnd()
             return .valid(lists: lists)
         } catch let error as MalformedBytes {
             return .invalid(reason: error.reason)
+        }
+    }
+
+    /// The changes of a segment, one after the other, since there can be billions of tiny
+    /// ones.
+    public struct Changes {
+        private let source: ByteSource
+        fileprivate var items: ItemReader
+        private let count: Int
+        private var index = 0
+
+        /// - Parameter source: a segment that `read` found valid.
+        public init(of source: ByteSource) throws {
+            var items = ItemReader(source)
+            _ = try items.head(4)
+            for _ in 0..<5 { _ = try items.item(depth: 1) }
+            _ = try LogSegment.readLists(&items, within: 1...UInt64(Int64.max))
+            try self.init(source, items)
+        }
+
+        /// - Parameter items: right before the array of the changes.
+        fileprivate init(_ source: ByteSource, _ items: ItemReader) throws {
+            (self.source, self.items) = (source, items)
+            guard let count = try self.items.countHead(4, bytesPerElement: 1) else {
+                throw MalformedBytes(reason: "It has no array of operations")
+            }
+            self.count = count
+        }
+
+        public var isAtEnd: Bool { index == count }
+
+        /// The bytes of the next one, also if it is no valid change.
+        public mutating func next() throws -> ByteSource? {
+            if isAtEnd { return nil }
+            guard let size = try items.head(2), size <= UInt64(items.remaining) else {
+                throw MalformedBytes(reason: "Operation \(index) isn't a whole byte string")
+            }
+            let bytes = source.slice(items.position..<(items.position + Int(size)))
+            items.skip(Int(size))
+            index += 1
+            return bytes
         }
     }
 

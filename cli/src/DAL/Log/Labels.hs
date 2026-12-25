@@ -108,6 +108,11 @@ isPlainLabel conn n = edgeExists conn (membership n)
 membership :: NID -> Edge NID
 membership n = Edge plainLabelsNID n n
 
+-- | The bytes of the longest text that a label is shown by. A label's data can be
+-- a file of any size.
+longestShownText :: Int64
+longestShownText = 64 * 1024
+
 labelInfo :: Transaction -> NID -> IO LabelInfo
 labelInfo tx n =
   isPlainLabel conn n >>= \case
@@ -143,8 +148,9 @@ labelInfo tx n =
     texts node = do
       versions <- dataVersions conn node
       setFromList . catMaybes <$> for versions \version ->
-        case version.content of
+        withLengthOfFile tx version.content >>= \case
           Deleted -> pure Nothing
+          Content digest size _ | size > longestShownText -> pure (Just (TooLong digest))
           content@(Content digest _ _) ->
             Just . maybe (NotOnDevice digest) toText
               <$> contentBytes tx content

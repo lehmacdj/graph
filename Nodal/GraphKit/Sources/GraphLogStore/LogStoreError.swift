@@ -23,6 +23,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// This device's log in the bucket has no position left.
     case positionsUsedUp
     case blobTooLarge(bytes: UInt64)
+    /// Another graph is at the path of this one now, or none.
+    case graphMoved(URL)
     /// No file holds the blob.
     case blobMissing(ContentHash)
     /// The file of a blob doesn't hold what its name says.
@@ -80,6 +82,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .blobTooLarge(let bytes):
             "The data is \(bytes) bytes, and a graph can hold at most "
                 + "\(ContentStore.maximumSize) in one node (blob-too-large)"
+        case .graphMoved(let directory):
+            "The graph that was opened at \(directory.path) was moved away from there, so nothing "
+                + "was saved. Open the graph again where it is now (graph-moved)"
         case .blobMissing(let hash):
             "The data \(hash.hex) isn't on this device (blob-missing)"
         case .blobDamaged(let hash):

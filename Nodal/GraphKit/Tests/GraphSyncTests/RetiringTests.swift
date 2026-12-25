@@ -352,7 +352,7 @@ struct Statuses: Sendable {
     @Test func stopAfterTheStatus() async throws {
         let (a, b) = try await pair()
         let key = statuses.key(try await a.id())
-        #expect(try await a.store.requestOwnRetirement(isForced: false))
+        #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: false))
         let copy = Shared<Machine?>(nil)
         world.old.after { request, asked in
             if copy.value != nil { throw Stopped() }
@@ -554,7 +554,7 @@ struct Statuses: Sendable {
         let isAsked = Shared(false)
         world.old.before { [store = a.store] request, key in
             guard request == .put, key.contains("/ops/v1/") else { return }
-            let hasAsked = try await store.requestOwnRetirement(isForced: true)
+            let hasAsked = try await store.requestOwnRetirement(of: store.deviceID(), isForced: true)
             isAsked.change { $0 = hasAsked }
         }
         try await a.cycle()
@@ -605,7 +605,7 @@ struct Statuses: Sendable {
         var (a, b) = try await pair()
         a = try await a.restarted()
         let key = statuses.key(try await a.id())
-        #expect(try await a.store.requestOwnRetirement(isForced: false))
+        #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: false))
         world.old.after { [store = a.store] request, asked in
             guard request == .get, asked == key else { return }
             if isRepair {
@@ -662,7 +662,7 @@ struct Statuses: Sendable {
         let id = try await a.id()
         try await a.addFile(9)
         // This would mean the old id, which a copy may use.
-        #expect(try await a.store.requestOwnRetirement(isForced: true))
+        #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true))
         try await a.perform(.rejoin)
         #expect(try await statuses.read(id)?.retired == nil)
         try await expectWhole([a, b])
@@ -835,7 +835,7 @@ struct Statuses: Sendable {
         try await a.store.requestRejoin(of: try await a.id())
         if !isRetired {
             try await a.store.requestRetirement(of: try await b.id())
-            #expect(try await a.store.requestOwnRetirement(isForced: true))
+            #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true))
         }
         // This step alone.
         await a.stopEngine()

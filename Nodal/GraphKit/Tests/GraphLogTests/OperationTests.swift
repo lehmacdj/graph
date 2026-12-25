@@ -118,6 +118,48 @@ import Testing
         }
     }
 
+    // MARK: Ids
+
+    /// Only an unsigned 5 under key 0 has the content count as its hash, in every version.
+    @Test(arguments: [1, 2] as [UInt64]) func kindsThatAreNearlySetData(version: UInt64) {
+        func change(_ kind: CBOR, _ content: Data) -> Data {
+            CBOR.map([
+                0: .unsigned(version), 5: .array([.map([0: kind, 4: .bytes(content)])]),
+                7: .bytes(Data(count: 8)),
+            ]).encoded()
+        }
+        let content = Data("content".utf8)
+        for (kind, isReplaced) in [
+            (.unsigned(5), true), (.float16(0x4500), false), (.tagged(1, .unsigned(5)), false),
+        ] as [(CBOR, Bool)] {
+            var actions = ContentHasher()
+            actions.update(CBOR.map([
+                0: kind, 4: .bytes(isReplaced ? Data(ContentHash(of: content).bytes) : content),
+            ]).encoded())
+            let map = CBOR.map([
+                0: .unsigned(version), 5: .bytes(actions.hash.bytes), 7: .bytes(Data(count: 8)),
+            ]).encoded()
+            let id = LogOperation.decode(change(kind, content)).verdict.id
+            #expect(id?.bytes == ContentHash(of: map).bytes.prefix(16))
+        }
+    }
+
+    // MARK: Segments
+
+    @Test func positionsAreCountedFromOne() throws {
+        let graph = GraphID(uncheckedBytes: Data(count: 16))
+        let device = DeviceID(uncheckedBytes: Data(count: 16))
+        for (positions, isValid) in [(0...0, false), (0...1, false), (1...1, true)]
+            as [(ClosedRange<UInt64>, Bool)]
+        {
+            let segment = LogSegment.encode(
+                graph: graph, device: device, positions: positions, operations: [])
+            let verdict = try LogSegment.read(
+                ByteSource(segment), graph: graph, device: device, positions: positions)
+            #expect((verdict == .valid(lists: [])) == isValid)
+        }
+    }
+
     // MARK: Files
 
     /// A large segment is read from a file in pieces of at most the item cap.

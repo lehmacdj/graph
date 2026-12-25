@@ -5,6 +5,7 @@ import DAL.Log.Labels
 import DAL.Log.Operation
 import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store
+import DAL.Log.Versions (nodeContent)
 import DAL.SQLite.Database (SQLData (..), query)
 import Graph.SystemNodes (memberLabelNID)
 import Graph.SystemNodes.Shared
@@ -125,6 +126,25 @@ spec_logLabels = do
       info g n `shouldReturn` PlainLabel (singletonSet NotText)
     -- its hash is enough to find it
     reading g (`labelsWithText` "missing") `shouldReturn` LabelsFound [n1] []
+
+  it "doesn't read a text over 64 KiB, and finds its label" $ inSystemGraph \g -> do
+    let texts = [replicate size 'a' | size <- [65536, 65537]]
+    for_ texts (storeBlobFor g . encodeUtf8)
+    [longest, over] <- for texts \t -> writing g (`labelFor` t)
+    shownText . Label longest <$> info g longest `shouldReturn` headMay texts
+    known <- Label over <$> info g over
+    shownText known `shouldBe` Nothing
+    missingTexts known `shouldBe` []
+    (.plain) <$> reading g (`labelsWithText` replicate 65537 'a') `shouldReturn` [over]
+
+  it "goes by the hash of a file, also if its version gives another size" $ inSystemGraph \g -> do
+    let long = replicate 2000 'a'
+        content size = Content (contentHash (encodeUtf8 long)) size Nothing
+    storeBlobFor g (encodeUtf8 long)
+    label <- writing g (`labelFor` "a label")
+    writing g \tx -> setData tx label (content (2 ^ (40 :: Int)))
+    shownText . Label label <$> info g label `shouldReturn` Just long
+    withTransaction g Reading id (`nodeContent` label) `shouldReturn` content 2000
 
   it "says what a dry run would do, with the labels' texts" $ inSystemGraph \g -> do
     label <- writing g (`labelFor` "a label")

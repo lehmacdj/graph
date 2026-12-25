@@ -116,9 +116,9 @@ private actor Service {
         if !mustLook, configuration == self.configuration { return }
         (mustLook, self.configuration) = (false, configuration)
         // Of a directory with several entries, the first one counts.
-        var places: Set<DirectoryID> = []
+        var places: Set<FileID> = []
         let entries = configuration.graphs.filter {
-            DirectoryID($0.directory).map { places.insert($0).inserted } ?? true
+            FileID($0.directory).map { places.insert($0).inserted } ?? true
         }
         let wanted = Dictionary(
             entries.filter { !$0.isPaused }.map { ($0.directory, $0) }, uniquingKeysWith: { $1 })
@@ -169,7 +169,7 @@ private actor EntryRunner {
     private var task: Task<Void, Never>?
     private var engine: SyncEngine?
     /// The directory that the engine has open, or waits for.
-    private var directory: DirectoryID?
+    private var directory: FileID?
     /// Between two tries.
     private var pause: Task<Void, any Error>?
     /// Whether something has changed since the last try began.
@@ -201,7 +201,7 @@ private actor EntryRunner {
     /// looks at it again, and what failed can work now.
     /// - Returns: false if another directory is at the path now, which takes another runner.
     func lookAgain() async -> Bool {
-        if let directory, directory != DirectoryID(entry.directory) { return false }
+        if let directory, directory != FileID(entry.directory) { return false }
         hasNews = true
         pause?.cancel()
         await engine?.wake(.now)
@@ -247,7 +247,7 @@ private actor EntryRunner {
     }
 
     private func sync() async throws {
-        directory = DirectoryID(entry.directory)
+        directory = FileID(entry.directory)
         defer { directory = nil }
         try checkGraph(at: entry.directory)
         let url = URL(filePath: entry.directory, directoryHint: .isDirectory)
@@ -261,7 +261,7 @@ private actor EntryRunner {
         let lock = try await EngineLock.acquireCancellably(graph: url)
         // Whoever had the lock can have paused the graph, before the service has seen it.
         guard try context.configuration.load().graph(directory: entry.directory) == entry,
-            DirectoryID(entry.directory) == directory
+            FileID(entry.directory) == directory
         else { throw IsOutOfDate() }
         // Whoever merged the graph held the lock, so this is what it left.
         if try await store.pendingMerge() != nil { throw LogStoreError.mergePending(url) }

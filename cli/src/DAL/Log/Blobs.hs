@@ -6,6 +6,7 @@ module DAL.Log.Blobs
   ( contentOf,
     storeBlob,
     readBlob,
+    blobLength,
     blobIsIntact,
     maximumBlobSize,
     hashHex,
@@ -135,6 +136,11 @@ readBlob graphDir digest =
   ifPresent Nothing (blobPath graphDir digest) \h -> do
     bytes <- hGetContents h
     pure (justIfTrue (contentHash bytes == digest) bytes)
+
+-- | The length of the blob's file, if there is one
+blobLength :: FilePath -> ByteString -> IO (Maybe Int64)
+blobLength graphDir digest =
+  ifPresent Nothing (blobPath graphDir digest) (fmap (Just . fromIntegral) . hFileSize)
 
 ifPresent :: a -> FilePath -> (Handle -> IO a) -> IO a
 ifPresent absent path action =
