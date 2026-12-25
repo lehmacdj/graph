@@ -913,3 +913,19 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Limit:** A clock that is behind goes unnoticed if the source has no later time. Then nothing is cut either.
 - **To change it later:** Change the import, before the migration.
 - **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
+
+## long-label-texts
+
+- **Chosen:** A label whose text is over 64 KiB is shown by its id, as one whose text is missing, and programs don't read the text to show a node.
+- **Instead of:** Reading every label whole, which can take gigabytes of memory if a file was written to a label's node. Or showing the beginning of the text, which needs a rule of its own for text that is cut and not checked to its end.
+- **Why:** Nobody types a label that long. It stays usable by id and by typing or pasting its text, and its data can be read like any other.
+- **To change it later:** Change the programs. Nothing stored changes.
+- **Details:** [Labels and system nodes](labels-and-system-nodes.md)
+
+## moved-directory-check
+
+- **Chosen:** Inside the transaction that refers to a new file, a program checks that the graph's path still leads to the database that it has open, and otherwise refuses the edit.
+- **Instead of:** Writing files relative to an open handle of the directory. The edit would then succeed in the moved graph, but every file operation of both programs would need its own version for it.
+- **Why:** Astra found on 2026-12-25, with a run, that an edit's only file could go to another graph that had taken the directory's place. The check needs one comparison for each edit with a file.
+- **To change it later:** Change the programs. Nothing stored changes.
+- **Details:** [The local store](blobs.md#the-local-store)

@@ -64,7 +64,7 @@ These transactions may hold the write lock for longer than about a second, becau
 - replaying a large change from the local log during a rebuild;
 - applying a large change that waited for an upgrade.
 
-A **large** change is one that is larger than the item cap. [AGENT CHOICE: large-change-threshold] All other long work is split. Small changes are applied in batches of about a second. An import of node files writes its graph in a directory that no other process opens until the graph is complete, so it blocks nobody.
+A **large** change is one that is larger than the item cap. [AGENT CHOICE: large-change-threshold] All other long work is split. Small changes are applied in batches of about a second, which are limited by the number of changes as well as by their size, so that thousands of tiny ones, or entries without an id, don't make one long transaction. An import of node files writes its graph in a directory that no other process opens until the graph is complete, so it blocks nobody.
 
 **Disk space.** A long transaction can grow the WAL to about twelve times the size of the change, if the changed rows are spread over a large graph. Before the engine applies a large change, it checks that the volume has about that much free space. If not, it records a readable error, such as "applying a change of 540 MB from <device> needs about 6.5 GB of free space", and retries with the download backoff. [AGENT CHOICE: long-write-lock] Other changes go on applying meanwhile, since changes apply in any order. The same holds for any change that can't be applied now, for example because its stored bytes are damaged.
 

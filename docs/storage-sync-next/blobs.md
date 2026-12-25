@@ -10,8 +10,10 @@ A blob file is written in this order, so that a file that a committed change nam
 2. Flush it to stable storage (`F_FULLFSYNC` on Apple platforms).
 3. Rename it to `blobs/<aa>/<hash>`.
 4. Flush `blobs/<aa>/`, and also `blobs/` if `<aa>` was just created, so that the rename is durable.
-5. Only then commit the transaction that refers to the blob.
+5. Check, inside the transaction that refers to the blob, that the graph's path still leads to the database file that this program has open.
+6. Only then commit that transaction.
 
+- The check in step 5 is for a program that keeps a graph open, such as the app or the REPL of `ge`, while the user moves the directory away and puts another graph in its place. The database that is open moves with the directory, but the file would go to the other graph, and the edit would lack its data. If the check fails, the program refuses the edit with a readable error (`graph-moved`), and the graph has to be opened again. A move after the check takes the file along. [AGENT CHOICE: moved-directory-check] The engine checks in the same way before it records a downloaded file or change as received.
 - Blob files are immutable. To edit data, for example with `vi`, a program edits a copy and stores the result as a new blob.
 - A file whose content doesn't match its name counts as absent, for uploads, wants and readers alike, and is replaced.
 - Programs stream blobs. They never hold a whole blob in memory.

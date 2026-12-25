@@ -34,7 +34,7 @@ The default provider is Cloudflare R2, through its S3 API. Any S3-compatible sto
 
 - `PUT`, `GET` and `HEAD`. A later program that deletes objects will need `DELETE` too.
 - A read or a listing that starts after a write has completed sees that write.
-- Listings in ascending order of key, paginated by continuation token (1,000 keys a page on R2 and S3), with a start position and a delimiter. They return each key's ETag, size and `LastModified`.
+- Listings in ascending order of key, paginated by continuation token (1,000 keys a page on R2 and S3), with a start position and a delimiter. They return each key's ETag, size and `LastModified`. A client takes an answer as a page of a listing only if it has the expected root element and says whether more pages follow, whatever prefixes its XML uses for namespaces. Anything else is a failed request and never an empty listing, since a device that takes a full bucket for an empty one would say that nothing is missing.
 - Conditional writes: `If-Match` with an ETag and `If-None-Match: *`, checked atomically against the committed object. Each successful write returns the new ETag.
 - Conditional reads: a `GET` with `If-None-Match` and an ETag, which answers 304 when the object has not changed. Readers also use the object's `LastModified` from responses.
 - Ranged reads that carry `If-Match`.
