@@ -132,8 +132,6 @@ CREATE TABLE segment (              -- the listed segments that this device
   device BLOB NOT NULL,             -- whose log it is in
   first INTEGER NOT NULL, last INTEGER NOT NULL,
   tag BLOB NOT NULL,                -- the 16-byte tag prefix of its name
-  listed_in INTEGER,                -- NULL, or segment.n of the segment that
-                                    --   lists it, if it was not read itself
   UNIQUE (device, last, first, tag)) STRICT;
 
 CREATE TABLE segment_change (       -- which changes each segment holds
