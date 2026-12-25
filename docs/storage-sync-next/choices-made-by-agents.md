@@ -271,7 +271,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## merge-configuration-crash
 
-- **Chosen:** The merge's local transaction records the target's remote in `sync_state.merge_remote`. The configuration entry, still paused, is changed afterwards, and `merge_remote` deleted. An engine doesn't start while `merge_remote` is set. If the program stops in between, `ge sync resume` writes `merge_remote` into the configuration, creating the entry for a source that was a local graph, deletes `merge_remote` once that is saved, and only then clears `paused`. The iOS app does the same before it starts its engine in the foreground or a background task.
+- **Chosen:** The merge's local transaction records the target's remote in `sync_state.merge_remote`. The configuration entry, still with the merge's mark, is changed afterwards, and `merge_remote` deleted. An engine doesn't start while `merge_remote` is set. If the program stops in between, `ge sync resume` writes `merge_remote` into the configuration, creating the entry for a source that was a local graph, deletes `merge_remote` once that is saved, and only then removes the marks and clears `paused`. The iOS app does the same before it starts its engine in the foreground or a background task.
 - **Instead of:** (a) Change the configuration first. A crash then leaves an entry that names the target's remote with a database that still has the source's graph id; the target's directory fails the graph-id check, and nothing in the database says that a merge was meant. (b) Let the engine detect the mismatch at start from the directory alone. It can tell that something is wrong, but not which remote is right.
 - **Why:** The database transaction already decides whether the merge happened, so making it carry the one piece of configuration that must follow it gives one commit point and one repair step in a command that recoveries already use.
 - **To change it later:** Only local state and the recovery commands change; no change or object does.
@@ -395,11 +395,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## recovery-marks
 
-- **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. A recovery that finds, under the lock, that the user has paused the graph since it began changes nothing.
+- **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. Whoever gets the engine lock, the engine included, looks at the entry and `merge_remote` again, and does nothing if they aren't what it was asked for. Whoever has done nothing closes the database without a checkpoint.
 - **Instead of:** (a) One flag for both. A rebuild that was waiting then took the user's pause for its own and ended it, and copies made after `pause` were half rebuilt (4 of 69 rounds). (b) One flag that says who set it, which needs a rule for two recoveries at once. (c) Letting the recovery go on and leaving the graph paused after it. The copy could still be made in the middle of its work.
 - **Why:** A backup by hand relies on what `pause` says. `ge sync resume` stays the one command that starts syncing again, whatever stopped it.
-- **Limit:** A rebuild that the user starts on a graph that is paused already runs, also if they copy it meanwhile.
-- **Checked:** Runs of separate processes showed the fault of one flag. This rule hasn't been run yet.
+- **Limit:** A rebuild that the user starts on a graph after pausing it runs, also if they copy it meanwhile. If a move or merge happens while another one records its request for the look, the engine can report `remote-changed`, which a repair cures.
+- **Checked:** Runs of separate processes showed the fault of one flag. A model of this rule, with up to three commands, the service and a kill at every step, found no failure in 6.8 million states, and finds one if any of its parts is left out. Not modelled: power loss, a full disk, iOS, and `add`, `join` and `retire`.
 - **To change it later:** Change the programs. The marks are only in this device's configuration.
 - **Details:** [Running a recovery](rebuilding-and-recovery.md#running-a-recovery)
 

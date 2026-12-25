@@ -21,6 +21,10 @@ The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It s
 
 Whoever holds the lock closes its database connections before it releases it. The last connection writes the WAL into the database file when it closes, so otherwise a copy made after `ge sync pause` could be damaged.
 
+**Whoever gets the lock looks again.** An engine, like a recovery, may have waited for the lock while the user paused the graph or another recovery changed it. So once it has the lock, it reads the configuration entry again. If that is paused, has a mark or names another bucket, it lets go. Only then does it look for `merge_remote`. [AGENT CHOICE: recovery-marks]
+
+**Whoever has done nothing under the lock writes nothing when it closes.** An engine that didn't start, and every `ge sync` command except a recovery that ran its step, closes the database without a checkpoint (`SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`). Otherwise a command that gives up could write into the database file while the user copies it. [AGENT CHOICE: recovery-marks]
+
 - Only the service waits to become the engine when another one exits. Any other process that can't take the lock doesn't wait for it, apart from a rebuild or a merge, which waits a limited time for its local step (see Rebuilding and recovery: Running a recovery).
 - **Is an engine running?** A client tests the lock with `LOCK_SH | LOCK_NB`. The test uses a shared lock so that two clients testing at once don't take each other for an engine. If it gets the lock, no engine is running, and it releases the lock at once. On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many changes aren't sent. This needs no heartbeat, since the kernel keeps the state of the lock.
 - A client that waits for a blob may also wait for a shared lock, to learn when the engine stops. As soon as it has the lock, it releases it. An engine that doesn't wait for the lock retries briefly, because a client may hold it for that instant.
@@ -57,8 +61,8 @@ The user picks a graph's directory in the Mac app once, and the app keeps a secu
 
 **Configuration changes.** The service keeps running even if no graphs are configured. Before it first reads its configuration and credentials, it registers for the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. Programs that change either one post this notification after the change. It also watches the configuration file itself. [AGENT CHOICE: configuration-watched] The service combines bursts of notifications. It reads both again and then:
 
-- flushes and stops the engine of an entry that was removed, paused or changed;
-- starts the engine of an entry that is new, changed or no longer paused, which waits for that graph's lock;
+- flushes and stops the engine of an entry that was removed, paused, marked or changed;
+- starts the engine of an entry that is new, changed or no longer paused or marked, which waits for that graph's lock;
 - restarts the engines that need credentials, if those changed.
 
 An engine doesn't start while its database holds a merge's pending `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]

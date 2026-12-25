@@ -25,7 +25,7 @@
 
 **Warnings when `ge` opens a synced graph:**
 
-- No engine runs, so changes aren't uploaded. The warning says how many are waiting, also if there are none, and names `ge sync status` (`sync-service-not-running`). If the device is retired, it says so instead, and names `ge sync rejoin <dir>`. If the graph is paused, it says since when, and names `ge sync resume <dir>`. If the configuration has no entry for the graph, it names `ge sync add <dir>`. For these two, `ge` reads the service's configuration file (see Sync configuration), only when no engine runs, and never writes it. It compares directories with symbolic links resolved. If it can't read the file, it gives the ordinary warning. The database doesn't record a pause, since the two could then disagree. With an engine running, the notice says that the device is retired.
+- No engine runs, so changes aren't uploaded. The warning says how many are waiting, also if there are none, and names `ge sync status` (`sync-service-not-running`). If the device is retired, it says so instead, and names `ge sync rejoin <dir>`. If the graph is paused, it says since when, and names `ge sync resume <dir>`. It names that command too if the entry has a recovery's mark, or if `merge_remote` is set, with or without an entry. [AGENT CHOICE: recovery-marks] If the configuration has no entry for the graph, it names `ge sync add <dir>`. For these, `ge` reads the service's configuration file (see Sync configuration), only when no engine runs, and never writes it. It compares directories with symbolic links resolved. If it can't read the file, it gives the ordinary warning. The database doesn't record a pause, since the two could then disagree. With an engine running, the notice says that the device is retired.
 - This device's clock differs from the object storage's by more than half of `maxDrift`. The warning says by how much it is ahead or behind, and that edits made here will show a wrong time (`clock-offset`).
 - The engine recorded an error (`sync-error`).
 - There are notices, each with `ge sync dismiss <dir>` as the way to dismiss them (`sync-notice`). A notice of an invalid change also says how many there are (`invalid-changes`).
@@ -141,6 +141,7 @@ If the directory object is damaged or fails to open under the key, it refuses wi
 For each graph, it shows:
 
 - its graph id, whether its engine runs, and its last error;
+- which recoveries have a mark, and whether a merge is unfinished, with or without an entry, and `ge sync resume` for both; [AGENT CHOICE: recovery-marks]
 - `paused since <date>` for a paused graph, and the retirement and `ge sync rejoin` for a retired one;
 - how many changes aren't sent, how many are invalid, and whether a long write is running;
 - a repair or a join in progress, with how many segments are read;
@@ -191,7 +192,9 @@ Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Ma
 - the directory's path, with symbolic links resolved and spelled as the file system has it. Two paths name the same graph if they lead to the same directory, whatever their links and capitals, and one directory has only one entry;
 - an endpoint URL, a bucket, a region (`auto` for R2), and a prefix (see Object storage);
 - `recoveries`, a list of the marks of recoveries that are waiting, running or interrupted, each a random id with the kind of recovery and the date. The service runs no engine for an entry that has a mark or is paused; [AGENT CHOICE: recovery-marks]
-- a `paused` flag, with the date since which the graph is paused (`pausedSince`, in ISO 8601, absent while it isn't paused). `ge sync pause` sets it. An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
+- a `paused` flag, with the date since which the graph is paused (`pausedSince`, in ISO 8601, absent while it isn't paused). `ge sync pause` sets it, and also writes a new random `pauseId` each time, on a paused graph too, where the date stays. So a program that was waiting can tell a new pause from the one that it saw. The date can't, since a clock can be set back; [AGENT CHOICE: recovery-marks]
+
+An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
 
 A program that rewrites the file keeps every field that it doesn't know, in an entry and outside of them, so an older program doesn't undo what a newer one wrote. An entry that is replaced, also by a move or a merge, passes them on. If several entries for one directory become one, the first wins where they differ.
 
@@ -199,14 +202,16 @@ An endpoint may also be a `file:` URL of a local directory that holds buckets. I
 
 Before `ge sync resume` removes the marks and clears the flag, it writes a merge's pending `merge_remote` into the entry, creating the entry if there is none, and then deletes `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
 
+**The file's lock.** A program that changes the file holds a lock on it from reading to saving, so that no change is lost between two programs. It never waits for an engine lock meanwhile. [AGENT CHOICE: recovery-marks]
+
 **Reloading.** Whoever changes the configuration or the credentials then posts the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. The service registers for it before it first reads either, then reads both when it starts and after each notification. It handles a burst of notifications together. It also watches the configuration file for changes, which the system reports, and handles them in the same way. So it notices an edit by hand, and a program that was killed before it posted. [AGENT CHOICE: configuration-watched] Then it makes its engines match:
 
-- If an entry is gone, paused or changed, it stops its engine, after flushing it.
-- If an entry is new, changed or no longer paused, it starts an engine, which waits for the graph's lock.
+- If an entry is gone, paused, marked or changed, it stops its engine, after flushing it.
+- If an entry is new, changed or no longer paused or marked, it starts an engine, which waits for the graph's lock.
 - If the directory at an entry's path isn't the one that its engine has open, for example after the user moved it away and joined again, it stops that engine and starts one for the directory that is there. `join` posts the notification when the graph is there.
 - If the credentials changed, it restarts each engine whose bucket needs them. If it can't read them, it logs that, and the engines go on with those they have.
 
-An engine doesn't start while its database holds a merge's pending `merge_remote`, whatever the entry says. [AGENT CHOICE: merge-configuration-crash] The service keeps running when nothing is configured. No command restarts it through launchd. A program that runs a rebuild or a merge pauses only that graph, while the others go on syncing.
+An engine doesn't start while its database holds a merge's pending `merge_remote`, whatever the entry says. [AGENT CHOICE: merge-configuration-crash] The service keeps running when nothing is configured. No command restarts it through launchd. A program that runs a recovery stops the engine of only that graph, while the others go on syncing.
 
 ## Settings in the app
 
